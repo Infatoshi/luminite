@@ -1,0 +1,474 @@
+{
+  "policy_status": "reviewed",
+  "schema_version": 2,
+  "scope": {
+    "base": {
+      "project_path": "cs/tModLoader/src/Terraria/Terraria/Terraria.csproj",
+      "source_paths": [
+        "cs/tModLoader/src/Terraria/Terraria/Collision.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Dust.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Entity.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Gore.cs",
+        "cs/tModLoader/src/Terraria/Terraria/ID/NPCID.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Item.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Main.cs",
+        "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+        "cs/tModLoader/src/Terraria/Terraria/NPCSpawnParams.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Player.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Projectile.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Utilities/UnifiedRandom.cs",
+        "cs/tModLoader/src/Terraria/Terraria/Utils.cs",
+        "cs/tModLoader/src/Terraria/Terraria/WorldGen.cs"
+      ]
+    },
+    "patches": {
+      "source_paths": [
+        "cs/tModLoader/patches/tModLoader/Terraria/Main.TML.cs",
+        "cs/tModLoader/patches/tModLoader/Terraria/Main.cs.patch",
+        "cs/tModLoader/patches/tModLoader/Terraria/NPC.TML.Sources.cs",
+        "cs/tModLoader/patches/tModLoader/Terraria/NPC.TML.cs",
+        "cs/tModLoader/patches/tModLoader/Terraria/NPC.cs.patch",
+        "cs/tModLoader/patches/tModLoader/Terraria/NPCSpawnParams.cs.patch"
+      ],
+      "treatment": "lexical_only"
+    },
+    "tml": {
+      "project_path": "cs/tModLoader/src/tModLoader/Terraria/Terraria.csproj",
+      "source_paths": [
+        "cs/tModLoader/src/tModLoader/Terraria/Collision.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/DataStructures/NPCAimedTarget.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Dust.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Entity.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Gore.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/ID/NPCAIStyleID.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/ID/NPCID.TML.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/ID/NPCID.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Item.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Main.TML.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Main.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/ModLoader/NPCLoader.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/NPC.TML.Sources.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/NPC.TML.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/NPCSpawnParams.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Player.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Projectile.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Utilities/UnifiedRandom.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/Utils.cs",
+        "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs"
+      ]
+    }
+  },
+  "semantic_boundary": {
+    "out_of_scope_source_calls": "resolved_out_of_scope",
+    "reflection": "unresolved_reflection",
+    "runtime_dispatch": "closed_world_then_unresolved_open_world",
+    "unknown_delegate": "unresolved_delegate",
+    "unknown_dynamic": "unresolved_dynamic"
+  },
+  "root_methods": [
+    {
+      "method": "DoUpdateInWorld",
+      "parameter_types": [
+        "System.Diagnostics.Stopwatch"
+      ],
+      "project_id": "base",
+      "root_id": "base.main.update_world",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/Main.cs",
+      "type": "Terraria.Main"
+    },
+    {
+      "method": "SpawnNPC",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.spawn",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "NewNPC",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Int32"
+      ],
+      "project_id": "base",
+      "root_id": "base.npc.new",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "GetAvailableNPCSlot",
+      "parameter_types": [
+        "System.Int32",
+        "System.Int32"
+      ],
+      "project_id": "base",
+      "root_id": "base.npc.slot",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "SetDefaults",
+      "parameter_types": [
+        "System.Int32",
+        "Terraria.NPCSpawnParams"
+      ],
+      "project_id": "base",
+      "root_id": "base.npc.defaults",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "UpdateNPC",
+      "parameter_types": [
+        "System.Int32"
+      ],
+      "project_id": "base",
+      "root_id": "base.npc.update",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "AI",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.ai",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "TargetClosest",
+      "parameter_types": [
+        "System.Boolean"
+      ],
+      "project_id": "base",
+      "root_id": "base.npc.target",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "UpdateCollision",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.collision",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "FindFrame",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.frame",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "CheckActive",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.active",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "checkDead",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.death",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "NPCLoot",
+      "parameter_types": [],
+      "project_id": "base",
+      "root_id": "base.npc.loot",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "NewProjectile",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Int32",
+        "System.Int32",
+        "System.Single",
+        "System.Int32",
+        "System.Single",
+        "System.Single",
+        "System.Single"
+      ],
+      "project_id": "base",
+      "root_id": "base.projectile.new",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/Projectile.cs",
+      "type": "Terraria.Projectile"
+    },
+    {
+      "method": "NewItem",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Boolean",
+        "System.Int32",
+        "System.Boolean",
+        "System.Boolean"
+      ],
+      "project_id": "base",
+      "root_id": "base.item.new",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/Item.cs",
+      "type": "Terraria.Item"
+    },
+    {
+      "method": "NewDust",
+      "parameter_types": [
+        "Microsoft.Xna.Framework.Vector2",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Single",
+        "System.Single",
+        "System.Int32",
+        "Microsoft.Xna.Framework.Color",
+        "System.Single"
+      ],
+      "project_id": "base",
+      "root_id": "base.dust.new",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/Dust.cs",
+      "type": "Terraria.Dust"
+    },
+    {
+      "method": "NewGore",
+      "parameter_types": [
+        "Microsoft.Xna.Framework.Vector2",
+        "Microsoft.Xna.Framework.Vector2",
+        "System.Int32",
+        "System.Single"
+      ],
+      "project_id": "base",
+      "root_id": "base.gore.new",
+      "source_path": "cs/tModLoader/src/Terraria/Terraria/Gore.cs",
+      "type": "Terraria.Gore"
+    },
+    {
+      "method": "DoUpdateInWorld",
+      "parameter_types": [
+        "System.Diagnostics.Stopwatch"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.main.update_world",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Main.cs",
+      "type": "Terraria.Main"
+    },
+    {
+      "method": "SpawnNPC",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.spawn",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "NewNPC",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Int32"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.npc.new",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "GetAvailableNPCSlot",
+      "parameter_types": [
+        "System.Int32",
+        "System.Int32"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.npc.slot",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "SetDefaults",
+      "parameter_types": [
+        "System.Int32",
+        "Terraria.NPCSpawnParams"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.npc.defaults",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "UpdateNPC",
+      "parameter_types": [
+        "System.Int32"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.npc.update",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "VanillaAI",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.ai",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "TargetClosest",
+      "parameter_types": [
+        "System.Boolean"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.npc.target",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "UpdateCollision",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.collision",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "FindFrame",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.frame",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "CheckActive",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.active",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "checkDead",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.death",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "NPCLoot",
+      "parameter_types": [],
+      "project_id": "tml",
+      "root_id": "tml.npc.loot",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs",
+      "type": "Terraria.NPC"
+    },
+    {
+      "method": "NewProjectile",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Single",
+        "System.Int32",
+        "System.Int32",
+        "System.Single",
+        "System.Int32",
+        "System.Single",
+        "System.Single",
+        "System.Single"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.projectile.new",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Projectile.cs",
+      "type": "Terraria.Projectile"
+    },
+    {
+      "method": "NewItem",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Boolean",
+        "System.Int32",
+        "System.Boolean",
+        "System.Boolean"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.item.new",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Item.cs",
+      "type": "Terraria.Item"
+    },
+    {
+      "method": "NewDust",
+      "parameter_types": [
+        "Microsoft.Xna.Framework.Vector2",
+        "System.Int32",
+        "System.Int32",
+        "System.Int32",
+        "System.Single",
+        "System.Single",
+        "System.Int32",
+        "Microsoft.Xna.Framework.Color",
+        "System.Single"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.dust.new",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Dust.cs",
+      "type": "Terraria.Dust"
+    },
+    {
+      "method": "NewGore",
+      "parameter_types": [
+        "Terraria.DataStructures.IEntitySource",
+        "Microsoft.Xna.Framework.Vector2",
+        "Microsoft.Xna.Framework.Vector2",
+        "System.Int32",
+        "System.Single"
+      ],
+      "project_id": "tml",
+      "root_id": "tml.gore.new",
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Gore.cs",
+      "type": "Terraria.Gore"
+    }
+  ],
+  "unresolved_allowlists": {
+    "base": [],
+    "tml": []
+  }
+}

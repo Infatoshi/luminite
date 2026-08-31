@@ -1,0 +1,72 @@
+#ifndef TERRARIA_WORLDGEN_TILE_CORE_H
+#define TERRARIA_WORLDGEN_TILE_CORE_H
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "terraria/worldgen_sim.h"
+
+/*
+ * Pass-20 Full Desert, pass-21 Floating Islands, and pass-22 Mushroom
+ * Patches tile mutation closure.
+ * Oracle: WorldGen.PlaceTile, TileFrame, SquareTileFrame, Tile.SmoothSlope,
+ * and CanPoundTile. Types from the standard b020/b021 fixtures plus
+ * PlaceTile 165, 187, 484, and 485. Pass 21 adds inactive-cell framing and
+ * types 0, 189, and 196. Pass 22 adds PlaceTile type 59 on an inactive cell
+ * and TileFrame of type 70 so KillTile/PlaceTile cleanup can square-frame
+ * mushroom grass.
+ *
+ * Wall framing stays in wall_frame.c. Liquid.AddWater stays in pass-15
+ * support. Unsupported frame or placement paths return
+ * TR_WG_ERR_UNIMPLEMENTED before mutation.
+ */
+
+enum {
+    TR_TILE_CORE_DIRT = 0,
+    TR_TILE_CORE_STONE = 1,
+    TR_TILE_CORE_SAND = 53,
+    TR_TILE_CORE_MUD = 59,
+    TR_TILE_CORE_MUSHROOM_GRASS = 70,
+    TR_TILE_CORE_TIGHT = 165,
+    TR_TILE_CORE_LARGE_PILE2 = 187,
+    TR_TILE_CORE_CLOUD = 189,
+    TR_TILE_CORE_RAIN_CLOUD = 196,
+    TR_TILE_CORE_SANDSTONE = 396,
+    TR_TILE_CORE_HARDENED_SAND = 397,
+    TR_TILE_CORE_DESERT_FOSSIL = 404,
+    TR_TILE_CORE_ROLLING_CACTUS = 484,
+    TR_TILE_CORE_ANTLION_EGGS = 485
+};
+
+/* WorldGen.CanPoundTile. 1 yes, 0 no, negative fail-closed. */
+int tr_worldgen_can_pound_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
+/*
+ * Tile.SmoothSlope. apply_to_neighbors true visits +x, -x, +y, -y first.
+ * sync is unused (dedicated-server / worldgen has no NetMessage).
+ */
+int tr_worldgen_smooth_slope(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                             int apply_to_neighbors);
+
+/* WorldGen.TileFrame. reset_frame draws genRand.Next(0, 3) for merge tiles. */
+int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                           int reset_frame);
+
+/*
+ * WorldGen.SquareTileFrame. Nine cells in oracle order. Only the center
+ * call receives reset_frame.
+ */
+int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                  int reset_frame);
+
+/*
+ * WorldGen.PlaceTile. Returns 1 if the oracle bool is true, 0 if false,
+ * negative if the native path is unsupported. Desert uses mute true and
+ * forced true. Pass 22 places type 59 with mute and forced default false
+ * on Collision.EmptyTile cells.
+ */
+int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                           int32_t type, bool mute, bool forced, int32_t plr,
+                           int32_t style);
+
+#endif

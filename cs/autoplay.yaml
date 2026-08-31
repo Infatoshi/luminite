@@ -1,0 +1,20 @@
+# luminite oracle autoplay config (consumed by cs/play.sh).
+# Pins every launch input that affects world state so replays start from an
+# identical world: same seed, size, evil, difficulty, player, and window.
+# The window size is gameplay-relevant: NPC spawn ranges derive from the
+# view rect, so changing it changes downstream RNG consumption.
+window:
+  width: 1280
+  height: 720
+world:
+  name: luminite-det   # fixed name so repeated runs produce comparable .wld
+  size: small          # small | medium | large
+  difficulty: classic  # classic | expert | master | journey
+  evil: corruption     # corruption | crimson
+  seed: 12345          # integer, or "random" to opt out of determinism
+player:
+  name: terra
+  difficulty: classic  # classic | mediumcore | hardcore | journey
+exit:
+  on_esc: true
+  delete_world: false  # keep run dirs so .wld hashes can be compared

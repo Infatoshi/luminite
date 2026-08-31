@@ -1,0 +1,3609 @@
+{
+  "schema_sha256": "f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420",
+  "infer_invariant_from_census_written": false,
+  "source_audit": {
+    "GenVars.tunnelX": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
+        "line": 139,
+        "code": "public static int[] tunnelX = new int[maxTunnels];",
+        "capacity": 50
+      },
+      "store_kind": "array_element_store",
+      "census_path": "GenVars.tunnelX",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 2,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Tunnels",
+          "line": 6762,
+          "code": "GenVars.tunnelX[GenVars.numTunnels] = array[5];"
+        }
+      ]
+    },
+    "GenVars.mCaveX": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
+        "line": 135,
+        "code": "public static int[] mCaveX = new int[30];",
+        "capacity": 30
+      },
+      "store_kind": "array_element_store",
+      "census_path": "GenVars.mCaveX",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 5,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Mount Caves",
+          "line": 6818,
+          "code": "GenVars.mCaveX[GenVars.numMCaves] = num1053;"
+        }
+      ]
+    },
+    "GenVars.mCaveY": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
+        "line": 136,
+        "code": "public static int[] mCaveY = new int[30];",
+        "capacity": 30
+      },
+      "store_kind": "array_element_store",
+      "census_path": "GenVars.mCaveY",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 3,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Mount Caves",
+          "line": 6819,
+          "code": "GenVars.mCaveY[GenVars.numMCaves] = num1055;"
+        }
+      ]
+    },
+    "WorldGen.tileCounterX": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+        "line": 896,
+        "code": "private static int[] tileCounterX = new int[tileCounterMax];",
+        "capacity": 20
+      },
+      "store_kind": "array_element_store",
+      "census_path": "WorldGen.tileCounterX",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 2,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Mud Caves To Grass",
+          "line": 5399,
+          "code": "tileCounterX[tileCounterNum] = x;"
+        }
+      ]
+    },
+    "WorldGen.tileCounterY": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+        "line": 897,
+        "code": "private static int[] tileCounterY = new int[tileCounterMax];",
+        "capacity": 20
+      },
+      "store_kind": "array_element_store",
+      "census_path": "WorldGen.tileCounterY",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 2,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Mud Caves To Grass",
+          "line": 5400,
+          "code": "tileCounterY[tileCounterNum] = y;"
+        }
+      ]
+    }
+  },
+  "bind": [
+    {
+      "name": "Main.caveBackStyle",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "4",
+      "field": "cave_back_style"
+    },
+    {
+      "name": "Main.caveBackX",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "4",
+      "field": "cave_back_x"
+    },
+    {
+      "name": "Main.cloudAlpha",
+      "section": 0,
+      "kind": "SB_F32",
+      "count": "0",
+      "field": "cloud_alpha"
+    },
+    {
+      "name": "Main.cloudBGActive",
+      "section": 0,
+      "kind": "SB_F32",
+      "count": "0",
+      "field": "cloud_bg_active"
+    },
+    {
+      "name": "Main.corruptBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_corrupt_bg"
+    },
+    {
+      "name": "Main.crimsonBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_crimson_bg"
+    },
+    {
+      "name": "Main.desertBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_desert_bg"
+    },
+    {
+      "name": "Main.hallowBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_hallow_bg"
+    },
+    {
+      "name": "Main.halloween",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "halloween"
+    },
+    {
+      "name": "Main.hellBackStyle",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "hell_back_style"
+    },
+    {
+      "name": "Main.iceBackStyle",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "ice_back_style"
+    },
+    {
+      "name": "Main.jungleBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_jungle_bg"
+    },
+    {
+      "name": "Main.jungleBackStyle",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_back_style"
+    },
+    {
+      "name": "Main.maxRaining",
+      "section": 0,
+      "kind": "SB_F32",
+      "count": "0",
+      "field": "max_raining"
+    },
+    {
+      "name": "Main.moonType",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "moon_type"
+    },
+    {
+      "name": "Main.mushroomBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_mushroom_bg"
+    },
+    {
+      "name": "Main.numClouds",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_clouds"
+    },
+    {
+      "name": "Main.oceanBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "main_ocean_bg"
+    },
+    {
+      "name": "Main.raining",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "raining"
+    },
+    {
+      "name": "Main.rockLayer",
+      "section": 0,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "main_rock_layer"
+    },
+    {
+      "name": "Main.slimeRainTime",
+      "section": 0,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "slime_rain_time"
+    },
+    {
+      "name": "Main.snowBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "main_snow_bg"
+    },
+    {
+      "name": "Main.snowMntBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "2",
+      "field": "snow_mnt_bg"
+    },
+    {
+      "name": "Main.treeBGSet1",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "tree_bg_set1"
+    },
+    {
+      "name": "Main.treeBGSet2",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "tree_bg_set2"
+    },
+    {
+      "name": "Main.treeBGSet3",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "tree_bg_set3"
+    },
+    {
+      "name": "Main.treeBGSet4",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "tree_bg_set4"
+    },
+    {
+      "name": "Main.treeMntBGSet1",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "2",
+      "field": "tree_mnt_bg_set1"
+    },
+    {
+      "name": "Main.treeMntBGSet2",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "2",
+      "field": "tree_mnt_bg_set2"
+    },
+    {
+      "name": "Main.treeMntBGSet3",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "2",
+      "field": "tree_mnt_bg_set3"
+    },
+    {
+      "name": "Main.treeMntBGSet4",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "2",
+      "field": "tree_mnt_bg_set4"
+    },
+    {
+      "name": "Main.treeStyle",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "4",
+      "field": "tree_style"
+    },
+    {
+      "name": "Main.treeX",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "4",
+      "field": "tree_x"
+    },
+    {
+      "name": "Main.underworldBG",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "5",
+      "field": "main_underworld_bg"
+    },
+    {
+      "name": "Main.windSpeedCurrent",
+      "section": 0,
+      "kind": "SB_F32",
+      "count": "0",
+      "field": "wind_speed_current"
+    },
+    {
+      "name": "Main.windSpeedTarget",
+      "section": 0,
+      "kind": "SB_F32",
+      "count": "0",
+      "field": "wind_speed_target"
+    },
+    {
+      "name": "Main.worldID",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "world_id"
+    },
+    {
+      "name": "Main.worldSurface",
+      "section": 0,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "main_world_surface"
+    },
+    {
+      "name": "Main.xMas",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "xmas"
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Copper",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "saved_copper"
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Gold",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "saved_gold"
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Iron",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "saved_iron"
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Silver",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "saved_silver"
+    },
+    {
+      "name": "WorldGen.SmallConsecutivesEliminated",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "small_consecutives_eliminated"
+    },
+    {
+      "name": "WorldGen.SmallConsecutivesFound",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "small_consecutives_found"
+    },
+    {
+      "name": "WorldGen._genRandSeed",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "gen_rand_seed"
+    },
+    {
+      "name": "WorldGen._lastSeed",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "last_seed"
+    },
+    {
+      "name": "WorldGen.corruptBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "corrupt_bg"
+    },
+    {
+      "name": "WorldGen.crimson",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "crimson"
+    },
+    {
+      "name": "WorldGen.crimsonBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "crimson_bg"
+    },
+    {
+      "name": "WorldGen.desertBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "desert_bg"
+    },
+    {
+      "name": "WorldGen.destroyObject",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "destroy_object"
+    },
+    {
+      "name": "WorldGen.gen",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "gen"
+    },
+    {
+      "name": "WorldGen.generatingWorld",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "generating_world"
+    },
+    {
+      "name": "WorldGen.growGrassUnderground",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "grow_grass_underground"
+    },
+    {
+      "name": "WorldGen.hallowBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "hallow_bg"
+    },
+    {
+      "name": "WorldGen.heartCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "heart_count"
+    },
+    {
+      "name": "WorldGen.jungleBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_bg"
+    },
+    {
+      "name": "WorldGen.mushroomBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "mushroom_bg"
+    },
+    {
+      "name": "WorldGen.noTileActions",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "no_tile_actions"
+    },
+    {
+      "name": "WorldGen.notTheBees",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "identity.not_the_bees"
+    },
+    {
+      "name": "WorldGen.oceanBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "ocean_bg"
+    },
+    {
+      "name": "WorldGen.skipFramingDuringGen",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "skip_framing_during_gen"
+    },
+    {
+      "name": "WorldGen.snowBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "snow_bg"
+    },
+    {
+      "name": "WorldGen.tileCounterNum",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "tile_counter_num"
+    },
+    {
+      "name": "WorldGen.tileCounterX",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_TILE_COUNTER_CAP",
+      "field": "tile_counter_x"
+    },
+    {
+      "name": "WorldGen.tileCounterY",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_TILE_COUNTER_CAP",
+      "field": "tile_counter_y"
+    },
+    {
+      "name": "WorldGen.treeBG1",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "tree_bg1"
+    },
+    {
+      "name": "WorldGen.treeBG2",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "tree_bg2"
+    },
+    {
+      "name": "WorldGen.treeBG3",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "tree_bg3"
+    },
+    {
+      "name": "WorldGen.treeBG4",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "tree_bg4"
+    },
+    {
+      "name": "WorldGen.underworldBG",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "underworld_bg"
+    },
+    {
+      "name": "GenVars.beachBordersWidth",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "beach_borders_width"
+    },
+    {
+      "name": "GenVars.beachSandDungeonExtraWidth",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "beach_sand_dungeon_extra_width"
+    },
+    {
+      "name": "GenVars.beachSandJungleExtraWidth",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "beach_sand_jungle_extra_width"
+    },
+    {
+      "name": "GenVars.beachSandRandomCenter",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "beach_sand_random_center"
+    },
+    {
+      "name": "GenVars.beachSandRandomWidthRange",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "beach_sand_random_width_range"
+    },
+    {
+      "name": "GenVars.copper",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "copper"
+    },
+    {
+      "name": "GenVars.copperBar",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "copper_bar"
+    },
+    {
+      "name": "GenVars.crimsonLeft",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "crimson_left"
+    },
+    {
+      "name": "GenVars.dEnteranceX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "d_enterance_x"
+    },
+    {
+      "name": "GenVars.desertHiveHigh",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "desert_hive_high"
+    },
+    {
+      "name": "GenVars.desertHiveLeft",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "desert_hive_left"
+    },
+    {
+      "name": "GenVars.desertHiveLow",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "desert_hive_low"
+    },
+    {
+      "name": "GenVars.desertHiveRight",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "desert_hive_right"
+    },
+    {
+      "name": "GenVars.dungeonLocation",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "dungeon_location"
+    },
+    {
+      "name": "GenVars.dungeonSide",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "dungeon_side"
+    },
+    {
+      "name": "GenVars.evilBiomeAvoidanceMidFixer",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "evil_biome_avoidance_mid_fixer"
+    },
+    {
+      "name": "GenVars.evilBiomeBeachAvoidance",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "evil_biome_beach_avoidance"
+    },
+    {
+      "name": "GenVars.extraBastStatueCount",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "extra_bast_statue_count"
+    },
+    {
+      "name": "GenVars.extraBastStatueCountMax",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "extra_bast_statue_count_max"
+    },
+    {
+      "name": "GenVars.floatingIslandHouseX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "30",
+      "field": "floating_island_house_x"
+    },
+    {
+      "name": "GenVars.floatingIslandHouseY",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "30",
+      "field": "floating_island_house_y"
+    },
+    {
+      "name": "GenVars.floatingIslandStyle",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "30",
+      "field": "floating_island_style"
+    },
+    {
+      "name": "GenVars.gold",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "gold"
+    },
+    {
+      "name": "GenVars.goldBar",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "gold_bar"
+    },
+    {
+      "name": "GenVars.generatedShadowKey",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "generated_shadow_key"
+    },
+    {
+      "name": "GenVars.hellChest",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "hell_chest"
+    },
+    {
+      "name": "GenVars.iron",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "iron"
+    },
+    {
+      "name": "GenVars.ironBar",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "iron_bar"
+    },
+    {
+      "name": "GenVars.jungleHut",
+      "section": 1,
+      "kind": "SB_U16",
+      "count": "0",
+      "field": "jungle_hut"
+    },
+    {
+      "name": "GenVars.jungleMaxX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_max_x"
+    },
+    {
+      "name": "GenVars.jungleMinX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_min_x"
+    },
+    {
+      "name": "GenVars.jungleOriginX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_origin_x"
+    },
+    {
+      "name": "GenVars.JungleItemCount",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_item_count"
+    },
+    {
+      "name": "GenVars.JungleX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_x"
+    },
+    {
+      "name": "GenVars.lakesBeachAvoidance",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "lakes_beach_avoidance"
+    },
+    {
+      "name": "GenVars.lavaLine",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "lava_line"
+    },
+    {
+      "name": "GenVars.leftBeachEnd",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "left_beach_end"
+    },
+    {
+      "name": "GenVars.logX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "log_x"
+    },
+    {
+      "name": "GenVars.logY",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "log_y"
+    },
+    {
+      "name": "GenVars.mCaveX",
+      "section": 1,
+      "kind": "SB_I32_PTR_ARR",
+      "count": "TR_WG_MCAVE_CAP",
+      "field": "m_cave_x"
+    },
+    {
+      "name": "GenVars.mCaveY",
+      "section": 1,
+      "kind": "SB_I32_PTR_ARR",
+      "count": "TR_WG_MCAVE_CAP",
+      "field": "m_cave_y"
+    },
+    {
+      "name": "GenVars.mudWall",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "mud_wall"
+    },
+    {
+      "name": "GenVars.numDDoors",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_d_doors"
+    },
+    {
+      "name": "GenVars.numDRooms",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_d_rooms"
+    },
+    {
+      "name": "GenVars.numDungeonPlatforms",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_dungeon_platforms"
+    },
+    {
+      "name": "GenVars.numIslandHouses",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_island_houses"
+    },
+    {
+      "name": "GenVars.numJChests",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_j_chests"
+    },
+    {
+      "name": "GenVars.numLakes",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_lakes"
+    },
+    {
+      "name": "GenVars.numLarva",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_larva"
+    },
+    {
+      "name": "GenVars.numMCaves",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_mcaves"
+    },
+    {
+      "name": "GenVars.numMushroomBiomes",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_mushroom_biomes"
+    },
+    {
+      "name": "GenVars.numOasis",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_oasis"
+    },
+    {
+      "name": "GenVars.numOceanCaveTreasure",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_ocean_cave_treasure"
+    },
+    {
+      "name": "GenVars.numOrePatch",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_ore_patch"
+    },
+    {
+      "name": "GenVars.numPyr",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_pyr"
+    },
+    {
+      "name": "GenVars.numTunnels",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_tunnels"
+    },
+    {
+      "name": "GenVars.oceanWaterForcedJungleLength",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "ocean_water_forced_jungle_length"
+    },
+    {
+      "name": "GenVars.oceanWaterStartRandomMax",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "ocean_water_start_random_max"
+    },
+    {
+      "name": "GenVars.oceanWaterStartRandomMin",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "ocean_water_start_random_min"
+    },
+    {
+      "name": "GenVars.rightBeachStart",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "right_beach_start"
+    },
+    {
+      "name": "GenVars.rockLayer",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "gen_rock_layer"
+    },
+    {
+      "name": "GenVars.rockLayerHigh",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "gen_rock_layer_high"
+    },
+    {
+      "name": "GenVars.rockLayerLow",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "gen_rock_layer_low"
+    },
+    {
+      "name": "GenVars.silver",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "silver"
+    },
+    {
+      "name": "GenVars.silverBar",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "silver_bar"
+    },
+    {
+      "name": "GenVars.skyLakes",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "sky_lakes"
+    },
+    {
+      "name": "GenVars.skyIslandHouseCount",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "sky_island_house_count"
+    },
+    {
+      "name": "GenVars.skipDesertTileCheck",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "skip_desert_tile_check"
+    },
+    {
+      "name": "GenVars.smallHolesBeachAvoidance",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "small_holes_beach_avoidance"
+    },
+    {
+      "name": "GenVars.snowBottom",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "snow_bottom"
+    },
+    {
+      "name": "GenVars.snowOriginLeft",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "snow_origin_left"
+    },
+    {
+      "name": "GenVars.snowOriginRight",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "snow_origin_right"
+    },
+    {
+      "name": "GenVars.snowTop",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "snow_top"
+    },
+    {
+      "name": "GenVars.surfaceCavesBeachAvoidance",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "surface_caves_beach_avoidance"
+    },
+    {
+      "name": "GenVars.surfaceCavesBeachAvoidance2",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "surface_caves_beach_avoidance2"
+    },
+    {
+      "name": "GenVars.tunnelX",
+      "section": 1,
+      "kind": "SB_I32_PTR_ARR",
+      "count": "TR_WG_TUNNEL_CAP",
+      "field": "tunnel_x"
+    },
+    {
+      "name": "GenVars.waterLine",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "water_line"
+    },
+    {
+      "name": "GenVars.worldSurface",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "gen_world_surface"
+    },
+    {
+      "name": "GenVars.worldSurfaceHigh",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "gen_world_surface_high"
+    },
+    {
+      "name": "GenVars.worldSurfaceLow",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "gen_world_surface_low"
+    },
+    {
+      "name": "Liquid.curMaxLiquid",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.cur_max_liquid"
+    },
+    {
+      "name": "Liquid.cycles",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.cycles"
+    },
+    {
+      "name": "Liquid.maxLiquid",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.max_liquid"
+    },
+    {
+      "name": "Liquid.numLiquid",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.num_liquid"
+    },
+    {
+      "name": "Liquid.panicCounter",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.panic_counter"
+    },
+    {
+      "name": "Liquid.panicMode",
+      "section": 4,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "liquid.panic_mode"
+    },
+    {
+      "name": "Liquid.panicY",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.panic_y"
+    },
+    {
+      "name": "Liquid.quickFall",
+      "section": 4,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "liquid.quick_fall"
+    },
+    {
+      "name": "Liquid.quickSettle",
+      "section": 4,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "liquid.quick_settle"
+    },
+    {
+      "name": "Liquid.skipCount",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.skip_count"
+    },
+    {
+      "name": "Liquid.stuck",
+      "section": 4,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "liquid.stuck"
+    },
+    {
+      "name": "Liquid.stuckAmount",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.stuck_amount"
+    },
+    {
+      "name": "Liquid.stuckCount",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.stuck_count"
+    },
+    {
+      "name": "Liquid.wetCounter",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "liquid.wet_counter"
+    },
+    {
+      "name": "LiquidBuffer.numLiquidBuffer",
+      "section": 4,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_liquid_buffer"
+    },
+    {
+      "name": "Main.liquid",
+      "section": 4,
+      "kind": "SB_LIQUID_ARR",
+      "count": "TR_WG_LIQUID_CAP",
+      "field": "liquids"
+    },
+    {
+      "name": "Main.liquidBuffer",
+      "section": 4,
+      "kind": "SB_LIQUID_BUFFER_ARR",
+      "count": "TR_WG_LIQUID_BUFFER_CAP",
+      "field": "liquid_buffer"
+    },
+    {
+      "name": "WorldGen._genRandSeed",
+      "section": 5,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "gen_rand_seed"
+    },
+    {
+      "name": "WorldGen._lastSeed",
+      "section": 5,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "last_seed"
+    }
+  ],
+  "writable": [
+    {
+      "name": "Main.caveBackStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.caveBackX",
+      "section": 0
+    },
+    {
+      "name": "Main.cloudAlpha",
+      "section": 0
+    },
+    {
+      "name": "Main.corruptBG",
+      "section": 0
+    },
+    {
+      "name": "Main.crimsonBG",
+      "section": 0
+    },
+    {
+      "name": "Main.desertBG",
+      "section": 0
+    },
+    {
+      "name": "Main.hallowBG",
+      "section": 0
+    },
+    {
+      "name": "Main.halloween",
+      "section": 0
+    },
+    {
+      "name": "Main.jungleBG",
+      "section": 0
+    },
+    {
+      "name": "Main.moonType",
+      "section": 0
+    },
+    {
+      "name": "Main.mushroomBG",
+      "section": 0
+    },
+    {
+      "name": "Main.raining",
+      "section": 0
+    },
+    {
+      "name": "Main.rockLayer",
+      "section": 0
+    },
+    {
+      "name": "Main.snowBG",
+      "section": 0
+    },
+    {
+      "name": "Main.snowMntBG",
+      "section": 0
+    },
+    {
+      "name": "Main.tileSolid",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet1",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet2",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet3",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet4",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet1",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet2",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet3",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet4",
+      "section": 0
+    },
+    {
+      "name": "Main.treeStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.treeX",
+      "section": 0
+    },
+    {
+      "name": "Main.underworldBG",
+      "section": 0
+    },
+    {
+      "name": "Main.windSpeedCurrent",
+      "section": 0
+    },
+    {
+      "name": "Main.windSpeedTarget",
+      "section": 0
+    },
+    {
+      "name": "Main.worldSurface",
+      "section": 0
+    },
+    {
+      "name": "Main.xMas",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Copper",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Iron",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Silver",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SmallConsecutivesEliminated",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SmallConsecutivesFound",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TreeTops",
+      "section": 0
+    },
+    {
+      "name": "WorldGen._lastSeed",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.corruptBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.crimson",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.crimsonBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.desertBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.destroyObject",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.gen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.generatingWorld",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.growGrassUnderground",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.hallowBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.heartCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.jungleBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mushroomBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.noTileActions",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.notTheBees",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.oceanBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.skipFramingDuringGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.snowBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterNum",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterX",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterY",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG1",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG2",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG3",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG4",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.underworldBG",
+      "section": 0
+    },
+    {
+      "name": "GenVars.JungleItemCount",
+      "section": 1
+    },
+    {
+      "name": "GenVars.JungleX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.PyrX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.PyrY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.UndergroundDesertHiveLocation",
+      "section": 1
+    },
+    {
+      "name": "GenVars.UndergroundDesertLocation",
+      "section": 1
+    },
+    {
+      "name": "GenVars.beachBordersWidth",
+      "section": 1
+    },
+    {
+      "name": "GenVars.beachSandDungeonExtraWidth",
+      "section": 1
+    },
+    {
+      "name": "GenVars.beachSandJungleExtraWidth",
+      "section": 1
+    },
+    {
+      "name": "GenVars.beachSandRandomCenter",
+      "section": 1
+    },
+    {
+      "name": "GenVars.beachSandRandomWidthRange",
+      "section": 1
+    },
+    {
+      "name": "GenVars.copper",
+      "section": 1
+    },
+    {
+      "name": "GenVars.copperBar",
+      "section": 1
+    },
+    {
+      "name": "GenVars.crimsonLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dEnteranceX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.desertHiveHigh",
+      "section": 1
+    },
+    {
+      "name": "GenVars.desertHiveLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.desertHiveLow",
+      "section": 1
+    },
+    {
+      "name": "GenVars.desertHiveRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonLocation",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonSide",
+      "section": 1
+    },
+    {
+      "name": "GenVars.evilBiomeAvoidanceMidFixer",
+      "section": 1
+    },
+    {
+      "name": "GenVars.evilBiomeBeachAvoidance",
+      "section": 1
+    },
+    {
+      "name": "GenVars.extraBastStatueCount",
+      "section": 1
+    },
+    {
+      "name": "GenVars.extraBastStatueCountMax",
+      "section": 1
+    },
+    {
+      "name": "GenVars.floatingIslandHouseX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.floatingIslandHouseY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.floatingIslandStyle",
+      "section": 1
+    },
+    {
+      "name": "GenVars.generatedShadowKey",
+      "section": 1
+    },
+    {
+      "name": "GenVars.gold",
+      "section": 1
+    },
+    {
+      "name": "GenVars.goldBar",
+      "section": 1
+    },
+    {
+      "name": "GenVars.hellChest",
+      "section": 1
+    },
+    {
+      "name": "GenVars.hellChestItem",
+      "section": 1
+    },
+    {
+      "name": "GenVars.iron",
+      "section": 1
+    },
+    {
+      "name": "GenVars.ironBar",
+      "section": 1
+    },
+    {
+      "name": "GenVars.jungleHut",
+      "section": 1
+    },
+    {
+      "name": "GenVars.jungleMaxX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.jungleMinX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.jungleOriginX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lakesBeachAvoidance",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lastDungeonHall",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lavaLine",
+      "section": 1
+    },
+    {
+      "name": "GenVars.leftBeachEnd",
+      "section": 1
+    },
+    {
+      "name": "GenVars.logX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.logY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mCaveX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mCaveY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mudWall",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mushroomBiomesPosition",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numDDoors",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numDRooms",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numDungeonPlatforms",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numIslandHouses",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numJChests",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numLakes",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numLarva",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numMCaves",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numMushroomBiomes",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numOasis",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numOceanCaveTreasure",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numOrePatch",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numPyr",
+      "section": 1
+    },
+    {
+      "name": "GenVars.numTunnels",
+      "section": 1
+    },
+    {
+      "name": "GenVars.oceanWaterForcedJungleLength",
+      "section": 1
+    },
+    {
+      "name": "GenVars.oceanWaterStartRandomMax",
+      "section": 1
+    },
+    {
+      "name": "GenVars.oceanWaterStartRandomMin",
+      "section": 1
+    },
+    {
+      "name": "GenVars.rightBeachStart",
+      "section": 1
+    },
+    {
+      "name": "GenVars.rockLayer",
+      "section": 1
+    },
+    {
+      "name": "GenVars.rockLayerHigh",
+      "section": 1
+    },
+    {
+      "name": "GenVars.rockLayerLow",
+      "section": 1
+    },
+    {
+      "name": "GenVars.silver",
+      "section": 1
+    },
+    {
+      "name": "GenVars.silverBar",
+      "section": 1
+    },
+    {
+      "name": "GenVars.skipDesertTileCheck",
+      "section": 1
+    },
+    {
+      "name": "GenVars.skyLake",
+      "section": 1
+    },
+    {
+      "name": "GenVars.skyIslandHouseCount",
+      "section": 1
+    },
+    {
+      "name": "GenVars.skyLakes",
+      "section": 1
+    },
+    {
+      "name": "GenVars.smallHolesBeachAvoidance",
+      "section": 1
+    },
+    {
+      "name": "GenVars.snowBottom",
+      "section": 1
+    },
+    {
+      "name": "GenVars.snowMaxX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.snowMinX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.snowOriginLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.snowOriginRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.snowTop",
+      "section": 1
+    },
+    {
+      "name": "GenVars.statueList",
+      "section": 1
+    },
+    {
+      "name": "GenVars.surfaceCavesBeachAvoidance",
+      "section": 1
+    },
+    {
+      "name": "GenVars.surfaceCavesBeachAvoidance2",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tunnelX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.waterLine",
+      "section": 1
+    },
+    {
+      "name": "GenVars.worldSurface",
+      "section": 1
+    },
+    {
+      "name": "GenVars.worldSurfaceHigh",
+      "section": 1
+    },
+    {
+      "name": "GenVars.worldSurfaceLow",
+      "section": 1
+    },
+    {
+      "name": "GenVars.structures",
+      "section": 2
+    },
+    {
+      "name": "Liquid.curMaxLiquid",
+      "section": 4
+    },
+    {
+      "name": "Liquid.cycles",
+      "section": 4
+    },
+    {
+      "name": "Liquid.maxLiquid",
+      "section": 4
+    },
+    {
+      "name": "Liquid.numLiquid",
+      "section": 4
+    },
+    {
+      "name": "Liquid.panicCounter",
+      "section": 4
+    },
+    {
+      "name": "Liquid.panicMode",
+      "section": 4
+    },
+    {
+      "name": "Liquid.panicY",
+      "section": 4
+    },
+    {
+      "name": "Liquid.quickFall",
+      "section": 4
+    },
+    {
+      "name": "Liquid.quickSettle",
+      "section": 4
+    },
+    {
+      "name": "Liquid.stuck",
+      "section": 4
+    },
+    {
+      "name": "Liquid.stuckAmount",
+      "section": 4
+    },
+    {
+      "name": "Liquid.stuckCount",
+      "section": 4
+    },
+    {
+      "name": "Liquid.wetCounter",
+      "section": 4
+    },
+    {
+      "name": "LiquidBuffer.numLiquidBuffer",
+      "section": 4
+    },
+    {
+      "name": "Main._rand",
+      "section": 5
+    },
+    {
+      "name": "WorldGen._genRand",
+      "section": 5
+    },
+    {
+      "name": "WorldGen._genRandSeed",
+      "section": 5
+    },
+    {
+      "name": "WorldGen._lastSeed",
+      "section": 5
+    }
+  ],
+  "unobserved_writable": [
+    {
+      "name": "Main.cloudBGActive",
+      "section": 0
+    },
+    {
+      "name": "Main.hellBackStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.iceBackStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.jungleBackStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.maxRaining",
+      "section": 0
+    },
+    {
+      "name": "Main.numClouds",
+      "section": 0
+    },
+    {
+      "name": "Main.oceanBG",
+      "section": 0
+    },
+    {
+      "name": "Main.slimeRainTime",
+      "section": 0
+    },
+    {
+      "name": "Main.worldID",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Gold",
+      "section": 0
+    },
+    {
+      "name": "WorldGen._genRandSeed",
+      "section": 0
+    },
+    {
+      "name": "Liquid.skipCount",
+      "section": 4
+    },
+    {
+      "name": "Main.liquid",
+      "section": 4
+    },
+    {
+      "name": "Main.liquidBuffer",
+      "section": 4
+    }
+  ],
+  "invariant": [
+    {
+      "name": "GoreID.Sets.LiquidDroplet",
+      "section": 0
+    },
+    {
+      "name": "GoreID.Sets.PaintedFallingLeaf",
+      "section": 0
+    },
+    {
+      "name": "GoreID.Sets.SpecialAI",
+      "section": 0
+    },
+    {
+      "name": "ItemID.Sets.DropSeedsIfInInventory",
+      "section": 0
+    },
+    {
+      "name": "ItemID.Sets.NebulaPickup",
+      "section": 0
+    },
+    {
+      "name": "ItemID.Sets.NeverAppearsAsNewInInventory",
+      "section": 0
+    },
+    {
+      "name": "ItemID.Sets.OverflowProtectionTimeOffset",
+      "section": 0
+    },
+    {
+      "name": "ItemSlot.Options.HighlightNewItems",
+      "section": 0
+    },
+    {
+      "name": "Main.ActiveWorldFileData",
+      "section": 0
+    },
+    {
+      "name": "Main.AnnouncementBoxDisabled",
+      "section": 0
+    },
+    {
+      "name": "Main.AnnouncementBoxRange",
+      "section": 0
+    },
+    {
+      "name": "Main.DiscoB",
+      "section": 0
+    },
+    {
+      "name": "Main.DiscoG",
+      "section": 0
+    },
+    {
+      "name": "Main.DiscoR",
+      "section": 0
+    },
+    {
+      "name": "Main.Setting_UseReducedMaxLiquids",
+      "section": 0
+    },
+    {
+      "name": "Main._currentGameModeInfo",
+      "section": 0
+    },
+    {
+      "name": "Main._overrideForExpertMode",
+      "section": 0
+    },
+    {
+      "name": "Main.anglerWhoFinishedToday",
+      "section": 0
+    },
+    {
+      "name": "Main.bloodMoon",
+      "section": 0
+    },
+    {
+      "name": "Main.countsAsHostForGameplay",
+      "section": 0
+    },
+    {
+      "name": "Main.dayTime",
+      "section": 0
+    },
+    {
+      "name": "Main.dedServ",
+      "section": 0
+    },
+    {
+      "name": "Main.drunkWorld",
+      "section": 0
+    },
+    {
+      "name": "Main.dungeonX",
+      "section": 0
+    },
+    {
+      "name": "Main.dungeonY",
+      "section": 0
+    },
+    {
+      "name": "Main.fastForwardTimeToDawn",
+      "section": 0
+    },
+    {
+      "name": "Main.fastForwardTimeToDusk",
+      "section": 0
+    },
+    {
+      "name": "Main.forceHalloweenForToday",
+      "section": 0
+    },
+    {
+      "name": "Main.forceXMasForToday",
+      "section": 0
+    },
+    {
+      "name": "Main.gameMenu",
+      "section": 0
+    },
+    {
+      "name": "Main.gamePaused",
+      "section": 0
+    },
+    {
+      "name": "Main.getGoodWorld",
+      "section": 0
+    },
+    {
+      "name": "Main.hardMode",
+      "section": 0
+    },
+    {
+      "name": "Main.mapEnabled",
+      "section": 0
+    },
+    {
+      "name": "Main.mapReady",
+      "section": 0
+    },
+    {
+      "name": "Main.maxDustToDraw",
+      "section": 0
+    },
+    {
+      "name": "Main.maxSectionsX",
+      "section": 0
+    },
+    {
+      "name": "Main.maxSectionsY",
+      "section": 0
+    },
+    {
+      "name": "Main.maxTilesX",
+      "section": 0
+    },
+    {
+      "name": "Main.maxTilesY",
+      "section": 0
+    },
+    {
+      "name": "Main.moonPhase",
+      "section": 0
+    },
+    {
+      "name": "Main.moondialCooldown",
+      "section": 0
+    },
+    {
+      "name": "Main.myPlayer",
+      "section": 0
+    },
+    {
+      "name": "Main.netMode",
+      "section": 0
+    },
+    {
+      "name": "Main.numStars",
+      "section": 0
+    },
+    {
+      "name": "Main.projectileIdentity",
+      "section": 0
+    },
+    {
+      "name": "Main.refreshMap",
+      "section": 0
+    },
+    {
+      "name": "Main.remixWorld",
+      "section": 0
+    },
+    {
+      "name": "Main.screenHeight",
+      "section": 0
+    },
+    {
+      "name": "Main.screenPosition",
+      "section": 0
+    },
+    {
+      "name": "Main.screenWidth",
+      "section": 0
+    },
+    {
+      "name": "Main.spawnTileX",
+      "section": 0
+    },
+    {
+      "name": "Main.spawnTileY",
+      "section": 0
+    },
+    {
+      "name": "Main.starGame",
+      "section": 0
+    },
+    {
+      "name": "Main.sundialCooldown",
+      "section": 0
+    },
+    {
+      "name": "Main.tenthAnniversaryWorld",
+      "section": 0
+    },
+    {
+      "name": "Main.tileAlch",
+      "section": 0
+    },
+    {
+      "name": "Main.tileBlendAll",
+      "section": 0
+    },
+    {
+      "name": "Main.tileBrick",
+      "section": 0
+    },
+    {
+      "name": "Main.tileCracked",
+      "section": 0
+    },
+    {
+      "name": "Main.tileCut",
+      "section": 0
+    },
+    {
+      "name": "Main.tileDungeon",
+      "section": 0
+    },
+    {
+      "name": "Main.tileFrameImportant",
+      "section": 0
+    },
+    {
+      "name": "Main.tileLargeFrames",
+      "section": 0
+    },
+    {
+      "name": "Main.tileLavaDeath",
+      "section": 0
+    },
+    {
+      "name": "Main.tileLighted",
+      "section": 0
+    },
+    {
+      "name": "Main.tileMerge",
+      "section": 0
+    },
+    {
+      "name": "Main.tileMergeDirt",
+      "section": 0
+    },
+    {
+      "name": "Main.tileMoss",
+      "section": 0
+    },
+    {
+      "name": "Main.tileNoAttach",
+      "section": 0
+    },
+    {
+      "name": "Main.tileObsidianKill",
+      "section": 0
+    },
+    {
+      "name": "Main.tilePile",
+      "section": 0
+    },
+    {
+      "name": "Main.tileRope",
+      "section": 0
+    },
+    {
+      "name": "Main.tileSand",
+      "section": 0
+    },
+    {
+      "name": "Main.tileSign",
+      "section": 0
+    },
+    {
+      "name": "Main.tileSolidTop",
+      "section": 0
+    },
+    {
+      "name": "Main.tileStone",
+      "section": 0
+    },
+    {
+      "name": "Main.tileTable",
+      "section": 0
+    },
+    {
+      "name": "Main.tileWaterDeath",
+      "section": 0
+    },
+    {
+      "name": "Main.time",
+      "section": 0
+    },
+    {
+      "name": "Main.timeItemSlotCannotBeReusedFor",
+      "section": 0
+    },
+    {
+      "name": "Main.wallDungeon",
+      "section": 0
+    },
+    {
+      "name": "Main.wallHouse",
+      "section": 0
+    },
+    {
+      "name": "Main.wallLargeFrames",
+      "section": 0
+    },
+    {
+      "name": "NPC.ShimmeredTownNPCs",
+      "section": 0
+    },
+    {
+      "name": "NPC.activeTime",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedBoss1",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedBoss2",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedBoss3",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedFrost",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedGoblins",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedGolemBoss",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedMechBoss1",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedMechBoss2",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedMechBoss3",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedPirates",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedPlantBoss",
+      "section": 0
+    },
+    {
+      "name": "NPC.downedQueenBee",
+      "section": 0
+    },
+    {
+      "name": "NPC.goldCritterChance",
+      "section": 0
+    },
+    {
+      "name": "NPCID.Sets.SpawnFromLastEmptySlot",
+      "section": 0
+    },
+    {
+      "name": "NPCID.Sets.TeleportationImmune",
+      "section": 0
+    },
+    {
+      "name": "ProjectileID.Sets.IsAGolfBall",
+      "section": 0
+    },
+    {
+      "name": "ProjectileID.Sets.NeedsUUID",
+      "section": 0
+    },
+    {
+      "name": "ProjectileID.Sets.StardustDragon",
+      "section": 0
+    },
+    {
+      "name": "ReLogic.Utilities.Vector2D.unitVector",
+      "section": 0
+    },
+    {
+      "name": "ReLogic.Utilities.Vector2D.zeroVector",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Dirt",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.GolfGrass",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Grass",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.HardenedSand",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Ice",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.JungleGrass",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.MergesWithDirtInASpecialWay",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Moss",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.MushroomGrass",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.NewWall1",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.NewWall2",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.NewWall3",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.NewWall4",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Sand",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Sandstone",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Snow",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Stone",
+      "section": 0
+    },
+    {
+      "name": "Sets.Conversion.Thorn",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Chest.chestItemSpawn",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Chest.chestItemSpawn2",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Collision.honey",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Collision.shimmer",
+      "section": 0
+    },
+    {
+      "name": "Terraria.DataStructures.Point16.Zero",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Dust.dCount",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Framing.blockStyleLookup",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Framing.centerWallFrameLookup",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Framing.lazureTileFrameNumberLookup",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Framing.phlebasTileFrameNumberLookup",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Framing.selfFrame8WayLookup",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Framing.wallFrameLookup",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Achievements.AchievementsHelper._isMining",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Biomes.CaveHouse.HouseUtils.BeelistedTiles",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Biomes.CaveHouse.HouseUtils.BlacklistedTiles",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Biomes.GraniteBiome._normalisedVectors",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.ChildSafety.Disabled",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.ChildSafety.SafeGore",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Events.BirthdayParty.GenuineParty",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Events.BirthdayParty.ManualParty",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Events.DD2Event.ArenaHitbox",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.NetModules.NetLiquidModule._changesForPlayerCache",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.PressurePlateHelper.PlayerLastPosition",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.PressurePlateHelper.PressurePlatesPressed",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TEDisplayDoll._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TEFoodPlatter._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TEHatRack._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TEItemFrame._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TELogicSensor._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TELogicSensor.inUpdateLoop",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TELogicSensor.markedIDsForRemoval",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TETeleportationPylon._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TETrainingDummy._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Tile_Entities.TEWeaponsRack._myEntityID",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Gore.goreTime",
+      "section": 0
+    },
+    {
+      "name": "Terraria.ID.TorchID.Dust",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Item.bodyType",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Item.cachedItemSpawnsByType",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Item.headType",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Item.legType",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Item.newItemDisabled",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Item.numberOfNewItems",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Map.MapHelper.maxUpdateTile",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Map.MapHelper.numUpdateTile",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Map.MapHelper.updateTileX",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Map.MapHelper.updateTileY",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._firstLeftBoostFrame",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._firstPressureFrame",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._firstRightBoostFrame",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._leftSideConnection",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._rightSideConnection",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._trackSwitchOptions",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Minecart._trackType",
+      "section": 0
+    },
+    {
+      "name": "Terraria.TileObject.Empty",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring.CurrentUser",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._GatesCurrent",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._GatesDone",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._GatesNext",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._LampsToCheck",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._PixelBoxTriggers",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._currentWireColor",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._inPumpX",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._inPumpY",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._mechTime",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._mechX",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._mechY",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._numInPump",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._numMechs",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._numOutPump",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._outPumpX",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._outPumpY",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._teleport",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._toProcess",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._wireDirectionList",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._wireList",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring._wireSkip",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring.blockPlayerTeleportationForOneIteration",
+      "section": 0
+    },
+    {
+      "name": "Terraria.Wiring.running",
+      "section": 0
+    },
+    {
+      "name": "Terraria.WorldBuilding.GenSearch.NOT_FOUND",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.AllTiles",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Ash",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.BasicChest",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.BasicChestFake",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.BasicDresser",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.BlockMergesWithMergeAllBlock",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.BlocksWaterDrawingBehindSelf",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Boulders",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.BreakableWhenPlacing",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.CanBeClearedDuringGeneration",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.CanBeClearedDuringOreRunner",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.ChecksForMerge",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Clouds",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.CommonSapling",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Corrupt",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.CrackedBricks",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Crimson",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Dirt",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Falling",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.ForcedDirtMerging",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.GemsparkFramingTypes",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.GeneralPlacementTiles",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.GetsCheckedForLeaves",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Grass",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.GrassSpecial",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.HasSlopeFrames",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.HellSpecial",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Ices",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IcesSlush",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IcesSnow",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IgnoredByGrowingSaplings",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsAContainer",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsAMechanism",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsATreeTrunk",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsATrigger",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsBeam",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsShakeable",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.IsVine",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.JungleSpecial",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.MergesWithClouds",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Mud",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.NeedsGrassFraming",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.NeedsGrassFramingDirt",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.NotReallySolid",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Ore",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.OreMergesWithMud",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Paintings",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Platforms",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.PreventsSandfall",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.PreventsTileHammeringIfOnTopOfIt",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.PreventsTileRemovalIfOnTopOfIt",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.ResetsHalfBrickPlacementAttempt",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.SlowlyDiesInWater",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Snow",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Stone",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.Torch",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.TreeSapling",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.WallsMergeWith",
+      "section": 0
+    },
+    {
+      "name": "TileID.Sets.tileMossBrick",
+      "section": 0
+    },
+    {
+      "name": "WallID.Sets.AllowsPlantsToGrow",
+      "section": 0
+    },
+    {
+      "name": "WallID.Sets.CanBeConvertedToGlowingMushroom",
+      "section": 0
+    },
+    {
+      "name": "WallID.Sets.CannotBeReplacedByWallSpread",
+      "section": 0
+    },
+    {
+      "name": "WallID.Sets.WallSpreadStopsAtAir",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.CountedTiles",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.ExploitDestroyQueue",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.IsGeneratingHardMode",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Adamantite",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Cobalt",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Mythril",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TenthAnniversaryWorldInfo.GoodPrefixIdsForAccessory",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TenthAnniversaryWorldInfo.GoodPrefixIdsForMagicWeapon",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TenthAnniversaryWorldInfo.GoodPrefixIdsForMeleeWeapon",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TenthAnniversaryWorldInfo.GoodPrefixIdsForRangedWeapon",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TenthAnniversaryWorldInfo.GoodPrefixIdsForSummonerWeapon",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.WorldGenParam_Evil",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.altarCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.catTailDistance",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.conversionRecursionDepth",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.dontStarveWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.drunkWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.everythingWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.fossilBreak",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.gem",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.getGoodWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.grassSpread",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.heartPos",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.iceCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.lastMaxTilesX",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.lastMaxTilesY",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.lavaCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.maxTileCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.maxTreeShakes",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.maxWallOut2",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeDown",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeLeft",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeRight",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeUp",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mossType",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mysticLogsEvent",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.neonMossType",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.noLiquidCheck",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.noMapUpdate",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.noTrapsWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.numTileCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.numTreeShakes",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.remixWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.rockCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.sandCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.shadowOrbCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.shadowOrbSmashed",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.shroomCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.stopDrops",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tempRemixWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tempTenthAnniversaryWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tenthAnniversaryWorldGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterMax",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileReframeCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.trapDiag",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeShakeX",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeShakeY",
+      "section": 0
+    },
+    {
+      "name": "GenVars.DDoorPos",
+      "section": 1
+    },
+    {
+      "name": "GenVars.DDoorX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.DDoorY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.JChestX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.JChestY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.LakeX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.StatuesWithTraps",
+      "section": 1
+    },
+    {
+      "name": "GenVars.crackedType",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMaxX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMaxY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMinX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMinY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomB",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomL",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomR",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomSize",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomT",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomTreasure",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dSurface",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonLake",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonPlatformX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonPlatformY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dxStrength1",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dxStrength2",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dyStrength1",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dyStrength2",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lAltarX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lAltarY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.larvaX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.larvaY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mossTile",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mossWall",
+      "section": 1
+    },
+    {
+      "name": "GenVars.oasisPosition",
+      "section": 1
+    },
+    {
+      "name": "GenVars.oasisWidth",
+      "section": 1
+    },
+    {
+      "name": "GenVars.oceanCaveTreasure",
+      "section": 1
+    },
+    {
+      "name": "GenVars.orePatchX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartXLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartXRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartYLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartYRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shimmerPosition",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tBottom",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tRooms",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tTop",
+      "section": 1
+    },
+    {
+      "name": "Main.chest",
+      "section": 3
+    },
+    {
+      "name": "Main.item",
+      "section": 3
+    },
+    {
+      "name": "Main.npc",
+      "section": 3
+    },
+    {
+      "name": "Main.projectile",
+      "section": 3
+    },
+    {
+      "name": "Main.sign",
+      "section": 3
+    },
+    {
+      "name": "TileEntity.ByID",
+      "section": 3
+    },
+    {
+      "name": "TileEntity.TileEntitiesNextID",
+      "section": 3
+    },
+    {
+      "name": "Liquid._netChangeSet",
+      "section": 4
+    },
+    {
+      "name": "Liquid._swapNetChangeSet",
+      "section": 4
+    },
+    {
+      "name": "WorldGen._postGenActions.Count",
+      "section": 4
+    },
+    {
+      "name": "WorldGen.tileReframeCount",
+      "section": 4
+    }
+  ]
+}

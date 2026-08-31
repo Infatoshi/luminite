@@ -1,0 +1,961 @@
+# DEVLOG
+
+## 2026-08-28 worldgen pass 19 integrator (Mud Caves To Grass)
+
+The serial integrator reviewed the three validated pass-19 lanes and confirmed
+their overlay hashes match the worker results before any registration. State
+bindings moved SmallConsecutivesFound, SmallConsecutivesEliminated,
+tileCounterNum/X/Y, and WorldGen.notTheBees into writable schema with
+tileCounterMax remaining invariant 20. SpreadGrass and InWorld preserve
+source bounds, lava order, tileSolid swallows, and zero RNG. The pass body
+and clump walk keep x-major grass conversion, half-open scan bounds, L/R/U/D
+flood fill, and fail-closed NotTheBees. Production objects import no malloc,
+calloc, realloc, or free.
+
+Pre-state was 30 supported IDs: 0 through 18, 25 through 28, 33, 40, 42, 44,
+46, 92, and 96. Pass 19 was registered directly in g_table. The stale
+builder file pass_register_019.c was not restored. One driver loop over all
+107 IDs now requires 0 through 19 plus those same non-prefix IDs. That is
+exactly 31 IDs. No extra ID is supported. The remaining 76 pass bodies are
+open.
+
+Normal and sanitizer coverage now includes worldgen_state, InWorld/query,
+SpreadGrass, tile clumps, and the pass-19 body. The committed accept unit
+test still names prefix [0,18) and treats pass.id 19 as unsupported; the
+Makefile compiles a prefix-20 variant and retargets that unsupported id to
+20. The committed test source is unchanged.
+
+Strict isolated pass 19 uses capture-a boundaries 0, 19, and 20 plus
+sidecars-a/p019.json. One run proves isolated `[19,20)` and prefixes
+`[0,19)` and `[0,20)`. The config supports only standard
+WorldGen.notTheBees=false. Capture-a and capture-b are recursively equal at
+boundaries 0, 19, and 20. sidecars-a and sidecars-b `p019.json` are
+byte-identical, SHA-256
+`b7cfa91573d9c21bd977aa2a2c3185e564a0609c99ccc46ba3313cb4f9420f45`.
+Oracle identity is binary
+`7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f`,
+source
+`881525c8ef3cbd8804fd3a3d32f522d7f3e57a92f1dc41c89d41e5e7b54dbd95`,
+and schema
+`f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420`.
+Roots are b000
+`7d1bcd04ea36d488ceae83abb6064c9ca6fa2f8a0fde2b9f368bbd9821b21a44`,
+b019
+`8533e8be766e5e71099f9784ed7f082619f2500d5f58f877f10fb1e37484517c`,
+and b020
+`a2e7eef8bf6bdbf38a107e8d0aa0bddf2773568138723828d57d63671c81646c`.
+
+`make -C hellstone schema-wg-check`, `test`, `test-san`, and `accept` with
+the absolute pass019-standard.conf (normal and ASan/UBSan) passed. Isolated
+RNG sidecar comparison is PASS. Pass 19 consumes zero gen and Main calls.
+
+| Pass | Oracle boundary | Draws | Final state | Proof |
+|---|---|---:|---|---|
+| 19 Mud Caves To Grass | 19 to 20 | 0 | `26de7dd5e150edda` | classic standard |
+
+Generation RNG is 0 calls, 0 draws, transcript digest
+`cbf29ce484222325`. Main stays zero calls, digest `cbf29ce484222325`,
+state `26de7dd5e150edda`. Exact b019 to b020 and b000 to b020 match
+covers tiles, packed sections, both RNG streams, and the empty sidecar
+block list. Prefix `[0,19)` still ends at Jungle with 37055533 gen draws
+and state `e7b55ceb96cfb5a8`. b020 SmallConsecutivesFound is 82955,
+SmallConsecutivesEliminated is 3095, and tileCounterNum is 20.
+
+Native C now has exact bodies for 31 of 107 passes. The remaining 76 pass
+bodies are open. The exact standard prefix is boundary 0 through
+boundary 20. Remix, drunk, NotTheBees true, and other secret-seed modes
+are not claimed. Mob AI behavior coverage remains 0%.
+
+## 2026-08-25 C# headless CPU profile
+
+`SPEC.md` defines the sim-to-oracle gates. One policy artifact must run in C
+and in the C# oracle without retraining. World generation, snapshots,
+open-loop replay, observations, action timing, policy outputs, closed-loop
+transfer, and CPU-to-CUDA results must pass exact parity gates.
+
+The initial profile was invalid. It skipped every `NPC.UpdateNPC` call. It
+also spent most of its time handling a repeated missing-font exception. The
+20 NPCs then despawned during warmup. None of those measurements remain a
+baseline.
+
+Patch `cs/strip/0031-full-headless-tick.patch` restores all 200
+`NPC.UpdateNPC` calls. It gives headless code dedicated-server fallbacks for
+font measurement, NPC frame height, gore texture size, item draw hitboxes,
+lighting, and achievements. These fallbacks preserve simulation state and
+random draws where the omitted work is visual. World generation now runs in
+dedicated-server mode and completes without the prior cloud asset fault.
+
+Patch `cs/strip/0029-tick-strip-round2.patch` now applies cleanly before
+patch 0031. It skips non-policy services and update calls for inactive gore,
+projectile, and item slots. It does not skip active entity updates. The old
+font and benchmark hunks were removed because patch 0031 owns that code.
+
+The benchmark fixture uses an idle and invulnerable player. It restores one
+shared snapshot. It then spawns the requested NPC cohort and warms up for
+4,096 game ticks. The fixture asserts that the active NPC count stays fixed.
+Only `BENCH-A` blocks inactivity despawn and new NPC creation. NPC AI,
+gravity, collision, animation state, buffs, and update bookkeeping still
+run. The timed loop does not use IPC. Frame skip 4 only groups game ticks.
+The reported rate is game ticks per second.
+
+The CPU benchmark ran on Anvil. The host has an AMD Ryzen 9 9950X3D with 16
+cores and 32 threads. The runtime was .NET 8.0.30. The oracle DLL hash was
+`7d75d90f13a3a56dcbb8e05e7046e1333839b58c3947d799209c13e1764f84fd`.
+The benchmark used seed 12345 and a small classic corruption world. Two full
+world generations produced the same tile checksum,
+`BFA259494DBB7E73`. Each snapshot used 75,925,830 bytes.
+
+The valid fixed-population sweep produced:
+
+| Active NPCs | Sample rates, steps/s | Median steps/s | Median ms/step |
+|------------:|----------------------:|---------------:|---------------:|
+| 3 | 60,747; 69,633; 67,551 | 67,551 | 0.0148 |
+| 20 | 33,323; 35,172; 34,835; 31,548; 35,184 | 34,835 | 0.0287 |
+| 100 | 10,149; 10,211; 9,855 | 10,149 | 0.0985 |
+
+The five 20-NPC samples ran for 15 seconds each. The 3-NPC and 100-NPC
+samples ran for 10 seconds each. All samples completed with zero episode
+resets. The best valid 20-NPC result was 35,184 steps/s. The 20-NPC range was
+31,548 to 35,184 steps/s. Shared-host CPU noise caused this spread. NPC count
+explains most of the scaling. The median step cost increases by about 0.87
+microseconds for each NPC between 20 and 100 NPCs.
+
+`dotnet-trace` 9.0.661903 sampled the managed game thread for 10.01 seconds
+during a separate 30-second 20-NPC run. That run reached 32,901 steps/s.
+The phase rows below are disjoint. They apply each sampled CPU share to the
+unprofiled median cost of 0.0287 ms/step.
+
+| Tick phase | CPU share | Estimated ms/step |
+|------------|----------:|------------------:|
+| `NPC.UpdateNPC` and children | 53.111% | 0.015246 |
+| `Player.Update` and children | 25.542% | 0.007332 |
+| `Main.DoUpdateInWorld` direct work | 18.341% | 0.005265 |
+| All other work | 3.006% | 0.000863 |
+
+The function rows below use exclusive sampled time. They do not overlap.
+`Main.DoUpdateInWorld` includes loop control and work that the JIT inlined
+into that function.
+
+| C# function | Exclusive CPU share | Estimated ms/step |
+|-------------|--------------------:|------------------:|
+| `NPC.VanillaAI` | 18.920% | 0.005431 |
+| `Main.DoUpdateInWorld` | 18.341% | 0.005265 |
+| `NPC.UpdateNPC_Inner` | 8.601% | 0.002469 |
+| `Collision.TileCollision` | 6.719% | 0.001929 |
+| `Item.Clone` from `Player.ItemCheckWrapped` | 6.261% | 0.001797 |
+| `Collision.SlopeCollision` | 3.499% | 0.001004 |
+| `Collision.SwitchTiles` | 3.236% | 0.000929 |
+| `NPCLoader.FindFrame` | 3.074% | 0.000882 |
+| `Player.Update` | 2.743% | 0.000788 |
+| `Collision.WetCollision` | 2.069% | 0.000594 |
+
+This is a valid profile of the current training tick. It is not a
+parity-complete Terraria tick. Existing headless patches still skip time and
+world updates, dust, vanilla NPC spawning, chest frame updates, asset loads,
+autosave, network work, visual systems, bestiary scans, and found-active NPC
+bookkeeping. The fixed benchmark also blocks spawn and despawn. Each skipped
+state path needs a parity proof or removal before this becomes the C oracle
+baseline. A sim-to-oracle parity claim still requires the gates in `SPEC.md`.
+
+The Mac strip bootstrap and the Anvil direct Release build completed with 278
+existing warnings and zero errors. The bootstrap now detects a fully applied
+strip series before it patches. This prevents repeated builds from appending
+whole-file patches. Patch order 0029, 0030, and 0031 passed. The patch
+reverse-check passed. `make test` passed both pinned C hashes. The parity
+suite still reports 26 existing skips.
+
+## 2026-08-25 Terraria architecture and asset extraction
+
+The architecture audit now lives in `SPEC.md`. It records the oracle tick
+order, fixed entity capacities, tile arrays, C subsystem map, allocation
+rules, slot handles, tModLoader boundary, random side effects, and asset
+metadata rules.
+
+The oracle inventory found 107 registered world generation passes. The main
+entity files contain about 1,152 Player fields, 286 NPC fields, 157 Item
+fields, and 88 Projectile fields. These counts are source-line proxies. They
+show the translation surface. They are not ABI counts.
+
+The C runtime will use one explicit simulation context. It will allocate
+world state at creation. It will use fixed entity pools and resettable arenas.
+The measured tick path will not allocate memory. tModLoader hooks, reflection,
+and mod object graphs stay in the oracle.
+
+`cs/tools/XnbDump` is a device-free .NET 8 extractor. It supports
+uncompressed, LZX, and LZ4 XNB containers. It decodes Color, DXT1, DXT3, and
+DXT5 textures to PNG. It writes PCM sounds to WAV. It writes unsupported
+readers and texture formats to one binary file. It writes a deterministic
+`manifest.jsonl`.
+
+The owned Steam Content tree contained 15,994 XNB files:
+
+| Container | Files |
+|-----------|------:|
+| XNBw v5 flags `0x01` | 886 |
+| XNBw v5 flags `0x80` | 5 |
+| XNBw v5 flags `0x81` | 15,103 |
+
+The full Anvil extraction produced 15,123 PNG textures, 863 PCM WAV sounds,
+five raw fonts, and three raw effects. It reported zero failures. The output
+uses 480 MB under `out/cs/assets`. A second run skipped all 15,994 files.
+
+All installed textures use the Color format. Synthetic gates covered DXT1,
+DXT3, DXT5, and LZ4. Visual checks covered `Background_0`, `Item_1`, `NPC_1`,
+`Tiles_0`, and one Bestiary icon sheet. Each image had correct dimensions and
+visible content. `Camera.wav` is stereo PCM at 44.1 kHz and 16 bits. Its
+duration is 0.418 seconds.
+
+Mac and Anvil Release builds passed with zero warnings. Anvil `make test`
+passed both pinned C hashes. The parity suite still reports 26 existing skips.
+The missing-input asset gate exits with status 2.
+
+## 2026-08-25 World-generation port program
+
+`SPEC.md` now defines the oracle-first program for the 107 registered world
+generation passes. It defines canonical pass IDs and 108 boundaries, oracle
+identity, a versioned checkpoint codec, chunk storage, byte round trips,
+fresh-process suffix closure, field-level diffs, a fixture matrix, worker
+ownership, merge barriers, and the builder launch gate.
+
+The audit invalidated the current pass labels. The live registry uses Reset
+as pass 0, Terrain as pass 1, and Dunes as pass 2. The native prototype calls
+its combined Reset and Terrain output pass 0. It also carries one RNG stream
+through Reset, Terrain, and Dunes. The live `WorldGenerator` creates fresh
+`WorldGen._genRand` and `Main.rand` streams for each registered pass. The
+existing Terrain and Dunes results therefore do not prove real pass-loop
+parity.
+
+The current tile hash, `TerraRL_Snapshot` checksum, and snapshot restore are
+not a canonical oracle contract. The hashes cover different fields. The
+snapshot omits generation globals, structure lists, tile entities, liquid
+work, random state, and many entity fields. Restore also calls spawn
+finalization and rebuilds partial entities through defaults. The new
+world-generation checkpoint path must not use those behaviors.
+
+Fable reviewed the plan against the live C#, C, and parity files. Its main
+corrections were the per-pass RNG reset, the split tile layouts and hashes,
+the invalid snapshot restore path, the registered pass indices, and the .NET
+8 host-specific floating-point cast risk. The revised plan pins Anvil x86-64
+as the canonical oracle host and makes numeric semantics part of oracle
+identity.
+
+No Grok builder wave started. Read-only pass and helper mapping can start in
+B5. C pass implementation remains blocked until checkpoint restore and suffix
+closure, the native checkpoint loader, and Reset, Terrain, and Dunes are green
+on the bootstrap matrix.
+
+## 2026-08-26 Grok world-generation census
+
+Fifteen read-only Grok tasks completed with exit status 0. They covered the
+oracle identity, five tile arrays, world-generation globals, persistent
+collections, restore and suffix behavior, numeric semantics, all registered
+passes, NPC AI, simulation metadata, and the legacy C reuse boundary.
+
+The pass registry and pass-body map cover 107 of 107 passes. The global census
+found 151 `GenVars` declarations and 160 `WorldGen` class declarations. The
+tile census accounts for five of five arrays, 15 bytes per tile, and 120 of
+120 bits. The helper census resolved 220 methods. A second classification
+assigned all 193 former unresolved names to one owner or one fail-closed
+rule. The read-only B5 ownership gate is closed.
+
+The canonical tile order is x-major with tile ID `y + x * height`. The store
+uses five arrays. It preserves all liquid, visibility, frame, slope, color,
+actuator, and wire bits. The old nine-field FNV misses eight tModLoader-only
+bits. The snapshot checksum misses more runtime state and cannot define
+checkpoint parity.
+
+The legacy C port can keep its random sample math and parts of Terrain and
+Dunes. It must replace the continuous pass RNG driver, legacy hash as a
+parity claim, and pass-time surface-map allocation. Pass implementation stays
+blocked by B2 through B4.
+
+The first write wave landed the canonical five-array C tile store. It uses
+x-major tile IDs and one 15-byte little-endian record. It keeps the old
+nine-field hash only as a named regression test. The pinned empty-world and
+legacy pass hashes did not change.
+
+The numeric core now models .NET 8 x86-64 `conv.i4` for float and double
+inputs. It handles NaN, infinity, the Int32 boundaries, and truncation toward
+zero. The legacy world-generation source moved 48 double-to-Int32 casts to
+this helper. One explicit low-16-bit helper replaces the implementation-
+defined C cast used by the surface map.
+
+The C# oracle now splits world generation into prepare, pass-range, and
+finish phases. `WorldGenerator` can run `[start, end)` and reports each
+successful boundary. Both pass RNG streams still reset inside the real pass
+loop.
+
+The new `--luminite-worldgen registry` command boots the dedicated-server
+oracle, prepares boundary 0, and writes the real registry before any pass
+runs. It rejects TerraRL environment variables, unknown config keys,
+relative paths, existing outputs, and secret seeds. Two fresh Mac processes
+produced identical 107-pass JSON. The final JSON SHA-256 was
+`ffd2824f672707b8c30d9e177808d7ac0708a29fb8c362cac8e4254d7f504a34`.
+The registry SHA-256 was
+`2a706948ba7b263939dd4aa712d2e1e5a12092affc09b3307411def282b91bf1`.
+This is a Mac smoke result. It does not freeze the Anvil identity.
+
+The same registry command then ran twice on Anvil Linux x86-64 with .NET
+8.0.30. Both fresh processes produced identical JSON with SHA-256
+`01d94d854315b1deb36b07a26ece83185a5605929d4770c247ec18cafb6bc5c9`.
+The oracle source and registry hashes match the Mac run. The Anvil binary
+SHA-256 is
+`539e850bee15e7f54601e31c93cd785da53f8f2f3c235193f7b04a6966fe2651`.
+The canonical Anvil Content SHA-256 is
+`f99024821d4b967a437abbf3c624ec1aa9348572e5dfd0fe92f7289d9d73a09f`.
+This freezes the one small classic corruption seed-12345 registry identity.
+The rest of the B0 bootstrap identity matrix remains open.
+
+The Release C# build completed with 278 existing warnings and zero errors.
+Patch 0034 reverse-check passed. Normal, ASan, and UBSan native tests passed.
+The parity harness still reports 26 skips because the checkpoint writer,
+reader, restore path, suffix runner, and C loader do not exist yet.
+
+## 2026-08-26 Anvil world-generation iteration timing
+
+Three fresh small classic corruption worlds used seed 12345 on Anvil while
+the shared host load was high. Full process wall times were 17.182, 19.500,
+and 19.300 seconds. The world-generation profiler totals were 12.581,
+14.735, and 13.941 seconds. The median full process time was 19.300 seconds.
+The median 107-pass phase time was 13.941 seconds.
+
+An incremental C# Release build took 21.503 seconds under the same load. A
+cached native Hellstone test took 0.112 seconds. A clean native build and test
+took 1.988 seconds. A current C# edit, build, and one fresh full-world check
+therefore costs about 40 seconds. A build plus two fresh full-world processes
+costs about one minute. The registry-only boundary 0 process costs about 5 to
+7 seconds.
+
+These numbers do not measure isolated pass iteration. The canonical
+checkpoint loader and suffix runner do not exist. Once they exist, measure
+restore plus one pass directly. Do not infer that number from full-world
+timing.
+
+`SPEC.md` now defines the first simulation scope. Multiplayer, public
+servers, platform services, mods, menu flow, and native Terraria save-file
+compatibility are excluded. The first tick scope also defers wiring,
+crafting, shops, housing, fishing, event scheduling, and Journey powers.
+World generation still preserves their tile and object state. Unsupported
+runtime features fail fixture creation instead of becoming silent no-ops.
+
+## 2026-08-26 Current local world-generation parity probe
+
+A fresh Anvil oracle run generated a small classic corruption world with seed
+12345. A diagnostic compared the final 107-pass oracle tile arrays with the
+current native legacy Terrain and Dunes prototype. The center was the final
+oracle spawn at tile `(2095, 208)`. This comparison measures current product
+coverage. It does not isolate a registered pass. The checkpoint loader and
+suffix runner still block pass-level attribution.
+
+| Centered window | Radius | Occupancy | Active tile type | Wall | Exact 15-byte tile |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 96 by 96 | 48 tiles | 46.105% | 46.105% | 52.279% | 40.831% |
+| 192 by 192 | 96 tiles | 52.626% | 51.096% | 51.223% | 42.852% |
+| 384 by 384 | 192 tiles | 72.773% | 56.902% | 70.545% | 46.495% |
+| Full 4200 by 1200 world | n/a | 68.968% | 33.274% | 75.762% | 24.058% |
+
+The existing 96 by 96 policy observation reports an 81.326% byte match. This
+number is invalid as a tile-parity score. The observation uses zero for both
+empty tiles and active tile type 0. It therefore aliases air and dirt. A
+future observation schema must encode activity separately or reserve a tile
+value for empty space.
+
+The native surface profile is not aligned with the oracle. Across the 384
+columns around spawn, zero columns were within five tiles of the oracle
+surface. The mean absolute error was 85.799 tiles. This points first to the
+registered pass driver, per-pass RNG reset, and base Terrain result. It is not
+only missing decoration.
+
+| Oracle depth zone | Active tile type | Exact 15-byte tile | Main missing class |
+| --- | ---: | ---: | --- |
+| Sky | 86.201% | 55.054% | Surface shape and placed objects; empty air inflates the score |
+| Surface | 12.650% | 5.980% | Terrain, beaches, biome conversion, walls, and objects |
+| Underground | 9.546% | 8.564% | Caves, material conversion, walls, ore, and structures |
+| Cavern | 26.745% | 23.236% | Carving, liquids, walls, micro-biomes, and structures |
+| Underworld | 1.809% | 1.692% | Underworld terrain, lava, buildings, objects, and cleanup |
+
+Sparse fields also inflate raw match rates. The 96 by 96 window has no liquid
+in either result, so liquid reports 100%. Shape, wire, actuator, paint, and
+visibility fields are mostly zero in both results. Their high scores do not
+prove implementation coverage.
+
+No native NPC pool or NPC tick exists. The current three-slime fixture has
+zero of three NPCs represented in native state. Mob AI behavior coverage is
+therefore 0%. A behavioral match percentage cannot be measured until native
+NPC state and one tick produce output.
+
+## 2026-08-26 Fixed-capacity simulation batch foundation
+
+Hellstone now has caller-owned fixed simulation storage in `src/sim`. Batch
+initialization binds and clears one 64-byte-aligned arena. The simulation
+module imports no `malloc`, `calloc`, `realloc`, or `free`. Spawn and reset do
+not allocate.
+
+The batch owns per-environment scalar state and fixed pools for 200 NPCs,
+1,000 projectiles, and 400 dropped items. NPC mutable fields use separate
+slot-major arrays. The physical index is `slot * environment_capacity +
+environment`, so the same slot is adjacent across environments. Immutable
+world and type data stay outside the per-environment arena. Each environment
+stores a base-world ID and its own exact `Main.rand` state.
+
+The NPC allocator matches the oracle `GetAvailableNPCSlot` scan structure.
+It scans inactive slots before replaceable slots. It supports the reverse
+scan used by `NPCID.Sets.SpawnFromLastEmptySlot`. Failure returns slot 200.
+The update loop reads active state when it reaches each slot. A new later
+slot runs in the same phase. A new earlier slot waits for the next phase.
+
+The current arena costs 89,856 bytes per environment after alignment when
+the batch has at least 32 environments. A 1,024-environment arena is 87.75
+MiB. This excludes tile overlays, observations, policy buffers, and complete
+projectile and item schemas.
+
+The new native test covers alignment, size overflow, arena bounds, slot-major
+indexing, environment isolation, reset isolation, generation changes,
+forward and reverse allocation, replaceable slots, the failure sentinel,
+and same-tick update order. Normal, ASan, and UBSan runs passed on Anvil.
+The root test passed the existing native goldens and the new pool test. The
+parity suite still has 26 expected skips.
+
+This is storage infrastructure. It does not change the 0% native NPC AI
+coverage. N0 still controls the complete checkpoint field list. `SetDefaults`,
+wet collision, spawn hooks, AI, combat, drops, and despawn remain open.
+
+## 2026-08-26 Canonical world-generation foundation
+
+B0 through B4 now pass on Anvil. The registry hash is
+`2a706948ba7b263939dd4aa712d2e1e5a12092affc09b3307411def282b91bf1`.
+The final format-2 schema hash is
+`3c8bf16862da006f80360cfa72aa6f6535ff0cbe612788723dbb27124b1acf6e`.
+It has 2,719 fields, 991 included fields, 1,728 skipped fields, and 29 exact
+object layouts. Two schema generations produced the same bytes.
+
+The oracle checkpoint codec, restore path, chunk store, first-field diff,
+effective secret-seed contract, and suffix runner pass. All 107 restored
+suffixes reach the captured final boundary. The 12-row bootstrap matrix has
+48 manifests. All use one registry, schema, oracle binary, and content
+identity. The matrix covers all world sizes, evil choices, numeric edge
+seeds, text seeds, and one celebrationmk10 effective seed.
+
+The strict C loader accepts boundaries 0, 1, 2, 3, and 107 with exact root
+digests. It rejects unknown types, wrong inheritance, wrong field order,
+wrong kinds, wrong CLR types, duplicate fields, missing fields, trailing
+bytes, and truncated generated tables. Normal, warning-clean, ASan, and
+UBSan tests pass.
+
+Native C Reset, Terrain, and Dunes match the oracle on all 12 matrix rows.
+Each pass matches from its oracle input. The chained native prefix from
+boundary 0 through boundary 3 also matches. The matcher compares 155 native
+fields and proves 403 fields invariant. It has zero unsupported fields and
+no first mismatch. Ordered structure rectangles also match.
+
+The fixed 512 MiB worldgen arena is caller-owned. Load creates it once.
+Pass execution does not allocate. Lifecycle and checkpoint-load code can
+call allocators. The fixed simulation and pass objects import none.
+
+This milestone does not complete native world generation. C implements 3 of
+107 registered passes. The other 104 pass bodies and their shared helpers
+remain open. Oracle RNG transcripts are not available. C-side draw counts
+and final RNG states are evidence for the native run only. They are not an
+oracle transcript comparison.
+
+Mob AI behavior coverage remains 0%. Fixed-capacity pools and slot allocation
+exist. NPC defaults, natural spawn, update, collision, AI, combat, drops,
+despawn, and replay do not exist in the native parity path.
+
+Canonical result:
+`out/hellstone/final-worldgen/result.json`. Its SHA-256 is
+`909386ade531f959792ef3ee3f7bdc2eb101fafba46d7c68fe0ef81bf590d13d`.
+
+## 2026-08-26 World-generation builder launch
+
+Nine Grok category jobs converted the read-only maps into staged builder
+briefs. Their pass lists contain all 107 IDs exactly once, with no duplicate
+or missing ID. They define 86 shared-owner briefs and 98 pass briefs. A
+READY category means its ownership plan is complete. It does not mean every
+brief can run before its named dependencies land.
+
+The canonical builder command is now
+`make -C hellstone accept ACCEPT_CONF=/absolute/path`. It rejects unknown
+keys, relative paths, missing fixtures, unsupported passes, and missing
+evidence. It runs a warning-clean build, native tests, the isolated range,
+the earlier native prefix, exact checkpoint matching, native RNG state and
+draw counts, and ASan plus UBSan. It reports oracle RNG transcript and draw
+comparison as unavailable.
+
+Ocean Sand, registered pass 3, now matches boundary 3 to boundary 4. The
+native prefix from boundary 0 to boundary 4 also matches. Its generation RNG
+uses 96,015 draws and ends at `695f946f83e54464` for seed 12345.
+
+Dirt Wall Backgrounds, registered pass 7, now matches boundary 7 to boundary
+8 in isolation. Its generation RNG uses 4,198 draws and ends at
+`a479e8bdab1c73a4` for seed 12345.
+
+The state owner now binds `GenVars.tunnelX`, `mCaveX`, and `mCaveY` with
+fixed capacities 50, 30, and 30. Boundary 7 loads the exact used values. The
+generated schema map reports 158 native fields, 400 proven invariants, and 0
+unsupported fields. `schema-wg-check` runs from `all` and `test`, uses
+`uv run --no-project python`, and rejects stale checked-in tables. Worldgen
+verification keeps RNG draw counts, call counts, digests, and final states.
+It does not allocate unused per-call transcript buffers.
+
+The shared terrain owner now provides the full fail-closed `TileRunner`.
+`PlaceWall` and wall framing are native owners. The focused matrix covers all
+41 TileRunner branches and all 25 named native RNG sites. A fixed seed 12345
+case pins world hash `9c55ab9eb5a8b7ed`, 103 generation draws, generation
+state `a4fd341aa6966a7e`, and generation transcript
+`c99f1f2571f5e443`. The main stream stays at zero draws. The owners import no
+allocator. Oracle RNG transcripts remain unavailable.
+
+Sand Patches, Tunnels, and Mount Caves now match boundaries 4 to 5, 5 to 6,
+and 6 to 7. Their generation RNG evidence is:
+
+| Pass | Draws | Final state |
+|---|---:|---|
+| 4 Sand Patches | 2,508,179 | `76f69a3e20582fc2` |
+| 5 Tunnels | 14,513 | `c5b54c4e399f475a` |
+| 6 Mount Caves | 780 | `e146e1b4fdb45d5c` |
+
+The native prefix from boundary 0 through boundary 8 now matches exactly.
+Pass 5 writes `tunnelX` values 705, 677, 3729, 3321, 3363, and 3375. Pass 6
+writes `mCaveX` values 1190, 2764, 1293, and 1901 and `mCaveY` values 233,
+204, 242, and 212.
+
+Rocks In Dirt, Dirt In Rocks, Clay, Small Holes, Dirt Layer Caves, and Rock
+Layer Caves now match boundaries 8 through 14. Their generation RNG evidence
+is:
+
+| Pass | Draws | Final state |
+|---|---:|---|
+| 8 Rocks In Dirt | 3,401,050 | `1646668f371be2be` |
+| 9 Dirt In Rocks | 3,699,437 | `124e7e48b16c9e3c` |
+| 10 Clay | 511,491 | `c769fd7008a8b565` |
+| 11 Small Holes | 6,981,370 | `2eb6b9515d842048` |
+| 12 Dirt Layer Caves | 626,798 | `a053c5e1e02e24be` |
+| 13 Rock Layer Caves | 6,925,766 | `a3dd54dffd383a26` |
+
+The native prefix from boundary 0 through boundary 14 matches exactly.
+
+Three independent walls briefs also pass in isolation. Dirt Rock Wall Runner
+matches boundary 42 to 43 with 129,630 generation draws. Wood Tree Walls
+matches boundary 44 to 45 with zero draws. Muds Walls In Jungle matches
+boundary 96 to 97 with 2,579 generation draws and writes jungle bounds 359
+and 1103.
+
+Clean Up Dirt matches boundary 40 to 41 with 21,412 generation draws.
+Mushrooms matches boundary 92 to 93 with 24 generation draws.
+
+Native C now has exact bodies for 19 of 107 passes: 0 through 13, 40, 42, 44,
+92, and 96. The contiguous native prefix is 14 of 107 passes through boundary
+14. The remaining 88 pass bodies are open. Mob AI behavior coverage remains
+0%.
+
+## 2026-08-27 RNG oracle sidecars and next builder wave
+
+The C# oracle now has opt-in per-pass RNG sidecars. Each sidecar records both
+pass-local streams, public call counts, internal draw counts, one site-free
+FNV-1a digest, final state digest, and 4,096-call block digests. The hot path
+does no file I/O. The oracle writes one compact JSON file after the pass. The
+checkpoint census excludes the diagnostic sink. The checkpoint payload and
+semantic digest do not include trace state.
+
+Native C keeps its existing site-aware transcript digest. It also emits the
+matching site-free digest and block digests. The old native pins do not
+change. A focused test proves that different C call-site IDs change the old
+digest but not the oracle digest. It also covers full and partial blocks and
+the two internal draws used by a large-range `Next(min,max)` call.
+
+Pass 0 is the first cross-runtime proof. Both runtimes report 60 generation
+calls, 60 generation draws, site-free digest `e849dd917593a23e`, and state
+digest `8e0cdee65341156d`. The main stream reports zero calls and zero draws.
+The native output matches the new oracle boundary exactly. Two fresh oracle
+runs produced sidecar SHA-256
+`4a77db32951dcf404afcf79cb253e5a7667feaa3e4920b08496ad759bfc611f8`.
+
+Three Grok 4.6 xhigh lanes finished on Anvil with disjoint files. The
+integrator reviewed their source, reran their tests, registered the passes,
+updated the build and acceptance tests, and ran focused ASan plus UBSan.
+
+| Pass | Oracle boundary | Draws | Final state |
+|---|---|---:|---|
+| 14 Surface Caves | 14 to 15 | 276,123 | `be79d54f0065ddad` |
+| 25 Dirt To Mud | 25 to 26 | 802,871 | `e4a7ac7a0f2aa76e` |
+| 26 Silt | 26 to 27 | 455,200 | `b1d084582339ca04` |
+| 27 Shinies | 27 to 28 | 572,654 | `58f80fd569326e81` |
+| 28 Webs | 28 to 29 | 99,035 | `33847d60a22547ea` |
+
+The native prefix from boundary 0 through boundary 15 now matches exactly.
+The full warning-as-error suite passes. Native C now has exact bodies for 24
+of 107 passes. The remaining 83 pass bodies are open. The classic seed 12345
+fixtures prove passes 25 through 28. Their remix and drunk branches have
+focused native tests but still need oracle matrix fixtures.
+
+Pass 15 stays blocked for full parity until the native path has
+`WavyCaverer`, `KillTile`, framing, liquid queue behavior, and a Constant seed
+fixture. Mob AI behavior coverage remains 0%.
+
+## 2026-08-27 deterministic worldgen capture oracle
+
+The headless oracle now clears presentation state that used unseeded RNGs.
+This includes star count, background texture arrays, and 13 WorldGen
+background style scalars. The first Reset pass overwrites every cleared
+WorldGen scalar with seeded generation RNG before any registered pass reads
+it. Patch `0039-worldgen-deterministic-presentation.patch` records the change.
+
+Two fresh classic small-world captures for seed 12345 match byte for byte at
+boundaries 0, 15, 16, 17, 18, 33, 34, 46, and 47. Their per-pass RNG sidecars
+also match byte for byte. Both diff files have zero lines. The final oracle
+binary SHA-256 is
+`a4afc5cb122619c6a2c0989c2f717bb940847c0f63f8cc3eca0daa710bf143bf`.
+The oracle identity source SHA-256 is
+`6a769cd2132bccd3ced772e62e93785f04a3d17f720c4571ea2d9a70c2136387`.
+The schema SHA-256 remains
+`3c8bf16862da006f80360cfa72aa6f6535ff0cbe612788723dbb27124b1acf6e`.
+
+## 2026-08-27 worldgen wave A integrator (passes 16, 17, 33, 46)
+
+The serial integrator reviewed the five validated lanes, reran their
+focused tests on the dependency overlay, then registered the four new
+pass bodies. Pass 15 stays unsupported. The exact native prefix remains
+boundary 0 through boundary 15.
+
+Prevalidation kept C# RNG order, conv.i4 casts, and prior mutations:
+independent snow array lengths and partial writes for pass 16, classic
+then remix cut draws for pass 16 (unit only), unchecked conv.i4 plus
+large-span two-draw throw order for pass 17, same-row partial writes for
+pass 33, and non-finite surface prior writes for pass 46. Overlay
+`make -C hellstone test` passed before registration. The large-range
+test uses pinned C# oracle literals, not values from the C function
+under test. The accept harness parses `manifest.identity` and
+`sections/identity.json` with a structure-aware parser. Duplicate keys
+fail even when values match. Sidecar `block_calls` must be literal 4096
+before execution. Native block partitioning also uses literal 4096.
+
+Four independent single-pass configs use `pass.id`, capture-a boundary 0,
+boundary 15, and each pass input/output plus its sidecars-a file. Strict
+oracle identity is binary
+`a4afc5cb122619c6a2c0989c2f717bb940847c0f63f8cc3eca0daa710bf143bf`,
+source
+`6a769cd2132bccd3ced772e62e93785f04a3d17f720c4571ea2d9a70c2136387`,
+and schema
+`3c8bf16862da006f80360cfa72aa6f6535ff0cbe612788723dbb27124b1acf6e`.
+
+The full warning-as-error suite, ASan plus UBSan, and all four accept
+commands passed. Isolated RNG sidecar comparison is PASS. The four hot
+pass objects import no malloc, calloc, realloc, or free.
+
+| Pass | Oracle boundary | Draws | Final state | Proof |
+|---|---|---:|---|---|
+| 16 Generate Ice Biome | 16 to 17 | 43,148 | `689f0ebbaaa6ab07` | classic-only |
+| 17 Grass | 17 to 18 | 40,320 | `bfb9c9d2f6fd7d46` | classic |
+| 33 Slush | 33 to 34 | 0 | `26de7dd5e150edda` | classic |
+| 46 Wet Jungle | 46 to 47 | 0 | `26de7dd5e150edda` | classic |
+
+Pass 16 remix, dungeon-side, thickness, and snow-array failure branches
+have focused unit coverage only. They are not remix or other-mode
+parity. Native C now has exact bodies for 28 of 107 passes. The
+remaining 79 pass bodies are open. Mob AI behavior coverage remains 0%.
+
+## 2026-08-27 worldgen pass 15 integrator (Wavy Caves)
+
+The serial integrator reviewed the three validated pass-15 lanes, reran
+their focused tests on the overlay, then registered pass 15. Foundation
+loads exact Constant capture-c boundaries 15 and 16, including all 25000
+primary liquid entries and all 50000 buffer entries. Census unique count
+5981 is a clue, not the gate. Tile support keeps C# prior mutations
+before CS_EXCEPTION and UNIMPLEMENTED. Wavy Caves does not prevalidate
+the path; it keeps prior RNG and tile writes. Paired tests after
+identical prior calls use the shared header constants: positive
+TR_WG15_CS_EXCEPTION is caught and the next cave runs; negative
+TR_WG_ERR_UNIMPLEMENTED, INVAL, RANGE, and OVERFLOW propagate. The
+Constant fixture does not fill the primary queue. Focused spill-buffer
+tests still pass at curMaxLiquid minus one, buffer 49997, and 49998.
+
+One driver loop over all 107 IDs requires the supported set 0 through
+17, 25 through 28, 33, 40, 42, 44, 46, 92, and 96. That is exactly 29
+IDs. No extra ID is supported. The accept unit test now uses Jungle
+(pass 18) as the remaining hole and proven prefix 18.
+
+Strict Constant isolated pass 15 uses capture-c boundaries 0, 15, and
+16 plus sidecars-c/p015.json. Strict standard isolated pass 15 uses
+capture-a boundaries 0, 15, and 16 plus sidecars-a/p015.json. The
+standard range 15 through 17 uses boundaries 0, 15, and 18. Oracle
+identity is binary
+`a4afc5cb122619c6a2c0989c2f717bb940847c0f63f8cc3eca0daa710bf143bf`,
+source
+`6a769cd2132bccd3ced772e62e93785f04a3d17f720c4571ea2d9a70c2136387`,
+and schema
+`3c8bf16862da006f80360cfa72aa6f6535ff0cbe612788723dbb27124b1acf6e`.
+
+`make -C hellstone test`, `test-san`, `schema-wg-check`, all three
+accept commands (warning-as-error plus ASan/UBSan), and allocator-import
+checks for `pass_015_support.o` and `pass_015_wavy_caves.o` passed.
+Isolated RNG sidecar comparison is PASS for both pass-15 configs. Both
+hot objects import no malloc, calloc, realloc, or free.
+
+| Pass | Oracle boundary | Draws | Final state | Proof |
+|---|---|---:|---|---|
+| 15 Wavy Caves | 15 to 16 | 26,629 | `c385e3b9077ac7b5` | Constant dont_starve |
+| 15 Wavy Caves | 15 to 16 | 0 | `26de7dd5e150edda` | classic no-op |
+
+Constant generation RNG is 26629 calls, 26629 draws, transcript digest
+`f6090ca6a0194ef1`, six 4096-call blocks, and one 2053-call block. Main
+stays zero. Exact b015 to b016 match covers all tiles, all 25000 primary
+liquid entries, all 50000 liquid-buffer entries, numLiquid,
+numLiquidBuffer, and RNG. The standard native prefix from boundary 0
+through boundary 18 matches exactly.
+
+Native C now has exact bodies for 29 of 107 passes. The remaining 78
+pass bodies are open. Remix, drunk, and other secret-seed modes are not
+claimed. Mob AI behavior coverage remains 0%.
+
+## 2026-08-27 Roslyn NPC census scaffold
+
+The checked-in scanner policy declares `policy_status` as `reviewed` and is
+fail-closed. Its SHA-256 is
+`4102b05f512c20abc545818c61b79f4e8f5f066f59788c0c98c6d4a1131b6394`.
+The test runner SHA-256 is
+`cf24cf7684813405fed51231bf5e2b43fef4de67445d56c41f24a371bcc8acab`.
+The policy pins separate base and tModLoader projects, 34 exact root
+signatures, empty unresolved allowlists, and disjoint source sets. Path and
+JSON tests reject symlink leaves, symlink ancestors, and duplicate keys.
+
+`python3 -B verify/npc_census_scanner_tests/run_tests.py` ran 14 tests on
+Anvil. Eleven passed. Three failed because the production scanner is not yet
+present: `test_production_scanner_files_exist`,
+`test_scanner_output_contract_and_determinism`, and
+`test_mutations_change_required_semantic_sections`. The missing files are
+`verify/npc_census_scan.py`,
+`verify/NpcCensusScanner/NpcCensusScanner.csproj`, and
+`verify/NpcCensusScanner/Program.cs`.
+
+This scaffold does not close N0. The production scanner must pass the
+unchanged suite and independent integration acceptance. N0 then still needs
+the Blue Slime byte schema, exact capture and restore, fixed phase boundaries,
+and two byte-identical fresh oracle captures.
+
+## 2026-08-28 worldgen pass 18 integrator (Jungle)
+
+The serial integrator reviewed the five validated pass-18 lanes and confirmed
+their overlay hashes match the worker results before any registration.
+Evidence migration was a no-op pin check. Acceptance scaling kept the V7
+structural JSON and RNG sidecar contract, raised the validated sidecar block
+capacity to 16384, and left schema version 1 `block_calls` at literal 4096.
+MudWallRunner, the Jungle body, and the extended KillTile specialization
+passed their focused `-Werror`, ASan/UBSan, and allocator-import gates.
+Pass-15 liquid spill tests at `curMaxLiquid` minus one, buffer 49997, and
+49998 remain. `TR_WG_CS_EXCEPTION` is positive 1; `TR_WG15_CS_EXCEPTION` is
+an equal alias. Pass 15 still catches that value only around WavyCaverer.
+Jungle has no source catch and propagates it.
+
+Pre-state was 29 supported IDs: 0 through 17, 25 through 28, 33, 40, 42, 44,
+46, 92, and 96. Prefix `[0,18)` already matched schema-v2 capture-a
+boundaries 0 and 18 (all five tile arrays; Main RNG zero). Pass 18 was
+registered only after that proof.
+
+Focused Jungle tests cover transient `mud_wall` (true around first-pass mud
+and the central TileRunner, false for gems and holes, cleared after the
+tunnel) and schema-v2 captured `GenVars.JungleX` pins 0 at b018 and 633 at
+b019, written at tunnel start X before KillTile.
+
+One driver loop over all 107 IDs now requires 0 through 18, 25 through 28,
+33, 40, 42, 44, 46, 92, and 96. That is exactly 30 IDs. No extra ID is
+supported. The remaining 77 pass bodies are open. The accept unit test
+compile path patches sparse pass 42 to proven prefix 19; the committed
+test source is unchanged.
+
+Strict isolated pass 18 uses capture-a boundaries 0, 18, and 19 plus
+sidecars-a/p018.json. One run proves isolated `[18,19)` and prefixes
+`[0,18)` and `[0,19)`. The boundary-only prefix config uses pass start 0,
+pass end 19, and fixtures 0 and 19. It has no oracle identity key and no
+RNG sidecar. Capture-a and capture-b are recursively equal at boundaries
+0, 18, and 19. sidecars-a and sidecars-b `p018.json` are byte-identical,
+SHA-256
+`e8b57bdc251ba9abf1517589581e0497b2b8c8d4a3e9897f10e5f7dbe9ec50fd`.
+Oracle identity is binary
+`7ff0699214352a3ab93ecbe34e425e579fd0b227ea96e70eb838e2ca57f2d35f`,
+source
+`881525c8ef3cbd8804fd3a3d32f522d7f3e57a92f1dc41c89d41e5e7b54dbd95`,
+and schema
+`f08cece4b32061b53fad735bbcd16b6f2809768fc5706a76ab483cdce6faf420`.
+Roots are b000
+`7d1bcd04ea36d488ceae83abb6064c9ca6fa2f8a0fde2b9f368bbd9821b21a44`,
+b018
+`fddbbd16ae5a904428a2ab60b88d67a138b854f897bcd294a0872179737aaa88`,
+and b019
+`8533e8be766e5e71099f9784ed7f082619f2500d5f58f877f10fb1e37484517c`.
+
+`make -C hellstone test`, `test-san`, `schema-wg-check`, both accept
+commands (normal and ASan/UBSan, each under 120 seconds), and
+allocator-import checks for `mud_wall_runner.o`, `pass_015_support.o`,
+and `pass_018_jungle.o` passed. Isolated RNG sidecar comparison is PASS.
+All three hot objects import no malloc, calloc, realloc, or free.
+
+| Pass | Oracle boundary | Draws | Final state | Proof |
+|---|---|---:|---|---|
+| 18 Jungle | 18 to 19 | 37,055,533 | `e7b55ceb96cfb5a8` | classic standard |
+
+Generation RNG is 37055533 calls, 37055533 draws, transcript digest
+`541651bb5a6b4f66`, 9046 full 4096-call blocks, and one 3117-call block
+`277029c113a4a987`. Main stays zero calls, digest `cbf29ce484222325`,
+state `26de7dd5e150edda`. Exact b018 to b019 and b000 to b019 match
+covers all five tile arrays, all 25000 primary liquid entries, all 50000
+liquid-buffer entries, numLiquid, numLiquidBuffer, all packed sections,
+both RNG streams, and all 9047 ordered gen blocks. The live primary
+liquid prefix is 80 entries; the buffer is unchanged. JungleX is 0 at
+b018 and 633 at b019.
+
+Native C now has exact bodies for 30 of 107 passes. The remaining 77 pass
+bodies are open. The exact standard prefix is boundary 0 through
+boundary 19. Remix, drunk, and other secret-seed modes are not claimed.
+Mob AI behavior coverage remains 0%.
+
+## 2026-08-29 full-port goal and pass-20 recovery
+
+SPEC.md now defines the end-to-end native single-player target. The
+completion DAG covers oracle authority, all 107 world-generation passes, the
+world-mode matrix, tick state, Blue Slime parity, all vanilla NPC families,
+scoped game systems, the shared policy ABI, batched CPU, CUDA, and
+end-to-end training. AGENTS.md now defines one fail-closed autonomous loop
+with a five-minute liveness check.
+
+World-generation recovery3 ended blocked. The 34-file Full Desert import
+validated. The Check3x2 and KillTile worker changed one required new header,
+hellstone/include/terraria/worldgen_tile_core.h, outside its declared
+allowlist. The trace worker reached its strict validator on attempt 2. Its
+capture used world name luminite-recovery3; the pinned reference used
+luminite-full-20260827. That identity value changed world_globals in
+boundary 0. It did not prove a semantic pass-20 difference.
+
+Pass 20 is not accepted. The tile-merge, tile-frame, first-difference, and
+integration jobs did not start. The NPC census did not start. Recovery4 must
+reuse only pinned validated output, add the required header to one owner, use
+the pinned reference world name, and rerun the complete external gate.
+
+## 2026-08-29 pass-20 recovery4 terminal evidence
+
+Recovery4 ended blocked before canonical integration. The import, tile-merge,
+and tile-frame lanes validated. Their successful lane repositories remain
+evidence only. Canonical source did not change.
+
+The frame-diff lane exhausted two attempts. Both attempts withheld
+`result.json` because the strict 4,200 by 1,200 comparison did not reach zero.
+The last attempt proved exact tile type, wall type, liquid, non-frame bits,
+frame number, generation RNG, Main RNG, and the three measured frame goldens.
+It found 669 `frameX` differences, 682 `frameY` differences, and 749 tiles with
+either frame-coordinate difference. The first difference is tile 1645,460:
+native frame 234,18 and oracle frame 18,36. The remaining measured types are
+0 with 31 tiles, 53 with 154 tiles, 397 with 251 tiles, and 1 with 86 tiles.
+The source-audit leftovers are type 396 with 206 tiles and type 404 with 21
+tiles. An extra `TileFrame` call changed none of the 749 tiles.
+
+Recovery5 must import only the three validated recovery4 lanes and independently
+validated frame-diff fixtures. One focused owner must close tile-core framing.
+Pass 20 remains unsupported until the exact isolated and prefix comparisons,
+sanitizers, allocator gate, RNG gate, terminal manifest, and external acceptance
+all pass.
+
+The first remaining branch is proven. At tile 1645,460, the center is type
+397. Its north neighbor is type 53 with slope 1. The oracle coerces the north
+merge value to the center type for an active non-platform neighbor with slope
+1 or 2. Native tile-core omits that later slope-coercion block. It keeps 53,
+changes it to the hardened-sand merge sentinel, and selects frame 234,18. The
+oracle keeps 397 and selects 18,36. Recovery5 must port all four surrounding
+slope-coercion rules and keep the full 749-to-zero differential gate. This one
+proven omission is not yet evidence that no second framing defect exists.
+
+## 2026-08-30 pass-20 acceptance
+
+Pass 20 Full Desert is accepted. Native C now has 32 exact pass bodies. The
+exact standard prefix is passes 0 through 20 and ends at boundary 21. The
+remaining 75 pass bodies are open. Pass 21 Floating Islands is the next serial
+prefix gate. World-mode expansion and mob AI behavior parity have not started.
+
+Recovery8 reduced the 749 frame-coordinate differences to 63 by adding the
+four surrounding slope-coercion rules. It reduced 63 to zero by matching the
+PlaceTile reset behavior. Recovery9 then passed all four jobs and all 17 stage
+validators. Its canonical validator reran a pre-integration config-absence
+check after integration. That control bug rejected a valid integration and the
+supervisor restored the prior canonical tree.
+
+Recovery10 separated immutable Recovery9 evidence validation from generator
+execution. Its final input-pin closure contains 415 exact entries. Control
+tests passed 68 of 68 cases under both real locks. The import, PlaceTile audit,
+PlaceTile, and integrator jobs all passed on attempt 1. Stage validation and
+canonical integration passed. The terminal result SHA-256 is
+`e6ccadb2d8b4dc88f9ba997b10f6117a0f0a9c98b68007c4376bf8554ea73484`.
+The integration evidence SHA-256 is
+`f95f30ae0f45feb62563cc354ec318f80d2607392b9a5129de37a8c3b09fc5b6`.
+The accepted `pass020-standard.conf` SHA-256 is
+`9de67fc5df892f6e8e3f02e9762564a78a755d00fd09f6dd1757bfdb0ee8e6fe`.
+
+The first Recovery10 watcher stopped after it treated a stage-to-integration
+state transition with no output-byte growth as a liveness failure. The
+supervisor and monitor stayed live. An independently audited resume monitor
+bound the exact process IDs, start ticks, receipt IDs, result digest, and lock
+state. It observed terminal `pass`, heartbeat state `complete` at sequence 114,
+normal process exit, absent sessions, and free locks. The generator terminal
+validator passed again after exit. The watcher defect did not change game code
+or acceptance evidence.
+
+## 2026-08-30 pass-21 acceptance
+
+Pass 21 Floating Islands is accepted. Native C now has 33 exact pass bodies.
+The exact standard prefix is passes 0 through 21 and ends at boundary 22. The
+remaining 74 pass bodies are open. Pass 22 Mushroom Patches is the next serial
+prefix gate.
+
+The original pass-21 run validated the island state, cloud tile frame, and
+cloud helper lanes on attempt 1. The Floating Islands body passed its focused,
+warning, sanitizer, repeat, and sidecar-order tests on both attempts. It marked
+both attempts failed because the closed callgraph gate classified the static
+helper name `grow_primary` as heap growth. The helper did not allocate.
+
+Recovery1 imported the exact staged outputs into an isolated repo. Grok renamed
+that helper to `place_primary_cloud`. The allocator regex stayed strict. Grok
+then registered pass 21 and created the pass-21 acceptance config. The isolated
+stage passed all 13 validators. The original integrator suite also exposed a
+control bug: a pre-integration validator read the future canonical config path.
+The repaired validator read the staged config. Its exact acceptance command
+passed isolated `[21,22)`, prefix `[0,21)`, and prefix `[0,22)` parity. The
+pass-21 sidecar reports 158,796 generation RNG draws, zero Main RNG draws, and
+generation state `5d97eaf5c8cc3479`.
+
+The atomic integrator required the exact 21-file source closure and 11 evidence
+pins under both global locks. It kept target backups and wrote a postimage
+manifest. All 13 canonical validators then passed under both locks, including
+the full test suite, sanitizers, schema identity, exact 33-pass registry,
+closed allocation callgraph, source closure, and direct acceptance command.
+The accepted `pass021-standard.conf` SHA-256 is
+`661a60e42ccd51d55223eb23c7062a4f3d1e04a610f579923e6b17a1a4d17e0c`.
+The integration result SHA-256 is
+`98d81bb27e877076ffd707003ca59a418532cfb20cc7563addd23fff76808c03`.
+The canonical validator result SHA-256 is
+`72e069082bccf4affa8e7d8ea9016562a7445a562276877840b9fc036b3102cf`.
+The terminal receipt SHA-256 is
+`58b48e88b3e5569b64d12624c435c98f1872dc7991025f066b9c7199473ef508`.
+
+## 2026-09-01 pass-22 acceptance
+
+Pass 22 Mushroom Patches is accepted. Native C now has 34 exact pass bodies.
+The exact standard prefix is passes 0 through 22 and ends at boundary 23. The
+remaining 73 pass bodies are open. Pass 23 Marble is the next serial prefix
+gate. World-mode expansion and mob AI behavior parity have not started.
+
+The original pass-22 lanes matched generation RNG, Main RNG, mushroom-biome
+coordinates, and tile types. Integration stopped on 423 tile-frame records.
+The first difference was type 70 at tile 1200,804. Native used frame 18,36.
+The oracle used frame 0,216.
+
+The isolated recovery repaired the exact TileFrame merge rules for the
+grass-special types. It repaired the mud rock-layer cardinal merge and the
+JungleSpecial frame test. It also limited the pass-15 merge checks to unset
+frames. The final mismatch count is zero. Isolated `[22,23)`, prefix `[0,22)`,
+prefix `[0,23)`, warning-clean tests, sanitizers, schema checks, and allocator
+checks passed. The pass uses 6,881,270 generation RNG draws, zero Main RNG
+draws, and generation state `8f246e0fb8e1057f`.
+
+An independent rerun of the unchanged full acceptance command passed on
+Anvil in 385.163 seconds. The accepted recovery result SHA-256 is
+`e9affe2075df2ab40c903b8fda8f0ad43c20bb7068cf870097fba791a8c93e51`.
+The independent acceptance result SHA-256 is
+`055b75d7558e1cc252382d9371bc3465ca9e85e22b9e3922cc0568090986ff17`.

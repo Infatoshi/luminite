@@ -1,0 +1,119 @@
+{
+  "mutations": [
+    {
+      "case": "method_syntax",
+      "changed_sections": [
+        "methods"
+      ],
+      "find": "public int Expression(int value) => value + 1;",
+      "name": "expression_body_to_block",
+      "replace": "public int Expression(int value) { return value + 1; }"
+    },
+    {
+      "case": "calls_fields",
+      "changed_sections": [
+        "call_sites"
+      ],
+      "find": "field += right.Run(\"x\");",
+      "name": "overload_receiver_change",
+      "replace": "field += left.Run(input);"
+    },
+    {
+      "case": "calls_fields",
+      "changed_sections": [
+        "field_access"
+      ],
+      "find": "target++;",
+      "name": "read_write_to_write",
+      "replace": "target = 1;"
+    },
+    {
+      "case": "calls_fields",
+      "changed_sections": [
+        "field_access",
+        "property_access"
+      ],
+      "find": "Property = left.Twice(field);",
+      "name": "property_write_to_field_write",
+      "replace": "field = left.Twice(field);"
+    },
+    {
+      "case": "setdefaults",
+      "changed_sections": [
+        "named_constants",
+        "setdefaults"
+      ],
+      "find": "public const short DemonEye = 2;",
+      "name": "named_constant_value",
+      "replace": "public const short DemonEye = 3;"
+    },
+    {
+      "case": "setdefaults",
+      "changed_sections": [
+        "setdefaults"
+      ],
+      "find": "&& DefaultsWorld.Remix)",
+      "name": "conditional_polarity",
+      "replace": "&& !DefaultsWorld.Remix)"
+    },
+    {
+      "case": "rng_semantics",
+      "changed_sections": [
+        "rng_sites"
+      ],
+      "find": "local.Next(max)",
+      "name": "rng_overload",
+      "replace": "local.Next(1, max)"
+    },
+    {
+      "case": "rng_semantics",
+      "changed_sections": [
+        "cfgs",
+        "rng_sites"
+      ],
+      "find": "enabled && BaseMain.rand.Next(2) == 0",
+      "name": "short_circuit_guard",
+      "replace": "enabled || BaseMain.rand.Next(2) == 0"
+    },
+    {
+      "case": "rng_semantics",
+      "changed_sections": [
+        "rng_streams"
+      ],
+      "find": "TmlMain.rand = new FixtureRandom(value);",
+      "name": "rng_stream_reassignment_target",
+      "replace": "BaseMain.rand = new FixtureRandom(value);"
+    },
+    {
+      "case": "update_spawn",
+      "changed_sections": [
+        "cfgs",
+        "spawn_rules"
+      ],
+      "find": "return 200;",
+      "name": "spawn_failure_sentinel",
+      "replace": "return 199;"
+    },
+    {
+      "case": "update_spawn",
+      "changed_sections": [
+        "cfgs",
+        "update_events"
+      ],
+      "find": "AI();\n\t\tif (collide)",
+      "name": "update_order",
+      "replace": "FindFrame();\n\t\tAI();\n\t\tif (collide)"
+    },
+    {
+      "case": "unresolved_dispatch",
+      "changed_sections": [
+        "call_sites",
+        "unresolved"
+      ],
+      "find": "dynamicTarget.Run();",
+      "name": "dynamic_call_removed",
+      "replace": "open.Run();"
+    }
+  ],
+  "schema_version": 1
+}

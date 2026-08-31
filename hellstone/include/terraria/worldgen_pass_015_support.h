@@ -1,0 +1,42 @@
+/* Registered pass 15 Wavy Caves support surface, reused by pass 22 cleanup.
+ * Queue storage types are tr_worldgen_liquid_t and tr_worldgen_liquid_buffer_t
+ * on tr_worldgen_sim_t. This header does not implement the functions.
+ *
+ * tr_worldgen_kill_tile_basic is WorldGen.KillTile with fail/effectOnly/noItem
+ * defaults. Pass 22 cleanup calls that vector on the 3x3 around type 70,
+ * including type 59 and type 70 cells. SpreadGrass 59 to 70 with repeat false
+ * stays on the landed spread-grass owner; tests here pin that vector.
+ */
+
+#ifndef TERRARIA_WORLDGEN_PASS_015_SUPPORT_H
+#define TERRARIA_WORLDGEN_PASS_015_SUPPORT_H
+
+#include "terraria/worldgen_sim.h"
+
+enum {
+    TR_WG15_OK = 0,
+    /* Source C# semantic exception (IndexOutOfRange / NullReference and
+     * equivalent). Positive 1 is not a fail-closed native error. */
+    TR_WG_CS_EXCEPTION = 1,
+    /* Compatibility alias. Equal to TR_WG_CS_EXCEPTION. Pass 15 may catch
+     * this exact positive result around one WavyCaverer invocation. Callers
+     * with no source catch, including Jungle, must propagate it unchanged. */
+    TR_WG15_CS_EXCEPTION = TR_WG_CS_EXCEPTION
+};
+
+_Static_assert(TR_WG_CS_EXCEPTION == 1, "TR_WG_CS_EXCEPTION is positive 1");
+_Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
+               "TR_WG15_CS_EXCEPTION aliases TR_WG_CS_EXCEPTION");
+
+/* Every existing negative TR_WG_ERR_* value is an uncaught fail-closed error.
+ * The pass must propagate TR_WG_ERR_UNIMPLEMENTED, INVAL, RANGE, OVERFLOW, and
+ * every other negative result. Do not map those to TR_WG_CS_EXCEPTION. */
+
+int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+int tr_worldgen_wavy_caverer(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
+                             double wave_strength_scalar, double wave_percent_scalar,
+                             int32_t steps, int32_t type);
+int tr_worldgen_pass_wavy_caves(tr_worldgen_sim_t *sim);
+
+#endif

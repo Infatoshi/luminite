@@ -1,0 +1,136 @@
+{
+  "cases": [
+    {
+      "expected_tokens": [
+        "Block",
+        "Expression",
+        "Property",
+        "Local",
+        "anonymous"
+      ],
+      "minimum_counts": {
+        "methods": 6
+      },
+      "name": "method_syntax",
+      "required_sections": [
+        "methods"
+      ],
+      "source": "fixtures/method_syntax.cs"
+    },
+    {
+      "expected_tokens": [
+        "Left.Run",
+        "Right.Run",
+        "CallExtensions.Twice",
+        "CallsAndFields.field",
+        "CallsAndFields.Property",
+        "read_write",
+        "out_write",
+        "in_read"
+      ],
+      "minimum_counts": {
+        "call_sites": 4,
+        "field_access": 8
+      },
+      "name": "calls_fields",
+      "required_sections": [
+        "call_sites",
+        "field_access",
+        "property_access"
+      ],
+      "source": "fixtures/calls_fields.cs"
+    },
+    {
+      "expected_tokens": [
+        "NPCID.BlueSlime",
+        "NPCID.GreenSlime",
+        "NPCID.DemonEye",
+        "DefaultsWorld.Remix",
+        "type_ids",
+        "residual_condition"
+      ],
+      "minimum_counts": {
+        "setdefaults": 5
+      },
+      "name": "setdefaults",
+      "required_sections": [
+        "setdefaults",
+        "named_constants"
+      ],
+      "source": "fixtures/setdefaults.cs"
+    },
+    {
+      "expected_tokens": [
+        "BaseMain.rand",
+        "TmlMain.rand",
+        "FixtureWorldGen.genRand",
+        "FixtureRandomExtensions.NextPair",
+        "thread_static",
+        "lazy",
+        "conditional"
+      ],
+      "minimum_counts": {
+        "rng_sites": 7,
+        "rng_streams": 4
+      },
+      "name": "rng_semantics",
+      "required_sections": [
+        "rng_sites",
+        "rng_streams",
+        "cfgs"
+      ],
+      "source": "fixtures/rng_semantics.cs"
+    },
+    {
+      "expected_tokens": [
+        "DoUpdateInWorld",
+        "SpawnNPC",
+        "NewNPC",
+        "GetAvailableNPCSlot",
+        "loop_back_edges",
+        "return 200",
+        "return -1"
+      ],
+      "minimum_counts": {
+        "cfgs": 5,
+        "spawn_rules": 6,
+        "update_events": 4
+      },
+      "name": "update_spawn",
+      "required_sections": [
+        "cfgs",
+        "spawn_rules",
+        "update_events"
+      ],
+      "source": "fixtures/update_spawn.cs"
+    },
+    {
+      "expected_tokens": [
+        "candidate_virtual_set",
+        "unresolved_open_world",
+        "unresolved_delegate",
+        "unresolved_dynamic",
+        "unresolved_reflection"
+      ],
+      "minimum_counts": {
+        "unresolved": 5
+      },
+      "name": "unresolved_dispatch",
+      "required_sections": [
+        "call_sites",
+        "unresolved"
+      ],
+      "source": "fixtures/unresolved_dispatch.cs"
+    }
+  ],
+  "fixture_output_contract": {
+    "required_top_level_keys": [
+      "case",
+      "mode",
+      "schema_version",
+      "sources"
+    ],
+    "schema_version": 2
+  },
+  "schema_version": 1
+}

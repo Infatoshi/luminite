@@ -1,0 +1,2998 @@
+#include "terraria/worldgen_tile_core.h"
+
+#include <string.h>
+
+#include "terraria/rng_stream.h"
+#include "terraria/tile_query.h"
+#include "terraria/wall_frame.h"
+#include "terraria/worldgen_check_3x2.h"
+#include "terraria/worldgen_pass_015_support.h"
+#include "terraria/worldgen_tile_rules.h"
+
+enum {
+    SITE_TF_FRAME_NUMBER = 5720,
+    SITE_PT_TIGHT_SMALL = 5721,
+    SITE_PT_TIGHT_VAR = 5722,
+    SITE_PO_485_MAIN = 5723,
+    TR_TILE_CLOSED_DOOR = 10,
+    TR_TILE_CLAY = 40,
+    TR_TILE_MUD = 59,
+    TR_TILE_JUNGLE_GRASS = 60,
+    TR_TILE_SNOW = 147,
+    TR_TILE_ICE = 161,
+    TR_TILE_HIVE = 225,
+    TR_TILE_EBONSTONE = 25,
+    TR_TILE_PEARLSTONE = 117,
+    TR_TILE_CRIMSTONE = 203,
+    TR_TILE_GRANITE = 368,
+    TR_TILE_MARBLE = 367,
+    TR_TILE_FOSSIL_ORE = 407,
+    TR_TILE_SNOW_CLOUD = 460
+};
+
+typedef struct tr_tile_frame_ctx {
+    bool merge_up;
+    bool merge_down;
+    bool merge_left;
+    bool merge_right;
+    int32_t reframe_count;
+} tr_tile_frame_ctx_t;
+
+static int require_sim(const tr_worldgen_sim_t *sim)
+{
+    const tr_world_t *w;
+
+    if (sim == NULL || sim->world == NULL)
+        return TR_WG_ERR_INVAL;
+    w = sim->world;
+    if (w->tile_type == NULL || w->wall_type == NULL || w->liquid == NULL
+        || w->visibility == NULL || w->state == NULL)
+        return TR_WG_ERR_INVAL;
+    if (w->width <= 0 || w->height <= 0)
+        return TR_WG_ERR_INVAL;
+    return TR_WG_OK;
+}
+
+static int32_t max_x(const tr_worldgen_sim_t *sim)
+{
+    if (sim->identity.max_tiles_x > 0)
+        return sim->identity.max_tiles_x;
+    return sim->world->width;
+}
+
+static int32_t max_y(const tr_worldgen_sim_t *sim)
+{
+    if (sim->identity.max_tiles_y > 0)
+        return sim->identity.max_tiles_y;
+    return sim->world->height;
+}
+
+static int in_array(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return x >= 0 && y >= 0 && x < w->width && y < w->height;
+}
+
+static int active_at(const tr_world_t *w, size_t id)
+{
+    return (w->state[id].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static int actuated_at(const tr_world_t *w, size_t id)
+{
+    return (w->state[id].bits & TR_STATE_ACTUATED) != 0;
+}
+
+static int nactive_at(const tr_world_t *w, size_t id)
+{
+    return active_at(w, id) && !actuated_at(w, id);
+}
+
+static int32_t slope_at(const tr_world_t *w, size_t id)
+{
+    return (int32_t)((w->state[id].bits & TR_STATE_SLOPE_MASK)
+                     >> TR_STATE_SLOPE_SHIFT);
+}
+
+static int half_at(const tr_world_t *w, size_t id)
+{
+    return (w->state[id].bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static int32_t frame_number_at(const tr_world_t *w, size_t id)
+{
+    return (int32_t)((w->state[id].bits & TR_STATE_FRAME_NUMBER_MASK)
+                     >> TR_STATE_FRAME_NUMBER_SHIFT);
+}
+
+static void set_frame_number(tr_world_t *w, size_t id, int32_t n)
+{
+    w->state[id].bits &= ~TR_STATE_FRAME_NUMBER_MASK;
+    w->state[id].bits |= ((uint32_t)n & 3u) << TR_STATE_FRAME_NUMBER_SHIFT;
+}
+
+static void set_half(tr_world_t *w, size_t id, int on)
+{
+    if (on)
+        w->state[id].bits |= TR_STATE_HALF_BLOCK;
+    else
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+}
+
+static void set_slope(tr_world_t *w, size_t id, uint32_t slope)
+{
+    uint32_t bits;
+
+    bits = w->state[id].bits;
+    bits &= ~TR_STATE_SLOPE_MASK;
+    bits |= (slope & 7u) << TR_STATE_SLOPE_SHIFT;
+    w->state[id].bits = bits;
+}
+
+static int block_type_at(const tr_world_t *w, size_t id)
+{
+    int32_t sl;
+
+    if (half_at(w, id))
+        return 1;
+    sl = slope_at(w, id);
+    if (sl > 0)
+        return sl + 1;
+    return 0;
+}
+
+static void clear_block_paint(tr_world_t *w, size_t id)
+{
+    tr_tile_color_cache_t c;
+
+    c.color = 0;
+    c.fullbright = 0;
+    c.invisible = 0;
+    tr_worldgen_use_block_colors(w, id, c);
+}
+
+static int liquid_type_at(const tr_world_t *w, size_t id)
+{
+    return (int)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+}
+
+static int is_dirt_set(int32_t type)
+{
+    return type == 0 || type == 668;
+}
+
+static int is_mud(int32_t type)
+{
+    return type == 59;
+}
+
+static int is_snow(int32_t type)
+{
+    return type == 147;
+}
+
+static int is_grass(int32_t type)
+{
+    return type == 2 || type == 23 || type == 109 || type == 199
+        || type == 477 || type == 492 || type == 633;
+}
+
+static int is_grass_special(int32_t type)
+{
+    return type == 70 || type == 60 || type == 661 || type == 662;
+}
+
+static int is_conversion_grass(int32_t type)
+{
+    return type == 2 || type == 23 || type == 109 || type == 199
+        || type == 477 || type == 492;
+}
+
+static int is_merges_dirt_special(int32_t type)
+{
+    return type == 2 || type == 23 || type == 109 || type == 199
+        || type == 477 || type == 492;
+}
+
+static int is_tile_brick(int32_t type)
+{
+    return tr_worldgen_tbl_brick(type);
+}
+
+/* TileID.Sets.Platforms. */
+static int is_platform(int32_t type)
+{
+    switch (type) {
+    case 19:
+    case 427:
+    case 435:
+    case 436:
+    case 437:
+    case 438:
+    case 439:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* TileID.Sets.Ices. */
+static int is_ice(int32_t type)
+{
+    return type == 161 || type == 163 || type == 164 || type == 200;
+}
+
+static int is_tile_merge_dirt(int32_t type)
+{
+    return tr_worldgen_tbl_merge_dirt(type);
+}
+
+static int is_moss(int32_t type)
+{
+    return tr_worldgen_tbl_moss(type);
+}
+
+static int is_moss_brick(int32_t type)
+{
+    switch (type) {
+    case 512:
+    case 513:
+    case 514:
+    case 515:
+    case 516:
+    case 517:
+    case 535:
+    case 537:
+    case 540:
+    case 626:
+    case 628:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int is_falling(int32_t type)
+{
+    switch (type) {
+    case 53:
+    case 234:
+    case 112:
+    case 116:
+    case 224:
+    case 123:
+    case 330:
+    case 331:
+    case 332:
+    case 333:
+    case 495:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int is_vine(int32_t type)
+{
+    return type == 52 || type == 382 || type == 62 || type == 115
+        || type == 205 || type == 528 || type == 636 || type == 638;
+}
+
+static int is_checks_for_merge(int32_t type)
+{
+    switch (type) {
+    case 0:
+    case 668:
+    case 2:
+    case 661:
+    case 60:
+    case 70:
+    case 199:
+    case 662:
+    case 109:
+    case 477:
+    case 492:
+    case 633:
+    case 57:
+    case 58:
+    case 75:
+    case 76:
+    case 684:
+    case 147:
+    case 161:
+    case 164:
+    case 163:
+    case 200:
+    case 162:
+    case 189:
+    case 196:
+    case 460:
+    case 224:
+    case 191:
+    case 383:
+    case 211:
+    case 225:
+    case 59:
+    case 226:
+    case 396:
+    case 397:
+    case 398:
+    case 399:
+    case 402:
+    case 400:
+    case 401:
+    case 403:
+    case 404:
+    case 234:
+    case 112:
+    case 407:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int is_desert_frame_type(int32_t type)
+{
+    switch (type) {
+    case 0:
+    case 1:
+    case 2:
+    case 40:
+    case 53:
+    case 59:
+    case 60:
+    case 70:
+    case 63:
+    case 64:
+    case 65:
+    case 66:
+    case 67:
+    case 68:
+    case 147:
+    case 161:
+    case 165:
+    case 187:
+    case 189:
+    case 196:
+    case 396:
+    case 397:
+    case 404:
+    case 484:
+    case 485:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int is_supported_frame_center(int32_t type)
+{
+    return is_desert_frame_type(type) || tr_tile_is_stone(type) || type == 668;
+}
+
+static int dirt_cardinal_needs_frame(int32_t slot)
+{
+    return slot > -1 && (is_tile_merge_dirt(slot) || is_snow(slot));
+}
+
+static int is_tile_table(int32_t type)
+{
+    return type == 14 || type == 18 || type == 87 || type == 88
+        || type == 90 || type == 101 || type == 114 || type == 469;
+}
+
+static void var3(int32_t n, int32_t *rx, int32_t *ry, int32_t x0, int32_t y0,
+                 int32_t x1, int32_t y1, int32_t x2, int32_t y2)
+{
+    if (n == 0) {
+        *rx = x0;
+        *ry = y0;
+    } else if (n == 1) {
+        *rx = x1;
+        *ry = y1;
+    } else {
+        *rx = x2;
+        *ry = y2;
+    }
+}
+
+static void merge_lookfor_dirt(int32_t my_type, int32_t *v)
+{
+    if (*v > -1 && is_dirt_set(*v))
+        *v = my_type;
+}
+
+typedef enum tr_brick_merge_exclude {
+    TR_BRICK_EXCLUDE_NONE = 0,
+    TR_BRICK_EXCLUDE_ICE,
+    TR_BRICK_EXCLUDE_SNOW,
+    TR_BRICK_EXCLUDE_ICES_SNOW,
+    TR_BRICK_EXCLUDE_MUD,
+    TR_BRICK_EXCLUDE_ASH
+} tr_brick_merge_exclude_t;
+
+static int is_ash(int32_t type)
+{
+    return type == 57;
+}
+
+static int brick_exclude_matches(tr_brick_merge_exclude_t exclude, int32_t type)
+{
+    switch (exclude) {
+    case TR_BRICK_EXCLUDE_NONE:
+        return 0;
+    case TR_BRICK_EXCLUDE_ICE:
+        return is_ice(type);
+    case TR_BRICK_EXCLUDE_SNOW:
+        return is_snow(type);
+    case TR_BRICK_EXCLUDE_ICES_SNOW:
+        return is_ice(type) || is_snow(type);
+    case TR_BRICK_EXCLUDE_MUD:
+        return is_mud(type);
+    case TR_BRICK_EXCLUDE_ASH:
+        return is_ash(type);
+    default:
+        return 0;
+    }
+}
+
+/* TileMergeAttempt(myType, tileBrick, exclude): brick neighbors stay when
+ * exclude matches. Grass-special keeps Mud; ash-grass keeps Ash. */
+static void merge_lookfor_brick_exclude(int32_t my_type, int32_t *v,
+                                        tr_brick_merge_exclude_t exclude)
+{
+    if (*v > -1 && is_tile_brick(*v) && !brick_exclude_matches(exclude, *v))
+        *v = my_type;
+}
+
+static void merge_eight_dirt(int32_t my_type, int32_t *up, int32_t *down,
+                             int32_t *left, int32_t *right, int32_t *up_left,
+                             int32_t *up_right, int32_t *down_left,
+                             int32_t *down_right)
+{
+    merge_lookfor_dirt(my_type, up);
+    merge_lookfor_dirt(my_type, down);
+    merge_lookfor_dirt(my_type, left);
+    merge_lookfor_dirt(my_type, right);
+    merge_lookfor_dirt(my_type, up_left);
+    merge_lookfor_dirt(my_type, up_right);
+    merge_lookfor_dirt(my_type, down_left);
+    merge_lookfor_dirt(my_type, down_right);
+}
+
+static void merge_eight_brick_exclude(int32_t my_type,
+                                      tr_brick_merge_exclude_t exclude,
+                                      int32_t *up, int32_t *down, int32_t *left,
+                                      int32_t *right, int32_t *up_left,
+                                      int32_t *up_right, int32_t *down_left,
+                                      int32_t *down_right)
+{
+    merge_lookfor_brick_exclude(my_type, up, exclude);
+    merge_lookfor_brick_exclude(my_type, down, exclude);
+    merge_lookfor_brick_exclude(my_type, left, exclude);
+    merge_lookfor_brick_exclude(my_type, right, exclude);
+    merge_lookfor_brick_exclude(my_type, up_left, exclude);
+    merge_lookfor_brick_exclude(my_type, up_right, exclude);
+    merge_lookfor_brick_exclude(my_type, down_left, exclude);
+    merge_lookfor_brick_exclude(my_type, down_right, exclude);
+}
+
+static void merge_eight_brick(int32_t my_type, int32_t *up, int32_t *down,
+                              int32_t *left, int32_t *right, int32_t *up_left,
+                              int32_t *up_right, int32_t *down_left,
+                              int32_t *down_right)
+{
+    merge_eight_brick_exclude(my_type, TR_BRICK_EXCLUDE_NONE, up, down, left,
+                              right, up_left, up_right, down_left, down_right);
+}
+
+/* WorldGen.TileFrame brick merge switch after Dirt attempt. */
+static void merge_brick_for_frame(int32_t num, int32_t *up, int32_t *down,
+                                  int32_t *left, int32_t *right,
+                                  int32_t *up_left, int32_t *up_right,
+                                  int32_t *down_left, int32_t *down_right)
+{
+    if (num == 147) {
+        merge_eight_brick_exclude(num, TR_BRICK_EXCLUDE_ICE, up, down, left,
+                                  right, up_left, up_right, down_left,
+                                  down_right);
+        return;
+    }
+    if (num == 161 || num == 163 || num == 164 || num == 200) {
+        merge_eight_brick_exclude(num, TR_BRICK_EXCLUDE_SNOW, up, down, left,
+                                  right, up_left, up_right, down_left,
+                                  down_right);
+        return;
+    }
+    if (num == 162) {
+        merge_eight_brick_exclude(num, TR_BRICK_EXCLUDE_ICES_SNOW, up, down,
+                                  left, right, up_left, up_right, down_left,
+                                  down_right);
+        return;
+    }
+    if (!is_tile_brick(num))
+        return;
+    if (num == 60 || num == 70 || num == 661 || num == 662) {
+        merge_eight_brick_exclude(num, TR_BRICK_EXCLUDE_MUD, up, down, left,
+                                  right, up_left, up_right, down_left,
+                                  down_right);
+        return;
+    }
+    if (num == 633) {
+        merge_eight_brick_exclude(num, TR_BRICK_EXCLUDE_ASH, up, down, left,
+                                  right, up_left, up_right, down_left,
+                                  down_right);
+        return;
+    }
+    merge_eight_brick(num, up, down, left, right, up_left, up_right, down_left,
+                      down_right);
+}
+
+static void merge_weird_nonsolid(const tr_worldgen_sim_t *sim, int32_t my_type,
+                                 int32_t *v)
+{
+    int solid;
+
+    if (*v <= -1 || *v == my_type)
+        return;
+    solid = tr_worldgen_tile_solid(sim, *v);
+    if (solid < 0) {
+        if (sim->tile_solid == NULL)
+            solid = tr_worldgen_tbl_solid(*v);
+        else
+            return;
+    }
+    if (!solid)
+        *v = -1;
+}
+
+static void merge_weird_eight(const tr_worldgen_sim_t *sim, int32_t my_type,
+                              int32_t *up, int32_t *down, int32_t *left,
+                              int32_t *right, int32_t *up_left,
+                              int32_t *up_right, int32_t *down_left,
+                              int32_t *down_right)
+{
+    merge_weird_nonsolid(sim, my_type, up);
+    merge_weird_nonsolid(sim, my_type, down);
+    merge_weird_nonsolid(sim, my_type, left);
+    merge_weird_nonsolid(sim, my_type, right);
+    merge_weird_nonsolid(sim, my_type, up_left);
+    merge_weird_nonsolid(sim, my_type, up_right);
+    merge_weird_nonsolid(sim, my_type, down_left);
+    merge_weird_nonsolid(sim, my_type, down_right);
+}
+
+static void drop_non_num(int32_t num, int32_t *v)
+{
+    if (*v > -1 && *v != num)
+        *v = -1;
+}
+
+static void merge_lookfor(int32_t my_type, int32_t lookfor, int32_t *v)
+{
+    if (*v == lookfor)
+        *v = my_type;
+}
+
+typedef enum tr_tile_core_merge_predicate {
+    TR_TILE_CORE_MERGE_PRED_MUD = 0,
+    TR_TILE_CORE_MERGE_PRED_GRASS_SPECIAL,
+    TR_TILE_CORE_MERGE_PRED_DIRT_SET,
+    TR_TILE_CORE_MERGE_PRED_ORE,
+    TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS,
+    TR_TILE_CORE_MERGE_PRED_MOSS,
+    TR_TILE_CORE_MERGE_PRED_MOSS_BRICK
+} tr_tile_core_merge_predicate_t;
+
+static int tile_core_merge_predicate_matches(tr_tile_core_merge_predicate_t pred,
+                                             int32_t value)
+{
+    switch (pred) {
+    case TR_TILE_CORE_MERGE_PRED_MUD:
+        return is_mud(value);
+    case TR_TILE_CORE_MERGE_PRED_GRASS_SPECIAL:
+        return is_grass_special(value);
+    case TR_TILE_CORE_MERGE_PRED_DIRT_SET:
+        return is_dirt_set(value);
+    case TR_TILE_CORE_MERGE_PRED_ORE:
+        return tr_tile_is_ore(value);
+    case TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS:
+        return is_conversion_grass(value);
+    case TR_TILE_CORE_MERGE_PRED_MOSS:
+        return is_moss(value);
+    case TR_TILE_CORE_MERGE_PRED_MOSS_BRICK:
+        return is_moss_brick(value);
+    default:
+        return 0;
+    }
+}
+
+static void tile_core_merge_lookfor_set(int32_t my_type,
+                                        tr_tile_core_merge_predicate_t pred,
+                                        int32_t *v)
+{
+    if (*v > -1 && tile_core_merge_predicate_matches(pred, *v))
+        *v = my_type;
+}
+
+static void tile_core_merge_eight_pred(int32_t my_type,
+                                       tr_tile_core_merge_predicate_t pred,
+                             int32_t *up, int32_t *down, int32_t *left,
+                             int32_t *right, int32_t *up_left,
+                             int32_t *up_right, int32_t *down_left,
+                             int32_t *down_right)
+{
+    tile_core_merge_lookfor_set(my_type, pred, up);
+    tile_core_merge_lookfor_set(my_type, pred, down);
+    tile_core_merge_lookfor_set(my_type, pred, left);
+    tile_core_merge_lookfor_set(my_type, pred, right);
+    tile_core_merge_lookfor_set(my_type, pred, up_left);
+    tile_core_merge_lookfor_set(my_type, pred, up_right);
+    tile_core_merge_lookfor_set(my_type, pred, down_left);
+    tile_core_merge_lookfor_set(my_type, pred, down_right);
+}
+
+static void merge_eight_val(int32_t my_type, int32_t lookfor, int32_t *up,
+                            int32_t *down, int32_t *left, int32_t *right,
+                            int32_t *up_left, int32_t *up_right,
+                            int32_t *down_left, int32_t *down_right)
+{
+    merge_lookfor(my_type, lookfor, up);
+    merge_lookfor(my_type, lookfor, down);
+    merge_lookfor(my_type, lookfor, left);
+    merge_lookfor(my_type, lookfor, right);
+    merge_lookfor(my_type, lookfor, up_left);
+    merge_lookfor(my_type, lookfor, up_right);
+    merge_lookfor(my_type, lookfor, down_left);
+    merge_lookfor(my_type, lookfor, down_right);
+}
+
+static void merge_lookfor_tile_merge(int32_t my_type, int32_t *v)
+{
+    if (*v > -1 && tr_tile_merges(my_type, *v))
+        *v = my_type;
+}
+
+static void merge_eight_tile_merge(int32_t my_type, int32_t *up, int32_t *down,
+                                  int32_t *left, int32_t *right,
+                                  int32_t *up_left, int32_t *up_right,
+                                  int32_t *down_left, int32_t *down_right)
+{
+    merge_lookfor_tile_merge(my_type, up);
+    merge_lookfor_tile_merge(my_type, down);
+    merge_lookfor_tile_merge(my_type, left);
+    merge_lookfor_tile_merge(my_type, right);
+    merge_lookfor_tile_merge(my_type, up_left);
+    merge_lookfor_tile_merge(my_type, up_right);
+    merge_lookfor_tile_merge(my_type, down_left);
+    merge_lookfor_tile_merge(my_type, down_right);
+}
+
+static int neighbor_id(const tr_world_t *w, int32_t x, int32_t y, int32_t *out)
+{
+    size_t id;
+    int32_t type;
+
+    if (!in_array(w, x, y))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    if (!active_at(w, id)) {
+        *out = -1;
+        return TR_WG_OK;
+    }
+    type = (int32_t)w->tile_type[id];
+    if (tr_tile_is_stone(type))
+        type = TR_TILE_CORE_STONE;
+    *out = type;
+    return TR_WG_OK;
+}
+
+static int32_t slope_xy(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!in_array(w, x, y))
+        return 0;
+    return slope_at(w, tr_tile_id(w, x, y));
+}
+
+static int half_xy(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!in_array(w, x, y))
+        return 0;
+    return half_at(w, tr_tile_id(w, x, y));
+}
+
+static int16_t frame_y_xy(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!in_array(w, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_y;
+}
+
+static int invis_xy(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!in_array(w, x, y))
+        return 0;
+    return (w->visibility[tr_tile_id(w, x, y)] & TR_VIS_TILE_INVISIBLE) != 0;
+}
+
+static void grass_special_frames(int32_t i, int32_t j, int32_t num, int32_t n,
+                               int32_t num32, int32_t up, int32_t down,
+                               int32_t left, int32_t right, int32_t up_left,
+                               int32_t up_right, int32_t down_left,
+                               int32_t down_right, int32_t *rx, int32_t *ry)
+{
+    if (up != num && up != num32 && (down == num || down == num32)) {
+        if (left == num32 && right == num) {
+            var3(n, rx, ry, 0, 198, 18, 198, 36, 198);
+        }
+        else if (left == num && right == num32) {
+            var3(n, rx, ry, 54, 198, 72, 198, 90, 198);
+        }
+    }
+    else if (down != num && down != num32 && (up == num || up == num32)) {
+        if (left == num32 && right == num) {
+            var3(n, rx, ry, 0, 216, 18, 216, 36, 216);
+        }
+        else if (left == num && right == num32) {
+            var3(n, rx, ry, 54, 216, 72, 216, 90, 216);
+        }
+    }
+    else if (left != num && left != num32 && (right == num || right == num32)) {
+        if (up == num32 && down == num) {
+            var3(n, rx, ry, 72, 144, 72, 162, 72, 180);
+        }
+        else if (down == num && up == num32) {
+            var3(n, rx, ry, 72, 90, 72, 108, 72, 126);
+        }
+    }
+    else if (right != num && right != num32 && (left == num || left == num32)) {
+        if (up == num32 && down == num) {
+            var3(n, rx, ry, 90, 144, 90, 162, 90, 180);
+        }
+        else if (down == num && right == up) {
+            var3(n, rx, ry, 90, 90, 90, 108, 90, 126);
+        }
+    }
+    else if (up == num && down == num && left == num && right == num) {
+        if (up_left != num && up_right != num && down_left != num && down_right != num) {
+            if (down_right == num32) {
+                var3(n, rx, ry, 108, 324, 126, 324, 144, 324);
+            }
+            else if (up_right == num32) {
+                var3(n, rx, ry, 108, 342, 126, 342, 144, 342);
+            }
+            else if (down_left == num32) {
+                var3(n, rx, ry, 108, 360, 126, 360, 144, 360);
+            }
+            else if (up_left == num32) {
+                var3(n, rx, ry, 108, 378, 126, 378, 144, 378);
+            }
+            else {
+                var3(n, rx, ry, 144, 234, 198, 234, 252, 234);
+            }
+        }
+        else if (up_left != num && down_right != num) {
+            var3(n, rx, ry, 36, 306, 54, 306, 72, 306);
+        }
+        else if (up_right != num && down_left != num) {
+            var3(n, rx, ry, 90, 306, 108, 306, 126, 306);
+        }
+        else if (up_left != num && up_right == num && down_left == num && down_right == num) {
+            var3(n, rx, ry, 54, 108, 54, 144, 54, 180);
+        }
+        else if (up_left == num && up_right != num && down_left == num && down_right == num) {
+            var3(n, rx, ry, 36, 108, 36, 144, 36, 180);
+        }
+        else if (up_left == num && up_right == num && down_left != num && down_right == num) {
+            var3(n, rx, ry, 54, 90, 54, 126, 54, 162);
+        }
+        else if (up_left == num && up_right == num && down_left == num && down_right != num) {
+            var3(n, rx, ry, 36, 90, 36, 126, 36, 162);
+        }
+    }
+    else if (up == num && down == num32 && left == num && right == num && up_left == -1 && up_right == -1) {
+        var3(n, rx, ry, 108, 18, 126, 18, 144, 18);
+    }
+    else if (up == num32 && down == num && left == num && right == num && down_left == -1 && down_right == -1) {
+        var3(n, rx, ry, 108, 36, 126, 36, 144, 36);
+    }
+    else if (up == num && down == num && left == num32 && right == num && up_right == -1 && down_right == -1) {
+        var3(n, rx, ry, 198, 0, 198, 18, 198, 36);
+    }
+    else if (up == num && down == num && left == num && right == num32 && up_left == -1 && down_left == -1) {
+        var3(n, rx, ry, 180, 0, 180, 18, 180, 36);
+    }
+    else if (up == num && down == num32 && left == num && right == num) {
+        if (up_right != -1) {
+            var3(n, rx, ry, 54, 108, 54, 144, 54, 180);
+        }
+        else if (up_left != -1) {
+            var3(n, rx, ry, 36, 108, 36, 144, 36, 180);
+        }
+    }
+    else if (up == num32 && down == num && left == num && right == num) {
+        if (down_right != -1) {
+            var3(n, rx, ry, 54, 90, 54, 126, 54, 162);
+        }
+        else if (down_left != -1) {
+            var3(n, rx, ry, 36, 90, 36, 126, 36, 162);
+        }
+    }
+    else if (up == num && down == num && left == num && right == num32) {
+        if (up_left != -1) {
+            var3(n, rx, ry, 54, 90, 54, 126, 54, 162);
+        }
+        else if (down_left != -1) {
+            var3(n, rx, ry, 54, 108, 54, 144, 54, 180);
+        }
+    }
+    else if (up == num && down == num && left == num32 && right == num) {
+        if (up_right != -1) {
+            var3(n, rx, ry, 36, 90, 36, 126, 36, 162);
+        }
+        else if (down_right != -1) {
+            var3(n, rx, ry, 36, 108, 36, 144, 36, 180);
+        }
+    }
+    else if ((up == num32 && down == num && left == num && right == num) || (up == num && down == num32 && left == num && right == num) || (up == num && down == num && left == num32 && right == num) || (up == num && down == num && left == num && right == num32)) {
+        var3(n, rx, ry, 18, 18, 36, 18, 54, 18);
+    }
+
+    if ((up == num || up == num32) && (down == num || down == num32) && (left == num || left == num32) && (right == num || right == num32)) {
+        if (up_left != num && up_left != num32 && (up_right == num || up_right == num32) && (down_left == num || down_left == num32) && (down_right == num || down_right == num32)) {
+            var3(n, rx, ry, 54, 108, 54, 144, 54, 180);
+        }
+        else if (up_right != num && up_right != num32 && (up_left == num || up_left == num32) && (down_left == num || down_left == num32) && (down_right == num || down_right == num32)) {
+            var3(n, rx, ry, 36, 108, 36, 144, 36, 180);
+        }
+        else if (down_left != num && down_left != num32 && (up_left == num || up_left == num32) && (up_right == num || up_right == num32) && (down_right == num || down_right == num32)) {
+            var3(n, rx, ry, 54, 90, 54, 126, 54, 162);
+        }
+        else if (down_right != num && down_right != num32 && (up_left == num || up_left == num32) && (down_left == num || down_left == num32) && (up_right == num || up_right == num32)) {
+            var3(n, rx, ry, 36, 90, 36, 126, 36, 162);
+        }
+    }
+
+    if (up != num32 && up != num && down == num && left != num32 && left != num && right == num && down_right != num32 && down_right != num) {
+        var3(n, rx, ry, 90, 270, 108, 270, 126, 270);
+    }
+    else if (up != num32 && up != num && down == num && left == num && right != num32 && right != num && down_left != num32 && down_left != num) {
+        var3(n, rx, ry, 144, 270, 162, 270, 180, 270);
+    }
+    else if (down != num32 && down != num && up == num && left != num32 && left != num && right == num && up_right != num32 && up_right != num) {
+        var3(n, rx, ry, 90, 288, 108, 288, 126, 288);
+    }
+    else if (down != num32 && down != num && up == num && left == num && right != num32 && right != num && up_left != num32 && up_left != num) {
+        var3(n, rx, ry, 144, 288, 162, 288, 180, 288);
+    }
+    else if (up != num && up != num32 && down == num && left == num && right == num && down_left != num && down_left != num32 && down_right != num && down_right != num32) {
+        var3(n, rx, ry, 144, 216, 198, 216, 252, 216);
+    }
+    else if (down != num && down != num32 && up == num && left == num && right == num && up_left != num && up_left != num32 && up_right != num && up_right != num32) {
+        var3(n, rx, ry, 144, 252, 198, 252, 252, 252);
+    }
+    else if (left != num && left != num32 && down == num && up == num && right == num && up_right != num && up_right != num32 && down_right != num && down_right != num32) {
+        var3(n, rx, ry, 126, 234, 180, 234, 234, 234);
+    }
+    else if (right != num && right != num32 && down == num && up == num && left == num && up_left != num && up_left != num32 && down_left != num && down_left != num32) {
+        var3(n, rx, ry, 162, 234, 216, 234, 270, 234);
+    }
+    else if (up != num32 && up != num && (down == num32 || down == num) && left == num32 && right == num32) {
+        var3(n, rx, ry, 36, 270, 54, 270, 72, 270);
+    }
+    else if (down != num32 && down != num && (up == num32 || up == num) && left == num32 && right == num32) {
+        var3(n, rx, ry, 36, 288, 54, 288, 72, 288);
+    }
+    else if (left != num32 && left != num && (right == num32 || right == num) && up == num32 && down == num32) {
+        var3(n, rx, ry, 0, 270, 0, 288, 0, 306);
+    }
+    else if (right != num32 && right != num && (left == num32 || left == num) && up == num32 && down == num32) {
+        var3(n, rx, ry, 18, 270, 18, 288, 18, 306);
+    }
+    else if (up == num && down == num32 && left == num32 && right == num32) {
+        var3(n, rx, ry, 198, 288, 216, 288, 234, 288);
+    }
+    else if (up == num32 && down == num && left == num32 && right == num32) {
+        var3(n, rx, ry, 198, 270, 216, 270, 234, 270);
+    }
+    else if (up == num32 && down == num32 && left == num && right == num32) {
+        var3(n, rx, ry, 198, 306, 216, 306, 234, 306);
+    }
+    else if (up == num32 && down == num32 && left == num32 && right == num) {
+        var3(n, rx, ry, 144, 306, 162, 306, 180, 306);
+    }
+
+    if (up != num && up != num32 && down == num && left == num && right == num) {
+        if ((down_left == num32 || down_left == num) && down_right != num32 && down_right != num) {
+            var3(n, rx, ry, 0, 324, 18, 324, 36, 324);
+        }
+        else if ((down_right == num32 || down_right == num) && down_left != num32 && down_left != num) {
+            var3(n, rx, ry, 54, 324, 72, 324, 90, 324);
+        }
+    }
+    else if (down != num && down != num32 && up == num && left == num && right == num) {
+        if ((up_left == num32 || up_left == num) && up_right != num32 && up_right != num) {
+            var3(n, rx, ry, 0, 342, 18, 342, 36, 342);
+        }
+        else if ((up_right == num32 || up_right == num) && up_left != num32 && up_left != num) {
+            var3(n, rx, ry, 54, 342, 72, 342, 90, 342);
+        }
+    }
+    else if (left != num && left != num32 && up == num && down == num && right == num) {
+        if ((up_right == num32 || up_right == num) && down_right != num32 && down_right != num) {
+            var3(n, rx, ry, 54, 360, 72, 360, 90, 360);
+        }
+        else if ((down_right == num32 || down_right == num) && up_right != num32 && up_right != num) {
+            var3(n, rx, ry, 0, 360, 18, 360, 36, 360);
+        }
+    }
+    else if (right != num && right != num32 && up == num && down == num && left == num) {
+        if ((up_left == num32 || up_left == num) && down_left != num32 && down_left != num) {
+            var3(n, rx, ry, 0, 378, 18, 378, 36, 378);
+        }
+        else if ((down_left == num32 || down_left == num) && up_left != num32 && up_left != num) {
+            var3(n, rx, ry, 54, 378, 72, 378, 90, 378);
+        }
+    }
+
+    if ((up == num || up == num32) && (down == num || down == num32) && (left == num || left == num32) && (right == num || right == num32) && up_left != -1 && up_right != -1 && down_left != -1 && down_right != -1) {
+        if ((i + j) % 2 == 1) {
+            var3(n, rx, ry, 108, 198, 126, 198, 144, 198);
+        }
+        else {
+            var3(n, rx, ry, 18, 18, 36, 18, 54, 18);
+        }
+    }
+}
+
+static void dirt_merge_frames(tr_tile_frame_ctx_t *ctx, int32_t num, int32_t n,
+                              int32_t up, int32_t down, int32_t left,
+                              int32_t right, int32_t up_left, int32_t up_right,
+                              int32_t down_left, int32_t down_right,
+                              int32_t *rx, int32_t *ry)
+{
+    if (up != -1 && down != -1 && left != -1 && right != -1) {
+        if (up == -2 && down == num && left == num && right == num) {
+            var3(n, rx, ry, 144, 108, 162, 108, 180, 108);
+            ctx->merge_up = true;
+        } else if (up == num && down == -2 && left == num && right == num) {
+            var3(n, rx, ry, 144, 90, 162, 90, 180, 90);
+            ctx->merge_down = true;
+        } else if (up == num && down == num && left == -2 && right == num) {
+            var3(n, rx, ry, 162, 126, 162, 144, 162, 162);
+            ctx->merge_left = true;
+        } else if (up == num && down == num && left == num && right == -2) {
+            var3(n, rx, ry, 144, 126, 144, 144, 144, 162);
+            ctx->merge_right = true;
+        } else if (up == -2 && down == num && left == -2 && right == num) {
+            var3(n, rx, ry, 36, 90, 36, 126, 36, 162);
+            ctx->merge_up = true;
+            ctx->merge_left = true;
+        } else if (up == -2 && down == num && left == num && right == -2) {
+            var3(n, rx, ry, 54, 90, 54, 126, 54, 162);
+            ctx->merge_up = true;
+            ctx->merge_right = true;
+        } else if (up == num && down == -2 && left == -2 && right == num) {
+            var3(n, rx, ry, 36, 108, 36, 144, 36, 180);
+            ctx->merge_down = true;
+            ctx->merge_left = true;
+        } else if (up == num && down == -2 && left == num && right == -2) {
+            var3(n, rx, ry, 54, 108, 54, 144, 54, 180);
+            ctx->merge_down = true;
+            ctx->merge_right = true;
+        } else if (up == num && down == num && left == -2 && right == -2) {
+            var3(n, rx, ry, 180, 126, 180, 144, 180, 162);
+            ctx->merge_left = true;
+            ctx->merge_right = true;
+        } else if (up == -2 && down == -2 && left == num && right == num) {
+            var3(n, rx, ry, 144, 180, 162, 180, 180, 180);
+            ctx->merge_up = true;
+            ctx->merge_down = true;
+        } else if (up == -2 && down == num && left == -2 && right == -2) {
+            var3(n, rx, ry, 198, 90, 198, 108, 198, 126);
+            ctx->merge_up = true;
+            ctx->merge_left = true;
+            ctx->merge_right = true;
+        } else if (up == num && down == -2 && left == -2 && right == -2) {
+            var3(n, rx, ry, 198, 144, 198, 162, 198, 180);
+            ctx->merge_down = true;
+            ctx->merge_left = true;
+            ctx->merge_right = true;
+        } else if (up == -2 && down == -2 && left == num && right == -2) {
+            var3(n, rx, ry, 216, 144, 216, 162, 216, 180);
+            ctx->merge_up = true;
+            ctx->merge_down = true;
+            ctx->merge_right = true;
+        } else if (up == -2 && down == -2 && left == -2 && right == num) {
+            var3(n, rx, ry, 216, 90, 216, 108, 216, 126);
+            ctx->merge_up = true;
+            ctx->merge_down = true;
+            ctx->merge_left = true;
+        } else if (up == -2 && down == -2 && left == -2 && right == -2) {
+            var3(n, rx, ry, 108, 198, 126, 198, 144, 198);
+            ctx->merge_up = true;
+            ctx->merge_down = true;
+            ctx->merge_left = true;
+            ctx->merge_right = true;
+        } else if (up == num && down == num && left == num && right == num) {
+            if (up_left == -2)
+                var3(n, rx, ry, 18, 108, 18, 144, 18, 180);
+            if (up_right == -2)
+                var3(n, rx, ry, 0, 108, 0, 144, 0, 180);
+            if (down_left == -2)
+                var3(n, rx, ry, 18, 90, 18, 126, 18, 162);
+            if (down_right == -2)
+                var3(n, rx, ry, 0, 90, 0, 126, 0, 162);
+        }
+        return;
+    }
+
+    if (!is_grass(num) && !is_grass_special(num)) {
+        if (up == -1 && down == -2 && left == num && right == num) {
+            var3(n, rx, ry, 234, 0, 252, 0, 270, 0);
+            ctx->merge_down = true;
+        } else if (up == -2 && down == -1 && left == num && right == num) {
+            var3(n, rx, ry, 234, 18, 252, 18, 270, 18);
+            ctx->merge_up = true;
+        } else if (up == num && down == num && left == -1 && right == -2) {
+            var3(n, rx, ry, 234, 36, 252, 36, 270, 36);
+            ctx->merge_right = true;
+        } else if (up == num && down == num && left == -2 && right == -1) {
+            var3(n, rx, ry, 234, 54, 252, 54, 270, 54);
+            ctx->merge_left = true;
+        }
+    }
+
+    if (up != -1 && down != -1 && left == -1 && right == num) {
+
+        if (up == -2 && down == num) {
+            var3(n, rx, ry, 72, 144, 72, 162, 72, 180);
+            ctx->merge_up = true;
+        } else if (down == -2 && up == num) {
+            var3(n, rx, ry, 72, 90, 72, 108, 72, 126);
+            ctx->merge_down = true;
+        }
+    } else if (up != -1 && down != -1 && left == num && right == -1) {
+        if (up == -2 && down == num) {
+            var3(n, rx, ry, 90, 144, 90, 162, 90, 180);
+            ctx->merge_up = true;
+        } else if (down == -2 && up == num) {
+            var3(n, rx, ry, 90, 90, 90, 108, 90, 126);
+            ctx->merge_down = true;
+        }
+    } else if (up == -1 && down == num && left != -1 && right != -1) {
+        if (left == -2 && right == num) {
+            var3(n, rx, ry, 0, 198, 18, 198, 36, 198);
+            ctx->merge_left = true;
+        } else if (right == -2 && left == num) {
+            var3(n, rx, ry, 54, 198, 72, 198, 90, 198);
+            ctx->merge_right = true;
+        }
+    } else if (up == num && down == -1 && left != -1 && right != -1) {
+        if (left == -2 && right == num) {
+            var3(n, rx, ry, 0, 216, 18, 216, 36, 216);
+            ctx->merge_left = true;
+        } else if (right == -2 && left == num) {
+            var3(n, rx, ry, 54, 216, 72, 216, 90, 216);
+            ctx->merge_right = true;
+        }
+    } else if (up != -1 && down != -1 && left == -1 && right == -1) {
+        if (up == -2 && down == -2) {
+            var3(n, rx, ry, 108, 216, 108, 234, 108, 252);
+            ctx->merge_up = true;
+            ctx->merge_down = true;
+        } else if (up == -2) {
+            var3(n, rx, ry, 126, 144, 126, 162, 126, 180);
+            ctx->merge_up = true;
+        } else if (down == -2) {
+            var3(n, rx, ry, 126, 90, 126, 108, 126, 126);
+            ctx->merge_down = true;
+        }
+    } else if (up == -1 && down == -1 && left != -1 && right != -1) {
+        if (left == -2 && right == -2) {
+            var3(n, rx, ry, 162, 198, 180, 198, 198, 198);
+            ctx->merge_left = true;
+            ctx->merge_right = true;
+        } else if (left == -2) {
+            var3(n, rx, ry, 0, 252, 18, 252, 36, 252);
+            ctx->merge_left = true;
+        } else if (right == -2) {
+            var3(n, rx, ry, 54, 252, 72, 252, 90, 252);
+            ctx->merge_right = true;
+        }
+    } else if (up == -2 && down == -1 && left == -1 && right == -1) {
+        var3(n, rx, ry, 108, 144, 108, 162, 108, 180);
+        ctx->merge_up = true;
+    } else if (up == -1 && down == -2 && left == -1 && right == -1) {
+        var3(n, rx, ry, 108, 90, 108, 108, 108, 126);
+        ctx->merge_down = true;
+    } else if (up == -1 && down == -1 && left == -2 && right == -1) {
+        var3(n, rx, ry, 0, 234, 18, 234, 36, 234);
+        ctx->merge_left = true;
+    } else if (up == -1 && down == -1 && left == -1 && right == -2) {
+        var3(n, rx, ry, 54, 234, 72, 234, 90, 234);
+        ctx->merge_right = true;
+    }
+}
+
+static void generic_frames(int32_t num, int32_t n, int32_t up, int32_t down,
+                           int32_t left, int32_t right, int32_t up_left,
+                           int32_t up_right, int32_t down_left,
+                           int32_t down_right, int32_t *rx, int32_t *ry)
+{
+    if (up == num && down == num && left == num && right == num) {
+        if (up_left != num && up_right != num)
+            var3(n, rx, ry, 108, 18, 126, 18, 144, 18);
+        else if (down_left != num && down_right != num)
+            var3(n, rx, ry, 108, 36, 126, 36, 144, 36);
+        else if (up_left != num && down_left != num)
+            var3(n, rx, ry, 180, 0, 180, 18, 180, 36);
+        else if (up_right != num && down_right != num)
+            var3(n, rx, ry, 198, 0, 198, 18, 198, 36);
+        else
+            var3(n, rx, ry, 18, 18, 36, 18, 54, 18);
+    } else if (up != num && down == num && left == num && right == num) {
+        var3(n, rx, ry, 18, 0, 36, 0, 54, 0);
+    } else if (up == num && down != num && left == num && right == num) {
+        var3(n, rx, ry, 18, 36, 36, 36, 54, 36);
+    } else if (up == num && down == num && left != num && right == num) {
+        var3(n, rx, ry, 0, 0, 0, 18, 0, 36);
+    } else if (up == num && down == num && left == num && right != num) {
+        var3(n, rx, ry, 72, 0, 72, 18, 72, 36);
+    } else if (up != num && down == num && left != num && right == num) {
+        var3(n, rx, ry, 0, 54, 36, 54, 72, 54);
+    } else if (up != num && down == num && left == num && right != num) {
+        var3(n, rx, ry, 18, 54, 54, 54, 90, 54);
+    } else if (up == num && down != num && left != num && right == num) {
+        var3(n, rx, ry, 0, 72, 36, 72, 72, 72);
+    } else if (up == num && down != num && left == num && right != num) {
+        var3(n, rx, ry, 18, 72, 54, 72, 90, 72);
+    } else if (up == num && down == num && left != num && right != num) {
+        var3(n, rx, ry, 90, 0, 90, 18, 90, 36);
+    } else if (up != num && down != num && left == num && right == num) {
+        var3(n, rx, ry, 108, 72, 126, 72, 144, 72);
+    } else if (up != num && down == num && left != num && right != num) {
+        var3(n, rx, ry, 108, 0, 126, 0, 144, 0);
+    } else if (up == num && down != num && left != num && right != num) {
+        var3(n, rx, ry, 108, 54, 126, 54, 144, 54);
+    } else if (up != num && down != num && left != num && right == num) {
+        var3(n, rx, ry, 162, 0, 162, 18, 162, 36);
+    } else if (up != num && down != num && left == num && right != num) {
+        var3(n, rx, ry, 216, 0, 216, 18, 216, 36);
+    } else if (up != num && down != num && left != num && right != num) {
+        var3(n, rx, ry, 162, 54, 180, 54, 198, 54);
+    }
+}
+
+
+static int tile_frame(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                      int32_t i, int32_t j, int reset_frame);
+
+static int maybe_reframe_cardinals(tr_worldgen_sim_t *sim,
+                                   tr_tile_frame_ctx_t *ctx, int32_t i,
+                                   int32_t j, int16_t old_x, int16_t old_y,
+                                   int16_t new_x, int16_t new_y)
+{
+    int rc;
+
+    if (!((new_x != old_x && new_y != old_y && old_x >= 0 && old_y >= 0)))
+        return TR_WG_OK;
+    ctx->reframe_count++;
+    if (ctx->reframe_count < 25) {
+        bool mu = ctx->merge_up;
+        bool md = ctx->merge_down;
+        bool ml = ctx->merge_left;
+        bool mr = ctx->merge_right;
+
+        rc = tile_frame(sim, ctx, i - 1, j, 0);
+        if (rc < 0)
+            return rc;
+        rc = tile_frame(sim, ctx, i + 1, j, 0);
+        if (rc < 0)
+            return rc;
+        rc = tile_frame(sim, ctx, i, j - 1, 0);
+        if (rc < 0)
+            return rc;
+        rc = tile_frame(sim, ctx, i, j + 1, 0);
+        if (rc < 0)
+            return rc;
+        ctx->merge_up = mu;
+        ctx->merge_down = md;
+        ctx->merge_left = ml;
+        ctx->merge_right = mr;
+    }
+    ctx->reframe_count--;
+    return TR_WG_OK;
+}
+
+static int frame_dirt_cardinal(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                               int32_t x, int32_t y, int32_t *slot,
+                               bool *merge_flag)
+{
+    int rc;
+
+    if (*slot <= -1 || (!is_tile_merge_dirt(*slot) && !is_snow(*slot)))
+        return TR_WG_OK;
+    rc = tile_frame(sim, ctx, x, y, 0);
+    if (rc < 0)
+        return rc;
+    if (*merge_flag)
+        *slot = TR_TILE_CORE_DIRT;
+    return TR_WG_OK;
+}
+
+static int merge_frametest(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                           int32_t i, int32_t j, int32_t my, int32_t look,
+                           int32_t *up, int32_t *down, int32_t *left,
+                           int32_t *right, int32_t *up_left, int32_t *up_right,
+                           int32_t *down_left, int32_t *down_right)
+{
+    int rc;
+
+    if (*up == look) {
+        rc = tile_frame(sim, ctx, i, j - 1, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_down)
+            *up = my;
+    }
+    if (*down == look) {
+        rc = tile_frame(sim, ctx, i, j + 1, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_up)
+            *down = my;
+    }
+    if (*left == look) {
+        rc = tile_frame(sim, ctx, i - 1, j, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_right)
+            *left = my;
+    }
+    if (*right == look) {
+        rc = tile_frame(sim, ctx, i + 1, j, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_left)
+            *right = my;
+    }
+    if (*up_left == look)
+        *up_left = my;
+    if (*up_right == look)
+        *up_right = my;
+    if (*down_left == look)
+        *down_left = my;
+    if (*down_right == look)
+        *down_right = my;
+    return TR_WG_OK;
+}
+
+/*
+ * TileID.Sets.MergesWithClouds is {196, 460}. Type 189 frametests those
+ * neighbors. Standard pass-21 framing supports 196. Type 460 is snow-cloud
+ * and is fail-closed before the recursive TileFrame.
+ */
+static int merge_frametest_clouds(tr_worldgen_sim_t *sim,
+                                  tr_tile_frame_ctx_t *ctx, int32_t i,
+                                  int32_t j, int32_t my, int32_t *up,
+                                  int32_t *down, int32_t *left, int32_t *right,
+                                  int32_t *up_left, int32_t *up_right,
+                                  int32_t *down_left, int32_t *down_right)
+{
+    int rc;
+
+    if (*up == TR_TILE_SNOW_CLOUD || *down == TR_TILE_SNOW_CLOUD
+        || *left == TR_TILE_SNOW_CLOUD || *right == TR_TILE_SNOW_CLOUD)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    rc = merge_frametest(sim, ctx, i, j, my, TR_TILE_CORE_RAIN_CLOUD, up, down,
+                         left, right, up_left, up_right, down_left,
+                         down_right);
+    if (rc < 0)
+        return rc;
+    if (*up_left == TR_TILE_SNOW_CLOUD)
+        *up_left = my;
+    if (*up_right == TR_TILE_SNOW_CLOUD)
+        *up_right = my;
+    if (*down_left == TR_TILE_SNOW_CLOUD)
+        *down_left = my;
+    if (*down_right == TR_TILE_SNOW_CLOUD)
+        *down_right = my;
+    return TR_WG_OK;
+}
+
+static int can_kill_tile_basic(const tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    size_t above;
+    int32_t type;
+    int32_t atype;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (!active_at(w, id))
+        return 0;
+    type = (int32_t)w->tile_type[id];
+    if (type == 10)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    if (type == 138 || type == 484 || type == 664 || type == 665)
+        return 1;
+    if (y >= 1 && in_array(w, x, y - 1)) {
+        above = tr_tile_id(w, x, y - 1);
+        if (active_at(w, above)) {
+            atype = (int32_t)w->tile_type[above];
+            switch (atype) {
+            case 5:
+            case 21:
+            case 26:
+            case 72:
+            case 77:
+            case 88:
+            case 323:
+            case 467:
+            case 488:
+            case 470:
+            case 475:
+            case 441:
+            case 468:
+                if (atype != type)
+                    return 0;
+                break;
+            default:
+                break;
+            }
+        }
+    }
+    return 1;
+}
+
+int tr_worldgen_can_pound_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    int32_t type;
+    int ck;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    w = sim->world;
+    if (!in_array(w, x, y) || !in_array(w, x, y - 1) || !in_array(w, x, y + 1))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    type = (int32_t)w->tile_type[id];
+    switch (type) {
+    case 10:
+    case 48:
+    case 137:
+    case 138:
+    case 232:
+    case 380:
+    case 387:
+    case 388:
+    case 476:
+    case 484:
+    case 664:
+    case 665:
+        return 0;
+    default:
+        break;
+    }
+    if (sim->gen && (type == 190 || type == 30))
+        return 0;
+    if (active_at(w, tr_tile_id(w, x, y - 1))) {
+        switch (w->tile_type[tr_tile_id(w, x, y - 1)]) {
+        case 21:
+        case 26:
+        case 77:
+        case 88:
+        case 235:
+        case 237:
+        case 441:
+        case 467:
+        case 468:
+        case 470:
+        case 475:
+        case 488:
+        case 597:
+            return 0;
+        default:
+            break;
+        }
+    }
+    ck = can_kill_tile_basic(sim, x, y);
+    if (ck < 0)
+        return ck;
+    return ck;
+}
+
+int tr_worldgen_smooth_slope(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                             int apply_to_neighbors)
+{
+    tr_world_t *w;
+    size_t id;
+    int rc;
+    int pound;
+    int sloped;
+    int flag;
+    int flag2;
+    int flag3;
+    int flag4;
+    int flag5;
+    int packed;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (apply_to_neighbors) {
+        rc = tr_worldgen_smooth_slope(sim, x + 1, y, 0);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_smooth_slope(sim, x - 1, y, 0);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_smooth_slope(sim, x, y + 1, 0);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_smooth_slope(sim, x, y - 1, 0);
+        if (rc < 0)
+            return rc;
+    }
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_CS_EXCEPTION;
+    pound = tr_worldgen_can_pound_tile(sim, x, y);
+    if (pound < 0)
+        return pound;
+    sloped = tr_worldgen_solid_or_sloped_tile(sim, x, y);
+    if (sloped < 0)
+        return sloped;
+    if (!pound || !sloped)
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    flag = !tr_worldgen_tile_empty(sim, x, y - 1);
+    sloped = tr_worldgen_solid_or_sloped_tile(sim, x, y - 1);
+    if (sloped < 0)
+        return sloped;
+    flag2 = !sloped && flag;
+    sloped = tr_worldgen_solid_or_sloped_tile(sim, x, y + 1);
+    if (sloped < 0)
+        return sloped;
+    flag3 = sloped;
+    sloped = tr_worldgen_solid_or_sloped_tile(sim, x - 1, y);
+    if (sloped < 0)
+        return sloped;
+    flag4 = sloped;
+    sloped = tr_worldgen_solid_or_sloped_tile(sim, x + 1, y);
+    if (sloped < 0)
+        return sloped;
+    flag5 = sloped;
+    packed = ((flag ? 1 : 0) << 3) | ((flag3 ? 1 : 0) << 2)
+        | ((flag4 ? 1 : 0) << 1) | (flag5 ? 1 : 0);
+    switch (packed) {
+    case 10:
+        if (!flag2) {
+            set_half(w, id, 0);
+            set_slope(w, id, 3);
+        }
+        break;
+    case 9:
+        if (!flag2) {
+            set_half(w, id, 0);
+            set_slope(w, id, 4);
+        }
+        break;
+    case 6:
+        set_half(w, id, 0);
+        set_slope(w, id, 1);
+        break;
+    case 5:
+        set_half(w, id, 0);
+        set_slope(w, id, 2);
+        break;
+    case 4:
+        set_slope(w, id, 0);
+        set_half(w, id, 1);
+        break;
+    default:
+        set_half(w, id, 0);
+        set_slope(w, id, 0);
+        break;
+    }
+    return TR_WG_OK;
+}
+
+static int get_stalagtite_style(const tr_world_t *w, int32_t x, int32_t y,
+                                int32_t *style)
+{
+    int32_t fx;
+    int32_t bucket;
+
+    fx = w->state[tr_tile_id(w, x, y)].frame_x;
+    bucket = fx / 54;
+    switch (bucket) {
+    case 0:
+        *style = 7;
+        return 1;
+    case 1:
+        *style = 0;
+        return 1;
+    case 4:
+        *style = 1;
+        return 1;
+    case 5:
+        *style = 2;
+        return 1;
+    case 6:
+        *style = 3;
+        return 1;
+    case 7:
+        *style = 4;
+        return 1;
+    case 8:
+        *style = 5;
+        return 1;
+    case 9:
+        *style = 6;
+        return 1;
+    case 10:
+        *style = 8;
+        return 1;
+    case 11:
+        *style = 9;
+        return 1;
+    case 12:
+        *style = 10;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int get_desired_stalagtite_style(const tr_worldgen_sim_t *sim, int32_t x,
+                                        int32_t j, int32_t *desired,
+                                        int32_t *height, int32_t *y_out)
+{
+    const tr_world_t *w = sim->world;
+    int32_t y = j;
+    int32_t fy;
+    int32_t host;
+    size_t id;
+
+    fy = w->state[tr_tile_id(w, x, y)].frame_y;
+    *height = 1;
+    if (fy == 72) {
+        if (!in_array(w, x, y - 1))
+            return 0;
+        host = (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)];
+    } else if (fy == 90) {
+        if (!in_array(w, x, y + 1))
+            return 0;
+        host = (int32_t)w->tile_type[tr_tile_id(w, x, y + 1)];
+    } else if (fy >= 36) {
+        if (fy == 54)
+            y--;
+        *height = 2;
+        if (!in_array(w, x, y + 2))
+            return 0;
+        host = (int32_t)w->tile_type[tr_tile_id(w, x, y + 2)];
+    } else {
+        if (fy == 18)
+            y--;
+        *height = 2;
+        if (!in_array(w, x, y - 1))
+            return 0;
+        host = (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)];
+    }
+    *y_out = y;
+    if (host == 1 || tr_worldgen_tbl_moss(host))
+        *desired = 0;
+    else if (host == 200)
+        *desired = 10;
+    else if (host == 164)
+        *desired = 8;
+    else if (host == 163)
+        *desired = 9;
+    else if (host == 117 || host == 402 || host == 403)
+        *desired = 1;
+    else if (host == 25 || host == 398 || host == 400)
+        *desired = 2;
+    else if (host == 203 || host == 399 || host == 401)
+        *desired = 3;
+    else if (host == 396 || host == 397)
+        *desired = 4;
+    else if (host == 367)
+        *desired = 6;
+    else if (host == 368)
+        *desired = 5;
+    else if (host == 161 || host == 147)
+        *desired = 7;
+    else
+        return 0;
+    (void)id;
+    return 1;
+}
+
+static int update_stalagtite_style(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    int32_t style;
+    int32_t desired;
+    int32_t height;
+    int32_t y;
+    int32_t num;
+    int32_t i;
+
+    if (!in_array(w, x, j))
+        return 1;
+    if (!get_stalagtite_style(w, x, j, &style))
+        return 0;
+    if (!get_desired_stalagtite_style(sim, x, j, &desired, &height, &y))
+        return 0;
+    if (style != desired) {
+        num = tr_rng_next_range(&sim->gen_rand, 0, 3, SITE_TF_FRAME_NUMBER) * 18;
+        switch (desired) {
+        case 0:
+            num += 54;
+            break;
+        case 1:
+            num += 216;
+            break;
+        case 2:
+            num += 270;
+            break;
+        case 3:
+            num += 324;
+            break;
+        case 4:
+            num += 378;
+            break;
+        case 5:
+            num += 432;
+            break;
+        case 6:
+            num += 486;
+            break;
+        case 7:
+            break;
+        case 8:
+            num += 540;
+            break;
+        case 9:
+            num += 594;
+            break;
+        case 10:
+            num += 648;
+            break;
+        default:
+            return 0;
+        }
+        for (i = y; i < y + height; i++) {
+            if (!in_array(w, x, i))
+                return TR_WG_ERR_RANGE;
+            w->state[tr_tile_id(w, x, i)].frame_x = (int16_t)num;
+        }
+    }
+    return 1;
+}
+
+static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = j;
+    int32_t fy;
+    int flag;
+    int upd;
+    size_t id;
+
+    if (!in_array(w, x, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, j);
+    fy = w->state[id].frame_y;
+    if (fy == 72) {
+        flag = tr_worldgen_solid_tile(sim, x, num - 1, 0);
+        if (flag < 0)
+            return flag;
+        flag = flag ? 0 : 1;
+        if (!flag) {
+            upd = update_stalagtite_style(sim, x, num);
+            if (upd < 0)
+                return upd;
+            if (!upd)
+                flag = 1;
+        }
+        if (flag)
+            return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_OK;
+    }
+    if (fy == 90) {
+        flag = tr_worldgen_solid_tile(sim, x, num + 1, 0);
+        if (flag < 0)
+            return flag;
+        flag = flag ? 0 : 1;
+        if (!flag) {
+            upd = update_stalagtite_style(sim, x, num);
+            if (upd < 0)
+                return upd;
+            if (!upd)
+                flag = 1;
+        }
+        if (flag)
+            return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_OK;
+    }
+    if (fy >= 36) {
+        if (fy == 54)
+            num--;
+        flag = tr_worldgen_solid_tile(sim, x, num + 2, 0);
+        if (flag < 0)
+            return flag;
+        flag = flag ? 0 : 1;
+        if (!in_array(w, x, num + 1) || !in_array(w, x, num))
+            return TR_WG_ERR_UNIMPLEMENTED;
+        if (w->tile_type[tr_tile_id(w, x, num + 1)] != w->tile_type[tr_tile_id(w, x, num)])
+            flag = 1;
+        if (w->state[tr_tile_id(w, x, num + 1)].frame_x
+            != w->state[tr_tile_id(w, x, num)].frame_x)
+            flag = 1;
+        if (!flag) {
+            upd = update_stalagtite_style(sim, x, num);
+            if (upd < 0)
+                return upd;
+            if (!upd)
+                flag = 1;
+        }
+        if (flag)
+            return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_OK;
+    }
+    if (fy == 18)
+        num--;
+    flag = tr_worldgen_solid_tile(sim, x, num - 1, 0);
+    if (flag < 0)
+        return flag;
+    flag = flag ? 0 : 1;
+    if (!in_array(w, x, num + 1) || !in_array(w, x, num))
+        return TR_WG_ERR_UNIMPLEMENTED;
+    if (w->tile_type[tr_tile_id(w, x, num + 1)] != w->tile_type[tr_tile_id(w, x, num)])
+        flag = 1;
+    if (w->state[tr_tile_id(w, x, num + 1)].frame_x
+        != w->state[tr_tile_id(w, x, num)].frame_x)
+        flag = 1;
+    if (!flag) {
+        upd = update_stalagtite_style(sim, x, num);
+        if (upd < 0)
+            return upd;
+        if (!upd)
+            flag = 1;
+    }
+    if (flag)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_OK;
+}
+
+static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = 0;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num6;
+    int32_t k;
+    int32_t l;
+    size_t id;
+    int flag = 0;
+    int s0;
+    int s1;
+
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+    num2 = (int32_t)w->state[id].frame_x / 18 * -1;
+    if (num2 < -1) {
+        num2 += 2;
+        num = 36;
+    }
+    num2 += i;
+    num3 = (type == 172) ? 38 : 36;
+    num4 = (int32_t)w->state[id].frame_y;
+    num5 = 0;
+    while (num4 >= num3) {
+        num4 -= num3;
+        num5++;
+    }
+    num6 = j - num4 / 18;
+    for (k = num2; k < num2 + 2; k++) {
+        for (l = num6; l < num6 + 2; l++) {
+            if (!in_array(w, k, l)) {
+                flag = 1;
+                break;
+            }
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || w->state[id].frame_x != (int16_t)((k - num2) * 18 + num)
+                || w->state[id].frame_y
+                    != (int16_t)((l - num6) * 18 + num5 * num3)) {
+                flag = 1;
+                break;
+            }
+        }
+    }
+    if (type == 138 || type == 484 || type == 664 || type == 665) {
+        s0 = tr_worldgen_solid_tile_allow_bottom_slope(sim, num2, num6 + 2);
+        s1 = tr_worldgen_solid_tile_allow_bottom_slope(sim, num2 + 1, num6 + 2);
+        if (s0 < 0 || s1 < 0)
+            return TR_WG_ERR_INVAL;
+        if (!s0 && !s1)
+            flag = 1;
+    } else if (type != 132 && type != 95 && type != 126) {
+        for (k = num2; k < num2 + 2; k++) {
+            if (!in_array(w, k, num6 + 2)) {
+                flag = 1;
+                break;
+            }
+            id = tr_tile_id(w, k, num6 + 2);
+            if (!active_at(w, id)
+                || (!tr_worldgen_tbl_solid((int32_t)w->tile_type[id])
+                    && !is_tile_table((int32_t)w->tile_type[id])))
+                flag = 1;
+            if (half_at(w, id))
+                flag = 1;
+        }
+    } else {
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    if (flag)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_OK;
+}
+
+static int check_super_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t width = 2;
+    int32_t height = 2;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t i;
+    int32_t j;
+    int32_t fx;
+    int32_t fy;
+    int flag5 = 0;
+    int flag10 = 1;
+    int solid;
+
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    fx = (int32_t)w->state[id].frame_x;
+    fy = (int32_t)w->state[id].frame_y;
+    num2 = x - (fx / 18 % width);
+    num3 = y - (fy / 18 % height);
+    num4 = fx / 36;
+    for (i = 0; i < width; i++) {
+        for (j = 0; j < height; j++) {
+            if (!in_array(w, num2 + i, num3 + j)) {
+                flag5 = 1;
+                continue;
+            }
+            id = tr_tile_id(w, num2 + i, num3 + j);
+            if (!active_at(w, id)
+                || w->tile_type[id] != (uint16_t)TR_TILE_CORE_ANTLION_EGGS
+                || w->state[id].frame_x
+                    != (int16_t)(num4 * 36 + i * 18)
+                || w->state[id].frame_y != (int16_t)(j * 18))
+                flag5 = 1;
+        }
+    }
+    for (i = 0; i < width; i++) {
+        if (!in_array(w, num2 + i, num3 + height)) {
+            flag10 = 0;
+            break;
+        }
+        id = tr_tile_id(w, num2 + i, num3 + height);
+        solid = tr_worldgen_tile_solid(sim, (int32_t)w->tile_type[id]);
+        if (solid < 0)
+            solid = tr_worldgen_tbl_solid((int32_t)w->tile_type[id]);
+        if (!nactive_at(w, id) || !solid
+            || tr_worldgen_tbl_solid_top((int32_t)w->tile_type[id])
+            || block_type_at(w, id) != 0)
+            flag10 = 0;
+    }
+    if (!flag10)
+        flag5 = 1;
+    if (flag5)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_OK;
+}
+
+static int clamp_i32(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+static void write_tile_frame(tr_world_t *w, int32_t x, int32_t y, uint16_t type,
+                             int16_t fx, int16_t fy)
+{
+    size_t id;
+
+    id = tr_tile_id(w, x, y);
+    w->tile_type[id] = type;
+    w->state[id].bits |= TR_STATE_ACTIVE;
+    w->state[id].frame_x = fx;
+    w->state[id].frame_y = fy;
+}
+
+static int place_unchecked_stalactite(tr_worldgen_sim_t *sim, int32_t x,
+                                      int32_t y, int prefer_small,
+                                      int32_t variation)
+{
+    tr_world_t *w = sim->world;
+    int32_t host;
+    int32_t num;
+    int solid;
+    int active_here;
+    int active_below;
+    int active_above;
+
+    variation = clamp_i32(variation, 0, 2);
+    if (!in_array(w, x, y) || !in_array(w, x, y - 1) || !in_array(w, x, y + 1))
+        return TR_WG_OK;
+    solid = tr_worldgen_solid_tile(sim, x, y - 1, 0);
+    active_here = active_at(w, tr_tile_id(w, x, y));
+    active_below = active_at(w, tr_tile_id(w, x, y + 1));
+    if (solid && !active_here && !active_below) {
+        host = (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)];
+        if (host == 147 || host == 161 || host == 163 || host == 164
+            || host == 200) {
+            num = variation * 18;
+            if (prefer_small)
+                write_tile_frame(w, x, y, 165, (int16_t)num, 72);
+            else {
+                write_tile_frame(w, x, y, 165, (int16_t)num, 0);
+                write_tile_frame(w, x, y + 1, 165, (int16_t)num, 18);
+            }
+        }
+        if (host == 1 || tr_worldgen_tbl_moss(host) || host == 117
+            || host == 25 || host == 203) {
+            num = 54 + variation * 18;
+            if (prefer_small)
+                write_tile_frame(w, x, y, 165, (int16_t)num, 72);
+            else {
+                write_tile_frame(w, x, y, 165, (int16_t)num, 0);
+                write_tile_frame(w, x, y + 1, 165, (int16_t)num, 18);
+            }
+        }
+        if (host == 225) {
+            num = 162 + variation * 18;
+            write_tile_frame(w, x, y, 165, (int16_t)num, 72);
+        }
+        if (host == 396 || host == 397) {
+            num = 378 + variation * 18;
+            if (prefer_small)
+                write_tile_frame(w, x, y, 165, (int16_t)num, 72);
+            else {
+                write_tile_frame(w, x, y, 165, (int16_t)num, 0);
+                write_tile_frame(w, x, y + 1, 165, (int16_t)num, 18);
+            }
+        }
+        if (host == 368) {
+            num = 432 + variation * 18;
+            if (prefer_small)
+                write_tile_frame(w, x, y, 165, (int16_t)num, 72);
+            else {
+                write_tile_frame(w, x, y, 165, (int16_t)num, 0);
+                write_tile_frame(w, x, y + 1, 165, (int16_t)num, 18);
+            }
+        }
+        if (host == 367) {
+            num = 486 + variation * 18;
+            if (prefer_small)
+                write_tile_frame(w, x, y, 165, (int16_t)num, 72);
+            else {
+                write_tile_frame(w, x, y, 165, (int16_t)num, 0);
+                write_tile_frame(w, x, y + 1, 165, (int16_t)num, 18);
+            }
+        }
+        return TR_WG_OK;
+    }
+    solid = tr_worldgen_solid_tile(sim, x, y + 1, 0);
+    active_above = active_at(w, tr_tile_id(w, x, y - 1));
+    if (!solid || active_here || active_above)
+        return TR_WG_OK;
+    host = (int32_t)w->tile_type[tr_tile_id(w, x, y + 1)];
+    if (host == 1 || tr_worldgen_tbl_moss(host)
+        || (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)] == 117
+        || (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)] == 25
+        || (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)] == 203) {
+        num = 54 + variation * 18;
+        if (prefer_small)
+            write_tile_frame(w, x, y, 165, (int16_t)num, 90);
+        else {
+            write_tile_frame(w, x, y - 1, 165, (int16_t)num, 36);
+            write_tile_frame(w, x, y, 165, (int16_t)num, 54);
+        }
+    }
+    if (host == 225) {
+        num = 162 + variation * 18;
+        write_tile_frame(w, x, y, 165, (int16_t)num, 90);
+    }
+    if (host == 396 || host == 397) {
+        num = 378 + variation * 18;
+        if (prefer_small)
+            write_tile_frame(w, x, y, 165, (int16_t)num, 90);
+        else {
+            write_tile_frame(w, x, y - 1, 165, (int16_t)num, 36);
+            write_tile_frame(w, x, y, 165, (int16_t)num, 54);
+        }
+    }
+    if (host == 368) {
+        num = 432 + variation * 18;
+        if (prefer_small)
+            write_tile_frame(w, x, y, 165, (int16_t)num, 90);
+        else {
+            write_tile_frame(w, x, y - 1, 165, (int16_t)num, 36);
+            write_tile_frame(w, x, y, 165, (int16_t)num, 54);
+        }
+    }
+    if (host == 367) {
+        num = 486 + variation * 18;
+        if (prefer_small)
+            write_tile_frame(w, x, y, 165, (int16_t)num, 90);
+        else {
+            write_tile_frame(w, x, y - 1, 165, (int16_t)num, 36);
+            write_tile_frame(w, x, y, 165, (int16_t)num, 54);
+        }
+    }
+    return TR_WG_OK;
+}
+
+static int place_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int prefer;
+    int32_t variation;
+    int rc;
+
+    if (!in_array(sim->world, x, y))
+        return TR_WG_OK;
+    if (liquid_type_at(sim->world, tr_tile_id(sim->world, x, y))
+        == TR_LIQUID_SHIMMER)
+        return TR_WG_OK;
+    prefer = tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_TIGHT_SMALL) == 0;
+    variation = tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_TIGHT_VAR);
+    rc = place_unchecked_stalactite(sim, x, y, prefer, variation);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (in_array(sim->world, x, y)
+        && sim->world->tile_type[tr_tile_id(sim->world, x, y)] == 165u
+        && active_at(sim->world, tr_tile_id(sim->world, x, y)))
+        return check_tight(sim, x, y);
+    return TR_WG_OK;
+}
+
+static int place_2x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type,
+                     int32_t style)
+{
+    tr_world_t *w = sim->world;
+    int32_t i;
+    int32_t j;
+    int32_t ox;
+    int32_t oy;
+    int32_t num;
+    size_t id;
+    int st;
+
+    if (type == 95 || type == 126)
+        y++;
+    if (x < 5 || x > max_x(sim) - 5 || y < 5 || y > max_y(sim) - 5)
+        return TR_WG_OK;
+    if (type == 172)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    for (i = x - 1; i < x + 1; i++) {
+        for (j = y - 1; j < y + 1; j++) {
+            if (!in_array(w, i, j))
+                return TR_WG_OK;
+            if (active_at(w, tr_tile_id(w, i, j)))
+                return TR_WG_OK;
+            if (type == 98 && w->liquid[tr_tile_id(w, i, j)].amount > 0)
+                return TR_WG_OK;
+        }
+        if (!in_array(w, i, y + 1))
+            return TR_WG_OK;
+        id = tr_tile_id(w, i, y + 1);
+        st = tr_worldgen_solid_tile2(sim, i, y + 1);
+        if (st < 0)
+            return st;
+        if (!nactive_at(w, id)
+            || (!st && !is_tile_table((int32_t)w->tile_type[id])))
+            return TR_WG_OK;
+    }
+    ox = x - 1;
+    oy = y - 1;
+    num = 36;
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 2; j++) {
+            write_tile_frame(w, ox + i, oy + j, type, (int16_t)(i * 18),
+                             (int16_t)(style * num + j * 18));
+        }
+    }
+    return TR_WG_OK;
+}
+
+static int place_3x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y, uint16_t type,
+                     int32_t style)
+{
+    tr_world_t *w = sim->world;
+    int32_t i;
+    int32_t j;
+    int32_t num;
+    int flag2 = 1;
+    int st;
+    int16_t num2;
+
+    if (x < 5 || x > max_x(sim) - 5 || y < 5 || y > max_y(sim) - 5)
+        return TR_WG_OK;
+    num = y - 1;
+    for (i = x - 1; i < x + 2; i++) {
+        for (j = num; j < y + 1; j++) {
+            if (!in_array(w, i, j))
+                return TR_WG_OK;
+            if (active_at(w, tr_tile_id(w, i, j)))
+                flag2 = 0;
+        }
+        if (!in_array(w, i, y + 1))
+            return TR_WG_OK;
+        st = tr_worldgen_solid_tile2(sim, i, y + 1);
+        if (st < 0)
+            return st;
+        if (!st)
+            flag2 = 0;
+    }
+    if (!flag2)
+        return TR_WG_OK;
+    num2 = (int16_t)(54 * style);
+    write_tile_frame(w, x - 1, y - 1, type, num2, 0);
+    write_tile_frame(w, x, y - 1, type, (int16_t)(num2 + 18), 0);
+    write_tile_frame(w, x + 1, y - 1, type, (int16_t)(num2 + 36), 0);
+    write_tile_frame(w, x - 1, y, type, num2, 18);
+    write_tile_frame(w, x, y, type, (int16_t)(num2 + 18), 18);
+    write_tile_frame(w, x + 1, y, type, (int16_t)(num2 + 36), 18);
+    return TR_WG_OK;
+}
+
+static int place_object_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                            int32_t style)
+{
+    tr_world_t *w = sim->world;
+    int32_t num8;
+    int32_t num9;
+    int32_t i;
+    int32_t j;
+    size_t id;
+    int solid;
+    int ok_cells = 1;
+    int ok_anchor = 1;
+    int16_t base_x;
+
+    if (style < 0)
+        style = 0;
+    num8 = x;
+    num9 = y - 1;
+    if (num8 < 0 || num8 + 2 >= max_x(sim) || num9 < 0
+        || num9 + 2 >= max_y(sim))
+        return 0;
+    if (num8 < 5 || num8 + 2 > max_x(sim) - 5 || num9 < 5
+        || num9 + 2 > max_y(sim) - 5)
+        return 0;
+    (void)tr_rng_next_max(&sim->main_rand, 4, SITE_PO_485_MAIN);
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 2; j++) {
+            if (!in_array(w, num8 + i, num9 + j))
+                return 0;
+            id = tr_tile_id(w, num8 + i, num9 + j);
+            if (active_at(w, id))
+                ok_cells = 0;
+            if (w->liquid[id].amount > 0 && liquid_type_at(w, id) == TR_LIQUID_LAVA)
+                ok_cells = 0;
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        if (!in_array(w, num8 + i, num9 + 2)) {
+            ok_anchor = 0;
+            break;
+        }
+        id = tr_tile_id(w, num8 + i, num9 + 2);
+        solid = tr_worldgen_tile_solid(sim, (int32_t)w->tile_type[id]);
+        if (solid < 0)
+            solid = tr_worldgen_tbl_solid((int32_t)w->tile_type[id]);
+        if (!nactive_at(w, id) || !solid
+            || tr_worldgen_tbl_solid_top((int32_t)w->tile_type[id])
+            || block_type_at(w, id) != 0)
+            ok_anchor = 0;
+    }
+    if (!ok_cells || !ok_anchor)
+        return 0;
+    base_x = (int16_t)(36 * (style % 4));
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 2; j++) {
+            id = tr_tile_id(w, num8 + i, num9 + j);
+            if (!active_at(w, id))
+                write_tile_frame(w, num8 + i, num9 + j, 485,
+                                 (int16_t)(base_x + i * 18),
+                                 (int16_t)(j * 18));
+        }
+    }
+    return 1;
+}
+
+static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                            int32_t i, int32_t j, int reset_frame);
+
+static int tile_frame(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                      int32_t i, int32_t j, int reset_frame)
+{
+    int rc;
+
+    rc = tile_frame_inner(sim, ctx, i, j, reset_frame);
+    if (rc == TR_WG_CS_EXCEPTION)
+        return TR_WG_OK;
+    return rc;
+}
+
+static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                            int32_t i, int32_t j, int reset_frame)
+{
+    tr_world_t *w;
+    size_t id;
+    int rc;
+    int32_t num;
+    int32_t n;
+    int32_t up_left = -1, up = -1, up_right = -1, left = -1, right = -1;
+    int32_t down_left = -1, down = -1, down_right = -1;
+    int32_t rx = -1, ry = -1;
+    int16_t old_x, old_y;
+    int flag = 0;
+    int32_t sl;
+    int center_invis;
+    int mx;
+    int my;
+
+    w = sim->world;
+    mx = max_x(sim);
+    my = max_y(sim);
+    if (!(i > 5 && j > 5 && i < mx - 5 && j < my - 5))
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    if (tr_worldgen_skip_framing_because_of_gen(sim)
+        && !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))
+        return TR_WG_OK;
+
+    if (!active_at(w, id)) {
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+        clear_block_paint(w, id);
+        w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
+    }
+
+    if (w->liquid[id].amount > 0) {
+        rc = tr_worldgen_add_water(sim, i, j);
+        if (rc == TR_WG_CS_EXCEPTION)
+            rc = TR_WG_OK;
+        if (rc < 0)
+            return rc;
+    }
+
+    if (!active_at(w, id))
+        return TR_WG_OK;
+
+    num = (int32_t)w->tile_type[id];
+    if (!is_supported_frame_center(num))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    if (tr_tile_is_stone(num))
+        num = TR_TILE_CORE_STONE;
+    if (num == 668)
+        num = 0;
+
+    if (tr_worldgen_tbl_frame_important(num)) {
+        switch (num) {
+        case 165:
+            return check_tight(sim, i, j);
+        case 187:
+            return tr_worldgen_check_3x2(sim, i, j, num);
+        case 484:
+            return check_2x2(sim, i, j, num);
+        case 485:
+            return check_super_485(sim, i, j);
+        default:
+            return TR_WG_ERR_UNIMPLEMENTED;
+        }
+    }
+    if (num >= 255 && num <= 268)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    if (num == 49 || num == 80 || num == 385 || num == 446 || num == 447
+        || num == 448)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    if (is_vine(num))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    old_x = w->state[id].frame_x;
+    old_y = w->state[id].frame_y;
+
+    rc = neighbor_id(w, i, j - 1, &up);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i, j + 1, &down);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i - 1, j, &left);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i + 1, j, &right);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i - 1, j - 1, &up_left);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i + 1, j - 1, &up_right);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i - 1, j + 1, &down_left);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = neighbor_id(w, i + 1, j + 1, &down_right);
+    if (rc != TR_WG_OK)
+        return rc;
+
+    sl = slope_xy(w, i - 1, j);
+    if (sl == 1 || sl == 3)
+        left = -1;
+    sl = slope_xy(w, i + 1, j);
+    if (sl == 2 || sl == 4)
+        right = -1;
+    sl = slope_xy(w, i, j - 1);
+    if (sl == 3 || sl == 4)
+        up = -1;
+    sl = slope_xy(w, i, j + 1);
+    if (sl == 1 || sl == 2)
+        down = -1;
+
+    sl = slope_at(w, id);
+    if (sl == 2) {
+        up = -1;
+        left = -1;
+    }
+    if (sl == 1) {
+        up = -1;
+        right = -1;
+    }
+    if (sl == 4) {
+        down = -1;
+        left = -1;
+    }
+    if (sl == 3) {
+        down = -1;
+        right = -1;
+    }
+
+    if ((num == TR_TILE_CORE_STONE || is_moss(num)) && down == 165) {
+        int16_t fy_down = frame_y_xy(w, i, j + 1);
+
+        if (fy_down == 72 || fy_down == 0)
+            down = num;
+    }
+    if ((num == TR_TILE_CORE_STONE || is_moss(num)) && up == 165) {
+        int16_t fy_up = frame_y_xy(w, i, j - 1);
+
+        if (fy_up == 90 || fy_up == 54)
+            up = num;
+    }
+    if (num == TR_TILE_HIVE) {
+        if (down == 165)
+            down = num;
+        if (up == 165)
+            up = num;
+    }
+    if ((is_ice(num) || num == TR_TILE_SNOW) && down == 165)
+        down = num;
+
+    if ((sl == 1 || sl == 2) && down > -1 && !is_platform(down))
+        down = num;
+    if (up > -1 && (slope_xy(w, i, j - 1) == 1 || slope_xy(w, i, j - 1) == 2)
+        && !is_platform(up))
+        up = num;
+    if ((sl == 3 || sl == 4) && up > -1 && !is_platform(up))
+        up = num;
+    if (down > -1 && (slope_xy(w, i, j + 1) == 3 || slope_xy(w, i, j + 1) == 4)
+        && !is_platform(down))
+        down = num;
+
+    if (half_xy(w, i, j - 1) && up > -1 && !is_platform(up))
+        up = num;
+    if (half_xy(w, i - 1, j) && left > -1) {
+        if (half_at(w, id))
+            left = num;
+        else if ((int32_t)w->tile_type[tr_tile_id(w, i - 1, j)] != num)
+            left = -1;
+    }
+    if (half_xy(w, i + 1, j) && right > -1) {
+        if (half_at(w, id))
+            right = num;
+        else if ((int32_t)w->tile_type[tr_tile_id(w, i + 1, j)] != num)
+            right = -1;
+    }
+    if (half_at(w, id)) {
+        if (left != num)
+            left = -1;
+        if (right != num)
+            right = -1;
+        up = -1;
+    }
+    if (half_xy(w, i, j + 1))
+        down = -1;
+
+    merge_eight_dirt(0, &up, &down, &left, &right, &up_left, &up_right,
+                     &down_left, &down_right);
+    merge_brick_for_frame(num, &up, &down, &left, &right, &up_left, &up_right,
+                          &down_left, &down_right);
+
+    if (num == TR_TILE_CORE_CLOUD) {
+        if (up == TR_TILE_SNOW_CLOUD || down == TR_TILE_SNOW_CLOUD
+            || left == TR_TILE_SNOW_CLOUD || right == TR_TILE_SNOW_CLOUD)
+            return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    if (is_dirt_set(num)) {
+        if ((dirt_cardinal_needs_frame(up) && !is_supported_frame_center(up))
+            || (dirt_cardinal_needs_frame(down)
+                && !is_supported_frame_center(down))
+            || (dirt_cardinal_needs_frame(left)
+                && !is_supported_frame_center(left))
+            || (dirt_cardinal_needs_frame(right)
+                && !is_supported_frame_center(right)))
+            return TR_WG_ERR_UNIMPLEMENTED;
+    }
+
+    ctx->merge_up = false;
+    ctx->merge_down = false;
+    ctx->merge_left = false;
+    ctx->merge_right = false;
+    if (reset_frame) {
+        n = tr_rng_next_range(&sim->gen_rand, 0, 3, SITE_TF_FRAME_NUMBER);
+        set_frame_number(w, id, n);
+    } else {
+        n = frame_number_at(w, id);
+    }
+
+    if (is_dirt_set(num)) {
+        rc = frame_dirt_cardinal(sim, ctx, i, j - 1, &up, &ctx->merge_down);
+        if (rc < 0)
+            return rc;
+        rc = frame_dirt_cardinal(sim, ctx, i, j + 1, &down, &ctx->merge_up);
+        if (rc < 0)
+            return rc;
+        rc = frame_dirt_cardinal(sim, ctx, i - 1, j, &left, &ctx->merge_right);
+        if (rc < 0)
+            return rc;
+        rc = frame_dirt_cardinal(sim, ctx, i + 1, j, &right, &ctx->merge_left);
+        if (rc < 0)
+            return rc;
+        if (up_left > -1 && (is_tile_merge_dirt(up_left)
+                             || is_merges_dirt_special(up_left)))
+            up_left = num;
+        if (up_right > -1 && (is_tile_merge_dirt(up_right)
+                              || is_merges_dirt_special(up_right)))
+            up_right = num;
+        if (down_left > -1 && (is_tile_merge_dirt(down_left)
+                               || is_merges_dirt_special(down_left)))
+            down_left = num;
+        if (down_right > -1 && (is_tile_merge_dirt(down_right)
+                                || is_merges_dirt_special(down_right)))
+            down_right = num;
+        if (up > -1 && is_merges_dirt_special(up))
+            up = num;
+        if (down > -1 && is_merges_dirt_special(down))
+            down = num;
+        if (left > -1 && is_merges_dirt_special(left))
+            left = num;
+        if (right > -1 && is_merges_dirt_special(right))
+            right = num;
+        merge_eight_dirt(0, &up, &down, &left, &right, &up_left, &up_right,
+                         &down_left, &down_right);
+        tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down, &left, &right, &up_left,
+                         &up_right, &down_left, &down_right);
+        merge_eight_val(0, 191, &up, &down, &left, &right, &up_left, &up_right,
+                        &down_left, &down_right);
+    } else if (num == TR_TILE_CORE_SAND) {
+        rc = merge_frametest(sim, ctx, i, j, num, 397, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        rc = merge_frametest(sim, ctx, i, j, num, 396, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (is_mud(num)) {
+        /* case 59: stone/-2, GrassSpecial, JungleSpecial frametest, then
+         * Dirt frametest above rock or 4-neighbor Dirt merge at/below rock. */
+        if ((double)j > sim->main_rock_layer)
+            merge_eight_val(-2, TR_TILE_CORE_STONE, &up, &down, &left, &right,
+                            &up_left, &up_right, &down_left, &down_right);
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_GRASS_SPECIAL, &up, &down, &left, &right,
+                         &up_left, &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, 226, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        rc = merge_frametest(sim, ctx, i, j, num, 225, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        rc = merge_frametest(sim, ctx, i, j, num, 211, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        if ((double)j < sim->main_rock_layer) {
+            rc = merge_frametest(sim, ctx, i, j, num, 0, &up, &down, &left, &right,
+                                 &up_left, &up_right, &down_left, &down_right);
+            if (rc < 0)
+                return rc;
+            rc = merge_frametest(sim, ctx, i, j, num, 668, &up, &down, &left, &right,
+                                 &up_left, &up_right, &down_left, &down_right);
+            if (rc < 0)
+                return rc;
+        } else {
+            /* TileMergeAttempt(num, Dirt, ref up, down, left, right) — cardinals
+             * only. Corners stay distinct so generic 108/126/144,18 can fire. */
+            merge_lookfor_dirt(num, &up);
+            merge_lookfor_dirt(num, &down);
+            merge_lookfor_dirt(num, &left);
+            merge_lookfor_dirt(num, &right);
+        }
+    }
+
+    if (is_tile_merge_dirt(num)) {
+        merge_eight_dirt(-2, &up, &down, &left, &right, &up_left, &up_right,
+                         &down_left, &down_right);
+        if (num == TR_TILE_CORE_STONE) {
+            if ((double)j > sim->main_rock_layer) {
+                rc = merge_frametest(sim, ctx, i, j, num, TR_TILE_MUD, &up,
+                                     &down, &left, &right, &up_left, &up_right,
+                                     &down_left, &down_right);
+                if (rc < 0)
+                    return rc;
+            }
+            rc = merge_frametest(sim, ctx, i, j, num, 57, &up, &down, &left,
+                                 &right, &up_left, &up_right, &down_left,
+                                 &down_right);
+            if (rc < 0)
+                return rc;
+        }
+    } else if (num == TR_TILE_CORE_DESERT_FOSSIL) {
+        merge_eight_val(-2, TR_TILE_CORE_SANDSTONE, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, TR_TILE_FOSSIL_ORE, &up,
+                             &down, &left, &right, &up_left, &up_right,
+                             &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == TR_TILE_CORE_HARDENED_SAND) {
+        merge_eight_val(-2, TR_TILE_CORE_SAND, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, TR_TILE_CORE_SANDSTONE, &up,
+                             &down, &left, &right, &up_left, &up_right,
+                             &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == TR_TILE_CORE_SANDSTONE) {
+        merge_eight_val(-2, TR_TILE_CORE_HARDENED_SAND, &up, &down, &left,
+                        &right, &up_left, &up_right, &down_left, &down_right);
+        merge_eight_val(-2, TR_TILE_CORE_SAND, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, TR_TILE_CORE_DESERT_FOSSIL,
+                             &up, &down, &left, &right, &up_left, &up_right,
+                             &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == TR_TILE_CORE_CLOUD) {
+        rc = merge_frametest_clouds(sim, ctx, i, j, num, &up, &down, &left,
+                                    &right, &up_left, &up_right, &down_left,
+                                    &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == TR_TILE_CORE_RAIN_CLOUD) {
+        merge_eight_val(-2, TR_TILE_CORE_CLOUD, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+        merge_eight_val(num, TR_TILE_SNOW_CLOUD, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+    }
+
+    if (num == TR_TILE_CORE_DIRT) {
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MOSS, &up,
+                                   &down, &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MOSS_BRICK, &up,
+                                   &down, &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
+    }
+
+    if (is_conversion_grass(num))
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_ORE, &up, &down, &left, &right,
+                         &up_left, &up_right, &down_left, &down_right);
+    else if (tr_tile_is_ore(num))
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS, &up, &down, &left, &right,
+                         &up_left, &up_right, &down_left, &down_right);
+
+    center_invis = (w->visibility[id] & TR_VIS_TILE_INVISIBLE) != 0;
+    if (up > -1 && invis_xy(w, i, j - 1) != center_invis)
+        up = -1;
+    if (down > -1 && invis_xy(w, i, j + 1) != center_invis)
+        down = -1;
+    if (left > -1 && invis_xy(w, i - 1, j) != center_invis)
+        left = -1;
+    if (right > -1 && invis_xy(w, i + 1, j) != center_invis)
+        right = -1;
+    if (up_left > -1 && invis_xy(w, i - 1, j - 1) != center_invis)
+        up_left = -1;
+    if (up_right > -1 && invis_xy(w, i + 1, j - 1) != center_invis)
+        up_right = -1;
+    if (down_left > -1 && invis_xy(w, i - 1, j + 1) != center_invis)
+        down_left = -1;
+    if (down_right > -1 && invis_xy(w, i + 1, j + 1) != center_invis)
+        down_right = -1;
+
+    if (is_grass(num) || is_grass_special(num) || is_moss(num)
+        || is_moss_brick(num)) {
+        int32_t num32 = 0;
+
+        flag = 1;
+        merge_weird_eight(sim, num, &up, &down, &left, &right, &up_left,
+                          &up_right, &down_left, &down_right);
+        if (num == 633)
+            num32 = 57;
+        if (is_grass_special(num))
+            num32 = 59;
+        else if (is_moss(num))
+            num32 = 1;
+        else if (is_moss_brick(num))
+            num32 = 38;
+        else if (num == 2 || num == 477)
+            merge_eight_val(num32, 23, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+        else if (num == 23)
+            merge_eight_val(num32, 2, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+        grass_special_frames(i, j, num, n, num32, up, down, left, right,
+                             up_left, up_right, down_left, down_right, &rx,
+                             &ry);
+        if (num32 >= 0 && is_dirt_set(num32))
+            merge_eight_dirt(-2, &up, &down, &left, &right, &up_left, &up_right,
+                             &down_left, &down_right);
+        else if (num32 >= 0 && is_mud(num32))
+            tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down, &left, &right, &up_left,
+                             &up_right, &down_left, &down_right);
+        else
+            merge_eight_val(-2, num32, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+    }
+
+    merge_eight_tile_merge(num, &up, &down, &left, &right, &up_left, &up_right,
+                           &down_left, &down_right);
+    if (rx < 0 && ry < 0
+        && (is_tile_merge_dirt(num) || is_checks_for_merge(num))) {
+        if (!flag) {
+            flag = 1;
+            merge_weird_eight(sim, num, &up, &down, &left, &right, &up_left,
+                              &up_right, &down_left, &down_right);
+        }
+        drop_non_num(num, &up);
+        drop_non_num(num, &down);
+        drop_non_num(num, &left);
+        drop_non_num(num, &right);
+        dirt_merge_frames(ctx, num, n, up, down, left, right, up_left, up_right,
+                          down_left, down_right, &rx, &ry);
+    }
+
+    if (rx < 0 || ry < 0) {
+        if (!flag) {
+            flag = 1;
+            merge_weird_eight(sim, num, &up, &down, &left, &right, &up_left,
+                              &up_right, &down_left, &down_right);
+        }
+        if (is_grass(num) || is_grass_special(num) || is_moss(num)
+            || is_moss_brick(num))
+            merge_eight_val(num, -2, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+        generic_frames(num, n, up, down, left, right, up_left, up_right,
+                       down_left, down_right, &rx, &ry);
+    }
+
+    if (rx <= -1 || ry <= -1) {
+        if (n <= 0) {
+            rx = 18;
+            ry = 18;
+        } else if (n == 1) {
+            rx = 36;
+            ry = 18;
+        }
+        if (n >= 2) {
+            rx = 54;
+            ry = 18;
+        }
+    }
+
+    w->state[id].frame_x = (int16_t)rx;
+    w->state[id].frame_y = (int16_t)ry;
+    if (!sim->no_tile_actions && is_falling(num))
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return maybe_reframe_cardinals(sim, ctx, i, j, old_x, old_y, (int16_t)rx,
+                                   (int16_t)ry);
+}
+
+int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                           int reset_frame)
+{
+    tr_tile_frame_ctx_t ctx;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    memset(&ctx, 0, sizeof(ctx));
+    return tile_frame(sim, &ctx, i, j, reset_frame);
+}
+
+int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                  int reset_frame)
+{
+    tr_tile_frame_ctx_t ctx;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    memset(&ctx, 0, sizeof(ctx));
+    rc = tile_frame(sim, &ctx, i - 1, j - 1, 0);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i - 1, j, 0);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i - 1, j + 1, 0);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i, j - 1, 0);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i, j, reset_frame);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i, j + 1, 0);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i + 1, j - 1, 0);
+    if (rc < 0)
+        return rc;
+    rc = tile_frame(sim, &ctx, i + 1, j, 0);
+    if (rc < 0)
+        return rc;
+    return tile_frame(sim, &ctx, i + 1, j + 1, 0);
+}
+
+static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    const tr_world_t *w = sim->world;
+    size_t id;
+
+    if (!in_array(w, i, j))
+        return 0;
+    id = tr_tile_id(w, i, j);
+    if (active_at(w, id))
+        return 0;
+    return 1;
+}
+
+/*
+ * TileID.Sets.ResetsHalfBrickPlacementAttempt.
+ * SetFactory.CreateBoolSet(true, 2, 23, 661, 60, 70, 199, 662, 109, 477, 492,
+ * 179, 512, 180, 513, 181, 514, 182, 515, 183, 516, 381, 517, 534, 535, 536,
+ * 537, 539, 540, 625, 626, 627, 628, 633): default true, listed indexes false.
+ */
+static int resets_half_brick_placement_attempt(int32_t num)
+{
+    switch (num) {
+    case 2:
+    case 23:
+    case 60:
+    case 70:
+    case 109:
+    case 179:
+    case 180:
+    case 181:
+    case 182:
+    case 183:
+    case 199:
+    case 381:
+    case 477:
+    case 492:
+    case 512:
+    case 513:
+    case 514:
+    case 515:
+    case 516:
+    case 517:
+    case 534:
+    case 535:
+    case 536:
+    case 537:
+    case 539:
+    case 540:
+    case 625:
+    case 626:
+    case 627:
+    case 628:
+    case 633:
+    case 661:
+    case 662:
+        return 0;
+    default:
+        return 1;
+    }
+}
+
+static int place_tile_type_supported(int32_t num)
+{
+    switch (num) {
+    case TR_TILE_MUD:
+    case TR_TILE_CORE_TIGHT:
+    case TR_TILE_CORE_LARGE_PILE2:
+    case TR_TILE_CORE_ROLLING_CACTUS:
+    case TR_TILE_CORE_ANTLION_EGGS:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* WorldGen.PlaceTile 42982-42986. Gated on the type being placed, not occupant. */
+static void reset_half_brick_placement_attempt(tr_world_t *w, size_t id,
+                                               int32_t num)
+{
+    if (!resets_half_brick_placement_attempt(num))
+        return;
+    if (active_at(w, id)
+        && tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))
+        return;
+    set_half(w, id, 0);
+    w->state[id].frame_y = 0;
+    w->state[id].frame_x = 0;
+}
+
+int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                           int32_t type, bool mute, bool forced, int32_t plr,
+                           int32_t style)
+{
+    tr_world_t *w;
+    size_t id;
+    int32_t num;
+    int rc;
+    int placed;
+    int solid_num;
+    int result = 0;
+
+    (void)plr;
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    w = sim->world;
+    num = type;
+    if (sim->gen && in_array(w, i, j)
+        && active_at(w, tr_tile_id(w, i, j))
+        && w->tile_type[tr_tile_id(w, i, j)] == 488u)
+        return 0;
+    if (i < 0 || j < 0 || i >= max_x(sim) || j >= max_y(sim))
+        return 0;
+    if (!in_array(w, i, j))
+        return TR_WG_ERR_INVAL;
+    id = tr_tile_id(w, i, j);
+
+    solid_num = tr_worldgen_tile_solid(sim, num);
+    if (solid_num < 0)
+        solid_num = tr_worldgen_tbl_solid(num);
+
+    if (!(forced || place_tile_empty(sim, i, j) || !solid_num))
+        return 0;
+
+    if (w->liquid[id].amount > 0
+        || (w->liquid[id].flags & TR_LIQUID_CHECKING) != 0) {
+        switch (num) {
+        case 3:
+        case 24:
+        case 27:
+        case 32:
+        case 51:
+        case 69:
+        case 72:
+        case 201:
+        case 352:
+        case 529:
+        case 624:
+        case 637:
+        case 656:
+            return 0;
+        default:
+            break;
+        }
+    }
+
+    if (!place_tile_type_supported(num))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    reset_half_brick_placement_attempt(w, id, num);
+
+    switch (num) {
+    case 59:
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
+        break;
+    case 485:
+        placed = place_object_485(sim, i, j, style);
+        if (placed < 0)
+            return placed;
+        if (placed)
+            rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 484:
+        rc = place_2x2(sim, i, j, 484, 0);
+        if (rc < 0)
+            return rc;
+        break;
+    case 165:
+        rc = place_tight(sim, i, j);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 187:
+        rc = place_3x2(sim, i, j, 187, style);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    default:
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+
+    if (active_at(w, id)) {
+        if (type == 54 || type == 541 || type == 328 || type == 470
+            || type == 459) {
+            rc = tr_worldgen_square_wall_frame(sim, i, j, true);
+            if (rc < 0)
+                return rc;
+        }
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        result = 1;
+    }
+    (void)mute;
+    return result;
+}
