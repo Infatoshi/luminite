@@ -80,6 +80,9 @@ WORLDGEN_PASS_021_TEST := $(OUT)/worldgen_pass_021_floating_islands_test
 WORLDGEN_SHROOM_PATCH_TEST := $(OUT)/worldgen_shroom_patch_test
 WORLDGEN_PASS_022_TEST := $(OUT)/worldgen_pass_022_mushroom_patches_test
 WORLDGEN_PASS_023_TEST := $(OUT)/worldgen_pass_023_marble_test
+WORLDGEN_GRANITE_PRESSURE_TEST := $(OUT)/worldgen_granite_pressure_test
+WORLDGEN_GRANITE_BIOME_TEST := $(OUT)/worldgen_granite_biome_test
+WORLDGEN_PASS_024_TEST := $(OUT)/worldgen_pass_024_granite_test
 WORLDGEN_MUD_WALL_RUNNER_TEST := $(OUT)/worldgen_mud_wall_runner_test
 WORLDGEN_ACCEPT_TEST_P20 := $(OUT)/worldgen_accept_test.p20.c
 WORLDGEN_PASSES_025_026_TEST := $(OUT)/worldgen_passes_025_026_test
@@ -237,13 +240,12 @@ $(OUT)/worldgen_accept.asan: tests/worldgen_accept.c tests/worldgen_accept_lib.c
 		-o $@ tests/worldgen_accept.c \
 		tests/worldgen_accept_lib.c $(SAN_WHOLE_LIB) $(LDLIBS)
 
-# Pass 23 closed the contiguous prefix hole through boundary 24. The
+# Pass 24 closed the contiguous prefix hole through boundary 29. The
 # committed accept unit test still names prefix [0,18) for sparse 42.
-# Compile a prefix-24 variant; do not edit that test source. Pass 24 Granite
-# stays unregistered.
+# Compile a prefix-29 variant; do not edit that test source.
 $(WORLDGEN_ACCEPT_TEST_P20): tests/worldgen_accept_test.c Makefile
 	@mkdir -p $(OUT)
-	$(UV_PYTHON) -B -c "from pathlib import Path; s=Path('tests/worldgen_accept_test.c').read_text(); s=s.replace('PASS prefix [0,18)', 'PASS prefix [0,24)', 1); s=s.replace('pass.id\", \"19\"', 'pass.id\", \"24\"', 1); needle='        '+chr(34)+'fixture.boundary_18 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018'+chr(92)+'n'+chr(34)+chr(10); insert=needle+'        '+chr(34)+'fixture.boundary_19 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b019'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_20 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_21 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b021'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_22 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_23 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_24 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024'+chr(92)+'n'+chr(34)+chr(10); assert needle in s, 'FAIL accept-test prefix-24 patch'; Path('$(WORLDGEN_ACCEPT_TEST_P20)').write_text(s.replace(needle, insert, 1))"
+	$(UV_PYTHON) -B -c "from pathlib import Path; s=Path('tests/worldgen_accept_test.c').read_text(); s=s.replace('PASS prefix [0,18)', 'PASS prefix [0,29)', 1); s=s.replace('pass.id\", \"19\"', 'pass.id\", \"29\"', 1); needle='        '+chr(34)+'fixture.boundary_18 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018'+chr(92)+'n'+chr(34)+chr(10); insert=needle+'        '+chr(34)+'fixture.boundary_19 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b019'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_20 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_21 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b021'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_22 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_23 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_24 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_25 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b025'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_26 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b026'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_27 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b027'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_28 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b028'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_29 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b029'+chr(92)+'n'+chr(34)+chr(10); assert needle in s, 'FAIL accept-test prefix-29 patch'; Path('$(WORLDGEN_ACCEPT_TEST_P20)').write_text(s.replace(needle, insert, 1))"
 
 $(WORLDGEN_ACCEPT_TEST): $(WORLDGEN_ACCEPT_TEST_P20) tests/worldgen_accept_lib.c \
 		tests/worldgen_accept.h $(LIB) $(WG_SCHEMA)
@@ -445,6 +447,8 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(SIM_POOL_TEST) $(CHECKPOINT
 		$(WORLDGEN_PASS_021_TEST) \
 		$(WORLDGEN_SHROOM_PATCH_TEST) $(WORLDGEN_PASS_022_TEST) \
 		$(WORLDGEN_PASS_023_TEST) \
+		$(WORLDGEN_GRANITE_PRESSURE_TEST) $(WORLDGEN_GRANITE_BIOME_TEST) \
+		$(WORLDGEN_PASS_024_TEST) \
 		$(UNIFIED_RANDOM_LARGE_RANGE_TEST) \
 		$(WORLDGEN_PASSES_025_026_TEST) $(WORLDGEN_PASSES_027_028_TEST) \
 		$(WORLDGEN_PASSES_033_046_TEST) \

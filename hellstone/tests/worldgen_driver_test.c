@@ -24,13 +24,11 @@ static int map_jungle_hut(int32_t hut)
     return hut;
 }
 
-/* Exact supported set after pass-23 integration: 0-23, 25-28, 33, 40, 42, 44,
- * 46, 92, 96. Thirty-five IDs. No extra ID may pass. */
+/* Exact supported set after pass-24 integration: 0-28, 33, 40, 42, 44,
+ * 46, 92, 96. Thirty-six IDs. No extra ID may pass. */
 static int expected_supported(int32_t id)
 {
-    if (id >= 0 && id <= 23)
-        return 1;
-    if (id >= 25 && id <= 28)
+    if (id >= 0 && id <= 28)
         return 1;
     switch (id) {
     case 33:
@@ -86,6 +84,7 @@ static int test_registry(void)
     CHECK(table[22].id == 22);
     CHECK(strcmp(table[22].name, "Mushroom Patches") == 0);
     CHECK(strcmp(table[23].name, "Marble") == 0);
+    CHECK(strcmp(table[24].name, "Granite") == 0);
     CHECK(strcmp(table[106].name, "Final Cleanup") == 0);
     CHECK(tr_worldgen_pass_info(0) == &table[0]);
     CHECK(tr_worldgen_pass_info(-1) == NULL);
@@ -104,7 +103,7 @@ static int test_registry(void)
             if (want)
                 supported_count++;
         }
-        CHECK(supported_count == 35);
+        CHECK(supported_count == 36);
     }
     CHECK(tr_worldgen_pass_supported(-1) == 0);
     CHECK(tr_worldgen_pass_supported(107) == 0);

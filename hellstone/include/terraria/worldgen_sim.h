@@ -421,6 +421,10 @@ typedef struct tr_worldgen_sim {
     int32_t desert_shape_count[TR_WG20_SHAPE_SLOT_CAP];
     int32_t desert_shape_point_cap;
     int32_t desert_shape_slot_cap;
+
+    /* Pass-24 Granite scratch. Heap storage is filled in sim_init and
+     * released in sim_free. Pass execution only uses these cells. */
+    struct tr_worldgen_granite_workspace *granite;
 } tr_worldgen_sim_t;
 
 _Static_assert(TR_WG_TILE_COUNTER_CAP == 20,

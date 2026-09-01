@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "terraria/unified_random.h"
+#include "terraria/worldgen_granite_biome.h"
 
 static const tr_worldgen_loader_t *g_loader;
 
@@ -130,6 +131,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
     sim->desert_shape_point_cap = TR_WG20_SHAPE_POINT_CAP;
     sim->desert_shape_slot_cap = TR_WG20_SHAPE_SLOT_CAP;
     sim->desert_shape_points = (tr_point16_t *)calloc(shape_n, sizeof(tr_point16_t));
+    sim->granite = (tr_worldgen_granite_workspace_t *)calloc(
+        1, sizeof(*sim->granite));
     if (sim->snow_min_x == NULL || sim->snow_max_x == NULL
         || sim->pyr_x == NULL || sim->pyr_y == NULL
         || sim->tile_solid == NULL || sim->tile_solid_top == NULL
@@ -142,7 +145,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
         || sim->desert_hive_blocks == NULL
         || sim->desert_hive_clusters == NULL
         || sim->desert_post_effects == NULL
-        || sim->desert_shape_points == NULL) {
+        || sim->desert_shape_points == NULL
+        || sim->granite == NULL) {
         tr_worldgen_sim_free(sim);
         return TR_WG_ERR_INVAL;
     }
@@ -189,6 +193,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     free(sim->desert_hive_clusters);
     free(sim->desert_post_effects);
     free(sim->desert_shape_points);
+    free(sim->granite);
     sim->snow_min_x = NULL;
     sim->snow_max_x = NULL;
     sim->gen_calls = NULL;
@@ -231,6 +236,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     memset(sim->desert_shape_count, 0, sizeof(sim->desert_shape_count));
     sim->desert_shape_point_cap = 0;
     sim->desert_shape_slot_cap = 0;
+    sim->granite = NULL;
 }
 
 void tr_worldgen_sim_attach_world(tr_worldgen_sim_t *sim, tr_world_t *world)

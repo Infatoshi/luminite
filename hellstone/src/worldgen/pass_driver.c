@@ -29,6 +29,7 @@
 #include "terraria/worldgen_pass_021_floating_islands.h"
 #include "terraria/worldgen_pass_022_mushroom_patches.h"
 #include "terraria/worldgen_pass_023_marble.h"
+#include "terraria/worldgen_pass_024_granite.h"
 #include "terraria/worldgen_pass_025_dirt_to_mud.h"
 #include "terraria/worldgen_pass_026_silt.h"
 #include "terraria/worldgen_pass_027_shinies.h"
@@ -44,6 +45,13 @@ static int stub_unimplemented(tr_worldgen_sim_t *sim)
 {
     (void)sim;
     return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+static int pass_024_granite(tr_worldgen_sim_t *sim)
+{
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    return tr_worldgen_pass_024_granite(sim, sim->granite);
 }
 
 static void fill_pass_ctx(tr_worldgen_sim_t *sim, tr_wg_pass_ctx_t *ctx,
@@ -419,6 +427,7 @@ static void ensure_table(void)
     g_table[21].fn = tr_worldgen_pass_021_floating_islands;
     g_table[22].fn = tr_worldgen_pass_022_mushroom_patches;
     g_table[23].fn = tr_worldgen_pass_023_marble;
+    g_table[24].fn = pass_024_granite;
     g_table[25].fn = tr_worldgen_pass_dirt_to_mud;
     g_table[26].fn = tr_worldgen_pass_silt;
     g_table[27].fn = tr_worldgen_pass_shinies;
