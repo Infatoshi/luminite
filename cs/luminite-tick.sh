@@ -33,7 +33,7 @@ if [[ -z "${DOTNET:-}" ]]; then
 fi
 
 usage() {
-	echo "usage: $0 <schema|selftest|scenario|capture|restore|diff> [args]" >&2
+	echo "usage: $0 <schema|selftest|scenario|capture|restore|diff|step> [args]" >&2
 	exit 2
 }
 
@@ -130,6 +130,19 @@ case "$cmd" in
 		dest="${3:-$OUT/diff.json}"
 		write_conf "$OUT/diff.conf" "input = $actual" "expected = $expected"
 		run_oracle diff "$OUT/diff.conf" "$dest"
+		;;
+	step)
+		input="${1:?input checkpoint dir}"
+		phase="${2:?phase}"
+		if [[ "${3:-}" =~ ^[0-9]+$ ]]; then
+			slot="$3"
+			dest="${4:-$OUT/step}"
+			write_conf "$OUT/step.conf" "input = $input" "phase = $phase" "slot = $slot"
+		else
+			dest="${3:-$OUT/step}"
+			write_conf "$OUT/step.conf" "input = $input" "phase = $phase"
+		fi
+		run_oracle step "$OUT/step.conf" "$dest"
 		;;
 	*)
 		usage
