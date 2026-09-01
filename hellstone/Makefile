@@ -13,7 +13,7 @@ LDLIBS := -lm
 TEST_JOBS ?= 6
 
 CK_SRCS := src/checkpoint/checkpoint.c
-SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c) $(CK_SRCS)
+SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c src/assets/*.c) $(CK_SRCS)
 OBJ := $(OUT)/obj
 SAN_OBJ := $(OUT)/obj-asan
 OBJS := $(patsubst %.c,$(OBJ)/%.o,$(SRCS))
@@ -103,6 +103,7 @@ SIM_OBJECT := $(OUT)/sim.o
 SAN_CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
               -Wno-unused-parameter -ffp-contract=off -Iinclude -fno-omit-frame-pointer \
               -Werror -fsanitize=address,undefined
+include assets.mk
 
 .PHONY: all test-build test schema-inc schema-wg schema-wg-check pilot pilot-san test-san \
 	accept-fast accept-inspect accept-exact accept accept-san clean FORCE
