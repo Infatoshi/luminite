@@ -96,6 +96,7 @@ cases=(
     "place_wall|hellstone|place_wall_test"
     "worldgen_mushrooms|hellstone|worldgen_accept_ov_OV-PASS-092"
     "player_helper|hellstone|player_helper_test"
+    "tables_item_defaults|hellstone|tables_item_defaults_test"
     "tables_wall_sets|hellstone|tables_wall_sets_test"
     "tables_tile_sets|hellstone|tables_tile_sets_test"
     "tables_npc_defaults|hellstone|tables_npc_defaults_test"
