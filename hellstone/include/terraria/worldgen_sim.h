@@ -556,6 +556,11 @@ int  tr_worldgen_match_boundary(const tr_worldgen_sim_t *sim, const char *path, 
 int  tr_worldgen_loader_present(void);
 void tr_worldgen_attach_b3_loader(void);
 
+/* Configure mismatch-only JSONL tile samples around one coordinate. */
+void tr_worldgen_matcher_set_diff_region(int32_t center_x, int32_t center_y,
+                                         int32_t radius, int32_t max_samples,
+                                         int enabled);
+
 /* Test the fail-closed field bindings and exact ordered structure matcher.
  * This does not load a checkpoint or run a pass. */
 int tr_worldgen_matcher_selftest(FILE *out);

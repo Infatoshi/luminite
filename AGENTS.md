@@ -12,8 +12,8 @@ small evidence files. It can keep the Steam decompile/bootstrap source and
 run platform-specific Mac rendering work. A Mac result is never a
 correctness golden.
 
-Git remote: none yet. Anvil owns the current project source. Do not sync the
-Mac project tree over Anvil. After an accepted milestone, measure and pull
+Git remote: private `github.com/Infatoshi/luminite`. Anvil owns the canonical
+project source. Do not sync the Mac project tree over Anvil. After an accepted milestone, measure and pull
 only the changed source, docs, and small evidence files that the Mac needs.
 The `cs/tModLoader/` tree is machine-local on both boxes and stays ignored.
 Anvil builds and validates its own tree. Note: Anvil's
@@ -78,9 +78,19 @@ Make (C, later CUDA / Metal):
 ```bash
 make                 # hellstone dump tools
 make test            # hellstone pinned-hash selftests + verify parity (<180s)
+make -C hellstone accept-fast ACCEPT_CONF=/absolute/pass.conf
+make -C hellstone accept-inspect ACCEPT_CONF=/absolute/pass.conf DIFF_X=1200 DIFF_Y=804
+make -C hellstone accept-exact ACCEPT_CONF=/absolute/pass.conf
+make -C hellstone accept ACCEPT_CONF=/absolute/pass.conf
 make assets TERRARIA_CONTENT=/absolute/Content
 make clean
 ```
+
+`accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
+runs the proven prefix. `accept` is the promotion gate with all tests and
+sanitizers. `accept-inspect` emits bounded JSONL tile records around one
+coordinate after a mismatch. The Makefile uses `ccache` when it is installed.
+Set `TEST_JOBS` to control independent test processes. The Anvil default is 6.
 
 Oracle (C#, only after `docs/BOOTSTRAP.md`): dotnet 8, built inside `cs/`.
 There is no root `make oracle`; the decompile pipeline is bootstrap tooling,
@@ -132,9 +142,8 @@ focused gates pass. It stores its plan, PID identity, heartbeat, job state,
 logs, validation evidence, backups, and final result under
 `out/agents/autopilot/`.
 
-This repository has no tracked base commit. Do not use Git worktrees, Git
-diffs, or Git rollback as isolation. Give each worker a physical source
-snapshot. Keep the canonical Anvil tree read-only inside the worker sandbox.
+This repository has a tracked `main` branch. Give unattended workers a physical
+source snapshot. Keep the canonical Anvil tree read-only inside the worker sandbox.
 Hash the base and result file sets. Reject any write outside the task
 allowlist. Back up every canonical target before integration.
 

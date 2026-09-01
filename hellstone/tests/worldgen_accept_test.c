@@ -239,6 +239,39 @@ static int test_unknown_key(void)
     return 0;
 }
 
+static int test_validation_options(void)
+{
+    tr_wg_accept_config_t config;
+    char buf[1024];
+    FILE *err;
+    int rc;
+    memset(buf, 0, sizeof(buf));
+    err = fmemopen(buf, sizeof(buf), "w");
+    CHECK(err != NULL);
+    tr_wg_accept_config_init(&config);
+    CHECK(config.diff_radius == 8);
+    CHECK(config.diff_max_samples == 64);
+    CHECK(tr_wg_accept_set_key(&config, "validation.level", "isolated", 0, err)
+          == TR_WG_ACCEPT_OK);
+    CHECK(config.isolated_only == 1);
+    CHECK(tr_wg_accept_set_key(&config, "diff.center_x", "1200", 0, err)
+          == TR_WG_ACCEPT_OK);
+    CHECK(tr_wg_accept_set_key(&config, "diff.center_y", "804", 0, err)
+          == TR_WG_ACCEPT_OK);
+    CHECK(tr_wg_accept_set_key(&config, "diff.radius", "16", 0, err)
+          == TR_WG_ACCEPT_OK);
+    CHECK(tr_wg_accept_set_key(&config, "diff.max_samples", "32", 0, err)
+          == TR_WG_ACCEPT_OK);
+    CHECK(config.diff_center_x == 1200 && config.diff_center_y == 804);
+    CHECK(config.diff_radius == 16 && config.diff_max_samples == 32);
+    tr_wg_accept_config_init(&config);
+    rc = tr_wg_accept_set_key(&config, "validation.level", "quick", 0, err);
+    fclose(err);
+    CHECK(rc == TR_WG_ACCEPT_CONFIG);
+    CHECK(contains(buf, "expected exact or isolated"));
+    return 0;
+}
+
 static int test_relative_path(void)
 {
     tr_wg_accept_config_t config;
@@ -1743,6 +1776,8 @@ static int test_missing_sidecar_file(void)
 int main(void)
 {
     if (test_unknown_key() != 0)
+        return 1;
+    if (test_validation_options() != 0)
         return 1;
     if (test_relative_path() != 0)
         return 1;

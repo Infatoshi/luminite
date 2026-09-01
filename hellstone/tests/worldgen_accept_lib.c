@@ -205,6 +205,8 @@ void tr_wg_accept_config_init(tr_wg_accept_config_t *config)
     if (!config)
         return;
     memset(config, 0, sizeof(*config));
+    config->diff_radius = 8;
+    config->diff_max_samples = 64;
 }
 
 static int set_sha256_key(char *dst, unsigned *seen, unsigned *override_seen,
@@ -298,6 +300,55 @@ int tr_wg_accept_set_key(tr_wg_accept_config_t *config, const char *key,
         return copy_abs_path(config->oracle_rng_sidecar,
                              sizeof(config->oracle_rng_sidecar), value, err, key,
                              "path must be absolute");
+    }
+    if (strcmp(key, "validation.level") == 0) {
+        if (mark_once(&config->validation_level_seen,
+                      &config->validation_level_override, is_override,
+                      err, key) != TR_WG_ACCEPT_OK)
+            return TR_WG_ACCEPT_CONFIG;
+        if (strcmp(value, "exact") == 0) {
+            config->isolated_only = 0;
+            return TR_WG_ACCEPT_OK;
+        }
+        if (strcmp(value, "isolated") == 0) {
+            config->isolated_only = 1;
+            return TR_WG_ACCEPT_OK;
+        }
+        return (fail_config(err, "expected exact or isolated", key),
+                TR_WG_ACCEPT_CONFIG);
+    }
+    if (strcmp(key, "diff.center_x") == 0
+        || strcmp(key, "diff.center_y") == 0
+        || strcmp(key, "diff.radius") == 0
+        || strcmp(key, "diff.max_samples") == 0) {
+        unsigned *seen;
+        unsigned *override_seen;
+        int32_t *dst;
+        if (strcmp(key, "diff.center_x") == 0) {
+            seen = &config->diff_center_x_seen;
+            override_seen = &config->diff_center_x_override;
+            dst = &config->diff_center_x;
+        } else if (strcmp(key, "diff.center_y") == 0) {
+            seen = &config->diff_center_y_seen;
+            override_seen = &config->diff_center_y_override;
+            dst = &config->diff_center_y;
+        } else if (strcmp(key, "diff.radius") == 0) {
+            seen = &config->diff_radius_seen;
+            override_seen = &config->diff_radius_override;
+            dst = &config->diff_radius;
+        } else {
+            seen = &config->diff_max_samples_seen;
+            override_seen = &config->diff_max_samples_override;
+            dst = &config->diff_max_samples;
+        }
+        if (mark_once(seen, override_seen, is_override, err, key)
+            != TR_WG_ACCEPT_OK)
+            return TR_WG_ACCEPT_CONFIG;
+        if (parse_i32(value, &parsed) != 0)
+            return (fail_config(err, "integer required", key),
+                    TR_WG_ACCEPT_CONFIG);
+        *dst = parsed;
+        return TR_WG_ACCEPT_OK;
     }
 
     index = fixture_index(key);
@@ -1579,6 +1630,15 @@ int tr_wg_accept_validate(const tr_wg_accept_config_t *config, FILE *err)
     if (config->start < 0 || config->end > TR_WG_PASS_COUNT
         || config->end <= config->start)
         return (fail_config(err, "unsupported pass range", NULL), TR_WG_ACCEPT_CONFIG);
+    if (config->diff_center_x_seen != config->diff_center_y_seen)
+        return (fail_config(err, "diff.center_x and diff.center_y are a pair", NULL),
+                TR_WG_ACCEPT_CONFIG);
+    if (config->diff_radius < 0 || config->diff_radius > 256)
+        return (fail_config(err, "diff.radius range is 0..256", NULL),
+                TR_WG_ACCEPT_CONFIG);
+    if (config->diff_max_samples < 1 || config->diff_max_samples > 4096)
+        return (fail_config(err, "diff.max_samples range is 1..4096", NULL),
+                TR_WG_ACCEPT_CONFIG);
 
     if (require_supported_range(config->start, config->end, err) != TR_WG_ACCEPT_OK)
         return TR_WG_ACCEPT_CONFIG;
@@ -1762,6 +1822,11 @@ int tr_wg_accept_run(const tr_wg_accept_config_t *config, FILE *out, FILE *err)
     tr_wg_accept_sidecar_t *side = NULL;
     if (!config)
         return (fail_config(err, "missing evidence", "config"), TR_WG_ACCEPT_CONFIG);
+    tr_worldgen_matcher_set_diff_region(config->diff_center_x,
+                                        config->diff_center_y,
+                                        config->diff_radius,
+                                        config->diff_max_samples,
+                                        config->diff_center_x_seen != 0u);
     if (tr_worldgen_matcher_selftest(err) != TR_WG_OK)
         return TR_WG_ACCEPT_FAIL;
 
@@ -1789,6 +1854,13 @@ int tr_wg_accept_run(const tr_wg_accept_config_t *config, FILE *out, FILE *err)
     if (rc != TR_WG_ACCEPT_OK) {
         free(side);
         return rc;
+    }
+
+    if (config->isolated_only) {
+        if (out)
+            fprintf(out, "validation_level=isolated\n");
+        free(side);
+        return TR_WG_ACCEPT_OK;
     }
 
     if (prefix_end > 0) {

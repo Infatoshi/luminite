@@ -3,13 +3,27 @@
 # Float discipline: -ffp-contract=off so C matches the C# oracle bit-for-bit.
 
 CC ?= cc
+AR ?= ar
+CCACHE ?= $(shell command -v ccache 2>/dev/null)
+COMPILE_CC := $(if $(CCACHE),$(CCACHE) )$(CC)
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
-          -Wno-unused-parameter -ffp-contract=off -Iinclude
+          -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror
 OUT := ../out/hellstone
 LDLIBS := -lm
+TEST_JOBS ?= 6
 
 CK_SRCS := src/checkpoint/checkpoint.c
 SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c) $(CK_SRCS)
+OBJ := $(OUT)/obj
+SAN_OBJ := $(OUT)/obj-asan
+OBJS := $(patsubst %.c,$(OBJ)/%.o,$(SRCS))
+SAN_OBJS := $(patsubst %.c,$(SAN_OBJ)/%.o,$(SRCS))
+FLAGS_STAMP := $(OBJ)/.flags
+SAN_FLAGS_STAMP := $(SAN_OBJ)/.flags
+LIB := $(OUT)/libhellstone.a
+SAN_LIB := $(OUT)/libhellstone-asan.a
+WHOLE_LIB := -Wl,--whole-archive $(LIB) -Wl,--no-whole-archive
+SAN_WHOLE_LIB := -Wl,--whole-archive $(SAN_LIB) -Wl,--no-whole-archive
 WG_SCHEMA := src/worldgen/schema_bind.inc src/worldgen/schema_writable.inc \
 	       src/worldgen/schema_unobserved_writable.inc \
 	       src/worldgen/schema_invariant.inc \
@@ -83,15 +97,50 @@ PLACE_WALL_TEST := $(OUT)/place_wall_test
 WORLDGEN_MUSHROOMS_TEST := $(OUT)/worldgen_accept_ov_OV-PASS-092
 SIM_OBJECT := $(OUT)/sim.o
 SAN_CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
-              -Wno-unused-parameter -ffp-contract=off -Iinclude -fno-omit-frame-pointer
+              -Wno-unused-parameter -ffp-contract=off -Iinclude -fno-omit-frame-pointer \
+              -Werror -fsanitize=address,undefined
 
-.PHONY: all test schema-inc schema-wg schema-wg-check pilot pilot-san test-san accept accept-san clean
+.PHONY: all test-build test schema-inc schema-wg schema-wg-check pilot pilot-san test-san \
+	accept-fast accept-inspect accept-exact accept accept-san clean FORCE
+
+FORCE:
+
+$(FLAGS_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@flags='$(COMPILE_CC) $(CFLAGS)'; \
+		test -r $@ && test "$$(cat $@)" = "$$flags" || printf '%s\n' "$$flags" > $@
+
+$(SAN_FLAGS_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@flags='$(COMPILE_CC) $(SAN_CFLAGS)'; \
+		test -r $@ && test "$$(cat $@)" = "$$flags" || printf '%s\n' "$$flags" > $@
+
+$(OBJS): $(FLAGS_STAMP)
+$(SAN_OBJS): $(SAN_FLAGS_STAMP)
+
+$(OBJ)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) -MMD -MP -c -o $@ $<
+
+$(SAN_OBJ)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(SAN_CFLAGS) -MMD -MP -c -o $@ $<
+
+$(LIB): $(OBJS) Makefile
+	@mkdir -p $(dir $@)
+	$(AR) rcs $@ $(OBJS)
+
+$(SAN_LIB): $(SAN_OBJS) Makefile
+	@mkdir -p $(dir $@)
+	$(AR) rcs $@ $(SAN_OBJS)
+
+-include $(OBJS:.o=.d) $(SAN_OBJS:.o=.d)
 
 all: schema-wg-check $(BINS)
 
-$(OUT)/%: tests/%.c $(SRCS) $(WG_SCHEMA)
+$(OUT)/%: tests/%.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ $< $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ $< $(WHOLE_LIB) $(LDLIBS)
 
 $(TILE_STORE_TEST): tests/tile_store_test.c src/world/world.c include/terraria/world.h
 	@mkdir -p $(OUT)
@@ -156,9 +205,9 @@ schema-wg-check:
 	$(UV_PYTHON) $(GEN_SCHEMA_INC) selftest $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) $(HARDENED_PACKED)
 	@echo "PASS schema-wg-check generated files current"
 
-$(WORLDGEN_DRIVER_TEST): tests/worldgen_driver_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_DRIVER_TEST): tests/worldgen_driver_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_driver_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_driver_test.c $(WHOLE_LIB) $(LDLIBS)
 
 $(TERRAIN_DUNES_TEST): tests/terrain_dunes_test.c \
 		src/worldgen/terrain_pass.c src/worldgen/dunes_pass.c \
@@ -170,22 +219,22 @@ $(TERRAIN_DUNES_TEST): tests/terrain_dunes_test.c \
 		src/rng/rng_stream.c src/world/world.c src/numeric/numeric.c \
 		src/unified_random/unified_random.c src/random/random.c $(LDLIBS)
 
-$(WORLDGEN_PILOT_TEST): tests/worldgen_pilot.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PILOT_TEST): tests/worldgen_pilot.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_pilot.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_pilot.c $(WHOLE_LIB) $(LDLIBS)
 
 $(WORLDGEN_ACCEPT): tests/worldgen_accept.c tests/worldgen_accept_lib.c \
-		tests/worldgen_accept.h $(SRCS) $(WG_SCHEMA)
+		tests/worldgen_accept.h $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Itests -o $@ tests/worldgen_accept.c \
-		tests/worldgen_accept_lib.c $(SRCS) $(LDLIBS)
+		tests/worldgen_accept_lib.c $(WHOLE_LIB) $(LDLIBS)
 
 $(OUT)/worldgen_accept.asan: tests/worldgen_accept.c tests/worldgen_accept_lib.c \
-		tests/worldgen_accept.h $(SRCS) $(WG_SCHEMA)
+		tests/worldgen_accept.h $(SAN_LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Werror -Itests -fsanitize=address,undefined \
 		-o $@ tests/worldgen_accept.c \
-		tests/worldgen_accept_lib.c $(SRCS) $(LDLIBS)
+		tests/worldgen_accept_lib.c $(SAN_WHOLE_LIB) $(LDLIBS)
 
 # Pass 22 closed the contiguous prefix hole through boundary 23. The
 # committed accept unit test still names prefix [0,18) for sparse 42.
@@ -196,14 +245,14 @@ $(WORLDGEN_ACCEPT_TEST_P20): tests/worldgen_accept_test.c
 	$(UV_PYTHON) -B -c "from pathlib import Path; s=Path('tests/worldgen_accept_test.c').read_text(); s=s.replace('PASS prefix [0,18)', 'PASS prefix [0,23)', 1); s=s.replace('pass.id\", \"19\"', 'pass.id\", \"23\"', 1); needle='        '+chr(34)+'fixture.boundary_18 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018'+chr(92)+'n'+chr(34)+chr(10); insert=needle+'        '+chr(34)+'fixture.boundary_19 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b019'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_20 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_21 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b021'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_22 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_23 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023'+chr(92)+'n'+chr(34)+chr(10); assert needle in s, 'FAIL accept-test prefix-23 patch'; Path('$(WORLDGEN_ACCEPT_TEST_P20)').write_text(s.replace(needle, insert, 1))"
 
 $(WORLDGEN_ACCEPT_TEST): $(WORLDGEN_ACCEPT_TEST_P20) tests/worldgen_accept_lib.c \
-		tests/worldgen_accept.h $(SRCS) $(WG_SCHEMA)
+		tests/worldgen_accept.h $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Itests -o $@ $(WORLDGEN_ACCEPT_TEST_P20) \
-		tests/worldgen_accept_lib.c $(SRCS) $(LDLIBS)
+		tests/worldgen_accept_lib.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_SAND_PATCHES_TEST): tests/worldgen_sand_patches_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_SAND_PATCHES_TEST): tests/worldgen_sand_patches_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_sand_patches_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_sand_patches_test.c $(WHOLE_LIB) $(LDLIBS)
 
 $(WORLDGEN_TILE_RULES_TEST): tests/worldgen_tile_rules_test.c src/worldgen/worldgen_tile_rules.c
 	@mkdir -p $(OUT)
@@ -227,29 +276,29 @@ $(WORLDGEN_TERRAIN_RUNNERS_TEST): tests/worldgen_terrain_runners_test.c \
 		src/world/world.c src/numeric/numeric.c src/rng/rng_stream.c \
 		src/unified_random/unified_random.c src/random/random.c $(LDLIBS)
 
-$(WORLDGEN_TUNNELS_TEST): tests/worldgen_tunnels_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_TUNNELS_TEST): tests/worldgen_tunnels_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_tunnels_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_tunnels_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_MOUNT_CAVES_TEST): tests/worldgen_mount_caves_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_MOUNT_CAVES_TEST): tests/worldgen_mount_caves_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_mount_caves_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_mount_caves_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_CAVE_TUNNELS_TEST): tests/worldgen_cave_tunnels_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_CAVE_TUNNELS_TEST): tests/worldgen_cave_tunnels_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_cave_tunnels_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_cave_tunnels_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_PASS_014_TEST): tests/worldgen_pass_014_surface_caves_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASS_014_TEST): tests/worldgen_pass_014_surface_caves_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_014_surface_caves_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_014_surface_caves_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_STATE_TEST): tests/worldgen_state_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_STATE_TEST): tests/worldgen_state_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_state_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_state_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_PASS_015_SUPPORT_TEST): tests/worldgen_pass_015_support_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASS_015_SUPPORT_TEST): tests/worldgen_pass_015_support_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_015_support_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_015_support_test.c $(WHOLE_LIB) $(LDLIBS)
 
 $(WORLDGEN_PASS_015_WAVY_TEST): tests/worldgen_pass_015_wavy_caves_test.c \
 		src/worldgen/pass_015_wavy_caves.c src/random/random.c \
@@ -263,13 +312,13 @@ $(WORLDGEN_PASS_015_WAVY_TEST): tests/worldgen_pass_015_wavy_caves_test.c \
 		src/unified_random/unified_random.c src/world/world.c \
 		src/numeric/numeric.c src/rng/rng_stream.c $(LDLIBS)
 
-$(WORLDGEN_PASS_016_TEST): tests/worldgen_pass_016_generate_ice_biome_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASS_016_TEST): tests/worldgen_pass_016_generate_ice_biome_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_016_generate_ice_biome_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_016_generate_ice_biome_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_PASS_017_TEST): tests/worldgen_pass_017_grass_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASS_017_TEST): tests/worldgen_pass_017_grass_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_017_grass_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_pass_017_grass_test.c $(WHOLE_LIB) $(LDLIBS)
 
 $(WORLDGEN_PASS_018_JUNGLE_TEST): tests/worldgen_pass_018_jungle_test.c \
 		src/worldgen/pass_018_jungle.c src/random/random.c \
@@ -328,9 +377,9 @@ $(WORLDGEN_PASS_019_TEST): tests/worldgen_pass_019_mud_caves_grass_test.c \
 		src/worldgen/worldgen_tile_rules.c src/world/world.c \
 		src/numeric/numeric.c $(LDLIBS)
 
-$(WORLDGEN_MUD_WALL_RUNNER_TEST): tests/worldgen_mud_wall_runner_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_MUD_WALL_RUNNER_TEST): tests/worldgen_mud_wall_runner_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_mud_wall_runner_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_mud_wall_runner_test.c $(WHOLE_LIB) $(LDLIBS)
 
 $(UNIFIED_RANDOM_LARGE_RANGE_TEST): tests/unified_random_large_range_test.c \
 		src/random/random.c src/unified_random/unified_random.c src/rng/rng_stream.c \
@@ -341,39 +390,39 @@ $(UNIFIED_RANDOM_LARGE_RANGE_TEST): tests/unified_random_large_range_test.c \
 		src/random/random.c src/unified_random/unified_random.c \
 		src/rng/rng_stream.c $(LDLIBS)
 
-$(WORLDGEN_PASSES_025_026_TEST): tests/worldgen_passes_025_026_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASSES_025_026_TEST): tests/worldgen_passes_025_026_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_passes_025_026_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_passes_025_026_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_PASSES_027_028_TEST): tests/worldgen_passes_027_028_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASSES_027_028_TEST): tests/worldgen_passes_027_028_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_passes_027_028_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_passes_027_028_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WORLDGEN_PASSES_033_046_TEST): tests/worldgen_passes_033_046_test.c $(SRCS) $(WG_SCHEMA)
+$(WORLDGEN_PASSES_033_046_TEST): tests/worldgen_passes_033_046_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/worldgen_passes_033_046_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/worldgen_passes_033_046_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(DIRT_ROCK_WALL_RUNNER_TEST): tests/dirt_rock_wall_runner_test.c $(SRCS) $(WG_SCHEMA)
+$(DIRT_ROCK_WALL_RUNNER_TEST): tests/dirt_rock_wall_runner_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/dirt_rock_wall_runner_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/dirt_rock_wall_runner_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(WOOD_TREE_WALLS_TEST): tests/wood_tree_walls_test.c $(SRCS) $(WG_SCHEMA)
+$(WOOD_TREE_WALLS_TEST): tests/wood_tree_walls_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/wood_tree_walls_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/wood_tree_walls_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(MUDS_WALLS_IN_JUNGLE_TEST): tests/muds_walls_in_jungle_test.c $(SRCS) $(WG_SCHEMA)
+$(MUDS_WALLS_IN_JUNGLE_TEST): tests/muds_walls_in_jungle_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/muds_walls_in_jungle_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/muds_walls_in_jungle_test.c $(WHOLE_LIB) $(LDLIBS)
 
-$(PLACE_WALL_TEST): tests/place_wall_test.c $(SRCS) $(WG_SCHEMA)
+$(PLACE_WALL_TEST): tests/place_wall_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/place_wall_test.c $(SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) -o $@ tests/place_wall_test.c $(WHOLE_LIB) $(LDLIBS)
 
 # Pinned oracle-verified goldens (docs/DEVLOG.md seed entry, from the
 # terraria.c archive three-way parity runs: raw headless oracle == C == runner).
 # rc=0 pass, rc=1 real divergence. A hash that changed without an oracle
 # re-derivation is a bug until proven otherwise.
-test: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST) \
+test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST) \
 		$(WORLDGEN_DRIVER_TEST) $(TERRAIN_DUNES_TEST) $(WORLDGEN_ACCEPT_TEST) \
 		$(WORLDGEN_OCEAN_SAND_TEST) $(WORLDGEN_DIRT_WALL_BACKGROUNDS_TEST) \
 		$(WORLDGEN_SAND_PATCHES_TEST) $(WORLDGEN_TERRAIN_RUNNERS_TEST) \
@@ -402,129 +451,9 @@ test: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST)
 		$(DIRT_ROCK_WALL_RUNNER_TEST) $(WOOD_TREE_WALLS_TEST) \
 		$(MUDS_WALLS_IN_JUNGLE_TEST) $(WALL_FRAME_TEST) $(PLACE_WALL_TEST) \
 		$(WORLDGEN_MUSHROOMS_TEST)
-	@fail=0; \
-	got=$$($(OUT)/world_empty_dump 100 50); \
-	if [ "$$got" = 5b7351ad0f814fe5 ]; then echo "PASS world_empty 100x50 $$got"; \
-	else echo "FAIL world_empty 100x50 got=$$got want=5b7351ad0f814fe5"; fail=1; fi; \
-	got=$$($(OUT)/worldgen_pass_dump 12345 0 4200 1200); \
-	if [ "$$got" = 7fd4bed929ce8365 ]; then echo "PASS worldgen pass0 s12345 $$got"; \
-	else echo "FAIL worldgen pass0 s12345 got=$$got want=7fd4bed929ce8365"; fail=1; fi; \
-	if $(TILE_STORE_TEST); then echo "PASS tile_store"; \
-	else echo "FAIL tile_store"; fail=1; fi; \
-	if $(NUMERIC_TEST); then echo "PASS numeric"; \
-	else echo "FAIL numeric"; fail=1; fi; \
-	if $(SIM_POOL_TEST); then echo "PASS sim_pool"; \
-	else echo "FAIL sim_pool"; fail=1; fi; \
-	if $(CHECKPOINT_TEST); then echo "PASS checkpoint"; \
-	else echo "FAIL checkpoint"; fail=1; fi; \
-	if $(WORLDGEN_DRIVER_TEST); then echo "PASS worldgen_driver"; \
-	else echo "FAIL worldgen_driver"; fail=1; fi; \
-	if $(TERRAIN_DUNES_TEST); then echo "PASS terrain_dunes"; \
-	else echo "FAIL terrain_dunes"; fail=1; fi; \
-	if $(WORLDGEN_ACCEPT_TEST); then echo "PASS worldgen_accept"; \
-	else echo "FAIL worldgen_accept"; fail=1; fi; \
-	if $(WORLDGEN_OCEAN_SAND_TEST); then echo "PASS worldgen_ocean_sand"; \
-	else echo "FAIL worldgen_ocean_sand"; fail=1; fi; \
-	if $(WORLDGEN_DIRT_WALL_BACKGROUNDS_TEST); then echo "PASS worldgen_dirt_wall_backgrounds"; \
-	else echo "FAIL worldgen_dirt_wall_backgrounds"; fail=1; fi; \
-	if $(WORLDGEN_SAND_PATCHES_TEST); then echo "PASS worldgen_sand_patches"; \
-	else echo "FAIL worldgen_sand_patches"; fail=1; fi; \
-	if $(WORLDGEN_TERRAIN_RUNNERS_TEST); then echo "PASS worldgen_terrain_runners"; \
-	else echo "FAIL worldgen_terrain_runners"; fail=1; fi; \
-	if $(WORLDGEN_PASSES_008_010_TEST); then echo "PASS worldgen_passes_008_010"; \
-	else echo "FAIL worldgen_passes_008_010"; fail=1; fi; \
-	if $(WORLDGEN_PASSES_011_013_TEST); then echo "PASS worldgen_passes_011_013"; \
-	else echo "FAIL worldgen_passes_011_013"; fail=1; fi; \
-	if $(WORLDGEN_CAVE_TUNNELS_TEST); then echo "PASS worldgen_cave_tunnels"; \
-	else echo "FAIL worldgen_cave_tunnels"; fail=1; fi; \
-	if $(WORLDGEN_PASS_014_TEST); then echo "PASS worldgen_pass_014_surface_caves"; \
-	else echo "FAIL worldgen_pass_014_surface_caves"; fail=1; fi; \
-	if $(WORLDGEN_STATE_TEST); then echo "PASS worldgen_state"; \
-	else echo "FAIL worldgen_state"; fail=1; fi; \
-	if $(WORLDGEN_PASS_015_SUPPORT_TEST); then echo "PASS worldgen_pass_015_support"; \
-	else echo "FAIL worldgen_pass_015_support"; fail=1; fi; \
-	if $(WORLDGEN_PASS_015_WAVY_TEST); then echo "PASS worldgen_pass_015_wavy_caves"; \
-	else echo "FAIL worldgen_pass_015_wavy_caves"; fail=1; fi; \
-	if $(UNIFIED_RANDOM_LARGE_RANGE_TEST); then echo "PASS unified_random_large_range"; \
-	else echo "FAIL unified_random_large_range"; fail=1; fi; \
-	if $(WORLDGEN_PASS_016_TEST); then echo "PASS worldgen_pass_016_generate_ice_biome"; \
-	else echo "FAIL worldgen_pass_016_generate_ice_biome"; fail=1; fi; \
-	if $(WORLDGEN_PASS_017_TEST); then echo "PASS worldgen_pass_017_grass"; \
-	else echo "FAIL worldgen_pass_017_grass"; fail=1; fi; \
-	if $(WORLDGEN_PASS_018_JUNGLE_TEST); then echo "PASS worldgen_pass_018_jungle"; \
-	else echo "FAIL worldgen_pass_018_jungle"; fail=1; fi; \
-	if $(WORLDGEN_MUD_WALL_RUNNER_TEST); then echo "PASS worldgen_mud_wall_runner"; \
-	else echo "FAIL worldgen_mud_wall_runner"; fail=1; fi; \
-	if $(WORLDGEN_SPREAD_GRASS_TEST); then echo "PASS worldgen_spread_grass"; \
-	else echo "FAIL worldgen_spread_grass"; fail=1; fi; \
-	if $(WORLDGEN_TILE_QUERY_TEST); then echo "PASS worldgen_tile_query"; \
-	else echo "FAIL worldgen_tile_query"; fail=1; fi; \
-	if $(WORLDGEN_TILE_CLUMPS_TEST); then echo "PASS worldgen_tile_clumps"; \
-	else echo "FAIL worldgen_tile_clumps"; fail=1; fi; \
-	if $(WORLDGEN_PASS_019_TEST); then echo "PASS worldgen_pass_019_mud_caves_grass"; \
-	else echo "FAIL worldgen_pass_019_mud_caves_grass"; fail=1; fi; \
-	if $(FAST_RANDOM_TEST); then echo "PASS fast_random"; \
-	else echo "FAIL fast_random"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_desert_work_test); then echo "PASS worldgen_desert_work"; \
-	else echo "FAIL worldgen_desert_work"; fail=1; fi; \
-	if $(WORLDGEN_TILE_CORE_TEST); then echo "PASS worldgen_tile_core"; \
-	else echo "FAIL worldgen_tile_core"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_shapes_test); then echo "PASS worldgen_shapes"; \
-	else echo "FAIL worldgen_shapes"; fail=1; fi; \
-	if $(WORLDGEN_ACTIONS_TEST); then echo "PASS worldgen_actions"; \
-	else echo "FAIL worldgen_actions"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_desert_surface_test); then echo "PASS worldgen_desert_surface"; \
-	else echo "FAIL worldgen_desert_surface"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_desert_hive_test); then echo "PASS worldgen_desert_hive"; \
-	else echo "FAIL worldgen_desert_hive"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_desert_biome_test); then echo "PASS worldgen_desert_biome"; \
-	else echo "FAIL worldgen_desert_biome"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_pass_020_full_desert_test); then echo "PASS worldgen_pass_020_full_desert"; \
-	else echo "FAIL worldgen_pass_020_full_desert"; fail=1; fi; \
-	if $(WORLDGEN_CHECK_3X2_TEST); then echo "PASS worldgen_check_3x2"; \
-	else echo "FAIL worldgen_check_3x2"; fail=1; fi; \
-	if $(WORLDGEN_PASS_020_GOLDEN_TEST); then echo "PASS worldgen_pass_020_trace_golden"; \
-	else echo "FAIL worldgen_pass_020_trace_golden"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_island_state_test); then echo "PASS worldgen_island_state"; \
-	else echo "FAIL worldgen_island_state"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_cloud_islands_test); then echo "PASS worldgen_cloud_islands"; \
-	else echo "FAIL worldgen_cloud_islands"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_pass_021_floating_islands_test); then echo "PASS worldgen_pass_021_floating_islands"; \
-	else echo "FAIL worldgen_pass_021_floating_islands"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_shroom_patch_test); then echo "PASS worldgen_shroom_patch"; \
-	else echo "FAIL worldgen_shroom_patch"; fail=1; fi; \
-	if (cd .. && out/hellstone/worldgen_pass_022_mushroom_patches_test); then echo "PASS worldgen_pass_022_mushroom_patches"; \
-	else echo "FAIL worldgen_pass_022_mushroom_patches"; fail=1; fi; \
-	if $(WORLDGEN_PASSES_025_026_TEST); then echo "PASS worldgen_passes_025_026"; \
-	else echo "FAIL worldgen_passes_025_026"; fail=1; fi; \
-	if $(WORLDGEN_PASSES_027_028_TEST); then echo "PASS worldgen_passes_027_028"; \
-	else echo "FAIL worldgen_passes_027_028"; fail=1; fi; \
-	if $(WORLDGEN_PASSES_033_046_TEST); then echo "PASS worldgen_passes_033_046"; \
-	else echo "FAIL worldgen_passes_033_046"; fail=1; fi; \
-	if $(WORLDGEN_TILE_RULES_TEST); then echo "PASS worldgen_tile_rules"; \
-	else echo "FAIL worldgen_tile_rules"; fail=1; fi; \
-	if $(WORLDGEN_QUERIES_TEST); then echo "PASS worldgen_queries"; \
-	else echo "FAIL worldgen_queries"; fail=1; fi; \
-	if $(WORLDGEN_TUNNELS_TEST); then echo "PASS worldgen_tunnels"; \
-	else echo "FAIL worldgen_tunnels"; fail=1; fi; \
-	if $(WORLDGEN_MOUNT_CAVES_TEST); then echo "PASS worldgen_mount_caves"; \
-	else echo "FAIL worldgen_mount_caves"; fail=1; fi; \
-	if $(DIRT_ROCK_WALL_RUNNER_TEST); then echo "PASS dirt_rock_wall_runner"; \
-	else echo "FAIL dirt_rock_wall_runner"; fail=1; fi; \
-	if $(WOOD_TREE_WALLS_TEST); then echo "PASS wood_tree_walls"; \
-	else echo "FAIL wood_tree_walls"; fail=1; fi; \
-	if $(MUDS_WALLS_IN_JUNGLE_TEST); then echo "PASS muds_walls_in_jungle"; \
-	else echo "FAIL muds_walls_in_jungle"; fail=1; fi; \
-	if $(WALL_FRAME_TEST); then echo "PASS wall_frame"; \
-	else echo "FAIL wall_frame"; fail=1; fi; \
-	if $(PLACE_WALL_TEST); then echo "PASS place_wall"; \
-	else echo "FAIL place_wall"; fail=1; fi; \
-	if $(WORLDGEN_MUSHROOMS_TEST); then echo "PASS worldgen_mushrooms"; \
-	else echo "FAIL worldgen_mushrooms"; fail=1; fi; \
-	if nm -u $(SIM_OBJECT) | grep -Eq "[[:space:]](malloc|calloc|realloc|free)$$"; then \
-		echo "FAIL sim object imports an allocator"; fail=1; \
-	else echo "PASS sim no allocator imports"; fi; \
-	exit $$fail
+
+test: test-build
+	@bash tests/run_tests_parallel.sh $(OUT) $(TEST_JOBS)
 
 pilot: $(WORLDGEN_PILOT_TEST)
 	@if [ -z "$(PILOT_CONF)" ]; then \
@@ -533,7 +462,7 @@ pilot: $(WORLDGEN_PILOT_TEST)
 	$(WORLDGEN_PILOT_TEST) --conf "$(PILOT_CONF)"
 
 .PHONY: test-san
-test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worldgen_pilot.c \
+test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worldgen_pilot.c \
 		tests/terrain_dunes_test.c tests/checkpoint_test.c \
 		tests/worldgen_ocean_sand_test.c tests/worldgen_dirt_wall_backgrounds_test.c \
 		tests/worldgen_sand_patches_test.c tests/worldgen_terrain_runners_test.c \
@@ -572,21 +501,21 @@ test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worl
 		tests/worldgen_accept_ov_OV-PASS-092.c
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -fsanitize=address,undefined -o $(OUT)/worldgen_driver_test.asan \
-		tests/worldgen_driver_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_driver_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -fsanitize=undefined -o $(OUT)/worldgen_driver_test.ubsan \
-		tests/worldgen_driver_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_driver_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -DTR_CK_TESTING -fsanitize=address,undefined \
 		-o $(OUT)/checkpoint_test.asan tests/checkpoint_test.c $(CK_SRCS) \
 		src/world/world.c src/unified_random/unified_random.c src/random/random.c $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_ocean_sand_test.asan \
-		tests/worldgen_ocean_sand_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_ocean_sand_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_dirt_wall_backgrounds_test.asan \
-		tests/worldgen_dirt_wall_backgrounds_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_dirt_wall_backgrounds_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_sand_patches_test.asan \
-		tests/worldgen_sand_patches_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_sand_patches_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_terrain_runners_test.asan \
 		tests/worldgen_terrain_runners_test.c src/worldgen/terrain_runners.c \
@@ -596,22 +525,22 @@ test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worl
 		src/rng/rng_stream.c src/unified_random/unified_random.c src/random/random.c $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_passes_008_010_test.asan \
-		tests/worldgen_passes_008_010_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_passes_008_010_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_passes_011_013_test.asan \
-		tests/worldgen_passes_011_013_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_passes_011_013_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_cave_tunnels_test.asan \
-		tests/worldgen_cave_tunnels_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_cave_tunnels_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_014_surface_caves_test.asan \
-		tests/worldgen_pass_014_surface_caves_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_014_surface_caves_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_state_test.asan \
-		tests/worldgen_state_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_state_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_015_support_test.asan \
-		tests/worldgen_pass_015_support_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_015_support_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_015_wavy_caves_test.asan \
 		tests/worldgen_pass_015_wavy_caves_test.c \
@@ -620,16 +549,16 @@ test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worl
 		src/numeric/numeric.c src/rng/rng_stream.c $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_016_generate_ice_biome_test.asan \
-		tests/worldgen_pass_016_generate_ice_biome_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_016_generate_ice_biome_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_017_grass_test.asan \
-		tests/worldgen_pass_017_grass_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_017_grass_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -Itests -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_accept_test.asan \
-		$(WORLDGEN_ACCEPT_TEST_P20) tests/worldgen_accept_lib.c $(SRCS) $(LDLIBS)
+		$(WORLDGEN_ACCEPT_TEST_P20) tests/worldgen_accept_lib.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_mud_wall_runner_test.asan \
-		tests/worldgen_mud_wall_runner_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_mud_wall_runner_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_018_jungle_test.asan \
 		tests/worldgen_pass_018_jungle_test.c \
@@ -664,65 +593,65 @@ test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worl
 		src/numeric/numeric.c $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/fast_random_test.asan tests/fast_random_test.c \
-		$(SRCS) $(LDLIBS)
+		$(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_desert_work_test.asan \
-		tests/worldgen_desert_work_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_desert_work_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_tile_core_test.asan \
-		tests/worldgen_tile_core_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_tile_core_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_shapes_test.asan tests/worldgen_shapes_test.c \
-		$(SRCS) $(LDLIBS)
+		$(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_actions_test.asan \
-		tests/worldgen_actions_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_actions_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_desert_surface_test.asan \
-		tests/worldgen_desert_surface_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_desert_surface_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_desert_hive_test.asan \
-		tests/worldgen_desert_hive_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_desert_hive_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_desert_biome_test.asan \
-		tests/worldgen_desert_biome_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_desert_biome_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_020_full_desert_test.asan \
-		tests/worldgen_pass_020_full_desert_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_020_full_desert_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_check_3x2_test.asan \
-		tests/worldgen_check_3x2_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_check_3x2_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_020_trace_golden_test.asan \
-		tests/worldgen_pass_020_trace_golden_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_020_trace_golden_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_island_state_test.asan \
-		tests/worldgen_island_state_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_island_state_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_cloud_islands_test.asan \
-		tests/worldgen_cloud_islands_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_cloud_islands_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_021_floating_islands_test.asan \
-		tests/worldgen_pass_021_floating_islands_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_021_floating_islands_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_shroom_patch_test.asan \
-		tests/worldgen_shroom_patch_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_shroom_patch_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_022_mushroom_patches_test.asan \
-		tests/worldgen_pass_022_mushroom_patches_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pass_022_mushroom_patches_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/unified_random_large_range_test.asan \
 		tests/unified_random_large_range_test.c src/random/random.c \
 		src/unified_random/unified_random.c src/rng/rng_stream.c $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_passes_025_026_test.asan \
-		tests/worldgen_passes_025_026_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_passes_025_026_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_passes_027_028_test.asan \
-		tests/worldgen_passes_027_028_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_passes_027_028_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_passes_033_046_test.asan \
-		tests/worldgen_passes_033_046_test.c $(SRCS) $(LDLIBS)
+		tests/worldgen_passes_033_046_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_tile_rules_test.asan tests/worldgen_tile_rules_test.c \
 		src/worldgen/worldgen_tile_rules.c
@@ -731,26 +660,26 @@ test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worl
 		src/worldgen/worldgen_queries.c src/world/world.c
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_tunnels_test.asan tests/worldgen_tunnels_test.c \
-		$(SRCS) $(LDLIBS)
+		$(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_mount_caves_test.asan tests/worldgen_mount_caves_test.c \
-		$(SRCS) $(LDLIBS)
+		$(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/dirt_rock_wall_runner_test.asan \
-		tests/dirt_rock_wall_runner_test.c $(SRCS) $(LDLIBS)
+		tests/dirt_rock_wall_runner_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/wood_tree_walls_test.asan tests/wood_tree_walls_test.c \
-		$(SRCS) $(LDLIBS)
+		$(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/muds_walls_in_jungle_test.asan \
-		tests/muds_walls_in_jungle_test.c $(SRCS) $(LDLIBS)
+		tests/muds_walls_in_jungle_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
-		-o $(OUT)/wall_frame_test.asan tests/wall_frame_test.c $(SRCS) $(LDLIBS)
+		-o $(OUT)/wall_frame_test.asan tests/wall_frame_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
-		-o $(OUT)/place_wall_test.asan tests/place_wall_test.c $(SRCS) $(LDLIBS)
+		-o $(OUT)/place_wall_test.asan tests/place_wall_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_accept_ov_OV-PASS-092.asan \
-		tests/worldgen_accept_ov_OV-PASS-092.c $(SRCS) $(LDLIBS)
+		tests/worldgen_accept_ov_OV-PASS-092.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(OUT)/worldgen_driver_test.asan
 	$(OUT)/worldgen_driver_test.ubsan
 	$(OUT)/checkpoint_test.asan
@@ -906,16 +835,47 @@ test-san: $(SRCS) tests/worldgen_driver_test.c tests/worldgen_range.c tests/worl
 		$(OUT)/worldgen_accept_ov_OV-PASS-092.asan
 	@echo "PASS worldgen_driver sanitizers"
 
-pilot-san: $(SRCS) tests/worldgen_pilot.c
+pilot-san: $(SAN_LIB) tests/worldgen_pilot.c
 	@if [ -z "$(PILOT_CONF)" ]; then \
 		echo "FAIL PILOT_CONF is required"; exit 2; \
 	fi
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -fsanitize=address,undefined -o $(OUT)/worldgen_pilot.asan \
-		tests/worldgen_pilot.c $(SRCS) $(LDLIBS)
+		tests/worldgen_pilot.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		$(OUT)/worldgen_pilot.asan --conf "$(PILOT_CONF)"
+
+accept-fast: $(WORLDGEN_ACCEPT)
+	@if [ -z "$(ACCEPT_CONF)" ]; then \
+		echo "FAIL ACCEPT_CONF is required"; exit 2; \
+	fi
+	@case "$(ACCEPT_CONF)" in \
+		/*) ;; \
+		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
+	esac
+	$(WORLDGEN_ACCEPT) --conf "$(ACCEPT_CONF)" \
+		--set validation.level=isolated
+
+accept-inspect: $(WORLDGEN_ACCEPT)
+	@if [ -z "$(ACCEPT_CONF)" ] || [ -z "$(DIFF_X)" ] || [ -z "$(DIFF_Y)" ]; then \
+		echo "FAIL ACCEPT_CONF, DIFF_X, and DIFF_Y are required"; exit 2; \
+	fi
+	$(WORLDGEN_ACCEPT) --conf "$(ACCEPT_CONF)" \
+		--set validation.level=isolated \
+		--set diff.center_x="$(DIFF_X)" --set diff.center_y="$(DIFF_Y)" \
+		--set diff.radius="$(or $(DIFF_RADIUS),8)" \
+		--set diff.max_samples="$(or $(DIFF_MAX_SAMPLES),64)"
+
+accept-exact: $(WORLDGEN_ACCEPT)
+	@if [ -z "$(ACCEPT_CONF)" ]; then \
+		echo "FAIL ACCEPT_CONF is required"; exit 2; \
+	fi
+	@case "$(ACCEPT_CONF)" in \
+		/*) ;; \
+		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
+	esac
+	$(WORLDGEN_ACCEPT) --conf "$(ACCEPT_CONF)"
 
 accept:
 	@if [ -z "$(ACCEPT_CONF)" ]; then \
@@ -925,11 +885,11 @@ accept:
 		/*) ;; \
 		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
 	esac
-	$(MAKE) -B CFLAGS="$(CFLAGS) -Werror" test
-	$(WORLDGEN_ACCEPT) --conf "$(ACCEPT_CONF)"
+	$(MAKE) test
+	$(MAKE) accept-exact ACCEPT_CONF="$(ACCEPT_CONF)"
 	$(MAKE) accept-san ACCEPT_CONF="$(ACCEPT_CONF)"
 
-accept-san: tests/worldgen_accept.c tests/worldgen_accept_lib.c $(SRCS) $(WG_SCHEMA)
+accept-san: tests/worldgen_accept.c tests/worldgen_accept_lib.c $(SAN_LIB) $(WG_SCHEMA)
 	@if [ -z "$(ACCEPT_CONF)" ]; then \
 		echo "FAIL ACCEPT_CONF is required"; exit 2; \
 	fi
@@ -940,7 +900,7 @@ accept-san: tests/worldgen_accept.c tests/worldgen_accept_lib.c $(SRCS) $(WG_SCH
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Werror -Itests -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_accept.asan tests/worldgen_accept.c \
-		tests/worldgen_accept_lib.c $(SRCS) $(LDLIBS)
+		tests/worldgen_accept_lib.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		$(OUT)/worldgen_accept.asan --conf "$(ACCEPT_CONF)"

@@ -959,3 +959,33 @@ Anvil in 385.163 seconds. The accepted recovery result SHA-256 is
 `e9affe2075df2ab40c903b8fda8f0ad43c20bb7068cf870097fba791a8c93e51`.
 The independent acceptance result SHA-256 is
 `055b75d7558e1cc252382d9371bc3465ca9e85e22b9e3922cc0568090986ff17`.
+
+## 2026-09-01 validation flywheel
+
+The hellstone build now compiles production sources once per mode into normal
+and ASan object archives. Test links preserve strong-over-weak symbol selection
+with whole-archive loading. Anvil `ccache` cached 146 of 146 eligible compile
+calls on the second clean build. A cold clean normal build took 1.716 seconds.
+The cold ASan build took 1.733 seconds. Cache-hit clean builds took 0.858 and
+0.477 seconds.
+
+The test runner now executes independent binaries with six processes. Three
+warm runs averaged 33.431 seconds with 2.068 seconds standard deviation. The
+old serial run took 85.284 seconds. The exact pass-22 acceptance averaged 6.580
+seconds over five runs. The isolated agent gate averaged 1.013 seconds over
+five runs.
+
+The clean phase-equivalent promotion gate took 70.610 seconds. Build and link
+used 3.448 seconds, or 4.884%. Validation used 67.161 seconds, or 95.116%. The
+unchanged `make accept` promotion command passed in 67.605 seconds. The final
+post-stamp rerun passed in 68.190 seconds with
+exact isolated `[22,23)`, prefix `[0,22)`, prefix `[0,23)`, RNG transcript,
+RNG draw count, schema, allocator, warning, ASan, and UBSan checks.
+The separate full `test-san` target also passed in 449.703 seconds after the
+archive-link change.
+
+Matched tile validation now compares the five native tile arrays directly.
+A mismatch emits its expected and actual values, total tile count, bounding
+box, per-field counts, and hottest 64 by 64 block as stable JSON. The
+`accept-inspect` target adds bounded JSONL tile records for a requested center
+and radius. The matcher selftest validates this diagnostic schema.

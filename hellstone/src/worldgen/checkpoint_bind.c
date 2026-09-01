@@ -1415,44 +1415,230 @@ static int match_specials(const tr_worldgen_sim_t *sim, const tr_checkpoint_t *w
     return TR_WG_OK;
 }
 
+static int g_diff_region_enabled;
+static int32_t g_diff_center_x;
+static int32_t g_diff_center_y;
+static int32_t g_diff_radius = 8;
+static int32_t g_diff_max_samples = 64;
+
+void tr_worldgen_matcher_set_diff_region(int32_t center_x, int32_t center_y,
+                                         int32_t radius, int32_t max_samples,
+                                         int enabled)
+{
+    g_diff_center_x = center_x;
+    g_diff_center_y = center_y;
+    g_diff_radius = radius;
+    g_diff_max_samples = max_samples;
+    g_diff_region_enabled = enabled != 0;
+}
+
+static int tile_differs(const tr_world_t *a, const tr_world_t *b, size_t id)
+{
+    return a->tile_type[id] != b->tile_type[id]
+        || a->wall_type[id] != b->wall_type[id]
+        || a->liquid[id].amount != b->liquid[id].amount
+        || a->liquid[id].flags != b->liquid[id].flags
+        || a->visibility[id] != b->visibility[id]
+        || a->state[id].frame_x != b->state[id].frame_x
+        || a->state[id].frame_y != b->state[id].frame_y
+        || a->state[id].bits != b->state[id].bits;
+}
+
+static void print_diff_region(const tr_world_t *got, const tr_world_t *want,
+                              FILE *diff)
+{
+    int32_t x0 = g_diff_center_x - g_diff_radius;
+    int32_t y0 = g_diff_center_y - g_diff_radius;
+    int32_t x1 = g_diff_center_x + g_diff_radius;
+    int32_t y1 = g_diff_center_y + g_diff_radius;
+    int32_t x;
+    int32_t y;
+    int32_t emitted = 0;
+    if (!g_diff_region_enabled || !diff)
+        return;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 >= got->width) x1 = got->width - 1;
+    if (y1 >= got->height) y1 = got->height - 1;
+    fprintf(diff,
+            "worldgen_diff_region={\"schema\":1,\"center\":[%d,%d],"
+            "\"radius\":%d,\"bounds\":[%d,%d,%d,%d],\"max_samples\":%d}\n",
+            (int)g_diff_center_x, (int)g_diff_center_y, (int)g_diff_radius,
+            (int)x0, (int)y0, (int)x1, (int)y1, (int)g_diff_max_samples);
+    for (x = x0; x <= x1 && emitted < g_diff_max_samples; x++) {
+        for (y = y0; y <= y1 && emitted < g_diff_max_samples; y++) {
+            size_t id = tr_tile_id(got, x, y);
+            if (!tile_differs(got, want, id))
+                continue;
+            fprintf(diff,
+                    "worldgen_diff_tile={\"x\":%d,\"y\":%d,"
+                    "\"expected\":{\"type\":%u,\"wall\":%u,"
+                    "\"liquid_amount\":%u,\"liquid_flags\":%u,"
+                    "\"visibility\":%u,\"frame_x\":%d,\"frame_y\":%d,"
+                    "\"state\":%u},\"actual\":{\"type\":%u,\"wall\":%u,"
+                    "\"liquid_amount\":%u,\"liquid_flags\":%u,"
+                    "\"visibility\":%u,\"frame_x\":%d,\"frame_y\":%d,"
+                    "\"state\":%u}}\n",
+                    (int)x, (int)y,
+                    (unsigned)want->tile_type[id], (unsigned)want->wall_type[id],
+                    (unsigned)want->liquid[id].amount,
+                    (unsigned)want->liquid[id].flags,
+                    (unsigned)want->visibility[id],
+                    (int)want->state[id].frame_x, (int)want->state[id].frame_y,
+                    (unsigned)want->state[id].bits,
+                    (unsigned)got->tile_type[id], (unsigned)got->wall_type[id],
+                    (unsigned)got->liquid[id].amount,
+                    (unsigned)got->liquid[id].flags,
+                    (unsigned)got->visibility[id],
+                    (int)got->state[id].frame_x, (int)got->state[id].frame_y,
+                    (unsigned)got->state[id].bits);
+            emitted++;
+        }
+    }
+    fprintf(diff, "worldgen_diff_region_end={\"emitted\":%d,\"truncated\":%s}\n",
+            (int)emitted, emitted == g_diff_max_samples ? "true" : "false");
+}
+
 static int match_tiles(const tr_world_t *got, const tr_world_t *want, FILE *diff)
 {
-    int32_t x, y;
+    enum { BLOCK_SIZE = 64 };
+    size_t n;
+    size_t id;
+    size_t mismatch_tiles = 0;
+    size_t field_counts[7] = {0};
+    size_t first_id = 0;
+    uint64_t first_want = 0;
+    uint64_t first_got = 0;
+    const char *first_field = "record";
+    int have_first = 0;
+    int32_t min_x = 0, min_y = 0, max_x = 0, max_y = 0;
+    int32_t blocks_x;
+    int32_t blocks_y;
+    size_t *blocks;
+    size_t hot_count = 0;
+    int32_t hot_x = 0;
+    int32_t hot_y = 0;
     if (!got || !want)
         return report(diff, "mismatch tiles missing world");
     if (got->width != want->width || got->height != want->height)
         return report(diff, "mismatch tiles size expected=%dx%d actual=%dx%d",
                       (int)want->width, (int)want->height,
                       (int)got->width, (int)got->height);
-    for (x = 0; x < got->width; x++) {
-        for (y = 0; y < got->height; y++) {
-            uint8_t a[TR_TILE_RECORD_BYTES];
-            uint8_t b[TR_TILE_RECORD_BYTES];
-            size_t id = tr_tile_id(got, x, y);
-            tr_tile_encode(got, id, a);
-            tr_tile_encode(want, id, b);
-            if (memcmp(a, b, TR_TILE_RECORD_BYTES) != 0) {
-                const char *field = "record";
-                if (a[0] != b[0] || a[1] != b[1])
-                    field = "type";
-                else if (a[2] != b[2] || a[3] != b[3])
-                    field = "wall";
-                else if (a[4] != b[4] || a[5] != b[5])
-                    field = "liquid";
-                else if (a[6] != b[6])
-                    field = "visibility";
-                else if (a[7] != b[7] || a[8] != b[8])
-                    field = "frame_x";
-                else if (a[9] != b[9] || a[10] != b[10])
-                    field = "frame_y";
-                else
-                    field = "state";
-                return report(diff, "mismatch tile %d,%d field=%s",
-                              (int)x, (int)y, field);
+    n = (size_t)got->width * (size_t)got->height;
+    if (memcmp(got->tile_type, want->tile_type,
+               n * sizeof(*got->tile_type)) == 0
+        && memcmp(got->wall_type, want->wall_type,
+                  n * sizeof(*got->wall_type)) == 0
+        && memcmp(got->liquid, want->liquid,
+                  n * sizeof(*got->liquid)) == 0
+        && memcmp(got->visibility, want->visibility,
+                  n * sizeof(*got->visibility)) == 0
+        && memcmp(got->state, want->state,
+                  n * sizeof(*got->state)) == 0)
+        return TR_WG_OK;
+
+    blocks_x = (got->width + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    blocks_y = (got->height + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    blocks = (size_t *)calloc((size_t)blocks_x * (size_t)blocks_y,
+                              sizeof(*blocks));
+    for (id = 0; id < n; id++) {
+        int bad = 0;
+        int32_t x = (int32_t)(id / (size_t)got->height);
+        int32_t y = (int32_t)(id % (size_t)got->height);
+#define NOTE_BAD(index_, field_, want_, got_) do { \
+            field_counts[(index_)]++; \
+            bad = 1; \
+            if (!have_first) { \
+                have_first = 1; \
+                first_id = id; \
+                first_field = (field_); \
+                first_want = (uint64_t)(want_); \
+                first_got = (uint64_t)(got_); \
+            } \
+        } while (0)
+        if (got->tile_type[id] != want->tile_type[id])
+            NOTE_BAD(0, "type", want->tile_type[id], got->tile_type[id]);
+        if (got->wall_type[id] != want->wall_type[id])
+            NOTE_BAD(1, "wall", want->wall_type[id], got->wall_type[id]);
+        if (got->liquid[id].amount != want->liquid[id].amount
+            || got->liquid[id].flags != want->liquid[id].flags) {
+            uint16_t want_liquid = (uint16_t)want->liquid[id].amount
+                | (uint16_t)((uint16_t)want->liquid[id].flags << 8);
+            uint16_t got_liquid = (uint16_t)got->liquid[id].amount
+                | (uint16_t)((uint16_t)got->liquid[id].flags << 8);
+            NOTE_BAD(2, "liquid", want_liquid, got_liquid);
+        }
+        if (got->visibility[id] != want->visibility[id])
+            NOTE_BAD(3, "visibility", want->visibility[id], got->visibility[id]);
+        if (got->state[id].frame_x != want->state[id].frame_x)
+            NOTE_BAD(4, "frame_x", (uint16_t)want->state[id].frame_x,
+                     (uint16_t)got->state[id].frame_x);
+        if (got->state[id].frame_y != want->state[id].frame_y)
+            NOTE_BAD(5, "frame_y", (uint16_t)want->state[id].frame_y,
+                     (uint16_t)got->state[id].frame_y);
+        if (got->state[id].bits != want->state[id].bits)
+            NOTE_BAD(6, "state", want->state[id].bits, got->state[id].bits);
+#undef NOTE_BAD
+        if (!bad)
+            continue;
+        if (mismatch_tiles == 0) {
+            min_x = max_x = x;
+            min_y = max_y = y;
+        } else {
+            if (x < min_x) min_x = x;
+            if (x > max_x) max_x = x;
+            if (y < min_y) min_y = y;
+            if (y > max_y) max_y = y;
+        }
+        mismatch_tiles++;
+        if (blocks) {
+            size_t block_id = (size_t)(x / BLOCK_SIZE) * (size_t)blocks_y
+                + (size_t)(y / BLOCK_SIZE);
+            blocks[block_id]++;
+            if (blocks[block_id] > hot_count) {
+                hot_count = blocks[block_id];
+                hot_x = (x / BLOCK_SIZE) * BLOCK_SIZE;
+                hot_y = (y / BLOCK_SIZE) * BLOCK_SIZE;
             }
         }
     }
-    return TR_WG_OK;
+    if (!have_first) {
+        free(blocks);
+        return report(diff, "mismatch tiles internal compare inconsistency");
+    }
+    if (diff) {
+        int32_t first_x = (int32_t)(first_id / (size_t)got->height);
+        int32_t first_y = (int32_t)(first_id % (size_t)got->height);
+        fprintf(diff,
+                "mismatch tile %d,%d field=%s expected=%llu actual=%llu\n",
+                (int)first_x, (int)first_y, first_field,
+                (unsigned long long)first_want,
+                (unsigned long long)first_got);
+        fprintf(diff,
+                "worldgen_diff_summary={\"schema\":1,\"mismatch_tiles\":%llu,"
+                "\"bbox\":[%d,%d,%d,%d],\"first\":{\"x\":%d,\"y\":%d,"
+                "\"field\":\"%s\",\"expected\":%llu,\"actual\":%llu},"
+                "\"fields\":{\"type\":%llu,\"wall\":%llu,\"liquid\":%llu,"
+                "\"visibility\":%llu,\"frame_x\":%llu,\"frame_y\":%llu,"
+                "\"state\":%llu},\"block_size\":%d,"
+                "\"hot_block\":{\"x\":%d,\"y\":%d,\"count\":%llu}}\n",
+                (unsigned long long)mismatch_tiles,
+                (int)min_x, (int)min_y, (int)max_x, (int)max_y,
+                (int)first_x, (int)first_y, first_field,
+                (unsigned long long)first_want,
+                (unsigned long long)first_got,
+                (unsigned long long)field_counts[0],
+                (unsigned long long)field_counts[1],
+                (unsigned long long)field_counts[2],
+                (unsigned long long)field_counts[3],
+                (unsigned long long)field_counts[4],
+                (unsigned long long)field_counts[5],
+                (unsigned long long)field_counts[6], BLOCK_SIZE,
+                (int)hot_x, (int)hot_y, (unsigned long long)hot_count);
+        print_diff_region(got, want, diff);
+    }
+    free(blocks);
+    return TR_WG_ERR_MISMATCH;
 }
 
 static int json_i32(const tr_ck_json_t *v, int32_t *out)
@@ -2437,12 +2623,43 @@ static int selftest_specials(FILE *out)
         return TR_WG_ERR_INVAL;
     }
     got_world.tile_type[0] = 1;
-    if (match_tiles(&got_world, &want_world, NULL) != TR_WG_ERR_MISMATCH) {
-        if (out)
-            fprintf(out, "FAIL tile mutation\n");
-        tr_world_free(&got_world);
-        tr_world_free(&want_world);
-        return TR_WG_ERR_MISMATCH;
+    {
+        char diag[4096];
+        FILE *capture;
+        int saved_enabled = g_diff_region_enabled;
+        int32_t saved_x = g_diff_center_x;
+        int32_t saved_y = g_diff_center_y;
+        int32_t saved_radius = g_diff_radius;
+        int32_t saved_max = g_diff_max_samples;
+        memset(diag, 0, sizeof(diag));
+        capture = fmemopen(diag, sizeof(diag), "w");
+        tr_worldgen_matcher_set_diff_region(0, 0, 0, 1, 1);
+        if (!capture
+            || match_tiles(&got_world, &want_world, capture)
+                != TR_WG_ERR_MISMATCH) {
+            if (out)
+                fprintf(out, "FAIL tile mutation\n");
+            if (capture)
+                fclose(capture);
+            tr_worldgen_matcher_set_diff_region(saved_x, saved_y, saved_radius,
+                                                saved_max, saved_enabled);
+            tr_world_free(&got_world);
+            tr_world_free(&want_world);
+            return TR_WG_ERR_MISMATCH;
+        }
+        fclose(capture);
+        tr_worldgen_matcher_set_diff_region(saved_x, saved_y, saved_radius,
+                                            saved_max, saved_enabled);
+        if (!strstr(diag, "mismatch tile 0,0 field=type expected=0 actual=1")
+            || !strstr(diag, "worldgen_diff_summary={\"schema\":1")
+            || !strstr(diag, "worldgen_diff_region={\"schema\":1")
+            || !strstr(diag, "worldgen_diff_tile={\"x\":0,\"y\":0")) {
+            if (out)
+                fprintf(out, "FAIL tile diagnostic schema\n");
+            tr_world_free(&got_world);
+            tr_world_free(&want_world);
+            return TR_WG_ERR_MISMATCH;
+        }
     }
     tr_world_free(&got_world);
     tr_world_free(&want_world);

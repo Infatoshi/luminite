@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+set -u
+
+if [[ $# -ne 2 ]]; then
+    echo "usage: run_tests_parallel.sh OUT JOBS" >&2
+    exit 2
+fi
+
+out=$(realpath "$1")
+jobs=$2
+hellstone=$(pwd)
+root=$(realpath ..)
+run_dir=$(mktemp -d "$out/test-run.XXXXXX")
+
+if [[ ! $jobs =~ ^[1-9][0-9]*$ ]]; then
+    echo "FAIL TEST_JOBS must be a positive integer" >&2
+    exit 2
+fi
+
+fail=0
+got=$($out/world_empty_dump 100 50)
+if [[ $got == 5b7351ad0f814fe5 ]]; then
+    echo "PASS world_empty 100x50 $got"
+else
+    echo "FAIL world_empty 100x50 got=$got want=5b7351ad0f814fe5"
+    fail=1
+fi
+got=$($out/worldgen_pass_dump 12345 0 4200 1200)
+if [[ $got == 7fd4bed929ce8365 ]]; then
+    echo "PASS worldgen pass0 s12345 $got"
+else
+    echo "FAIL worldgen pass0 s12345 got=$got want=7fd4bed929ce8365"
+    fail=1
+fi
+
+cases=(
+    "tile_store|hellstone|tile_store_test"
+    "numeric|hellstone|numeric_test"
+    "sim_pool|hellstone|sim_pool_test"
+    "checkpoint|hellstone|checkpoint_test"
+    "worldgen_driver|hellstone|worldgen_driver_test"
+    "terrain_dunes|hellstone|terrain_dunes_test"
+    "worldgen_accept|hellstone|worldgen_accept_test"
+    "worldgen_ocean_sand|hellstone|worldgen_ocean_sand_test"
+    "worldgen_dirt_wall_backgrounds|hellstone|worldgen_dirt_wall_backgrounds_test"
+    "worldgen_sand_patches|hellstone|worldgen_sand_patches_test"
+    "worldgen_terrain_runners|hellstone|worldgen_terrain_runners_test"
+    "worldgen_passes_008_010|hellstone|worldgen_passes_008_010_test"
+    "worldgen_passes_011_013|hellstone|worldgen_passes_011_013_test"
+    "worldgen_cave_tunnels|hellstone|worldgen_cave_tunnels_test"
+    "worldgen_pass_014_surface_caves|hellstone|worldgen_pass_014_surface_caves_test"
+    "worldgen_state|hellstone|worldgen_state_test"
+    "worldgen_pass_015_support|hellstone|worldgen_pass_015_support_test"
+    "worldgen_pass_015_wavy_caves|hellstone|worldgen_pass_015_wavy_caves_test"
+    "unified_random_large_range|hellstone|unified_random_large_range_test"
+    "worldgen_pass_016_generate_ice_biome|hellstone|worldgen_pass_016_generate_ice_biome_test"
+    "worldgen_pass_017_grass|hellstone|worldgen_pass_017_grass_test"
+    "worldgen_pass_018_jungle|hellstone|worldgen_pass_018_jungle_test"
+    "worldgen_mud_wall_runner|hellstone|worldgen_mud_wall_runner_test"
+    "worldgen_spread_grass|hellstone|worldgen_spread_grass_test"
+    "worldgen_tile_query|hellstone|worldgen_tile_query"
+    "worldgen_tile_clumps|hellstone|worldgen_tile_clumps_test"
+    "worldgen_pass_019_mud_caves_grass|hellstone|worldgen_pass_019_mud_caves_grass_test"
+    "fast_random|hellstone|fast_random_test"
+    "worldgen_desert_work|root|worldgen_desert_work_test"
+    "worldgen_tile_core|hellstone|worldgen_tile_core_test"
+    "worldgen_shapes|root|worldgen_shapes_test"
+    "worldgen_actions|hellstone|worldgen_actions_test"
+    "worldgen_desert_surface|root|worldgen_desert_surface_test"
+    "worldgen_desert_hive|root|worldgen_desert_hive_test"
+    "worldgen_desert_biome|root|worldgen_desert_biome_test"
+    "worldgen_pass_020_full_desert|root|worldgen_pass_020_full_desert_test"
+    "worldgen_check_3x2|hellstone|worldgen_check_3x2_test"
+    "worldgen_pass_020_trace_golden|hellstone|worldgen_pass_020_trace_golden_test"
+    "worldgen_island_state|root|worldgen_island_state_test"
+    "worldgen_cloud_islands|root|worldgen_cloud_islands_test"
+    "worldgen_pass_021_floating_islands|root|worldgen_pass_021_floating_islands_test"
+    "worldgen_shroom_patch|root|worldgen_shroom_patch_test"
+    "worldgen_pass_022_mushroom_patches|root|worldgen_pass_022_mushroom_patches_test"
+    "worldgen_passes_025_026|hellstone|worldgen_passes_025_026_test"
+    "worldgen_passes_027_028|hellstone|worldgen_passes_027_028_test"
+    "worldgen_passes_033_046|hellstone|worldgen_passes_033_046_test"
+    "worldgen_tile_rules|hellstone|worldgen_tile_rules_test"
+    "worldgen_queries|hellstone|worldgen_queries_test"
+    "worldgen_tunnels|hellstone|worldgen_tunnels_test"
+    "worldgen_mount_caves|hellstone|worldgen_mount_caves_test"
+    "dirt_rock_wall_runner|hellstone|dirt_rock_wall_runner_test"
+    "wood_tree_walls|hellstone|wood_tree_walls_test"
+    "muds_walls_in_jungle|hellstone|muds_walls_in_jungle_test"
+    "wall_frame|hellstone|wall_frame_test"
+    "place_wall|hellstone|place_wall_test"
+    "worldgen_mushrooms|hellstone|worldgen_accept_ov_OV-PASS-092"
+)
+
+run_case() {
+    local spec=$1
+    local label where binary cwd log
+    IFS='|' read -r label where binary <<< "$spec"
+    if [[ $where == root ]]; then cwd=$root; else cwd=$hellstone; fi
+    log="$run_dir/$label.log"
+    if (cd "$cwd" && "$out/$binary") >"$log" 2>&1; then
+        printf '0\n' > "$run_dir/$label.rc"
+    else
+        printf '%s\n' "$?" > "$run_dir/$label.rc"
+    fi
+}
+
+active=0
+for spec in "${cases[@]}"; do
+    run_case "$spec" &
+    active=$((active + 1))
+    if (( active >= jobs )); then
+        wait -n
+        active=$((active - 1))
+    fi
+done
+wait
+
+for spec in "${cases[@]}"; do
+    IFS='|' read -r label _ _ <<< "$spec"
+    rc=$(<"$run_dir/$label.rc")
+    if [[ $rc == 0 ]]; then
+        echo "PASS $label"
+    else
+        echo "FAIL $label rc=$rc log=$run_dir/$label.log"
+        sed -n '1,240p' "$run_dir/$label.log"
+        fail=1
+    fi
+done
+
+if nm -u "$out/sim.o" | grep -Eq '[[:space:]](malloc|calloc|realloc|free)$'; then
+    echo "FAIL sim object imports an allocator"
+    fail=1
+else
+    echo "PASS sim no allocator imports"
+fi
+
+if (( fail == 0 )); then
+    echo "PASS parallel test suite jobs=$jobs"
+fi
+exit "$fail"
