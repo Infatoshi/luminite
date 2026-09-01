@@ -33,7 +33,7 @@ if [[ -z "${DOTNET:-}" ]]; then
 fi
 
 usage() {
-	echo "usage: $0 <schema|selftest|scenario|capture|restore|diff|step> [args]" >&2
+	echo "usage: $0 <schema|selftest|scenario|capture|restore|diff|step|tape> [args]" >&2
 	exit 2
 }
 
@@ -143,6 +143,23 @@ case "$cmd" in
 			write_conf "$OUT/step.conf" "input = $input" "phase = $phase"
 		fi
 		run_oracle step "$OUT/step.conf" "$dest"
+		;;
+	tape)
+		input="${1:?input checkpoint dir}"
+		dest="${2:-$OUT/tape}"
+		ticks="${3:-64}"
+		extras=("input = $input" "ticks = $ticks")
+		if [[ -n "${4:-}" ]]; then
+			extras+=("tape = $4")
+		fi
+		if [[ -n "${5:-}" ]]; then
+			extras+=("checkpoint_every = $5")
+		fi
+		if [[ -n "${6:-}" ]]; then
+			extras+=("digest_every = $6")
+		fi
+		write_conf "$OUT/tape.conf" "${extras[@]}"
+		run_oracle tape "$OUT/tape.conf" "$dest"
 		;;
 	*)
 		usage
