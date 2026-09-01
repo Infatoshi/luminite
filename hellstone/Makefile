@@ -33,6 +33,7 @@ BINS := $(addprefix $(OUT)/,$(TOOLS))
 TILE_STORE_TEST := $(OUT)/tile_store_test
 NUMERIC_TEST := $(OUT)/numeric_test
 COLLISION_TILE_TEST := $(OUT)/collision_tile_test
+COLLISION_QUERY_TEST := $(OUT)/collision_query_test
 SIM_POOL_TEST := $(OUT)/sim_pool_test
 CHECKPOINT_TEST := $(OUT)/checkpoint_test
 GEN_SECTION_FIELDS := $(OUT)/gen_section_fields
@@ -439,6 +440,10 @@ $(PLACE_WALL_TEST): tests/place_wall_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/place_wall_test.c $(WHOLE_LIB) $(LDLIBS)
 
+$(COLLISION_QUERY_TEST): tests/collision_query_test.c $(LIB)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ tests/collision_query_test.c $(WHOLE_LIB) $(LDLIBS)
+
 $(TILE_QUERY_FUZZ_TEST): tests/tile_query_fuzz_test.c $(LIB)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/tile_query_fuzz_test.c $(WHOLE_LIB) $(LDLIBS)
@@ -447,7 +452,7 @@ $(TILE_QUERY_FUZZ_TEST): tests/tile_query_fuzz_test.c $(LIB)
 # terraria.c archive three-way parity runs: raw headless oracle == C == runner).
 # rc=0 pass, rc=1 real divergence. A hash that changed without an oracle
 # re-derivation is a bug until proven otherwise.
-test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST) \
+test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLLISION_QUERY_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST) \
 		$(WORLDGEN_DRIVER_TEST) $(TERRAIN_DUNES_TEST) $(WORLDGEN_ACCEPT_TEST) \
 		$(WORLDGEN_OCEAN_SAND_TEST) $(WORLDGEN_DIRT_WALL_BACKGROUNDS_TEST) \
 		$(WORLDGEN_SAND_PATCHES_TEST) $(WORLDGEN_TERRAIN_RUNNERS_TEST) \
