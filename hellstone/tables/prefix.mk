@@ -7,6 +7,7 @@ PREFIX_GEN := tools/tables/gen_prefix.py
 PREFIX_SRC := src/tables/prefix.c
 PREFIX_HDR := include/terraria/tables/prefix.h
 PREFIX_DUMP_BIN := $(OUT)/tables_prefix_dump
+TABLES_PREFIX_TEST := $(OUT)/tables_prefix_test
 PREFIX_CHECK := tools/tables/check_prefix.py
 
 ifeq ($(origin UV_PYTHON),undefined)
@@ -40,6 +41,11 @@ tables-prefix-gen: $(PREFIX_SRC) $(PREFIX_HDR)
 $(PREFIX_DUMP_BIN): tests/tables_prefix_dump.c $(PREFIX_SRC) $(PREFIX_HDR) $(LIB)
 	@mkdir -p $(OUT)
 	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_prefix_dump.c $(PREFIX_SRC) $(WHOLE_LIB) $(LDLIBS)
+
+$(TABLES_PREFIX_TEST): tests/tables_prefix_test.c $(PREFIX_HDR) $(LIB)
+	@mkdir -p $(OUT)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_prefix_test.c \
+		$(WHOLE_LIB) $(LDLIBS)
 
 tables-prefix-check: $(PREFIX_DUMP_BIN)
 	$(UV_PYTHON) -B $(PREFIX_CHECK) --dump $(PREFIX_DUMP) --bin $(PREFIX_DUMP_BIN) --gen $(PREFIX_GEN)

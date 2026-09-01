@@ -7,6 +7,7 @@ BUFF_GEN := tools/tables/gen_buff.py
 BUFF_SRC := src/tables/buff.c
 BUFF_HDR := include/terraria/tables/buff.h
 BUFF_DUMP_BIN := $(OUT)/tables_buff_dump
+TABLES_BUFF_TEST := $(OUT)/tables_buff_test
 BUFF_CHECK := tools/tables/check_buff.py
 
 ifeq ($(origin UV_PYTHON),undefined)
@@ -40,6 +41,11 @@ tables-buff-gen: $(BUFF_SRC) $(BUFF_HDR)
 $(BUFF_DUMP_BIN): tests/tables_buff_dump.c $(BUFF_SRC) $(BUFF_HDR) $(LIB)
 	@mkdir -p $(OUT)
 	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_buff_dump.c $(BUFF_SRC) $(WHOLE_LIB) $(LDLIBS)
+
+$(TABLES_BUFF_TEST): tests/tables_buff_test.c $(BUFF_HDR) $(LIB)
+	@mkdir -p $(OUT)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_buff_test.c \
+		$(WHOLE_LIB) $(LDLIBS)
 
 tables-buff-check: $(BUFF_DUMP_BIN)
 	$(UV_PYTHON) -B $(BUFF_CHECK) --dump $(BUFF_DUMP) --bin $(BUFF_DUMP_BIN) --gen $(BUFF_GEN)

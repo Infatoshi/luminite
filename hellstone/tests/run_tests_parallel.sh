@@ -95,6 +95,13 @@ cases=(
     "wall_frame|hellstone|wall_frame_test"
     "place_wall|hellstone|place_wall_test"
     "worldgen_mushrooms|hellstone|worldgen_accept_ov_OV-PASS-092"
+    "player_helper|hellstone|player_helper_test"
+    "tables_prefix|hellstone|tables_prefix_test"
+    "tables_buff|hellstone|tables_buff_test"
+    "npc_helper|hellstone|npc_helper_test"
+    "tables_projectile_defaults|hellstone|tables_projectile_defaults_test"
+    "tables_recipes|hellstone|tables_recipes_test"
+    "tile_query_fuzz|hellstone|tile_query_fuzz_test"
 )
 
 run_case() {

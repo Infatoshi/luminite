@@ -13,7 +13,7 @@ LDLIBS := -lm
 TEST_JOBS ?= 6
 
 CK_SRCS := src/checkpoint/checkpoint.c
-SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c src/assets/*.c src/collision/*.c) $(CK_SRCS)
+SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c src/assets/*.c src/tables/*.c src/collision/*.c) $(CK_SRCS)
 OBJ := $(OUT)/obj
 SAN_OBJ := $(OUT)/obj-asan
 OBJS := $(patsubst %.c,$(OBJ)/%.o,$(SRCS))
@@ -99,6 +99,7 @@ WOOD_TREE_WALLS_TEST := $(OUT)/wood_tree_walls_test
 MUDS_WALLS_IN_JUNGLE_TEST := $(OUT)/muds_walls_in_jungle_test
 WALL_FRAME_TEST := $(OUT)/wall_frame_test
 PLACE_WALL_TEST := $(OUT)/place_wall_test
+TILE_QUERY_FUZZ_TEST := $(OUT)/tile_query_fuzz_test
 WORLDGEN_MUSHROOMS_TEST := $(OUT)/worldgen_accept_ov_OV-PASS-092
 SIM_OBJECT := $(OUT)/sim.o
 SAN_CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
@@ -438,6 +439,10 @@ $(PLACE_WALL_TEST): tests/place_wall_test.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/place_wall_test.c $(WHOLE_LIB) $(LDLIBS)
 
+$(TILE_QUERY_FUZZ_TEST): tests/tile_query_fuzz_test.c $(LIB)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ tests/tile_query_fuzz_test.c $(WHOLE_LIB) $(LDLIBS)
+
 # Pinned oracle-verified goldens (docs/DEVLOG.md seed entry, from the
 # terraria.c archive three-way parity runs: raw headless oracle == C == runner).
 # rc=0 pass, rc=1 real divergence. A hash that changed without an oracle
@@ -473,8 +478,8 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(SIM_
 		$(WORLDGEN_TUNNELS_TEST) $(WORLDGEN_MOUNT_CAVES_TEST) \
 		$(DIRT_ROCK_WALL_RUNNER_TEST) $(WOOD_TREE_WALLS_TEST) \
 		$(MUDS_WALLS_IN_JUNGLE_TEST) $(WALL_FRAME_TEST) $(PLACE_WALL_TEST) \
-		$(WORLDGEN_MUSHROOMS_TEST)
-
+		$(WORLDGEN_MUSHROOMS_TEST) \
+		$(TILE_QUERY_FUZZ_TEST) $(TABLES_RECIPES_TEST) $(TABLES_PROJECTILE_DEFAULTS_TEST) $(PLAYER_HELPER_TEST) $(NPC_HELPER_TEST) $(TABLES_BUFF_TEST) $(TABLES_PREFIX_TEST)
 test: test-build
 	@bash tests/run_tests_parallel.sh $(OUT) $(TEST_JOBS)
 

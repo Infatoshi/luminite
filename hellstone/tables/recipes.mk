@@ -49,7 +49,7 @@ $(RECIPES_HDR) $(RECIPES_SRC): $(RECIPES_GEN) $(RECIPES_DUMP) $(RECIPES_MANIFEST
 
 $(TABLES_RECIPES_DUMP): tests/tables_recipes_dump.c $(RECIPES_SRC) $(RECIPES_HDR) $(LIB)
 	@mkdir -p $(OUT)
-	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_recipes_dump.c $(RECIPES_SRC) \
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_recipes_dump.c \
 		$(WHOLE_LIB) $(LDLIBS)
 
 $(TABLES_RECIPES_TEST): tests/tables_recipes_test.c $(RECIPES_SRC) $(RECIPES_HDR)
