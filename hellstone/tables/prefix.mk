@@ -40,7 +40,7 @@ tables-prefix-gen: $(PREFIX_SRC) $(PREFIX_HDR)
 
 $(PREFIX_DUMP_BIN): tests/tables_prefix_dump.c $(PREFIX_SRC) $(PREFIX_HDR) $(LIB)
 	@mkdir -p $(OUT)
-	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_prefix_dump.c $(PREFIX_SRC) $(WHOLE_LIB) $(LDLIBS)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_prefix_dump.c $(WHOLE_LIB) $(LDLIBS)
 
 $(TABLES_PREFIX_TEST): tests/tables_prefix_test.c $(PREFIX_HDR) $(LIB)
 	@mkdir -p $(OUT)

@@ -7,7 +7,7 @@ PROJ_DEF_SRC := src/tables/projectile_defaults.c
 PROJ_DEF_HDR := include/terraria/tables/projectile_defaults.h
 PROJ_DEF_DUMP_C := tests/tables_projectile_defaults_dump.c
 PROJ_DEF_DUMP_BIN := $(OUT)/tables_projectile_defaults_dump
-TABLES_PROJ_DEF_TEST := $(OUT)/tables_projectile_defaults_test
+TABLES_PROJECTILE_DEFAULTS_TEST := $(OUT)/tables_projectile_defaults_test
 
 ifeq ($(origin CFLAGS),undefined)
 CC ?= cc
@@ -43,7 +43,7 @@ $(PROJ_DEF_DUMP_BIN): $(PROJ_DEF_DUMP_C) $(PROJ_DEF_SRC) $(PROJ_DEF_HDR) $(LIB)
 	$(COMPILE_CC) $(CFLAGS) -o $@ $(PROJ_DEF_DUMP_C) \
 		$(WHOLE_LIB) $(LDLIBS)
 
-$(TABLES_PROJ_DEF_TEST): tests/tables_projectile_defaults_test.c $(PROJ_DEF_HDR) $(LIB)
+$(TABLES_PROJECTILE_DEFAULTS_TEST): tests/tables_projectile_defaults_test.c $(PROJ_DEF_HDR) $(LIB)
 	@mkdir -p $(OUT)
 	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_projectile_defaults_test.c \
 		$(WHOLE_LIB) $(LDLIBS)

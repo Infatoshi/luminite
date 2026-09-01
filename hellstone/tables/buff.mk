@@ -40,7 +40,7 @@ tables-buff-gen: $(BUFF_SRC) $(BUFF_HDR)
 
 $(BUFF_DUMP_BIN): tests/tables_buff_dump.c $(BUFF_SRC) $(BUFF_HDR) $(LIB)
 	@mkdir -p $(OUT)
-	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_buff_dump.c $(BUFF_SRC) $(WHOLE_LIB) $(LDLIBS)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_buff_dump.c $(WHOLE_LIB) $(LDLIBS)
 
 $(TABLES_BUFF_TEST): tests/tables_buff_test.c $(BUFF_HDR) $(LIB)
 	@mkdir -p $(OUT)

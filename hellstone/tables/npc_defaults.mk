@@ -9,6 +9,7 @@ NPC_DEFAULTS_SRC := src/tables/npc_defaults.c
 NPC_DEFAULTS_HDR := include/terraria/tables/npc_defaults.h
 NPC_DEFAULTS_DUMP_C := tests/tables_npc_defaults_dump.c
 NPC_DEFAULTS_DUMP_BIN := $(OUT)/tables_npc_defaults_dump
+TABLES_NPC_DEFAULTS_TEST := $(OUT)/tables_npc_defaults_test
 
 ifeq ($(origin UV_PYTHON),undefined)
 UV_PYTHON := uv run --no-project python
@@ -40,13 +41,16 @@ tables-npc_defaults-gen:
 	$(UV_PYTHON) $(NPC_DEFAULTS_GEN) \
 		--dump $(NPC_DEFAULTS_DUMP) \
 		--manifest $(NPC_DEFAULTS_MANIFEST) \
-		--src $(NPC_DEFAULTS_SRC) \
-		--hdr $(NPC_DEFAULTS_HDR) \
+		--src--hdr $(NPC_DEFAULTS_HDR) \
 		--dump-c $(NPC_DEFAULTS_DUMP_C)
 
-$(NPC_DEFAULTS_DUMP_BIN): $(NPC_DEFAULTS_DUMP_C) $(NPC_DEFAULTS_SRC) $(NPC_DEFAULTS_HDR) $(LIB)
+$(NPC_DEFAULTS_DUMP_BIN): $(NPC_DEFAULTS_DUMP_C) $(NPC_DEFAULTS_HDR) $(LIB)
 	@mkdir -p $(OUT)
-	$(COMPILE_CC) $(CFLAGS) -o $@ $(NPC_DEFAULTS_DUMP_C) $(NPC_DEFAULTS_SRC) \
+	$(COMPILE_CC) $(CFLAGS) -o $@ $(NPC_DEFAULTS_DUMP_C) $(WHOLE_LIB) $(LDLIBS)
+
+$(TABLES_NPC_DEFAULTS_TEST): tests/tables_npc_defaults_test.c $(NPC_DEFAULTS_HDR) $(LIB)
+	@mkdir -p $(OUT)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_npc_defaults_test.c \
 		$(WHOLE_LIB) $(LDLIBS)
 
 tables-npc_defaults-check: $(NPC_DEFAULTS_DUMP_BIN)

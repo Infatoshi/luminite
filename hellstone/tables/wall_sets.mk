@@ -8,6 +8,7 @@ WALL_SETS_C := src/tables/wall_sets.c
 WALL_SETS_H := include/terraria/tables/wall_sets.h
 WALL_SETS_DUMP_SRC := tests/tables_wall_sets_dump.c
 WALL_SETS_DUMP_BIN := $(OUT)/tables_wall_sets_dump
+TABLES_WALL_SETS_TEST := $(OUT)/tables_wall_sets_test
 
 ifeq ($(origin UV_PYTHON),undefined)
 UV_PYTHON := uv run --no-project python
@@ -37,7 +38,12 @@ $(WALL_SETS_C) $(WALL_SETS_H) $(WALL_SETS_DUMP_SRC): tables-wall_sets-gen
 
 $(WALL_SETS_DUMP_BIN): $(WALL_SETS_DUMP_SRC) $(WALL_SETS_C) $(WALL_SETS_H) $(LIB)
 	@mkdir -p $(OUT)
-	$(COMPILE_CC) $(CFLAGS) -o $@ $(WALL_SETS_DUMP_SRC) $(WALL_SETS_C) $(LIB) $(LDLIBS)
+	$(COMPILE_CC) $(CFLAGS) -o $@ $(WALL_SETS_DUMP_SRC) $(WHOLE_LIB) $(LDLIBS)
+
+$(TABLES_WALL_SETS_TEST): tests/tables_wall_sets_test.c $(WALL_SETS_H) $(LIB)
+	@mkdir -p $(OUT)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_wall_sets_test.c \
+		$(WHOLE_LIB) $(LDLIBS)
 
 tables-wall_sets-check: $(WALL_SETS_DUMP_BIN)
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(WALL_SETS_CHECK) \

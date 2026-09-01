@@ -8,6 +8,7 @@ TILE_SETS_C := src/tables/tile_sets.c
 TILE_SETS_H := include/terraria/tables/tile_sets.h
 TILE_SETS_DUMP_SRC := tests/tables_tile_sets_dump.c
 TILE_SETS_DUMP_BIN := $(OUT)/tables_tile_sets_dump
+TABLES_TILE_SETS_TEST := $(OUT)/tables_tile_sets_test
 
 ifeq ($(origin UV_PYTHON),undefined)
 UV_PYTHON := uv run --no-project python
@@ -37,7 +38,12 @@ $(TILE_SETS_C) $(TILE_SETS_H) $(TILE_SETS_DUMP_SRC): tables-tile_sets-gen
 
 $(TILE_SETS_DUMP_BIN): $(TILE_SETS_DUMP_SRC) $(TILE_SETS_C) $(TILE_SETS_H) $(LIB)
 	@mkdir -p $(OUT)
-	$(COMPILE_CC) $(CFLAGS) -o $@ $(TILE_SETS_DUMP_SRC) $(TILE_SETS_C) $(LIB) $(LDLIBS)
+	$(COMPILE_CC) $(CFLAGS) -o $@ $(TILE_SETS_DUMP_SRC) $(WHOLE_LIB) $(LDLIBS)
+
+$(TABLES_TILE_SETS_TEST): tests/tables_tile_sets_test.c $(TILE_SETS_H) $(LIB)
+	@mkdir -p $(OUT)
+	$(COMPILE_CC) $(CFLAGS) -o $@ tests/tables_tile_sets_test.c \
+		$(WHOLE_LIB) $(LDLIBS)
 
 tables-tile_sets-check: $(TILE_SETS_DUMP_BIN) tables-wall_sets-check
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(TILE_SETS_CHECK) \
