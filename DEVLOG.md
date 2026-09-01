@@ -989,3 +989,25 @@ A mismatch emits its expected and actual values, total tile count, bounding
 box, per-field counts, and hottest 64 by 64 block as stable JSON. The
 `accept-inspect` target adds bounded JSONL tile records for a requested center
 and radius. The matcher selftest validates this diagnostic schema.
+
+## 2026-09-01 pass-23 acceptance
+
+Pass 23 Marble is accepted. Native C now has 35 exact pass bodies. The exact
+standard prefix is passes 0 through 23 and ends at boundary 24. The remaining
+72 pass bodies are open. Pass 24 Granite is the next serial prefix gate.
+
+Two isolated implementation lanes produced the Marble pass and its tile-core
+closure. Initial integration stopped after 1,082 generation RNG draws when
+neighbor framing reached an invalid type-165 stalactite. The oracle kills that
+tile. Native C returned `TR_WG_ERR_UNIMPLEMENTED`. The integrated TileFrame
+path now applies the existing KillTile closure while `destroyObject` is set.
+
+The next comparison consumed the complete oracle RNG stream and exposed four
+mutable TileFrame merge globals that the schema had classified as invariant.
+The simulation now owns those four fields per environment. Generated schema
+bindings load and compare them as writable state.
+
+The unchanged promotion command passed the full parallel suite, exact isolated
+`[23,24)`, prefix `[0,23)`, prefix `[0,24)`, RNG transcript, RNG draw count,
+schema, allocator, ASan, and UBSan gates. Pass 23 uses 263,379 generation RNG
+draws, zero Main RNG draws, and generation state `1adb911874dea15a`.

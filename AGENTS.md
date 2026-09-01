@@ -179,9 +179,9 @@ advances. Poll every five minutes for the durable report. A 30-second local
 heartbeat can detect a dead supervisor sooner.
 
 Track progress by exact parity gates. Source lines and agent completion do not
-count. The current baseline is 34 exact world-generation bodies, an exact
-standard prefix through boundary 23, 73 open bodies, and 0% NPC AI behavior
-coverage. Pass 23 Marble is the next serial prefix gate. Passes 25 through 28
+count. The current baseline is 35 exact world-generation bodies, an exact
+standard prefix through boundary 24, 72 open bodies, and 0% NPC AI behavior
+coverage. Pass 24 Granite is the next serial prefix gate. Passes 25 through 28
 still need remix and drunk oracle fixtures.
 
 ## Gotchas

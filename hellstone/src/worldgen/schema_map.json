@@ -521,6 +521,34 @@
       "field": "jungle_bg"
     },
     {
+      "name": "WorldGen.mergeDown",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "merge_down"
+    },
+    {
+      "name": "WorldGen.mergeLeft",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "merge_left"
+    },
+    {
+      "name": "WorldGen.mergeRight",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "merge_right"
+    },
+    {
+      "name": "WorldGen.mergeUp",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "merge_up"
+    },
+    {
       "name": "WorldGen.mushroomBG",
       "section": 0,
       "kind": "SB_I32",
@@ -1507,6 +1535,22 @@
     },
     {
       "name": "WorldGen.jungleBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeDown",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeLeft",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeRight",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeUp",
       "section": 0
     },
     {
@@ -3251,22 +3295,6 @@
     },
     {
       "name": "WorldGen.maxWallOut2",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeDown",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeLeft",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeRight",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeUp",
       "section": 0
     },
     {

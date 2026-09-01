@@ -28,6 +28,7 @@
 #include "terraria/worldgen_pass_020_full_desert.h"
 #include "terraria/worldgen_pass_021_floating_islands.h"
 #include "terraria/worldgen_pass_022_mushroom_patches.h"
+#include "terraria/worldgen_pass_023_marble.h"
 #include "terraria/worldgen_pass_025_dirt_to_mud.h"
 #include "terraria/worldgen_pass_026_silt.h"
 #include "terraria/worldgen_pass_027_shinies.h"
@@ -417,6 +418,7 @@ static void ensure_table(void)
     g_table[20].fn = tr_worldgen_pass_020_full_desert;
     g_table[21].fn = tr_worldgen_pass_021_floating_islands;
     g_table[22].fn = tr_worldgen_pass_022_mushroom_patches;
+    g_table[23].fn = tr_worldgen_pass_023_marble;
     g_table[25].fn = tr_worldgen_pass_dirt_to_mud;
     g_table[26].fn = tr_worldgen_pass_silt;
     g_table[27].fn = tr_worldgen_pass_shinies;

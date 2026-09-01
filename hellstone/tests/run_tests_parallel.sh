@@ -77,6 +77,7 @@ cases=(
     "worldgen_pass_021_floating_islands|root|worldgen_pass_021_floating_islands_test"
     "worldgen_shroom_patch|root|worldgen_shroom_patch_test"
     "worldgen_pass_022_mushroom_patches|root|worldgen_pass_022_mushroom_patches_test"
+    "worldgen_pass_023_marble|root|worldgen_pass_023_marble_test"
     "worldgen_passes_025_026|hellstone|worldgen_passes_025_026_test"
     "worldgen_passes_027_028|hellstone|worldgen_passes_027_028_test"
     "worldgen_passes_033_046|hellstone|worldgen_passes_033_046_test"

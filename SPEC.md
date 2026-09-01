@@ -766,7 +766,7 @@ not prove completion.
 
 | Area | Current state | Next gate |
 |------|---------------|-----------|
-| World generation | 34 of 107 pass bodies are registered. The exact native prefix is passes 0 through 22, ending at boundary 23. | Accept pass 23 from oracle boundary 23 and from the native prefix. |
+| World generation | 35 of 107 pass bodies are registered. The exact native prefix is passes 0 through 23, ending at boundary 24. | Accept pass 24 from oracle boundary 24 and from the native prefix. |
 | World modes | Later-pass work uses one standard small-world fixture. Reset, Terrain, and Dunes have the 12-row bootstrap matrix. | Finish the standard prefix, then run size, evil, secret-seed, edge-seed, and fuzz gates. |
 | Runtime storage | Fixed caller-owned storage exists for one player slot, 200 NPCs, 1,000 projectiles, and 400 items per environment. NPC fields use slot-major storage across environments. | Freeze the complete tick schema and load it without repair. |
 | Entity spawning | Inactive-slot, replacement-slot, generation, sentinel, and same-phase slot-order mechanics have synthetic tests. | Match oracle type metadata, defaults, RNG, coordinates, target state, spawn events, and slot reuse. |
@@ -858,8 +858,8 @@ same milestone. Do not keep two command paths.
 | P11 Playable shell | Local input, rendering, and audio run the verified simulation without changing it. |
 | P12 Release | The full matrix, long replay corpus, sanitizers, allocation gate, and performance report pass. |
 
-Current critical path: native C has 34 exact pass bodies and an exact standard
-prefix through boundary 23. Pass 22 Mushroom Patches is accepted. Pass 23
-Marble is the first prefix hole. Mob AI behavior coverage remains
+Current critical path: native C has 35 exact pass bodies and an exact standard
+prefix through boundary 24. Pass 23 Marble is accepted. Pass 24 Granite is
+the first prefix hole. Mob AI behavior coverage remains
 0%. Do not start N0 implementation before P1 and P2 pass. The read-only Roslyn
 census can continue during world-generation work.

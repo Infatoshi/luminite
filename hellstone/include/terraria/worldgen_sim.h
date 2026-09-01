@@ -185,6 +185,10 @@ typedef struct tr_worldgen_sim {
     bool no_tile_actions;
     bool skip_framing_during_gen;
     bool destroy_object;
+    bool merge_up;
+    bool merge_down;
+    bool merge_left;
+    bool merge_right;
     int32_t small_consecutives_found;
     int32_t small_consecutives_eliminated;
     int32_t tile_counter_num;

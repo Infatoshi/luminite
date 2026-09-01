@@ -1682,6 +1682,26 @@ static int update_stalagtite_style(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     return 1;
 }
 
+static int kill_invalid_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                              uint16_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+
+    if (!in_array(w, x, y))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    if (!active_at(w, id) || w->tile_type[id] != type)
+        return TR_WG_OK;
+    return tr_worldgen_kill_tile_basic(sim, x, y);
+}
+
+static int restore_destroy_object(tr_worldgen_sim_t *sim, int rc)
+{
+    sim->destroy_object = false;
+    return rc;
+}
+
 static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
 {
     tr_world_t *w = sim->world;
@@ -1690,6 +1710,8 @@ static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     int flag;
     int upd;
     size_t id;
+    uint16_t type;
+    int rc;
 
     if (!in_array(w, x, j))
         return TR_WG_OK;
@@ -1707,8 +1729,12 @@ static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
             if (!upd)
                 flag = 1;
         }
-        if (flag)
-            return TR_WG_ERR_UNIMPLEMENTED;
+        if (flag) {
+            type = w->tile_type[id];
+            sim->destroy_object = true;
+            rc = kill_invalid_tight(sim, x, num, type);
+            return restore_destroy_object(sim, rc);
+        }
         return TR_WG_OK;
     }
     if (fy == 90) {
@@ -1723,8 +1749,12 @@ static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
             if (!upd)
                 flag = 1;
         }
-        if (flag)
-            return TR_WG_ERR_UNIMPLEMENTED;
+        if (flag) {
+            type = w->tile_type[id];
+            sim->destroy_object = true;
+            rc = kill_invalid_tight(sim, x, num, type);
+            return restore_destroy_object(sim, rc);
+        }
         return TR_WG_OK;
     }
     if (fy >= 36) {
@@ -1748,8 +1778,17 @@ static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
             if (!upd)
                 flag = 1;
         }
-        if (flag)
-            return TR_WG_ERR_UNIMPLEMENTED;
+        if (flag) {
+            type = w->tile_type[id];
+            sim->destroy_object = true;
+            rc = kill_invalid_tight(sim, x, num, type);
+            if (rc < 0 || rc == TR_WG_CS_EXCEPTION)
+                return restore_destroy_object(sim, rc);
+            rc = kill_invalid_tight(sim, x, num + 1, type);
+            if (rc < 0 || rc == TR_WG_CS_EXCEPTION)
+                return restore_destroy_object(sim, rc);
+            return restore_destroy_object(sim, TR_WG_OK);
+        }
         return TR_WG_OK;
     }
     if (fy == 18)
@@ -1772,8 +1811,17 @@ static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
         if (!upd)
             flag = 1;
     }
-    if (flag)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (flag) {
+        type = w->tile_type[id];
+        sim->destroy_object = true;
+        rc = kill_invalid_tight(sim, x, num, type);
+        if (rc < 0 || rc == TR_WG_CS_EXCEPTION)
+            return restore_destroy_object(sim, rc);
+        rc = kill_invalid_tight(sim, x, num + 1, type);
+        if (rc < 0 || rc == TR_WG_CS_EXCEPTION)
+            return restore_destroy_object(sim, rc);
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
     return TR_WG_OK;
 }
 
@@ -2753,7 +2801,14 @@ int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc != TR_WG_OK)
         return rc;
     memset(&ctx, 0, sizeof(ctx));
-    return tile_frame(sim, &ctx, i, j, reset_frame);
+    rc = tile_frame(sim, &ctx, i, j, reset_frame);
+    if (rc == TR_WG_OK) {
+        sim->merge_up = ctx.merge_up;
+        sim->merge_down = ctx.merge_down;
+        sim->merge_left = ctx.merge_left;
+        sim->merge_right = ctx.merge_right;
+    }
+    return rc;
 }
 
 int tr_worldgen_tile_frame_neighbors(tr_worldgen_sim_t *sim, int32_t x,
