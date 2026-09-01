@@ -104,6 +104,7 @@ SAN_CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
               -Wno-unused-parameter -ffp-contract=off -Iinclude -fno-omit-frame-pointer \
               -Werror -fsanitize=address,undefined
 include assets.mk
+include fuzz.mk
 
 .PHONY: all test-build test schema-inc schema-wg schema-wg-check pilot pilot-san test-san \
 	accept-fast accept-inspect accept-exact accept accept-san clean FORCE
