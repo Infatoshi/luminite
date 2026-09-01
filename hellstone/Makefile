@@ -13,7 +13,7 @@ LDLIBS := -lm
 TEST_JOBS ?= 6
 
 CK_SRCS := src/checkpoint/checkpoint.c
-SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c src/assets/*.c) $(CK_SRCS)
+SRCS := $(wildcard src/random/*.c src/unified_random/*.c src/world/*.c src/worldgen/*.c src/numeric/*.c src/sim/*.c src/rng/*.c src/assets/*.c src/collision/*.c) $(CK_SRCS)
 OBJ := $(OUT)/obj
 SAN_OBJ := $(OUT)/obj-asan
 OBJS := $(patsubst %.c,$(OBJ)/%.o,$(SRCS))
@@ -32,6 +32,7 @@ TOOLS := random_dump unified_random_dump world_empty_dump worldgen_pass_dump che
 BINS := $(addprefix $(OUT)/,$(TOOLS))
 TILE_STORE_TEST := $(OUT)/tile_store_test
 NUMERIC_TEST := $(OUT)/numeric_test
+COLLISION_TILE_TEST := $(OUT)/collision_tile_test
 SIM_POOL_TEST := $(OUT)/sim_pool_test
 CHECKPOINT_TEST := $(OUT)/checkpoint_test
 GEN_SECTION_FIELDS := $(OUT)/gen_section_fields
@@ -161,6 +162,14 @@ $(TILE_STORE_TEST): tests/tile_store_test.c src/world/world.c include/terraria/w
 $(NUMERIC_TEST): tests/numeric_test.c src/numeric/numeric.c include/terraria/numeric.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/numeric_test.c src/numeric/numeric.c $(LDLIBS)
+
+$(COLLISION_TILE_TEST): tests/collision_tile_test.c src/collision/collision_tile.c \
+		src/collision/collision_tile_tables.inc src/world/world.c \
+		src/worldgen/tile_query.c src/numeric/numeric.c \
+		include/terraria/collision_tile.h
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -o $@ tests/collision_tile_test.c src/collision/collision_tile.c \
+		src/world/world.c src/worldgen/tile_query.c src/numeric/numeric.c $(LDLIBS)
 
 $(SIM_OBJECT): src/sim/sim.c include/terraria/sim.h include/terraria/unified_random.h
 	@mkdir -p $(OUT)
@@ -433,7 +442,7 @@ $(PLACE_WALL_TEST): tests/place_wall_test.c $(LIB) $(WG_SCHEMA)
 # terraria.c archive three-way parity runs: raw headless oracle == C == runner).
 # rc=0 pass, rc=1 real divergence. A hash that changed without an oracle
 # re-derivation is a bug until proven otherwise.
-test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST) \
+test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(SIM_POOL_TEST) $(CHECKPOINT_TEST) \
 		$(WORLDGEN_DRIVER_TEST) $(TERRAIN_DUNES_TEST) $(WORLDGEN_ACCEPT_TEST) \
 		$(WORLDGEN_OCEAN_SAND_TEST) $(WORLDGEN_DIRT_WALL_BACKGROUNDS_TEST) \
 		$(WORLDGEN_SAND_PATCHES_TEST) $(WORLDGEN_TERRAIN_RUNNERS_TEST) \

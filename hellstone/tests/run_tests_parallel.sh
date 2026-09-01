@@ -36,6 +36,7 @@ fi
 cases=(
     "tile_store|hellstone|tile_store_test"
     "numeric|hellstone|numeric_test"
+    "collision_tile|hellstone|collision_tile_test"
     "sim_pool|hellstone|sim_pool_test"
     "checkpoint|hellstone|checkpoint_test"
     "worldgen_driver|hellstone|worldgen_driver_test"
