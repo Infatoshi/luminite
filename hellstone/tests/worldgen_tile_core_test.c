@@ -5,6 +5,7 @@
 
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
+#include "terraria/wall_frame.h"
 #include "terraria/world.h"
 #include "terraria/worldgen_sim.h"
 #include "terraria/worldgen_tile_core.h"
@@ -151,8 +152,16 @@ static void test_inval(void)
               TR_WG_ERR_INVAL, "null sim place");
     check_i32(tr_worldgen_tile_frame(NULL, 0, 0, 1), TR_WG_ERR_INVAL,
               "null sim frame");
+    check_i32(tr_worldgen_tile_frame_neighbors(NULL, 0, 0), TR_WG_ERR_INVAL,
+              "null sim frame neighbors");
     check_i32(tr_worldgen_smooth_slope(NULL, 0, 0, 0), TR_WG_ERR_INVAL,
               "null sim slope");
+    check_i32(tr_worldgen_reset_to_type(NULL, 0, 0, 367), TR_WG_ERR_INVAL,
+              "null sim reset");
+    check_i32(tr_worldgen_reset_to_type_preserve_ore(NULL, 0, 0, 367),
+              TR_WG_ERR_INVAL, "null sim reset ore");
+    check_i32(tr_worldgen_place_tight(NULL, 0, 0), TR_WG_ERR_INVAL,
+              "null sim tight");
 }
 
 static void test_fail_closed_place(void)
@@ -1695,6 +1704,420 @@ static void test_frame_mud_dirt_corner_below_rock(void)
     teardown(&w);
 }
 
+static void dirt_marble_patch(tr_world_t *w, uint16_t neighbor)
+{
+    place(w, CX, CY, 0);
+    place(w, CX + 1, CY, neighbor);
+    set_frame_number_at(w, CX, CY, 0);
+    set_frame_number_at(w, CX + 1, CY, 0);
+}
+
+static void test_reset_to_type_fields_and_range(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    size_t id;
+
+    check(setup(&sim, &w, &store) == 0, "reset setup");
+    id = tid(&w, CX, CY);
+    w.tile_type[id] = 1;
+    w.wall_type[id] = 178;
+    w.liquid[id].amount = 40;
+    w.liquid[id].flags = TR_LIQUID_SKIP | 1u;
+    w.visibility[id] = TR_VIS_TILE_FULLBRIGHT | TR_VIS_WALL_INVISIBLE;
+    w.state[id].frame_x = 54;
+    w.state[id].frame_y = 18;
+    w.state[id].bits = TR_STATE_HALF_BLOCK | (2u << TR_STATE_SLOPE_SHIFT)
+        | (3u << TR_STATE_TILE_COLOR_SHIFT) | (5u << 8)
+        | (1u << 28);
+    check_i32(tr_worldgen_reset_to_type(&sim, CX, CY, TR_TILE_CORE_MARBLE),
+              TR_WG_OK, "reset marble");
+    check_i32((int32_t)w.tile_type[id], TR_TILE_CORE_MARBLE, "reset type");
+    check_i32((int32_t)w.wall_type[id], 178, "reset keeps wall");
+    check_i32((int32_t)w.liquid[id].amount, 0, "reset clears liquid");
+    check_i32((int32_t)w.liquid[id].flags, 0, "reset clears liquid flags");
+    check_i32((int32_t)w.visibility[id], 0, "reset clears vis");
+    check_i32((int32_t)w.state[id].frame_x, 0, "reset frame x");
+    check_i32((int32_t)w.state[id].frame_y, 0, "reset frame y");
+    check_i32((int32_t)w.state[id].bits, (int32_t)TR_STATE_ACTIVE,
+              "reset active only");
+    check_i32(tr_worldgen_reset_to_type(&sim, -1, CY, TR_TILE_CORE_MARBLE),
+              TR_WG_ERR_RANGE, "reset oob");
+    check_i32(tr_worldgen_reset_to_type(&sim, CX, H, TR_TILE_CORE_MARBLE),
+              TR_WG_ERR_RANGE, "reset oob y");
+    teardown(&w);
+}
+
+static void test_reset_to_type_preserve_ore(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    size_t id;
+    int32_t ores[5];
+    int i;
+
+    ores[0] = 6;
+    ores[1] = 7;
+    ores[2] = 8;
+    ores[3] = 58;
+    ores[4] = 211;
+    check(setup(&sim, &w, &store) == 0, "preserve ore setup");
+    id = tid(&w, CX, CY);
+    for (i = 0; i < 5; i++) {
+        w.tile_type[id] = (uint16_t)ores[i];
+        w.wall_type[id] = 1;
+        w.liquid[id].amount = 9;
+        w.state[id].bits = TR_STATE_HALF_BLOCK;
+        w.state[id].frame_x = 18;
+        check_i32(tr_worldgen_reset_to_type_preserve_ore(&sim, CX, CY,
+                                                        TR_TILE_CORE_MARBLE),
+                  TR_WG_OK, "preserve ore");
+        check_i32((int32_t)w.tile_type[id], ores[i], "ore type kept");
+        check_i32((int32_t)w.wall_type[id], 1, "ore wall kept");
+        check((w.state[id].bits & TR_STATE_ACTIVE) != 0, "ore reset active");
+        check((w.state[id].bits & TR_STATE_HALF_BLOCK) == 0, "ore half cleared");
+        check_i32((int32_t)w.liquid[id].amount, 0, "ore liquid cleared");
+    }
+    w.tile_type[id] = 1;
+    w.wall_type[id] = 187;
+    check_i32(tr_worldgen_reset_to_type_preserve_ore(&sim, CX, CY,
+                                                    TR_TILE_CORE_MARBLE),
+              TR_WG_OK, "stone becomes marble");
+    check_i32((int32_t)w.tile_type[id], TR_TILE_CORE_MARBLE,
+              "non-ore replacement");
+    check_i32((int32_t)w.wall_type[id], 187, "non-ore wall kept");
+    w.tile_type[id] = 0;
+    check_i32(tr_worldgen_reset_to_type_preserve_ore(&sim, CX, CY, 368),
+              TR_WG_OK, "dirt becomes granite");
+    check_i32((int32_t)w.tile_type[id], 368, "granite replacement");
+    check_i32(tr_worldgen_reset_to_type_preserve_ore(&sim, W, CY,
+                                                    TR_TILE_CORE_MARBLE),
+              TR_WG_ERR_RANGE, "preserve ore oob");
+    teardown(&w);
+}
+
+static void test_frame_marble_matches_stone(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    int16_t sx;
+    int16_t sy;
+    int16_t gx;
+    int16_t gy;
+
+    check(setup(&sim, &w, &store) == 0, "marble==stone setup");
+    fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, 1);
+    set_frame_number_at(&w, CX, CY, 0);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "stone 3x3");
+    sx = fx(&w, CX, CY);
+    sy = fy(&w, CX, CY);
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "marble 3x3 setup");
+    fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, TR_TILE_CORE_MARBLE);
+    set_frame_number_at(&w, CX, CY, 0);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "marble 3x3");
+    check_i32((int32_t)fx(&w, CX, CY), (int32_t)sx, "marble fx==stone");
+    check_i32((int32_t)fy(&w, CX, CY), (int32_t)sy, "marble fy==stone");
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "granite 3x3 setup");
+    fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, TR_TILE_CORE_GRANITE);
+    set_frame_number_at(&w, CX, CY, 0);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "granite 3x3");
+    gx = fx(&w, CX, CY);
+    gy = fy(&w, CX, CY);
+    check_i32((int32_t)gx, (int32_t)sx, "granite fx==stone");
+    check_i32((int32_t)gy, (int32_t)sy, "granite fy==stone");
+    teardown(&w);
+}
+
+static void test_frame_dirt_beside_marble_matches_stone(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    int16_t sx;
+    int16_t sy;
+
+    check(setup(&sim, &w, &store) == 0, "dirt+stone setup");
+    dirt_marble_patch(&w, 1);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "dirt+stone");
+    sx = fx(&w, CX, CY);
+    sy = fy(&w, CX, CY);
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "dirt+marble setup");
+    dirt_marble_patch(&w, TR_TILE_CORE_MARBLE);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "dirt+marble");
+    check_i32((int32_t)fx(&w, CX, CY), (int32_t)sx, "dirt+marble fx");
+    check_i32((int32_t)fy(&w, CX, CY), (int32_t)sy, "dirt+marble fy");
+    teardown(&w);
+}
+
+static void test_frame_ore_and_fail_closed_neighbor(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    uint8_t rec[TR_TILE_RECORD_BYTES];
+    uint8_t rec2[TR_TILE_RECORD_BYTES];
+    int16_t sx;
+    int16_t sy;
+
+    check(setup(&sim, &w, &store) == 0, "iron 3x3 setup");
+    fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, 1);
+    set_frame_number_at(&w, CX, CY, 1);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "stone n=1");
+    sx = fx(&w, CX, CY);
+    sy = fy(&w, CX, CY);
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "iron frame setup");
+    fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, 7);
+    set_frame_number_at(&w, CX, CY, 1);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "iron 3x3");
+    check_i32((int32_t)fx(&w, CX, CY), (int32_t)sx, "iron fx==stone");
+    check_i32((int32_t)fy(&w, CX, CY), (int32_t)sy, "iron fy==stone");
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "marble+tree setup");
+    place(&w, CX, CY, TR_TILE_CORE_MARBLE);
+    place(&w, CX + 1, CY, 5);
+    encode_at(&w, CX + 1, CY, rec);
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_ERR_UNIMPLEMENTED,
+              "marble reframe of tree");
+    encode_at(&w, CX + 1, CY, rec2);
+    check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
+          "tree neighbor not mutated");
+    teardown(&w);
+}
+
+static void test_tile_frame_neighbors_rng(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    uint64_t draws0;
+    uint8_t rec[TR_TILE_RECORD_BYTES];
+    uint8_t rec2[TR_TILE_RECORD_BYTES];
+
+    check(setup(&sim, &w, &store) == 0, "neighbors rng setup");
+    fill_solid(&w, CX - 2, CY - 2, CX + 2, CY + 2, TR_TILE_CORE_MARBLE);
+    draws0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY), TR_WG_OK,
+              "marble neighbors");
+    check(sim.gen_rand.draw_count == draws0 + 5,
+          "neighbors five reset draws");
+    check(fx(&w, CX, CY) >= 0, "center framed");
+    check(fx(&w, CX + 1, CY) >= 0, "east framed");
+    check(fx(&w, CX - 1, CY) >= 0, "west framed");
+    check(fx(&w, CX, CY + 1) >= 0, "south framed");
+    check(fx(&w, CX, CY - 1) >= 0, "north framed");
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "neighbors tree setup");
+    place(&w, CX, CY, TR_TILE_CORE_MARBLE);
+    place(&w, CX + 1, CY, 5);
+    encode_at(&w, CX + 1, CY, rec);
+    check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY),
+              TR_WG_ERR_UNIMPLEMENTED, "neighbors tree fail-closed");
+    encode_at(&w, CX + 1, CY, rec2);
+    check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
+          "neighbors tree unchanged");
+    teardown(&w);
+}
+
+static void test_square_wall_frame_marble_wall(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    uint64_t draws0;
+    int32_t x;
+    int32_t y;
+
+    check(setup(&sim, &w, &store) == 0, "wall 178 setup");
+    for (x = CX - 1; x <= CX + 1; x++) {
+        for (y = CY - 1; y <= CY + 1; y++)
+            w.wall_type[tid(&w, x, y)] = 178;
+    }
+    draws0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_square_wall_frame(&sim, CX, CY, true), TR_WG_OK,
+              "square wall 178");
+    check(sim.gen_rand.draw_count == draws0 + 1,
+          "wall 178 only center reset draws");
+    teardown(&w);
+}
+
+static void test_smooth_slope_and_solid_marble(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+
+    check(setup(&sim, &w, &store) == 0, "marble solid setup");
+    place(&w, CX, CY, TR_TILE_CORE_MARBLE);
+    check_i32(tr_worldgen_solid_tile(&sim, CX, CY, 0), 1, "marble SolidTile");
+    check_i32(tr_worldgen_solid_or_sloped_tile(&sim, CX, CY), 1,
+              "marble SolidOrSloped");
+    check_i32(tr_worldgen_can_pound_tile(&sim, CX, CY), 1, "marble can pound");
+    set_slope_at(&w, CX, CY, 1);
+    check_i32(tr_worldgen_solid_tile(&sim, CX, CY, 0), 0,
+              "sloped marble not SolidTile");
+    check_i32(tr_worldgen_solid_or_sloped_tile(&sim, CX, CY), 1,
+              "sloped marble SolidOrSloped");
+    w.state[tid(&w, CX, CY)].bits = 0;
+    check_i32(tr_worldgen_solid_tile(&sim, CX, CY, 0), 0,
+              "inactive marble not solid");
+    check_i32(tr_worldgen_solid_or_sloped_tile(&sim, CX, CY), 0,
+              "inactive marble not sloped-solid");
+
+    fill_solid(&w, 10, 10, 14, 14, TR_TILE_CORE_MARBLE);
+    w.state[tid(&w, CX, CY - 1)].bits = 0;
+    w.state[tid(&w, CX - 1, CY)].bits = 0;
+    w.state[tid(&w, CX + 1, CY)].bits = 0;
+    check_i32(tr_worldgen_smooth_slope(&sim, CX, CY, 0), TR_WG_OK,
+              "marble case 4");
+    check_i32(slope_of(&w, CX, CY), 0, "marble case 4 slope 0");
+    check(half_of(&w, CX, CY), "marble case 4 half");
+
+    fill_solid(&w, 10, 10, 14, 14, TR_TILE_CORE_MARBLE);
+    w.state[tid(&w, CX + 1, CY)].bits = 0;
+    w.state[tid(&w, CX, CY - 1)].bits = 0;
+    check_i32(tr_worldgen_smooth_slope(&sim, CX, CY, 0), TR_WG_OK,
+              "marble case 6");
+    check_i32(slope_of(&w, CX, CY), 1, "marble case 6 slope 1");
+    check(!half_of(&w, CX, CY), "marble case 6 not half");
+    teardown(&w);
+}
+
+static void test_place_tight_marble_host(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    uint64_t g0;
+    int32_t rc;
+    int16_t host_fx;
+
+    check(setup(&sim, &w, &store) == 0, "tight marble setup");
+    place(&w, CX, CY - 1, TR_TILE_CORE_MARBLE);
+    w.state[tid(&w, CX, CY - 1)].frame_x = 99;
+    w.state[tid(&w, CX, CY - 1)].frame_y = 77;
+    host_fx = fx(&w, CX, CY - 1);
+    g0 = sim.gen_rand.draw_count;
+    rc = tr_worldgen_place_tight(&sim, CX, CY);
+    check_i32(rc, TR_WG_OK, "tight marble rc");
+    check(sim.gen_rand.draw_count == g0 + 2, "tight Next(2)+Next(3)");
+    check_i32((int32_t)ttype(&w, CX, CY - 1), TR_TILE_CORE_MARBLE,
+              "host type kept");
+    check_i32((int32_t)fx(&w, CX, CY - 1), (int32_t)host_fx,
+              "tight does not frame host");
+    if (active(&w, CX, CY)) {
+        check_i32((int32_t)ttype(&w, CX, CY), 165, "placed 165 on marble");
+        check(fx(&w, CX, CY) >= 486 && fx(&w, CX, CY) <= 522,
+              "marble tight frameX");
+        if (fy(&w, CX, CY) == 0) {
+            check(active(&w, CX, CY + 1), "large hanging second cell");
+            check_i32((int32_t)fy(&w, CX, CY + 1), 18, "large hanging fy");
+        } else {
+            check_i32((int32_t)fy(&w, CX, CY), 72, "small hanging fy");
+        }
+    }
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "tight active marble setup");
+    place(&w, CX, CY, TR_TILE_CORE_MARBLE);
+    place(&w, CX, CY - 1, TR_TILE_CORE_MARBLE);
+    place(&w, CX, CY + 1, TR_TILE_CORE_MARBLE);
+    g0 = sim.gen_rand.draw_count;
+    rc = tr_worldgen_place_tight(&sim, CX, CY);
+    check_i32(rc, TR_WG_OK, "tight occupied rc");
+    check(sim.gen_rand.draw_count == g0 + 2, "occupied still draws");
+    check_i32((int32_t)ttype(&w, CX, CY), TR_TILE_CORE_MARBLE,
+              "occupied stays marble");
+    teardown(&w);
+}
+
+static void test_placeslab_cell_sequence(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    size_t id;
+    uint64_t g0;
+    int solid_above;
+    int solid_here;
+
+    check(setup(&sim, &w, &store) == 0, "placeslab seq setup");
+    fill_solid(&w, CX - 2, CY - 2, CX + 2, CY + 2, 1);
+    id = tid(&w, CX, CY);
+    w.tile_type[id] = 7;
+    w.wall_type[id] = 1;
+    w.liquid[id].amount = 3;
+    w.state[id].bits |= TR_STATE_HALF_BLOCK;
+    check_i32(tr_worldgen_reset_to_type_preserve_ore(&sim, CX, CY,
+                                                    TR_TILE_CORE_MARBLE),
+              TR_WG_OK, "seq preserve iron");
+    check_i32((int32_t)ttype(&w, CX, CY), 7, "seq iron kept");
+    w.state[id].bits |= TR_STATE_ACTIVE;
+    w.wall_type[id] = 178;
+    g0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY), TR_WG_OK,
+              "seq frame neighbors");
+    check(sim.gen_rand.draw_count == g0 + 5, "seq five tile frames");
+    g0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_square_wall_frame(&sim, CX, CY, true), TR_WG_OK,
+              "seq square wall");
+    check(sim.gen_rand.draw_count == g0 + 1, "seq wall reset");
+    check_i32(tr_worldgen_smooth_slope(&sim, CX, CY, 1), TR_WG_OK,
+              "seq smooth neighbors");
+    solid_above = tr_worldgen_solid_tile(&sim, CX, CY - 1, 0);
+    solid_here = tr_worldgen_solid_tile(&sim, CX, CY, 0);
+    check(solid_above == 0 || solid_above == 1, "seq solid above bool");
+    check(solid_here == 0 || solid_here == 1, "seq solid here bool");
+    if (solid_above) {
+        g0 = sim.gen_rand.draw_count;
+        check_i32(tr_worldgen_place_tight(&sim, CX, CY), TR_WG_OK,
+                  "seq tight here");
+        check(sim.gen_rand.draw_count == g0 + 2, "seq tight here draws");
+    }
+    if (solid_here) {
+        g0 = sim.gen_rand.draw_count;
+        check_i32(tr_worldgen_place_tight(&sim, CX, CY - 1), TR_WG_OK,
+                  "seq tight above");
+        check(sim.gen_rand.draw_count == g0 + 2, "seq tight above draws");
+    }
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "placeslab empty seq");
+    fill_solid(&w, CX - 2, CY - 2, CX + 2, CY + 2, 1);
+    check_i32(tr_worldgen_reset_to_type_preserve_ore(&sim, CX, CY,
+                                                    TR_TILE_CORE_MARBLE),
+              TR_WG_OK, "empty reset marble");
+    w.state[tid(&w, CX, CY)].bits &= ~TR_STATE_ACTIVE;
+    w.wall_type[tid(&w, CX, CY)] = 178;
+    check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY), TR_WG_OK,
+              "empty neighbors");
+    check_i32(tr_worldgen_square_wall_frame(&sim, CX, CY, true), TR_WG_OK,
+              "empty square wall");
+    check_i32(tr_worldgen_smooth_slope(&sim, CX, CY, 1), TR_WG_OK,
+              "empty smooth");
+    check_i32(tr_worldgen_solid_tile(&sim, CX, CY, 0), 0,
+              "empty not SolidTile");
+    check_i32(tr_worldgen_solid_or_sloped_tile(&sim, CX, CY), 0,
+              "empty not SolidOrSloped");
+    check_i32(tr_worldgen_solid_tile(&sim, CX, CY - 1, 0), 1,
+              "stone above still solid");
+    check_i32(tr_worldgen_place_tight(&sim, CX, CY), TR_WG_OK,
+              "empty hanging tight");
+    teardown(&w);
+}
+
 int main(void)
 {
     test_inval();
@@ -1734,6 +2157,16 @@ int main(void)
     test_frame_type70_matches_type60();
     test_frame_type70_mud_left_open_down();
     test_frame_mud_dirt_corner_below_rock();
+    test_reset_to_type_fields_and_range();
+    test_reset_to_type_preserve_ore();
+    test_frame_marble_matches_stone();
+    test_frame_dirt_beside_marble_matches_stone();
+    test_frame_ore_and_fail_closed_neighbor();
+    test_tile_frame_neighbors_rng();
+    test_square_wall_frame_marble_wall();
+    test_smooth_slope_and_solid_marble();
+    test_place_tight_marble_host();
+    test_placeslab_cell_sequence();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL worldgen_tile_core_test %d checks\n", g_fails);
         return 1;

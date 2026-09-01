@@ -367,7 +367,9 @@ static int is_desert_frame_type(int32_t type)
 
 static int is_supported_frame_center(int32_t type)
 {
-    return is_desert_frame_type(type) || tr_tile_is_stone(type) || type == 668;
+    return is_desert_frame_type(type) || tr_tile_is_stone(type)
+        || tr_tile_is_ore(type) || type == 668 || type == TR_TILE_MARBLE
+        || type == TR_TILE_GRANITE;
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)
@@ -2754,6 +2756,60 @@ int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     return tile_frame(sim, &ctx, i, j, reset_frame);
 }
 
+int tr_worldgen_tile_frame_neighbors(tr_worldgen_sim_t *sim, int32_t x,
+                                     int32_t y)
+{
+    int rc;
+
+    rc = tr_worldgen_tile_frame(sim, x, y, 1);
+    if (rc < 0)
+        return rc;
+    rc = tr_worldgen_tile_frame(sim, (int32_t)((uint32_t)x + 1u), y, 1);
+    if (rc < 0)
+        return rc;
+    rc = tr_worldgen_tile_frame(sim, (int32_t)((uint32_t)x - 1u), y, 1);
+    if (rc < 0)
+        return rc;
+    rc = tr_worldgen_tile_frame(sim, x, (int32_t)((uint32_t)y + 1u), 1);
+    if (rc < 0)
+        return rc;
+    return tr_worldgen_tile_frame(sim, x, (int32_t)((uint32_t)y - 1u), 1);
+}
+
+int tr_worldgen_reset_to_type(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                              uint16_t type)
+{
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (!in_array(sim->world, x, y))
+        return TR_WG_ERR_RANGE;
+    tr_tile_reset_to_type(sim->world, tr_tile_id(sim->world, x, y), type);
+    return TR_WG_OK;
+}
+
+int tr_worldgen_reset_to_type_preserve_ore(tr_worldgen_sim_t *sim, int32_t x,
+                                           int32_t y, uint16_t replacement)
+{
+    size_t id;
+    uint16_t type;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (!in_array(sim->world, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(sim->world, x, y);
+    type = sim->world->tile_type[id];
+    if (tr_tile_is_ore((int32_t)type))
+        replacement = type;
+    tr_tile_reset_to_type(sim->world, id, replacement);
+    return TR_WG_OK;
+}
+
 int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                   int reset_frame)
 {
@@ -2995,4 +3051,14 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     }
     (void)mute;
     return result;
+}
+
+int tr_worldgen_place_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    return place_tight(sim, x, y);
 }

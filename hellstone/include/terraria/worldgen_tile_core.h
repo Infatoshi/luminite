@@ -7,14 +7,16 @@
 #include "terraria/worldgen_sim.h"
 
 /*
- * Pass-20 Full Desert, pass-21 Floating Islands, and pass-22 Mushroom
- * Patches tile mutation closure.
+ * Pass-20 Full Desert, pass-21 Floating Islands, pass-22 Mushroom Patches,
+ * and pass-23 MarbleBiome.PlaceSlab tile mutation closure.
  * Oracle: WorldGen.PlaceTile, TileFrame, SquareTileFrame, Tile.SmoothSlope,
- * and CanPoundTile. Types from the standard b020/b021 fixtures plus
+ * CanPoundTile, Tile.ResetToType, WorldUtils.TileFrame(frameNeighbors),
+ * and WorldGen.PlaceTight. Types from the standard b020/b021 fixtures plus
  * PlaceTile 165, 187, 484, and 485. Pass 21 adds inactive-cell framing and
  * types 0, 189, and 196. Pass 22 adds PlaceTile type 59 on an inactive cell
  * and TileFrame of type 70 so KillTile/PlaceTile cleanup can square-frame
- * mushroom grass.
+ * mushroom grass. Pass 23 adds TileFrame of marble 367 / granite 368 and
+ * TileID.Sets.Ore, ResetToType with ore preservation, and PlaceTight.
  *
  * Wall framing stays in wall_frame.c. Liquid.AddWater stays in pass-15
  * support. Unsupported frame or placement paths return
@@ -31,6 +33,8 @@ enum {
     TR_TILE_CORE_LARGE_PILE2 = 187,
     TR_TILE_CORE_CLOUD = 189,
     TR_TILE_CORE_RAIN_CLOUD = 196,
+    TR_TILE_CORE_MARBLE = 367,
+    TR_TILE_CORE_GRANITE = 368,
     TR_TILE_CORE_SANDSTONE = 396,
     TR_TILE_CORE_HARDENED_SAND = 397,
     TR_TILE_CORE_DESERT_FOSSIL = 404,
@@ -53,11 +57,39 @@ int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int reset_frame);
 
 /*
+ * WorldUtils.TileFrame(x, y, frameNeighbors: true). Center then +x, -x, +y,
+ * -y, each with resetFrame true. Independent TileFrame contexts.
+ */
+int tr_worldgen_tile_frame_neighbors(tr_worldgen_sim_t *sim, int32_t x,
+                                     int32_t y);
+
+/*
  * WorldGen.SquareTileFrame. Nine cells in oracle order. Only the center
  * call receives reset_frame.
  */
 int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                   int reset_frame);
+
+/*
+ * Tile.ResetToType. Keeps wall. Clears liquid, visibility, frames, and
+ * state bits, then sets active and type.
+ */
+int tr_worldgen_reset_to_type(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                              uint16_t type);
+
+/*
+ * PlaceSlab ResetToType(TileID.Sets.Ore[tile.type] ? tile.type : num).
+ * Ore keeps its type. Other tiles become replacement.
+ */
+int tr_worldgen_reset_to_type_preserve_ore(tr_worldgen_sim_t *sim, int32_t x,
+                                           int32_t y, uint16_t replacement);
+
+/*
+ * WorldGen.PlaceTight(x, y, spiders: false). Draws genRand.Next(2) then
+ * Next(3) after the shimmer check. Does not SquareTileFrame. Spiders is
+ * unsupported.
+ */
+int tr_worldgen_place_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 
 /*
  * WorldGen.PlaceTile. Returns 1 if the oracle bool is true, 0 if false,
