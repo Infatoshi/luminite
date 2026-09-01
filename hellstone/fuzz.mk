@@ -38,10 +38,13 @@ $(FUZZ_GEN): tests/fuzz_gen.c tests/fuzz_format.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/fuzz_gen.c $(LDLIBS)
 
+FUZZ_GROUP_SRCS := $(wildcard src/fuzz/*.c)
+
 $(FUZZ_ECHO): tests/fuzz_echo.c tests/fuzz_format.h tests/fuzz_sha256.h \
-		src/numeric/numeric.c include/terraria/numeric.h
+		include/terraria/fuzz_groups.h $(FUZZ_GROUP_SRCS) $(LIB)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -o $@ tests/fuzz_echo.c src/numeric/numeric.c $(LDLIBS)
+	$(CC) $(CFLAGS) -Itests -o $@ tests/fuzz_echo.c $(FUZZ_GROUP_SRCS) \
+		-Wl,--whole-archive $(LIB) -Wl,--no-whole-archive $(LDLIBS)
 
 $(FUZZ_COMPARE): tests/fuzz_compare.c tests/fuzz_format.h
 	@mkdir -p $(OUT)
@@ -68,6 +71,9 @@ fuzz-echo: $(FUZZ_ECHO)
 	@mkdir -p $(FUZZ_DIR)
 	@printf 'group = %s\ninput = %s\noutput = %s\n' \
 		'$(GROUP)' '$(abspath $(FUZZ_IN))' '$(abspath $(FUZZ_ECHO_OUT))' > $(FUZZ_ECHO_CONF)
+	@if [ '$(GROUP)' != 'numeric' ]; then \
+		printf 'world = %s\n' '$(WORLD_B107)' >> $(FUZZ_ECHO_CONF); \
+	fi
 	$(FUZZ_ECHO) --conf $(abspath $(FUZZ_ECHO_CONF))
 
 fuzz-compare: $(FUZZ_COMPARE)

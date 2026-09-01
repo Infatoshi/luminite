@@ -1,6 +1,6 @@
 #include "fuzz_format.h"
 #include "fuzz_sha256.h"
-#include "terraria/numeric.h"
+#include "terraria/fuzz_groups.h"
 
 #include <errno.h>
 #include <math.h>
@@ -71,131 +71,26 @@ static uint8_t *read_all(const char *path, size_t *len_out)
 	return buf;
 }
 
-/* MathHelper.Pi / TwoPi as (float)Math.PI and (float)(Math.PI * 2.0). */
-static float cs_pi(void)
-{
-	return fuzz_f32_from_bits(0x40490FDBu);
-}
+typedef int (*fuzz_ready_fn)(void);
+typedef void (*fuzz_eval_fn)(const tr_fuzz_ctx_t *, const uint8_t *, uint8_t *);
 
-static float cs_twopi(void)
-{
-	return fuzz_f32_from_bits(0x40C90FDBu);
-}
+static const fuzz_ready_fn k_ready[FUZZ_GROUP_COUNT] = {
+	tr_fuzz_numeric_ready,
+	tr_fuzz_collision_tile_ready,
+	tr_fuzz_collision_query_ready,
+	tr_fuzz_tile_query_ready,
+	tr_fuzz_npc_helper_ready,
+	tr_fuzz_player_helper_ready,
+};
 
-static float cs_lerp(float a, float b, float t)
-{
-	return a + (b - a) * t;
-}
-
-static float cs_clamp(float value, float minv, float maxv)
-{
-	value = (value > maxv) ? maxv : value;
-	value = (value < minv) ? minv : value;
-	return value;
-}
-
-static float cs_wrap_angle(float angle)
-{
-	float pi = cs_pi();
-	float twopi = cs_twopi();
-	if ((angle > -pi) && (angle <= pi))
-		return angle;
-	/* C# float remainder of NaN or Inf is 0xffc00000. */
-	if (!isfinite(angle))
-		return fuzz_f32_from_bits(0xffc00000u);
-	angle = fmodf(angle, twopi);
-	if (!isfinite(angle))
-		return fuzz_f32_from_bits(0xffc00000u);
-	if (angle <= -pi)
-		return angle + twopi;
-	if (angle > pi)
-		return angle - twopi;
-	return angle;
-}
-
-static float cs_angle_lerp(float cur, float target, float amount)
-{
-	float angle;
-	float pi = cs_pi();
-	float twopi = cs_twopi();
-	if (target < cur) {
-		float num = target + twopi;
-		angle = ((num - cur > cur - target) ? cs_lerp(cur, target, amount) : cs_lerp(cur, num, amount));
-	} else {
-		if (!(target > cur))
-			return cur;
-		{
-			float num = target - twopi;
-			angle = ((target - cur > cur - num) ? cs_lerp(cur, num, amount) : cs_lerp(cur, target, amount));
-		}
-	}
-	(void)pi;
-	return cs_wrap_angle(angle);
-}
-
-static double cs_math_round(double x)
-{
-	if (!isfinite(x))
-		return x;
-	return nearbyint(x);
-}
-
-static void eval_numeric(const uint8_t *in, uint8_t *out)
-{
-	float a = fuzz_load_f32(in + 0);
-	float b = fuzz_load_f32(in + 4);
-	float c = fuzz_load_f32(in + 8);
-	float d = fuzz_load_f32(in + 12);
-	double x = fuzz_load_f64(in + 24);
-	double y = fuzz_load_f64(in + 32);
-	int32_t n = fuzz_load_i32(in + 40);
-	int32_t f32i;
-	int32_t f64i;
-	float nx;
-	float ny;
-	float len2;
-	float inv;
-	float cosv;
-	float sinv;
-	float vx;
-	float vy;
-	memset(out, 0, FUZZ_NUM_OUT_SIZE);
-	f32i = tr_f32_to_i32(a);
-	f64i = tr_f64_to_i32(x);
-	fuzz_store_i32(out + 0, f32i);
-	fuzz_store_i32(out + 4, f64i);
-	fuzz_store_i16(out + 8, tr_i32_to_i16(n));
-	fuzz_store_i16(out + 10, tr_i32_to_i16(f32i));
-	fuzz_store_i16(out + 12, tr_i32_to_i16(f64i));
-	fuzz_store_f64(out + 16, cs_math_round(x));
-	fuzz_store_f64(out + 24, floor(x));
-	fuzz_store_f32(out + 32, cs_lerp(a, b, c));
-	fuzz_store_f32(out + 36, cs_clamp(a, b, c));
-	{
-		float v1 = a - c;
-		float v2 = b - d;
-		float sum = (v1 * v1) + (v2 * v2);
-		fuzz_store_f32(out + 40, (float)sqrt((double)sum));
-	}
-	len2 = (a * a) + (b * b);
-	inv = 1.0f / (float)sqrt((double)len2);
-	nx = a * inv;
-	ny = b * inv;
-	fuzz_store_f32(out + 44, nx);
-	fuzz_store_f32(out + 48, ny);
-	fuzz_store_f32(out + 52, (float)atan2((double)b, (double)a));
-	cosv = (float)cos(y);
-	sinv = (float)sin(y);
-	vx = a - c;
-	vy = b - d;
-	fuzz_store_f32(out + 56, c + (vx * cosv - vy * sinv));
-	fuzz_store_f32(out + 60, d + (vx * sinv + vy * cosv));
-	fuzz_store_f32(out + 64, cs_angle_lerp(a, b, c));
-	fuzz_store_f32(out + 68, (float)cs_math_round((double)a));
-	fuzz_store_f32(out + 72, (float)cs_math_round((double)b));
-	fuzz_store_f32(out + 76, (float)tr_f32_to_i32(a));
-	fuzz_store_f32(out + 80, (float)tr_f32_to_i32(b));
-}
+static const fuzz_eval_fn k_eval[FUZZ_GROUP_COUNT] = {
+	tr_fuzz_numeric_eval,
+	tr_fuzz_collision_tile_eval,
+	tr_fuzz_collision_query_eval,
+	tr_fuzz_tile_query_eval,
+	tr_fuzz_npc_helper_eval,
+	tr_fuzz_player_helper_eval,
+};
 
 static void sha256_file_bytes(const uint8_t *data, size_t n, char hex[65])
 {
@@ -226,6 +121,10 @@ int main(int argc, char **argv)
 	char hex[65];
 	FILE *fp;
 	int a;
+	tr_fuzz_ctx_t ctx;
+	tr_ck_arena_t arena;
+	tr_checkpoint_t ck;
+	void *arena_mem = NULL;
 
 	memset(&conf, 0, sizeof(conf));
 	for (a = 1; a < argc; a++) {
@@ -281,10 +180,41 @@ int main(int argc, char **argv)
 		free(in_bytes);
 		die("input length mismatch");
 	}
-	if (!fuzz_group_native_ok(group)) {
+	if (!k_ready[group]()) {
 		fprintf(stderr, "fuzz_echo: group '%s' is unimplemented\n", hdr.group);
 		free(in_bytes);
 		return 2;
+	}
+	memset(&ctx, 0, sizeof(ctx));
+	if (fuzz_group_needs_world(group)) {
+		const char *world = fuzz_conf_get(&conf, "world");
+		const char *arena_text = fuzz_conf_get(&conf, "arena_bytes");
+		size_t arena_bytes = (size_t)1 << 30;
+		char err[512];
+		int rc;
+		if (world == NULL || world[0] != '/') {
+			free(in_bytes);
+			die("world must be an absolute checkpoint path for this group");
+		}
+		if (arena_text != NULL)
+			arena_bytes = (size_t)strtoull(arena_text, NULL, 10);
+		arena_mem = malloc(arena_bytes);
+		if (arena_mem == NULL) {
+			free(in_bytes);
+			die("arena alloc failed");
+		}
+		if (tr_ck_arena_init(&arena, arena_mem, arena_bytes) != TR_CK_OK) {
+			free(in_bytes);
+			die("arena init failed");
+		}
+		tr_checkpoint_init(&ck);
+		rc = tr_checkpoint_load(world, &arena, &ck, err, sizeof(err));
+		if (rc != TR_CK_OK) {
+			fprintf(stderr, "fuzz_echo: world load failed (%s): %s\n", tr_ck_strerror(rc), err);
+			free(in_bytes);
+			return 1;
+		}
+		ctx.ck = &ck;
 	}
 
 	out_len = (size_t)FUZZ_HDR_SIZE + (size_t)hdr.record_count * (size_t)out_size;
@@ -299,7 +229,7 @@ int main(int argc, char **argv)
 	for (i = 0; i < hdr.record_count; i++) {
 		const uint8_t *in_rec = in_bytes + FUZZ_HDR_SIZE + (size_t)i * (size_t)in_size;
 		uint8_t *out_rec = out_bytes + FUZZ_HDR_SIZE + (size_t)i * (size_t)out_size;
-		eval_numeric(in_rec, out_rec);
+		k_eval[group](&ctx, in_rec, out_rec);
 	}
 
 	fp = fopen(output, "wb");
@@ -320,5 +250,8 @@ int main(int argc, char **argv)
 	printf("fuzz_echo group=%s records=%u output_sha256=%s\n", hdr.group, hdr.record_count, hex);
 	free(in_bytes);
 	free(out_bytes);
+	if (ctx.ck != NULL)
+		tr_checkpoint_release(&ck);
+	free(arena_mem);
 	return 0;
 }

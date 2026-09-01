@@ -105,6 +105,12 @@ SAN_CFLAGS := -std=c11 -O1 -g -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
               -Werror -fsanitize=address,undefined
 include assets.mk
 include fuzz.mk
+-include tick.mk
+TABLE_CHECKS :=
+include $(wildcard tables/*.mk)
+
+.PHONY: tables-check
+tables-check: $(TABLE_CHECKS)
 
 .PHONY: all test-build test schema-inc schema-wg schema-wg-check pilot pilot-san test-san \
 	accept-fast accept-inspect accept-exact accept accept-san clean FORCE

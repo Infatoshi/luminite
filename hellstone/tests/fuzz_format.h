@@ -252,11 +252,6 @@ static inline int fuzz_group_needs_world(int id)
 	return id != FUZZ_GROUP_NUMERIC;
 }
 
-static inline int fuzz_group_native_ok(int id)
-{
-	return id == FUZZ_GROUP_NUMERIC;
-}
-
 static inline uint32_t fuzz_group_in_size(int id)
 {
 	switch (id) {
