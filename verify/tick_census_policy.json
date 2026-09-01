@@ -1,0 +1,144 @@
+{
+  "policy_status": "reviewed",
+  "schema_version": 1,
+  "scope": {
+    "project_path": "cs/tModLoader/src/tModLoader/Terraria/Terraria.csproj",
+    "oracle_root": "cs/tModLoader/src/tModLoader/Terraria",
+    "parse_symbols": [
+      "CLIENT",
+      "FNA",
+      "NETCORE",
+      "JETBRAINS_ANNOTATIONS"
+    ],
+    "source_globs": [
+      "cs/tModLoader/src/tModLoader/Terraria/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ID/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/Utilities/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/DataStructures/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/Enums/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/GameContent/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/GameContent/Events/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ObjectData/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/Physics/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/GameInput/*.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/Audio/SoundEngine.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/Audio/SoundEngine.TML.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/NPCLoader.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/ProjectileLoader.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/PlayerLoader.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/ItemLoader.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/SystemLoader.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/GoreLoader.cs",
+      "cs/tModLoader/src/tModLoader/Terraria/ModLoader/DustLoader.cs"
+    ],
+    "exclude_names": [
+      "MessageBuffer.cs",
+      "NetMessage.cs",
+      "Netplay.cs",
+      "RemoteClient.cs",
+      "RemoteServer.cs",
+      "MonoLaunch.cs",
+      "WindowsLaunch.cs",
+      "Program.cs",
+      "Program.TML.cs",
+      "Recipe.cs",
+      "Recipe.Extensions.cs",
+      "Recipe.TML.cs",
+      "RecipeGroup.cs",
+      "PlayerDrawLayers.cs",
+      "PlayerDrawLayers.tML.cs",
+      "PlayerDrawSet.cs",
+      "PlayerDrawSet.TML.cs",
+      "PlayerDrawHeadLayers.cs",
+      "PlayerDrawHeadSet.cs",
+      "PlayerDrawHelper.cs"
+    ]
+  },
+  "assumptions": {
+    "dedServ": true,
+    "netMode": 0,
+    "gameMenu": false
+  },
+  "roots": {
+    "do_update_in_world": {
+      "type": "Terraria.Main",
+      "method": "DoUpdateInWorld",
+      "parameter_types": [
+        "System.Diagnostics.Stopwatch"
+      ],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Main.cs"
+    },
+    "player_update": {
+      "type": "Terraria.Player",
+      "method": "Update",
+      "parameter_types": [
+        "System.Int32"
+      ],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Player.cs"
+    },
+    "npc_update": {
+      "type": "Terraria.NPC",
+      "method": "UpdateNPC",
+      "parameter_types": [
+        "System.Int32"
+      ],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs"
+    },
+    "npc_ai": {
+      "type": "Terraria.NPC",
+      "method": "VanillaAI_Inner",
+      "parameter_types": [],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs"
+    },
+    "projectile_ai": {
+      "type": "Terraria.Projectile",
+      "method": "VanillaAI",
+      "parameter_types": [],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Projectile.cs"
+    },
+    "npc_defaults": {
+      "type": "Terraria.NPC",
+      "method": "SetDefaults",
+      "parameter_types": [
+        "System.Int32",
+        "Terraria.NPCSpawnParams"
+      ],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/NPC.cs"
+    },
+    "projectile_defaults": {
+      "type": "Terraria.Projectile",
+      "method": "SetDefaults",
+      "parameter_types": [
+        "System.Int32"
+      ],
+      "source_path": "cs/tModLoader/src/tModLoader/Terraria/Projectile.cs"
+    }
+  },
+  "aliases": {
+    "Terraria.NPC.AI": [
+      "Terraria.NPC.VanillaAI",
+      "Terraria.NPC.VanillaAI_Inner"
+    ],
+    "Terraria.NPC.VanillaAI": [
+      "Terraria.NPC.VanillaAI_Inner"
+    ],
+    "Terraria.NPC.UpdateNPC": [
+      "Terraria.NPC.UpdateNPC_Inner"
+    ],
+    "Terraria.Projectile.AI": [
+      "Terraria.Projectile.VanillaAI"
+    ],
+    "Terraria.ModLoader.NPCLoader.NPCAI": [
+      "Terraria.NPC.VanillaAI",
+      "Terraria.NPC.VanillaAI_Inner"
+    ],
+    "Terraria.ModLoader.ProjectileLoader.ProjectileAI": [
+      "Terraria.Projectile.VanillaAI"
+    ]
+  },
+  "expected": {
+    "npc_styles": 123,
+    "projectile_styles": 195
+  }
+}
