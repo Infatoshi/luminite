@@ -1011,3 +1011,32 @@ The unchanged promotion command passed the full parallel suite, exact isolated
 `[23,24)`, prefix `[0,23)`, prefix `[0,24)`, RNG transcript, RNG draw count,
 schema, allocator, ASan, and UBSan gates. Pass 23 uses 263,379 generation RNG
 draws, zero Main RNG draws, and generation state `1adb911874dea15a`.
+
+## 2026-09-02 pass-24 acceptance
+
+Pass 24 Granite is accepted. Native C now has 36 exact pass bodies. The exact
+standard prefix is passes 0 through 28 and ends at boundary 29. The remaining
+71 pass bodies are open. Pass 29 Underworld is the next serial prefix gate.
+
+The pass-24 wave ran two implementation lanes and one read-only audit lane on
+Anvil under the pass-24 supervisor. The pressure lane delivered the 200 by 200
+magma pressure simulation. The granite lane delivered GraniteBiome placement
+and the pass body. The integrator merged both into a sim-owned Granite
+workspace that `tr_worldgen_sim_init` allocates and `tr_worldgen_sim_free`
+releases. Pass execution does not allocate.
+
+The already supported passes 25 through 28 extended the prefix without
+change. Isolated `[24,25)`, prefix `[0,24)`, prefix `[0,25)`, and prefix
+`[0,29)` passed. Pass 24 uses 47,082 generation RNG draws, zero Main RNG
+draws, and generation state `2ded31f9e072910d`. Prefix `[0,29)` ends at
+generation state `33847d60a22547ea` with 99,035 draws in pass 28.
+
+The candidate commit `4cf7673` waited unpromoted for review. The control-plane
+agent fast-forwarded canonical, reran the unchanged promotion command from
+canonical in 87.9 seconds, and pushed. Secret-seed modes still fail closed
+before the Granite count draw. The drunk-seed granite and marble swap is not
+implemented. Both wait for the P2 mode matrix.
+
+`GOAL.md` now defines the overnight program: every remaining system gets a
+worldgen-grade oracle harness, and tick work starts from oracle boundary 107
+instead of waiting for P1 and P2.
