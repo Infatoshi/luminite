@@ -1,0 +1,191 @@
+// Canonical Luminite format-3 tick checkpoint loader and rewriter.
+//
+// Tile chunks reuse the format-2 15-byte record and 64x64 store. Every
+// packed field is decoded into typed values. Entity arrays land in
+// slot-major pools (env_capacity = 1). Unknown kinds and layouts fail closed.
+// All load memory comes from one caller-owned tr_ck_arena_t. Tile arrays
+// use tr_world_alloc.
+
+#ifndef TERRARIA_TICK_CHECKPOINT_H
+#define TERRARIA_TICK_CHECKPOINT_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#include "terraria/checkpoint.h"
+#include "terraria/sim.h"
+#include "terraria/unified_random.h"
+#include "terraria/world.h"
+
+enum {
+    TR_TICK_FORMAT_VERSION = 3,
+    TR_TICK_BIN_SECTION_COUNT = 6,
+    TR_TICK_ENV_CAPACITY = 1,
+    TR_TICK_POOL_NPC = 0,
+    TR_TICK_POOL_PLAYER = 1,
+    TR_TICK_POOL_PROJECTILE = 2
+};
+
+enum {
+    TR_TICK_OK = 0
+};
+
+typedef struct {
+    int32_t count;
+    tr_ck_value_t *objects;
+    uint8_t *active;
+    int32_t *type;
+    int32_t *net_id;
+    int32_t *ai_style;
+    float *position_x;
+    float *position_y;
+    float *velocity_x;
+    float *velocity_y;
+    float *old_position_x;
+    float *old_position_y;
+    float *old_velocity_x;
+    float *old_velocity_y;
+    int32_t *width;
+    int32_t *height;
+    int32_t *life;
+    int32_t *life_max;
+    int32_t *damage;
+    int32_t *defense;
+    int32_t *target;
+    int32_t *time_left;
+    int32_t *direction;
+    int32_t *direction_y;
+    int32_t *sprite_direction;
+    float *gravity;
+    float *max_fall_speed;
+    float *scale;
+    float *rotation;
+    float *ai[TR_NPC_AI_VALUES];
+    float *local_ai[TR_NPC_AI_VALUES];
+    int32_t *buff_type[TR_MAX_NPC_BUFFS];
+    int32_t *buff_time[TR_MAX_NPC_BUFFS];
+    uint64_t *flags;
+} tr_tick_npc_pool_t;
+
+typedef struct {
+    int32_t count;
+    tr_ck_value_t *objects;
+    uint8_t *active;
+    int32_t *type;
+    int32_t *who_am_i;
+    int32_t *width;
+    int32_t *height;
+    int32_t *direction;
+    int32_t *stat_life;
+    int32_t *stat_life_max;
+    int32_t *stat_mana;
+    int32_t *selected_item;
+    float *position_x;
+    float *position_y;
+    float *velocity_x;
+    float *velocity_y;
+} tr_tick_player_pool_t;
+
+typedef struct {
+    int32_t count;
+    tr_ck_value_t *objects;
+    uint8_t *active;
+    int32_t *type;
+    int32_t *ai_style;
+    int32_t *who_am_i;
+    int32_t *owner;
+    int32_t *identity;
+    int32_t *width;
+    int32_t *height;
+    float *position_x;
+    float *position_y;
+    float *velocity_x;
+    float *velocity_y;
+    uint64_t *flags;
+} tr_tick_projectile_pool_t;
+
+typedef struct {
+    int32_t count;
+    tr_ck_value_t *objects;
+    uint8_t *active;
+    int32_t *type;
+    int32_t *net_id;
+    int32_t *stack;
+    int32_t *prefix;
+    int32_t *who_am_i;
+    int32_t *width;
+    int32_t *height;
+    float *position_x;
+    float *position_y;
+    float *velocity_x;
+    float *velocity_y;
+    uint64_t *flags;
+} tr_tick_item_pool_t;
+
+typedef struct tr_tick_checkpoint {
+    int32_t schema_version;
+    int32_t format_version;
+    int32_t width;
+    int32_t height;
+    int32_t chunk_size;
+    int32_t chunk_count_x;
+    int32_t chunk_count_y;
+    int32_t chunk_count;
+    char operation[64];
+    char chunk_store[4096];
+    char schema_sha256[65];
+    char root_hex[65];
+    char section_hex[TR_CK_SECTION_COUNT][65];
+    uint8_t root[TR_CK_DIGEST_LEN];
+    uint8_t section_digest[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN];
+    tr_ck_chunk_t *chunks;
+    tr_ck_identity_t identity;
+    tr_ck_section_t bin_section[TR_TICK_BIN_SECTION_COUNT];
+    tr_world_t world;
+    int world_owned;
+    int32_t field_count;
+    size_t value_count;
+    tr_unified_random_t main_rand;
+    tr_unified_random_t gen_rand;
+    int32_t gen_rand_seed;
+    int32_t last_seed;
+    int has_rng;
+    tr_tick_npc_pool_t npcs;
+    tr_tick_player_pool_t players;
+    tr_tick_projectile_pool_t projectiles;
+    tr_tick_item_pool_t items;
+} tr_tick_checkpoint_t;
+
+const char *tr_tick_schema_sha256_hex(void);
+int32_t tr_tick_schema_field_count(void);
+int32_t tr_tick_schema_include_count(void);
+int32_t tr_tick_schema_layout_count(void);
+int tr_tick_packed_lookup(int section, const char *name, uint8_t *kind, const char **clr);
+int32_t tr_tick_packed_count(int section);
+const char *tr_tick_packed_name(int section, int32_t i);
+int tr_tick_layout_index(const char *wire);
+const char *tr_tick_layout_wire(int idx);
+const char *tr_tick_layout_base(int idx);
+int32_t tr_tick_layout_n(int idx);
+const char *tr_tick_layout_field_name(int idx, int32_t field);
+uint8_t tr_tick_layout_field_kind(int idx, int32_t field);
+const char *tr_tick_layout_field_clr(int idx, int32_t field);
+
+void tr_tick_checkpoint_init(tr_tick_checkpoint_t *ck);
+void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck);
+
+int tr_tick_checkpoint_load(const char *path,
+                            tr_ck_arena_t *arena,
+                            tr_tick_checkpoint_t *out,
+                            char *err,
+                            size_t err_cap);
+
+int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck,
+                               const char *dest,
+                               tr_ck_arena_t *arena,
+                               char *err,
+                               size_t err_cap);
+
+size_t tr_tick_entity_index(int32_t slot, int32_t count);
+
+#endif

@@ -1,0 +1,52 @@
+/* Generated from luminite-tick.schema.json format 3.
+ * schema_sha256 fe3cb4ff05d0f24ea10bb1ac1df5a7730ed52f6c3897f2fb5ec76452152544fa
+ * field_count 3881 include_count 3228 skip_count 653 layouts 98
+ * packed 1301,141,1,11,19,7
+ * Do not hand-edit.
+ */
+#define TR_TICK_SCHEMA_SHA256_HEX "fe3cb4ff05d0f24ea10bb1ac1df5a7730ed52f6c3897f2fb5ec76452152544fa"
+#define TR_TICK_SCHEMA_FORMAT 3
+#define TR_TICK_SCHEMA_VERSION 1
+#define TR_TICK_SCHEMA_MAGIC UINT32_C(0x53544D4C)
+#define TR_TICK_FIELD_COUNT 3881
+#define TR_TICK_INCLUDE_COUNT 3228
+#define TR_TICK_SKIP_COUNT 653
+#define TR_TICK_UNKNOWN_COUNT 0
+#define TR_TICK_OBJECT_LAYOUT_COUNT 98
+#define TR_TICK_KIND_SLOT_HANDLE 30
+#define TR_TICK_KIND_UNSUPPORTED 255
+
+enum {
+    TR_TICK_KIND_NULL = 0,
+    TR_TICK_KIND_BOOL = 1,
+    TR_TICK_KIND_I8 = 2,
+    TR_TICK_KIND_U8 = 3,
+    TR_TICK_KIND_I16 = 4,
+    TR_TICK_KIND_U16 = 5,
+    TR_TICK_KIND_I32 = 6,
+    TR_TICK_KIND_U32 = 7,
+    TR_TICK_KIND_I64 = 8,
+    TR_TICK_KIND_U64 = 9,
+    TR_TICK_KIND_F32 = 10,
+    TR_TICK_KIND_F64 = 11,
+    TR_TICK_KIND_STRING = 12,
+    TR_TICK_KIND_ENUM = 13,
+    TR_TICK_KIND_ARRAY = 14,
+    TR_TICK_KIND_LIST = 15,
+    TR_TICK_KIND_QUEUE = 16,
+    TR_TICK_KIND_HASHSET = 17,
+    TR_TICK_KIND_DICT = 18,
+    TR_TICK_KIND_OBJECT = 19,
+    TR_TICK_KIND_POINT = 20,
+    TR_TICK_KIND_POINT16 = 21,
+    TR_TICK_KIND_RECT = 22,
+    TR_TICK_KIND_VEC2 = 23,
+    TR_TICK_KIND_VEC2D = 24,
+    TR_TICK_KIND_COLOR = 25,
+    TR_TICK_KIND_NULLABLE = 26,
+    TR_TICK_KIND_TUPLE2 = 27,
+    TR_TICK_KIND_GUID = 28,
+    TR_TICK_KIND_DATETIME = 29
+};
+
+static const int32_t k_tick_packed_counts[6] = { 1301, 141, 1, 11, 19, 7 };
