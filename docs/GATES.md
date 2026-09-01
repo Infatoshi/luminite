@@ -1,64 +1,60 @@
 # Product gates (luminite)
 
 **luminite** is the product name: a from-scratch C/CUDA port of Terraria
-(hellstone + stardust), hash-verified against the decompiled C# oracle,
-plus a batched CUDA RL env (stardust). Structural sibling of netherite.
+1.4.4.9 (hellstone + stardust), verified by exact checkpoint parity against
+the decompiled C# oracle, plus a batched CUDA RL env (stardust). Structural
+sibling of netherite.
 
-Agent entry: root `AGENTS.md`. Bootstrap: `docs/BOOTSTRAP.md`.
+Agent entry: root `AGENTS.md`. Bootstrap: `docs/BOOTSTRAP.md`. Overnight
+program and stream definitions: `GOAL.md`. Completion DAG: `SPEC.md`.
 
 ## The four ship gates
 
-### Gate 1 - oracle
-Accept: `cs/` bootstrapped from the local Steam install; tML-patched tree
-builds 0 errors and launches; raw headless oracle answers
-`--worldgen-clear-hash` / `--worldgen-passes-hash`; `cs/runner` console
-answers its CLI; verify/parity runs 26/26 green (no skips).
-Status: PARTIAL (2026-08-25). tML decompile + Release build + window launch
-re-proven in this tree (`cs/bootstrap.sh`, 0 errors; menu up, Terraria
-v1.4.4.9). Full strip series applied and the offline autoplay build drops
-straight into a world pinned by `cs/autoplay.yaml`; two same-seed launches
-produce .wld files identical except the 16-byte world GUID and creation
-timestamp. Still missing: `cs/src` stable copy, `cs/src.raw` raw decompile
-with headless hash flags, `cs/runner` console; parity stays skip-BLOCKED
-until those land.
+### Gate 1 - oracle authority
+Accept: one frozen oracle identity (binary, source, content, registry,
+schema, numeric mode, calendar, locale) reproduces every committed fixture
+from two fresh processes; restore changes no semantic byte.
+Status: CLOSED for world generation (2026-08-27). The format-2 checkpoint
+covers 2,719 fields and 29 object layouts. All 108 standard boundaries are
+captured under `out/cs/schema-v2-20260827/standard/`, every suffix run
+matches, and opt-in RNG sidecars exist for every pass. OPEN for the tick:
+the format-3 tick schema, scenario builder, phase stepper, tape runner, fuzz
+echo server, and table dumper are the T stream in `GOAL.md`.
 
-### Gate 2 - worldgen parity
-Accept: every registered worldgen pass through full world creation hash-matches
-the headless oracle per pass, across the committed fixture seeds and sizes.
-Status: OPEN. Pass 0 (TerrainPass) at exact parity
-(`7fd4bed929ce8365` for seed 12345, 4200x1200, three-way). Pass 1 (Dunes)
-ported with a 7-tile divergence (`hellstone/OPEN_DIVERGENCES.md` row 1).
-Passes 2+ unported.
+### Gate 2 - world generation parity
+Accept: all 107 registered passes match the oracle in isolation and as one
+native prefix from boundary 0, for the standard fixture; then the world
+matrix (sizes, evil choices, secret seeds, edge seeds, fuzz corpus).
+Status: OPEN. 36 of 107 exact pass bodies. The exact native prefix is
+passes 0 through 28 (boundary 29). Pass 29 Underworld is the first hole.
+Promotion gate: `make -C hellstone accept ACCEPT_CONF=ABS` (68 to 90 s).
 
-### Gate 3 - sim and RL
-Accept: stardust batched CUDA tick is bitwise == CPU; PPO trains a real
-objective in the batched env and the policy drives the hellstone engine.
-Status: OPEN, machinery unbuilt. Archive baseline: terra-rl M3 (PPO over the
-headless C# fork, BC-seeded scout policy at 3.0 kills/episode on a 4-slime
-cohort) proves the objective shape; stardust replaces the C# sim with the
-native port once gate 2 covers a tick slice. Measured C# ceiling this tree
-(2026-08-25, M4 Max): 8.8k ticks/s headless single instance, ~3s headless
-boot, 51ms in-process snapshot reset, 15.5s rendered boot. See DEVLOG.
+### Gate 3 - tick, sim, and RL
+Accept: every scoped tick system matches the oracle per phase and per tape;
+stardust CPU equals hellstone by bit pattern; CUDA equals CPU; one policy
+artifact runs in stardust, hellstone, and the oracle.
+Status: OPEN, machinery under construction. Fixed entity pools exist. No
+native tick phase has oracle parity. Oracle C# ceiling: 8.8k ticks/s
+headless, 3 s boot, 51 ms snapshot reset.
 
 ### Gate 4 - ops
-Accept: one native command runs the short unit pyramid green.
-Status: `make test` (root Makefile): hellstone pinned-hash selftests plus
-verify/parity. Parity skips (BLOCKED) until gate 1 lands.
+Accept: one native command runs the short pyramid green, and every stream
+has the five harness commands from `GOAL.md` section 3 inside budget.
+Status: `make test` is green. Worldgen has `accept-fast` (1.0 s),
+`accept-exact` (6.6 s), `accept-inspect`, and `accept`. Other streams: open.
 
-```bash
-make test
-```
+## Remaining, by stream
 
-## Remaining to stop asking
-
-| # | Remaining | Gate | Class | Host |
-|---|-----------|------|-------|------|
-| 1 | Oracle bootstrap (`docs/BOOTSTRAP.md`), parity suite green | 1 | grindable | mac |
-| 2 | Dunes 7-tile divergence (Vector2D.Lerp edge behavior) | 2 | needs-design | mac |
-| 3 | Worldgen passes 2+ into hellstone with per-pass hash gates | 2 | grindable DAG | mac |
-| 4 | hellstone tick loop (update, not just worldgen) with tape capture | 2 | needs-design | mac |
-| 5 | stardust skeleton: shared `__host__ __device__` core over one tick slice | 3 | needs-design | anvil |
-| 6 | Native (C) replacement for verify/parity pytest harness | 4 | grindable | mac |
+| Stream | Remaining | Host |
+|--------|-----------|------|
+| W | Passes 29 through 106 into the exact prefix, then P2 modes | anvil |
+| T | Format-3 tick schema, tick oracle ops, native tick loader and phase driver | anvil |
+| C | 12 generated ID tables with digest gates | anvil |
+| F | 6 pure-function fuzz groups | anvil |
+| N, P, PL, I, WU | Phase parity per AI style, projectile style, player phase, item, world subsystem | anvil |
+| E | Full-tick tapes | anvil |
+| A | Asset metadata table | anvil |
+| S | Stardust lift, CPU then CUDA | anvil |
 
 Do not grind: multiplayer, mod loading, any Terraria version other than the
 tML 1.4.4 decompile generation, rendering before tick parity exists.
