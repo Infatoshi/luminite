@@ -40,6 +40,8 @@ enum {
     TR_WG_PYR_CAP = 32,
     /* GenVars.maxTunnels is initonly 50. tunnelX is new int[maxTunnels]. */
     TR_WG_TUNNEL_CAP = 50,
+    /* GenVars.maxLakes is initonly 50. LakeX is new int[maxLakes]. */
+    TR_WG_LAKE_CAP = 50,
     /* GenVars.maxMushroomBiomes is initonly 50.
      * mushroomBiomesPosition is new Point[maxMushroomBiomes]. */
     TR_WG_MUSHROOM_BIOME_CAP = 50,
@@ -240,6 +242,8 @@ typedef struct tr_worldgen_sim {
     int32_t *tunnel_x;
     int32_t tunnel_cap;
     int32_t num_lakes;
+    int32_t *lake_x;
+    int32_t lake_cap;
     int32_t num_mushroom_biomes;
     int32_t mushroom_biome_x[50];
     int32_t mushroom_biome_y[50];
@@ -425,6 +429,10 @@ typedef struct tr_worldgen_sim {
     /* Pass-24 Granite scratch. Heap storage is filled in sim_init and
      * released in sim_free. Pass execution only uses these cells. */
     struct tr_worldgen_granite_workspace *granite;
+
+    /* Pass-31 Lakes scratch. Heap storage is filled in sim_init and
+     * released in sim_free. lake_x aliases lakes->lake_x for schema bind. */
+    struct tr_worldgen_lakes_workspace *lakes;
 } tr_worldgen_sim_t;
 
 _Static_assert(TR_WG_TILE_COUNTER_CAP == 20,
@@ -465,6 +473,7 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).floating_island_style)
                "floatingIslandStyle is a fixed 30-int inline array");
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).sky_lake) == 30u * sizeof(bool),
                "skyLake is a fixed 30-bool inline array");
+_Static_assert(TR_WG_LAKE_CAP == 50, "GenVars.maxLakes is 50");
 _Static_assert(TR_WG_MUSHROOM_BIOME_CAP == 50,
                "GenVars.maxMushroomBiomes is 50");
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).mushroom_biome_x)

@@ -111,6 +111,28 @@
           "code": "tileCounterY[tileCounterNum] = y;"
         }
       ]
+    },
+    "GenVars.LakeX": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
+        "line": 150,
+        "code": "public static int[] LakeX = new int[maxLakes];",
+        "capacity": 50
+      },
+      "store_kind": "array_element_store",
+      "census_path": "GenVars.LakeX",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 1,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Lakes",
+          "line": 8758,
+          "code": "GenVars.LakeX[GenVars.numLakes] = num763;"
+        }
+      ]
     }
   },
   "bind": [
@@ -885,6 +907,13 @@
       "field": "jungle_x"
     },
     {
+      "name": "GenVars.LakeX",
+      "section": 1,
+      "kind": "SB_I32_PTR_ARR",
+      "count": "TR_WG_LAKE_CAP",
+      "field": "lake_x"
+    },
+    {
       "name": "GenVars.lakesBeachAvoidance",
       "section": 1,
       "kind": "SB_I32",
@@ -1100,6 +1129,34 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "silver_bar"
+    },
+    {
+      "name": "GenVars.shellStartXLeft",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "shell_start_x_left"
+    },
+    {
+      "name": "GenVars.shellStartXRight",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "shell_start_x_right"
+    },
+    {
+      "name": "GenVars.shellStartYLeft",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "shell_start_y_left"
+    },
+    {
+      "name": "GenVars.shellStartYRight",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "shell_start_y_right"
     },
     {
       "name": "GenVars.skyLakes",
@@ -1618,6 +1675,10 @@
       "section": 1
     },
     {
+      "name": "GenVars.LakeX",
+      "section": 1
+    },
+    {
       "name": "GenVars.PyrX",
       "section": 1
     },
@@ -1895,6 +1956,22 @@
     },
     {
       "name": "GenVars.silverBar",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartXLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartXRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartYLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.shellStartYRight",
       "section": 1
     },
     {
@@ -3410,10 +3487,6 @@
       "section": 1
     },
     {
-      "name": "GenVars.LakeX",
-      "section": 1
-    },
-    {
       "name": "GenVars.StatuesWithTraps",
       "section": 1
     },
@@ -3547,22 +3620,6 @@
     },
     {
       "name": "GenVars.orePatchX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.shellStartXLeft",
-      "section": 1
-    },
-    {
-      "name": "GenVars.shellStartXRight",
-      "section": 1
-    },
-    {
-      "name": "GenVars.shellStartYLeft",
-      "section": 1
-    },
-    {
-      "name": "GenVars.shellStartYRight",
       "section": 1
     },
     {

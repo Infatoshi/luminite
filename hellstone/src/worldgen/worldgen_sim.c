@@ -5,6 +5,7 @@
 
 #include "terraria/unified_random.h"
 #include "terraria/worldgen_granite_biome.h"
+#include "terraria/worldgen_pass_031_lakes.h"
 
 static const tr_worldgen_loader_t *g_loader;
 
@@ -133,6 +134,11 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
     sim->desert_shape_points = (tr_point16_t *)calloc(shape_n, sizeof(tr_point16_t));
     sim->granite = (tr_worldgen_granite_workspace_t *)calloc(
         1, sizeof(*sim->granite));
+    sim->lakes = (tr_worldgen_lakes_workspace_t *)calloc(1, sizeof(*sim->lakes));
+    if (sim->lakes != NULL) {
+        sim->lake_x = sim->lakes->lake_x;
+        sim->lake_cap = TR_WG_LAKE_CAP;
+    }
     if (sim->snow_min_x == NULL || sim->snow_max_x == NULL
         || sim->pyr_x == NULL || sim->pyr_y == NULL
         || sim->tile_solid == NULL || sim->tile_solid_top == NULL
@@ -146,7 +152,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
         || sim->desert_hive_clusters == NULL
         || sim->desert_post_effects == NULL
         || sim->desert_shape_points == NULL
-        || sim->granite == NULL) {
+        || sim->granite == NULL
+        || sim->lakes == NULL) {
         tr_worldgen_sim_free(sim);
         return TR_WG_ERR_INVAL;
     }
@@ -194,6 +201,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     free(sim->desert_post_effects);
     free(sim->desert_shape_points);
     free(sim->granite);
+    free(sim->lakes);
     sim->snow_min_x = NULL;
     sim->snow_max_x = NULL;
     sim->gen_calls = NULL;
@@ -237,6 +245,9 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     sim->desert_shape_point_cap = 0;
     sim->desert_shape_slot_cap = 0;
     sim->granite = NULL;
+    sim->lakes = NULL;
+    sim->lake_x = NULL;
+    sim->lake_cap = 0;
 }
 
 void tr_worldgen_sim_attach_world(tr_worldgen_sim_t *sim, tr_world_t *world)
