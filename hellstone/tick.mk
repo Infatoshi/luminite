@@ -1,5 +1,5 @@
-# Format-3 tick checkpoint codec. Included by hellstone/Makefile.
-# Do not edit hellstone/Makefile from this lane.
+# Format-3 tick checkpoint codec and type-B phase driver.
+# Included by hellstone/Makefile. Do not edit hellstone/Makefile from this lane.
 
 TICK_SCHEMA_JSON ?= /home/infatoshi/dev/luminite/out/cs/tick/schema-v3/luminite-tick.schema.json
 TICK_PACKED ?= /home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec/a/sections
@@ -7,17 +7,26 @@ TICK_FIXTURES ?= /home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec
 TICK_GEN := src/tick/gen_tick_schema_inc.py
 TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.inc \
 	src/tick/tick_schema_layouts.inc
-TICK_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
+TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
+TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c
+TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
 TICK_CHECKPOINT_TEST := $(OUT)/tick_checkpoint_test
 TICK_CHECKPOINT_REWRITE := $(OUT)/tick_checkpoint_rewrite
 TICK_CHECKPOINT_REWRITE_ASAN := $(OUT)/tick_checkpoint_rewrite.asan
+TICK_DRIVER_TEST := $(OUT)/tick_driver_test
+TICK_DRIVER_TEST_ASAN := $(OUT)/tick_driver_test.asan
+TICK_ACCEPT := $(OUT)/tick_accept
+TICK_ACCEPT_ASAN := $(OUT)/tick_accept.asan
 TICK_REWRITE_OUT := $(OUT)/tick-rewrite
 UV_PYTHON ?= uv run --no-project python
 
-TICK_LINK_SRCS := $(TICK_SRCS) src/checkpoint/checkpoint.c src/world/world.c \
+TICK_BASE_SRCS := src/checkpoint/checkpoint.c src/world/world.c \
 	src/unified_random/unified_random.c src/random/random.c
+TICK_LINK_SRCS := $(TICK_CODEC_SRCS) $(TICK_BASE_SRCS)
+TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c
 
-.PHONY: tick-schema tick-schema-check tick-rewrite-check
+.PHONY: tick-schema tick-schema-check tick-rewrite-check \
+	tick-accept-fast tick-accept-inspect
 
 tick-schema:
 	@mkdir -p $(OUT)/tick-schema-a $(OUT)/tick-schema-b
@@ -59,12 +68,36 @@ $(TICK_CHECKPOINT_REWRITE_ASAN): tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRC
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) $(LDLIBS)
 
-test-build: $(TICK_CHECKPOINT_TEST)
+$(TICK_DRIVER_TEST): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(TICK_DRIVER_TEST_ASAN): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(TICK_ACCEPT): tests/tick_accept.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST)
 
 all: tick-schema-check
 
 tick-rewrite-check: tick-schema-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_REWRITE) \
-		$(TICK_CHECKPOINT_REWRITE_ASAN)
+		$(TICK_CHECKPOINT_REWRITE_ASAN) $(TICK_DRIVER_TEST_ASAN) $(TICK_ACCEPT_ASAN)
 	$(TICK_CHECKPOINT_TEST)
 	@rm -rf $(TICK_REWRITE_OUT)
 	@mkdir -p $(TICK_REWRITE_OUT)
@@ -73,3 +106,23 @@ tick-rewrite-check: tick-schema-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		$(TICK_CHECKPOINT_REWRITE_ASAN) --out $(TICK_REWRITE_OUT)/asan
 	@echo "PASS tick-rewrite-check"
+
+tick-accept-fast: $(TICK_ACCEPT)
+	@if [ -z "$(ACCEPT_CONF)" ]; then \
+		echo "FAIL ACCEPT_CONF is required"; exit 2; \
+	fi
+	@case "$(ACCEPT_CONF)" in \
+		/*) ;; \
+		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
+	esac
+	$(TICK_ACCEPT) --conf "$(ACCEPT_CONF)"
+
+tick-accept-inspect: $(TICK_ACCEPT)
+	@if [ -z "$(ACCEPT_CONF)" ]; then \
+		echo "FAIL ACCEPT_CONF is required"; exit 2; \
+	fi
+	@case "$(ACCEPT_CONF)" in \
+		/*) ;; \
+		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
+	esac
+	$(TICK_ACCEPT) --conf "$(ACCEPT_CONF)" --inspect

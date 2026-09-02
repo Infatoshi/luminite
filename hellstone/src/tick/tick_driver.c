@@ -1,0 +1,239 @@
+#include "terraria/tick_driver.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int phase_noop(tr_tick_sim_t *sim, int32_t slot)
+{
+    (void)sim;
+    (void)slot;
+    return TR_TICK_OK;
+}
+
+static int phase_time_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return tr_tick_phase_time(sim);
+}
+
+static const tr_tick_phase_info_t k_phases[] = {
+    {"player", "player", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_PLAYERS,
+     TR_TICK_PHASE_STUB, NULL},
+    {"spawn_npc", "spawn_npc", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
+    {"npc", "npc[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_NPCS,
+     TR_TICK_PHASE_STUB, NULL},
+    {"gore", "gore", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_GORE,
+     TR_TICK_PHASE_STUB, NULL},
+    {"projectile", "projectile[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_PROJECTILES,
+     TR_TICK_PHASE_STUB, NULL},
+    {"item", "item[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,
+     TR_TICK_PHASE_NOOP, phase_noop},
+    {"dust", "dust", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
+    {"popup", "popup", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
+    {"time", "time", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_time_wrap},
+    {"world", "world", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
+    {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, phase_noop},
+    {"player.UpdateBuffs", "player.UpdateBuffs", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateHairDyeDust", "player.UpdateHairDyeDust", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateMiscCounter", "player.UpdateMiscCounter", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateSocialShadow", "player.UpdateSocialShadow", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateTeleportVisuals", "player.UpdateTeleportVisuals", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateBiomes", "player.UpdateBiomes", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateMinionTarget", "player.UpdateMinionTarget", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateDead", "player.UpdateDead", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateProjectileCaches", "player.UpdateProjectileCaches", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateNearbyInteractibleProjectilesList",
+     "player.UpdateNearbyInteractibleProjectilesList", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateImmunity", "player.UpdateImmunity", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateDyes", "player.UpdateDyes", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdatePet", "player.UpdatePet", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdatePetLight", "player.UpdatePetLight", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateEquips", "player.UpdateEquips", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdatePermanentBoosters", "player.UpdatePermanentBoosters", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateLuck", "player.UpdateLuck", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdatePortableStoolUsage", "player.UpdatePortableStoolUsage", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateEffects", "player.UpdateEffects", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateArmorLights", "player.UpdateArmorLights", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateArmorSets", "player.UpdateArmorSets", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateMaxTurrets", "player.UpdateMaxTurrets", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateLifeRegen", "player.UpdateLifeRegen", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateManaRegen", "player.UpdateManaRegen", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateJumpHeight", "player.UpdateJumpHeight", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdatePettingAnimal", "player.UpdatePettingAnimal", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateSitting", "player.UpdateSitting", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateState", "player.UpdateState", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateControlHolds", "player.UpdateControlHolds", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateHorizontalSpeeds", "player.UpdateHorizontalSpeeds", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateDrill", "player.UpdateDrill", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.Update_NPCCollision", "player.Update_NPCCollision", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateTouchingTiles", "player.UpdateTouchingTiles", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdatePlayerPosition", "player.UpdatePlayerPosition", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateReleaseUseTile", "player.UpdateReleaseUseTile", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.UpdateAdvancedShadows", "player.UpdateAdvancedShadows", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL}
+};
+
+const tr_tick_phase_info_t *tr_tick_phase_table(size_t *count)
+{
+    if (count) *count = sizeof(k_phases) / sizeof(k_phases[0]);
+    return k_phases;
+}
+
+int tr_tick_phase_parse(const char *name, char *key, size_t key_cap,
+                        int32_t *slot_from_name, int *has_slot)
+{
+    size_t n;
+    size_t open;
+    size_t i;
+    long slot;
+    char *end = NULL;
+    if (!name || !key || key_cap < 2 || !slot_from_name || !has_slot)
+        return TR_TICK_ERR_ARG;
+    while (*name == ' ' || *name == '\t') name++;
+    n = strlen(name);
+    while (n > 0 && (name[n - 1] == ' ' || name[n - 1] == '\t')) n--;
+    if (n == 0) return TR_TICK_ERR_UNKNOWN_PHASE;
+    *has_slot = 0;
+    *slot_from_name = TR_TICK_SLOT_NONE;
+    if (n >= 2 && name[n - 1] == ']') {
+        for (open = n - 1; open > 0; open--) {
+            if (name[open] == '[') break;
+        }
+        if (open == 0 || open + 1 >= n - 1) return TR_TICK_ERR_UNKNOWN_PHASE;
+        if (open >= key_cap) return TR_TICK_ERR_UNKNOWN_PHASE;
+        memcpy(key, name, open);
+        key[open] = 0;
+        if (key[0] == 0) return TR_TICK_ERR_UNKNOWN_PHASE;
+        for (i = open + 1; i < n - 1; i++) {
+            if (name[i] < '0' || name[i] > '9') {
+                if (!(i == open + 1 && name[i] == '-'))
+                    return TR_TICK_ERR_UNKNOWN_PHASE;
+            }
+        }
+        slot = strtol(name + open + 1, &end, 10);
+        if (!end || end != name + (n - 1)) return TR_TICK_ERR_UNKNOWN_PHASE;
+        if (slot < INT32_MIN || slot > INT32_MAX) return TR_TICK_ERR_UNKNOWN_PHASE;
+        *has_slot = 1;
+        *slot_from_name = (int32_t)slot;
+        return TR_TICK_OK;
+    }
+    if (n >= key_cap) return TR_TICK_ERR_UNKNOWN_PHASE;
+    memcpy(key, name, n);
+    key[n] = 0;
+    return TR_TICK_OK;
+}
+
+static const tr_tick_phase_info_t *find_key(const char *key)
+{
+    size_t i;
+    size_t n = sizeof(k_phases) / sizeof(k_phases[0]);
+    for (i = 0; i < n; i++) {
+        if (strcmp(k_phases[i].key, key) == 0) return &k_phases[i];
+    }
+    return NULL;
+}
+
+int tr_tick_phase_resolve(const char *name, int32_t slot_arg,
+                          const tr_tick_phase_info_t **info, int32_t *slot_out)
+{
+    char key[128];
+    int32_t name_slot = TR_TICK_SLOT_NONE;
+    int has_slot = 0;
+    const tr_tick_phase_info_t *e;
+    int32_t slot;
+    int rc;
+    if (!info || !slot_out) return TR_TICK_ERR_ARG;
+    *info = NULL;
+    *slot_out = TR_TICK_SLOT_NONE;
+    rc = tr_tick_phase_parse(name, key, sizeof(key), &name_slot, &has_slot);
+    if (rc != TR_TICK_OK) return rc;
+    e = find_key(key);
+    if (!e) return TR_TICK_ERR_UNKNOWN_PHASE;
+    slot = slot_arg;
+    if (has_slot && slot_arg != TR_TICK_SLOT_NONE && name_slot != slot_arg)
+        return TR_TICK_ERR_SLOT;
+    if (slot == TR_TICK_SLOT_NONE && has_slot) slot = name_slot;
+    switch (e->slot_mode) {
+    case TR_TICK_SLOT_REQUIRED:
+        if (slot == TR_TICK_SLOT_NONE) return TR_TICK_ERR_SLOT;
+        if (slot < 0 || slot >= e->slot_limit) return TR_TICK_ERR_SLOT;
+        break;
+    case TR_TICK_SLOT_FORBIDDEN:
+        if (slot != TR_TICK_SLOT_NONE) return TR_TICK_ERR_SLOT;
+        break;
+    case TR_TICK_SLOT_OPTIONAL:
+        if (slot != TR_TICK_SLOT_NONE && (slot < 0 || slot >= e->slot_limit))
+            return TR_TICK_ERR_SLOT;
+        break;
+    default:
+        return TR_TICK_ERR_UNKNOWN_PHASE;
+    }
+    *info = e;
+    *slot_out = slot;
+    return TR_TICK_OK;
+}
+
+int tr_tick_phase_run(tr_tick_sim_t *sim, const char *name, int32_t slot)
+{
+    const tr_tick_phase_info_t *info = NULL;
+    int32_t resolved = TR_TICK_SLOT_NONE;
+    int rc = tr_tick_phase_resolve(name, slot, &info, &resolved);
+    if (rc != TR_TICK_OK) {
+        if (sim && sim->err[0] == 0) {
+            if (rc == TR_TICK_ERR_UNKNOWN_PHASE)
+                snprintf(sim->err, sizeof(sim->err), "unknown phase '%s'",
+                         name ? name : "");
+            else if (rc == TR_TICK_ERR_SLOT)
+                snprintf(sim->err, sizeof(sim->err), "bad slot for phase '%s'",
+                         name ? name : "");
+            else
+                snprintf(sim->err, sizeof(sim->err), "phase resolve failed");
+        }
+        return rc;
+    }
+    if (info->impl == TR_TICK_PHASE_STUB || info->fn == NULL) {
+        if (sim) {
+            snprintf(sim->err, sizeof(sim->err), "UNIMPLEMENTED phase=%s",
+                     info->registry_name);
+        }
+        return TR_TICK_ERR_UNIMPLEMENTED;
+    }
+    if (!sim) return TR_TICK_ERR_ARG;
+    return info->fn(sim, resolved);
+}
