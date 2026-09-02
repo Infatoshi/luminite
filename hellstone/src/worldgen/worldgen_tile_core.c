@@ -37,6 +37,9 @@ typedef struct tr_tile_frame_ctx {
     bool merge_left;
     bool merge_right;
     int32_t reframe_count;
+    /* SquareTileFrame (WorldGen.cs 59379) continues after an unsupported
+     * cardinal. Public TileFrame stays fail-closed. */
+    int skip_unimp_reframe;
 } tr_tile_frame_ctx_t;
 
 static int require_sim(const tr_worldgen_sim_t *sim)
@@ -368,14 +371,19 @@ static int is_desert_frame_type(int32_t type)
 
 static int is_supported_frame_center(int32_t type)
 {
-    /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame: types 56 (obsidian)
-     * and 57 (ash) take the merge-tile path. 56 is tileMergeDirt; 57 is the
-     * ash/HellSpecial/ash-grass branch at 61762. HellFort SquareTileFrame
-     * centers on 75/76 (HellSpecial). */
+    /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame. Types 56 (obsidian)
+     * and 57 (ash) take the merge-tile path; 56 is tileMergeDirt, 57 is the
+     * ash/HellSpecial/ash-grass branch at 61762. Listed extra centers:
+     * cobweb 51, HellSpecial 58/75/76 (61759), silt 123, thin ice 162
+     * (61818), IcesSlush 163/164/200/224 (61815), living wood 191 / leaves
+     * 192 (61840-61845). Snow 147 and ice 161 are already desert-frame. */
     return is_desert_frame_type(type) || tr_tile_is_stone(type)
         || tr_tile_is_ore(type) || type == 668 || type == TR_TILE_MARBLE
         || type == TR_TILE_GRANITE || type == 56 || type == 57
-        || type == 633 || type == 75 || type == 76
+        || type == 633 || type == 51 || type == 58
+        || type == 75 || type == 76 || type == 123 || type == 162
+        || type == 163 || type == 164 || type == 191 || type == 192
+        || type == 200 || type == 224
         || is_tile_merge_dirt(type);
 }
 
@@ -678,6 +686,51 @@ static void merge_eight_tile_merge(int32_t my_type, int32_t *up, int32_t *down,
     merge_lookfor_tile_merge(my_type, up_right);
     merge_lookfor_tile_merge(my_type, down_left);
     merge_lookfor_tile_merge(my_type, down_right);
+}
+
+/* TileMergeAttempt(myType, bool[] lookfor) for generated TileID.Sets. */
+static void merge_lookfor_set(int32_t my_type, int (*pred)(int32_t), int32_t *v)
+{
+    if (*v > -1 && pred(*v))
+        *v = my_type;
+}
+
+static void merge_eight_set(int32_t my_type, int (*pred)(int32_t), int32_t *up,
+                            int32_t *down, int32_t *left, int32_t *right,
+                            int32_t *up_left, int32_t *up_right,
+                            int32_t *down_left, int32_t *down_right)
+{
+    merge_lookfor_set(my_type, pred, up);
+    merge_lookfor_set(my_type, pred, down);
+    merge_lookfor_set(my_type, pred, left);
+    merge_lookfor_set(my_type, pred, right);
+    merge_lookfor_set(my_type, pred, up_left);
+    merge_lookfor_set(my_type, pred, up_right);
+    merge_lookfor_set(my_type, pred, down_left);
+    merge_lookfor_set(my_type, pred, down_right);
+}
+
+/* WorldGen.cs 61838 TileMergeAttempt(51, AllTiles, tileNoAttach). */
+static void merge_lookfor_cobweb(int32_t *v)
+{
+    if (*v > -1 && tr_tile_sets_all_tiles(*v)
+        && !tr_tile_sets_main_tile_no_attach(*v))
+        *v = 51;
+}
+
+static void merge_eight_cobweb(int32_t *up, int32_t *down, int32_t *left,
+                               int32_t *right, int32_t *up_left,
+                               int32_t *up_right, int32_t *down_left,
+                               int32_t *down_right)
+{
+    merge_lookfor_cobweb(up);
+    merge_lookfor_cobweb(down);
+    merge_lookfor_cobweb(left);
+    merge_lookfor_cobweb(right);
+    merge_lookfor_cobweb(up_left);
+    merge_lookfor_cobweb(up_right);
+    merge_lookfor_cobweb(down_left);
+    merge_lookfor_cobweb(down_right);
 }
 
 static int neighbor_id(const tr_world_t *w, int32_t x, int32_t y, int32_t *out)
@@ -1196,16 +1249,25 @@ static int maybe_reframe_cardinals(tr_worldgen_sim_t *sim,
         bool ml = ctx->merge_left;
         bool mr = ctx->merge_right;
 
+        /* WorldGen.cs 64381-64391 cardinal reframe. */
         rc = tile_frame(sim, ctx, i - 1, j, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
+            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         rc = tile_frame(sim, ctx, i + 1, j, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
+            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         rc = tile_frame(sim, ctx, i, j - 1, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
+            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         rc = tile_frame(sim, ctx, i, j + 1, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
+            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         ctx->merge_up = mu;
@@ -1276,6 +1338,55 @@ static int merge_frametest(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (*down_left == look)
         *down_left = my;
     if (*down_right == look)
+        *down_right = my;
+    return TR_WG_OK;
+}
+
+/* WorldGen.cs 60009-60046 TileMergeAttemptFrametest(bool[] lookfor). */
+static int merge_frametest_set(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                               int32_t i, int32_t j, int32_t my,
+                               int (*lookfor)(int32_t), int32_t *up,
+                               int32_t *down, int32_t *left, int32_t *right,
+                               int32_t *up_left, int32_t *up_right,
+                               int32_t *down_left, int32_t *down_right)
+{
+    int rc;
+
+    if (*up > -1 && lookfor(*up)) {
+        rc = tile_frame(sim, ctx, i, j - 1, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_down)
+            *up = my;
+    }
+    if (*down > -1 && lookfor(*down)) {
+        rc = tile_frame(sim, ctx, i, j + 1, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_up)
+            *down = my;
+    }
+    if (*left > -1 && lookfor(*left)) {
+        rc = tile_frame(sim, ctx, i - 1, j, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_right)
+            *left = my;
+    }
+    if (*right > -1 && lookfor(*right)) {
+        rc = tile_frame(sim, ctx, i + 1, j, 0);
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_left)
+            *right = my;
+    }
+    if (*up_left > -1 && lookfor(*up_left))
+        *up_left = my;
+    if (*up_right > -1 && lookfor(*up_right))
+        *up_right = my;
+    if (*down_left > -1 && lookfor(*down_left))
+        *down_left = my;
+    if (*down_right > -1 && lookfor(*down_right))
         *down_right = my;
     return TR_WG_OK;
 }
@@ -2509,6 +2620,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         right = -1;
     }
 
+    /* WorldGen.cs 61388-61432: Dirt then brick TileMergeAttempt before 165
+     * and half-brick masking, so a half ice/snow/162 still merges brick
+     * neighbors as num. */
+    merge_eight_dirt(0, &up, &down, &left, &right, &up_left, &up_right,
+                     &down_left, &down_right);
+    merge_brick_for_frame(num, &up, &down, &left, &right, &up_left, &up_right,
+                          &down_left, &down_right);
+
     if ((num == TR_TILE_CORE_STONE || is_moss(num)) && down == 165) {
         int16_t fy_down = frame_y_xy(w, i, j + 1);
 
@@ -2565,11 +2684,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (half_xy(w, i, j + 1))
         down = -1;
 
-    merge_eight_dirt(0, &up, &down, &left, &right, &up_left, &up_right,
-                     &down_left, &down_right);
-    merge_brick_for_frame(num, &up, &down, &left, &right, &up_left, &up_right,
-                          &down_left, &down_right);
-
     if (num == TR_TILE_CORE_CLOUD) {
         if (up == TR_TILE_SNOW_CLOUD || down == TR_TILE_SNOW_CLOUD
             || left == TR_TILE_SNOW_CLOUD || right == TR_TILE_SNOW_CLOUD)
@@ -2596,6 +2710,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     } else {
         n = frame_number_at(w, id);
     }
+
+    /* WorldGen.cs 61581 ForcedDirtMerging TileMergeAttempt(num, Dirt). */
+    if (tr_tile_sets_forced_dirt_merging(num))
+        merge_eight_dirt(num, &up, &down, &left, &right, &up_left, &up_right,
+                         &down_left, &down_right);
 
     if (is_dirt_set(num)) {
         rc = frame_dirt_cardinal(sim, ctx, i, j - 1, &up, &ctx->merge_down);
@@ -2636,6 +2755,10 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                          &up_right, &down_left, &down_right);
         merge_eight_val(0, 191, &up, &down, &left, &right, &up_left, &up_right,
                         &down_left, &down_right);
+        /* WorldGen.cs 61677-61698 ForcedDirtMerging neighbors become dirt. */
+        merge_eight_set(num, tr_tile_sets_forced_dirt_merging, &up, &down,
+                        &left, &right, &up_left, &up_right, &down_left,
+                        &down_right);
     } else if (num == TR_TILE_CORE_SAND) {
         rc = merge_frametest(sim, ctx, i, j, num, 397, &up, &down, &left, &right,
                              &up_left, &up_right, &down_left, &down_right);
@@ -2758,6 +2881,38 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_ASH, &up, &down,
                                    &left, &right, &up_left, &up_right,
                                    &down_left, &down_right);
+    } else if (is_snow(num)) {
+        /* WorldGen.cs 61805-61806 Snow TileMergeAttemptFrametest IcesSlush. */
+        rc = merge_frametest_set(sim, ctx, i, j, num, tr_tile_sets_ices_slush,
+                                 &up, &down, &left, &right, &up_left,
+                                 &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (tr_tile_sets_ices_slush(num)) {
+        /* WorldGen.cs 61815-61817 IcesSlush TileMergeAttempt(-2, 147). */
+        merge_eight_val(-2, TR_TILE_SNOW, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+    } else if (num == 162) {
+        /* WorldGen.cs 61818-61819 thin ice TileMergeAttempt(-2, IcesSnow). */
+        merge_eight_set(-2, tr_tile_sets_ices_snow, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+    } else if (num == 51) {
+        /* WorldGen.cs 61838 cobweb TileMergeAttempt(51, AllTiles, NoAttach). */
+        merge_eight_cobweb(&up, &down, &left, &right, &up_left, &up_right,
+                           &down_left, &down_right);
+    } else if (num == 192) {
+        /* WorldGen.cs 61840-61841 leaves TileMergeAttemptFrametest 191. */
+        rc = merge_frametest(sim, ctx, i, j, num, 191, &up, &down, &left,
+                             &right, &up_left, &up_right, &down_left,
+                             &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 191) {
+        /* WorldGen.cs 61843-61845 living wood merge leaves as -2 and Dirt. */
+        merge_eight_val(-2, 192, &up, &down, &left, &right, &up_left, &up_right,
+                        &down_left, &down_right);
+        merge_eight_dirt(num, &up, &down, &left, &right, &up_left, &up_right,
+                         &down_left, &down_right);
     }
 
     if (num == TR_TILE_CORE_DIRT) {
@@ -2965,6 +3120,19 @@ int tr_worldgen_reset_to_type_preserve_ore(tr_worldgen_sim_t *sim, int32_t x,
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 59379-59390. Unsupported cells in the 9-neighborhood skip
+ * (oracle TileFrame catch); a supported center still frames. */
+static int square_cell(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                       int32_t x, int32_t y, int reset_frame)
+{
+    int rc;
+
+    rc = tile_frame(sim, ctx, x, y, reset_frame);
+    if (rc == TR_WG_ERR_UNIMPLEMENTED)
+        return TR_WG_OK;
+    return rc;
+}
+
 int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                   int reset_frame)
 {
@@ -2975,31 +3143,32 @@ int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc != TR_WG_OK)
         return rc;
     memset(&ctx, 0, sizeof(ctx));
-    rc = tile_frame(sim, &ctx, i - 1, j - 1, 0);
+    ctx.skip_unimp_reframe = 1;
+    rc = square_cell(sim, &ctx, i - 1, j - 1, 0);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i - 1, j, 0);
+    rc = square_cell(sim, &ctx, i - 1, j, 0);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i - 1, j + 1, 0);
+    rc = square_cell(sim, &ctx, i - 1, j + 1, 0);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i, j - 1, 0);
+    rc = square_cell(sim, &ctx, i, j - 1, 0);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i, j, reset_frame);
+    rc = square_cell(sim, &ctx, i, j, reset_frame);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i, j + 1, 0);
+    rc = square_cell(sim, &ctx, i, j + 1, 0);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i + 1, j - 1, 0);
+    rc = square_cell(sim, &ctx, i + 1, j - 1, 0);
     if (rc < 0)
         return rc;
-    rc = tile_frame(sim, &ctx, i + 1, j, 0);
+    rc = square_cell(sim, &ctx, i + 1, j, 0);
     if (rc < 0)
         return rc;
-    return tile_frame(sim, &ctx, i + 1, j + 1, 0);
+    return square_cell(sim, &ctx, i + 1, j + 1, 0);
 }
 
 static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
@@ -3071,6 +3240,7 @@ static int place_tile_type_supported(int32_t num)
     case TR_TILE_CORE_LARGE_PILE2:
     case TR_TILE_CORE_ROLLING_CACTUS:
     case TR_TILE_CORE_ANTLION_EGGS:
+    case 162:
         return 1;
     default:
         return 0;
@@ -3157,6 +3327,15 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 59:
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
+        break;
+    case 162:
+        /* WorldGen.cs 43604-43609 PlaceTile default branch. Checkpoint
+         * unused tiles store frameX/Y -1; SquareTileFrame maybe_reframe
+         * at 64381 needs old frameX/Y >= 0, so reset to 0 first. */
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
+        w->state[id].frame_x = 0;
+        w->state[id].frame_y = 0;
         break;
     case 485:
         placed = place_object_485(sim, i, j, style);

@@ -8,7 +8,9 @@
 
 /*
  * Pass-20 Full Desert, pass-21 Floating Islands, pass-22 Mushroom Patches,
- * and pass-23 MarbleBiome.PlaceSlab tile mutation closure.
+ * pass-23 MarbleBiome.PlaceSlab, pass-56 Ice PlaceTile 162, and TileFrame
+ * of living wood 191 / leaves 192 / silt 123 / thin ice 162 / snow 147 /
+ * ice 161 / cobweb 51 / HellSpecial 75 and 76.
  * Oracle: WorldGen.PlaceTile, TileFrame, SquareTileFrame, Tile.SmoothSlope,
  * CanPoundTile, Tile.ResetToType, WorldUtils.TileFrame(frameNeighbors),
  * and WorldGen.PlaceTight. Types from the standard b020/b021 fixtures plus
@@ -17,6 +19,8 @@
  * and TileFrame of type 70 so KillTile/PlaceTile cleanup can square-frame
  * mushroom grass. Pass 23 adds TileFrame of marble 367 / granite 368 and
  * TileID.Sets.Ore, ResetToType with ore preservation, and PlaceTight.
+ * Pass 56 adds PlaceTile default-branch type 162 (WorldGen.cs 43604-43609)
+ * with frameX/Y reset from -1 to 0 before SquareTileFrame.
  *
  * Wall framing stays in wall_frame.c. Liquid.AddWater stays in pass-15
  * support. Unsupported frame or placement paths return

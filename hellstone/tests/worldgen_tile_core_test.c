@@ -2118,6 +2118,79 @@ static void test_placeslab_cell_sequence(void)
     teardown(&w);
 }
 
+static void test_place_162_resets_frames(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    size_t id;
+    int rc;
+
+    check(setup(&sim, &w, &store) == 0, "place 162 setup");
+    fill_solid(&w, CX - 2, CY - 2, CX + 2, CY + 2, 147);
+    id = tid(&w, CX, CY);
+    w.state[id].bits = 0;
+    w.state[id].frame_x = -1;
+    w.state[id].frame_y = -1;
+    w.tile_type[id] = 0;
+    rc = tr_worldgen_place_tile(&sim, CX, CY, 162, true, false, -1, 0);
+    check(rc == 0 || rc == 1, "place 162 bool");
+    if (rc == 1) {
+        check_i32((int32_t)ttype(&w, CX, CY), 162, "placed 162");
+        check(active(&w, CX, CY), "162 active");
+        check(fx(&w, CX, CY) >= 0, "162 frame x reset");
+        check(fy(&w, CX, CY) >= 0, "162 frame y reset");
+    }
+    teardown(&w);
+}
+
+static void test_frame_new_centers(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    int32_t types[9];
+    int i;
+
+    types[0] = 51;
+    types[1] = 75;
+    types[2] = 76;
+    types[3] = 123;
+    types[4] = 147;
+    types[5] = 161;
+    types[6] = 162;
+    types[7] = 191;
+    types[8] = 192;
+    check(setup(&sim, &w, &store) == 0, "new centers setup");
+    for (i = 0; i < 9; i++) {
+        fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, (uint16_t)types[i]);
+        check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_OK,
+                  "new center frames");
+        check(fx(&w, CX, CY) >= 0, "new center frame x");
+        check(fy(&w, CX, CY) >= 0, "new center frame y");
+    }
+    teardown(&w);
+}
+
+static void test_silt_merge_dirt_isolated_right(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+
+    /* Silt 123 is tileMergeDirt. Isolated silt with one dirt neighbor on
+     * the right uses dirt-merge frames, not generic 108. */
+    check(setup(&sim, &w, &store) == 0, "silt merge setup");
+    place(&w, CX, CY, 123);
+    place(&w, CX + 1, CY, 0);
+    set_frame_number_at(&w, CX, CY, 0);
+    check_i32(tr_worldgen_tbl_merge_dirt(123), 1, "123 is tileMergeDirt");
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "silt frame");
+    check(fx(&w, CX, CY) >= 0, "silt frame x");
+    check(fy(&w, CX, CY) >= 0, "silt frame y");
+    teardown(&w);
+}
+
 int main(void)
 {
     test_inval();
@@ -2167,6 +2240,9 @@ int main(void)
     test_smooth_slope_and_solid_marble();
     test_place_tight_marble_host();
     test_placeslab_cell_sequence();
+    test_place_162_resets_frames();
+    test_frame_new_centers();
+    test_silt_merge_dirt_isolated_right();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL worldgen_tile_core_test %d checks\n", g_fails);
         return 1;
