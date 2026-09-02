@@ -207,7 +207,7 @@ void tr_fuzz_collision_query_eval(const tr_fuzz_ctx_t *ctx, const uint8_t *in,
 		return;
 	}
 	out[4] = (uint8_t)v;
-	if (tr_collision_tile_collision(&cq, ax, ay, bx, by, w1, h1, 0, 0, 1,
+	if (tr_cq_tile_collision(&cq, ax, ay, bx, by, w1, h1, 0, 0, 1,
 					NULL, NULL)
 	    != TR_CQ_OK) {
 		out[7] = 1;

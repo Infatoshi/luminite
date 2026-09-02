@@ -70,7 +70,7 @@ int tr_collision_drown_collision(const tr_collision_query_t *cq, float x,
 				 float y, int32_t width, int32_t height,
 				 float grav_dir, int include_slopes, int *out);
 
-int tr_collision_tile_collision(tr_collision_query_t *cq, float pos_x,
+int tr_cq_tile_collision(tr_collision_query_t *cq, float pos_x,
 				float pos_y, float vel_x, float vel_y,
 				int32_t width, int32_t height, int fall_through,
 				int fall2, int32_t grav_dir, float *out_vx,
