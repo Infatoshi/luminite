@@ -23,6 +23,7 @@ NBOOL = "nbool"
 I16 = "i16"
 I32 = "i32"
 NI32 = "ni32"
+U32 = "u32"
 STR = "str"
 NSTR = "nstr"
 F32 = "f32"
@@ -32,8 +33,15 @@ NF64 = "nf64"
 LIST_BOOL = "list_bool"
 LIST_I32 = "list_i32"
 LIST_STR = "list_str"
+LIST_NBOOL = "list_nbool"
 OBJ = "obj"
 NOBJ = "nobj"
+NULL = "null"
+
+LEAF_KINDS = {
+    BOOL, NBOOL, I16, I32, NI32, U32, STR, NSTR, F32, F64, NF32, NF64, NULL
+}
+LIST_KINDS = {LIST_BOOL, LIST_I32, LIST_STR, LIST_NBOOL}
 
 
 def fail(msg: str) -> None:
@@ -117,10 +125,7 @@ def parse_bits(hex_str: str) -> int:
         return 0
 
 
-def infer_kind(key: str, rows: list[dict[str, Any]], skipped: dict[str, str]) -> dict[str, Any]:
-    if key in skipped:
-        return {"kind": "skipped", "reason": skipped[key]}
-
+def infer_from_values(values: list[Any], path: str, allow_i16: bool) -> dict[str, Any]:
     has_null = False
     has_bool = False
     has_int = False
@@ -133,12 +138,9 @@ def infer_kind(key: str, rows: list[dict[str, Any]], skipped: dict[str, str]) ->
     list_elem: set[str] = set()
     list_lens: set[int] = set()
     obj_keys: set[tuple[str, ...]] = set()
-    obj_field_kinds: dict[str, set[str]] = {}
+    obj_field_vals: dict[str, list[Any]] = {}
 
-    for row in rows:
-        if key not in row:
-            fail(f"row id={row.get('id')!r} missing key {key!r}")
-        v = row[key]
+    for v in values:
         if v is None:
             has_null = True
             continue
@@ -180,29 +182,17 @@ def infer_kind(key: str, rows: list[dict[str, Any]], skipped: dict[str, str]) ->
             keys = tuple(sorted(v.keys()))
             obj_keys.add(keys)
             for fk, fv in v.items():
-                kinds = obj_field_kinds.setdefault(fk, set())
-                if fv is None:
-                    kinds.add("null")
-                elif isinstance(fv, bool):
-                    kinds.add("bool")
-                elif isinstance(fv, int):
-                    kinds.add("int")
-                elif isinstance(fv, str):
-                    kinds.add("str")
-                elif is_float_token(fv):
-                    kinds.add("f32" if float_width(fv) == 32 else "f64")
-                else:
-                    kinds.add(type(fv).__name__)
+                obj_field_vals.setdefault(fk, []).append(fv)
             continue
-        fail(f"key {key!r} has unsupported python type {type(v).__name__}")
+        fail(f"{path}: unsupported python type {type(v).__name__}")
 
     flags = (has_bool, has_int, has_str, has_list, has_obj, has_f32, has_f64)
     ntrue = sum(1 for x in flags if x)
+    spec: dict[str, Any] = {"path": path, "nullable": has_null}
+
     if ntrue == 0:
-        fail(f"key {key!r} is all null")
-
-    spec: dict[str, Any] = {"key": key, "ident": c_ident(key), "nullable": has_null}
-
+        spec["kind"] = NULL
+        return spec
     if has_bool and ntrue == 1:
         spec["kind"] = NBOOL if has_null else BOOL
         return spec
@@ -212,11 +202,21 @@ def infer_kind(key: str, rows: list[dict[str, Any]], skipped: dict[str, str]) ->
         spec["lo"] = lo
         spec["hi"] = hi
         if has_null:
+            if lo < -2147483648 or hi > 2147483647:
+                fail(f"{path}: nullable integer {lo}..{hi} does not fit int32_t")
             spec["kind"] = NI32
-        elif -32768 <= lo and hi <= 32767:
+        elif ints and lo >= 0 and hi > 2147483647:
+            if hi > 4294967295:
+                fail(f"{path}: integer {lo}..{hi} does not fit uint32_t")
+            spec["kind"] = U32
+        elif allow_i16 and -32768 <= lo and hi <= 32767:
             spec["kind"] = I16
-        else:
+        elif -2147483648 <= lo and hi <= 2147483647:
             spec["kind"] = I32
+        elif lo >= 0 and hi <= 4294967295:
+            spec["kind"] = U32
+        else:
+            fail(f"{path}: integer {lo}..{hi} does not fit int32_t or uint32_t")
         return spec
     if has_str and ntrue == 1:
         spec["kind"] = NSTR if has_null else STR
@@ -229,48 +229,50 @@ def infer_kind(key: str, rows: list[dict[str, Any]], skipped: dict[str, str]) ->
         return spec
     if has_list and ntrue == 1:
         if has_null:
-            fail(f"key {key!r}: nullable lists are not represented")
+            fail(f"{path}: nullable lists are not represented")
+        spec["list_lens"] = sorted(list_lens)
         if list_elem == {"bool"}:
             spec["kind"] = LIST_BOOL
-            spec["list_lens"] = sorted(list_lens)
             return spec
         if list_elem == {"int"}:
             spec["kind"] = LIST_I32
-            spec["list_lens"] = sorted(list_lens)
             return spec
         if list_elem == {"str"}:
             spec["kind"] = LIST_STR
-            spec["list_lens"] = sorted(list_lens)
             return spec
-        fail(f"key {key!r}: list element kinds {sorted(list_elem)} are not represented")
+        if list_elem and list_elem <= {"bool", "null"}:
+            spec["kind"] = LIST_NBOOL
+            return spec
+        fail(f"{path}: list element kinds {sorted(list_elem)} are not represented")
     if has_obj and ntrue == 1:
         if len(obj_keys) != 1:
-            fail(f"key {key!r}: object key sets differ: {sorted(obj_keys)}")
+            fail(f"{path}: object key sets differ: {sorted(obj_keys)}")
         keys = next(iter(obj_keys))
         fields = []
         for fk in keys:
-            kinds = obj_field_kinds[fk]
-            if "null" in kinds:
-                fail(f"key {key!r}.{fk}: nullable object fields are not represented")
-            rest = kinds - {"null"}
-            if rest == {"bool"}:
-                fk_kind = "bool"
-            elif rest == {"int"}:
-                fk_kind = "int"
-            elif rest == {"str"}:
-                fk_kind = "str"
-            elif rest == {"f32"}:
-                fk_kind = "f32"
-            elif rest == {"f64"}:
-                fk_kind = "f64"
-            else:
-                fail(f"key {key!r}.{fk}: object field kinds {sorted(kinds)} are not represented")
-            fields.append({"key": fk, "ident": c_ident(fk), "kind": fk_kind})
+            fspec = infer_from_values(obj_field_vals[fk], path + "." + fk, allow_i16=False)
+            fspec["key"] = fk
+            fspec["ident"] = c_ident(fk)
+            if fspec["kind"] in LIST_KINDS:
+                fail(f"{path}.{fk}: lists inside objects are not represented")
+            fields.append(fspec)
         spec["kind"] = NOBJ if has_null else OBJ
         spec["obj_fields"] = fields
         return spec
 
-    fail(f"key {key!r}: mixed kinds are not represented")
+    fail(f"{path}: mixed kinds are not represented")
+    return spec
+
+
+def infer_kind(key: str, rows: list[dict[str, Any]], skipped: dict[str, str]) -> dict[str, Any]:
+    if key in skipped:
+        return {"kind": "skipped", "reason": skipped[key], "key": key, "ident": c_ident(key)}
+    for row in rows:
+        if key not in row:
+            fail(f"row id={row.get('id')!r} missing key {key!r}")
+    spec = infer_from_values([row[key] for row in rows], key, allow_i16=True)
+    spec["key"] = key
+    spec["ident"] = c_ident(key)
     return spec
 
 
@@ -305,8 +307,16 @@ def c_escape_string(s: str) -> str:
     return "".join(parts)
 
 
-def emit_int_array(typ: str, name: str, values: list[int], hex_bytes: bool = False) -> str:
+def emit_int_array(
+    typ: str,
+    name: str,
+    values: list[int],
+    hex_bytes: bool = False,
+    suffix: str = "",
+) -> str:
     n = len(values)
+    if n == 0:
+        return f"static const {typ} {name}[1] = {{ 0 }};"
     lines = [f"static const {typ} {name}[{n}] = {{"]
     chunk: list[str] = []
     width = 16 if hex_bytes else 20
@@ -317,7 +327,11 @@ def emit_int_array(typ: str, name: str, values: list[int], hex_bytes: bool = Fal
             chunk.clear()
 
     for v in values:
-        chunk.append("0x%02x" % v if hex_bytes else str(v))
+        if hex_bytes:
+            token = "0x%02x" % v
+        else:
+            token = str(int(v)) + suffix
+        chunk.append(token)
         if len(chunk) >= width:
             flush()
     flush()
@@ -429,122 +443,123 @@ class TableGen:
     def _build_columns(self) -> None:
         for spec in self.specs:
             key = spec["key"]
-            kind = spec["kind"]
-            col: dict[str, Any] = {"spec": spec}
             vals = [row[key] for row in self.rows]
-            if kind == BOOL:
-                bits = [1 if v else 0 for v in vals]
+            self.columns[key] = self._store_spec(spec, vals, intern_objects=True)
+
+    def _store_spec(self, spec: dict[str, Any], vals: list[Any], intern_objects: bool) -> dict[str, Any]:
+        kind = spec["kind"]
+        col: dict[str, Any] = {"spec": spec}
+        if kind == BOOL:
+            bits = [0 if v is None else (1 if v else 0) for v in vals]
+            col["plain"] = bits
+            if intern_objects:
                 col["bits"] = pack_bits(bits)
-                col["plain"] = bits
-            elif kind == NBOOL:
-                packed = []
-                for v in vals:
-                    if v is None:
-                        packed.append(-1)
-                    elif v:
-                        packed.append(1)
-                    else:
-                        packed.append(0)
-                col["i8"] = packed
-            elif kind in (I16, I32):
-                col["ints"] = [int(v) for v in vals]
-            elif kind == NI32:
-                present = []
-                ints = []
-                for v in vals:
-                    if v is None:
-                        present.append(0)
-                        ints.append(0)
-                    else:
-                        present.append(1)
-                        ints.append(int(v))
-                col["present"] = present
-                col["ints"] = ints
-            elif kind in (STR, NSTR):
-                offs = []
-                present = []
-                for v in vals:
-                    if v is None:
-                        offs.append(0)
-                        present.append(0)
-                    else:
-                        offs.append(self.strtab.add(v))
-                        present.append(1)
-                col["off"] = offs
-                col["present"] = present
-            elif kind in (F32, F64, NF32, NF64):
-                width = 32 if kind in (F32, NF32) else 64
-                bits = []
-                present = []
-                for v in vals:
-                    if v is None:
-                        bits.append(0)
-                        present.append(0)
-                    else:
-                        if float_width(v) != width:
-                            fail(f"{key}: mixed float widths")
-                        bits.append(parse_bits(v["bits"]))
-                        present.append(1)
-                col["bits"] = bits
-                col["present"] = present
-                col["width"] = width
-            elif kind in (LIST_BOOL, LIST_I32, LIST_STR):
-                pool: list[Any] = []
-                offs: list[int] = []
-                counts: list[int] = []
-                intern: dict[tuple[Any, ...], int] = {}
-                for v in vals:
-                    if kind == LIST_BOOL:
-                        t = tuple(1 if x else 0 for x in v)
-                    elif kind == LIST_I32:
-                        t = tuple(int(x) for x in v)
-                    else:
-                        t = tuple(self.strtab.add(x) for x in v)
-                    if t not in intern:
-                        intern[t] = len(pool)
-                        pool.extend(t)
-                    offs.append(intern[t])
-                    counts.append(len(t))
-                col["pool"] = pool
-                col["off"] = offs
-                col["count"] = counts
-            elif kind in (OBJ, NOBJ):
+            else:
+                col["u8"] = bits
+        elif kind == NBOOL:
+            packed = []
+            for v in vals:
+                if v is None:
+                    packed.append(-1)
+                elif v:
+                    packed.append(1)
+                else:
+                    packed.append(0)
+            col["i8"] = packed
+        elif kind in (I16, I32, U32):
+            col["ints"] = [0 if v is None else int(v) for v in vals]
+        elif kind == NI32:
+            present = []
+            ints = []
+            for v in vals:
+                if v is None:
+                    present.append(0)
+                    ints.append(0)
+                else:
+                    present.append(1)
+                    ints.append(int(v))
+            col["present"] = present
+            col["ints"] = ints
+        elif kind in (STR, NSTR):
+            offs = []
+            present = []
+            for v in vals:
+                if v is None:
+                    offs.append(0)
+                    present.append(0)
+                else:
+                    offs.append(self.strtab.add(v))
+                    present.append(1)
+            col["off"] = offs
+            col["present"] = present
+        elif kind in (F32, F64, NF32, NF64):
+            width = 32 if kind in (F32, NF32) else 64
+            bits = []
+            present = []
+            for v in vals:
+                if v is None:
+                    bits.append(0)
+                    present.append(0)
+                else:
+                    if float_width(v) != width:
+                        fail(f"{spec.get('path', spec.get('key'))}: mixed float widths")
+                    bits.append(parse_bits(v["bits"]))
+                    present.append(1)
+            col["bits"] = bits
+            col["present"] = present
+            col["width"] = width
+        elif kind in (LIST_BOOL, LIST_I32, LIST_STR, LIST_NBOOL):
+            pool: list[Any] = []
+            offs: list[int] = []
+            counts: list[int] = []
+            intern: dict[tuple[Any, ...], int] = {}
+            for v in vals:
+                if kind == LIST_BOOL:
+                    t = tuple(1 if x else 0 for x in v)
+                elif kind == LIST_I32:
+                    t = tuple(int(x) for x in v)
+                elif kind == LIST_STR:
+                    t = tuple(self.strtab.add(x) for x in v)
+                else:
+                    t = tuple(-1 if x is None else (1 if x else 0) for x in v)
+                if t not in intern:
+                    intern[t] = len(pool)
+                    pool.extend(t)
+                offs.append(intern[t])
+                counts.append(len(t))
+            col["pool"] = pool
+            col["off"] = offs
+            col["count"] = counts
+        elif kind in (OBJ, NOBJ):
+            if intern_objects:
                 uniq: list[dict[str, Any]] = []
-                intern: dict[str, int] = {}
+                intern_map: dict[str, int] = {}
                 idx: list[int] = []
                 for v in vals:
                     if v is None:
                         idx.append(-1)
                         continue
                     sig = json.dumps(v, sort_keys=True, separators=(",", ":"))
-                    if sig not in intern:
-                        intern[sig] = len(uniq)
+                    if sig not in intern_map:
+                        intern_map[sig] = len(uniq)
                         uniq.append(v)
-                    idx.append(intern[sig])
+                    idx.append(intern_map[sig])
                 col["idx"] = idx
                 col["uniq"] = uniq
-                field_store: dict[str, list[Any]] = {}
-                for field in spec["obj_fields"]:
-                    fk = field["key"]
-                    fk_kind = field["kind"]
-                    series: list[Any] = []
-                    for obj in uniq:
-                        fv = obj[fk]
-                        if fk_kind == "bool":
-                            series.append(1 if fv else 0)
-                        elif fk_kind == "int":
-                            series.append(int(fv))
-                        elif fk_kind == "str":
-                            series.append(self.strtab.add(fv))
-                        elif fk_kind in ("f32", "f64"):
-                            series.append(parse_bits(fv["bits"]))
-                        else:
-                            fail(f"{key}.{fk}: bad object field kind")
-                    field_store[fk] = series
-                col["fields"] = field_store
+                aligned = uniq
             else:
-                fail(f"unhandled kind {kind} for {key}")
-            self.columns[key] = col
+                col["present"] = [0 if v is None else 1 for v in vals]
+                aligned = vals
+            col["fields"] = {}
+            for field in spec["obj_fields"]:
+                fk = field["key"]
+                child_vals = [None if obj is None else obj[fk] for obj in aligned]
+                col["fields"][fk] = self._store_spec(field, child_vals, intern_objects=False)
+        elif kind == NULL:
+            pass
+        else:
+            fail(f"unhandled kind {kind} for {spec.get('path', spec.get('key'))}")
+        return col
 
     def _self_check(self) -> None:
         for i, row in enumerate(self.rows):
@@ -562,114 +577,129 @@ class TableGen:
         out: dict[str, Any] = {}
         for spec in self.specs:
             key = spec["key"]
-            kind = spec["kind"]
-            col = self.columns[key]
-            if kind == BOOL:
-                out[key] = bool(col["plain"][i])
-            elif kind == NBOOL:
-                v = col["i8"][i]
-                out[key] = None if v < 0 else bool(v)
-            elif kind in (I16, I32):
-                out[key] = col["ints"][i]
-            elif kind == NI32:
-                out[key] = col["ints"][i] if col["present"][i] else None
-            elif kind in (STR, NSTR):
-                if not col["present"][i]:
-                    out[key] = None
-                else:
-                    off = col["off"][i]
-                    out[key] = self._str_at(off)
-            elif kind in (F32, F64, NF32, NF64):
-                if kind in (NF32, NF64) and not col["present"][i]:
-                    out[key] = None
-                else:
-                    width = col["width"]
-                    bits = col["bits"][i]
-                    hex_len = 8 if width == 32 else 16
-                    # Reconstruct via original row for value; bits must match.
-                    orig = self.rows[i][key]
-                    if orig is None:
-                        out[key] = None
-                    else:
-                        out[key] = {"bits": orig["bits"], "value": orig["value"]}
-                        if parse_bits(orig["bits"]) != bits:
-                            fail(f"{key} bits reconstruct mismatch")
-                        if len(orig["bits"]) != hex_len:
-                            fail(f"{key} bits width mismatch")
-            elif kind == LIST_BOOL:
-                off = col["off"][i]
-                n = col["count"][i]
-                out[key] = [bool(x) for x in col["pool"][off : off + n]]
-            elif kind == LIST_I32:
-                off = col["off"][i]
-                n = col["count"][i]
-                out[key] = list(col["pool"][off : off + n])
-            elif kind == LIST_STR:
-                off = col["off"][i]
-                n = col["count"][i]
-                out[key] = [self._str_at(x) for x in col["pool"][off : off + n]]
-            elif kind in (OBJ, NOBJ):
-                ix = col["idx"][i]
-                if ix < 0:
-                    out[key] = None
-                else:
-                    obj = {}
-                    for field in spec["obj_fields"]:
-                        fk = field["key"]
-                        fk_kind = field["kind"]
-                        fv = col["fields"][fk][ix]
-                        if fk_kind == "bool":
-                            obj[fk] = bool(fv)
-                        elif fk_kind == "int":
-                            obj[fk] = fv
-                        elif fk_kind == "str":
-                            obj[fk] = self._str_at(fv)
-                        elif fk_kind in ("f32", "f64"):
-                            orig = self.rows[i][key][fk]
-                            obj[fk] = orig
-                    out[key] = obj
-            else:
-                fail(f"reconstruct: unhandled {kind}")
+            orig = self.rows[i][key]
+            out[key] = self._reconstruct_value(spec, self.columns[key], i, orig, row_indexed=True)
         return out
 
-    def _uses_strtab(self) -> bool:
-        for spec in self.specs:
-            kind = spec["kind"]
-            if kind in (STR, NSTR, LIST_STR):
-                return True
-            if kind in (OBJ, NOBJ):
+    def _reconstruct_value(
+        self,
+        spec: dict[str, Any],
+        col: dict[str, Any],
+        i: int,
+        orig: Any,
+        row_indexed: bool,
+    ) -> Any:
+        kind = spec["kind"]
+        if kind == NULL:
+            return None
+        if kind == BOOL:
+            return bool(col["plain"][i])
+        if kind == NBOOL:
+            v = col["i8"][i]
+            return None if v < 0 else bool(v)
+        if kind in (I16, I32, U32):
+            return col["ints"][i]
+        if kind == NI32:
+            return col["ints"][i] if col["present"][i] else None
+        if kind in (STR, NSTR):
+            if not col["present"][i]:
+                return None
+            return self._str_at(col["off"][i])
+        if kind in (F32, F64, NF32, NF64):
+            if kind in (NF32, NF64) and not col["present"][i]:
+                return None
+            bits = col["bits"][i]
+            if orig is None:
+                return None
+            if parse_bits(orig["bits"]) != bits:
+                fail(f"{spec.get('path', spec.get('key'))} bits reconstruct mismatch")
+            return {"bits": orig["bits"], "value": orig["value"]}
+        if kind == LIST_BOOL:
+            off = col["off"][i]
+            n = col["count"][i]
+            return [bool(x) for x in col["pool"][off : off + n]]
+        if kind == LIST_I32:
+            off = col["off"][i]
+            n = col["count"][i]
+            return list(col["pool"][off : off + n])
+        if kind == LIST_STR:
+            off = col["off"][i]
+            n = col["count"][i]
+            return [self._str_at(x) for x in col["pool"][off : off + n]]
+        if kind == LIST_NBOOL:
+            off = col["off"][i]
+            n = col["count"][i]
+            out_list = []
+            for x in col["pool"][off : off + n]:
+                if x < 0:
+                    out_list.append(None)
+                else:
+                    out_list.append(bool(x))
+            return out_list
+        if kind in (OBJ, NOBJ):
+            if row_indexed:
+                ix = col["idx"][i]
+                if ix < 0:
+                    return None
+                if orig is None:
+                    fail(f"{spec.get('path')}: idx present but orig is null")
+                obj = {}
                 for field in spec["obj_fields"]:
-                    if field["kind"] == "str":
-                        return True
+                    fk = field["key"]
+                    obj[fk] = self._reconstruct_value(
+                        field, col["fields"][fk], ix, orig[fk], row_indexed=False
+                    )
+                return obj
+            if spec["kind"] == NOBJ and not col.get("present", [1] * (i + 1))[i]:
+                return None
+            if orig is None:
+                return None
+            obj = {}
+            for field in spec["obj_fields"]:
+                fk = field["key"]
+                obj[fk] = self._reconstruct_value(
+                    field, col["fields"][fk], i, orig[fk], row_indexed=False
+                )
+            return obj
+        fail(f"reconstruct: unhandled {kind}")
+        return None
+
+    def _uses_strtab(self) -> bool:
+        return any(self._spec_uses_strtab(spec) for spec in self.specs)
+
+    def _spec_uses_strtab(self, spec: dict[str, Any]) -> bool:
+        kind = spec["kind"]
+        if kind in (STR, NSTR, LIST_STR):
+            return True
+        if kind in (OBJ, NOBJ):
+            return any(self._spec_uses_strtab(f) for f in spec["obj_fields"])
         return False
 
     def _dump_needs(self) -> set[str]:
         needs: set[str] = set()
         for spec in self.specs:
-            kind = spec["kind"]
-            if kind in (BOOL, NBOOL, LIST_BOOL):
-                needs.add("bool")
-            if kind in (I16, I32, NI32, LIST_I32) or (
-                kind in (OBJ, NOBJ) and any(f["kind"] == "int" for f in spec["obj_fields"])
-            ):
-                needs.add("i32")
-            if kind in (STR, NSTR, LIST_STR) or (
-                kind in (OBJ, NOBJ) and any(f["kind"] == "str" for f in spec["obj_fields"])
-            ):
-                needs.add("string")
-            if kind in (F32, NF32) or (
-                kind in (OBJ, NOBJ) and any(f["kind"] == "f32" for f in spec["obj_fields"])
-            ):
-                needs.add("f32")
-            if kind in (F64, NF64) or (
-                kind in (OBJ, NOBJ) and any(f["kind"] == "f64" for f in spec["obj_fields"])
-            ):
-                needs.add("f64")
-            if kind in (LIST_BOOL, LIST_I32, LIST_STR):
-                needs.add("list")
-            if kind in (OBJ, NOBJ) and any(f["kind"] == "bool" for f in spec["obj_fields"]):
-                needs.add("bool")
+            self._dump_needs_spec(spec, needs)
         return needs
+
+    def _dump_needs_spec(self, spec: dict[str, Any], needs: set[str]) -> None:
+        kind = spec["kind"]
+        if kind in (BOOL, NBOOL, LIST_BOOL, LIST_NBOOL):
+            needs.add("bool")
+        if kind in (I16, I32, NI32, LIST_I32):
+            needs.add("i32")
+        if kind == U32:
+            needs.add("u32")
+        if kind in (STR, NSTR, LIST_STR):
+            needs.add("string")
+        if kind in (F32, NF32):
+            needs.add("f32")
+        if kind in (F64, NF64):
+            needs.add("f64")
+        if kind in LIST_KINDS:
+            needs.add("list")
+        if kind in (OBJ, NOBJ):
+            for field in spec["obj_fields"]:
+                self._dump_needs_spec(field, needs)
 
     def _str_at(self, off: int) -> str:
         if off < 0 or off >= len(self.strtab.buf):
@@ -707,59 +737,55 @@ class TableGen:
             "",
         ]
         for spec in self.specs:
-            ident = spec["ident"]
-            kind = spec["kind"]
-            fn = self.fn(ident)
-            if kind == BOOL:
-                lines.append(f"int {fn}(int32_t id);")
-            elif kind == NBOOL:
-                lines.append(f"int {fn}_is_null(int32_t id);")
-                lines.append(f"int {fn}(int32_t id);")
-            elif kind in (I16, I32):
-                lines.append(f"int32_t {fn}(int32_t id);")
-            elif kind == NI32:
-                lines.append(f"int {fn}_is_null(int32_t id);")
-                lines.append(f"int32_t {fn}(int32_t id);")
-            elif kind in (STR, NSTR):
-                if kind == NSTR:
-                    lines.append(f"int {fn}_is_null(int32_t id);")
-                lines.append(f"const char *{fn}(int32_t id);")
-            elif kind in (F32, NF32):
-                if kind == NF32:
-                    lines.append(f"int {fn}_is_null(int32_t id);")
-                lines.append(f"uint32_t {fn}_bits(int32_t id);")
-            elif kind in (F64, NF64):
-                if kind == NF64:
-                    lines.append(f"int {fn}_is_null(int32_t id);")
-                lines.append(f"uint64_t {fn}_bits(int32_t id);")
-            elif kind in (LIST_BOOL, LIST_I32, LIST_STR):
-                lines.append(f"int32_t {fn}_count(int32_t id);")
-                if kind == LIST_BOOL:
-                    lines.append(f"int {fn}_at(int32_t id, int32_t index);")
-                elif kind == LIST_I32:
-                    lines.append(f"int32_t {fn}_at(int32_t id, int32_t index);")
-                else:
-                    lines.append(f"const char *{fn}_at(int32_t id, int32_t index);")
-            elif kind in (OBJ, NOBJ):
-                lines.append(f"int {fn}_is_null(int32_t id);")
-                for field in spec["obj_fields"]:
-                    fident = field["ident"]
-                    fk_kind = field["kind"]
-                    ff = self.fn(ident, fident)
-                    if fk_kind == "bool":
-                        lines.append(f"int {ff}(int32_t id);")
-                    elif fk_kind == "int":
-                        lines.append(f"int32_t {ff}(int32_t id);")
-                    elif fk_kind == "str":
-                        lines.append(f"const char *{ff}(int32_t id);")
-                    elif fk_kind == "f32":
-                        lines.append(f"uint32_t {ff}_bits(int32_t id);")
-                    elif fk_kind == "f64":
-                        lines.append(f"uint64_t {ff}_bits(int32_t id);")
+            self._header_spec(lines, spec["ident"], spec)
             lines.append("")
         lines.append(f"#endif /* {guard} */")
         lines.append("")
         return "\n".join(lines)
+
+    def _header_spec(self, lines: list[str], ident: str, spec: dict[str, Any]) -> None:
+        kind = spec["kind"]
+        fn = self.fn(ident)
+        if kind == BOOL:
+            lines.append(f"int {fn}(int32_t id);")
+        elif kind == NBOOL:
+            lines.append(f"int {fn}_is_null(int32_t id);")
+            lines.append(f"int {fn}(int32_t id);")
+        elif kind in (I16, I32):
+            lines.append(f"int32_t {fn}(int32_t id);")
+        elif kind == U32:
+            lines.append(f"uint32_t {fn}(int32_t id);")
+        elif kind == NI32:
+            lines.append(f"int {fn}_is_null(int32_t id);")
+            lines.append(f"int32_t {fn}(int32_t id);")
+        elif kind in (STR, NSTR):
+            if kind == NSTR:
+                lines.append(f"int {fn}_is_null(int32_t id);")
+            lines.append(f"const char *{fn}(int32_t id);")
+        elif kind in (F32, NF32):
+            if kind == NF32:
+                lines.append(f"int {fn}_is_null(int32_t id);")
+            lines.append(f"uint32_t {fn}_bits(int32_t id);")
+        elif kind in (F64, NF64):
+            if kind == NF64:
+                lines.append(f"int {fn}_is_null(int32_t id);")
+            lines.append(f"uint64_t {fn}_bits(int32_t id);")
+        elif kind in (LIST_BOOL, LIST_I32, LIST_STR, LIST_NBOOL):
+            lines.append(f"int32_t {fn}_count(int32_t id);")
+            if kind == LIST_NBOOL:
+                lines.append(f"int {fn}_is_null_at(int32_t id, int32_t index);")
+            if kind in (LIST_BOOL, LIST_NBOOL):
+                lines.append(f"int {fn}_at(int32_t id, int32_t index);")
+            elif kind == LIST_I32:
+                lines.append(f"int32_t {fn}_at(int32_t id, int32_t index);")
+            else:
+                lines.append(f"const char *{fn}_at(int32_t id, int32_t index);")
+        elif kind in (OBJ, NOBJ):
+            lines.append(f"int {fn}_is_null(int32_t id);")
+            for field in spec["obj_fields"]:
+                self._header_spec(lines, ident + "_" + field["ident"], field)
+        elif kind == NULL:
+            lines.append(f"int {fn}_is_null(int32_t id);")
 
     def _c_text(self) -> str:
         p = self.prefix
@@ -796,75 +822,9 @@ class TableGen:
             ]
 
         for spec in self.specs:
-            key = spec["key"]
             ident = spec["ident"]
-            kind = spec["kind"]
-            col = self.columns[key]
-            base = f"col_{ident}"
-            if kind == BOOL:
-                lines.append(emit_int_array("uint8_t", base + "_bits", col["bits"], hex_bytes=True))
-                lines.append("")
-            elif kind == NBOOL:
-                lines.append(emit_int_array("int8_t", base, col["i8"]))
-                lines.append("")
-            elif kind == I16:
-                lines.append(emit_int_array("int16_t", base, col["ints"]))
-                lines.append("")
-            elif kind in (I32, NI32):
-                if kind == NI32:
-                    lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
-                lines.append(emit_int_array("int32_t", base, col["ints"]))
-                lines.append("")
-            elif kind in (STR, NSTR):
-                if kind == NSTR:
-                    lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
-                lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
-                lines.append("")
-            elif kind in (F32, NF32):
-                if kind == NF32:
-                    lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
-                lines.append(emit_int_array("uint32_t", base + "_bits", col["bits"]))
-                lines.append("")
-            elif kind in (F64, NF64):
-                if kind == NF64:
-                    lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
-                lines.append(emit_int_array("uint64_t", base + "_bits", col["bits"]))
-                lines.append("")
-            elif kind == LIST_BOOL:
-                pool = col["pool"]
-                lines.append(emit_int_array("uint8_t", base + "_pool", pool))
-                lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
-                lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
-                lines.append("")
-            elif kind == LIST_I32:
-                lines.append(emit_int_array("int32_t", base + "_pool", col["pool"]))
-                lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
-                lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
-                lines.append("")
-            elif kind == LIST_STR:
-                lines.append(emit_int_array("uint32_t", base + "_pool", col["pool"]))
-                lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
-                lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
-                lines.append("")
-            elif kind in (OBJ, NOBJ):
-                lines.append(emit_int_array("int16_t", base + "_idx", col["idx"]))
-                for field in spec["obj_fields"]:
-                    fk = field["key"]
-                    fident = field["ident"]
-                    fk_kind = field["kind"]
-                    series = col["fields"][fk]
-                    aname = f"{base}_{fident}"
-                    if fk_kind == "bool":
-                        lines.append(emit_int_array("uint8_t", aname, series))
-                    elif fk_kind == "int":
-                        lines.append(emit_int_array("int32_t", aname, series))
-                    elif fk_kind == "str":
-                        lines.append(emit_int_array("uint32_t", aname, series))
-                    elif fk_kind == "f32":
-                        lines.append(emit_int_array("uint32_t", aname + "_bits", series))
-                    elif fk_kind == "f64":
-                        lines.append(emit_int_array("uint64_t", aname + "_bits", series))
-                lines.append("")
+            col = self.columns[spec["key"]]
+            self._emit_arrays(lines, f"col_{ident}", spec, col, interned=True)
 
         lines += [
             f"int32_t {p}_count(void)",
@@ -881,10 +841,129 @@ class TableGen:
 
         for spec in self.specs:
             ident = spec["ident"]
-            kind = spec["kind"]
-            fn = self.fn(ident)
-            base = f"col_{ident}"
-            if kind == BOOL:
+            self._emit_accessors(
+                lines,
+                ident,
+                spec,
+                f"col_{ident}",
+                idx_base=None,
+            )
+
+        return "\n".join(lines)
+
+    def _emit_arrays(
+        self,
+        lines: list[str],
+        base: str,
+        spec: dict[str, Any],
+        col: dict[str, Any],
+        interned: bool,
+    ) -> None:
+        kind = spec["kind"]
+        blank = interned
+        if kind == BOOL:
+            if interned:
+                lines.append(emit_int_array("uint8_t", base + "_bits", col["bits"], hex_bytes=True))
+            else:
+                lines.append(emit_int_array("uint8_t", base, col["u8"]))
+        elif kind == NBOOL:
+            lines.append(emit_int_array("int8_t", base, col["i8"]))
+        elif kind == I16:
+            lines.append(emit_int_array("int16_t", base, col["ints"]))
+        elif kind == U32:
+            lines.append(emit_int_array("uint32_t", base, col["ints"], suffix="u"))
+        elif kind in (I32, NI32):
+            if kind == NI32:
+                lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
+            lines.append(emit_int_array("int32_t", base, col["ints"]))
+        elif kind in (STR, NSTR):
+            if kind == NSTR:
+                lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
+            off_name = base if not interned and kind == STR else base + "_off"
+            lines.append(emit_int_array("uint32_t", off_name, col["off"]))
+        elif kind in (F32, NF32):
+            if kind == NF32:
+                lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
+            lines.append(emit_int_array("uint32_t", base + "_bits", col["bits"]))
+        elif kind in (F64, NF64):
+            if kind == NF64:
+                lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
+            lines.append(emit_int_array("uint64_t", base + "_bits", col["bits"]))
+        elif kind == LIST_BOOL:
+            lines.append(emit_int_array("uint8_t", base + "_pool", col["pool"]))
+            lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
+            lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
+        elif kind == LIST_NBOOL:
+            lines.append(emit_int_array("int8_t", base + "_pool", col["pool"]))
+            lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
+            lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
+        elif kind == LIST_I32:
+            lines.append(emit_int_array("int32_t", base + "_pool", col["pool"]))
+            lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
+            lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
+        elif kind == LIST_STR:
+            lines.append(emit_int_array("uint32_t", base + "_pool", col["pool"]))
+            lines.append(emit_int_array("uint32_t", base + "_off", col["off"]))
+            lines.append(emit_int_array("uint32_t", base + "_count", col["count"]))
+        elif kind in (OBJ, NOBJ):
+            if interned:
+                lines.append(emit_int_array("int16_t", base + "_idx", col["idx"]))
+            elif kind == NOBJ:
+                lines.append(emit_int_array("uint8_t", base + "_present", col["present"]))
+            for field in spec["obj_fields"]:
+                self._emit_arrays(
+                    lines,
+                    base + "_" + field["ident"],
+                    field,
+                    col["fields"][field["key"]],
+                    interned=False,
+                )
+            blank = interned
+        elif kind == NULL:
+            blank = False
+        else:
+            fail(f"emit arrays: unhandled {kind}")
+        if blank:
+            lines.append("")
+
+    def _emit_accessors(
+        self,
+        lines: list[str],
+        ident: str,
+        spec: dict[str, Any],
+        base: str,
+        idx_base: str | None,
+    ) -> None:
+        kind = spec["kind"]
+        fn = self.fn(ident)
+        indexed = idx_base is not None
+        ix_name = "ix" if indexed else "id"
+
+        def start_fn(ret: str, zero: str, name_suffix: str = "") -> list[str]:
+            body = [f"{ret} {fn}{name_suffix}(int32_t id)", "{"]
+            if indexed:
+                body.append("    int16_t ix;")
+            body += [
+                "    if (!in_range(id))",
+                f"        return {zero};",
+            ]
+            if indexed:
+                body += [
+                    f"    ix = {idx_base}_idx[id];",
+                    "    if (ix < 0)",
+                    f"        return {zero};",
+                ]
+            return body
+
+        if kind == BOOL:
+            if indexed:
+                lines += start_fn("int", "0")
+                lines += [
+                    f"    return {base}[ix] ? 1 : 0;",
+                    "}",
+                    "",
+                ]
+            else:
                 lines += [
                     f"int {fn}(int32_t id)",
                     "{",
@@ -892,159 +971,177 @@ class TableGen:
                     "}",
                     "",
                 ]
-            elif kind == NBOOL:
+            return
+        if kind == NBOOL:
+            slot = f"{base}[{ix_name}]"
+            lines += start_fn("int", "1", "_is_null")
+            lines += [
+                f"    return {slot} < 0;",
+                "}",
+                "",
+            ]
+            lines += start_fn("int", "0")
+            lines += [
+                f"    if ({slot} < 0)",
+                "        return 0;",
+                f"    return {slot} ? 1 : 0;",
+                "}",
+                "",
+            ]
+            return
+        if kind in (I16, I32, U32):
+            ret = "uint32_t" if kind == U32 else "int32_t"
+            zero = f"({ret})0" if kind == U32 else "0"
+            cast = "(int32_t)" if kind == I16 else ""
+            lines += start_fn(ret, zero)
+            lines += [
+                f"    return {cast}{base}[{ix_name}];",
+                "}",
+                "",
+            ]
+            return
+        if kind == NI32:
+            lines += start_fn("int", "1", "_is_null")
+            lines += [
+                f"    return {base}_present[{ix_name}] ? 0 : 1;",
+                "}",
+                "",
+            ]
+            lines += start_fn("int32_t", "0")
+            lines += [
+                f"    if (!{base}_present[{ix_name}])",
+                "        return 0;",
+                f"    return {base}[{ix_name}];",
+                "}",
+                "",
+            ]
+            return
+        if kind in (STR, NSTR):
+            off_name = base if indexed and kind == STR else base + "_off"
+            if kind == NSTR:
+                lines += start_fn("int", "1", "_is_null")
                 lines += [
-                    f"int {fn}_is_null(int32_t id)",
-                    "{",
-                    f"    if (!in_range(id))",
-                    "        return 1;",
-                    f"    return {base}[id] < 0;",
-                    "}",
-                    "",
-                    f"int {fn}(int32_t id)",
-                    "{",
-                    f"    if (!in_range(id))",
-                    "        return 0;",
-                    f"    if ({base}[id] < 0)",
-                    "        return 0;",
-                    f"    return {base}[id] ? 1 : 0;",
+                    f"    return {base}_present[{ix_name}] ? 0 : 1;",
                     "}",
                     "",
                 ]
-            elif kind == I16:
+            lines += start_fn("const char *", "NULL")
+            if kind == NSTR:
                 lines += [
-                    f"int32_t {fn}(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
-                    "        return 0;",
-                    f"    return (int32_t){base}[id];",
-                    "}",
-                    "",
-                ]
-            elif kind == I32:
-                lines += [
-                    f"int32_t {fn}(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
-                    "        return 0;",
-                    f"    return {base}[id];",
-                    "}",
-                    "",
-                ]
-            elif kind == NI32:
-                lines += [
-                    f"int {fn}_is_null(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
-                    "        return 1;",
-                    f"    return {base}_present[id] ? 0 : 1;",
-                    "}",
-                    "",
-                    f"int32_t {fn}(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
-                    "        return 0;",
-                    f"    if (!{base}_present[id])",
-                    "        return 0;",
-                    f"    return {base}[id];",
-                    "}",
-                    "",
-                ]
-            elif kind in (STR, NSTR):
-                if kind == NSTR:
-                    lines += [
-                        f"int {fn}_is_null(int32_t id)",
-                        "{",
-                        "    if (!in_range(id))",
-                        "        return 1;",
-                        f"    return {base}_present[id] ? 0 : 1;",
-                        "}",
-                        "",
-                    ]
-                lines += [
-                    f"const char *{fn}(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
+                    f"    if (!{base}_present[{ix_name}])",
                     "        return NULL;",
                 ]
-                if kind == NSTR:
-                    lines += [
-                        f"    if (!{base}_present[id])",
-                        "        return NULL;",
-                    ]
+            lines += [
+                f"    return strtab + {off_name}[{ix_name}];",
+                "}",
+                "",
+            ]
+            return
+        if kind in (F32, NF32, F64, NF64):
+            bits_t = "uint32_t" if kind in (F32, NF32) else "uint64_t"
+            nullable = kind in (NF32, NF64)
+            if nullable:
+                lines += start_fn("int", "1", "_is_null")
                 lines += [
-                    f"    return strtab + {base}_off[id];",
+                    f"    return {base}_present[{ix_name}] ? 0 : 1;",
                     "}",
                     "",
                 ]
-            elif kind in (F32, NF32, F64, NF64):
-                bits_t = "uint32_t" if kind in (F32, NF32) else "uint64_t"
-                nullable = kind in (NF32, NF64)
-                if nullable:
-                    lines += [
-                        f"int {fn}_is_null(int32_t id)",
-                        "{",
-                        "    if (!in_range(id))",
-                        "        return 1;",
-                        f"    return {base}_present[id] ? 0 : 1;",
-                        "}",
-                        "",
-                    ]
+            lines += start_fn(bits_t, f"({bits_t})0", "_bits")
+            if nullable:
                 lines += [
-                    f"{bits_t} {fn}_bits(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
+                    f"    if (!{base}_present[{ix_name}])",
                     f"        return ({bits_t})0;",
                 ]
-                if nullable:
-                    lines += [
-                        f"    if (!{base}_present[id])",
-                        f"        return ({bits_t})0;",
-                    ]
+            lines += [
+                f"    return {base}_bits[{ix_name}];",
+                "}",
+                "",
+            ]
+            return
+        if kind in (LIST_BOOL, LIST_I32, LIST_STR, LIST_NBOOL):
+            if indexed:
+                fail("lists inside objects are not represented")
+            ret_at = "int" if kind in (LIST_BOOL, LIST_NBOOL) else (
+                "int32_t" if kind == LIST_I32 else "const char *"
+            )
+            zero_at = "0" if kind != LIST_STR else "NULL"
+            lines += [
+                f"int32_t {fn}_count(int32_t id)",
+                "{",
+                "    if (!in_range(id))",
+                "        return 0;",
+                f"    return (int32_t){base}_count[id];",
+                "}",
+                "",
+            ]
+            if kind == LIST_NBOOL:
                 lines += [
-                    f"    return {base}_bits[id];",
-                    "}",
-                    "",
-                ]
-            elif kind in (LIST_BOOL, LIST_I32, LIST_STR):
-                ret_at = "int" if kind == LIST_BOOL else ("int32_t" if kind == LIST_I32 else "const char *")
-                zero_at = "0" if kind != LIST_STR else "NULL"
-                lines += [
-                    f"int32_t {fn}_count(int32_t id)",
-                    "{",
-                    "    if (!in_range(id))",
-                    "        return 0;",
-                    f"    return (int32_t){base}_count[id];",
-                    "}",
-                    "",
-                    f"{ret_at} {fn}_at(int32_t id, int32_t index)",
+                    f"int {fn}_is_null_at(int32_t id, int32_t index)",
                     "{",
                     "    uint32_t n;",
                     "    uint32_t u;",
                     "    if (!in_range(id) || index < 0)",
-                    f"        return {zero_at};",
+                    "        return 1;",
                     f"    n = {base}_count[id];",
                     "    u = (uint32_t)index;",
                     "    if (u >= n)",
-                    f"        return {zero_at};",
+                    "        return 1;",
+                    f"    return {base}_pool[{base}_off[id] + u] < 0;",
+                    "}",
+                    "",
                 ]
-                if kind == LIST_BOOL:
+            lines += [
+                f"{ret_at} {fn}_at(int32_t id, int32_t index)",
+                "{",
+                "    uint32_t n;",
+                "    uint32_t u;",
+                "    if (!in_range(id) || index < 0)",
+                f"        return {zero_at};",
+                f"    n = {base}_count[id];",
+                "    u = (uint32_t)index;",
+                "    if (u >= n)",
+                f"        return {zero_at};",
+            ]
+            if kind == LIST_BOOL:
+                lines += [
+                    f"    return {base}_pool[{base}_off[id] + u] ? 1 : 0;",
+                ]
+            elif kind == LIST_NBOOL:
+                lines += [
+                    f"    if ({base}_pool[{base}_off[id] + u] < 0)",
+                    "        return 0;",
+                    f"    return {base}_pool[{base}_off[id] + u] ? 1 : 0;",
+                ]
+            elif kind == LIST_I32:
+                lines += [
+                    f"    return {base}_pool[{base}_off[id] + u];",
+                ]
+            else:
+                lines += [
+                    f"    return strtab + {base}_pool[{base}_off[id] + u];",
+                ]
+            lines += [
+                "}",
+                "",
+            ]
+            return
+        if kind in (OBJ, NOBJ):
+            if indexed:
+                lines += start_fn("int", "1", "_is_null")
+                if kind == NOBJ:
                     lines += [
-                        f"    return {base}_pool[{base}_off[id] + u] ? 1 : 0;",
-                    ]
-                elif kind == LIST_I32:
-                    lines += [
-                        f"    return {base}_pool[{base}_off[id] + u];",
+                        f"    return {base}_present[ix] ? 0 : 1;",
                     ]
                 else:
                     lines += [
-                        f"    return strtab + {base}_pool[{base}_off[id] + u];",
+                        "    return 0;",
                     ]
                 lines += [
                     "}",
                     "",
                 ]
-            elif kind in (OBJ, NOBJ):
+            else:
                 lines += [
                     f"int {fn}_is_null(int32_t id)",
                     "{",
@@ -1054,39 +1151,27 @@ class TableGen:
                     "}",
                     "",
                 ]
-                for field in spec["obj_fields"]:
-                    fident = field["ident"]
-                    fk_kind = field["kind"]
-                    ff = self.fn(ident, fident)
-                    aname = f"{base}_{fident}"
-                    if fk_kind == "bool":
-                        ret, zero, body = "int", "0", f"return {aname}[ix] ? 1 : 0;"
-                    elif fk_kind == "int":
-                        ret, zero, body = "int32_t", "0", f"return {aname}[ix];"
-                    elif fk_kind == "str":
-                        ret, zero, body = "const char *", "NULL", f"return strtab + {aname}[ix];"
-                    elif fk_kind == "f32":
-                        ret, zero, body = "uint32_t", "(uint32_t)0", f"return {aname}_bits[ix];"
-                    elif fk_kind == "f64":
-                        ret, zero, body = "uint64_t", "(uint64_t)0", f"return {aname}_bits[ix];"
-                    else:
-                        fail("bad obj field")
-                        ret, zero, body = "int", "0", "return 0;"
-                    lines += [
-                        f"{ret} {ff}(int32_t id)",
-                        "{",
-                        "    int16_t ix;",
-                        "    if (!in_range(id))",
-                        f"        return {zero};",
-                        f"    ix = {base}_idx[id];",
-                        "    if (ix < 0)",
-                        f"        return {zero};",
-                        f"    {body}",
-                        "}",
-                        "",
-                    ]
-
-        return "\n".join(lines)
+            child_idx = idx_base if indexed else base
+            for field in spec["obj_fields"]:
+                self._emit_accessors(
+                    lines,
+                    ident + "_" + field["ident"],
+                    field,
+                    base + "_" + field["ident"],
+                    idx_base=child_idx,
+                )
+            return
+        if kind == NULL:
+            lines += [
+                f"int {fn}_is_null(int32_t id)",
+                "{",
+                "    (void)id;",
+                "    return 1;",
+                "}",
+                "",
+            ]
+            return
+        fail(f"emit accessors: unhandled {kind}")
 
     def _dump_c_text_final(self) -> str:
         p = self.prefix
@@ -1112,6 +1197,14 @@ class TableGen:
                 "static void print_i32(FILE *fp, int32_t v)",
                 "{",
                 '    fprintf(fp, "%d", (int)v);',
+                "}",
+                "",
+            ]
+        if "u32" in needs:
+            lines += [
+                "static void print_u32(FILE *fp, uint32_t v)",
+                "{",
+                '    fprintf(fp, "%u", v);',
                 "}",
                 "",
             ]
@@ -1211,8 +1304,6 @@ class TableGen:
         for spec in self.specs:
             key = spec["key"]
             ident = spec["ident"]
-            kind = spec["kind"]
-            fn = self.fn(ident)
             key_lit = '"' + "\\\"" + key + "\\\":" + '"'
             lines += [
                 "        if (!first)",
@@ -1220,116 +1311,7 @@ class TableGen:
                 "        first = 0;",
                 f"        fputs({key_lit}, stdout);",
             ]
-            if kind == BOOL:
-                lines.append(f"        print_bool(stdout, {fn}(id));")
-            elif kind == NBOOL:
-                lines += [
-                    f"        if ({fn}_is_null(id))",
-                    '            fputs("null", stdout);',
-                    "        else",
-                    f"            print_bool(stdout, {fn}(id));",
-                ]
-            elif kind in (I16, I32):
-                lines.append(f"        print_i32(stdout, {fn}(id));")
-            elif kind == NI32:
-                lines += [
-                    f"        if ({fn}_is_null(id))",
-                    '            fputs("null", stdout);',
-                    "        else",
-                    f"            print_i32(stdout, {fn}(id));",
-                ]
-            elif kind in (STR, NSTR):
-                if kind == NSTR:
-                    lines += [
-                        f"        if ({fn}_is_null(id))",
-                        '            fputs("null", stdout);',
-                        "        else",
-                        f"            print_string(stdout, {fn}(id));",
-                    ]
-                else:
-                    lines.append(f"        print_string(stdout, {fn}(id));")
-            elif kind in (F32, NF32):
-                if kind == NF32:
-                    lines += [
-                        f"        if ({fn}_is_null(id))",
-                        '            fputs("null", stdout);',
-                        "        else",
-                        f"            print_f32(stdout, {fn}_bits(id));",
-                    ]
-                else:
-                    lines.append(f"        print_f32(stdout, {fn}_bits(id));")
-            elif kind in (F64, NF64):
-                if kind == NF64:
-                    lines += [
-                        f"        if ({fn}_is_null(id))",
-                        '            fputs("null", stdout);',
-                        "        else",
-                        f"            print_f64(stdout, {fn}_bits(id));",
-                    ]
-                else:
-                    lines.append(f"        print_f64(stdout, {fn}_bits(id));")
-            elif kind == LIST_BOOL:
-                lines += [
-                    f"        count = {fn}_count(id);",
-                    "        fputc('[', stdout);",
-                    "        for (i = 0; i < count; i++) {",
-                    "            if (i)",
-                    "                fputc(',', stdout);",
-                    f"            print_bool(stdout, {fn}_at(id, i));",
-                    "        }",
-                    "        fputc(']', stdout);",
-                ]
-            elif kind == LIST_I32:
-                lines += [
-                    f"        count = {fn}_count(id);",
-                    "        fputc('[', stdout);",
-                    "        for (i = 0; i < count; i++) {",
-                    "            if (i)",
-                    "                fputc(',', stdout);",
-                    f"            print_i32(stdout, {fn}_at(id, i));",
-                    "        }",
-                    "        fputc(']', stdout);",
-                ]
-            elif kind == LIST_STR:
-                lines += [
-                    f"        count = {fn}_count(id);",
-                    "        fputc('[', stdout);",
-                    "        for (i = 0; i < count; i++) {",
-                    "            if (i)",
-                    "                fputc(',', stdout);",
-                    f"            print_string(stdout, {fn}_at(id, i));",
-                    "        }",
-                    "        fputc(']', stdout);",
-                ]
-            elif kind in (OBJ, NOBJ):
-                lines += [
-                    f"        if ({fn}_is_null(id)) {{",
-                    '            fputs("null", stdout);',
-                    "        } else {",
-                    "            fputc('{', stdout);",
-                ]
-                for fi, field in enumerate(spec["obj_fields"]):
-                    fident = field["ident"]
-                    fk_kind = field["kind"]
-                    ff = self.fn(ident, fident)
-                    fk_lit = '"' + "\\\"" + field["key"] + "\\\":" + '"'
-                    if fi:
-                        lines.append("            fputc(',', stdout);")
-                    lines.append(f"            fputs({fk_lit}, stdout);")
-                    if fk_kind == "bool":
-                        lines.append(f"            print_bool(stdout, {ff}(id));")
-                    elif fk_kind == "int":
-                        lines.append(f"            print_i32(stdout, {ff}(id));")
-                    elif fk_kind == "str":
-                        lines.append(f"            print_string(stdout, {ff}(id));")
-                    elif fk_kind == "f32":
-                        lines.append(f"            print_f32(stdout, {ff}_bits(id));")
-                    elif fk_kind == "f64":
-                        lines.append(f"            print_f64(stdout, {ff}_bits(id));")
-                lines += [
-                    "            fputc('}', stdout);",
-                    "        }",
-                ]
+            self._dump_emit_value(lines, ident, spec, "        ")
 
         lines += [
             "        fputc('}', stdout);",
@@ -1340,6 +1322,140 @@ class TableGen:
             "",
         ]
         return "\n".join(lines)
+
+    def _dump_emit_value(
+        self,
+        lines: list[str],
+        ident: str,
+        spec: dict[str, Any],
+        indent: str,
+    ) -> None:
+        kind = spec["kind"]
+        fn = self.fn(ident)
+        if kind == BOOL:
+            lines.append(f"{indent}print_bool(stdout, {fn}(id));")
+        elif kind == NBOOL:
+            lines += [
+                f"{indent}if ({fn}_is_null(id))",
+                f'{indent}    fputs("null", stdout);',
+                f"{indent}else",
+                f"{indent}    print_bool(stdout, {fn}(id));",
+            ]
+        elif kind in (I16, I32):
+            lines.append(f"{indent}print_i32(stdout, {fn}(id));")
+        elif kind == U32:
+            lines.append(f"{indent}print_u32(stdout, {fn}(id));")
+        elif kind == NI32:
+            lines += [
+                f"{indent}if ({fn}_is_null(id))",
+                f'{indent}    fputs("null", stdout);',
+                f"{indent}else",
+                f"{indent}    print_i32(stdout, {fn}(id));",
+            ]
+        elif kind in (STR, NSTR):
+            if kind == NSTR:
+                lines += [
+                    f"{indent}if ({fn}_is_null(id))",
+                    f'{indent}    fputs("null", stdout);',
+                    f"{indent}else",
+                    f"{indent}    print_string(stdout, {fn}(id));",
+                ]
+            else:
+                lines.append(f"{indent}print_string(stdout, {fn}(id));")
+        elif kind in (F32, NF32):
+            if kind == NF32:
+                lines += [
+                    f"{indent}if ({fn}_is_null(id))",
+                    f'{indent}    fputs("null", stdout);',
+                    f"{indent}else",
+                    f"{indent}    print_f32(stdout, {fn}_bits(id));",
+                ]
+            else:
+                lines.append(f"{indent}print_f32(stdout, {fn}_bits(id));")
+        elif kind in (F64, NF64):
+            if kind == NF64:
+                lines += [
+                    f"{indent}if ({fn}_is_null(id))",
+                    f'{indent}    fputs("null", stdout);',
+                    f"{indent}else",
+                    f"{indent}    print_f64(stdout, {fn}_bits(id));",
+                ]
+            else:
+                lines.append(f"{indent}print_f64(stdout, {fn}_bits(id));")
+        elif kind == LIST_BOOL:
+            lines += [
+                f"{indent}count = {fn}_count(id);",
+                f"{indent}fputc('[', stdout);",
+                f"{indent}for (i = 0; i < count; i++) {{",
+                f"{indent}    if (i)",
+                f"{indent}        fputc(',', stdout);",
+                f"{indent}    print_bool(stdout, {fn}_at(id, i));",
+                f"{indent}}}",
+                f"{indent}fputc(']', stdout);",
+            ]
+        elif kind == LIST_NBOOL:
+            lines += [
+                f"{indent}count = {fn}_count(id);",
+                f"{indent}fputc('[', stdout);",
+                f"{indent}for (i = 0; i < count; i++) {{",
+                f"{indent}    if (i)",
+                f"{indent}        fputc(',', stdout);",
+                f"{indent}    if ({fn}_is_null_at(id, i))",
+                f'{indent}        fputs("null", stdout);',
+                f"{indent}    else",
+                f"{indent}        print_bool(stdout, {fn}_at(id, i));",
+                f"{indent}}}",
+                f"{indent}fputc(']', stdout);",
+            ]
+        elif kind == LIST_I32:
+            lines += [
+                f"{indent}count = {fn}_count(id);",
+                f"{indent}fputc('[', stdout);",
+                f"{indent}for (i = 0; i < count; i++) {{",
+                f"{indent}    if (i)",
+                f"{indent}        fputc(',', stdout);",
+                f"{indent}    print_i32(stdout, {fn}_at(id, i));",
+                f"{indent}}}",
+                f"{indent}fputc(']', stdout);",
+            ]
+        elif kind == LIST_STR:
+            lines += [
+                f"{indent}count = {fn}_count(id);",
+                f"{indent}fputc('[', stdout);",
+                f"{indent}for (i = 0; i < count; i++) {{",
+                f"{indent}    if (i)",
+                f"{indent}        fputc(',', stdout);",
+                f"{indent}    print_string(stdout, {fn}_at(id, i));",
+                f"{indent}}}",
+                f"{indent}fputc(']', stdout);",
+            ]
+        elif kind in (OBJ, NOBJ):
+            inner = indent + "    "
+            lines += [
+                f"{indent}if ({fn}_is_null(id)) {{",
+                f'{indent}    fputs("null", stdout);',
+                f"{indent}}} else {{",
+                f"{indent}    fputc('{{', stdout);",
+            ]
+            for fi, field in enumerate(spec["obj_fields"]):
+                fident = ident + "_" + field["ident"]
+                fk_lit = '"' + "\\\"" + field["key"] + "\\\":" + '"'
+                if fi:
+                    lines.append(f"{inner}fputc(',', stdout);")
+                lines.append(f"{inner}fputs({fk_lit}, stdout);")
+                self._dump_emit_value(lines, fident, field, inner)
+            lines += [
+                f"{indent}    fputc('}}', stdout);",
+                f"{indent}}}",
+            ]
+        elif kind == NULL:
+            lines += [
+                f"{indent}if (!{fn}_is_null(id))",
+                f"{indent}    return 1;",
+                f'{indent}fputs("null", stdout);',
+            ]
+        else:
+            fail(f"dump emit: unhandled {kind}")
 
 
 def values_equal(e: Any, a: Any) -> bool:
