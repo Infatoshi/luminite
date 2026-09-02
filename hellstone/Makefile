@@ -102,6 +102,10 @@ WORLDGEN_PASS_041_TEST := $(OUT)/worldgen_pass_041_pyramids_test
 WORLDGEN_PASS_045_TEST := $(OUT)/worldgen_pass_045_altars_test
 WORLDGEN_PASS_047_TEST := $(OUT)/worldgen_pass_047_jungle_temple_test
 WORLDGEN_PASS_049_TEST := $(OUT)/worldgen_pass_049_jungle_chests_test
+WORLDGEN_PASS_051_TEST := $(OUT)/worldgen_pass_051_remove_water_from_sand_test
+WORLDGEN_PASS_055_TEST := $(OUT)/worldgen_pass_055_waterfalls_test
+WORLDGEN_PASS_057_TEST := $(OUT)/worldgen_pass_057_wall_variety_test
+WORLDGEN_PASS_058_TEST := $(OUT)/worldgen_pass_058_life_crystals_test
 WORLDGEN_AUDIT_REGISTERED_TEST := $(OUT)/worldgen_audit_registered_test
 WORLDGEN_GROW_TREE_TEST := $(OUT)/worldgen_grow_tree_test
 WORLDGEN_CHASM_RUNNER_TEST := $(OUT)/worldgen_chasm_runner_test
@@ -512,6 +516,8 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLL
 		$(WORLDGEN_PASS_039_TEST) $(WORLDGEN_PASS_030_TEST) \
 		$(WORLDGEN_PASS_041_TEST) $(WORLDGEN_PASS_045_TEST) \
 		$(WORLDGEN_PASS_047_TEST) $(WORLDGEN_PASS_049_TEST) \
+		$(WORLDGEN_PASS_051_TEST) $(WORLDGEN_PASS_055_TEST) \
+		$(WORLDGEN_PASS_057_TEST) $(WORLDGEN_PASS_058_TEST) \
 		$(WORLDGEN_AUDIT_REGISTERED_TEST) $(WORLDGEN_GROW_TREE_TEST) \
 		$(WORLDGEN_CHASM_RUNNER_TEST) $(WORLDGEN_PLACE_3X2_TEST) \
 		$(WORLDGEN_CRIM_BIOME_TEST) $(WORLDGEN_DUNGEON_GEOMETRY_TEST) \
@@ -575,6 +581,10 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		tests/worldgen_pass_045_altars_test.c \
 		tests/worldgen_pass_047_jungle_temple_test.c \
 		tests/worldgen_pass_049_jungle_chests_test.c \
+		tests/worldgen_pass_051_remove_water_from_sand_test.c \
+		tests/worldgen_pass_055_waterfalls_test.c \
+		tests/worldgen_pass_057_wall_variety_test.c \
+		tests/worldgen_pass_058_life_crystals_test.c \
 		tests/worldgen_audit_registered_test.c \
 		tests/worldgen_grow_tree_test.c \
 		tests/worldgen_chasm_runner_test.c \
@@ -778,6 +788,18 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_049_jungle_chests_test.asan \
 		tests/worldgen_pass_049_jungle_chests_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_051_remove_water_from_sand_test.asan \
+		tests/worldgen_pass_051_remove_water_from_sand_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_055_waterfalls_test.asan \
+		tests/worldgen_pass_055_waterfalls_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_057_wall_variety_test.asan \
+		tests/worldgen_pass_057_wall_variety_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_058_life_crystals_test.asan \
+		tests/worldgen_pass_058_life_crystals_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_audit_registered_test.asan \
 		tests/worldgen_audit_registered_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
@@ -989,6 +1011,18 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_049_jungle_chests_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_051_remove_water_from_sand_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_055_waterfalls_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_057_wall_variety_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_058_life_crystals_test.asan'
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		$(OUT)/worldgen_audit_registered_test.asan

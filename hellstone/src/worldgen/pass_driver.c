@@ -48,6 +48,10 @@
 #include "terraria/worldgen_pass_046_wet_jungle.h"
 #include "terraria/worldgen_pass_047_jungle_temple.h"
 #include "terraria/worldgen_pass_049_jungle_chests.h"
+#include "terraria/worldgen_pass_051_remove_water_from_sand.h"
+#include "terraria/worldgen_pass_055_waterfalls.h"
+#include "terraria/worldgen_pass_057_wall_variety.h"
+#include "terraria/worldgen_pass_058_life_crystals.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -493,6 +497,10 @@ static void ensure_table(void)
     g_table[46].fn = tr_worldgen_pass_wet_jungle;
     g_table[47].fn = pass_047_jungle_temple;
     g_table[49].fn = pass_049_jungle_chests;
+    g_table[51].fn = tr_worldgen_pass_051_remove_water_from_sand;
+    g_table[55].fn = tr_worldgen_pass_055_waterfalls;
+    g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
+    g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[92].fn = tr_worldgen_pass_mushrooms;
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
     g_table_ready = 1;
