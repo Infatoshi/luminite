@@ -1040,3 +1040,48 @@ implemented. Both wait for the P2 mode matrix.
 `GOAL.md` now defines the overnight program: every remaining system gets a
 worldgen-grade oracle harness, and tick work starts from oracle boundary 107
 instead of waiting for P1 and P2.
+
+## 2026-09-02 wave 1 and wave 2 promotion
+
+Canonical fast-forwarded to the wave-2 integration head. Everything below was
+verified from that tree on Anvil before the fast-forward, then again from
+canonical by `out/agents/autopilot/promotions/promote-wave2.sh`.
+
+Worldgen (type A). Passes 31 Lakes, 35 Beaches, 36 Gems, and 37 Gravitating
+Sand are exact on the isolated fixtures (`accept-fast` and `accept-exact`
+with prefix [0,29)). Pass 29 Underworld is not accepted: the port matches the
+oracle RNG through draw 12509183 and diverges inside `GrowTreeWithSettings`
+for an ash tree near x=3825, because the shared `TileFrame` rejects tile
+types 56 and 57. The prefix boundary stays at 29. The grow_tree helper lane
+in the next W wave owns that fix.
+
+Tick foundation (T0, T1, T2 loader). Format-3 tick schema and codec, C#
+`--luminite-tick` with schema, scenario, capture, restore, diff, selftest,
+step, and tape operations, and the native loader in `hellstone/src/tick/`
+with `make tick-rewrite-check` (four selftest checkpoints rewritten byte for
+byte, 1,474 fields, 17,604,243 values). The schema census now skips
+`Luminite*` harness types, so the schema dropped from 3,881 to 3,863 fields
+(sha `c9561371`); selftest, step, and tape fixtures under `out/cs/tick/`
+were recaptured under the new schema. The tape lane measured raw
+`DoUpdateInWorld` at about 39 ticks per second on Anvil with
+`WorldGen.UpdateWorld` active, far below the 8,800 ticks per second budget
+in GOAL.md; per-tick capture is about 94 times slower again. The E stream
+needs a cheaper per-tick digest before long tapes are practical.
+
+Tables (type C). Generated C tables with dump-digest gates for
+item_defaults (5,456 rows), npc_defaults (753), projectile_defaults (1,022),
+buff (355), prefix (21,567 item and prefix pairs), tile_sets (693),
+wall_sets (347), and recipes (2,940). `make tables-check` runs all of them.
+
+Functions (type D). Native echo groups numeric, collision_tile,
+collision_query, tile_query, player_helper, and npc_helper each match the
+C# fuzz oracle on 100,000 records (seeds 1, 2, 3, and 5). `make fuzz
+GROUP=<g>` is the gate. Both collision lanes ported `TileCollision`; the
+query lane's copy is renamed `tr_cq_tile_collision` until one replaces the
+other.
+
+Assets. The asset metadata reader is wired into the hellstone build
+(`make asset-meta-test`, 15,123 entries).
+
+Oracle C#. Strip patch 0040 carries the dump, fuzz, and tick harness
+(17 files) on top of 0039.
