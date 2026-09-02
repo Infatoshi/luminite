@@ -2085,7 +2085,7 @@ static int selftest_rows(FILE *out)
 {
     tr_worldgen_sim_t sim;
     tr_ck_value_t value;
-    tr_ck_value_t items[TR_WG_TUNNEL_CAP];
+    tr_ck_value_t items[TR_WG_JCHEST_CAP];
     int32_t ptr_store[TR_WG_TUNNEL_CAP];
     int i;
     int j;
@@ -2116,7 +2116,7 @@ static int selftest_rows(FILE *out)
             *(double *)p = 1.0;
             field_bytes = sizeof(double);
         } else if (row->kind == SB_I32_ARR) {
-            if (row->count > TR_WG_TUNNEL_CAP)
+            if (row->count > (int32_t)(sizeof(items) / sizeof(items[0])))
                 return TR_WG_ERR_INVAL;
             value.kind = TR_CK_KIND_ARRAY;
             value.n = (int32_t)row->count;

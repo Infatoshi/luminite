@@ -42,6 +42,8 @@ enum {
     TR_WG_TUNNEL_CAP = 50,
     /* GenVars.maxLakes is initonly 50. LakeX is new int[maxLakes]. */
     TR_WG_LAKE_CAP = 50,
+    /* GenVars.JChestX/Y are new int[100]. There is no named maxJChests. */
+    TR_WG_JCHEST_CAP = 100,
     /* GenVars.maxMushroomBiomes is initonly 50.
      * mushroomBiomesPosition is new Point[maxMushroomBiomes]. */
     TR_WG_MUSHROOM_BIOME_CAP = 50,
@@ -280,6 +282,15 @@ typedef struct tr_worldgen_sim {
     bool generated_shadow_key;
     int32_t num_dungeon_platforms;
     int32_t num_j_chests;
+    int32_t j_chest_x[TR_WG_JCHEST_CAP];
+    int32_t j_chest_y[TR_WG_JCHEST_CAP];
+    int32_t t_left;
+    int32_t t_right;
+    int32_t t_top;
+    int32_t t_bottom;
+    int32_t t_rooms;
+    int32_t l_altar_x;
+    int32_t l_altar_y;
     int32_t jungle_item_count;
     tr_vec2d_t last_dungeon_hall;
     tr_vec2d_t shimmer_position;
@@ -521,6 +532,13 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).floating_island_style)
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).sky_lake) == 30u * sizeof(bool),
                "skyLake is a fixed 30-bool inline array");
 _Static_assert(TR_WG_LAKE_CAP == 50, "GenVars.maxLakes is 50");
+_Static_assert(TR_WG_JCHEST_CAP == 100, "GenVars.JChestX length is 100");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).j_chest_x)
+                   == (size_t)TR_WG_JCHEST_CAP * sizeof(int32_t),
+               "JChestX is a fixed 100-int inline array");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).j_chest_y)
+                   == (size_t)TR_WG_JCHEST_CAP * sizeof(int32_t),
+               "JChestY is a fixed 100-int inline array");
 _Static_assert(TR_WG_MUSHROOM_BIOME_CAP == 50,
                "GenVars.maxMushroomBiomes is 50");
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).mushroom_biome_x)

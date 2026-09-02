@@ -34,6 +34,7 @@
 #include "terraria/worldgen_pass_026_silt.h"
 #include "terraria/worldgen_pass_027_shinies.h"
 #include "terraria/worldgen_pass_028_webs.h"
+#include "terraria/worldgen_pass_030_corruption.h"
 #include "terraria/worldgen_pass_031_lakes.h"
 #include "terraria/worldgen_pass_033_slush.h"
 #include "terraria/worldgen_pass_034_mountain_caves.h"
@@ -42,7 +43,11 @@
 #include "terraria/worldgen_pass_037_gravitating_sand.h"
 #include "terraria/worldgen_pass_038_ocean_caves.h"
 #include "terraria/worldgen_pass_039_shimmer.h"
+#include "terraria/worldgen_pass_041_pyramids.h"
+#include "terraria/worldgen_pass_045_altars.h"
 #include "terraria/worldgen_pass_046_wet_jungle.h"
+#include "terraria/worldgen_pass_047_jungle_temple.h"
+#include "terraria/worldgen_pass_049_jungle_chests.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -66,6 +71,31 @@ static int pass_031_lakes(tr_worldgen_sim_t *sim)
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
     return tr_worldgen_pass_031_lakes(sim, sim->lakes);
+}
+
+static int pass_047_jungle_temple(tr_worldgen_sim_t *sim)
+{
+    tr_worldgen_temple_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    return tr_worldgen_pass_047_jungle_temple(sim, &ws);
+}
+
+static int pass_049_jungle_chests(tr_worldgen_sim_t *sim)
+{
+    tr_worldgen_jungle_chests_workspace_t ws;
+    int32_t i;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    for (i = 0; i < sim->num_j_chests && i < TR_WG_JCHEST_CAP; i++) {
+        ws.j_chest_x[i] = sim->j_chest_x[i];
+        ws.j_chest_y[i] = sim->j_chest_y[i];
+    }
+    return tr_worldgen_pass_049_jungle_chests(sim, &ws);
 }
 
 static void fill_pass_ctx(tr_worldgen_sim_t *sim, tr_wg_pass_ctx_t *ctx,
@@ -446,6 +476,7 @@ static void ensure_table(void)
     g_table[26].fn = tr_worldgen_pass_silt;
     g_table[27].fn = tr_worldgen_pass_shinies;
     g_table[28].fn = tr_worldgen_pass_webs;
+    g_table[30].fn = tr_worldgen_pass_030_corruption;
     g_table[31].fn = pass_031_lakes;
     g_table[33].fn = tr_worldgen_pass_slush;
     g_table[34].fn = tr_worldgen_pass_034_mountain_caves;
@@ -455,9 +486,13 @@ static void ensure_table(void)
     g_table[38].fn = tr_worldgen_pass_038_ocean_caves;
     g_table[39].fn = tr_worldgen_pass_039_shimmer;
     g_table[40].fn = tr_worldgen_pass_clean_up_dirt;
+    g_table[41].fn = tr_worldgen_pass_041_pyramids;
     g_table[42].fn = tr_worldgen_dirt_rock_wall_runner;
     g_table[44].fn = tr_worldgen_wood_tree_walls;
+    g_table[45].fn = tr_worldgen_pass_045_altars;
     g_table[46].fn = tr_worldgen_pass_wet_jungle;
+    g_table[47].fn = pass_047_jungle_temple;
+    g_table[49].fn = pass_049_jungle_chests;
     g_table[92].fn = tr_worldgen_pass_mushrooms;
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
     g_table_ready = 1;

@@ -97,6 +97,12 @@ WORLDGEN_PASS_037_TEST := $(OUT)/worldgen_pass_037_gravitating_sand_test
 WORLDGEN_PASS_034_TEST := $(OUT)/worldgen_pass_034_mountain_caves_test
 WORLDGEN_PASS_038_TEST := $(OUT)/worldgen_pass_038_ocean_caves_test
 WORLDGEN_PASS_039_TEST := $(OUT)/worldgen_pass_039_shimmer_test
+WORLDGEN_PASS_030_TEST := $(OUT)/worldgen_pass_030_corruption_test
+WORLDGEN_PASS_041_TEST := $(OUT)/worldgen_pass_041_pyramids_test
+WORLDGEN_PASS_045_TEST := $(OUT)/worldgen_pass_045_altars_test
+WORLDGEN_PASS_047_TEST := $(OUT)/worldgen_pass_047_jungle_temple_test
+WORLDGEN_PASS_049_TEST := $(OUT)/worldgen_pass_049_jungle_chests_test
+WORLDGEN_AUDIT_REGISTERED_TEST := $(OUT)/worldgen_audit_registered_test
 WORLDGEN_GROW_TREE_TEST := $(OUT)/worldgen_grow_tree_test
 WORLDGEN_CHASM_RUNNER_TEST := $(OUT)/worldgen_chasm_runner_test
 WORLDGEN_PLACE_3X2_TEST := $(OUT)/worldgen_place_3x2_test
@@ -503,7 +509,10 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLL
 		$(WORLDGEN_PASS_035_TEST) $(WORLDGEN_PASS_036_TEST) \
 		$(WORLDGEN_PASS_037_TEST) \
 		$(WORLDGEN_PASS_034_TEST) $(WORLDGEN_PASS_038_TEST) \
-		$(WORLDGEN_PASS_039_TEST) $(WORLDGEN_GROW_TREE_TEST) \
+		$(WORLDGEN_PASS_039_TEST) $(WORLDGEN_PASS_030_TEST) \
+		$(WORLDGEN_PASS_041_TEST) $(WORLDGEN_PASS_045_TEST) \
+		$(WORLDGEN_PASS_047_TEST) $(WORLDGEN_PASS_049_TEST) \
+		$(WORLDGEN_AUDIT_REGISTERED_TEST) $(WORLDGEN_GROW_TREE_TEST) \
 		$(WORLDGEN_CHASM_RUNNER_TEST) $(WORLDGEN_PLACE_3X2_TEST) \
 		$(WORLDGEN_CRIM_BIOME_TEST) $(WORLDGEN_DUNGEON_GEOMETRY_TEST) \
 		$(WORLDGEN_BURIED_CHEST_TEST) $(WORLDGEN_DUNGEON_FURNITURE_TEST) \
@@ -561,6 +570,12 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		tests/worldgen_pass_034_mountain_caves_test.c \
 		tests/worldgen_pass_038_ocean_caves_test.c \
 		tests/worldgen_pass_039_shimmer_test.c \
+		tests/worldgen_pass_030_corruption_test.c \
+		tests/worldgen_pass_041_pyramids_test.c \
+		tests/worldgen_pass_045_altars_test.c \
+		tests/worldgen_pass_047_jungle_temple_test.c \
+		tests/worldgen_pass_049_jungle_chests_test.c \
+		tests/worldgen_audit_registered_test.c \
 		tests/worldgen_grow_tree_test.c \
 		tests/worldgen_chasm_runner_test.c \
 		tests/worldgen_place_3x2_test.c \
@@ -748,6 +763,24 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_039_shimmer_test.asan \
 		tests/worldgen_pass_039_shimmer_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_030_corruption_test.asan \
+		tests/worldgen_pass_030_corruption_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_041_pyramids_test.asan \
+		tests/worldgen_pass_041_pyramids_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_045_altars_test.asan \
+		tests/worldgen_pass_045_altars_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_047_jungle_temple_test.asan \
+		tests/worldgen_pass_047_jungle_temple_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_049_jungle_chests_test.asan \
+		tests/worldgen_pass_049_jungle_chests_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_audit_registered_test.asan \
+		tests/worldgen_audit_registered_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_grow_tree_test.asan \
 		tests/worldgen_grow_tree_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
@@ -941,6 +974,24 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_039_shimmer_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_030_corruption_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_041_pyramids_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_045_altars_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_047_jungle_temple_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_049_jungle_chests_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		$(OUT)/worldgen_audit_registered_test.asan
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_grow_tree_test.asan'

@@ -131,6 +131,20 @@ static void reset_generator(tr_worldgen_sim_t *sim)
     sim->generated_shadow_key = false;
     sim->num_dungeon_platforms = 0;
     sim->num_j_chests = 0;
+    {
+        int32_t i;
+        for (i = 0; i < TR_WG_JCHEST_CAP; i++) {
+            sim->j_chest_x[i] = 0;
+            sim->j_chest_y[i] = 0;
+        }
+    }
+    sim->t_left = 0;
+    sim->t_right = 0;
+    sim->t_top = 0;
+    sim->t_bottom = 0;
+    sim->t_rooms = 0;
+    sim->l_altar_x = 0;
+    sim->l_altar_y = 0;
     sim->jungle_item_count = 0;
     sim->last_dungeon_hall.x = 0.0;
     sim->last_dungeon_hall.y = 0.0;

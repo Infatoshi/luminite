@@ -991,6 +991,20 @@
       "field": "iron_bar"
     },
     {
+      "name": "GenVars.JChestX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_JCHEST_CAP",
+      "field": "j_chest_x"
+    },
+    {
+      "name": "GenVars.JChestY",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_JCHEST_CAP",
+      "field": "j_chest_y"
+    },
+    {
       "name": "GenVars.jungleHut",
       "section": 1,
       "kind": "SB_U16",
@@ -1017,6 +1031,20 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "jungle_origin_x"
+    },
+    {
+      "name": "GenVars.lAltarX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "l_altar_x"
+    },
+    {
+      "name": "GenVars.lAltarY",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "l_altar_y"
     },
     {
       "name": "GenVars.lakesBeachAvoidance",
@@ -1332,6 +1360,41 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "surface_caves_beach_avoidance2"
+    },
+    {
+      "name": "GenVars.tBottom",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "t_bottom"
+    },
+    {
+      "name": "GenVars.tLeft",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "t_left"
+    },
+    {
+      "name": "GenVars.tRight",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "t_right"
+    },
+    {
+      "name": "GenVars.tRooms",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "t_rooms"
+    },
+    {
+      "name": "GenVars.tTop",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "t_top"
     },
     {
       "name": "GenVars.tunnelX",
@@ -1700,6 +1763,14 @@
       "section": 1
     },
     {
+      "name": "GenVars.JChestX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.JChestY",
+      "section": 1
+    },
+    {
       "name": "GenVars.jungleHut",
       "section": 1
     },
@@ -1713,6 +1784,14 @@
     },
     {
       "name": "GenVars.jungleOriginX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lAltarX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.lAltarY",
       "section": 1
     },
     {
@@ -1929,6 +2008,26 @@
     },
     {
       "name": "GenVars.surfaceCavesBeachAvoidance2",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tBottom",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tLeft",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tRight",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tRooms",
+      "section": 1
+    },
+    {
+      "name": "GenVars.tTop",
       "section": 1
     },
     {
@@ -3644,14 +3743,6 @@
       "section": 1
     },
     {
-      "name": "GenVars.JChestX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.JChestY",
-      "section": 1
-    },
-    {
       "name": "GenVars.StatuesWithTraps",
       "section": 1
     },
@@ -3696,14 +3787,6 @@
       "section": 1
     },
     {
-      "name": "GenVars.lAltarX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.lAltarY",
-      "section": 1
-    },
-    {
       "name": "GenVars.larvaX",
       "section": 1
     },
@@ -3729,26 +3812,6 @@
     },
     {
       "name": "GenVars.orePatchX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.tBottom",
-      "section": 1
-    },
-    {
-      "name": "GenVars.tLeft",
-      "section": 1
-    },
-    {
-      "name": "GenVars.tRight",
-      "section": 1
-    },
-    {
-      "name": "GenVars.tRooms",
-      "section": 1
-    },
-    {
-      "name": "GenVars.tTop",
       "section": 1
     },
     {
