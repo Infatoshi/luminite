@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_check_3x2.h"
@@ -367,9 +368,13 @@ static int is_desert_frame_type(int32_t type)
 
 static int is_supported_frame_center(int32_t type)
 {
+    /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame: types 56 (obsidian)
+     * and 57 (ash) take the merge-tile path. 56 is tileMergeDirt; 57 is the
+     * ash/HellSpecial/ash-grass branch at 61762. */
     return is_desert_frame_type(type) || tr_tile_is_stone(type)
         || tr_tile_is_ore(type) || type == 668 || type == TR_TILE_MARBLE
-        || type == TR_TILE_GRANITE;
+        || type == TR_TILE_GRANITE || type == 56 || type == 57
+        || type == 633;
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)
@@ -1299,6 +1304,67 @@ static int merge_frametest_clouds(tr_worldgen_sim_t *sim,
     if (*down_left == TR_TILE_SNOW_CLOUD)
         *down_left = my;
     if (*down_right == TR_TILE_SNOW_CLOUD)
+        *down_right = my;
+    return TR_WG_OK;
+}
+
+/*
+ * WorldGen.cs 60009-60046 TileMergeAttemptFrametest(bool[] HellSpecial).
+ * HellSpecial is 58/75/76. Type 58 is already a supported ore center. 75 and
+ * 76 are not this owner; recursive TileFrame of those IDs is skipped so the
+ * ash center can still finish.
+ */
+static int merge_frametest_hell(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                                int32_t i, int32_t j, int32_t my, int32_t *up,
+                                int32_t *down, int32_t *left, int32_t *right,
+                                int32_t *up_left, int32_t *up_right,
+                                int32_t *down_left, int32_t *down_right)
+{
+    int rc;
+
+    if (*up > -1 && tr_tile_sets_hell_special(*up)) {
+        rc = tile_frame(sim, ctx, i, j - 1, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED)
+            rc = TR_WG_OK;
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_down)
+            *up = my;
+    }
+    if (*down > -1 && tr_tile_sets_hell_special(*down)) {
+        rc = tile_frame(sim, ctx, i, j + 1, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED)
+            rc = TR_WG_OK;
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_up)
+            *down = my;
+    }
+    if (*left > -1 && tr_tile_sets_hell_special(*left)) {
+        rc = tile_frame(sim, ctx, i - 1, j, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED)
+            rc = TR_WG_OK;
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_right)
+            *left = my;
+    }
+    if (*right > -1 && tr_tile_sets_hell_special(*right)) {
+        rc = tile_frame(sim, ctx, i + 1, j, 0);
+        if (rc == TR_WG_ERR_UNIMPLEMENTED)
+            rc = TR_WG_OK;
+        if (rc < 0)
+            return rc;
+        if (ctx->merge_left)
+            *right = my;
+    }
+    if (*up_left > -1 && tr_tile_sets_hell_special(*up_left))
+        *up_left = my;
+    if (*up_right > -1 && tr_tile_sets_hell_special(*up_right))
+        *up_right = my;
+    if (*down_left > -1 && tr_tile_sets_hell_special(*down_left))
+        *down_left = my;
+    if (*down_right > -1 && tr_tile_sets_hell_special(*down_right))
         *down_right = my;
     return TR_WG_OK;
 }
@@ -2667,6 +2733,20 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                         &up_left, &up_right, &down_left, &down_right);
         merge_eight_val(num, TR_TILE_SNOW_CLOUD, &up, &down, &left, &right,
                         &up_left, &up_right, &down_left, &down_right);
+    } else if (num == 56 || num == 57) {
+        /* WorldGen.cs 61743-61766. 56 is tileMergeDirt and uses the block
+         * above. 57 is ash: stone/-2, ash-grass 633, HellSpecial frametest. */
+        if (num == 57) {
+            merge_eight_val(-2, 1, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+            merge_eight_val(num, 633, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+            rc = merge_frametest_hell(sim, ctx, i, j, num, &up, &down, &left,
+                                      &right, &up_left, &up_right, &down_left,
+                                      &down_right);
+            if (rc < 0)
+                return rc;
+        }
     }
 
     if (num == TR_TILE_CORE_DIRT) {
