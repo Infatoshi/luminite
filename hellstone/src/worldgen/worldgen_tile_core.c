@@ -2653,6 +2653,67 @@ static int frame_platform(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 31784-31829 Check1x2Top validity for hanging 1x2 objects
+ * (lanterns 42, 270, 271, 572, 581, 660 hang from platforms or 380 too).
+ * A valid object is a no-op. The destroy branch at 31833 (KillTile of both
+ * cells plus the item drop) is not ported: fail closed. */
+static int check_1x2_top(tr_worldgen_sim_t *sim, int32_t x, int32_t j,
+                         int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    size_t id_low;
+    size_t id_up;
+    int32_t num = j;
+    int32_t num2;
+    int32_t num3 = 0;
+    int32_t up_type;
+    int flag = 1;
+    int flag2 = 0;
+    int flag3;
+
+    if (!in_array(w, x, j))
+        return TR_WG_OK;
+    num2 = (int32_t)w->state[tr_tile_id(w, x, j)].frame_y / 18;
+    while (num2 >= 2) {
+        num2 -= 2;
+        num3++;
+    }
+    num -= num2;
+    num2 = num3 * 36;
+    if (!in_array(w, x, num - 1) || !in_array(w, x, num + 1))
+        return TR_WG_ERR_UNIMPLEMENTED;
+    id = tr_tile_id(w, x, num);
+    id_low = tr_tile_id(w, x, num + 1);
+    id_up = tr_tile_id(w, x, num - 1);
+    if ((int32_t)w->state[id].frame_y == num2
+        && (int32_t)w->state[id_low].frame_y == num2 + 18
+        && (int32_t)w->tile_type[id] == type
+        && (int32_t)w->tile_type[id_low] == type)
+        flag = 0;
+    switch (type) {
+    case 42:
+    case 270:
+    case 271:
+    case 572:
+    case 581:
+    case 660:
+        flag2 = 1;
+        break;
+    default:
+        break;
+    }
+    up_type = (int32_t)w->tile_type[id_up];
+    flag3 = active_at(w, id_up) && (is_platform(up_type) || up_type == 380);
+    if ((!flag2 || !flag3)
+        && (!nactive_at(w, id_up) || !tr_worldgen_tbl_solid(up_type)
+            || tr_worldgen_tbl_solid_top(up_type)))
+        flag = 1;
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 /* WorldGen.cs 40945-40974 CheckPot. */
 static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -2780,6 +2841,13 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 28:
         case 653:
             return check_pot(sim, i, j, num);
+        case 42:
+        case 270:
+        case 271:
+        case 572:
+        case 581:
+        case 660:
+            return check_1x2_top(sim, i, j, num);
         case 77:
         case 187:
             return tr_worldgen_check_3x2(sim, i, j, num);
