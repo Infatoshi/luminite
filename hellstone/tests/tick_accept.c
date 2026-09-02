@@ -945,6 +945,9 @@ int main(int argc, char **argv)
         digest_copy_table(&skip_before[0][0], &after_meta.section_digest[0][0]);
         memset(skip_before[TR_TICK_SEC_IDENTITY], 0, TR_CK_DIGEST_LEN);
         memset(skip_before[TR_TICK_SEC_RANDOM], 0, TR_CK_DIGEST_LEN);
+        /* The sim binds world globals for every phase (tick_sim_bind.inc), so
+         * that section is loaded even when the phase leaves it unchanged. */
+        memset(skip_before[TR_TICK_SEC_WORLD_GLOBALS], 0, TR_CK_DIGEST_LEN);
         tr_tick_checkpoint_release(&after_meta);
         tr_ck_arena_reset(&arena_after);
         rc = tr_tick_checkpoint_load_sections(before_path, &arena_before, &ck_before,
