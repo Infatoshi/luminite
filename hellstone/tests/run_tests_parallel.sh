@@ -129,6 +129,7 @@ cases=(
     "tile_query_fuzz|hellstone|tile_query_fuzz_test"
     "tick_driver|hellstone|tick_driver_test"
     "tick_checkpoint|hellstone|tick_checkpoint_test"
+    "tick_sim|hellstone|tick_sim_test"
 )
 
 run_case() {
