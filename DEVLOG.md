@@ -1085,3 +1085,50 @@ Assets. The asset metadata reader is wired into the hellstone build
 
 Oracle C#. Strip patch 0040 carries the dump, fuzz, and tick harness
 (17 files) on top of 0039.
+
+## 2026-09-02 afternoon: tables wave 2, tick driver, typed sim, worldgen wave 2
+
+Promoted in order, each from canonical with the full gate set: tables wave 2
+(83ee27d), the native tick phase driver (de8d075), the section-selective
+checkpoint load (38d5c9f), then worldgen wave 2 with the typed tick sim in
+one candidate.
+
+Tables (type C). Six more generated tables with dump-digest gates:
+npc_drops (688 NPCs, 16,536 flattened drop rules), shops (25) with
+main_static (13), item_sets (5,456 rows, 85 of 88 columns; three
+particle-color list fields skipped), npc_sets (688 rows, 80 columns), and
+proj_sets (1,022 rows, 53 of 54 columns; CharacterPreviewAnimations skipped).
+`make tables-check` now runs 14 tables. One cross-lane conflict: item_sets
+carried a post-write rename for a shared-generator accessor bug that npc_sets
+fixed at the source; the rename is now a no-op when the fix is present.
+
+Tick (T2). `hellstone/src/tick/tick_driver.c` registers the 47 C# phase
+names, fails closed on unknown names, and reports UNIMPLEMENTED for stubs.
+`Main.UpdateTime` is exact on `step-v1/time` (3 Main.rand draws). The type B
+gate `make tick-accept-fast ACCEPT_CONF=<conf>` first took 8.6 s per
+fixture from two full format-3 loads; the selective load skips tiles and any
+packed section whose manifest digest already matches, bringing the time
+fixture to 0.14 s and the no-op fixtures to 2 ms. The first driver build read
+state through string lookups over the decoded checkpoint tree; the typed sim
+replaces that with generated layouts (`tick_sim_layout.inc`,
+`tick_sim_bind.inc`) bound once at load: 1,280 world globals, 989 Player,
+165 NPC, 94 Projectile, 137 Item fields bound; 131 nested reference fields
+stay unbound and round-trip through the retained tree. Load and store of one
+sim are about 10 ms each.
+
+Worldgen (type A). Passes 34 Mountain Caves, 38 Create Ocean Caves, and 39
+Shimmer are exact on their isolated fixtures. Helper lanes landed
+ChasmRunner and Place3x2 with AddShadowOrb, the crimson biome functions,
+GrowTreeWithSettings with the ash and gem tree profiles, AddBuriedChest with
+a caller-owned chest workspace, and the dungeon geometry, loot, and furniture
+helpers. The serial exact prefix still ends at boundary 29: passes 29, 30,
+and 32 are not registered, so the new passes cannot extend it. Dungeon
+geometry matches the oracle RNG through draw 40,960 and diverges there. The
+integrator compiled `src/tables` under `-Wno-error=sign-conversion` for the
+sanitizer build; that is a generator fix owed, not a policy change.
+
+Infrastructure. Anvil lost its network for three hours mid-afternoon
+without rebooting; every grok lane exited when its API calls failed. Lanes
+are relaunched from their run directories, and `lib/integrate.sh` runs a
+wave's integrator alone when the supervisor's canonical-unchanged guard
+trips because another stream promoted first.
