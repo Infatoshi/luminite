@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "tick_sim_bind.inc"
+
 void tr_tick_sim_init(tr_tick_sim_t *sim)
 {
     if (!sim) return;
@@ -23,6 +25,18 @@ int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...)
     return code;
 }
 
+int32_t tr_tick_sim_world_bound(void) { return TR_TICK_SIM_WORLD_BOUND; }
+int32_t tr_tick_sim_world_unbound(void) { return TR_TICK_SIM_WORLD_UNBOUND; }
+int32_t tr_tick_sim_player_bound(void) { return TR_TICK_SIM_PLAYER_BOUND; }
+int32_t tr_tick_sim_player_unbound(void) { return TR_TICK_SIM_PLAYER_UNBOUND; }
+int32_t tr_tick_sim_npc_bound(void) { return TR_TICK_SIM_NPC_BOUND; }
+int32_t tr_tick_sim_npc_unbound(void) { return TR_TICK_SIM_NPC_UNBOUND; }
+int32_t tr_tick_sim_projectile_bound(void) { return TR_TICK_SIM_PROJECTILE_BOUND; }
+int32_t tr_tick_sim_projectile_unbound(void) { return TR_TICK_SIM_PROJECTILE_UNBOUND; }
+int32_t tr_tick_sim_item_bound(void) { return TR_TICK_SIM_ITEM_BOUND; }
+int32_t tr_tick_sim_item_unbound(void) { return TR_TICK_SIM_ITEM_UNBOUND; }
+int32_t tr_tick_sim_unbound_count(void) { return k_tick_sim_unbound_count; }
+
 static tr_ck_field_t *find_field_mut(tr_ck_section_t *sec, const char *name)
 {
     int32_t i;
@@ -34,21 +48,7 @@ static tr_ck_field_t *find_field_mut(tr_ck_section_t *sec, const char *name)
     return NULL;
 }
 
-tr_ck_field_t *tr_tick_sim_section_field(tr_tick_sim_t *sim, int section, const char *name)
-{
-    if (!sim || !sim->ck || !name) return NULL;
-    if (section < 0 || section >= TR_TICK_BIN_SECTION_COUNT) return NULL;
-    return find_field_mut(&sim->ck->bin_section[section], name);
-}
-
-tr_ck_value_t *tr_tick_sim_field_value(tr_tick_sim_t *sim, int section, const char *name)
-{
-    tr_ck_field_t *f = tr_tick_sim_section_field(sim, section, name);
-    if (!f) return NULL;
-    return &f->value;
-}
-
-tr_ck_value_t *tr_tick_sim_obj_field(tr_ck_value_t *obj, const char *name)
+static tr_ck_value_t *obj_field_mut(tr_ck_value_t *obj, const char *name)
 {
     int32_t i;
     if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
@@ -90,20 +90,522 @@ static int store_urand(tr_ck_value_t *v, const tr_unified_random_t *u)
     return 0;
 }
 
+static int intern_str(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out)
+{
+    if (!sim || !out) return -1;
+    if (len < 0) len = 0;
+    if (sim->str_n >= TR_TICK_SIM_STR_CAP) return -1;
+    if (len > 0 && (size_t)sim->str_used + (size_t)len > (size_t)TR_TICK_SIM_STR_BYTES)
+        return -1;
+    sim->str_off[sim->str_n] = sim->str_used;
+    sim->str_len[sim->str_n] = len;
+    if (len > 0 && ptr)
+        memcpy(sim->str_buf + sim->str_used, ptr, (size_t)len);
+    sim->str_used += len;
+    *out = sim->str_n;
+    sim->str_n++;
+    return 0;
+}
+
+static int scalar_in(void *dst, const tr_ck_value_t *v, uint8_t kind, tr_tick_sim_t *sim)
+{
+    if (!dst || !v) return -1;
+    if (v->kind == TR_CK_KIND_NULL) {
+        if (kind == TSB_STRING) {
+            *(int32_t *)dst = -1;
+            return 0;
+        }
+        return 0;
+    }
+    switch (kind) {
+    case TSB_BOOL:
+        if (v->kind != TR_CK_KIND_BOOL) return -1;
+        *(uint8_t *)dst = v->b ? 1u : 0u;
+        return 0;
+    case TSB_I8:
+        if (v->kind != TR_CK_KIND_I8) return -1;
+        *(int8_t *)dst = v->i8v;
+        return 0;
+    case TSB_U8:
+        if (v->kind != TR_CK_KIND_U8) return -1;
+        *(uint8_t *)dst = v->u8v;
+        return 0;
+    case TSB_I16:
+        if (v->kind != TR_CK_KIND_I16) return -1;
+        *(int16_t *)dst = v->u.i16;
+        return 0;
+    case TSB_U16:
+        if (v->kind != TR_CK_KIND_U16) return -1;
+        *(uint16_t *)dst = v->u.u16;
+        return 0;
+    case TSB_I32:
+        if (v->kind != TR_CK_KIND_I32) return -1;
+        *(int32_t *)dst = v->u.i32;
+        return 0;
+    case TSB_U32:
+        if (v->kind != TR_CK_KIND_U32) return -1;
+        *(uint32_t *)dst = v->u.u32;
+        return 0;
+    case TSB_I64:
+        if (v->kind != TR_CK_KIND_I64) return -1;
+        *(int64_t *)dst = v->u.i64;
+        return 0;
+    case TSB_U64:
+        if (v->kind != TR_CK_KIND_U64) return -1;
+        *(uint64_t *)dst = v->u.u64;
+        return 0;
+    case TSB_F32:
+        if (v->kind != TR_CK_KIND_F32) return -1;
+        memcpy(dst, &v->u.f32, 4);
+        return 0;
+    case TSB_F64:
+        if (v->kind != TR_CK_KIND_F64) return -1;
+        memcpy(dst, &v->u.f64, 8);
+        return 0;
+    case TSB_ENUM:
+        if (v->kind != TR_CK_KIND_ENUM) return -1;
+        *(int32_t *)dst = v->u.enumv.raw;
+        return 0;
+    case TSB_STRING:
+        if (v->kind != TR_CK_KIND_STRING) return -1;
+        return intern_str(sim, v->u.str.ptr, v->u.str.len, (int32_t *)dst);
+    case TSB_POINT:
+        if (v->kind != TR_CK_KIND_POINT) return -1;
+        ((tr_tick_point_t *)dst)->x = v->u.point.x;
+        ((tr_tick_point_t *)dst)->y = v->u.point.y;
+        return 0;
+    case TSB_POINT16:
+        if (v->kind != TR_CK_KIND_POINT16) return -1;
+        ((tr_tick_point16_t *)dst)->x = v->u.point16.x;
+        ((tr_tick_point16_t *)dst)->y = v->u.point16.y;
+        return 0;
+    case TSB_RECT:
+        if (v->kind != TR_CK_KIND_RECT) return -1;
+        ((tr_tick_rect_t *)dst)->x = v->u.rect.x;
+        ((tr_tick_rect_t *)dst)->y = v->u.rect.y;
+        ((tr_tick_rect_t *)dst)->w = v->u.rect.w;
+        ((tr_tick_rect_t *)dst)->h = v->u.rect.h;
+        return 0;
+    case TSB_VEC2:
+        if (v->kind != TR_CK_KIND_VEC2) return -1;
+        memcpy(&((tr_tick_vec2_t *)dst)->x, &v->u.vec2.x, 4);
+        memcpy(&((tr_tick_vec2_t *)dst)->y, &v->u.vec2.y, 4);
+        return 0;
+    case TSB_VEC2D:
+        if (v->kind != TR_CK_KIND_VEC2D) return -1;
+        memcpy(&((tr_tick_vec2d_t *)dst)->x, &v->u.vec2d.x, 8);
+        memcpy(&((tr_tick_vec2d_t *)dst)->y, &v->u.vec2d.y, 8);
+        return 0;
+    case TSB_COLOR:
+        if (v->kind != TR_CK_KIND_COLOR) return -1;
+        ((tr_tick_color_t *)dst)->r = v->u.color.r;
+        ((tr_tick_color_t *)dst)->g = v->u.color.g;
+        ((tr_tick_color_t *)dst)->b = v->u.color.b;
+        ((tr_tick_color_t *)dst)->a = v->u.color.a;
+        return 0;
+    case TSB_GUID:
+        if (v->kind != TR_CK_KIND_GUID) return -1;
+        memcpy(((tr_tick_guid_t *)dst)->b, v->u.guid, 16);
+        return 0;
+    case TSB_DATETIME:
+        if (v->kind != TR_CK_KIND_DATETIME) return -1;
+        ((tr_tick_datetime_t *)dst)->ticks = v->u.datetime.ticks;
+        ((tr_tick_datetime_t *)dst)->kind = v->u.datetime.kind;
+        return 0;
+    case TSB_SLOT:
+        if (v->kind != 30) return -1;
+        ((tr_tick_slot_t *)dst)->pool = v->u8v;
+        ((tr_tick_slot_t *)dst)->slot = v->u.i32;
+        return 0;
+    default:
+        return -1;
+    }
+}
+
+static size_t elem_stride(uint8_t kind)
+{
+    switch (kind) {
+    case TSB_BOOL:
+    case TSB_I8:
+    case TSB_U8:
+        return 1;
+    case TSB_I16:
+    case TSB_U16:
+        return 2;
+    case TSB_I32:
+    case TSB_U32:
+    case TSB_F32:
+    case TSB_ENUM:
+    case TSB_STRING:
+        return 4;
+    case TSB_I64:
+    case TSB_U64:
+    case TSB_F64:
+    case TSB_POINT:
+    case TSB_VEC2:
+        return 8;
+    case TSB_POINT16:
+        return 4;
+    case TSB_RECT:
+    case TSB_VEC2D:
+    case TSB_GUID:
+        return 16;
+    case TSB_COLOR:
+        return 4;
+    case TSB_DATETIME:
+        return sizeof(tr_tick_datetime_t);
+    case TSB_SLOT:
+        return sizeof(tr_tick_slot_t);
+    default:
+        return 0;
+    }
+}
+
+static int array_in(void *dst, const tr_ck_value_t *v, uint8_t elem_kind, uint32_t cap, tr_tick_sim_t *sim)
+{
+    uint32_t i;
+    uint32_t n;
+    size_t stride;
+    if (!dst || !v) return -1;
+    if (v->kind == TR_CK_KIND_NULL) return 0;
+    if (v->kind != TR_CK_KIND_ARRAY) return -1;
+    if (v->n < 0) return -1;
+    if ((uint32_t)v->n > cap) return -1;
+    n = (uint32_t)v->n;
+    stride = elem_stride(elem_kind);
+    if (stride == 0) return -1;
+    for (i = 0; i < n; i++) {
+        if (scalar_in((char *)dst + i * stride, &v->u.seq.items[i], elem_kind, sim) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t *row, tr_ck_value_t *root)
+{
+    tr_ck_value_t *v = root;
+    void *dst;
+    if (!sim || !base || !row || !root) return -1;
+    if (row->sub) {
+        if (root->kind == TR_CK_KIND_NULL) return 0;
+        v = obj_field_mut(root, row->sub);
+        if (!v) return -1;
+    }
+    dst = (char *)base + row->offset;
+    if (row->kind == TSB_ARRAY)
+        return array_in(dst, v, row->elem_kind, row->count, sim);
+    if (row->kind == TSB_SEQ_COUNT) {
+        if (v->kind == TR_CK_KIND_NULL) {
+            *(int32_t *)dst = 0;
+            return 0;
+        }
+        if (v->kind != TR_CK_KIND_LIST && v->kind != TR_CK_KIND_QUEUE
+            && v->kind != TR_CK_KIND_HASHSET && v->kind != TR_CK_KIND_ARRAY)
+            return -1;
+        *(int32_t *)dst = v->n;
+        return 0;
+    }
+    return scalar_in(dst, v, row->kind, sim);
+}
+
+static int scalar_out(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim)
+{
+    if (!v || !src) return -1;
+    if (v->kind == TR_CK_KIND_NULL) return 0;
+    switch (kind) {
+    case TSB_BOOL:
+        if (v->kind != TR_CK_KIND_BOOL) return -1;
+        v->b = (*(const uint8_t *)src) ? 1u : 0u;
+        return 0;
+    case TSB_I8:
+        if (v->kind != TR_CK_KIND_I8) return -1;
+        v->i8v = *(const int8_t *)src;
+        return 0;
+    case TSB_U8:
+        if (v->kind != TR_CK_KIND_U8) return -1;
+        v->u8v = *(const uint8_t *)src;
+        return 0;
+    case TSB_I16:
+        if (v->kind != TR_CK_KIND_I16) return -1;
+        v->u.i16 = *(const int16_t *)src;
+        return 0;
+    case TSB_U16:
+        if (v->kind != TR_CK_KIND_U16) return -1;
+        v->u.u16 = *(const uint16_t *)src;
+        return 0;
+    case TSB_I32:
+        if (v->kind != TR_CK_KIND_I32) return -1;
+        v->u.i32 = *(const int32_t *)src;
+        return 0;
+    case TSB_U32:
+        if (v->kind != TR_CK_KIND_U32) return -1;
+        v->u.u32 = *(const uint32_t *)src;
+        return 0;
+    case TSB_I64:
+        if (v->kind != TR_CK_KIND_I64) return -1;
+        v->u.i64 = *(const int64_t *)src;
+        return 0;
+    case TSB_U64:
+        if (v->kind != TR_CK_KIND_U64) return -1;
+        v->u.u64 = *(const uint64_t *)src;
+        return 0;
+    case TSB_F32:
+        if (v->kind != TR_CK_KIND_F32) return -1;
+        memcpy(&v->u.f32, src, 4);
+        return 0;
+    case TSB_F64:
+        if (v->kind != TR_CK_KIND_F64) return -1;
+        memcpy(&v->u.f64, src, 8);
+        return 0;
+    case TSB_ENUM:
+        if (v->kind != TR_CK_KIND_ENUM) return -1;
+        v->u.enumv.raw = *(const int32_t *)src;
+        return 0;
+    case TSB_STRING: {
+        int32_t idx = *(const int32_t *)src;
+        if (v->kind != TR_CK_KIND_STRING) return -1;
+        if (idx < 0) return 0;
+        if (!sim || idx >= sim->str_n) return -1;
+        v->u.str.ptr = sim->str_buf + sim->str_off[idx];
+        v->u.str.len = sim->str_len[idx];
+        return 0;
+    }
+    case TSB_POINT:
+        if (v->kind != TR_CK_KIND_POINT) return -1;
+        v->u.point.x = ((const tr_tick_point_t *)src)->x;
+        v->u.point.y = ((const tr_tick_point_t *)src)->y;
+        return 0;
+    case TSB_POINT16:
+        if (v->kind != TR_CK_KIND_POINT16) return -1;
+        v->u.point16.x = ((const tr_tick_point16_t *)src)->x;
+        v->u.point16.y = ((const tr_tick_point16_t *)src)->y;
+        return 0;
+    case TSB_RECT:
+        if (v->kind != TR_CK_KIND_RECT) return -1;
+        v->u.rect.x = ((const tr_tick_rect_t *)src)->x;
+        v->u.rect.y = ((const tr_tick_rect_t *)src)->y;
+        v->u.rect.w = ((const tr_tick_rect_t *)src)->w;
+        v->u.rect.h = ((const tr_tick_rect_t *)src)->h;
+        return 0;
+    case TSB_VEC2:
+        if (v->kind != TR_CK_KIND_VEC2) return -1;
+        memcpy(&v->u.vec2.x, &((const tr_tick_vec2_t *)src)->x, 4);
+        memcpy(&v->u.vec2.y, &((const tr_tick_vec2_t *)src)->y, 4);
+        return 0;
+    case TSB_VEC2D:
+        if (v->kind != TR_CK_KIND_VEC2D) return -1;
+        memcpy(&v->u.vec2d.x, &((const tr_tick_vec2d_t *)src)->x, 8);
+        memcpy(&v->u.vec2d.y, &((const tr_tick_vec2d_t *)src)->y, 8);
+        return 0;
+    case TSB_COLOR:
+        if (v->kind != TR_CK_KIND_COLOR) return -1;
+        v->u.color.r = ((const tr_tick_color_t *)src)->r;
+        v->u.color.g = ((const tr_tick_color_t *)src)->g;
+        v->u.color.b = ((const tr_tick_color_t *)src)->b;
+        v->u.color.a = ((const tr_tick_color_t *)src)->a;
+        return 0;
+    case TSB_GUID:
+        if (v->kind != TR_CK_KIND_GUID) return -1;
+        memcpy(v->u.guid, ((const tr_tick_guid_t *)src)->b, 16);
+        return 0;
+    case TSB_DATETIME:
+        if (v->kind != TR_CK_KIND_DATETIME) return -1;
+        v->u.datetime.ticks = ((const tr_tick_datetime_t *)src)->ticks;
+        v->u.datetime.kind = ((const tr_tick_datetime_t *)src)->kind;
+        return 0;
+    case TSB_SLOT:
+        if (v->kind != 30) return -1;
+        v->u8v = ((const tr_tick_slot_t *)src)->pool;
+        v->u.i32 = ((const tr_tick_slot_t *)src)->slot;
+        return 0;
+    default:
+        return -1;
+    }
+}
+
+static int array_out(tr_ck_value_t *v, const void *src, uint8_t elem_kind, uint32_t cap, const tr_tick_sim_t *sim)
+{
+    uint32_t i;
+    uint32_t n;
+    size_t stride;
+    if (!v || !src) return -1;
+    if (v->kind == TR_CK_KIND_NULL) return 0;
+    if (v->kind != TR_CK_KIND_ARRAY) return -1;
+    if (v->n < 0) return -1;
+    n = (uint32_t)v->n;
+    if (n > cap) n = cap;
+    stride = elem_stride(elem_kind);
+    if (stride == 0) return -1;
+    for (i = 0; i < n; i++) {
+        if (scalar_out(&v->u.seq.items[i], (const char *)src + i * stride, elem_kind, sim) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int bind_out(tr_tick_sim_t *sim, const void *base, const tr_tick_sim_bind_row_t *row, tr_ck_value_t *root)
+{
+    tr_ck_value_t *v = root;
+    const void *src;
+    if (!sim || !base || !row || !root) return -1;
+    if (row->sub) {
+        if (root->kind == TR_CK_KIND_NULL) return 0;
+        v = obj_field_mut(root, row->sub);
+        if (!v) return -1;
+    }
+    src = (const char *)base + row->offset;
+    if (row->kind == TSB_ARRAY)
+        return array_out(v, src, row->elem_kind, row->count, sim);
+    if (row->kind == TSB_SEQ_COUNT)
+        return 0;
+    return scalar_out(v, src, row->kind, sim);
+}
+
+static int load_world(tr_tick_sim_t *sim)
+{
+    int i;
+    tr_ck_section_t *sec;
+    if (!sim->ck) return TR_TICK_ERR_ARG;
+    sec = &sim->ck->bin_section[0];
+    for (i = 0; i < k_tick_sim_world_bind_count; i++) {
+        const tr_tick_sim_bind_row_t *row = &k_tick_sim_world_bind[i];
+        tr_ck_field_t *f = find_field_mut(sec, row->name);
+        if (!f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing bound field %s", row->name);
+        if (bind_in(sim, &sim->world, row, &f->value) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot bind %s", row->name);
+    }
+    return TR_TICK_OK;
+}
+
+static int store_world(tr_tick_sim_t *sim)
+{
+    int i;
+    tr_ck_section_t *sec;
+    if (!sim->ck) return TR_TICK_ERR_ARG;
+    sec = &sim->ck->bin_section[0];
+    for (i = 0; i < k_tick_sim_world_bind_count; i++) {
+        const tr_tick_sim_bind_row_t *row = &k_tick_sim_world_bind[i];
+        tr_ck_field_t *f = find_field_mut(sec, row->name);
+        if (!f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing bound field %s", row->name);
+        if (bind_out(sim, &sim->world, row, &f->value) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot store %s", row->name);
+    }
+    return TR_TICK_OK;
+}
+
+static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count, int32_t cap,
+                       void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
+{
+    int32_t i;
+    int j;
+    if (count > cap)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "entity count %d exceeds cap %d", (int)count, (int)cap);
+    for (i = 0; i < count; i++) {
+        tr_ck_value_t *obj = &objects[i];
+        void *slot = (char *)base + (size_t)i * stride;
+        if (obj->kind == TR_CK_KIND_NULL) continue;
+        if (obj->kind != TR_CK_KIND_OBJECT) continue;
+        for (j = 0; j < nrow; j++) {
+            const tr_tick_sim_bind_row_t *row = &rows[j];
+            tr_ck_value_t *v;
+            if (row->layout_index < 0 || row->layout_index >= obj->n)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "layout index %d on %s",
+                                        (int)row->layout_index, row->name);
+            v = &obj->u.object.fields[row->layout_index];
+            if (row->sub) {
+                if (v->kind == TR_CK_KIND_NULL) continue;
+                v = obj_field_mut(v, row->sub);
+                if (!v)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing nested %s.%s",
+                                            row->name, row->sub);
+                if (row->kind == TSB_ARRAY) {
+                    if (array_in((char *)slot + row->offset, v, row->elem_kind, row->count, sim) != 0)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "array %s.%s", row->name, row->sub);
+                    continue;
+                }
+                if (row->kind == TSB_SEQ_COUNT) {
+                    *(int32_t *)((char *)slot + row->offset) = (v->kind == TR_CK_KIND_NULL) ? 0 : v->n;
+                    continue;
+                }
+                if (scalar_in((char *)slot + row->offset, v, row->kind, sim) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "nested %s.%s", row->name, row->sub);
+                continue;
+            }
+            if (row->kind == TSB_ARRAY) {
+                if (array_in((char *)slot + row->offset, v, row->elem_kind, row->count, sim) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "array %s", row->name);
+                continue;
+            }
+            if (row->kind == TSB_SEQ_COUNT) {
+                if (v->kind == TR_CK_KIND_NULL)
+                    *(int32_t *)((char *)slot + row->offset) = 0;
+                else
+                    *(int32_t *)((char *)slot + row->offset) = v->n;
+                continue;
+            }
+            if (scalar_in((char *)slot + row->offset, v, row->kind, sim) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "field %s", row->name);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count,
+                        const void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
+{
+    int32_t i;
+    int j;
+    for (i = 0; i < count; i++) {
+        tr_ck_value_t *obj = &objects[i];
+        const void *slot = (const char *)base + (size_t)i * stride;
+        if (obj->kind != TR_CK_KIND_OBJECT) continue;
+        for (j = 0; j < nrow; j++) {
+            const tr_tick_sim_bind_row_t *row = &rows[j];
+            tr_ck_value_t *v;
+            if (row->layout_index < 0 || row->layout_index >= obj->n)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "layout index %d on %s",
+                                        (int)row->layout_index, row->name);
+            v = &obj->u.object.fields[row->layout_index];
+            if (row->sub) {
+                if (v->kind == TR_CK_KIND_NULL) continue;
+                v = obj_field_mut(v, row->sub);
+                if (!v)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing nested %s.%s",
+                                            row->name, row->sub);
+            }
+            if (row->kind == TSB_ARRAY) {
+                if (array_out(v, (const char *)slot + row->offset, row->elem_kind, row->count, sim) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store array %s", row->name);
+                continue;
+            }
+            if (row->kind == TSB_SEQ_COUNT)
+                continue;
+            if (scalar_out(v, (const char *)slot + row->offset, row->kind, sim) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store %s", row->name);
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
+    int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
     if (!checkpoint->has_rng) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "checkpoint has no random state");
     }
     sim->ck = checkpoint;
-    sim->npcs = checkpoint->npcs;
-    sim->players = checkpoint->players;
-    sim->projectiles = checkpoint->projectiles;
-    sim->items = checkpoint->items;
     sim->gen_rand_seed = checkpoint->gen_rand_seed;
     sim->last_seed = checkpoint->last_seed;
     sim->err[0] = 0;
+    sim->str_n = 0;
+    sim->str_used = 0;
+    sim->player_count = checkpoint->players.count;
+    sim->npc_count = checkpoint->npcs.count;
+    sim->projectile_count = checkpoint->projectiles.count;
+    sim->item_count = checkpoint->items.count;
 
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);
     tr_rng_stream_init(&sim->gen_rand, TR_RNG_STREAM_GEN);
@@ -113,6 +615,33 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     tr_rng_stream_set_verify(&sim->gen_rand, sim->gen_draws, TR_TICK_DRAW_CAP);
     tr_rng_stream_set_blocks(&sim->main_rand, sim->main_blocks, 8, TR_TICK_BLOCK_CALLS);
     tr_rng_stream_set_blocks(&sim->gen_rand, sim->gen_blocks, 8, TR_TICK_BLOCK_CALLS);
+
+    rc = load_world(sim);
+    if (rc != TR_TICK_OK) return rc;
+    if (checkpoint->players.objects) {
+        rc = load_layout(sim, checkpoint->players.objects, sim->player_count, TR_TICK_SIM_PLAYER_CAP,
+                         sim->players, sizeof(sim->players[0]),
+                         k_tick_sim_player_bind, k_tick_sim_player_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (checkpoint->npcs.objects) {
+        rc = load_layout(sim, checkpoint->npcs.objects, sim->npc_count, TR_TICK_SIM_NPC_CAP,
+                         sim->npcs, sizeof(sim->npcs[0]),
+                         k_tick_sim_npc_bind, k_tick_sim_npc_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (checkpoint->projectiles.objects) {
+        rc = load_layout(sim, checkpoint->projectiles.objects, sim->projectile_count,
+                         TR_TICK_SIM_PROJECTILE_CAP, sim->projectiles, sizeof(sim->projectiles[0]),
+                         k_tick_sim_proj_bind, k_tick_sim_proj_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (checkpoint->items.objects) {
+        rc = load_layout(sim, checkpoint->items.objects, sim->item_count, TR_TICK_SIM_ITEM_CAP,
+                         sim->items, sizeof(sim->items[0]),
+                         k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
     return TR_TICK_OK;
 }
 
@@ -120,6 +649,7 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     tr_ck_field_t *mr;
     tr_ck_field_t *gr;
+    int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
     if (sim->ck != checkpoint) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "store checkpoint is not the loaded checkpoint");
@@ -139,171 +669,31 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     if (store_urand(&gr->value, &sim->gen_rand.u) != 0) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot write WorldGen._genRand");
     }
+    rc = store_world(sim);
+    if (rc != TR_TICK_OK) return rc;
+    if (checkpoint->players.objects) {
+        rc = store_layout(sim, checkpoint->players.objects, sim->player_count,
+                          sim->players, sizeof(sim->players[0]),
+                          k_tick_sim_player_bind, k_tick_sim_player_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (checkpoint->npcs.objects) {
+        rc = store_layout(sim, checkpoint->npcs.objects, sim->npc_count,
+                          sim->npcs, sizeof(sim->npcs[0]),
+                          k_tick_sim_npc_bind, k_tick_sim_npc_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (checkpoint->projectiles.objects) {
+        rc = store_layout(sim, checkpoint->projectiles.objects, sim->projectile_count,
+                          sim->projectiles, sizeof(sim->projectiles[0]),
+                          k_tick_sim_proj_bind, k_tick_sim_proj_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    if (checkpoint->items.objects) {
+        rc = store_layout(sim, checkpoint->items.objects, sim->item_count,
+                          sim->items, sizeof(sim->items[0]),
+                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+        if (rc != TR_TICK_OK) return rc;
+    }
     return TR_TICK_OK;
-}
-
-int tr_tick_sim_get_bool(tr_tick_sim_t *sim, int section, const char *name, int *out)
-{
-    tr_ck_value_t *v = tr_tick_sim_field_value(sim, section, name);
-    if (!v || !out) return -1;
-    if (v->kind != TR_CK_KIND_BOOL) return -1;
-    *out = v->b ? 1 : 0;
-    return 0;
-}
-
-int tr_tick_sim_set_bool(tr_tick_sim_t *sim, int section, const char *name, int v)
-{
-    tr_ck_value_t *val = tr_tick_sim_field_value(sim, section, name);
-    if (!val) return -1;
-    if (val->kind != TR_CK_KIND_BOOL) return -1;
-    val->b = v ? 1 : 0;
-    return 0;
-}
-
-int tr_tick_sim_get_i32(tr_tick_sim_t *sim, int section, const char *name, int32_t *out)
-{
-    tr_ck_value_t *v = tr_tick_sim_field_value(sim, section, name);
-    if (!v || !out) return -1;
-    if (v->kind != TR_CK_KIND_I32) return -1;
-    *out = v->u.i32;
-    return 0;
-}
-
-int tr_tick_sim_set_i32(tr_tick_sim_t *sim, int section, const char *name, int32_t v)
-{
-    tr_ck_value_t *val = tr_tick_sim_field_value(sim, section, name);
-    if (!val) return -1;
-    if (val->kind != TR_CK_KIND_I32) return -1;
-    val->u.i32 = v;
-    return 0;
-}
-
-int tr_tick_sim_get_f32(tr_tick_sim_t *sim, int section, const char *name, float *out)
-{
-    tr_ck_value_t *v = tr_tick_sim_field_value(sim, section, name);
-    if (!v || !out) return -1;
-    if (v->kind != TR_CK_KIND_F32) return -1;
-    *out = v->u.f32;
-    return 0;
-}
-
-int tr_tick_sim_set_f32(tr_tick_sim_t *sim, int section, const char *name, float v)
-{
-    tr_ck_value_t *val = tr_tick_sim_field_value(sim, section, name);
-    if (!val) return -1;
-    if (val->kind != TR_CK_KIND_F32) return -1;
-    val->u.f32 = v;
-    return 0;
-}
-
-int tr_tick_sim_get_f64(tr_tick_sim_t *sim, int section, const char *name, double *out)
-{
-    tr_ck_value_t *v = tr_tick_sim_field_value(sim, section, name);
-    if (!v || !out) return -1;
-    if (v->kind != TR_CK_KIND_F64) return -1;
-    *out = v->u.f64;
-    return 0;
-}
-
-int tr_tick_sim_set_f64(tr_tick_sim_t *sim, int section, const char *name, double v)
-{
-    tr_ck_value_t *val = tr_tick_sim_field_value(sim, section, name);
-    if (!val) return -1;
-    if (val->kind != TR_CK_KIND_F64) return -1;
-    val->u.f64 = v;
-    return 0;
-}
-
-int tr_tick_sim_get_number(tr_tick_sim_t *sim, int section, const char *name, double *out)
-{
-    tr_ck_value_t *v = tr_tick_sim_field_value(sim, section, name);
-    if (!v || !out) return -1;
-    if (v->kind == TR_CK_KIND_F64) {
-        *out = v->u.f64;
-        return 0;
-    }
-    if (v->kind == TR_CK_KIND_F32) {
-        *out = (double)v->u.f32;
-        return 0;
-    }
-    if (v->kind == TR_CK_KIND_I32) {
-        *out = (double)v->u.i32;
-        return 0;
-    }
-    if (v->kind == TR_CK_KIND_I64) {
-        *out = (double)v->u.i64;
-        return 0;
-    }
-    return -1;
-}
-
-int tr_tick_sim_set_number(tr_tick_sim_t *sim, int section, const char *name, double v)
-{
-    tr_ck_value_t *val = tr_tick_sim_field_value(sim, section, name);
-    if (!val) return -1;
-    if (val->kind == TR_CK_KIND_F64) {
-        val->u.f64 = v;
-        return 0;
-    }
-    if (val->kind == TR_CK_KIND_F32) {
-        val->u.f32 = (float)v;
-        return 0;
-    }
-    if (val->kind == TR_CK_KIND_I32) {
-        val->u.i32 = (int32_t)v;
-        return 0;
-    }
-    if (val->kind == TR_CK_KIND_I64) {
-        val->u.i64 = (int64_t)v;
-        return 0;
-    }
-    return -1;
-}
-
-int tr_tick_sim_nested_get_i32(tr_tick_sim_t *sim, int section, const char *obj,
-                               const char *field, int32_t *out)
-{
-    tr_ck_value_t *o = tr_tick_sim_field_value(sim, section, obj);
-    tr_ck_value_t *f;
-    if (!o || !out) return -1;
-    f = tr_tick_sim_obj_field(o, field);
-    if (!f || f->kind != TR_CK_KIND_I32) return -1;
-    *out = f->u.i32;
-    return 0;
-}
-
-int tr_tick_sim_nested_set_i32(tr_tick_sim_t *sim, int section, const char *obj,
-                               const char *field, int32_t v)
-{
-    tr_ck_value_t *o = tr_tick_sim_field_value(sim, section, obj);
-    tr_ck_value_t *f;
-    if (!o) return -1;
-    f = tr_tick_sim_obj_field(o, field);
-    if (!f || f->kind != TR_CK_KIND_I32) return -1;
-    f->u.i32 = v;
-    return 0;
-}
-
-int tr_tick_sim_nested_get_bool(tr_tick_sim_t *sim, int section, const char *obj,
-                                const char *field, int *out)
-{
-    tr_ck_value_t *o = tr_tick_sim_field_value(sim, section, obj);
-    tr_ck_value_t *f;
-    if (!o || !out) return -1;
-    f = tr_tick_sim_obj_field(o, field);
-    if (!f || f->kind != TR_CK_KIND_BOOL) return -1;
-    *out = f->b ? 1 : 0;
-    return 0;
-}
-
-int tr_tick_sim_nested_get_f64(tr_tick_sim_t *sim, int section, const char *obj,
-                               const char *field, double *out)
-{
-    tr_ck_value_t *o = tr_tick_sim_field_value(sim, section, obj);
-    tr_ck_value_t *f;
-    if (!o || !out) return -1;
-    f = tr_tick_sim_obj_field(o, field);
-    if (!f || f->kind != TR_CK_KIND_F64) return -1;
-    *out = f->u.f64;
-    return 0;
 }

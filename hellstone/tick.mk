@@ -5,8 +5,10 @@ TICK_SCHEMA_JSON ?= /home/infatoshi/dev/luminite/out/cs/tick/schema-v3/luminite-
 TICK_PACKED ?= /home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec/a/sections
 TICK_FIXTURES ?= /home/infatoshi/dev/luminite/out/cs/tick/selftest-tick_codec
 TICK_GEN := src/tick/gen_tick_schema_inc.py
+TICK_SIM_GEN := src/tick/gen_tick_sim_inc.py
 TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.inc \
 	src/tick/tick_schema_layouts.inc
+TICK_SIM_INC := src/tick/tick_sim_layout.inc src/tick/tick_sim_bind.inc
 TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
@@ -15,6 +17,8 @@ TICK_CHECKPOINT_REWRITE := $(OUT)/tick_checkpoint_rewrite
 TICK_CHECKPOINT_REWRITE_ASAN := $(OUT)/tick_checkpoint_rewrite.asan
 TICK_DRIVER_TEST := $(OUT)/tick_driver_test
 TICK_DRIVER_TEST_ASAN := $(OUT)/tick_driver_test.asan
+TICK_SIM_TEST := $(OUT)/tick_sim_test
+TICK_SIM_TEST_ASAN := $(OUT)/tick_sim_test.asan
 TICK_ACCEPT := $(OUT)/tick_accept
 TICK_ACCEPT_ASAN := $(OUT)/tick_accept.asan
 TICK_REWRITE_OUT := $(OUT)/tick-rewrite
@@ -25,8 +29,8 @@ TICK_BASE_SRCS := src/checkpoint/checkpoint.c src/world/world.c \
 TICK_LINK_SRCS := $(TICK_CODEC_SRCS) $(TICK_BASE_SRCS)
 TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c
 
-.PHONY: tick-schema tick-schema-check tick-rewrite-check \
-	tick-accept-fast tick-accept-inspect
+.PHONY: tick-schema tick-schema-check tick-sim-inc tick-sim-inc-check \
+	tick-rewrite-check tick-accept-fast tick-accept-inspect
 
 tick-schema:
 	@mkdir -p $(OUT)/tick-schema-a $(OUT)/tick-schema-b
@@ -50,6 +54,28 @@ tick-schema-check:
 	$(UV_PYTHON) $(TICK_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
 	@echo "PASS tick-schema-check generated files current"
 
+tick-sim-inc:
+	@mkdir -p $(OUT)/tick-sim-inc-a $(OUT)/tick-sim-inc-b
+	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-a $(TICK_PACKED)
+	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-b $(TICK_PACKED)
+	@for f in tick_sim_layout.inc tick_sim_bind.inc; do \
+		cmp -s $(OUT)/tick-sim-inc-a/$$f $(OUT)/tick-sim-inc-b/$$f || { echo "FAIL tick-sim-inc $$f not byte-identical"; exit 1; }; \
+		cp $(OUT)/tick-sim-inc-a/$$f src/tick/$$f; \
+	done
+	$(UV_PYTHON) $(TICK_SIM_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
+	@echo "PASS tick-sim-inc byte-identical regenerate"
+
+tick-sim-inc-check:
+	@mkdir -p $(OUT)/tick-sim-inc-check-a $(OUT)/tick-sim-inc-check-b
+	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-check-a $(TICK_PACKED)
+	$(UV_PYTHON) $(TICK_SIM_GEN) $(TICK_SCHEMA_JSON) $(OUT)/tick-sim-inc-check-b $(TICK_PACKED)
+	@for f in tick_sim_layout.inc tick_sim_bind.inc; do \
+		cmp -s $(OUT)/tick-sim-inc-check-a/$$f $(OUT)/tick-sim-inc-check-b/$$f || { echo "FAIL tick-sim-inc-check $$f not byte-identical"; exit 1; }; \
+		cmp -s $(OUT)/tick-sim-inc-check-a/$$f src/tick/$$f || { echo "FAIL tick-sim-inc-check stale src/tick/$$f; run make tick-sim-inc"; exit 1; }; \
+	done
+	$(UV_PYTHON) $(TICK_SIM_GEN) selftest $(TICK_SCHEMA_JSON) $(TICK_PACKED)
+	@echo "PASS tick-sim-inc-check generated files current"
+
 $(TICK_CHECKPOINT_TEST): tests/tick_checkpoint_test.c $(TICK_LINK_SRCS) \
 		include/terraria/tick_checkpoint.h $(TICK_SCHEMA_INC) \
 		src/checkpoint/section_fields.inc
@@ -70,34 +96,46 @@ $(TICK_CHECKPOINT_REWRITE_ASAN): tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRC
 
 $(TICK_DRIVER_TEST): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
+$(TICK_SIM_TEST): tests/tick_sim_test.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(TICK_SIM_TEST_ASAN): tests/tick_sim_test.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
 $(TICK_DRIVER_TEST_ASAN): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_ACCEPT): tests/tick_accept.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
-		include/terraria/tick_driver.h $(TICK_SCHEMA_INC)
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
-test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST)
+test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST)
 
-all: tick-schema-check
+all: tick-schema-check tick-sim-inc-check
 
-tick-rewrite-check: tick-schema-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_REWRITE) \
-		$(TICK_CHECKPOINT_REWRITE_ASAN) $(TICK_DRIVER_TEST_ASAN) $(TICK_ACCEPT_ASAN)
+tick-rewrite-check: tick-schema-check tick-sim-inc-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_REWRITE) \
+		$(TICK_CHECKPOINT_REWRITE_ASAN) $(TICK_DRIVER_TEST_ASAN) $(TICK_ACCEPT_ASAN) $(TICK_SIM_TEST_ASAN)
 	$(TICK_CHECKPOINT_TEST)
 	@rm -rf $(TICK_REWRITE_OUT)
 	@mkdir -p $(TICK_REWRITE_OUT)
@@ -105,6 +143,9 @@ tick-rewrite-check: tick-schema-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		$(TICK_CHECKPOINT_REWRITE_ASAN) --out $(TICK_REWRITE_OUT)/asan
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		$(TICK_SIM_TEST_ASAN)
 	@echo "PASS tick-rewrite-check"
 
 tick-accept-fast: $(TICK_ACCEPT)

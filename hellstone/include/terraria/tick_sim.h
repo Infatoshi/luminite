@@ -1,8 +1,9 @@
 // Per-environment tick simulation state bound to one format-3 checkpoint.
 //
-// Load aliases the codec's typed pools and decoded packed fields. Store writes
-// random state back into the checkpoint value tree. Phase bodies must not
-// allocate. One caller-owned arena is used at load.
+// Typed members come from generated tick_sim_layout.inc. Load copies each
+// bound checkpoint value into its member once; store copies back. Unbound
+// fields stay in the retained checkpoint tree. Phase bodies must not
+// allocate. No string lookups after load.
 
 #ifndef TERRARIA_TICK_SIM_H
 #define TERRARIA_TICK_SIM_H
@@ -12,6 +13,8 @@
 
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
+
+#include "../../src/tick/tick_sim_layout.inc"
 
 enum {
     TR_TICK_ERR_UNKNOWN_PHASE = 20,
@@ -34,16 +37,26 @@ enum {
 
 typedef struct tr_tick_sim {
     tr_tick_checkpoint_t *ck;
-    tr_tick_npc_pool_t npcs;
-    tr_tick_player_pool_t players;
-    tr_tick_projectile_pool_t projectiles;
-    tr_tick_item_pool_t items;
+    tr_tick_world_t world;
+    tr_tick_player_t players[TR_TICK_SIM_PLAYER_CAP];
+    tr_tick_npc_t npcs[TR_TICK_SIM_NPC_CAP];
+    tr_tick_projectile_t projectiles[TR_TICK_SIM_PROJECTILE_CAP];
+    tr_tick_item_t items[TR_TICK_SIM_ITEM_CAP];
+    int32_t player_count;
+    int32_t npc_count;
+    int32_t projectile_count;
+    int32_t item_count;
     tr_rng_stream_t main_rand;
     tr_rng_stream_t gen_rand;
     tr_rng_call_t main_draws[TR_TICK_DRAW_CAP];
     tr_rng_call_t gen_draws[TR_TICK_DRAW_CAP];
     tr_rng_block_t main_blocks[8];
     tr_rng_block_t gen_blocks[8];
+    int32_t str_n;
+    int32_t str_used;
+    int32_t str_off[TR_TICK_SIM_STR_CAP];
+    int32_t str_len[TR_TICK_SIM_STR_CAP];
+    char str_buf[TR_TICK_SIM_STR_BYTES];
     int32_t gen_rand_seed;
     int32_t last_seed;
     char err[512];
@@ -54,32 +67,20 @@ void tr_tick_sim_init(tr_tick_sim_t *sim);
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 
-tr_ck_field_t *tr_tick_sim_section_field(tr_tick_sim_t *sim, int section, const char *name);
-tr_ck_value_t *tr_tick_sim_field_value(tr_tick_sim_t *sim, int section, const char *name);
-tr_ck_value_t *tr_tick_sim_obj_field(tr_ck_value_t *obj, const char *name);
-
-int tr_tick_sim_get_bool(tr_tick_sim_t *sim, int section, const char *name, int *out);
-int tr_tick_sim_set_bool(tr_tick_sim_t *sim, int section, const char *name, int v);
-int tr_tick_sim_get_i32(tr_tick_sim_t *sim, int section, const char *name, int32_t *out);
-int tr_tick_sim_set_i32(tr_tick_sim_t *sim, int section, const char *name, int32_t v);
-int tr_tick_sim_get_f32(tr_tick_sim_t *sim, int section, const char *name, float *out);
-int tr_tick_sim_set_f32(tr_tick_sim_t *sim, int section, const char *name, float v);
-int tr_tick_sim_get_f64(tr_tick_sim_t *sim, int section, const char *name, double *out);
-int tr_tick_sim_set_f64(tr_tick_sim_t *sim, int section, const char *name, double v);
-int tr_tick_sim_get_number(tr_tick_sim_t *sim, int section, const char *name, double *out);
-int tr_tick_sim_set_number(tr_tick_sim_t *sim, int section, const char *name, double v);
-
-int tr_tick_sim_nested_get_i32(tr_tick_sim_t *sim, int section, const char *obj,
-                               const char *field, int32_t *out);
-int tr_tick_sim_nested_set_i32(tr_tick_sim_t *sim, int section, const char *obj,
-                               const char *field, int32_t v);
-int tr_tick_sim_nested_get_bool(tr_tick_sim_t *sim, int section, const char *obj,
-                                const char *field, int *out);
-int tr_tick_sim_nested_get_f64(tr_tick_sim_t *sim, int section, const char *obj,
-                               const char *field, double *out);
-
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 
 int tr_tick_phase_time(tr_tick_sim_t *sim);
+
+int32_t tr_tick_sim_world_bound(void);
+int32_t tr_tick_sim_world_unbound(void);
+int32_t tr_tick_sim_player_bound(void);
+int32_t tr_tick_sim_player_unbound(void);
+int32_t tr_tick_sim_npc_bound(void);
+int32_t tr_tick_sim_npc_unbound(void);
+int32_t tr_tick_sim_projectile_bound(void);
+int32_t tr_tick_sim_projectile_unbound(void);
+int32_t tr_tick_sim_item_bound(void);
+int32_t tr_tick_sim_item_unbound(void);
+int32_t tr_tick_sim_unbound_count(void);
 
 #endif
