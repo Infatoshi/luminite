@@ -93,6 +93,7 @@ cases=(
     "worldgen_pass_034_mountain_caves|root|worldgen_pass_034_mountain_caves_test"
     "worldgen_pass_038_ocean_caves|root|worldgen_pass_038_ocean_caves_test"
     "worldgen_pass_039_shimmer|root|worldgen_pass_039_shimmer_test"
+    "worldgen_pass_029_underworld|root|worldgen_pass_029_underworld_test"
     "worldgen_pass_030_corruption|root|worldgen_pass_030_corruption_test"
     "worldgen_pass_041_pyramids|root|worldgen_pass_041_pyramids_test"
     "worldgen_pass_045_altars|root|worldgen_pass_045_altars_test"

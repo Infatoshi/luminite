@@ -13,7 +13,9 @@ enum {
     SB_I32_ARR = 6,
     SB_I32_PTR_ARR = 7,
     SB_LIQUID_ARR = 8,
-    SB_LIQUID_BUFFER_ARR = 9
+    SB_LIQUID_BUFFER_ARR = 9,
+    SB_CHEST_ARR = 10,
+    SB_I32_2D = 11
 };
 
 typedef struct {
@@ -100,6 +102,7 @@ static const sb_row_t k_schema_bind[] = {
     {"WorldGen.tileCounterNum", 0, SB_I32, 0, SB_OFF(tile_counter_num)},
     {"WorldGen.tileCounterX", 0, SB_I32_ARR, TR_WG_TILE_COUNTER_CAP, SB_OFF(tile_counter_x)},
     {"WorldGen.tileCounterY", 0, SB_I32_ARR, TR_WG_TILE_COUNTER_CAP, SB_OFF(tile_counter_y)},
+    {"WorldGen.trapDiag", 0, SB_I32_2D, TR_WG_TRAP_DIAG_LEN, SB_OFF(trap_diag)},
     {"WorldGen.treeBG1", 0, SB_I32, 0, SB_OFF(tree_bg1)},
     {"WorldGen.treeBG2", 0, SB_I32, 0, SB_OFF(tree_bg2)},
     {"WorldGen.treeBG3", 0, SB_I32, 0, SB_OFF(tree_bg3)},
@@ -229,6 +232,7 @@ static const sb_row_t k_schema_bind[] = {
     {"LiquidBuffer.numLiquidBuffer", 4, SB_I32, 0, SB_OFF(num_liquid_buffer)},
     {"Main.liquid", 4, SB_LIQUID_ARR, TR_WG_LIQUID_CAP, SB_OFF(liquids)},
     {"Main.liquidBuffer", 4, SB_LIQUID_BUFFER_ARR, TR_WG_LIQUID_BUFFER_CAP, SB_OFF(liquid_buffer)},
+    {"Main.chest", 3, SB_CHEST_ARR, TR_WG_CHEST_CAP, SB_OFF(chests)},
     {"WorldGen._genRandSeed", 5, SB_I32, 0, SB_OFF(gen_rand_seed)},
     {"WorldGen._lastSeed", 5, SB_I32, 0, SB_OFF(last_seed)},
 };

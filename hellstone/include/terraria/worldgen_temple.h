@@ -13,11 +13,14 @@ enum {
     TR_TEMPLE_ROOM_CAP = 100,
     TR_TILE_LIHZAHRD_BRICK = 226,
     TR_TILE_WOODEN_SPIKE = 232,
-    TR_TILE_LIHZAHRD_ALTAR = 237,
     TR_TILE_CLOSED_DOOR = 10,
     TR_WALL_LIHZAHRD = 87,
     TR_TILE_JUNGLE_GRASS_TEMPLE = 60
 };
+
+#ifndef TR_TILE_LIHZAHRD_ALTAR
+#define TR_TILE_LIHZAHRD_ALTAR 237
+#endif
 
 _Static_assert(TR_TEMPLE_ROOM_CAP == 100,
                "makeTemple Rectangle[100] room list");

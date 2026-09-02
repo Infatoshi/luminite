@@ -59,6 +59,8 @@ BIND_KINDS = {
     "SB_I32_PTR_ARR",
     "SB_LIQUID_ARR",
     "SB_LIQUID_BUFFER_ARR",
+    "SB_CHEST_ARR",
+    "SB_I32_2D",
 }
 
 BIND_SCHEMA_TYPES = {
@@ -71,6 +73,8 @@ BIND_SCHEMA_TYPES = {
     "SB_I32_PTR_ARR": (14, "System.Int32[]"),
     "SB_LIQUID_ARR": (14, "Terraria.Liquid[]"),
     "SB_LIQUID_BUFFER_ARR": (14, "Terraria.LiquidBuffer[]"),
+    "SB_CHEST_ARR": (14, "Terraria.Chest[]"),
+    "SB_I32_2D": (14, "System.Int32[,]"),
 }
 
 
@@ -401,6 +405,25 @@ def validate(mapping: dict, schema_fields: dict[str, dict], digest: str, packed:
         if packed is not None and (name, spec["bind_section"]) not in packed_keys:
             fail("%s must be packed in section %d" % (name, spec["bind_section"]))
 
+    required_object_binds = (
+        ("Main.chest", 3, "SB_CHEST_ARR"),
+        ("WorldGen.trapDiag", 0, "SB_I32_2D"),
+    )
+    for name, section, kind in required_object_binds:
+        bind_hits = [r for r in bind if r["name"] == name]
+        wr_hits = [r for r in writable if r["name"] == name]
+        inv_hits = [r for r in invariant if r["name"] == name]
+        if not bind_hits or not wr_hits:
+            fail("%s must be writable and bound" % name)
+        if inv_hits:
+            fail("%s must not be invariant" % name)
+        if int(bind_hits[0]["section"]) != section:
+            fail("%s bind section must be %d" % (name, section))
+        if bind_hits[0].get("kind") != kind:
+            fail("%s bind kind must be %s" % (name, kind))
+        if packed is not None and (name, section) not in packed_keys:
+            fail("%s must be packed in section %d" % (name, section))
+
     if packed is not None:
         classified = wr_keys | inv_keys | un_keys
         for section, names in enumerate(packed):
@@ -436,7 +459,9 @@ enum {
     SB_I32_ARR = 6,
     SB_I32_PTR_ARR = 7,
     SB_LIQUID_ARR = 8,
-    SB_LIQUID_BUFFER_ARR = 9
+    SB_LIQUID_BUFFER_ARR = 9,
+    SB_CHEST_ARR = 10,
+    SB_I32_2D = 11
 };
 
 typedef struct {
@@ -641,6 +666,56 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
         fail("Main.liquid invariant fallback did not fail closed")
     except SystemExit as e:
         if "explicit skipped writable" not in str(e) and "must not be a normal writable or invariant" not in str(e):
+            raise
+
+    chest_bind = [r for r in mapping["bind"] if r["name"] == "Main.chest"]
+    trap_bind = [r for r in mapping["bind"] if r["name"] == "WorldGen.trapDiag"]
+    if not chest_bind:
+        fail("Main.chest must be bound")
+    if chest_bind[0]["kind"] != "SB_CHEST_ARR":
+        fail("Main.chest bind kind must be SB_CHEST_ARR")
+    if BIND_SCHEMA_TYPES[chest_bind[0]["kind"]][1] != "Terraria.Chest[]":
+        fail("Main.chest bind kind must validate Terraria.Chest[]")
+    if not trap_bind:
+        fail("WorldGen.trapDiag must be bound")
+    if trap_bind[0]["kind"] != "SB_I32_2D":
+        fail("WorldGen.trapDiag bind kind must be SB_I32_2D")
+    if BIND_SCHEMA_TYPES[trap_bind[0]["kind"]][1] != "System.Int32[,]":
+        fail("WorldGen.trapDiag bind kind must validate System.Int32[,]")
+
+    bad = json.loads(json.dumps(mapping))
+    for row in bad["bind"]:
+        if row["name"] == "Main.chest":
+            row["kind"] = "SB_LIQUID_ARR"
+            break
+    try:
+        validate(bad, fields, digest, packed)
+        fail("Main.chest Liquid[] kind did not fail closed")
+    except SystemExit as e:
+        if "does not match schema" not in str(e) and "bind kind must be SB_CHEST_ARR" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    for row in bad["bind"]:
+        if row["name"] == "WorldGen.trapDiag":
+            row["kind"] = "SB_I32_ARR"
+            break
+    try:
+        validate(bad, fields, digest, packed)
+        fail("WorldGen.trapDiag Int32[] kind did not fail closed")
+    except SystemExit as e:
+        if "does not match schema" not in str(e) and "bind kind must be SB_I32_2D" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    bad["writable"] = [r for r in bad["writable"] if r["name"] != "Main.chest"]
+    bad["invariant"].append({"name": "Main.chest", "section": 3})
+    bad["bind"] = [r for r in bad["bind"] if r["name"] != "Main.chest"]
+    try:
+        validate(bad, fields, digest, packed)
+        fail("Main.chest invariant fallback did not fail closed")
+    except SystemExit as e:
+        if "must not be invariant" not in str(e) and "must be writable and bound" not in str(e):
             raise
 
     print("PASS gen_schema_inc selftest")

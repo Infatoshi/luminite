@@ -648,6 +648,13 @@
       "field": "tile_counter_y"
     },
     {
+      "name": "WorldGen.trapDiag",
+      "section": 0,
+      "kind": "SB_I32_2D",
+      "count": "TR_WG_TRAP_DIAG_LEN",
+      "field": "trap_diag"
+    },
+    {
       "name": "WorldGen.treeBG1",
       "section": 0,
       "kind": "SB_I32",
@@ -1551,6 +1558,13 @@
       "field": "liquid_buffer"
     },
     {
+      "name": "Main.chest",
+      "section": 3,
+      "kind": "SB_CHEST_ARR",
+      "count": "TR_WG_CHEST_CAP",
+      "field": "chests"
+    },
+    {
       "name": "WorldGen._genRandSeed",
       "section": 5,
       "kind": "SB_I32",
@@ -2119,6 +2133,10 @@
       "section": 0
     },
     {
+      "name": "Main.chest",
+      "section": 3
+    },
+    {
       "name": "Main.cloudAlpha",
       "section": 0
     },
@@ -2376,6 +2394,10 @@
     },
     {
       "name": "WorldGen.tileCounterY",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.trapDiag",
       "section": 0
     },
     {
@@ -3719,10 +3741,6 @@
       "section": 0
     },
     {
-      "name": "WorldGen.trapDiag",
-      "section": 0
-    },
-    {
       "name": "WorldGen.treeShakeX",
       "section": 0
     },
@@ -3813,10 +3831,6 @@
     {
       "name": "GenVars.orePatchX",
       "section": 1
-    },
-    {
-      "name": "Main.chest",
-      "section": 3
     },
     {
       "name": "Main.item",

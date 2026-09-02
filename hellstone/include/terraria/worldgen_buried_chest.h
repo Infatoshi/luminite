@@ -11,8 +11,8 @@
  *   Main.chest = new Chest[8000]         Main.cs:1288
  *   Chest.maxItems = 40                  Chest.cs:82
  *
- * Chest storage is the caller-owned workspace. Main.chest is checkpoint
- * section 3 and is not a sim field yet. See integration_requirements.
+ * Chest storage is the sim-owned workspace at sim->chests. Main.chest is
+ * checkpoint section 3, bound as occupied/x/y/item[40] type/stack/prefix.
  *
  * Pass execution does not heap-allocate. Secret-seed modes return
  * TR_WG_ERR_UNIMPLEMENTED from AddBuriedChest and the dungeon loot
@@ -32,9 +32,12 @@ enum {
     TR_TILE_CONTAINERS = 21,
     TR_TILE_CONTAINERS2 = 467,
     TR_TILE_ALTAR = 26,
-    TR_TILE_LIHZAHRD_ALTAR = 237,
     TR_DUNGEON_SPECIAL_CHESTS = 5
 };
+
+#ifndef TR_TILE_LIHZAHRD_ALTAR
+#define TR_TILE_LIHZAHRD_ALTAR 237
+#endif
 
 _Static_assert(TR_WG_CHEST_CAP == 8000, "Main.chest length is 8000");
 _Static_assert(TR_WG_CHEST_ITEMS == 40, "Chest.maxItems is 40");

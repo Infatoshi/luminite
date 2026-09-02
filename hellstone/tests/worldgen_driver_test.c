@@ -24,12 +24,11 @@ static int map_jungle_hut(int32_t hut)
     return hut;
 }
 
-/* Exact supported set after wave4 (gamer) integration: 0-28, 30-31, 33-42, 44-47, 49, 51, 55, 56, 57, 58;
- * previously after wave3: 0-28, 30-31, 33-42, 44-47,
- * 49, 92, 96. Forty-eight IDs. No extra ID may pass. */
+/* Exact supported set after pass 29: 0-31, 33-42, 44-47, 49, 51, 55, 56, 57, 58,
+ * 92, 96. Fifty-four IDs. No extra ID may pass. */
 static int expected_supported(int32_t id)
 {
-    if (id >= 0 && id <= 28)
+    if (id >= 0 && id <= 31)
         return 1;
     switch (id) {
     case 30:
@@ -121,7 +120,7 @@ static int test_registry(void)
             if (want)
                 supported_count++;
         }
-        CHECK(supported_count == 53);
+        CHECK(supported_count == 54);
     }
     CHECK(tr_worldgen_pass_supported(-1) == 0);
     CHECK(tr_worldgen_pass_supported(107) == 0);

@@ -67,6 +67,10 @@ enum {
     /* WorldGen.tileCounterMax is 20. tileCounterX/Y are new int[tileCounterMax].
      * tileCounterNext also clips to Main.maxTilesX/Y from identity. */
     TR_WG_TILE_COUNTER_CAP = 20,
+    /* WorldGen.trapDiag is new int[4, 2]. */
+    TR_WG_TRAP_DIAG_N0 = 4,
+    TR_WG_TRAP_DIAG_N1 = 2,
+    TR_WG_TRAP_DIAG_LEN = 8,
     /* Fixed preallocation covers hardened worlds through 8400 by 2400. */
     TR_WG_LOAD_ARENA_BYTES = 512 * 1024 * 1024,
     TR_WG_HARDENED_MAX_TILES_X = 8400,
@@ -209,6 +213,7 @@ typedef struct tr_worldgen_sim {
     int32_t tile_counter_num;
     int32_t tile_counter_x[TR_WG_TILE_COUNTER_CAP];
     int32_t tile_counter_y[TR_WG_TILE_COUNTER_CAP];
+    int32_t trap_diag[TR_WG_TRAP_DIAG_N0][TR_WG_TRAP_DIAG_N1];
 
     tr_liquid_state_t liquid;
     tr_worldgen_liquid_t *liquids;
@@ -489,7 +494,8 @@ typedef struct tr_worldgen_sim {
     struct tr_worldgen_lakes_workspace *lakes;
 
     /* Main.chest. Heap storage is filled in sim_init and released in sim_free.
-     * Pass execution only uses these slots. Chest.maxItems is 40. */
+     * Pass execution only uses these slots. Chest.maxItems is 40. Bound subset
+     * is occupied, x, y, and item[40] type/stack/prefix. */
     struct tr_worldgen_buried_chest_workspace *chests;
 } tr_worldgen_sim_t;
 
@@ -501,6 +507,12 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).tile_counter_x)
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).tile_counter_y)
                    == (size_t)TR_WG_TILE_COUNTER_CAP * sizeof(int32_t),
                "tileCounterY visit workspace is tileCounterMax ints");
+_Static_assert(TR_WG_TRAP_DIAG_N0 == 4 && TR_WG_TRAP_DIAG_N1 == 2
+                   && TR_WG_TRAP_DIAG_LEN == 8,
+               "WorldGen.trapDiag is int[4,2]");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).trap_diag)
+                   == (size_t)TR_WG_TRAP_DIAG_LEN * sizeof(int32_t),
+               "trapDiag is a fixed 4 by 2 int array");
 _Static_assert(TR_WG_HARDENED_MAX_TILES_X == 8400
                    && TR_WG_HARDENED_MAX_TILES_Y == 2400,
                "hardened world cap is 8400 by 2400");

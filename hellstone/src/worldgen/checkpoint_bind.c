@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "terraria/worldgen_sim.h"
+#include "terraria/worldgen_buried_chest.h"
 
 #include <limits.h>
 #include <stdarg.h>
@@ -500,6 +501,280 @@ static int apply_typed_object_array(void *arr, const tr_ck_value_t *v,
     return TR_WG_OK;
 }
 
+static int chest_item_tsp(const tr_ck_value_t *item, int32_t *type, int32_t *stack,
+                          int32_t *prefix)
+{
+    const tr_ck_value_t *t;
+    const tr_ck_value_t *s;
+    const tr_ck_value_t *p;
+
+    if (item == NULL)
+        return TR_WG_ERR_INVAL;
+    if (item->kind == TR_CK_KIND_NULL) {
+        *type = 0;
+        *stack = 0;
+        *prefix = 0;
+        return TR_WG_OK;
+    }
+    if (item->kind != TR_CK_KIND_OBJECT)
+        return TR_WG_ERR_INVAL;
+    if (item->u.object.type_name && !clr_eq(item->u.object.type_name, "Terraria.Item"))
+        return TR_WG_ERR_INVAL;
+    t = find_object_field(item, "type");
+    s = find_object_field(item, "stack");
+    p = find_object_field(item, "prefix");
+    if (!t || !s || !p)
+        return TR_WG_ERR_INVAL;
+    if (t->kind != TR_CK_KIND_I32 || s->kind != TR_CK_KIND_I32
+        || p->kind != TR_CK_KIND_I32)
+        return TR_WG_ERR_INVAL;
+    *type = t->u.i32;
+    *stack = s->u.i32;
+    *prefix = p->u.i32;
+    return TR_WG_OK;
+}
+
+static int apply_chest_slot(tr_worldgen_chest_slot_t *slot, const tr_ck_value_t *v)
+{
+    const tr_ck_value_t *x;
+    const tr_ck_value_t *y;
+    const tr_ck_value_t *items;
+    int32_t i;
+
+    if (slot == NULL || v == NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->kind == TR_CK_KIND_NULL) {
+        slot->occupied = 0;
+        slot->x = 0;
+        slot->y = 0;
+        for (i = 0; i < TR_WG_CHEST_ITEMS; i++) {
+            slot->item[i].type = 0;
+            slot->item[i].stack = 0;
+            slot->item[i].prefix = 0;
+        }
+        return TR_WG_OK;
+    }
+    if (v->kind != TR_CK_KIND_OBJECT)
+        return TR_WG_ERR_INVAL;
+    if (v->u.object.type_name && !clr_eq(v->u.object.type_name, "Terraria.Chest"))
+        return TR_WG_ERR_INVAL;
+    x = find_object_field(v, "x");
+    y = find_object_field(v, "y");
+    items = find_object_field(v, "item");
+    if (!x || !y || !items)
+        return TR_WG_ERR_INVAL;
+    if (x->kind != TR_CK_KIND_I32 || y->kind != TR_CK_KIND_I32)
+        return TR_WG_ERR_INVAL;
+    if (items->kind != TR_CK_KIND_ARRAY)
+        return TR_WG_ERR_INVAL;
+    if (items->u.seq.type_name && !clr_eq(items->u.seq.type_name, "Terraria.Item[]"))
+        return TR_WG_ERR_INVAL;
+    if (items->n != TR_WG_CHEST_ITEMS)
+        return TR_WG_ERR_INVAL;
+    if (items->n > 0 && items->u.seq.items == NULL)
+        return TR_WG_ERR_INVAL;
+    slot->occupied = 1;
+    slot->x = x->u.i32;
+    slot->y = y->u.i32;
+    for (i = 0; i < TR_WG_CHEST_ITEMS; i++) {
+        int rc = chest_item_tsp(&items->u.seq.items[i], &slot->item[i].type,
+                                &slot->item[i].stack, &slot->item[i].prefix);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+static int apply_chest_array(tr_worldgen_buried_chest_workspace_t *ws,
+                             const tr_ck_value_t *v, const sb_row_t *row)
+{
+    int32_t i;
+
+    if (ws == NULL || row == NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->kind != TR_CK_KIND_ARRAY)
+        return TR_WG_ERR_INVAL;
+    if (!clr_eq(v->u.seq.type_name, "Terraria.Chest[]"))
+        return TR_WG_ERR_INVAL;
+    if (v->n > (int32_t)row->count)
+        return TR_WG_ERR_OVERFLOW;
+    if (v->n != (int32_t)row->count)
+        return TR_WG_ERR_INVAL;
+    if (v->n > 0 && v->u.seq.items == NULL)
+        return TR_WG_ERR_INVAL;
+    for (i = 0; i < v->n; i++) {
+        int rc = apply_chest_slot(&ws->chests[i], &v->u.seq.items[i]);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+static int match_chest_slot(const tr_worldgen_chest_slot_t *slot,
+                            const tr_ck_value_t *v, const char *name, int32_t i,
+                            FILE *diff)
+{
+    const tr_ck_value_t *x;
+    const tr_ck_value_t *y;
+    const tr_ck_value_t *items;
+    int32_t j;
+
+    if (v->kind == TR_CK_KIND_NULL) {
+        if (slot->occupied)
+            return report(diff, "mismatch %s[%d] expected=null actual=occupied x=%d y=%d",
+                          name, (int)i, (int)slot->x, (int)slot->y);
+        return TR_WG_OK;
+    }
+    if (v->kind != TR_CK_KIND_OBJECT)
+        return report(diff, "mismatch %s[%d] kind", name, (int)i);
+    if (v->u.object.type_name && !clr_eq(v->u.object.type_name, "Terraria.Chest"))
+        return report(diff, "mismatch %s[%d] clr_type", name, (int)i);
+    if (!slot->occupied)
+        return report(diff, "mismatch %s[%d] expected=occupied actual=null",
+                      name, (int)i);
+    x = find_object_field(v, "x");
+    y = find_object_field(v, "y");
+    items = find_object_field(v, "item");
+    if (!x || !y || !items || x->kind != TR_CK_KIND_I32 || y->kind != TR_CK_KIND_I32)
+        return report(diff, "mismatch %s[%d] layout", name, (int)i);
+    if (slot->x != x->u.i32)
+        return report(diff, "mismatch %s[%d].x expected=%d actual=%d",
+                      name, (int)i, (int)x->u.i32, (int)slot->x);
+    if (slot->y != y->u.i32)
+        return report(diff, "mismatch %s[%d].y expected=%d actual=%d",
+                      name, (int)i, (int)y->u.i32, (int)slot->y);
+    if (items->kind != TR_CK_KIND_ARRAY)
+        return report(diff, "mismatch %s[%d].item kind", name, (int)i);
+    if (items->u.seq.type_name && !clr_eq(items->u.seq.type_name, "Terraria.Item[]"))
+        return report(diff, "mismatch %s[%d].item clr_type", name, (int)i);
+    if (items->n != TR_WG_CHEST_ITEMS)
+        return report(diff, "mismatch %s[%d].item length expected=%d actual=%d",
+                      name, (int)i, TR_WG_CHEST_ITEMS, (int)items->n);
+    if (items->n > 0 && items->u.seq.items == NULL)
+        return report(diff, "mismatch %s[%d].item missing items", name, (int)i);
+    for (j = 0; j < TR_WG_CHEST_ITEMS; j++) {
+        int32_t type;
+        int32_t stack;
+        int32_t prefix;
+
+        if (chest_item_tsp(&items->u.seq.items[j], &type, &stack, &prefix)
+            != TR_WG_OK)
+            return report(diff, "mismatch %s[%d].item[%d] layout", name, (int)i,
+                          (int)j);
+        if (slot->item[j].type != type)
+            return report(diff,
+                          "mismatch %s[%d].item[%d].type expected=%d actual=%d",
+                          name, (int)i, (int)j, (int)type,
+                          (int)slot->item[j].type);
+        if (slot->item[j].stack != stack)
+            return report(diff,
+                          "mismatch %s[%d].item[%d].stack expected=%d actual=%d",
+                          name, (int)i, (int)j, (int)stack,
+                          (int)slot->item[j].stack);
+        if (slot->item[j].prefix != prefix)
+            return report(diff,
+                          "mismatch %s[%d].item[%d].prefix expected=%d actual=%d",
+                          name, (int)i, (int)j, (int)prefix,
+                          (int)slot->item[j].prefix);
+    }
+    return TR_WG_OK;
+}
+
+static int match_chest_array(const tr_worldgen_buried_chest_workspace_t *ws,
+                             const tr_ck_value_t *v, const sb_row_t *row,
+                             FILE *diff)
+{
+    int32_t i;
+
+    if (ws == NULL)
+        return report(diff, "mismatch %s missing native storage", row->name);
+    if (v->kind != TR_CK_KIND_ARRAY)
+        return report(diff, "mismatch %s kind", row->name);
+    if (!clr_eq(v->u.seq.type_name, "Terraria.Chest[]"))
+        return report(diff, "mismatch %s clr_type", row->name);
+    if (v->n > (int32_t)row->count)
+        return report(diff, "mismatch %s overflow expected_cap=%d actual=%d",
+                      row->name, (int)row->count, (int)v->n);
+    if (v->n != (int32_t)row->count)
+        return report(diff, "mismatch %s length", row->name);
+    if (v->n > 0 && v->u.seq.items == NULL)
+        return report(diff, "mismatch %s missing items", row->name);
+    for (i = 0; i < v->n; i++) {
+        int rc = match_chest_slot(&ws->chests[i], &v->u.seq.items[i], row->name,
+                                  i, diff);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+static int apply_i32_2d(int32_t *arr, const tr_ck_value_t *v, const sb_row_t *row,
+                        int32_t n0, int32_t n1)
+{
+    int32_t i;
+    int32_t want;
+
+    if (arr == NULL || row == NULL || n0 <= 0 || n1 <= 0)
+        return TR_WG_ERR_INVAL;
+    want = n0 * n1;
+    if (v->kind != TR_CK_KIND_ARRAY)
+        return TR_WG_ERR_INVAL;
+    if (v->u.seq.type_name && !clr_eq(v->u.seq.type_name, "System.Int32[,]"))
+        return TR_WG_ERR_INVAL;
+    if (v->u.seq.rank != 2 || v->u.seq.lengths == NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->u.seq.lengths[0] != n0 || v->u.seq.lengths[1] != n1)
+        return TR_WG_ERR_INVAL;
+    if (v->n > (int32_t)row->count)
+        return TR_WG_ERR_OVERFLOW;
+    if (v->n != want || want != (int32_t)row->count)
+        return TR_WG_ERR_INVAL;
+    if (v->n > 0 && v->u.seq.items == NULL)
+        return TR_WG_ERR_INVAL;
+    for (i = 0; i < v->n; i++) {
+        if (v->u.seq.items[i].kind != TR_CK_KIND_I32)
+            return TR_WG_ERR_INVAL;
+        arr[i] = v->u.seq.items[i].u.i32;
+    }
+    return TR_WG_OK;
+}
+
+static int match_i32_2d(const int32_t *arr, const tr_ck_value_t *v,
+                        const sb_row_t *row, int32_t n0, int32_t n1, FILE *diff)
+{
+    int32_t i;
+    int32_t want;
+
+    if (arr == NULL)
+        return report(diff, "mismatch %s missing native storage", row->name);
+    want = n0 * n1;
+    if (v->kind != TR_CK_KIND_ARRAY)
+        return report(diff, "mismatch %s kind", row->name);
+    if (v->u.seq.type_name && !clr_eq(v->u.seq.type_name, "System.Int32[,]"))
+        return report(diff, "mismatch %s clr_type", row->name);
+    if (v->u.seq.rank != 2 || v->u.seq.lengths == NULL)
+        return report(diff, "mismatch %s rank", row->name);
+    if (v->u.seq.lengths[0] != n0 || v->u.seq.lengths[1] != n1)
+        return report(diff, "mismatch %s shape expected=%d,%d actual=%d,%d",
+                      row->name, (int)n0, (int)n1, (int)v->u.seq.lengths[0],
+                      (int)v->u.seq.lengths[1]);
+    if (v->n > (int32_t)row->count)
+        return report(diff, "mismatch %s overflow expected_cap=%d actual=%d",
+                      row->name, (int)row->count, (int)v->n);
+    if (v->n != want || want != (int32_t)row->count)
+        return report(diff, "mismatch %s length", row->name);
+    if (v->n > 0 && v->u.seq.items == NULL)
+        return report(diff, "mismatch %s missing items", row->name);
+    for (i = 0; i < v->n; i++) {
+        if (v->u.seq.items[i].kind != TR_CK_KIND_I32
+            || arr[i] != v->u.seq.items[i].u.i32)
+            return report(diff, "mismatch %s[%d,%d] expected=%d actual=%d",
+                          row->name, (int)(i / n1), (int)(i % n1),
+                          (int)v->u.seq.items[i].u.i32, (int)arr[i]);
+    }
+    return TR_WG_OK;
+}
+
 static int match_typed_object_array(const void *arr, const tr_ck_value_t *v,
                                     const sb_row_t *row, const char *array_clr,
                                     const char *elem_clr, const char *const *names,
@@ -646,6 +921,14 @@ static int apply_row(tr_worldgen_sim_t *sim, const tr_ck_value_t *v, const sb_ro
                                         k_liquid_buffer_fields, 2,
                                         sizeof(tr_worldgen_liquid_buffer_t));
     }
+    if (row->kind == SB_CHEST_ARR) {
+        return apply_chest_array(*(tr_worldgen_buried_chest_workspace_t **)p, v,
+                                 row);
+    }
+    if (row->kind == SB_I32_2D) {
+        return apply_i32_2d((int32_t *)p, v, row, TR_WG_TRAP_DIAG_N0,
+                            TR_WG_TRAP_DIAG_N1);
+    }
     return TR_WG_ERR_INVAL;
 }
 
@@ -745,6 +1028,15 @@ static int match_row(const tr_worldgen_sim_t *sim, const tr_ck_value_t *v,
             *(const tr_worldgen_liquid_buffer_t *const *)p, v, row,
             "Terraria.LiquidBuffer[]", "Terraria.LiquidBuffer",
             k_liquid_buffer_fields, 2, sizeof(tr_worldgen_liquid_buffer_t), diff);
+    }
+    if (row->kind == SB_CHEST_ARR) {
+        return match_chest_array(
+            *(const tr_worldgen_buried_chest_workspace_t *const *)p, v, row,
+            diff);
+    }
+    if (row->kind == SB_I32_2D) {
+        return match_i32_2d((const int32_t *)p, v, row, TR_WG_TRAP_DIAG_N0,
+                            TR_WG_TRAP_DIAG_N1, diff);
     }
     return report(diff, "mismatch %s unsupported bind kind", row->name);
 }
@@ -2141,7 +2433,8 @@ static int selftest_rows(FILE *out)
             }
             ptr_store[0] = 1;
             field_bytes = 0;
-        } else if (row->kind == SB_LIQUID_ARR || row->kind == SB_LIQUID_BUFFER_ARR) {
+        } else if (row->kind == SB_LIQUID_ARR || row->kind == SB_LIQUID_BUFFER_ARR
+                   || row->kind == SB_CHEST_ARR || row->kind == SB_I32_2D) {
             continue;
         } else {
             return TR_WG_ERR_INVAL;
@@ -2385,6 +2678,213 @@ static int selftest_liquid_arrays(FILE *out)
         return TR_WG_ERR_MISMATCH;
     }
     free(items);
+    tr_worldgen_sim_free(&sim);
+    return TR_WG_OK;
+}
+
+static int selftest_chest_and_trapdiag(FILE *out)
+{
+    tr_worldgen_identity_t id;
+    tr_worldgen_sim_t sim;
+    tr_ck_value_t value;
+    tr_ck_value_t *items;
+    tr_ck_value_t trap_items[TR_WG_TRAP_DIAG_LEN];
+    int32_t trap_len[2];
+    sb_row_t row;
+    int32_t i;
+    const char *item_names[3] = { "prefix", "stack", "type" };
+    tr_ck_value_t item_fields[3];
+    tr_ck_value_t item_obj;
+    tr_ck_value_t item_arr_items[TR_WG_CHEST_ITEMS];
+    tr_ck_value_t item_arr;
+    const char *chest_names[3] = { "item", "x", "y" };
+    tr_ck_value_t chest_fields[3];
+    tr_ck_value_t chest_obj;
+
+    tr_worldgen_identity_default(&id);
+    if (tr_worldgen_sim_init(&sim, &id) != TR_WG_OK)
+        return TR_WG_ERR_INVAL;
+
+    memset(&row, 0, sizeof(row));
+    row.name = "Main.chest";
+    row.section = 3;
+    row.kind = SB_CHEST_ARR;
+    row.count = (uint16_t)TR_WG_CHEST_CAP;
+    row.offset = offsetof(tr_worldgen_sim_t, chests);
+    memset(&value, 0, sizeof(value));
+    value.kind = TR_CK_KIND_ARRAY;
+    value.n = TR_WG_CHEST_CAP + 1;
+    value.u.seq.type_name = "Terraria.Chest[]";
+    value.u.seq.items = &chest_obj;
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_OVERFLOW) {
+        if (out)
+            fprintf(out, "FAIL Main.chest capacity overflow did not fail closed\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+
+    value.n = TR_WG_CHEST_CAP;
+    value.u.seq.type_name = "Terraria.Liquid[]";
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_INVAL) {
+        if (out)
+            fprintf(out, "FAIL Main.chest wrong CLR did not fail closed\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+
+    items = (tr_ck_value_t *)calloc((size_t)TR_WG_CHEST_CAP, sizeof(*items));
+    if (items == NULL) {
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_INVAL;
+    }
+    for (i = 0; i < TR_WG_CHEST_CAP; i++) {
+        memset(&items[i], 0, sizeof(items[i]));
+        items[i].kind = TR_CK_KIND_NULL;
+    }
+    value.u.seq.type_name = "Terraria.Chest[]";
+    value.u.seq.items = items;
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL Main.chest null load/match\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.chests->chests[0].occupied = 1;
+    sim.chests->chests[0].x = 1;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_ERR_MISMATCH) {
+        if (out)
+            fprintf(out, "FAIL Main.chest occupation mutation did not mismatch\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.chests->chests[0].occupied = 0;
+    sim.chests->chests[0].x = 0;
+
+    memset(&item_fields, 0, sizeof(item_fields));
+    item_fields[0].kind = TR_CK_KIND_I32;
+    item_fields[0].u.i32 = 0;
+    item_fields[1].kind = TR_CK_KIND_I32;
+    item_fields[1].u.i32 = 0;
+    item_fields[2].kind = TR_CK_KIND_I32;
+    item_fields[2].u.i32 = 48;
+    memset(&item_obj, 0, sizeof(item_obj));
+    item_obj.kind = TR_CK_KIND_OBJECT;
+    item_obj.n = 3;
+    item_obj.u.object.type_name = "Terraria.Item";
+    item_obj.u.object.names = item_names;
+    item_obj.u.object.fields = item_fields;
+    for (i = 0; i < TR_WG_CHEST_ITEMS; i++) {
+        memset(&item_arr_items[i], 0, sizeof(item_arr_items[i]));
+        item_arr_items[i].kind = TR_CK_KIND_NULL;
+    }
+    item_arr_items[0] = item_obj;
+    memset(&item_arr, 0, sizeof(item_arr));
+    item_arr.kind = TR_CK_KIND_ARRAY;
+    item_arr.n = TR_WG_CHEST_ITEMS;
+    item_arr.u.seq.type_name = "Terraria.Item[]";
+    item_arr.u.seq.items = item_arr_items;
+    memset(&chest_fields, 0, sizeof(chest_fields));
+    chest_fields[0] = item_arr;
+    chest_fields[1].kind = TR_CK_KIND_I32;
+    chest_fields[1].u.i32 = 10;
+    chest_fields[2].kind = TR_CK_KIND_I32;
+    chest_fields[2].u.i32 = 20;
+    memset(&chest_obj, 0, sizeof(chest_obj));
+    chest_obj.kind = TR_CK_KIND_OBJECT;
+    chest_obj.n = 3;
+    chest_obj.u.object.type_name = "Terraria.Chest";
+    chest_obj.u.object.names = chest_names;
+    chest_obj.u.object.fields = chest_fields;
+    items[0] = chest_obj;
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL Main.chest occupied load/match\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    if (!sim.chests->chests[0].occupied || sim.chests->chests[0].x != 10
+        || sim.chests->chests[0].y != 20
+        || sim.chests->chests[0].item[0].type != 48) {
+        if (out)
+            fprintf(out, "FAIL Main.chest occupied fields not applied\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.chests->chests[0].item[0].type = 49;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_ERR_MISMATCH) {
+        if (out)
+            fprintf(out, "FAIL Main.chest item type mutation did not mismatch\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    free(items);
+
+    memset(&row, 0, sizeof(row));
+    row.name = "WorldGen.trapDiag";
+    row.section = 0;
+    row.kind = SB_I32_2D;
+    row.count = (uint16_t)TR_WG_TRAP_DIAG_LEN;
+    row.offset = offsetof(tr_worldgen_sim_t, trap_diag);
+    trap_len[0] = TR_WG_TRAP_DIAG_N0;
+    trap_len[1] = TR_WG_TRAP_DIAG_N1;
+    for (i = 0; i < TR_WG_TRAP_DIAG_LEN; i++) {
+        memset(&trap_items[i], 0, sizeof(trap_items[i]));
+        trap_items[i].kind = TR_CK_KIND_I32;
+        trap_items[i].u.i32 = 0;
+    }
+    memset(&value, 0, sizeof(value));
+    value.kind = TR_CK_KIND_ARRAY;
+    value.n = TR_WG_TRAP_DIAG_LEN + 1;
+    value.u.seq.type_name = "System.Int32[,]";
+    value.u.seq.rank = 2;
+    value.u.seq.lengths = trap_len;
+    value.u.seq.items = trap_items;
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_OVERFLOW
+        && apply_row(&sim, &value, &row) != TR_WG_ERR_INVAL) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.trapDiag overflow did not fail closed\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    value.n = TR_WG_TRAP_DIAG_LEN;
+    value.u.seq.type_name = "System.Int32[]";
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_INVAL) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.trapDiag Int32[] kind did not fail closed\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    value.u.seq.type_name = "System.Int32[,]";
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.trapDiag zero load/match\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.trap_diag[0][0] = 9;
+    sim.trap_diag[0][1] = 8;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_ERR_MISMATCH) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.trapDiag mutation did not mismatch\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    trap_items[0].u.i32 = 9;
+    trap_items[1].u.i32 = 8;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.trapDiag 9,8 match\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
     tr_worldgen_sim_free(&sim);
     return TR_WG_OK;
 }
@@ -3252,6 +3752,12 @@ int tr_worldgen_matcher_selftest(FILE *out)
     if (rc != TR_WG_OK) {
         if (out)
             fprintf(out, "FAIL matcher liquid-array selftest rc=%d\n", rc);
+        return TR_WG_ERR_MISMATCH;
+    }
+    rc = selftest_chest_and_trapdiag(out);
+    if (rc != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL matcher chest/trapDiag selftest rc=%d\n", rc);
         return TR_WG_ERR_MISMATCH;
     }
     rc = selftest_island_arrays(out);
