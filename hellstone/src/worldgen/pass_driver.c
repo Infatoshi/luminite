@@ -53,6 +53,9 @@
 #include "terraria/worldgen_pass_055_waterfalls.h"
 #include "terraria/worldgen_pass_057_wall_variety.h"
 #include "terraria/worldgen_pass_056_ice.h"
+#include "terraria/worldgen_pass_052_oasis.h"
+#include "terraria/worldgen_pass_053_shell_piles.h"
+#include "terraria/worldgen_pass_073_hellforge.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 
 #include <stdio.h>
@@ -94,6 +97,16 @@ static int pass_047_jungle_temple(tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     memset(&ws, 0, sizeof(ws));
     return tr_worldgen_pass_047_jungle_temple(sim, &ws);
+}
+
+static int pass_052_oasis(tr_worldgen_sim_t *sim)
+{
+    tr_worldgen_oasis_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    return tr_worldgen_pass_052_oasis(sim, &ws);
 }
 
 static int pass_049_jungle_chests(tr_worldgen_sim_t *sim)
@@ -510,6 +523,9 @@ static void ensure_table(void)
     g_table[51].fn = tr_worldgen_pass_051_remove_water_from_sand;
     g_table[55].fn = tr_worldgen_pass_055_waterfalls;
     g_table[56].fn = tr_worldgen_pass_056_ice;
+    g_table[52].fn = pass_052_oasis;
+    g_table[53].fn = tr_worldgen_pass_053_shell_piles;
+    g_table[73].fn = tr_worldgen_pass_073_hellforge;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[92].fn = tr_worldgen_pass_mushrooms;

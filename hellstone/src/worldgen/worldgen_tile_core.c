@@ -37,9 +37,6 @@ typedef struct tr_tile_frame_ctx {
     bool merge_left;
     bool merge_right;
     int32_t reframe_count;
-    /* SquareTileFrame (WorldGen.cs 59379) continues after an unsupported
-     * cardinal. Public TileFrame stays fail-closed. */
-    int skip_unimp_reframe;
 } tr_tile_frame_ctx_t;
 
 static int require_sim(const tr_worldgen_sim_t *sim)
@@ -1251,23 +1248,15 @@ static int maybe_reframe_cardinals(tr_worldgen_sim_t *sim,
 
         /* WorldGen.cs 64381-64391 cardinal reframe. */
         rc = tile_frame(sim, ctx, i - 1, j, 0);
-        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
-            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         rc = tile_frame(sim, ctx, i + 1, j, 0);
-        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
-            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         rc = tile_frame(sim, ctx, i, j - 1, 0);
-        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
-            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         rc = tile_frame(sim, ctx, i, j + 1, 0);
-        if (rc == TR_WG_ERR_UNIMPLEMENTED && ctx->skip_unimp_reframe)
-            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
         ctx->merge_up = mu;
@@ -3120,17 +3109,12 @@ int tr_worldgen_reset_to_type_preserve_ore(tr_worldgen_sim_t *sim, int32_t x,
     return TR_WG_OK;
 }
 
-/* WorldGen.cs 59379-59390. Unsupported cells in the 9-neighborhood skip
- * (oracle TileFrame catch); a supported center still frames. */
+/* WorldGen.cs 59379-59390. Every cell of the 9-neighborhood stays
+ * fail-closed: an unsupported frame center is an error, not a skip. */
 static int square_cell(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                        int32_t x, int32_t y, int reset_frame)
 {
-    int rc;
-
-    rc = tile_frame(sim, ctx, x, y, reset_frame);
-    if (rc == TR_WG_ERR_UNIMPLEMENTED)
-        return TR_WG_OK;
-    return rc;
+    return tile_frame(sim, ctx, x, y, reset_frame);
 }
 
 int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
@@ -3143,7 +3127,6 @@ int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc != TR_WG_OK)
         return rc;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.skip_unimp_reframe = 1;
     rc = square_cell(sim, &ctx, i - 1, j - 1, 0);
     if (rc < 0)
         return rc;
