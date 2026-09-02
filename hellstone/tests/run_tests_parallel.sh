@@ -110,6 +110,12 @@ cases=(
     "npc_helper|hellstone|npc_helper_test"
     "tables_projectile_defaults|hellstone|tables_projectile_defaults_test"
     "tables_recipes|hellstone|tables_recipes_test"
+    "tables_npc_drops|hellstone|tables_npc_drops_test"
+    "tables_shops|hellstone|tables_shops_test"
+    "tables_main_static|hellstone|tables_main_static_test"
+    "tables_proj_sets|hellstone|tables_proj_sets_test"
+    "tables_item_sets|hellstone|tables_item_sets_test"
+    "tables_npc_sets|hellstone|tables_npc_sets_test"
     "tile_query_fuzz|hellstone|tile_query_fuzz_test"
 )
 
