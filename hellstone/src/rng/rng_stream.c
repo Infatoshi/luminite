@@ -1,5 +1,7 @@
 #include "terraria/rng_stream.h"
 
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define TR_RNG_FNV_OFFSET UINT64_C(14695981039346656037)
@@ -32,10 +34,115 @@ static uint64_t f64_bits(double x)
     return bits;
 }
 
+static int g_detail_inited;
+static int g_detail_on;
+static uint64_t g_detail_lo;
+static uint64_t g_detail_hi;
+static FILE *g_detail_fp;
+static const char *g_scope_stack[32];
+static int g_scope_n;
+
+static void detail_init(void)
+{
+    const char *env;
+    const char *comma;
+    const char *comma2;
+    char *end;
+    unsigned long long lo;
+    unsigned long long hi;
+
+    if (g_detail_inited)
+        return;
+    g_detail_inited = 1;
+    env = getenv("TR_WG_RNG_DETAIL");
+    if (env == NULL || env[0] == 0)
+        return;
+    comma = strchr(env, ',');
+    if (comma == NULL)
+        return;
+    comma2 = strchr(comma + 1, ',');
+    if (comma2 == NULL || comma2[1] == 0)
+        return;
+    lo = strtoull(env, &end, 10);
+    if (end != comma)
+        return;
+    hi = strtoull(comma + 1, &end, 10);
+    if (end != comma2)
+        return;
+    g_detail_fp = fopen(comma2 + 1, "w");
+    if (g_detail_fp == NULL)
+        return;
+    g_detail_lo = (uint64_t)lo;
+    g_detail_hi = (uint64_t)hi;
+    g_detail_on = 1;
+}
+
+static const char *op_method(uint8_t op)
+{
+    switch (op) {
+    case TR_RNG_OP_NEXT:
+        return "Next()";
+    case TR_RNG_OP_NEXT_MAX:
+        return "Next(max)";
+    case TR_RNG_OP_NEXT_RANGE:
+        return "Next(min,max)";
+    case TR_RNG_OP_NEXT_DOUBLE:
+        return "NextDouble";
+    case TR_RNG_OP_NEXT_BYTES:
+        return "NextBytes";
+    default:
+        return "op";
+    }
+}
+
+static void write_detail(const tr_rng_stream_t *s, uint8_t op, int32_t arg0,
+                         int32_t arg1, int32_t result_i32, uint64_t result_bits,
+                         uint64_t draws)
+{
+    uint64_t draw_hi;
+    uint64_t draw_lo;
+    const char *scope;
+
+    if (!g_detail_on || s->stream_id != (uint8_t)TR_RNG_STREAM_GEN || draws == 0)
+        return;
+    draw_hi = s->draw_count;
+    draw_lo = draw_hi >= draws ? draw_hi - draws + 1u : 0u;
+    if (draw_hi < g_detail_lo || draw_lo > g_detail_hi)
+        return;
+    scope = g_scope_n > 0 ? g_scope_stack[g_scope_n - 1] : "";
+    fprintf(g_detail_fp,
+            "{\"draw\":%llu,\"draw_lo\":%llu,\"draws\":%llu,\"method\":\"%s\","
+            "\"arg0\":%d,\"arg1\":%d,\"result\":%d,\"result_bits\":\"%016llx\","
+            "\"scope\":\"%s\"}\n",
+            (unsigned long long)draw_hi, (unsigned long long)draw_lo,
+            (unsigned long long)draws, op_method(op), (int)arg0, (int)arg1,
+            (int)result_i32, (unsigned long long)result_bits, scope);
+    fflush(g_detail_fp);
+}
+
+void tr_wg_rng_scope_push(const char *name)
+{
+    detail_init();
+    if (!g_detail_on)
+        return;
+    if (g_scope_n < 32)
+        g_scope_stack[g_scope_n++] = name != NULL ? name : "";
+}
+
+void tr_wg_rng_scope_pop(void)
+{
+    if (!g_detail_on)
+        return;
+    if (g_scope_n > 0)
+        g_scope_n--;
+}
+
 static void record_call(tr_rng_stream_t *s, uint32_t site, uint8_t op,
                         int32_t arg0, int32_t arg1, int32_t result_i32,
-                        uint64_t result_bits)
+                        uint64_t result_bits, uint64_t draws)
 {
+    detail_init();
+    write_detail(s, op, arg0, arg1, result_i32, result_bits, draws);
     if (!s->verify)
         return;
 
@@ -163,7 +270,8 @@ int32_t tr_rng_next(tr_rng_stream_t *s, uint32_t site)
 {
     int32_t r = tr_urand_next(&s->u);
     s->draw_count++;
-    record_call(s, site, (uint8_t)TR_RNG_OP_NEXT, 0, 0, r, (uint64_t)(uint32_t)r);
+    record_call(s, site, (uint8_t)TR_RNG_OP_NEXT, 0, 0, r, (uint64_t)(uint32_t)r,
+                1u);
     return r;
 }
 
@@ -172,17 +280,20 @@ int32_t tr_rng_next_max(tr_rng_stream_t *s, int32_t max_exclusive, uint32_t site
     int32_t r = tr_urand_next_max(&s->u, max_exclusive);
     s->draw_count++;
     record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_MAX, max_exclusive, 0, r,
-                (uint64_t)(uint32_t)r);
+                (uint64_t)(uint32_t)r, 1u);
     return r;
 }
 
 int32_t tr_rng_next_range(tr_rng_stream_t *s, int32_t min_inclusive,
                           int32_t max_exclusive, uint32_t site)
 {
+    uint64_t draws = ((int64_t)max_exclusive - (int64_t)min_inclusive > INT32_MAX)
+                         ? 2u
+                         : 1u;
     int32_t r = tr_urand_next_range(&s->u, min_inclusive, max_exclusive);
-    s->draw_count += ((int64_t)max_exclusive - (int64_t)min_inclusive > INT32_MAX) ? 2u : 1u;
+    s->draw_count += draws;
     record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_RANGE, min_inclusive,
-                max_exclusive, r, (uint64_t)(uint32_t)r);
+                max_exclusive, r, (uint64_t)(uint32_t)r, draws);
     return r;
 }
 
@@ -190,7 +301,8 @@ double tr_rng_next_double(tr_rng_stream_t *s, uint32_t site)
 {
     double r = tr_urand_next_double(&s->u);
     s->draw_count++;
-    record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_DOUBLE, 0, 0, 0, f64_bits(r));
+    record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_DOUBLE, 0, 0, 0, f64_bits(r),
+                1u);
     return r;
 }
 
@@ -198,13 +310,15 @@ void tr_rng_next_bytes(tr_rng_stream_t *s, uint8_t *buf, size_t len, uint32_t si
 {
     tr_urand_next_bytes(&s->u, buf, len);
     s->draw_count += (uint64_t)len;
-    record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_BYTES, (int32_t)len, 0, 0, 0);
+    record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_BYTES, (int32_t)len, 0, 0, 0,
+                (uint64_t)len);
 }
 
 int32_t tr_rng_peek(tr_rng_stream_t *s, uint32_t site)
 {
     int32_t r = tr_urand_peek(&s->u);
-    record_call(s, site, (uint8_t)TR_RNG_OP_PEEK, 0, 0, r, (uint64_t)(uint32_t)r);
+    record_call(s, site, (uint8_t)TR_RNG_OP_PEEK, 0, 0, r, (uint64_t)(uint32_t)r,
+                0u);
     return r;
 }
 

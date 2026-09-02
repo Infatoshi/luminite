@@ -1,0 +1,247 @@
+--- a/src/tModLoader/Terraria/LuminiteRngTrace.cs
++++ b/src/tModLoader/Terraria/LuminiteRngTrace.cs
+@@ -1,7 +1,9 @@
+ using System;
+ using System.Collections.Generic;
++using System.Diagnostics;
+ using System.Globalization;
+ using System.IO;
++using System.Reflection;
+ using System.Text.Json;
+ using Terraria.Utilities;
+ 
+@@ -18,6 +20,9 @@
+ 	private static StreamTrace _mainTrace;
+ 	private static int _passId;
+ 	private static string _passName;
++	private static StreamWriter _detail;
++	private static ulong _detailLo;
++	private static ulong _detailHi;
+ 
+ 	internal static void GetCheckpoints(out int genCalls, out string genState, out int mainCalls, out string mainState)
+ 	{
+@@ -54,6 +59,22 @@
+ 		_main = main;
+ 		_genTrace = new StreamTrace(0, config.RngTraceBlockCalls);
+ 		_mainTrace = new StreamTrace(1, config.RngTraceBlockCalls);
++		_detail = null;
++		_detailLo = 0;
++		_detailHi = 0;
++		if (config.RngTraceDetailPass == passId) {
++			Directory.CreateDirectory(config.RngTraceDirectory);
++			string path = Path.Combine(config.RngTraceDirectory,
++				"detail-p" + passId.ToString("D3", CultureInfo.InvariantCulture) + ".jsonl");
++			LuminiteWorldGenOracle.RejectExistingOutput(path, config.OutputOverwrite);
++			FileMode mode = config.OutputOverwrite ? FileMode.Create : FileMode.CreateNew;
++			_detail = new StreamWriter(new FileStream(path, mode, FileAccess.Write, FileShare.Read),
++				new System.Text.UTF8Encoding(false)) {
++				NewLine = "\n"
++			};
++			_detailLo = (ulong)config.RngTraceDetailLo;
++			_detailHi = (ulong)config.RngTraceDetailHi;
++		}
+ 	}
+ 
+ 	internal static void Record(UnifiedRandom random, byte operation, int arg0, int arg1,
+@@ -61,8 +82,10 @@
+ 	{
+ 		if (LuminiteTickStep.TryRecord(random, operation, arg0, arg1, result, resultBits, draws))
+ 			return;
+-		if (ReferenceEquals(random, _gen))
++		if (ReferenceEquals(random, _gen)) {
+ 			_genTrace.Record(operation, arg0, arg1, result, resultBits, draws);
++			WriteGenDetail(operation, arg0, arg1, result, resultBits, draws);
++		}
+ 		else if (ReferenceEquals(random, _main))
+ 			_mainTrace.Record(operation, arg0, arg1, result, resultBits, draws);
+ 	}
+@@ -95,6 +118,111 @@
+ 		}
+ 	}
+ 
++	private static void WriteGenDetail(byte operation, int arg0, int arg1, int result,
++		ulong resultBits, ulong draws)
++	{
++		if (_detail == null || _genTrace == null || draws == 0)
++			return;
++		ulong drawHi = _genTrace.DrawCount;
++		ulong drawLo = drawHi >= draws ? drawHi - draws + 1UL : 0UL;
++		if (drawHi < _detailLo || drawLo > _detailHi)
++			return;
++
++		StackTrace stack = new StackTrace(1, false);
++		string method = MethodName(operation);
++		if (operation == 4) {
++			for (int i = 0; i < stack.FrameCount; i++) {
++				MethodBase peek = stack.GetFrame(i)?.GetMethod();
++				if (peek != null && peek.Name == "NextFloat"
++					&& peek.DeclaringType == typeof(Utils)) {
++					method = "NextFloat";
++					break;
++				}
++			}
++		}
++		int frameCount = 0;
++		_detail.Write("{\"draw\":");
++		_detail.Write(drawHi.ToString(CultureInfo.InvariantCulture));
++		_detail.Write(",\"draw_lo\":");
++		_detail.Write(drawLo.ToString(CultureInfo.InvariantCulture));
++		_detail.Write(",\"draws\":");
++		_detail.Write(draws.ToString(CultureInfo.InvariantCulture));
++		_detail.Write(",\"method\":");
++		WriteJsonString(_detail, method);
++		_detail.Write(",\"arg0\":");
++		_detail.Write(arg0.ToString(CultureInfo.InvariantCulture));
++		_detail.Write(",\"arg1\":");
++		_detail.Write(arg1.ToString(CultureInfo.InvariantCulture));
++		_detail.Write(",\"result\":");
++		_detail.Write(result.ToString(CultureInfo.InvariantCulture));
++		_detail.Write(",\"result_bits\":\"");
++		_detail.Write(resultBits.ToString("x16", CultureInfo.InvariantCulture));
++		_detail.Write("\",\"frames\":[");
++		for (int i = 0; i < stack.FrameCount && frameCount < 6; i++) {
++			StackFrame frame = stack.GetFrame(i);
++			MethodBase methodInfo = frame?.GetMethod();
++			Type declaring = methodInfo?.DeclaringType;
++			string ns = declaring?.Namespace;
++			if (declaring == null || ns == null || !ns.StartsWith("Terraria", StringComparison.Ordinal))
++				continue;
++			if (declaring == typeof(LuminiteRngTrace))
++				continue;
++			if (frameCount > 0)
++				_detail.Write(',');
++			WriteJsonString(_detail, declaring.FullName + "." + methodInfo.Name);
++			frameCount++;
++		}
++		_detail.Write("]}");
++		_detail.Write('\n');
++	}
++
++	private static string MethodName(byte operation)
++	{
++		switch (operation) {
++			case 1:
++				return "Next()";
++			case 2:
++				return "Next(max)";
++			case 3:
++				return "Next(min,max)";
++			case 4:
++				return "NextDouble";
++			case 5:
++				return "NextBytes";
++			default:
++				return "op" + operation.ToString(CultureInfo.InvariantCulture);
++		}
++	}
++
++	private static void WriteJsonString(TextWriter writer, string value)
++	{
++		writer.Write('"');
++		if (value == null) {
++			writer.Write('"');
++			return;
++		}
++		for (int i = 0; i < value.Length; i++) {
++			char c = value[i];
++			if (c == '"' || c == '\\') {
++				writer.Write('\\');
++				writer.Write(c);
++			}
++			else if (c == '\n')
++				writer.Write("\\n");
++			else if (c == '\r')
++				writer.Write("\\r");
++			else if (c == '\t')
++				writer.Write("\\t");
++			else if (c < 32) {
++				writer.Write("\\u");
++				writer.Write(((int)c).ToString("x4", CultureInfo.InvariantCulture));
++			}
++			else
++				writer.Write(c);
++		}
++		writer.Write('"');
++	}
++
+ 	private static void WriteStream(Utf8JsonWriter writer, string name, StreamTrace trace, UnifiedRandom random)
+ 	{
+ 		writer.WritePropertyName(name);
+@@ -117,11 +245,18 @@
+ 
+ 	private static void Clear()
+ 	{
++		if (_detail != null) {
++			_detail.Flush();
++			_detail.Dispose();
++			_detail = null;
++		}
+ 		_gen = null;
+ 		_main = null;
+ 		_genTrace = null;
+ 		_mainTrace = null;
+ 		_passName = null;
++		_detailLo = 0;
++		_detailHi = 0;
+ 	}
+ 
+ 	internal static ulong StateDigest(int inext, int inextp, int[] seedArray, ulong drawCount)
+
+--- a/src/tModLoader/Terraria/LuminiteWorldGenOracle.cs
++++ b/src/tModLoader/Terraria/LuminiteWorldGenOracle.cs
+@@ -632,6 +632,27 @@
+ 			Fail("rng_trace_block_calls must be a positive integer");
+ 		if (string.IsNullOrEmpty(rngTraceDirectory) && values.ContainsKey("rng_trace_block_calls"))
+ 			Fail("rng_trace_block_calls requires rng_trace_directory");
++		int rngTraceDetailPass = -1;
++		long rngTraceDetailLo = 0;
++		long rngTraceDetailHi = 0;
++		bool hasDetailPass = values.ContainsKey("rng_trace_detail_pass");
++		bool hasDetailLo = values.ContainsKey("rng_trace_detail_lo");
++		bool hasDetailHi = values.ContainsKey("rng_trace_detail_hi");
++		if (hasDetailPass || hasDetailLo || hasDetailHi) {
++			if (string.IsNullOrEmpty(rngTraceDirectory))
++				Fail("rng_trace_detail_pass requires rng_trace_directory");
++			if (!hasDetailPass || !hasDetailLo || !hasDetailHi)
++				Fail("rng_trace_detail_pass, rng_trace_detail_lo, and rng_trace_detail_hi must be set together");
++			if (!int.TryParse(values["rng_trace_detail_pass"], NumberStyles.Integer, CultureInfo.InvariantCulture, out rngTraceDetailPass)
++				|| rngTraceDetailPass < 0)
++				Fail("rng_trace_detail_pass must be a non-negative integer");
++			if (!long.TryParse(values["rng_trace_detail_lo"], NumberStyles.Integer, CultureInfo.InvariantCulture, out rngTraceDetailLo)
++				|| rngTraceDetailLo < 0)
++				Fail("rng_trace_detail_lo must be a non-negative integer");
++			if (!long.TryParse(values["rng_trace_detail_hi"], NumberStyles.Integer, CultureInfo.InvariantCulture, out rngTraceDetailHi)
++				|| rngTraceDetailHi < rngTraceDetailLo)
++				Fail("rng_trace_detail_hi must be >= rng_trace_detail_lo");
++		}
+ 
+ 		string tileFrameTraceDirectory = OptionalAbsolute(values, "tile_frame_trace_directory");
+ 		int tileFrameTracePass = -1;
+@@ -704,6 +725,9 @@
+ 			OutputOverwrite = outputOverwrite,
+ 			RngTraceDirectory = rngTraceDirectory,
+ 			RngTraceBlockCalls = rngTraceBlockCalls,
++			RngTraceDetailPass = rngTraceDetailPass,
++			RngTraceDetailLo = rngTraceDetailLo,
++			RngTraceDetailHi = rngTraceDetailHi,
+ 			TileFrameTraceDirectory = tileFrameTraceDirectory,
+ 			TileFrameTracePass = tileFrameTracePass,
+ 			TileFrameTraceMaxEvents = tileFrameTraceMaxEvents,
+@@ -737,6 +761,7 @@
+ 			"world.size", "world.width", "world.height", "world.game_mode", "world.evil",
+ 			"world.seed", "world.effective_seed", "world.name", "save_directory", "content_directory", "locale",
+ 			"calendar_date", "output_overwrite", "rng_trace_directory", "rng_trace_block_calls",
++			"rng_trace_detail_pass", "rng_trace_detail_lo", "rng_trace_detail_hi",
+ 			"tile_frame_trace_directory", "tile_frame_trace_pass", "tile_frame_trace_max_events"
+ 		};
+ 		if (string.Equals(operation, OperationRegistry, StringComparison.Ordinal)) {
+@@ -1109,6 +1134,9 @@
+ 		internal bool OutputOverwrite;
+ 		internal string RngTraceDirectory;
+ 		internal int RngTraceBlockCalls;
++		internal int RngTraceDetailPass;
++		internal long RngTraceDetailLo;
++		internal long RngTraceDetailHi;
+ 		internal string TileFrameTraceDirectory;
+ 		internal int TileFrameTracePass;
+ 		internal int TileFrameTraceMaxEvents;

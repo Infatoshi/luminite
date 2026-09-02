@@ -486,6 +486,7 @@ static int shimmer_remove_water(tr_worldgen_sim_t *sim)
 
 static int square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                              int reset_frame);
+static int resets_half_brick_placement_attempt(int32_t num);
 
 static int place_obsidian(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
@@ -500,6 +501,16 @@ static int place_obsidian(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (!in_array(w, x, y))
         return TR_WG_ERR_RANGE;
     id = tr_tile_id(w, x, y);
+    /* WorldGen.PlaceTile 42988-42991 then SquareTileFrame. Old frames -1 skip
+     * the 64381 cardinal reframe (right then down). Zeroing to 0,0 matches
+     * C# so lava-contact AddWater order matches b030 Main.liquid. */
+    if (resets_half_brick_placement_attempt(TR_TILE_OBSIDIAN)
+        && (!active_at(w, id)
+            || !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))) {
+        set_half(w, id, 0);
+        w->state[id].frame_y = 0;
+        w->state[id].frame_x = 0;
+    }
     set_active(w, id, 1);
     w->tile_type[id] = (uint16_t)TR_TILE_OBSIDIAN;
     rc = square_tile_frame(sim, x, y, 1);
@@ -947,6 +958,7 @@ int tr_worldgen_underworld_quick_water(tr_worldgen_sim_t *sim, int32_t verbose,
                                        int32_t min_y, int32_t maxy)
 {
     /* Liquid.cs 79-109. */
+    tr_wg_rng_scope("QuickWater");
     int32_t num;
     int32_t i;
     int rc;
@@ -997,6 +1009,7 @@ int tr_worldgen_underworld_try_ash_tree(tr_worldgen_sim_t *sim, int32_t x,
 {
     /* WorldGen.cs 18547 case 634. Owner:
      * tr_worldgen_try_growing_tree_by_type / GrowTreeWithSettings 18589. */
+    tr_wg_rng_scope("TryGrowingTreeByType");
     int grown = 0;
 
     if (sim == NULL || sim->world == NULL)
@@ -1356,6 +1369,7 @@ static int check_tree_ash(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                       int reset_frame)
 {
+    tr_wg_rng_scope("TileFrame");
     tr_world_t *w = sim->world;
     size_t id;
     int32_t type;
@@ -1405,6 +1419,7 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 static int square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                              int reset_frame)
 {
+    tr_wg_rng_scope("SquareTileFrame");
     int rc;
 
     rc = frame_cell(sim, cs_sub(i, 1), cs_sub(j, 1), 0);
@@ -2010,6 +2025,52 @@ static int place_6x4_wall(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/*
+ * TileID.Sets.ResetsHalfBrickPlacementAttempt. Default true; listed ids
+ * false. Same table as worldgen_tile_core.c PlaceTile.
+ */
+static int resets_half_brick_placement_attempt(int32_t num)
+{
+    switch (num) {
+    case 2:
+    case 23:
+    case 60:
+    case 70:
+    case 109:
+    case 179:
+    case 180:
+    case 181:
+    case 182:
+    case 183:
+    case 199:
+    case 381:
+    case 477:
+    case 492:
+    case 512:
+    case 513:
+    case 514:
+    case 515:
+    case 516:
+    case 517:
+    case 534:
+    case 535:
+    case 536:
+    case 537:
+    case 539:
+    case 540:
+    case 625:
+    case 626:
+    case 627:
+    case 628:
+    case 633:
+    case 661:
+    case 662:
+        return 0;
+    default:
+        return 1;
+    }
+}
+
 static int place_tile(tr_worldgen_sim_t *sim,
                       tr_worldgen_underworld_workspace_t *ws, int32_t i,
                       int32_t j, int32_t type, int mute, int forced, int32_t plr,
@@ -2038,6 +2099,18 @@ static int place_tile(tr_worldgen_sim_t *sim,
         || (w->liquid[id].flags & TR_LIQUID_CHECKING) != 0) {
         if (num == 4 && style != 8 && style != 11 && style != 17)
             return TR_WG_OK;
+    }
+    /* WorldGen.cs 42988-42991. Failed furniture/torch PlaceTile on a
+     * deactivated HellFort interior still zeros frames. Remaining
+     * b030 mismatches after RNG exact (draw 12510440 HellFort Next(3)
+     * fix) were eight inactive cells at e.g. 1065,1046 with native
+     * frame_x=-1 vs oracle 0. */
+    if (resets_half_brick_placement_attempt(num)
+        && (!active_at(w, id)
+            || !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))) {
+        set_half(w, id, 0);
+        w->state[id].frame_y = 0;
+        w->state[id].frame_x = 0;
     }
     switch (num) {
     case 4: {
@@ -2259,6 +2332,7 @@ static int hell_fort(tr_worldgen_sim_t *sim,
                      int32_t j, uint16_t tile_type, uint8_t wall_type)
 {
     /* WorldGen.cs 20493-20869. */
+    tr_wg_rng_scope("HellFort");
     int32_t array[5];
     int32_t array2[5];
     int32_t array3[10];
@@ -2622,14 +2696,20 @@ static int hell_fort(tr_worldgen_sim_t *sim,
                                                      array3[num28])] = wall_type;
                 }
             }
-            rc = next_max_or_throw(&sim->gen_rand, 3, SITE_UW_HF_FLAG, &draw);
-            if (rc != TR_WG_OK)
-                return rc;
-            if (num27 < 4 && array5[num27 + 1][num28] && draw == 0) {
+            /* WorldGen.cs 20732: Next(3) is after array5[num27+1,num28], so a
+             * missing neighbor must not draw. Draw 12510440 was the first
+             * extra Next(3) here. */
+            if (num27 < 4 && array5[num27 + 1][num28]) {
                 size_t id0;
                 size_t id1;
                 size_t id2;
 
+                rc = next_max_or_throw(&sim->gen_rand, 3, SITE_UW_HF_FLAG,
+                                       &draw);
+                if (rc != TR_WG_OK)
+                    return rc;
+                if (draw != 0)
+                    continue;
                 if (!in_array(sim->world, array2[num27], cs_sub(array4[num28], 1)))
                     return TR_WG_ERR_RANGE;
                 id0 = tr_tile_id(sim->world, array2[num27],
@@ -3030,6 +3110,7 @@ int tr_worldgen_underworld_add_hell_houses(
     tr_worldgen_sim_t *sim, tr_worldgen_underworld_workspace_t *workspace)
 {
     /* WorldGen.cs 20009-20491. */
+    tr_wg_rng_scope("AddHellHouses");
     tr_world_t *w;
     tr_rng_stream_t *rng;
     int32_t num;

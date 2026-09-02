@@ -370,11 +370,13 @@ static int is_supported_frame_center(int32_t type)
 {
     /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame: types 56 (obsidian)
      * and 57 (ash) take the merge-tile path. 56 is tileMergeDirt; 57 is the
-     * ash/HellSpecial/ash-grass branch at 61762. */
+     * ash/HellSpecial/ash-grass branch at 61762. HellFort SquareTileFrame
+     * centers on 75/76 (HellSpecial). */
     return is_desert_frame_type(type) || tr_tile_is_stone(type)
         || tr_tile_is_ore(type) || type == 668 || type == TR_TILE_MARBLE
         || type == TR_TILE_GRANITE || type == 56 || type == 57
-        || type == 633;
+        || type == 633 || type == 75 || type == 76
+        || is_tile_merge_dirt(type);
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)
@@ -588,7 +590,8 @@ typedef enum tr_tile_core_merge_predicate {
     TR_TILE_CORE_MERGE_PRED_ORE,
     TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS,
     TR_TILE_CORE_MERGE_PRED_MOSS,
-    TR_TILE_CORE_MERGE_PRED_MOSS_BRICK
+    TR_TILE_CORE_MERGE_PRED_MOSS_BRICK,
+    TR_TILE_CORE_MERGE_PRED_ASH
 } tr_tile_core_merge_predicate_t;
 
 static int tile_core_merge_predicate_matches(tr_tile_core_merge_predicate_t pred,
@@ -609,6 +612,8 @@ static int tile_core_merge_predicate_matches(tr_tile_core_merge_predicate_t pred
         return is_moss(value);
     case TR_TILE_CORE_MERGE_PRED_MOSS_BRICK:
         return is_moss_brick(value);
+    case TR_TILE_CORE_MERGE_PRED_ASH:
+        return tr_tile_sets_ash(value);
     default:
         return 0;
     }
@@ -2747,6 +2752,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             if (rc < 0)
                 return rc;
         }
+    } else if (tr_tile_sets_hell_special(num)) {
+        /* WorldGen.cs 61758-61761 TileMergeAttempt(-2, Ash). 75/76 are
+         * HellFort bricks; SquareTileFrame after PlaceTile visits them. */
+        tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_ASH, &up, &down,
+                                   &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
     }
 
     if (num == TR_TILE_CORE_DIRT) {
@@ -2764,6 +2775,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     else if (tr_tile_is_ore(num))
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS, &up, &down, &left, &right,
                          &up_left, &up_right, &down_left, &down_right);
+
+    /* WorldGen.cs 61581 TileMergeAttempt(num, Dirt) when ForcedDirtMerging.
+     * Hell bricks 75/76 blend with dirt 0 so a roof over dirt uses 18,36
+     * instead of generic 108,72. */
+    if (tr_tile_sets_forced_dirt_merging(num))
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_DIRT_SET, &up,
+                                   &down, &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
 
     center_invis = (w->visibility[id] & TR_VIS_TILE_INVISIBLE) != 0;
     if (up > -1 && invis_xy(w, i, j - 1) != center_invis)
@@ -2874,6 +2893,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
 int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int reset_frame)
 {
+    tr_wg_rng_scope("TileFrame");
     tr_tile_frame_ctx_t ctx;
     int rc;
 

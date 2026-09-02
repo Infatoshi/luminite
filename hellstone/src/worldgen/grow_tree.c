@@ -755,28 +755,31 @@ static int merge_frametest_hell(tr_worldgen_sim_t *sim, tr_gt_frame_ctx_t *ctx,
         rc = frame_cell(sim, i, j - 1, 0);
         if (rc < 0)
             return rc;
-        if (ctx->merge_down)
+        /* 58/75/76 go through tr_worldgen_tile_frame, which writes sim merge
+         * flags. Draw 12510440 was HellFort; ash under trees still missed
+         * hellstone merge because this ctx was never updated. */
+        if (sim->merge_down)
             *up = my;
     }
     if (*down > -1 && is_hell_special(*down)) {
         rc = frame_cell(sim, i, j + 1, 0);
         if (rc < 0)
             return rc;
-        if (ctx->merge_up)
+        if (sim->merge_up)
             *down = my;
     }
     if (*left > -1 && is_hell_special(*left)) {
         rc = frame_cell(sim, i - 1, j, 0);
         if (rc < 0)
             return rc;
-        if (ctx->merge_right)
+        if (sim->merge_right)
             *left = my;
     }
     if (*right > -1 && is_hell_special(*right)) {
         rc = frame_cell(sim, i + 1, j, 0);
         if (rc < 0)
             return rc;
-        if (ctx->merge_left)
+        if (sim->merge_left)
             *right = my;
     }
     if (*up_left > -1 && is_hell_special(*up_left))
@@ -1066,6 +1069,7 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     int32_t type;
     int rc;
     tr_gt_frame_ctx_t ctx;
+    tr_wg_rng_scope("TileFrame");
 
     if (!(i > 5 && j > 5 && i < cs_sub(max_x(sim), 5)
           && j < cs_sub(max_y(sim), 5)))
@@ -1132,6 +1136,7 @@ static int check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
                                     int32_t y, int32_t ground_kind)
 {
     /* WorldGen.cs 39165-39472. */
+    tr_wg_rng_scope("CheckTreeWithSettings");
     tr_world_t *w = sim->world;
     size_t id;
     int32_t type;
@@ -1290,6 +1295,7 @@ static int range_frame(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
                        int32_t end_x, int32_t end_y)
 {
     /* WorldGen.cs 59551-59561. */
+    tr_wg_rng_scope("RangeFrame");
     int32_t num = cs_add(end_x, 1);
     int32_t num2 = cs_add(end_y, 1);
     int32_t i;
@@ -1434,6 +1440,7 @@ int tr_worldgen_grow_tree_with_settings(
 {
     /* WorldGen.cs 18589-18987. Call order matches underworld_helpers.c
      * ash_tree_with_settings. */
+    tr_wg_rng_scope("GrowTreeWithSettings");
     tr_world_t *w;
     tr_rng_stream_t *rng;
     int32_t i;
@@ -1781,6 +1788,7 @@ int tr_worldgen_try_growing_tree_by_type(tr_worldgen_sim_t *sim,
                                          int *grown)
 {
     /* WorldGen.cs 18547-18587. */
+    tr_wg_rng_scope("TryGrowingTreeByType");
     const tr_worldgen_grow_tree_settings_t *profile = NULL;
     int rc;
 

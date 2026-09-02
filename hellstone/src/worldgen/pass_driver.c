@@ -34,6 +34,7 @@
 #include "terraria/worldgen_pass_026_silt.h"
 #include "terraria/worldgen_pass_027_shinies.h"
 #include "terraria/worldgen_pass_028_webs.h"
+#include "terraria/worldgen_pass_029_underworld.h"
 #include "terraria/worldgen_pass_030_corruption.h"
 #include "terraria/worldgen_pass_031_lakes.h"
 #include "terraria/worldgen_pass_033_slush.h"
@@ -69,6 +70,13 @@ static int pass_024_granite(tr_worldgen_sim_t *sim)
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
     return tr_worldgen_pass_024_granite(sim, sim->granite);
+}
+
+static int pass_029_underworld(tr_worldgen_sim_t *sim)
+{
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    return tr_worldgen_pass_029_underworld(sim, sim->chests);
 }
 
 static int pass_031_lakes(tr_worldgen_sim_t *sim)
@@ -481,6 +489,7 @@ static void ensure_table(void)
     g_table[26].fn = tr_worldgen_pass_silt;
     g_table[27].fn = tr_worldgen_pass_shinies;
     g_table[28].fn = tr_worldgen_pass_webs;
+    g_table[29].fn = pass_029_underworld;
     g_table[30].fn = tr_worldgen_pass_030_corruption;
     g_table[31].fn = pass_031_lakes;
     g_table[33].fn = tr_worldgen_pass_slush;

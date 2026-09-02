@@ -196,6 +196,7 @@ static int call_tile_runner(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
                                     tr_worldgen_underworld_workspace_t *workspace)
 {
+    tr_wg_rng_scope("Underworld");
     tr_world_t *w;
     tr_rng_stream_t *rng;
     int32_t max_x;

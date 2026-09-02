@@ -80,4 +80,19 @@ uint64_t tr_rng_state_digest(const tr_rng_stream_t *s);
 
 int tr_rng_state_equal(const tr_rng_stream_t *a, const tr_rng_stream_t *b);
 
+/* Opt-in gen-stream JSONL. Set TR_WG_RNG_DETAIL=lo,hi,path at process
+ * start. No cost when unset. */
+void tr_wg_rng_scope_push(const char *name);
+void tr_wg_rng_scope_pop(void);
+
+static inline void tr_wg_rng_scope_cleanup_(const char **p)
+{
+    (void)p;
+    tr_wg_rng_scope_pop();
+}
+
+#define tr_wg_rng_scope(name)                                                  \
+    const char *_tr_wg_rng_scope __attribute__((cleanup(tr_wg_rng_scope_cleanup_))) = \
+        (tr_wg_rng_scope_push(name), (name))
+
 #endif
