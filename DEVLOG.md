@@ -1132,3 +1132,49 @@ without rebooting; every grok lane exited when its API calls failed. Lanes
 are relaunched from their run directories, and `lib/integrate.sh` runs a
 wave's integrator alone when the supervisor's canonical-unchanged guard
 trips because another stream promoted first.
+
+## 2026-09-03 overnight: worldgen waves 3 to 5, pass 29, tick wave 1
+
+Promoted in order, each fast-forwarded onto canonical after the full gate set
+ran from the candidate and again from canonical: worldgen wave 3 (727df71:
+passes 30, 41, 45, 47, 49), wave 4 from gamer (5b151d3: passes 51, 55, 56,
+57, 58), pass 29 Underworld with the Main.chest binding (2a88602), tick wave
+1 (743c5b6), and wave 5 (3c81389: passes 52, 53, 73 and the shared tile
+core). Head is pushed to main and gamer is synced.
+
+Worldgen (type A). The serial exact prefix now runs [0,32) on the standard
+fixture (`prefix000-032-standard.conf`), and the driver test expects 57
+supported passes: 0-31, 33-42, 44-47, 49, 51-53, 55-58, 73, 92, 96. Pass 29
+needed ash and obsidian TileFrame, the hellfort Next(3) draw, and place
+obsidian frames; pass 73 Hellforge frames the 3x3 around each forge and so
+reaches underworld house furniture. The shared `worldgen_tile_core.c` keeps
+`default: return TR_WG_ERR_UNIMPLEMENTED` for frameImportant types, and
+wave 5 ported the non-destroying validity branches of Check1x2, Check1x2Top,
+Check1xX, Check2x1, Check2xX, Check3x2, Check3x4, Check4x2, CheckBanner,
+CheckChand, CheckChest, CheckDoorOpen, CheckDoorClosed, and CheckOnTable1x1
+(WorldGen.cs 60300-61305 dispatch). Every destroy branch still returns
+UNIMPLEMENTED, so a fixture that reaches one fails closed instead of drifting.
+A first lane version had swallowed UNIMPLEMENTED inside SquareTileFrame and
+broke the pass 15 support guard; that shortcut was removed before promotion.
+Pass 64 Spider Caves is not accepted: its lane matches the oracle through
+draw 40,794 and then draws 41,800 against 40,794, a chest-binding gap.
+
+Tick (type B). Four lanes integrated under `hellstone/tick/confs/<lane>/`
+with per-lane targets in tick.mk: npc-style1 (9 fixtures), player-movement
+(28), item-update (9), world-update (5), all PASS from canonical. The step
+fixtures invasion, item[0], time, and world also pass. Not accepted: step
+npc[0] fails closed on NPC type 37 aiStyle 7 (NPC.cs 13050), step player
+and projectile[0] report UNIMPLEMENTED. Wall time per world or npc fixture
+is 9 to 10 s against the 2 s budget in GOAL.md; the lane targets take 54 to
+89 s each. Oracle strip patches 0041 (tick scenario), 0042 (rng detail), and
+0043 (world update oracle) are applied to the canonical C# tree.
+
+Delegation. From today every lane and one-off hunt runs on Gemini 3.8 Flash
+through the Antigravity CLI (`agent=agy` in the wave supervisor, grok only as
+fallback). The CLI needs an interactive Google login per host; Anvil and
+gamer are not logged in yet, so tonight's hunts ran from the Mac with ssh
+driven prompts against promotion clones. The wave 5 tile core fix and pass
+73 furniture validators came from those hunts; passes 54 Smooth World, 65
+Gem Caves, and 59 Statues are still being hunted. One supervisor pitfall
+recorded: overwriting `lib/supervisor.sh` in place while a supervisor runs
+makes bash re-read the file mid-loop and relaunch every lane.
