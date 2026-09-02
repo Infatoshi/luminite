@@ -108,8 +108,22 @@ case "$cmd" in
 		run_oracle selftest "$OUT/selftest.conf" "$OUT/selftest-tick_codec"
 		;;
 	scenario)
-		dest="${1:-$OUT/scenario}"
-		write_conf "$OUT/scenario.conf"
+		dest="$OUT/scenario"
+		extras=()
+		if [[ $# -gt 0 && "$1" != *=* ]]; then
+			dest="$1"
+			shift
+		fi
+		while [[ $# -gt 0 ]]; do
+			extra="$1"
+			shift
+			if [[ "$extra" == *=* && "$extra" != *" = "* ]]; then
+				extras+=("${extra%%=*} = ${extra#*=}")
+			else
+				extras+=("$extra")
+			fi
+		done
+		write_conf "$OUT/scenario.conf" "${extras[@]}"
 		run_oracle scenario "$OUT/scenario.conf" "$dest"
 		;;
 	capture)
