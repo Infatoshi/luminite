@@ -43,6 +43,8 @@ def patch_obj_float_bits_names(c_path: Path, gen) -> None:
             ff = gen.fn(spec["ident"], field["ident"])
             old = ff + "(int32_t id)"
             new = ff + "_bits(int32_t id)"
+            if new in text:
+                continue  # gen_common already emits the _bits definition
             if old not in text:
                 print("FAIL gen_item_sets: missing accessor " + old, file=sys.stderr)
                 raise SystemExit(1)
