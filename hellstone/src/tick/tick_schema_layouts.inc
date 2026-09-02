@@ -2227,50 +2227,9 @@ static const char *const k_tick_layout_clr_73[] = {
 };
 enum { k_tick_layout_n_73 = 2 };
 
-static const char k_tick_layout_wire_74[] = "Terraria.LuminiteRngTrace+BlockDigest";
-static const char k_tick_layout_base_74[] = "System.ValueType";
+static const char k_tick_layout_wire_74[] = "Terraria.Mount";
+static const char k_tick_layout_base_74[] = "";
 static const char *const k_tick_layout_names_74[] = {
-    NULL
-};
-static const uint8_t k_tick_layout_kinds_74[] = {
-    0
-};
-static const char *const k_tick_layout_clr_74[] = {
-    NULL
-};
-enum { k_tick_layout_n_74 = 0 };
-
-static const char k_tick_layout_wire_75[] = "Terraria.LuminiteRngTrace+StreamTrace";
-static const char k_tick_layout_base_75[] = "";
-static const char *const k_tick_layout_names_75[] = {
-    "_blockCalls",
-    "_blockDigest",
-    "_blocks",
-    "_currentBlockCalls",
-    "_digest",
-    "_streamId"
-};
-static const uint8_t k_tick_layout_kinds_75[] = {
-    6,
-    9,
-    15,
-    6,
-    9,
-    3
-};
-static const char *const k_tick_layout_clr_75[] = {
-    "System.Int32",
-    "System.UInt64",
-    "System.Collections.Generic.List`1[[Terraria.LuminiteRngTrace+BlockDigest, tModLoader, Version=1.4.4.9, Culture=neutral, PublicKeyToken=null]]",
-    "System.Int32",
-    "System.UInt64",
-    "System.Byte"
-};
-enum { k_tick_layout_n_75 = 6 };
-
-static const char k_tick_layout_wire_76[] = "Terraria.Mount";
-static const char k_tick_layout_base_76[] = "";
-static const char *const k_tick_layout_names_76[] = {
     "_abilityActive",
     "_abilityCharge",
     "_abilityCharging",
@@ -2295,7 +2254,7 @@ static const char *const k_tick_layout_names_76[] = {
     "_shouldSuperCart",
     "_type"
 };
-static const uint8_t k_tick_layout_kinds_76[] = {
+static const uint8_t k_tick_layout_kinds_74[] = {
     1,
     6,
     1,
@@ -2320,7 +2279,7 @@ static const uint8_t k_tick_layout_kinds_76[] = {
     1,
     6
 };
-static const char *const k_tick_layout_clr_76[] = {
+static const char *const k_tick_layout_clr_74[] = {
     "System.Boolean",
     "System.Int32",
     "System.Boolean",
@@ -2345,11 +2304,11 @@ static const char *const k_tick_layout_clr_76[] = {
     "System.Boolean",
     "System.Int32"
 };
-enum { k_tick_layout_n_76 = 23 };
+enum { k_tick_layout_n_74 = 23 };
 
-static const char k_tick_layout_wire_77[] = "Terraria.Mount+MountData";
-static const char k_tick_layout_base_77[] = "";
-static const char *const k_tick_layout_names_77[] = {
+static const char k_tick_layout_wire_75[] = "Terraria.Mount+MountData";
+static const char k_tick_layout_base_75[] = "";
+static const char *const k_tick_layout_names_75[] = {
     "Minecart",
     "MinecartDirectional",
     "MinecartUpgradeAcceleration",
@@ -2412,7 +2371,7 @@ static const char *const k_tick_layout_names_77[] = {
     "xOffset",
     "yOffset"
 };
-static const uint8_t k_tick_layout_kinds_77[] = {
+static const uint8_t k_tick_layout_kinds_75[] = {
     1,
     1,
     10,
@@ -2475,7 +2434,7 @@ static const uint8_t k_tick_layout_kinds_77[] = {
     6,
     6
 };
-static const char *const k_tick_layout_clr_77[] = {
+static const char *const k_tick_layout_clr_75[] = {
     "System.Boolean",
     "System.Boolean",
     "System.Single",
@@ -2538,24 +2497,24 @@ static const char *const k_tick_layout_clr_77[] = {
     "System.Int32",
     "System.Int32"
 };
-enum { k_tick_layout_n_77 = 61 };
+enum { k_tick_layout_n_75 = 61 };
 
-static const char k_tick_layout_wire_78[] = "Terraria.Mount+MountDelegatesData";
-static const char k_tick_layout_base_78[] = "";
-static const char *const k_tick_layout_names_78[] = {
+static const char k_tick_layout_wire_76[] = "Terraria.Mount+MountDelegatesData";
+static const char k_tick_layout_base_76[] = "";
+static const char *const k_tick_layout_names_76[] = {
     NULL
 };
-static const uint8_t k_tick_layout_kinds_78[] = {
+static const uint8_t k_tick_layout_kinds_76[] = {
     0
 };
-static const char *const k_tick_layout_clr_78[] = {
+static const char *const k_tick_layout_clr_76[] = {
     NULL
 };
-enum { k_tick_layout_n_78 = 0 };
+enum { k_tick_layout_n_76 = 0 };
 
-static const char k_tick_layout_wire_79[] = "Terraria.NPC";
-static const char k_tick_layout_base_79[] = "Terraria.Entity";
-static const char *const k_tick_layout_names_79[] = {
+static const char k_tick_layout_wire_77[] = "Terraria.NPC";
+static const char k_tick_layout_base_77[] = "Terraria.Entity";
+static const char *const k_tick_layout_names_77[] = {
     "active",
     "direction",
     "entityId",
@@ -2722,7 +2681,7 @@ static const char *const k_tick_layout_names_79[] = {
     "venom",
     "waterMovementSpeed"
 };
-static const uint8_t k_tick_layout_kinds_79[] = {
+static const uint8_t k_tick_layout_kinds_77[] = {
     1,
     6,
     8,
@@ -2889,7 +2848,7 @@ static const uint8_t k_tick_layout_kinds_79[] = {
     1,
     10
 };
-static const char *const k_tick_layout_clr_79[] = {
+static const char *const k_tick_layout_clr_77[] = {
     "System.Boolean",
     "System.Int32",
     "System.Int64",
@@ -3056,11 +3015,11 @@ static const char *const k_tick_layout_clr_79[] = {
     "System.Boolean",
     "System.Single"
 };
-enum { k_tick_layout_n_79 = 165 };
+enum { k_tick_layout_n_77 = 165 };
 
-static const char k_tick_layout_wire_80[] = "Terraria.Player";
-static const char k_tick_layout_base_80[] = "Terraria.Entity";
-static const char *const k_tick_layout_names_80[] = {
+static const char k_tick_layout_wire_78[] = "Terraria.Player";
+static const char k_tick_layout_base_78[] = "Terraria.Entity";
+static const char *const k_tick_layout_names_78[] = {
     "active",
     "direction",
     "entityId",
@@ -4051,7 +4010,7 @@ static const char *const k_tick_layout_names_80[] = {
     "zone4",
     "zone5"
 };
-static const uint8_t k_tick_layout_kinds_80[] = {
+static const uint8_t k_tick_layout_kinds_78[] = {
     1,
     6,
     8,
@@ -5042,7 +5001,7 @@ static const uint8_t k_tick_layout_kinds_80[] = {
     19,
     19
 };
-static const char *const k_tick_layout_clr_80[] = {
+static const char *const k_tick_layout_clr_78[] = {
     "System.Boolean",
     "System.Int32",
     "System.Int64",
@@ -6033,141 +5992,141 @@ static const char *const k_tick_layout_clr_80[] = {
     "Terraria.BitsByte",
     "Terraria.BitsByte"
 };
-enum { k_tick_layout_n_80 = 989 };
+enum { k_tick_layout_n_78 = 989 };
 
-static const char k_tick_layout_wire_81[] = "Terraria.Player+ChannelCancelKey";
-static const char k_tick_layout_base_81[] = "System.ValueType";
-static const char *const k_tick_layout_names_81[] = {
+static const char k_tick_layout_wire_79[] = "Terraria.Player+ChannelCancelKey";
+static const char k_tick_layout_base_79[] = "System.ValueType";
+static const char *const k_tick_layout_names_79[] = {
     "ProjectileIndexExpected",
     "ProjectileTypeExpected"
 };
-static const uint8_t k_tick_layout_kinds_81[] = {
+static const uint8_t k_tick_layout_kinds_79[] = {
     6,
     6
 };
-static const char *const k_tick_layout_clr_81[] = {
+static const char *const k_tick_layout_clr_79[] = {
     "System.Int32",
     "System.Int32"
 };
-enum { k_tick_layout_n_81 = 2 };
+enum { k_tick_layout_n_79 = 2 };
 
-static const char k_tick_layout_wire_82[] = "Terraria.Player+CompositeArmData";
-static const char k_tick_layout_base_82[] = "System.ValueType";
-static const char *const k_tick_layout_names_82[] = {
+static const char k_tick_layout_wire_80[] = "Terraria.Player+CompositeArmData";
+static const char k_tick_layout_base_80[] = "System.ValueType";
+static const char *const k_tick_layout_names_80[] = {
     "enabled",
     "rotation",
     "stretch"
 };
-static const uint8_t k_tick_layout_kinds_82[] = {
+static const uint8_t k_tick_layout_kinds_80[] = {
     1,
     10,
     13
 };
-static const char *const k_tick_layout_clr_82[] = {
+static const char *const k_tick_layout_clr_80[] = {
     "System.Boolean",
     "System.Single",
     "Terraria.Player+CompositeArmStretchAmount"
 };
-enum { k_tick_layout_n_82 = 3 };
+enum { k_tick_layout_n_80 = 3 };
 
-static const char k_tick_layout_wire_83[] = "Terraria.Player+DefenseStat";
-static const char k_tick_layout_base_83[] = "System.ValueType";
-static const char *const k_tick_layout_names_83[] = {
+static const char k_tick_layout_wire_81[] = "Terraria.Player+DefenseStat";
+static const char k_tick_layout_base_81[] = "System.ValueType";
+static const char *const k_tick_layout_names_81[] = {
     NULL
 };
-static const uint8_t k_tick_layout_kinds_83[] = {
+static const uint8_t k_tick_layout_kinds_81[] = {
     0
 };
-static const char *const k_tick_layout_clr_83[] = {
+static const char *const k_tick_layout_clr_81[] = {
     NULL
 };
-enum { k_tick_layout_n_83 = 0 };
+enum { k_tick_layout_n_81 = 0 };
 
-static const char k_tick_layout_wire_84[] = "Terraria.Player+DirectionalInputSyncCache";
-static const char k_tick_layout_base_84[] = "System.ValueType";
-static const char *const k_tick_layout_names_84[] = {
+static const char k_tick_layout_wire_82[] = "Terraria.Player+DirectionalInputSyncCache";
+static const char k_tick_layout_base_82[] = "System.ValueType";
+static const char *const k_tick_layout_names_82[] = {
     "controlDown",
     "controlLeft",
     "controlRight",
     "controlUp"
 };
-static const uint8_t k_tick_layout_kinds_84[] = {
+static const uint8_t k_tick_layout_kinds_82[] = {
     1,
     1,
     1,
     1
 };
-static const char *const k_tick_layout_clr_84[] = {
+static const char *const k_tick_layout_clr_82[] = {
     "System.Boolean",
     "System.Boolean",
     "System.Boolean",
     "System.Boolean"
 };
-enum { k_tick_layout_n_84 = 4 };
+enum { k_tick_layout_n_82 = 4 };
 
-static const char k_tick_layout_wire_85[] = "Terraria.Player+OverheadMessage";
-static const char k_tick_layout_base_85[] = "System.ValueType";
-static const char *const k_tick_layout_names_85[] = {
+static const char k_tick_layout_wire_83[] = "Terraria.Player+OverheadMessage";
+static const char k_tick_layout_base_83[] = "System.ValueType";
+static const char *const k_tick_layout_names_83[] = {
     "chatText",
     "color",
     "messageSize",
     "timeLeft"
 };
-static const uint8_t k_tick_layout_kinds_85[] = {
+static const uint8_t k_tick_layout_kinds_83[] = {
     12,
     25,
     23,
     6
 };
-static const char *const k_tick_layout_clr_85[] = {
+static const char *const k_tick_layout_clr_83[] = {
     "System.String",
     "Microsoft.Xna.Framework.Color",
     "Microsoft.Xna.Framework.Vector2",
     "System.Int32"
 };
-enum { k_tick_layout_n_85 = 4 };
+enum { k_tick_layout_n_83 = 4 };
 
-static const char k_tick_layout_wire_86[] = "Terraria.Player+RabbitOrderFrameHelper";
-static const char k_tick_layout_base_86[] = "System.ValueType";
-static const char *const k_tick_layout_names_86[] = {
+static const char k_tick_layout_wire_84[] = "Terraria.Player+RabbitOrderFrameHelper";
+static const char k_tick_layout_base_84[] = "System.ValueType";
+static const char *const k_tick_layout_names_84[] = {
     "DisplayFrame",
     "_aiState",
     "_frameCounter"
 };
-static const uint8_t k_tick_layout_kinds_86[] = {
+static const uint8_t k_tick_layout_kinds_84[] = {
     6,
     6,
     6
 };
-static const char *const k_tick_layout_clr_86[] = {
+static const char *const k_tick_layout_clr_84[] = {
     "System.Int32",
     "System.Int32",
     "System.Int32"
 };
-enum { k_tick_layout_n_86 = 3 };
+enum { k_tick_layout_n_84 = 3 };
 
-static const char k_tick_layout_wire_87[] = "Terraria.Player+SavedPlayerDataWithAnnoyingRules";
-static const char k_tick_layout_base_87[] = "";
-static const char *const k_tick_layout_names_87[] = {
+static const char k_tick_layout_wire_85[] = "Terraria.Player+SavedPlayerDataWithAnnoyingRules";
+static const char k_tick_layout_base_85[] = "";
+static const char *const k_tick_layout_names_85[] = {
     "farPlacementRangePowerEnabled",
     "godmodePowerEnabled",
     "spawnRatePowerSliderValue"
 };
-static const uint8_t k_tick_layout_kinds_87[] = {
+static const uint8_t k_tick_layout_kinds_85[] = {
     1,
     1,
     10
 };
-static const char *const k_tick_layout_clr_87[] = {
+static const char *const k_tick_layout_clr_85[] = {
     "System.Boolean",
     "System.Boolean",
     "System.Single"
 };
-enum { k_tick_layout_n_87 = 3 };
+enum { k_tick_layout_n_85 = 3 };
 
-static const char k_tick_layout_wire_88[] = "Terraria.Projectile";
-static const char k_tick_layout_base_88[] = "Terraria.Entity";
-static const char *const k_tick_layout_names_88[] = {
+static const char k_tick_layout_wire_86[] = "Terraria.Projectile";
+static const char k_tick_layout_base_86[] = "Terraria.Entity";
+static const char *const k_tick_layout_names_86[] = {
     "active",
     "direction",
     "entityId",
@@ -6262,7 +6221,7 @@ static const char *const k_tick_layout_names_88[] = {
     "usesLocalNPCImmunity",
     "usesOwnerMeleeHitCD"
 };
-static const uint8_t k_tick_layout_kinds_88[] = {
+static const uint8_t k_tick_layout_kinds_86[] = {
     1,
     6,
     8,
@@ -6357,7 +6316,7 @@ static const uint8_t k_tick_layout_kinds_88[] = {
     1,
     1
 };
-static const char *const k_tick_layout_clr_88[] = {
+static const char *const k_tick_layout_clr_86[] = {
     "System.Boolean",
     "System.Int32",
     "System.Int64",
@@ -6452,24 +6411,24 @@ static const char *const k_tick_layout_clr_88[] = {
     "System.Boolean",
     "System.Boolean"
 };
-enum { k_tick_layout_n_88 = 93 };
+enum { k_tick_layout_n_86 = 93 };
 
-static const char k_tick_layout_wire_89[] = "Terraria.Projectile+NPCDistanceByIndexComparator";
-static const char k_tick_layout_base_89[] = "";
-static const char *const k_tick_layout_names_89[] = {
+static const char k_tick_layout_wire_87[] = "Terraria.Projectile+NPCDistanceByIndexComparator";
+static const char k_tick_layout_base_87[] = "";
+static const char *const k_tick_layout_names_87[] = {
     NULL
 };
-static const uint8_t k_tick_layout_kinds_89[] = {
+static const uint8_t k_tick_layout_kinds_87[] = {
     0
 };
-static const char *const k_tick_layout_clr_89[] = {
+static const char *const k_tick_layout_clr_87[] = {
     NULL
 };
-enum { k_tick_layout_n_89 = 0 };
+enum { k_tick_layout_n_87 = 0 };
 
-static const char k_tick_layout_wire_90[] = "Terraria.SceneMetrics";
-static const char k_tick_layout_base_90[] = "";
-static const char *const k_tick_layout_names_90[] = {
+static const char k_tick_layout_wire_88[] = "Terraria.SceneMetrics";
+static const char k_tick_layout_base_88[] = "";
+static const char *const k_tick_layout_names_88[] = {
     "CanPlayCreditsRoll",
     "NPCBannerBuff",
     "_liquidCounts",
@@ -6478,7 +6437,7 @@ static const char *const k_tick_layout_names_90[] = {
     "bestOre",
     "hasBanner"
 };
-static const uint8_t k_tick_layout_kinds_90[] = {
+static const uint8_t k_tick_layout_kinds_88[] = {
     1,
     14,
     14,
@@ -6487,7 +6446,7 @@ static const uint8_t k_tick_layout_kinds_90[] = {
     6,
     1
 };
-static const char *const k_tick_layout_clr_90[] = {
+static const char *const k_tick_layout_clr_88[] = {
     "System.Boolean",
     "System.Boolean[]",
     "System.Int32[]",
@@ -6496,30 +6455,30 @@ static const char *const k_tick_layout_clr_90[] = {
     "System.Int32",
     "System.Boolean"
 };
-enum { k_tick_layout_n_90 = 7 };
+enum { k_tick_layout_n_88 = 7 };
 
-static const char k_tick_layout_wire_91[] = "Terraria.Sign";
-static const char k_tick_layout_base_91[] = "";
-static const char *const k_tick_layout_names_91[] = {
+static const char k_tick_layout_wire_89[] = "Terraria.Sign";
+static const char k_tick_layout_base_89[] = "";
+static const char *const k_tick_layout_names_89[] = {
     "text",
     "x",
     "y"
 };
-static const uint8_t k_tick_layout_kinds_91[] = {
+static const uint8_t k_tick_layout_kinds_89[] = {
     12,
     6,
     6
 };
-static const char *const k_tick_layout_clr_91[] = {
+static const char *const k_tick_layout_clr_89[] = {
     "System.String",
     "System.Int32",
     "System.Int32"
 };
-enum { k_tick_layout_n_91 = 3 };
+enum { k_tick_layout_n_89 = 3 };
 
-static const char k_tick_layout_wire_92[] = "Terraria.TileObject";
-static const char k_tick_layout_base_92[] = "System.ValueType";
-static const char *const k_tick_layout_names_92[] = {
+static const char k_tick_layout_wire_90[] = "Terraria.TileObject";
+static const char k_tick_layout_base_90[] = "System.ValueType";
+static const char *const k_tick_layout_names_90[] = {
     "alternate",
     "random",
     "style",
@@ -6527,7 +6486,7 @@ static const char *const k_tick_layout_names_92[] = {
     "xCoord",
     "yCoord"
 };
-static const uint8_t k_tick_layout_kinds_92[] = {
+static const uint8_t k_tick_layout_kinds_90[] = {
     6,
     6,
     6,
@@ -6535,7 +6494,7 @@ static const uint8_t k_tick_layout_kinds_92[] = {
     6,
     6
 };
-static const char *const k_tick_layout_clr_92[] = {
+static const char *const k_tick_layout_clr_90[] = {
     "System.Int32",
     "System.Int32",
     "System.Int32",
@@ -6543,104 +6502,104 @@ static const char *const k_tick_layout_clr_92[] = {
     "System.Int32",
     "System.Int32"
 };
-enum { k_tick_layout_n_92 = 6 };
+enum { k_tick_layout_n_90 = 6 };
 
-static const char k_tick_layout_wire_93[] = "Terraria.Utilities.UnifiedRandom";
-static const char k_tick_layout_base_93[] = "";
-static const char *const k_tick_layout_names_93[] = {
+static const char k_tick_layout_wire_91[] = "Terraria.Utilities.UnifiedRandom";
+static const char k_tick_layout_base_91[] = "";
+static const char *const k_tick_layout_names_91[] = {
     "SeedArray",
     "inext",
     "inextp"
 };
-static const uint8_t k_tick_layout_kinds_93[] = {
+static const uint8_t k_tick_layout_kinds_91[] = {
     14,
     6,
     6
 };
-static const char *const k_tick_layout_clr_93[] = {
+static const char *const k_tick_layout_clr_91[] = {
     "System.Int32[]",
     "System.Int32",
     "System.Int32"
 };
-enum { k_tick_layout_n_93 = 3 };
+enum { k_tick_layout_n_91 = 3 };
 
-static const char k_tick_layout_wire_94[] = "Terraria.WhipSettings";
-static const char k_tick_layout_base_94[] = "System.ValueType";
-static const char *const k_tick_layout_names_94[] = {
+static const char k_tick_layout_wire_92[] = "Terraria.WhipSettings";
+static const char k_tick_layout_base_92[] = "System.ValueType";
+static const char *const k_tick_layout_names_92[] = {
     "RangeMultiplier",
     "Segments"
 };
-static const uint8_t k_tick_layout_kinds_94[] = {
+static const uint8_t k_tick_layout_kinds_92[] = {
     10,
     6
 };
-static const char *const k_tick_layout_clr_94[] = {
+static const char *const k_tick_layout_clr_92[] = {
     "System.Single",
     "System.Int32"
 };
-enum { k_tick_layout_n_94 = 2 };
+enum { k_tick_layout_n_92 = 2 };
 
-static const char k_tick_layout_wire_95[] = "Terraria.WorldBuilding.Conditions+IsSolid";
-static const char k_tick_layout_base_95[] = "Terraria.WorldBuilding.GenCondition";
+static const char k_tick_layout_wire_93[] = "Terraria.WorldBuilding.Conditions+IsSolid";
+static const char k_tick_layout_base_93[] = "Terraria.WorldBuilding.GenCondition";
+static const char *const k_tick_layout_names_93[] = {
+    "InvertResults",
+    "_areaType",
+    "_height",
+    "_width"
+};
+static const uint8_t k_tick_layout_kinds_93[] = {
+    1,
+    13,
+    6,
+    6
+};
+static const char *const k_tick_layout_clr_93[] = {
+    "System.Boolean",
+    "Terraria.WorldBuilding.GenCondition+AreaType",
+    "System.Int32",
+    "System.Int32"
+};
+enum { k_tick_layout_n_93 = 4 };
+
+static const char k_tick_layout_wire_94[] = "Terraria.WorldBuilding.Conditions+NotNull";
+static const char k_tick_layout_base_94[] = "Terraria.WorldBuilding.GenCondition";
+static const char *const k_tick_layout_names_94[] = {
+    "InvertResults",
+    "_areaType",
+    "_height",
+    "_width"
+};
+static const uint8_t k_tick_layout_kinds_94[] = {
+    1,
+    13,
+    6,
+    6
+};
+static const char *const k_tick_layout_clr_94[] = {
+    "System.Boolean",
+    "Terraria.WorldBuilding.GenCondition+AreaType",
+    "System.Int32",
+    "System.Int32"
+};
+enum { k_tick_layout_n_94 = 4 };
+
+static const char k_tick_layout_wire_95[] = "Terraria.WorldBuilding.StructureMap";
+static const char k_tick_layout_base_95[] = "";
 static const char *const k_tick_layout_names_95[] = {
-    "InvertResults",
-    "_areaType",
-    "_height",
-    "_width"
-};
-static const uint8_t k_tick_layout_kinds_95[] = {
-    1,
-    13,
-    6,
-    6
-};
-static const char *const k_tick_layout_clr_95[] = {
-    "System.Boolean",
-    "Terraria.WorldBuilding.GenCondition+AreaType",
-    "System.Int32",
-    "System.Int32"
-};
-enum { k_tick_layout_n_95 = 4 };
-
-static const char k_tick_layout_wire_96[] = "Terraria.WorldBuilding.Conditions+NotNull";
-static const char k_tick_layout_base_96[] = "Terraria.WorldBuilding.GenCondition";
-static const char *const k_tick_layout_names_96[] = {
-    "InvertResults",
-    "_areaType",
-    "_height",
-    "_width"
-};
-static const uint8_t k_tick_layout_kinds_96[] = {
-    1,
-    13,
-    6,
-    6
-};
-static const char *const k_tick_layout_clr_96[] = {
-    "System.Boolean",
-    "Terraria.WorldBuilding.GenCondition+AreaType",
-    "System.Int32",
-    "System.Int32"
-};
-enum { k_tick_layout_n_96 = 4 };
-
-static const char k_tick_layout_wire_97[] = "Terraria.WorldBuilding.StructureMap";
-static const char k_tick_layout_base_97[] = "";
-static const char *const k_tick_layout_names_97[] = {
     "_protectedStructures",
     "_structures"
 };
-static const uint8_t k_tick_layout_kinds_97[] = {
+static const uint8_t k_tick_layout_kinds_95[] = {
     15,
     15
 };
-static const char *const k_tick_layout_clr_97[] = {
+static const char *const k_tick_layout_clr_95[] = {
     "System.Collections.Generic.List`1[[Microsoft.Xna.Framework.Rectangle, FNA, Version=23.10.0.0, Culture=neutral, PublicKeyToken=null]]",
     "System.Collections.Generic.List`1[[Microsoft.Xna.Framework.Rectangle, FNA, Version=23.10.0.0, Culture=neutral, PublicKeyToken=null]]"
 };
-enum { k_tick_layout_n_97 = 2 };
+enum { k_tick_layout_n_95 = 2 };
 
-enum { k_tick_object_layout_count = 98 };
+enum { k_tick_object_layout_count = 96 };
 
 static const char *const k_tick_layout_wire[] = {
     k_tick_layout_wire_0,
@@ -6738,9 +6697,7 @@ static const char *const k_tick_layout_wire[] = {
     k_tick_layout_wire_92,
     k_tick_layout_wire_93,
     k_tick_layout_wire_94,
-    k_tick_layout_wire_95,
-    k_tick_layout_wire_96,
-    k_tick_layout_wire_97
+    k_tick_layout_wire_95
 };
 static const char *const k_tick_layout_base[] = {
     k_tick_layout_base_0,
@@ -6838,9 +6795,7 @@ static const char *const k_tick_layout_base[] = {
     k_tick_layout_base_92,
     k_tick_layout_base_93,
     k_tick_layout_base_94,
-    k_tick_layout_base_95,
-    k_tick_layout_base_96,
-    k_tick_layout_base_97
+    k_tick_layout_base_95
 };
 static const char *const *const k_tick_layout_names[] = {
     k_tick_layout_names_0,
@@ -6938,9 +6893,7 @@ static const char *const *const k_tick_layout_names[] = {
     k_tick_layout_names_92,
     k_tick_layout_names_93,
     k_tick_layout_names_94,
-    k_tick_layout_names_95,
-    k_tick_layout_names_96,
-    k_tick_layout_names_97
+    k_tick_layout_names_95
 };
 static const uint8_t *const k_tick_layout_kinds[] = {
     k_tick_layout_kinds_0,
@@ -7038,9 +6991,7 @@ static const uint8_t *const k_tick_layout_kinds[] = {
     k_tick_layout_kinds_92,
     k_tick_layout_kinds_93,
     k_tick_layout_kinds_94,
-    k_tick_layout_kinds_95,
-    k_tick_layout_kinds_96,
-    k_tick_layout_kinds_97
+    k_tick_layout_kinds_95
 };
 static const char *const *const k_tick_layout_clr[] = {
     k_tick_layout_clr_0,
@@ -7138,9 +7089,7 @@ static const char *const *const k_tick_layout_clr[] = {
     k_tick_layout_clr_92,
     k_tick_layout_clr_93,
     k_tick_layout_clr_94,
-    k_tick_layout_clr_95,
-    k_tick_layout_clr_96,
-    k_tick_layout_clr_97
+    k_tick_layout_clr_95
 };
 static const int32_t k_tick_layout_n[] = {
     k_tick_layout_n_0,
@@ -7238,7 +7187,5 @@ static const int32_t k_tick_layout_n[] = {
     k_tick_layout_n_92,
     k_tick_layout_n_93,
     k_tick_layout_n_94,
-    k_tick_layout_n_95,
-    k_tick_layout_n_96,
-    k_tick_layout_n_97
+    k_tick_layout_n_95
 };

@@ -28,17 +28,17 @@ int main(void)
     const char *clr = NULL;
 
     check(strcmp(tr_tick_schema_sha256_hex(),
-                 "fe3cb4ff05d0f24ea10bb1ac1df5a7730ed52f6c3897f2fb5ec76452152544fa") == 0,
+                 "c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0") == 0,
           "schema sha256");
-    check(tr_tick_schema_field_count() == 3881, "field_count");
-    check(tr_tick_schema_include_count() == 3228, "include_count");
-    check(tr_tick_schema_layout_count() == 98, "layout_count");
-    check(tr_tick_packed_count(0) == 1301, "world_globals packed");
+    check(tr_tick_schema_field_count() == 3863, "field_count");
+    check(tr_tick_schema_include_count() == 3216, "include_count");
+    check(tr_tick_schema_layout_count() == 96, "layout_count");
+    check(tr_tick_packed_count(0) == 1297, "world_globals packed");
     check(tr_tick_packed_count(1) == 141, "generation_globals packed");
     check(tr_tick_packed_count(2) == 1, "structures packed");
     check(tr_tick_packed_count(3) == 11, "collections packed");
     check(tr_tick_packed_count(4) == 19, "work packed");
-    check(tr_tick_packed_count(5) == 7, "random packed");
+    check(tr_tick_packed_count(5) == 5, "random packed");
     check(tr_tick_packed_lookup(3, "Main.npc", &kind, &clr) == 0, "lookup Main.npc");
     check(kind == 14, "Main.npc kind array");
     check(tr_tick_packed_lookup(3, "DoesNot.Exist", &kind, &clr) != 0, "unknown packed field");
@@ -64,7 +64,7 @@ int main(void)
     }
     check(ck.format_version == 3, "format_version");
     check(ck.width == 4200 && ck.height == 1200, "world size");
-    check(ck.field_count == 1301 + 141 + 1 + 11 + 19 + 7, "decoded packed fields");
+    check(ck.field_count == 1297 + 141 + 1 + 11 + 19 + 5, "decoded packed fields");
     check(ck.value_count > 0, "value_count");
     check(ck.npcs.count == 201, "npc slots");
     check(ck.players.count == 256, "player slots");

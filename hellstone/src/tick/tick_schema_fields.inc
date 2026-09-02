@@ -1116,10 +1116,6 @@ static const char *const k_world_globals_fields[] = {
     "Terraria.IO.WorldFile._tempSandstormTimeLeft",
     "Terraria.IO.WorldFile._tempTime",
     "Terraria.IO.WorldFile._versionNumber",
-    "Terraria.LuminiteRngTrace._genTrace",
-    "Terraria.LuminiteRngTrace._mainTrace",
-    "Terraria.LuminiteRngTrace._passId",
-    "Terraria.LuminiteRngTrace._passName",
     "Terraria.Minecart._boostLeft",
     "Terraria.Minecart._firstLeftBoostFrame",
     "Terraria.Minecart._firstPressureFrame",
@@ -2419,10 +2415,6 @@ static const uint8_t k_world_globals_fields_kinds[] = {
     6,
     11,
     6,
-    19,
-    19,
-    6,
-    12,
     14,
     4,
     4,
@@ -3722,10 +3714,6 @@ static const char *const k_world_globals_fields_clr[] = {
     "System.Int32",
     "System.Double",
     "System.Int32",
-    "Terraria.LuminiteRngTrace+StreamTrace",
-    "Terraria.LuminiteRngTrace+StreamTrace",
-    "System.Int32",
-    "System.String",
     "System.Boolean[]",
     "System.Int16",
     "System.Int16",
@@ -3908,7 +3896,7 @@ static const char *const k_world_globals_fields_clr[] = {
     "System.Boolean",
     "System.Boolean"
 };
-enum { k_world_globals_fields_count = 1301 };
+enum { k_world_globals_fields_count = 1297 };
 
 static const char *const k_generation_globals_fields[] = {
     "GenVars.DDoorPos",
@@ -4461,15 +4449,11 @@ enum { k_work_fields_count = 19 };
 static const char *const k_random_fields[] = {
     "Main._rand",
     "Main._tempSeededRandom",
-    "Terraria.LuminiteRngTrace._gen",
-    "Terraria.LuminiteRngTrace._main",
     "WorldGen._genRand",
     "WorldGen._genRandSeed",
     "WorldGen._lastSeed"
 };
 static const uint8_t k_random_fields_kinds[] = {
-    19,
-    19,
     19,
     19,
     19,
@@ -4480,12 +4464,10 @@ static const char *const k_random_fields_clr[] = {
     "Terraria.Utilities.UnifiedRandom",
     "Terraria.Utilities.UnifiedRandom",
     "Terraria.Utilities.UnifiedRandom",
-    "Terraria.Utilities.UnifiedRandom",
-    "Terraria.Utilities.UnifiedRandom",
     "System.Int32",
     "System.Int32"
 };
-enum { k_random_fields_count = 7 };
+enum { k_random_fields_count = 5 };
 
 static const char *const *const k_tick_section_fields[6] = {
     k_world_globals_fields,

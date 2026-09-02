@@ -1,18 +1,18 @@
 /* Generated from luminite-tick.schema.json format 3.
- * schema_sha256 fe3cb4ff05d0f24ea10bb1ac1df5a7730ed52f6c3897f2fb5ec76452152544fa
- * field_count 3881 include_count 3228 skip_count 653 layouts 98
- * packed 1301,141,1,11,19,7
+ * schema_sha256 c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0
+ * field_count 3863 include_count 3216 skip_count 647 layouts 96
+ * packed 1297,141,1,11,19,5
  * Do not hand-edit.
  */
-#define TR_TICK_SCHEMA_SHA256_HEX "fe3cb4ff05d0f24ea10bb1ac1df5a7730ed52f6c3897f2fb5ec76452152544fa"
+#define TR_TICK_SCHEMA_SHA256_HEX "c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0"
 #define TR_TICK_SCHEMA_FORMAT 3
 #define TR_TICK_SCHEMA_VERSION 1
 #define TR_TICK_SCHEMA_MAGIC UINT32_C(0x53544D4C)
-#define TR_TICK_FIELD_COUNT 3881
-#define TR_TICK_INCLUDE_COUNT 3228
-#define TR_TICK_SKIP_COUNT 653
+#define TR_TICK_FIELD_COUNT 3863
+#define TR_TICK_INCLUDE_COUNT 3216
+#define TR_TICK_SKIP_COUNT 647
 #define TR_TICK_UNKNOWN_COUNT 0
-#define TR_TICK_OBJECT_LAYOUT_COUNT 98
+#define TR_TICK_OBJECT_LAYOUT_COUNT 96
 #define TR_TICK_KIND_SLOT_HANDLE 30
 #define TR_TICK_KIND_UNSUPPORTED 255
 
@@ -49,4 +49,4 @@ enum {
     TR_TICK_KIND_DATETIME = 29
 };
 
-static const int32_t k_tick_packed_counts[6] = { 1301, 141, 1, 11, 19, 7 };
+static const int32_t k_tick_packed_counts[6] = { 1297, 141, 1, 11, 19, 5 };
