@@ -187,6 +187,12 @@ $(OUT)/%: tests/%.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ $< $(WHOLE_LIB) $(LDLIBS)
 
+$(WORLDGEN_PASS_057_TEST): tests/worldgen_pass_057_wall_variety_test.c tests/worldgen_accept_lib.c \
+		tests/worldgen_accept.h $(LIB) $(WG_SCHEMA)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Itests -o $@ tests/worldgen_pass_057_wall_variety_test.c \
+		tests/worldgen_accept_lib.c $(WHOLE_LIB) $(LDLIBS)
+
 $(TILE_STORE_TEST): tests/tile_store_test.c src/world/world.c include/terraria/world.h
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) -o $@ tests/tile_store_test.c src/world/world.c
@@ -795,8 +801,8 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		-o $(OUT)/worldgen_pass_055_waterfalls_test.asan \
 		tests/worldgen_pass_055_waterfalls_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
-		-o $(OUT)/worldgen_pass_057_wall_variety_test.asan \
-		tests/worldgen_pass_057_wall_variety_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+		-Itests -o $(OUT)/worldgen_pass_057_wall_variety_test.asan \
+		tests/worldgen_pass_057_wall_variety_test.c tests/worldgen_accept_lib.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_058_life_crystals_test.asan \
 		tests/worldgen_pass_058_life_crystals_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
