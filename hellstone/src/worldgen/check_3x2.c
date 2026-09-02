@@ -125,7 +125,7 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_ERR_INVAL;
     if (sim->destroy_object)
         return TR_WG_OK;
-    if (type != TR_TILE_LARGE_PILE2)
+    if (type != TR_TILE_LARGE_PILE2 && type != 77)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     w = sim->world;
@@ -164,44 +164,47 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             flag = 1;
             continue;
         }
-        if (!in_array(w, k, num8))
-            continue;
-        id = tr_tile_id(w, k, num8);
-        if (!tile_active(w, id))
-            continue;
-        below = (int32_t)w->tile_type[id];
-        switch (num6) {
-        case 0:
-        case 1:
-        case 2:
-        case 3:
-        case 4:
-        case 5:
-            if (!is_mud(below) && below != 60 && below != 226)
-                flag = 1;
-            break;
-        case 6:
-        case 7:
-        case 8:
-            if (below != 57 && below != 58 && below != 75 && below != 76)
-                flag = 1;
-            break;
-        case 29:
-        case 30:
-        case 31:
-        case 32:
-        case 33:
-        case 34:
-            if (!is_conv_sand(below) && !is_conv_hardened_sand(below)
-                && !is_conv_sandstone(below))
-                flag = 1;
-            break;
-        default:
-            break;
+        if (type == TR_TILE_LARGE_PILE2) {
+            if (!in_array(w, k, num8))
+                continue;
+            id = tr_tile_id(w, k, num8);
+            if (!tile_active(w, id))
+                continue;
+            below = (int32_t)w->tile_type[id];
+            switch (num6) {
+            case 0:
+            case 1:
+            case 2:
+            case 3:
+            case 4:
+            case 5:
+                if (!is_mud(below) && below != 60 && below != 226)
+                    flag = 1;
+                break;
+            case 6:
+            case 7:
+            case 8:
+                if (below != 57 && below != 58 && below != 75 && below != 76)
+                    flag = 1;
+                break;
+            case 29:
+            case 30:
+            case 31:
+            case 32:
+            case 33:
+            case 34:
+                if (!is_conv_sand(below) && !is_conv_hardened_sand(below)
+                    && !is_conv_sandstone(below))
+                    flag = 1;
+                break;
+            default:
+                break;
+            }
         }
     }
 
-    if (in_array(w, num5, num) && in_array(w, num5 + 2, num + 1)
+    if (type == TR_TILE_LARGE_PILE2
+        && in_array(w, num5, num) && in_array(w, num5 + 2, num + 1)
         && in_array(w, num5, num + 2) && in_array(w, num5 + 2, num + 2)) {
         int16_t origin_fx = w->state[tr_tile_id(w, num5, num)].frame_x;
         int32_t a = (int32_t)w->tile_type[tr_tile_id(w, num5, num + 2)];
@@ -223,6 +226,9 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 
     if (!flag)
         return TR_WG_OK;
+
+    if (type != TR_TILE_LARGE_PILE2)
+        return TR_WG_ERR_UNIMPLEMENTED;
 
     if (!in_array(w, i, j))
         return TR_WG_CS_EXCEPTION;

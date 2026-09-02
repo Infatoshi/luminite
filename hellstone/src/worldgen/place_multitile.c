@@ -107,7 +107,7 @@ int tr_worldgen_place_3x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     rc = require_standard_secret_flags(sim);
     if (rc != TR_WG_OK)
         return rc;
-    if (type != (uint16_t)TR_TILE_ALTAR_3X2)
+    if (type != (uint16_t)TR_TILE_ALTAR_3X2 && type != 77)
         return TR_WG_ERR_UNIMPLEMENTED;
     rc = require_tables(sim);
     if (rc != TR_WG_OK)
@@ -137,7 +137,7 @@ int tr_worldgen_place_3x2(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         if (below_type < 0 || below_type >= TR_TILE_ID_COUNT_PLACE)
             return TR_WG_ERR_RANGE;
         /* default branch for type 26: Boulders then SolidTile2. WorldGen.cs:37065 */
-        if (tr_tile_sets_boulders(below_type))
+        if (type == (uint16_t)TR_TILE_ALTAR_3X2 && tr_tile_sets_boulders(below_type))
             flag2 = 0;
         st = tr_worldgen_solid_tile2(sim, i, cs_add(y, 1));
         if (st < 0)
