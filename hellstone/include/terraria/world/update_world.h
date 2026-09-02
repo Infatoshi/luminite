@@ -1,0 +1,28 @@
+/* WorldGen.UpdateWorld type-B phase.
+ * Census: out/cs/tick/census-v1/phases.json name=world, Main.cs 15467,
+ * body WorldGen.UpdateWorld at WorldGen.cs 52974-53127. */
+
+#ifndef TERRARIA_WORLD_UPDATE_WORLD_H
+#define TERRARIA_WORLD_UPDATE_WORLD_H
+
+#include "terraria/tick_sim.h"
+
+int tr_tick_phase_world(tr_tick_sim_t *sim);
+int tr_world_update_world(tr_tick_sim_t *sim);
+
+int tr_liquid_update_liquid(tr_tick_sim_t *sim);
+int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot);
+int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t slot);
+int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_type);
+int tr_liquid_settle_water_at(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                    int check_npc_spawns, int wall_dist);
+int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                     int check_npc_spawns, int wall_dist);
+int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                 int32_t min_i, int32_t max_i, int32_t min_j,
+                                 int32_t max_j, int underground);
+
+#endif

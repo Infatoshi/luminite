@@ -15,7 +15,7 @@ static int bit_at(const uint8_t *bits, int32_t id)
     if (!in_range(id))
         return 0;
     u = (uint32_t)id;
-    return (int)((bits[u >> 3] >> (u & 7u)) & 1u);
+    return (int)(((unsigned)bits[u >> 3] >> (u & 7u)) & 1u);
 }
 
 static const uint8_t col_allows_plants_to_grow_bits[44] = {

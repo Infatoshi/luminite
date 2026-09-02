@@ -10,8 +10,18 @@ TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.i
 	src/tick/tick_schema_layouts.inc
 TICK_SIM_INC := src/tick/tick_sim_layout.inc src/tick/tick_sim_bind.inc
 TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
-TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c
+TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
+	src/item/item_update.c src/item/item_pickup.c \
+	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
+NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/npc_collision.c
+TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
+	src/tables/item_defaults.c src/tables/item_sets.c src/sim/player_helper.c
+TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
+TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
+TICK_INC := -Isrc/tick -Isrc/collision -Isrc/world
+# Lane asan recipes compile generated table bit helpers in one cc command.
+SAN_CFLAGS += -Wno-error=sign-conversion -Wno-sign-conversion
 TICK_CHECKPOINT_TEST := $(OUT)/tick_checkpoint_test
 TICK_CHECKPOINT_REWRITE := $(OUT)/tick_checkpoint_rewrite
 TICK_CHECKPOINT_REWRITE_ASAN := $(OUT)/tick_checkpoint_rewrite.asan
@@ -27,7 +37,14 @@ UV_PYTHON ?= uv run --no-project python
 TICK_BASE_SRCS := src/checkpoint/checkpoint.c src/world/world.c \
 	src/unified_random/unified_random.c src/random/random.c
 TICK_LINK_SRCS := $(TICK_CODEC_SRCS) $(TICK_BASE_SRCS)
-TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c
+TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
+	$(NPC_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT)
+-include tick/player-movement.mk
+-include tick/npc-style1.mk
+-include tick/item-update.mk
+-include tick/world-update.mk
+# player-movement.mk appends numeric.c; keep one copy of each source.
+TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))
 
 .PHONY: tick-schema tick-schema-check tick-sim-inc tick-sim-inc-check \
 	tick-rewrite-check tick-accept-fast tick-accept-inspect
@@ -80,55 +97,55 @@ $(TICK_CHECKPOINT_TEST): tests/tick_checkpoint_test.c $(TICK_LINK_SRCS) \
 		include/terraria/tick_checkpoint.h $(TICK_SCHEMA_INC) \
 		src/checkpoint/section_fields.inc
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_checkpoint_test.c $(TICK_LINK_SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_checkpoint_test.c $(TICK_LINK_SRCS) $(LDLIBS)
 
 $(TICK_CHECKPOINT_REWRITE): tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) \
 		include/terraria/tick_checkpoint.h $(TICK_SCHEMA_INC) \
 		src/checkpoint/section_fields.inc
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) $(LDLIBS)
 
 $(TICK_CHECKPOINT_REWRITE_ASAN): tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) \
 		include/terraria/tick_checkpoint.h $(TICK_SCHEMA_INC) \
 		src/checkpoint/section_fields.inc
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) $(LDLIBS)
 
 $(TICK_DRIVER_TEST): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_SIM_TEST): tests/tick_sim_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_SIM_TEST_ASAN): tests/tick_sim_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_DRIVER_TEST_ASAN): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_ACCEPT): tests/tick_accept.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST)
 

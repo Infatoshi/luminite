@@ -41,17 +41,17 @@ int main(void)
     check(rc == TR_TICK_OK && slot == 0 && info && strcmp(info->key, "npc") == 0,
           "parse npc[0]");
     rc = tr_tick_phase_run(NULL, "npc[0]", TR_TICK_SLOT_NONE);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "unimplemented npc");
+    check(rc == TR_TICK_ERR_ARG, "npc requires sim");
     rc = tr_tick_phase_run(NULL, "player", TR_TICK_SLOT_NONE);
     check(rc == TR_TICK_ERR_UNIMPLEMENTED, "unimplemented player");
     rc = tr_tick_phase_run(NULL, "projectile[0]", TR_TICK_SLOT_NONE);
     check(rc == TR_TICK_ERR_UNIMPLEMENTED, "unimplemented projectile");
-    rc = tr_tick_phase_run(NULL, "world", TR_TICK_SLOT_NONE);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "unimplemented world");
+    rc = tr_tick_phase_resolve("world", TR_TICK_SLOT_NONE, &info, &slot);
+    check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "world implemented");
     rc = tr_tick_phase_resolve("time", 0, &info, &slot);
     check(rc == TR_TICK_ERR_SLOT, "time rejects slot");
     rc = tr_tick_phase_resolve("item[0]", TR_TICK_SLOT_NONE, &info, &slot);
-    check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_NOOP, "item registered noop");
+    check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "item registered body");
     rc = tr_tick_phase_resolve("invasion", TR_TICK_SLOT_NONE, &info, &slot);
     check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_NOOP, "invasion registered noop");
     rc = tr_tick_phase_resolve("time", TR_TICK_SLOT_NONE, &info, &slot);
@@ -85,7 +85,7 @@ int main(void)
     rc = tr_tick_phase_run(sim, "nope", TR_TICK_SLOT_NONE);
     check(rc == TR_TICK_ERR_UNKNOWN_PHASE, "run unknown");
     rc = tr_tick_phase_run(sim, "npc[0]", TR_TICK_SLOT_NONE);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "run unimplemented");
+    check(rc == TR_TICK_OK || rc == TR_TICK_ERR_UNIMPLEMENTED, "run npc phase");
 
     if (g_fails) {
         fprintf(stderr, "FAIL tick_driver_test %d\n", g_fails);

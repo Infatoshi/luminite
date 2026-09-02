@@ -1,0 +1,669 @@
+/* NPC.UpdateNPC phase for aiStyle 1. Census phases.json name=npc.
+ * Oracle: NPC.cs 73645-73879 (UpdateNPC / UpdateNPC_Inner). */
+
+#include "terraria/npc/npc.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/npc/npc_ai.h"
+#include "terraria/numeric.h"
+#include "terraria/tables/npc_sets.h"
+
+#include <math.h>
+#include <string.h>
+
+static const int32_t k_style1_types[] = {
+    1, 16, 59, 71, 81, 138, 141, 147, 183, 184, 204, 225, 244, 302, 304,
+    333, 334, 335, 336, 377, 446, 535, 537, 658, 659, 667, 676, 685
+};
+
+int tr_npc_style1_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style1_types) / sizeof(k_style1_types[0]); i++) {
+        if (k_style1_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int vec2_nonzero(tr_tick_vec2_t v)
+{
+    return v.x != 0.0f || v.y != 0.0f;
+}
+
+static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
+                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
+{
+    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
+}
+
+int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target)
+{
+    float distance = 0.0f;
+    float real_dist = 0.0f;
+    int t = 0;
+    int32_t tank_target = -1;
+    int32_t j;
+    int32_t n;
+    /* NPC.TargetClosest. NPC.cs 59018-59116. */
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    for (j = 0; j < n && j < 255; j++) {
+        tr_tick_player_t *pl = &sim->players[j];
+        float num;
+        float cx;
+        float cy;
+        if (!pl->active || pl->dead || pl->ghost)
+            continue;
+        cx = pl->position.x + (float)(pl->width / 2);
+        cy = pl->position.y + (float)(pl->height / 2);
+        num = fabsf(cx - npc->position.x + (float)(npc->width / 2))
+            + fabsf(cy - npc->position.y + (float)(npc->height / 2));
+        num -= (float)pl->aggro;
+        if (npc->type >= 0 && npc->type < 688 && pl->npc_type_no_aggro[npc->type]
+            && npc->direction != 0)
+            num += 1000.0f;
+        if (!t || num < distance) {
+            t = 1;
+            tank_target = -1;
+            real_dist = fabsf(cx - npc->position.x + (float)(npc->width / 2))
+                + fabsf(cy - npc->position.y + (float)(npc->height / 2));
+            distance = num;
+            npc->target = j;
+        }
+        if (pl->tank_pet >= 0 && !(npc->type >= 0 && npc->type < 688
+                                   && pl->npc_type_no_aggro[npc->type])) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented tankPet TargetClosest NPC.cs 59061");
+        }
+    }
+    (void)real_dist;
+    if (tank_target >= 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented tankTarget SetTargetTrackingValues NPC.cs 59072");
+    }
+    if (npc->target < 0 || npc->target >= 255)
+        npc->target = 0;
+    {
+        tr_tick_player_t *pl;
+        int32_t ti = npc->target;
+        int face = face_target;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        pl = &sim->players[ti];
+        npc->target_rect.x = tr_f32_to_i32(pl->position.x);
+        npc->target_rect.y = tr_f32_to_i32(pl->position.y);
+        npc->target_rect.w = pl->width;
+        npc->target_rect.h = pl->height;
+        if (pl->dead)
+            face = 0;
+        if (npc->type >= 0 && npc->type < 688 && pl->npc_type_no_aggro[npc->type]
+            && npc->direction != 0)
+            face = 0;
+        if (face) {
+            int flag = npc->old_target >= 0 && npc->old_target <= 254;
+            int num = (pl->item_animation == 0 && pl->aggro < 0) ? 1 : 0;
+            int flag2 = npc->boss ? 0 : 1;
+            if (!(num && flag && flag2)) {
+                npc->direction = 1;
+                if ((float)(npc->target_rect.x + npc->target_rect.w / 2)
+                    < npc->position.x + (float)(npc->width / 2))
+                    npc->direction = -1;
+                npc->direction_y = 1;
+                if ((float)(npc->target_rect.y + npc->target_rect.h / 2)
+                    < npc->position.y + (float)(npc->height / 2))
+                    npc->direction_y = -1;
+            }
+        }
+    }
+    if (npc->confused)
+        npc->direction *= -1;
+    if ((npc->direction != npc->old_direction || npc->direction_y != npc->old_direction_y
+         || npc->target != npc->old_target)
+        && !npc->collide_x && !npc->collide_y)
+        npc->net_update = 1;
+    return TR_TICK_OK;
+}
+
+static int slime_find_frame(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num, int num2)
+{
+    int32_t type = npc->type;
+    int32_t count;
+    /* VanillaFindFrame slime cases. NPC.cs 53805-53841 and 55189, 55448, 53921. */
+    if (type == 302 || type == 304)
+        npc->sprite_direction = npc->direction;
+    if (type == 377 || type == 446) {
+        if (npc->is_a_bestiary_icon_dummy) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+            if (npc->frame.y > num)
+                npc->frame.y = 0;
+        } else if (npc->velocity.y != 0.0f) {
+            npc->frame.y = num;
+        } else {
+            npc->frame.y = 0;
+        }
+        npc->sprite_direction = npc->direction;
+        return TR_TICK_OK;
+    }
+    if (type == 141) {
+        npc->sprite_direction = npc->direction;
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = num * 2;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y > num)
+            npc->frame.y = 0;
+        return TR_TICK_OK;
+    }
+    if (type == 685)
+        return TR_TICK_OK;
+    npc->frame_counter += 1.0;
+    if (num2 > 0)
+        npc->frame_counter += 1.0;
+    if (num2 == 4)
+        npc->frame_counter += 1.0;
+    if (npc->frame_counter >= 8.0) {
+        npc->frame.y += num;
+        npc->frame_counter = 0.0;
+    }
+    if (type < 0 || type >= 688)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame type NPC.cs 53839");
+    count = sim->world.npc_frame_count[type];
+    if (npc->frame.y >= num * count)
+        npc->frame.y = 0;
+    return TR_TICK_OK;
+}
+
+int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int num2 = 0;
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    if (npc->ai_action == 0)
+        num2 = ((npc->velocity.y < 0.0f) ? 2
+                : ((npc->velocity.y > 0.0f) ? 3
+                   : ((npc->velocity.x != 0.0f) ? 1 : 0)));
+    else if (npc->ai_action == 1)
+        num2 = 4;
+    {
+        int rc = slime_find_frame(sim, npc, num, num2);
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return rc;
+    }
+}
+
+int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int flag;
+    int flag2 = 0;
+    int32_t i;
+    int32_t n;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t r2x;
+    int32_t r2y;
+    int32_t r2w;
+    int32_t r2h;
+    int32_t ax = sim->world.npc_active_range_x;
+    int32_t ay = sim->world.npc_active_range_y;
+    int32_t sw = sim->world.npc_s_width;
+    int32_t sh = sim->world.npc_s_height;
+    /* CheckActive. NPC.cs 59222-59326. Type 1 is not DoesntDespawnToInactivity. */
+    if (!npc->active)
+        return TR_TICK_OK;
+    if (npc->town_npc) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented CheckActive townNPC NPC.cs 59233");
+    }
+    flag = tr_npc_sets_doesnt_despawn_to_inactivity_and_counts_npcslots(npc->type);
+    rx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2) - (float)ax);
+    ry = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2) - (float)ay);
+    rw = ax * 2;
+    rh = ay * 2;
+    r2x = tr_f32_to_i32((float)((double)(npc->position.x + (float)(npc->width / 2))
+                                - (double)sw * 0.5 - (double)npc->width));
+    r2y = tr_f32_to_i32((float)((double)(npc->position.y + (float)(npc->height / 2))
+                                - (double)sh * 0.5 - (double)npc->height));
+    r2w = sw + npc->width * 2;
+    r2h = sh + npc->height * 2;
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < n && i < 255; i++) {
+        tr_tick_player_t *pl = &sim->players[i];
+        int32_t hx;
+        int32_t hy;
+        if (!pl->active)
+            continue;
+        hx = tr_f32_to_i32(pl->position.x);
+        hy = tr_f32_to_i32(pl->position.y);
+        if (rect_intersects(rx, ry, rw, rh, hx, hy, pl->width, pl->height)) {
+            flag2 = 1;
+            if (npc->type != 25 && npc->type != 30 && npc->type != 33
+                && npc->release_owner == 255 && npc->life_max > 0) {
+                if (sim->world.slime_rain && npc->type >= 0 && npc->type < 688
+                    && sim->world.slime_rain_npc[npc->type])
+                    pl->nearby_active_npcs += npc->npc_slots * sim->world.slime_rain_npc_slots;
+                else
+                    pl->nearby_active_npcs += npc->npc_slots;
+            }
+        }
+        if (flag)
+            continue;
+        if (rect_intersects(r2x, r2y, r2w, r2h, hx, hy, pl->width, pl->height)) {
+            npc->time_left = sim->world.npc_active_time;
+            npc->despawn_encouraged = 0;
+        }
+        if (npc->boss)
+            flag2 = 1;
+    }
+    if (flag)
+        return TR_TICK_OK;
+    npc->time_left--;
+    if (npc->time_left <= 0)
+        flag2 = 0;
+    if (!flag2 && sim->world.net_mode != 1) {
+        sim->world.npc_no_spawn_cycle = 1;
+        npc->active = 0;
+        if (npc->extra_value > 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented RevengeManager.CacheEnemy NPC.cs 59323");
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static void buff_flags_reset(tr_tick_npc_t *npc)
+{
+    /* UpdateNPC_BuffFlagsReset. NPC.cs 75119-75151. */
+    npc->life_regen = 0;
+    npc->soul_drain = 0;
+    npc->poisoned = 0;
+    npc->venom = 0;
+    npc->shadow_flame = 0;
+    npc->on_fire = 0;
+    npc->midas = 0;
+    npc->ichor = 0;
+    npc->on_frost_burn = 0;
+    npc->on_frost_burn2 = 0;
+    npc->on_fire2 = 0;
+    npc->on_fire3 = 0;
+    npc->confused = 0;
+    npc->love_struck = 0;
+    npc->dryad_ward = 0;
+    npc->stinky = 0;
+    npc->dripping = 0;
+    npc->dripping_slime = 0;
+    npc->dripping_sparkle_slime = 0;
+    npc->daybreak = 0;
+    npc->javelined = 0;
+    npc->tentacle_spiked = 0;
+    npc->blood_butchered = 0;
+    npc->celled = 0;
+    npc->dryad_bane = 0;
+    npc->betsys_curse = 0;
+    npc->oiled = 0;
+    npc->marked_by_scythe_whip = 0;
+    npc->shimmering = 0;
+    npc->life_regen_expected_loss_per_second = -1;
+}
+
+static int buff_set_flags(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int i;
+    /* UpdateNPC_BuffSetFlags. NPC.cs 75016-75116. */
+    for (i = 0; i < 20; i++) {
+        if (npc->buff_type[i] <= 0 || npc->buff_time[i] <= 0)
+            continue;
+        npc->buff_time[i]--;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff apply NPC.cs 75021");
+    }
+    return TR_TICK_OK;
+}
+
+static int buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* UpdateNPC_BuffApplyDOTs. NPC.cs 74680-74965. No buffs: lifeRegen stays 0. */
+    if (npc->dont_take_damage)
+        return TR_TICK_OK;
+    if (npc->poisoned || npc->on_fire || npc->on_fire2 || npc->on_fire3
+        || npc->on_frost_burn || npc->on_frost_burn2 || npc->venom
+        || npc->shadow_flame || npc->soul_drain || npc->daybreak
+        || npc->oiled || npc->betsys_curse) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff DOT NPC.cs 74686");
+    }
+    npc->life_regen_count += npc->life_regen;
+    while (npc->life_regen_count >= 120) {
+        npc->life_regen_count -= 120;
+        if (!npc->immortal) {
+            if (npc->life < npc->life_max)
+                npc->life++;
+            if (npc->life > npc->life_max)
+                npc->life = npc->life_max;
+        }
+    }
+    while (npc->life_regen_count <= -120) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC negative lifeRegen NPC.cs 74945");
+    }
+    return TR_TICK_OK;
+}
+
+static int buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* UpdateNPC_BuffApplyVFX. NPC.cs 74322. */
+    if (!npc->can_display_buffs)
+        return TR_TICK_OK;
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (npc->marked_by_scythe_whip || npc->poisoned || npc->venom || npc->shadow_flame
+        || npc->on_fire || npc->on_fire3 || npc->daybreak || npc->betsys_curse
+        || npc->oiled || npc->dryad_ward || npc->dryad_bane || npc->love_struck
+        || npc->stinky || npc->dripping || npc->dripping_slime
+        || npc->dripping_sparkle_slime) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74328");
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    (void)sim;
+    return TR_TICK_OK;
+}
+
+static void update_gravity(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                           float *gravity, float *max_fall)
+{
+    float num;
+    float num2;
+    /* UpdateNPC_UpdateGravity. NPC.cs 74121-74195. Setter writes vanilla*. */
+    *max_fall = 10.0f;
+    *gravity = 0.3f;
+    npc->vanilla_max_fall_speed = 10.0f;
+    npc->vanilla_gravity = 0.3f;
+    if (!npc->gravity_ignores_type) {
+        if (npc->type == 258 || npc->type == 425 || npc->type == 576
+            || npc->type == 577 || npc->type == 427 || npc->type == 426
+            || npc->type == 541 || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
+            /* Type 1 never takes these. Keep fail-closed if they appear. */
+            if (npc->type != 1) {
+                *gravity = 0.1f;
+                npc->vanilla_gravity = *gravity;
+            }
+        }
+    }
+    if (!npc->gravity_ignores_space) {
+        num = (float)sim->world.max_tiles_x / 4200.0f;
+        num *= num;
+        num2 = (float)((double)(npc->position.y / 16.0f - (60.0f + 10.0f * num))
+                       / (sim->world.world_surface / 6.0));
+        if ((double)num2 < 0.25)
+            num2 = 0.25f;
+        if (num2 > 1.0f)
+            num2 = 1.0f;
+        *gravity *= num2;
+        npc->vanilla_gravity = *gravity;
+    }
+    if (npc->gravity_ignores_liquid)
+        return;
+    if (npc->wet) {
+        if (npc->shimmer_wet) {
+            *gravity = 0.15f;
+            *max_fall = 5.5f;
+        } else if (npc->honey_wet) {
+            *gravity = 0.1f;
+            *max_fall = 4.0f;
+        } else {
+            *gravity = 0.2f;
+            *max_fall = 7.0f;
+        }
+        npc->vanilla_gravity = *gravity;
+        npc->vanilla_max_fall_speed = *max_fall;
+    }
+}
+
+static void gfx_off(tr_tick_npc_t *npc)
+{
+    float num6 = 1.0f + fabsf(npc->velocity.x) / 3.0f;
+    if (npc->gfx_off_y > 0.0f) {
+        npc->gfx_off_y -= num6 * npc->step_speed;
+        if (npc->gfx_off_y < 0.0f)
+            npc->gfx_off_y = 0.0f;
+    } else if (npc->gfx_off_y < 0.0f) {
+        npc->gfx_off_y += num6 * npc->step_speed;
+        if (npc->gfx_off_y > 0.0f)
+            npc->gfx_off_y = 0.0f;
+    }
+    if (npc->gfx_off_y > 16.0f)
+        npc->gfx_off_y = 16.0f;
+    if (npc->gfx_off_y < -16.0f)
+        npc->gfx_off_y = -16.0f;
+}
+
+static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num;
+    if (npc->type < 0 || npc->type >= 688)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented TrailingMode type NPC.cs 74024");
+    num = tr_npc_sets_trailing_mode(npc->type);
+    if (num < 0)
+        return TR_TICK_OK;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented UpdateNPC_UpdateTrails NPC.cs 74022");
+}
+
+static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
+{
+    float gravity;
+    float max_fall;
+    int rc;
+    int i;
+
+    if (sim->world.npc_off_set_delay_time > 0) {
+        npc->net_offset.x = 0.0f;
+        npc->net_offset.y = 0.0f;
+    } else if (sim->world.net_mode == 2) {
+        npc->net_offset.x = 0.0f;
+        npc->net_offset.y = 0.0f;
+    } else if (sim->world.multiplayer_npc_smoothing_range <= 0) {
+        npc->net_offset.x = 0.0f;
+        npc->net_offset.y = 0.0f;
+    } else if (vec2_nonzero(npc->net_offset)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC netOffset smoothing NPC.cs 73666");
+    }
+
+    /* UpdateAltTexture: townNPC only. NPC.cs 73592. */
+    if (npc->type == 368)
+        sim->world.npc_travel_npc = 1;
+    if (sim->world.net_mode != 2) {
+        /* UpdateNPC_CastLights: type 1 is a no-op. NPC.cs 75273. */
+        if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
+            || npc->type == 592 || npc->type == 593 || npc->type == 601
+            || npc->type == 605 || npc->type == 627 || npc->type == 160) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented UpdateNPC_CastLights NPC.cs 75273");
+        }
+    }
+    if (npc->teleport_time > 0.0f) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented UpdateNPC_TeleportVisuals NPC.cs 75153");
+    }
+    /* CritterSounds: type 1 is a no-op. */
+    if (npc->ai_style == 7 && npc->position.y > sim->world.bottom_world - 640.0f
+        + (float)npc->height && sim->world.net_mode != 1 && !sim->world.x_mas) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented town NPC world-bottom strike NPC.cs 73711");
+    }
+    if (sim->world.net_mode == 1) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client section load NPC.cs 73717");
+    }
+
+    buff_flags_reset(npc);
+    update_gravity(sim, npc, &gravity, &max_fall);
+    rc = buff_set_flags(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    if (npc->soul_drain) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented UpdateNPC_SoulDrainDebuff NPC.cs 74197");
+    }
+    rc = buff_apply_dots(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    rc = buff_apply_vfx(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    if (sim->world.net_mode != 1 && sim->world.blood_moon) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented BloodMoonTransformations NPC.cs 74981");
+    }
+    if (npc->sound_delay > 0)
+        npc->sound_delay--;
+    if (npc->life <= 0) {
+        npc->active = 0;
+        npc->net_update = 0;
+        npc->just_hit = 0;
+        return TR_TICK_OK;
+    }
+
+    npc->old_target = npc->target;
+    npc->old_direction = npc->direction;
+    npc->old_direction_y = npc->direction_y;
+    gfx_off(npc);
+    if (npc->town_npc && sim->world.net_mode != 1) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented TryPortalJumping NPC.cs 77816");
+    }
+    /* IdleSounds: type 1 is a no-op. NPC.cs 73522. */
+
+    rc = tr_npc_ai_style_001(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+
+    if (npc->catchable_npc_temp_immunity_counter > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented catchable immunity NPC.cs 73883");
+    }
+    if (sim->world.net_mode != 2 && npc->extra_value > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented extraValue dust RNG NPC.cs 73794");
+    }
+    for (i = 0; i < 256; i++) {
+        if (npc->immune[i] > 0)
+            npc->immune[i]--;
+    }
+
+    if (!npc->no_gravity && !npc->no_tile_collide) {
+        int32_t tx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
+        int32_t ty = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
+        /* Main.tile is never null in the packed checkpoint. */
+        (void)tx;
+        (void)ty;
+    }
+    if (!npc->no_gravity) {
+        npc->velocity.y += gravity;
+        if (npc->velocity.y > max_fall)
+            npc->velocity.y = max_fall;
+    }
+    if ((double)npc->velocity.x < 0.005 && (double)npc->velocity.x > -0.005)
+        npc->velocity.x = 0.0f;
+
+    if (sim->world.net_mode != 1 && npc->type != 37
+        && (npc->friendly
+            || tr_npc_sets_takes_damage_from_hostiles_without_being_friendly(npc->type))) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented CheckLifeRegen/GetHurtByOtherNPCs NPC.cs 73842");
+    }
+    if (sim->world.net_mode != 1
+        && (sim->world.npc_npcs_found_for_check_active[210]
+            || sim->world.npc_npcs_found_for_check_active[211])
+        && !tr_npc_sets_hurting_bees(npc->type)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HurtingBees GetHurtByOtherNPCs NPC.cs 73850");
+    }
+
+    if (!npc->no_tile_collide) {
+        rc = tr_npc_update_collision(sim, npc, gravity);
+        if (rc != TR_TICK_OK) return rc;
+    } else {
+        npc->old_position = npc->position;
+        npc->old_direction = npc->direction;
+        npc->position.x += npc->velocity.x;
+        npc->position.y += npc->velocity.y;
+    }
+
+    if (sim->world.net_mode != 1 && !npc->no_tile_collide && npc->life_max > 1) {
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos;
+        tr_vec2_t oldp;
+        int hit;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        oldp.x = npc->old_position.x;
+        oldp.y = npc->old_position.y;
+        hit = tr_collision_switch_tiles(&ctx, pos, npc->width, npc->height, oldp, 2);
+        if (hit) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Collision.SwitchTiles hit NPC.cs 73868");
+        }
+    }
+
+    rc = tr_npc_find_frame_style1(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    rc = update_trails(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    /* UpdateNetworkCode: netMode != 2 returns after inactive netUpdate. NPC.cs 73912. */
+    if (!npc->active)
+        npc->net_update = 1;
+    rc = tr_npc_check_active(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    npc->net_update = 0;
+    npc->just_hit = 0;
+    (void)slot;
+    return TR_TICK_OK;
+}
+
+int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_npc_t *npc;
+    if (!sim || !sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "npc phase has no sim");
+    if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "npc slot %d", slot);
+    if (slot >= sim->npc_count)
+        return TR_TICK_OK;
+    npc = &sim->npcs[slot];
+    npc->who_am_i = slot;
+    if (!npc->active)
+        return TR_TICK_OK;
+    if (!tr_npc_style1_supported_type(npc->type) || npc->ai_style != 1) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
+                                (int)npc->type, (int)npc->ai_style);
+    }
+    return update_inner(sim, npc, slot);
+}

@@ -1,4 +1,8 @@
 #include "terraria/tick_driver.h"
+#include "terraria/item/item.h"
+#include "terraria/npc/npc.h"
+#include "terraria/player/player.h"
+#include "terraria/world/update_world.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,22 +21,33 @@ static int phase_time_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_time(sim);
 }
 
+static int phase_npc_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    return tr_tick_phase_npc(sim, slot);
+}
+
+static int phase_world_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return tr_tick_phase_world(sim);
+}
+
 static const tr_tick_phase_info_t k_phases[] = {
     {"player", "player", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_PLAYERS,
      TR_TICK_PHASE_STUB, NULL},
     {"spawn_npc", "spawn_npc", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
     {"npc", "npc[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_NPCS,
-     TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_PHASE_BODY, phase_npc_wrap},
     {"gore", "gore", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_GORE,
      TR_TICK_PHASE_STUB, NULL},
     {"projectile", "projectile[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_PROJECTILES,
      TR_TICK_PHASE_STUB, NULL},
     {"item", "item[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,
-     TR_TICK_PHASE_NOOP, phase_noop},
+     TR_TICK_PHASE_BODY, tr_tick_phase_item},
     {"dust", "dust", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
     {"popup", "popup", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
     {"time", "time", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_time_wrap},
-    {"world", "world", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
+    {"world", "world", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_world_wrap},
     {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, phase_noop},
     {"player.UpdateBuffs", "player.UpdateBuffs", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
@@ -88,13 +103,13 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.UpdatePettingAnimal", "player.UpdatePettingAnimal", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateSitting", "player.UpdateSitting", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_sitting},
     {"player.UpdateState", "player.UpdateState", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_state},
     {"player.UpdateControlHolds", "player.UpdateControlHolds", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateHorizontalSpeeds", "player.UpdateHorizontalSpeeds", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_horizontal_speeds},
     {"player.UpdateDrill", "player.UpdateDrill", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.Update_NPCCollision", "player.Update_NPCCollision", TR_TICK_SLOT_REQUIRED,
@@ -102,7 +117,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.UpdateTouchingTiles", "player.UpdateTouchingTiles", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdatePlayerPosition", "player.UpdatePlayerPosition", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_player_position},
     {"player.UpdateReleaseUseTile", "player.UpdateReleaseUseTile", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateAdvancedShadows", "player.UpdateAdvancedShadows", TR_TICK_SLOT_REQUIRED,

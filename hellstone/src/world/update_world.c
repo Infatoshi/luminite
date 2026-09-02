@@ -1,0 +1,264 @@
+/* Exact port of WorldGen.UpdateWorld / UpdateWorld_Inner.
+ * Census: phases.json name=world, Main.cs:15467, WorldGen.cs:52974-53127. */
+
+#include "world_update_priv.h"
+
+#include <math.h>
+#include <stdio.h>
+
+/* Borrowed dict slots for TELogicSensor.playerBox. No heap in the phase. */
+static tr_ck_value_t s_logic_pb_keys[TR_TICK_CS_MAX_PLAYERS];
+static tr_ck_value_t s_logic_pb_vals[TR_TICK_CS_MAX_PLAYERS];
+
+static int any_npc_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i;
+    int32_t n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
+static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char *name)
+{
+    tr_ck_section_t *sec;
+    int32_t i;
+    if (!sim || !sim->ck || !name) return NULL;
+    if (sec_i < 0 || sec_i >= TR_TICK_BIN_SECTION_COUNT) return NULL;
+    sec = &sim->ck->bin_section[sec_i];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+/* TELogicSensor.UpdateStartInternal WorldGen.cs:52999 / TELogicSensor.cs:55. */
+static int tile_entity_update_start_end(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *pb;
+    tr_ck_value_t *byid;
+    int32_t i, n = 0;
+    int32_t cap;
+    pb = wu_section_field(sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox");
+    if (!pb || pb->kind != TR_CK_KIND_DICT)
+        return WU_UNIMP(sim, 52999, "TELogicSensor.playerBox missing");
+    if (sim->world.tile_entities_te_logic_sensor_marked_ids_for_removal != 0)
+        return WU_UNIMP(sim, 52999, "TELogicSensor.markedIDsForRemoval nonempty");
+    if (sim->world.tile_entities_te_logic_sensor_trip_points != 0)
+        return WU_UNIMP(sim, 52999, "TELogicSensor.tripPoints nonempty");
+    sim->world.tile_entities_te_logic_sensor_in_update_loop = 1;
+    sim->world.tile_entities_te_logic_sensor_player_box_filled = 0;
+    sim->world.tile_entities_te_training_dummy_player_box_filled = 0;
+    cap = sim->player_count;
+    if (cap > TR_TICK_CS_MAX_PLAYERS) cap = TR_TICK_CS_MAX_PLAYERS;
+    memset(s_logic_pb_keys, 0, sizeof(s_logic_pb_keys));
+    memset(s_logic_pb_vals, 0, sizeof(s_logic_pb_vals));
+    for (i = 0; i < cap; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        if (!p->active || p->dead || p->ghost) continue;
+        s_logic_pb_keys[n].kind = TR_CK_KIND_I32;
+        s_logic_pb_keys[n].u.i32 = p->who_am_i;
+        s_logic_pb_vals[n].kind = TR_CK_KIND_RECT;
+        s_logic_pb_vals[n].u.rect.x = (int32_t)p->position.x;
+        s_logic_pb_vals[n].u.rect.y = (int32_t)p->position.y;
+        s_logic_pb_vals[n].u.rect.w = p->width;
+        s_logic_pb_vals[n].u.rect.h = p->height;
+        n++;
+    }
+    pb->n = n;
+    pb->u.dict.keys = s_logic_pb_keys;
+    pb->u.dict.vals = s_logic_pb_vals;
+    sim->world.tile_entities_te_logic_sensor_player_box_filled = 1;
+    byid = wu_section_field(sim, 3, "Terraria.DataStructures.TileEntity.ByID");
+    if (byid && byid->kind == TR_CK_KIND_DICT && byid->n != 0)
+        return WU_UNIMP(sim, 53000, "TileEntity.ByID n=%d", byid->n);
+    if (byid && byid->kind == TR_CK_KIND_LIST && byid->n != 0)
+        return WU_UNIMP(sim, 53000, "TileEntity.ByID list n=%d", byid->n);
+    sim->world.tile_entities_te_logic_sensor_in_update_loop = 0;
+    return TR_TICK_OK;
+}
+
+static double get_world_update_rate(const tr_tick_sim_t *sim)
+{
+    double result = sim->world.desired_world_tiles_update_rate;
+    if (result > 24.0) result = 24.0;
+    /* CreativePowers.FreezeTime is unrestored; default Enabled=false. */
+    return result;
+}
+
+static int update_world_inner(tr_tick_sim_t *sim)
+{
+    int wall_dist = 3;
+    int rc;
+    int32_t skip;
+    double world_update_rate;
+    double num, num2, num3, num4;
+    int check_npc_spawns = 0;
+    int32_t spawn_delay;
+    int32_t num5, num6;
+    int32_t j;
+    double t;
+
+    sim->world.world_gen_allowed_to_spread_infections = 1;
+    /* StopBiomeSpreadPower unrestored: remains allowed. */
+
+    if (sim->world.wiring_num_mechs != 0)
+        return WU_UNIMP(sim, 52998, "Wiring.UpdateMech numMechs=%d",
+                        sim->world.wiring_num_mechs);
+    if (sim->world.net_mode == 0)
+        sim->world.wiring_current_user = sim->world.my_player;
+    else if (sim->world.net_mode != 2)
+        sim->world.wiring_current_user = 255;
+
+    rc = tile_entity_update_start_end(sim);
+    if (rc != TR_TICK_OK) return rc;
+
+    if (sim->world.npc_lunar_apocalypse_is_up) {
+        if (!any_npc_type(sim, 398) || !any_npc_type(sim, 517)
+            || !any_npc_type(sim, 422) || !any_npc_type(sim, 507)
+            || !any_npc_type(sim, 493))
+            return WU_UNIMP(sim, 64987, "UpdateLunarApocalypse towers");
+    }
+
+    if (sim->world.net_mode != 1) {
+        sim->world.world_gen_total_d++;
+        if (sim->world.world_gen_total_d >= 30)
+            return WU_UNIMP(sim, 53010, "CountTiles totalX=%d",
+                            sim->world.world_gen_total_x);
+    }
+
+    skip = wu_work_i32(sim, TR_WU_FLD_SKIP_COUNT) + 1;
+    if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, skip) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount");
+    if (skip > 1) {
+        rc = tr_liquid_update_liquid(sim);
+        if (rc != TR_TICK_OK) return rc;
+        if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, 0) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount reset");
+    }
+
+    world_update_rate = get_world_update_rate(sim);
+    if (world_update_rate == 0)
+        return TR_TICK_OK;
+
+    num = (double)(3e-05f * (float)world_update_rate);
+    num2 = (double)(1.5e-05f * (float)world_update_rate);
+    num3 = (double)(2.5e-05f * (float)world_update_rate);
+    spawn_delay = sim->world.world_gen_spawn_delay + 1;
+    if (sim->world.invasion_type > 0 || sim->world.eclipse)
+        spawn_delay = 0;
+    sim->world.world_gen_spawn_delay = spawn_delay;
+    if (spawn_delay >= 20) {
+        check_npc_spawns = 1;
+        sim->world.world_gen_spawn_delay = 0;
+        if (sim->world.world_gen_prioritized_town_npc_type != 37) {
+            int32_t n;
+            int32_t cap = sim->npc_count;
+            if (cap > TR_TICK_SIM_NPC_CAP) cap = TR_TICK_SIM_NPC_CAP;
+            for (n = 0; n < cap; n++) {
+                if (sim->npcs[n].active && sim->npcs[n].homeless
+                    && sim->npcs[n].town_npc && sim->npcs[n].type != 368) {
+                    return WU_UNIMP(sim, 53040, "prioritizedTownNPCType from slot %d type %d",
+                                    n, sim->npcs[n].type);
+                }
+            }
+        }
+    }
+
+    num4 = (double)(sim->world.max_tiles_x * sim->world.max_tiles_y) * num;
+    num5 = 151;
+    t = (double)sim->world.max_tiles_x / 4200.0 - 1.0;
+    if (t < 0.0) t = 0.0;
+    if (t > 1.0) t = 1.0;
+    {
+        double lerp = (double)num5 + ((double)num5 * 2.8 - (double)num5) * t;
+        num6 = tr_f64_to_i32(lerp);
+    }
+    for (j = 0; (double)j < num4; j++) {
+        if (wu_main(sim, num6 * 100, 53055u) == 0)
+            return WU_UNIMP(sim, 53056, "PlantAlch");
+        {
+            int32_t i2 = wu_gen_range(sim, 10, sim->world.max_tiles_x - 10, 53058u);
+            int32_t j2 = wu_gen_range(sim, 10,
+                                      tr_f64_to_i32(sim->world.world_surface) - 1,
+                                      53059u);
+            rc = tr_world_update_overground_tile(sim, i2, j2, check_npc_spawns, wall_dist);
+            if (rc != TR_TICK_OK) return rc;
+        }
+    }
+    if (sim->world.remix_world) {
+        double nloop = (double)(sim->world.max_tiles_x * sim->world.max_tiles_y) * num3;
+        for (j = 0; (double)j < nloop; j++) {
+            int32_t i3 = wu_gen_range(sim, 10, sim->world.max_tiles_x - 10, 53065u);
+            int32_t j3 = wu_gen_range(sim,
+                                     tr_f64_to_i32(sim->world.world_surface) - 1,
+                                     sim->world.max_tiles_y - 20, 53066u);
+            sim->world.world_gen_grow_grass_underground = 1;
+            rc = tr_world_update_underground_tile(sim, i3, j3, check_npc_spawns, wall_dist);
+            if (rc != TR_TICK_OK) return rc;
+            rc = tr_world_update_overground_tile(sim, i3, j3, check_npc_spawns, wall_dist);
+            if (rc != TR_TICK_OK) return rc;
+            sim->world.world_gen_grow_grass_underground = 0;
+        }
+    } else {
+        double nloop = (double)(sim->world.max_tiles_x * sim->world.max_tiles_y) * num2;
+        for (j = 0; (double)j < nloop; j++) {
+            int32_t i4 = wu_gen_range(sim, 10, sim->world.max_tiles_x - 10, 53075u);
+            int32_t j4 = wu_gen_range(sim,
+                                     tr_f64_to_i32(sim->world.world_surface) - 1,
+                                     sim->world.max_tiles_y - 20, 53076u);
+            rc = tr_world_update_underground_tile(sim, i4, j4, check_npc_spawns, wall_dist);
+            if (rc != TR_TICK_OK) return rc;
+        }
+    }
+    if (sim->world.day_time && !sim->world.remix_world)
+        return TR_TICK_OK;
+    {
+        int32_t m;
+        for (m = 0; m < sim->world.world_event_updates; m++) {
+            double n7 = (double)sim->world.max_tiles_x / 4200.0;
+            n7 *= 1.0; /* Star.starfallBoost skipped in schema; default 1. */
+            if (!((double)wu_main(sim, 8000, 53090u) < 10.0 * n7))
+                continue;
+            return WU_UNIMP(sim, 53090, "falling star");
+        }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_world_update_world(tr_tick_sim_t *sim)
+{
+    if (!sim || !sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "world phase has no sim");
+    /* TerraRL_Headless is not the tick identity (D2 is dedServ). */
+    if (sim->world.world_gen_gen)
+        return TR_TICK_OK;
+    return update_world_inner(sim);
+}
+
+int tr_tick_phase_world(tr_tick_sim_t *sim)
+{
+    if (!sim || !sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "world phase has no sim");
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    return tr_world_update_world(sim);
+}
+
+/* libhellstone packs src/world sources without tick_sim. The strong
+ * definition in tick_sim.c wins when the tick driver is linked. */
+__attribute__((weak)) int tr_tick_sim_fail(tr_tick_sim_t *sim, int code,
+                                           const char *fmt, ...)
+{
+    va_list ap;
+    if (sim && sim->err[0] == 0 && fmt) {
+        va_start(ap, fmt);
+        vsnprintf(sim->err, sizeof(sim->err), fmt, ap);
+        va_end(ap);
+    }
+    return code;
+}

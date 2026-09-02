@@ -1,0 +1,26 @@
+#ifndef TERRARIA_NPC_NPC_H
+#define TERRARIA_NPC_NPC_H
+
+#include "terraria/tick_sim.h"
+
+/*
+ * NPC.UpdateNPC phase shell for Type B tick fixtures.
+ * Census: out/cs/tick/census-v1/phases.json name=npc, Main.cs 15332-15346,
+ * body NPC.UpdateNPC / UpdateNPC_Inner at NPC.cs 73645-73879.
+ *
+ * Lane npc_style1 owns aiStyle 1 only. Unknown type or aiStyle fail closed.
+ */
+
+int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
+
+int tr_npc_style1_supported_type(int32_t type);
+
+int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
+
+int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
+
+int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+#endif

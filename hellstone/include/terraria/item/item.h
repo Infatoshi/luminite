@@ -1,0 +1,27 @@
+/* Item.UpdateItem phase and the pickup helpers that phase can reach.
+ * Census: out/cs/tick/census-v1/phases.json name=item, Main.cs 15402-15417,
+ * body Item.UpdateItem at Item.cs 49300-49473. Pickup is Player.GrabItems
+ * (Player.cs 28725) and is not called from UpdateItem; helpers live here
+ * fail-closed until a player phase invokes them.
+ */
+
+#ifndef TERRARIA_ITEM_ITEM_H
+#define TERRARIA_ITEM_ITEM_H
+
+#include "terraria/tick_sim.h"
+
+int tr_tick_phase_item(tr_tick_sim_t *sim, int32_t slot);
+
+int tr_item_is_a_coin(int32_t type);
+int tr_item_can_combine_stack_in_world(const tr_tick_item_t *it);
+int tr_item_can_accept_into_inventory(const tr_tick_sim_t *sim, int32_t player_slot,
+                                      const tr_tick_item_t *item);
+int32_t tr_item_player_grab_range(const tr_tick_sim_t *sim, int32_t player_slot,
+                                  const tr_tick_item_t *item);
+int tr_item_player_item_space(tr_tick_sim_t *sim, int32_t player_slot,
+                              const tr_tick_item_t *item, int *can_take,
+                              int *to_void_vault);
+int tr_item_player_pickup(tr_tick_sim_t *sim, int32_t player_slot,
+                          int32_t item_slot);
+
+#endif

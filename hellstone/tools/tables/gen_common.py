@@ -816,7 +816,7 @@ class TableGen:
                 "    if (!in_range(id))",
                 "        return 0;",
                 "    u = (uint32_t)id;",
-                "    return (int)((bits[u >> 3] >> (u & 7u)) & 1u);",
+                "    return (int)(((unsigned)bits[u >> 3] >> (u & 7u)) & 1u);",
                 "}",
                 "",
             ]

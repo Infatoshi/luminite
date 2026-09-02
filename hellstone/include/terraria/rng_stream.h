@@ -30,6 +30,7 @@ typedef struct {
     uint8_t  op;
     uint8_t  stream_id;
     uint8_t  pad[2];
+    uint32_t seq;
     int32_t  arg0;
     int32_t  arg1;
     int32_t  result_i32;
@@ -62,6 +63,7 @@ typedef struct {
 } tr_rng_stream_t;
 
 void tr_rng_stream_init(tr_rng_stream_t *s, uint8_t stream_id);
+void tr_rng_seq_reset(void);
 void tr_rng_stream_seed(tr_rng_stream_t *s, int32_t seed);
 int  tr_rng_stream_set_verify(tr_rng_stream_t *s, tr_rng_call_t *buf, size_t cap);
 int  tr_rng_stream_set_blocks(tr_rng_stream_t *s, tr_rng_block_t *buf, size_t cap,

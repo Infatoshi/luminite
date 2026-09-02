@@ -7,6 +7,8 @@
 #define TR_RNG_FNV_OFFSET UINT64_C(14695981039346656037)
 #define TR_RNG_FNV_PRIME  UINT64_C(1099511628211)
 
+static uint32_t g_call_seq;
+
 static void fnv_u8(uint64_t *h, uint8_t v)
 {
     *h ^= (uint64_t)v;
@@ -189,12 +191,16 @@ static void record_call(tr_rng_stream_t *s, uint32_t site, uint8_t op,
         c->stream_id = s->stream_id;
         c->pad[0] = 0;
         c->pad[1] = 0;
+        c->seq = g_call_seq++;
         c->arg0 = arg0;
         c->arg1 = arg1;
         c->result_i32 = result_i32;
         c->result_bits = result_bits;
     } else if (s->calls != NULL) {
         s->overflow = 1;
+        g_call_seq++;
+    } else {
+        g_call_seq++;
     }
     s->call_count++;
 }
@@ -206,6 +212,11 @@ void tr_rng_stream_init(tr_rng_stream_t *s, uint8_t stream_id)
     s->digest = TR_RNG_FNV_OFFSET;
     s->oracle_digest = TR_RNG_FNV_OFFSET;
     s->block_digest = TR_RNG_FNV_OFFSET;
+}
+
+void tr_rng_seq_reset(void)
+{
+    g_call_seq = 0;
 }
 
 void tr_rng_stream_seed(tr_rng_stream_t *s, int32_t seed)

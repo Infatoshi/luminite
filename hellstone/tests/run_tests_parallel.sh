@@ -142,6 +142,10 @@ cases=(
     "tick_driver|hellstone|tick_driver_test"
     "tick_checkpoint|hellstone|tick_checkpoint_test"
     "tick_sim|hellstone|tick_sim_test"
+    "npc_style1|hellstone|npc_style1_test"
+    "player_movement|hellstone|player_movement_test"
+    "item_update|hellstone|item_update_test"
+    "update_world|hellstone|update_world_test"
 )
 
 run_case() {

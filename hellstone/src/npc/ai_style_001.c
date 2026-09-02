@@ -1,0 +1,300 @@
+/* Exact port of NPC.AI_001_Slimes for every census style-1 type.
+ * Oracle: NPC.cs 45835-46424. Census ai_styles.json style=1. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+
+#include <math.h>
+#include <string.h>
+
+static int fail_proj(tr_tick_sim_t *sim, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented AI_001 projectile spawn NPC.cs %d", line);
+}
+
+int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int flag;
+    int32_t type;
+    tr_collision_ctx_t ctx;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_001 has no sim");
+
+    type = npc->type;
+
+    /* NPC.cs 45837-45838 */
+    if (type == 1 && (npc->ai[1] == 1.0f || npc->ai[1] == 2.0f || npc->ai[1] == 3.0f))
+        npc->ai[1] = -1.0f;
+
+    if (type == 1 && npc->ai[1] == 75.0f) {
+        /* Lighting is presentation. Dust.NewDust is skipped under dedServ
+         * before RNG (GOAL.md D2), so Next(12) is not consumed. */
+    }
+
+    /* NPC.cs 45852-45863 */
+    if (type == 1 && npc->ai[1] == 0.0f && sim->world.net_mode != 1 && npc->value > 0.0f) {
+        npc->ai[1] = -1.0f;
+        if (sim->world.remix_world && npc->ai[0] != -999.0f) {
+            if (tr_rng_next_max(&sim->main_rand, 3, 45854u) == 0) {
+                npc->ai[1] = 75.0f;
+                npc->net_update = 1;
+            } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_001_Slimes_GenerateItemInsideBody NPC.cs 45859");
+            }
+        } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_001_Slimes_GenerateItemInsideBody NPC.cs 45859");
+        }
+    }
+
+    if (type == 1 && npc->ai[0] == -999.0f) {
+        npc->frame.y = 0;
+        npc->frame_counter = 0.0;
+        npc->rotation = 0.0f;
+        return TR_TICK_OK;
+    }
+
+    if (type == 244) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented rainbow slime AI_001 NPC.cs 45872");
+    }
+
+    flag = 0;
+    if (!sim->world.day_time || npc->life != npc->life_max
+        || (double)npc->position.y > sim->world.world_surface * 16.0
+        || sim->world.slime_rain)
+        flag = 1;
+
+    if (sim->world.remix_world && type == 59 && npc->life == npc->life_max)
+        flag = 0;
+
+    if (type == 81) {
+        flag = 1;
+        (void)tr_rng_next_max(&sim->main_rand, 30, 45892u);
+        /* Dust skipped under dedServ. Next(30) still runs. */
+    }
+
+    if ((type == 377 || type == 446) && npc->target != 255) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented critter slime aggro NPC.cs 45900");
+    }
+
+    if (type == 183 || type == 304 || type == 667)
+        flag = 1;
+
+    if (type == 147)
+        (void)tr_rng_next_max(&sim->main_rand, 10, 45917u);
+
+    if (type == 667) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented golden slime dust NPC.cs 45925");
+    }
+
+    if (type == 676) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented type 676 slime NPC.cs 45943");
+    }
+
+    if (type == 184 || type == 535 || type == 658 || type == 659 || type == 204)
+        return fail_proj(sim, 45964);
+
+    if (type == 377 || type == 446) {
+        if (npc->local_ai[2] < 90.0f)
+            npc->local_ai[2] += 1.0f;
+        else
+            npc->friendly = 0;
+    }
+
+    if (type == 59) {
+        /* Lighting + Dust.NewDust. Dust skipped; NewDust still consumes RNG
+         * in the client. dedServ skips Dust before RNG. */
+    }
+
+    if (npc->ai[2] > 1.0f)
+        npc->ai[2] -= 1.0f;
+
+    if (npc->wet) {
+        if (npc->collide_y)
+            npc->velocity.y = -2.0f;
+        if (npc->velocity.y < 0.0f && npc->ai[3] == npc->position.x) {
+            npc->direction *= -1;
+            npc->ai[2] = 200.0f;
+        }
+        if (npc->velocity.y > 0.0f)
+            npc->ai[3] = npc->position.x;
+        if (type == 59 && !sim->world.remix_world) {
+            if (npc->velocity.y > 2.0f)
+                npc->velocity.y *= 0.9f;
+            else if (npc->direction_y < 0)
+                npc->velocity.y -= 0.8f;
+            npc->velocity.y -= 0.5f;
+            if (npc->velocity.y < -10.0f)
+                npc->velocity.y = -10.0f;
+        } else {
+            if (npc->velocity.y > 2.0f)
+                npc->velocity.y *= 0.9f;
+            npc->velocity.y -= 0.5f;
+            if (npc->velocity.y < -4.0f)
+                npc->velocity.y = -4.0f;
+        }
+        if (npc->ai[2] == 1.0f && flag) {
+            int rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK) return rc;
+        }
+    }
+
+    npc->ai_action = 0;
+    if (npc->ai[2] == 0.0f) {
+        npc->ai[0] = -100.0f;
+        npc->ai[2] = 1.0f;
+        {
+            int rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK) return rc;
+        }
+    }
+
+    if (npc->velocity.y == 0.0f) {
+        if (npc->collide_y && npc->old_velocity.y != 0.0f) {
+            tr_vec2_t pos;
+            pos.x = npc->position.x;
+            pos.y = npc->position.y;
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            if (tr_collision_solid_collision(&ctx, pos, npc->width, npc->height))
+                npc->position.x -= npc->velocity.x + (float)npc->direction;
+        }
+        if (npc->ai[3] == npc->position.x) {
+            npc->direction *= -1;
+            npc->ai[2] = 200.0f;
+        }
+        npc->ai[3] = 0.0f;
+        npc->velocity.x *= 0.8f;
+        if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+            npc->velocity.x = 0.0f;
+        if (flag)
+            npc->ai[0] += 1.0f;
+        npc->ai[0] += 1.0f;
+        if (type == 59 && !sim->world.remix_world)
+            npc->ai[0] += 2.0f;
+        if (type == 71)
+            npc->ai[0] += 3.0f;
+        if (type == 667)
+            npc->ai[0] += 3.0f;
+        if (type == 138)
+            npc->ai[0] += 2.0f;
+        if (type == 183)
+            npc->ai[0] += 1.0f;
+        if (type == 658)
+            npc->ai[0] += 5.0f;
+        if (type == 659)
+            npc->ai[0] += 3.0f;
+        if (type == 304) {
+            float num32 = (float)(1 - npc->life / npc->life_max) * 10.0f;
+            npc->ai[0] += num32;
+        }
+        if (type == 377 || type == 446)
+            npc->ai[0] += 3.0f;
+        if (type == 81) {
+            if (npc->scale >= 0.0f)
+                npc->ai[0] += 4.0f;
+            else
+                npc->ai[0] += 1.0f;
+        }
+        {
+            float num33 = -1000.0f;
+            int num34 = 0;
+            if (type == 659)
+                num33 = -500.0f;
+            if (type == 667)
+                num33 = -400.0f;
+            if (npc->ai[0] >= 0.0f)
+                num34 = 1;
+            if (npc->ai[0] >= num33 && npc->ai[0] <= num33 * 0.5f)
+                num34 = 2;
+            if (npc->ai[0] >= num33 * 2.0f && npc->ai[0] <= num33 * 1.5f)
+                num34 = 3;
+            if (num34 > 0) {
+                npc->net_update = 1;
+                if (flag && npc->ai[2] == 1.0f) {
+                    int rc = tr_npc_target_closest(sim, npc, 1);
+                    if (rc != TR_TICK_OK) return rc;
+                }
+                if (num34 == 3) {
+                    npc->velocity.y = -8.0f;
+                    if (type == 59 && !sim->world.remix_world)
+                        npc->velocity.y -= 2.0f;
+                    npc->velocity.x += (float)(3 * npc->direction);
+                    if (type == 59 && !sim->world.remix_world)
+                        npc->velocity.x += 0.5f * (float)npc->direction;
+                    npc->ai[0] = -200.0f;
+                    npc->ai[3] = npc->position.x;
+                } else {
+                    npc->velocity.y = -6.0f;
+                    npc->velocity.x += (float)(2 * npc->direction);
+                    if (type == 59 && !sim->world.remix_world)
+                        npc->velocity.x += (float)(2 * npc->direction);
+                    npc->ai[0] = -120.0f;
+                    if (num34 == 1)
+                        npc->ai[0] += num33;
+                    else
+                        npc->ai[0] += num33 * 2.0f;
+                }
+                if (type == 659) {
+                    npc->velocity.y *= 1.6f;
+                    npc->velocity.x *= 1.2f;
+                }
+                if (type == 685) {
+                    npc->velocity.y *= 0.5f;
+                    npc->velocity.x *= 0.2f;
+                    if (tr_rng_next_max(&sim->main_rand, 2, 46385u) == 0)
+                        npc->direction *= -1;
+                }
+                if (type == 141) {
+                    npc->velocity.y *= 1.3f;
+                    npc->velocity.x *= 1.2f;
+                }
+                if (type == 377 || type == 446) {
+                    npc->velocity.y *= 0.9f;
+                    npc->velocity.x *= 0.6f;
+                    if (flag) {
+                        npc->direction = -npc->direction;
+                        npc->velocity.x *= -1.0f;
+                    }
+                }
+            } else if (npc->ai[0] >= -30.0f) {
+                npc->ai_action = 1;
+            }
+        }
+    } else if (npc->target < 255
+               && ((npc->direction == 1 && npc->velocity.x < 3.0f)
+                   || (npc->direction == -1 && npc->velocity.x > -3.0f))) {
+        if (npc->collide_x && fabsf(npc->velocity.x) == 0.2f)
+            npc->position.x -= 1.4f * (float)npc->direction;
+        if (npc->collide_y && npc->old_velocity.y != 0.0f) {
+            tr_vec2_t pos;
+            pos.x = npc->position.x;
+            pos.y = npc->position.y;
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            if (tr_collision_solid_collision(&ctx, pos, npc->width, npc->height))
+                npc->position.x -= npc->velocity.x + (float)npc->direction;
+        }
+        if ((npc->direction == -1 && (double)npc->velocity.x < 0.01)
+            || (npc->direction == 1 && (double)npc->velocity.x > -0.01))
+            npc->velocity.x += 0.2f * (float)npc->direction;
+        else
+            npc->velocity.x *= 0.93f;
+    }
+    return TR_TICK_OK;
+}

@@ -1,0 +1,413 @@
+#ifndef TERRARIA_WORLD_UPDATE_PRIV_H
+#define TERRARIA_WORLD_UPDATE_PRIV_H
+
+#include "terraria/world/update_world.h"
+
+#include "terraria/numeric.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tables/wall_sets.h"
+#include "terraria/world.h"
+
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <string.h>
+
+enum {
+    TR_WU_OCEAN_DISTANCE = 250, /* WorldGen.cs:785 */
+    TR_WU_BEACH_DISTANCE = 380, /* WorldGen.cs:786 */
+    TR_WU_WORK_SEC = 4,
+    TR_WU_FLD_CUR_MAX = 2,
+    TR_WU_FLD_CYCLES = 3,
+    TR_WU_FLD_MAX_LIQUID = 4,
+    TR_WU_FLD_NUM_LIQUID = 5,
+    TR_WU_FLD_PANIC_COUNTER = 6,
+    TR_WU_FLD_PANIC_MODE = 7,
+    TR_WU_FLD_PANIC_Y = 8,
+    TR_WU_FLD_QUICK_FALL = 9,
+    TR_WU_FLD_QUICK_SETTLE = 10,
+    TR_WU_FLD_SKIP_COUNT = 11,
+    TR_WU_FLD_STUCK = 12,
+    TR_WU_FLD_STUCK_AMOUNT = 13,
+    TR_WU_FLD_STUCK_COUNT = 14,
+    TR_WU_FLD_WET_COUNTER = 15,
+    TR_WU_FLD_NUM_LIQUID_BUFFER = 16,
+    TR_WU_FLD_MAIN_LIQUID = 17,
+    TR_WU_FLD_MAIN_LIQUID_BUFFER = 18,
+    TR_WU_LIQ_DELAY = 0,
+    TR_WU_LIQ_KILL = 1,
+    TR_WU_LIQ_X = 2,
+    TR_WU_LIQ_Y = 3,
+    TR_WU_BUF_X = 0,
+    TR_WU_BUF_Y = 1
+};
+
+#define TR_STATE_COLOR_SHIFT 3
+#define TR_STATE_COLOR_MASK UINT32_C(0x000000f8)
+#define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)
+#define TR_STATE_SLOPE_SHIFT 25
+#define TR_STATE_SLOPE_MASK UINT32_C(0x0e000000)
+
+static inline int wu_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
+{
+    char buf[480];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED WorldGen.cs:%d %s", line, buf);
+}
+
+static inline int wu_unimp_liq(tr_tick_sim_t *sim, int line, const char *fmt, ...)
+{
+    char buf[480];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED Liquid.cs:%d %s", line, buf);
+}
+
+#define WU_UNIMP wu_unimp
+#define WU_UNIMP_LIQ wu_unimp_liq
+
+static inline tr_world_t *wu_w(tr_tick_sim_t *sim)
+{
+    return &sim->ck->world;
+}
+
+static inline const tr_world_t *wu_wc(const tr_tick_sim_t *sim)
+{
+    return &sim->ck->world;
+}
+
+static inline int wu_in_array(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && x >= 0 && y >= 0 && x < w->width && y < w->height;
+}
+
+static inline int wu_in_world(const tr_world_t *w, int32_t x, int32_t y, int32_t fluff)
+{
+    if (!w) return 0;
+    if (x < fluff || y < fluff) return 0;
+    if (x >= w->width - fluff || y >= w->height - fluff) return 0;
+    return 1;
+}
+
+static inline size_t wu_id(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tr_tile_id(w, x, y);
+}
+
+static inline int wu_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y)) return 0;
+    return (w->state[wu_id(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static inline int wu_nactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint32_t bits;
+    if (!wu_in_array(w, x, y)) return 0;
+    bits = w->state[wu_id(w, x, y)].bits;
+    return (bits & TR_STATE_ACTIVE) != 0 && (bits & TR_STATE_ACTUATED) == 0;
+}
+
+static inline int wu_inactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y)) return 0;
+    return (w->state[wu_id(w, x, y)].bits & TR_STATE_ACTUATED) != 0;
+}
+
+static inline uint16_t wu_type(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y)) return 0;
+    return w->tile_type[wu_id(w, x, y)];
+}
+
+static inline uint16_t wu_wall(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y)) return 0;
+    return w->wall_type[wu_id(w, x, y)];
+}
+
+static inline uint8_t wu_liq(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y)) return 0;
+    return w->liquid[wu_id(w, x, y)].amount;
+}
+
+static inline uint8_t wu_liq_flags(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y)) return 0;
+    return w->liquid[wu_id(w, x, y)].flags;
+}
+
+static inline int wu_liq_type(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (int)(wu_liq_flags(w, x, y) & TR_LIQUID_TYPE_MASK);
+}
+
+static inline int wu_skip_liq(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (wu_liq_flags(w, x, y) & TR_LIQUID_SKIP) != 0;
+}
+
+static inline int wu_checking(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (wu_liq_flags(w, x, y) & TR_LIQUID_CHECKING) != 0;
+}
+
+static inline int wu_lava(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return wu_liq_type(w, x, y) == 1;
+}
+
+static inline int wu_honey(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return wu_liq_type(w, x, y) == 2;
+}
+
+static inline int wu_shimmer(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return wu_liq_type(w, x, y) == 3;
+}
+
+static inline void wu_set_liq(tr_world_t *w, int32_t x, int32_t y, uint8_t amt)
+{
+    w->liquid[wu_id(w, x, y)].amount = amt;
+}
+
+static inline void wu_set_liq_type(tr_world_t *w, int32_t x, int32_t y, int t)
+{
+    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
+    *f = (uint8_t)((*f & (uint8_t)~TR_LIQUID_TYPE_MASK) | (uint8_t)(t & (int)TR_LIQUID_TYPE_MASK));
+}
+
+static inline void wu_set_skip(tr_world_t *w, int32_t x, int32_t y, int v)
+{
+    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
+    if (v) *f = (uint8_t)(*f | TR_LIQUID_SKIP);
+    else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_SKIP);
+}
+
+static inline void wu_set_checking(tr_world_t *w, int32_t x, int32_t y, int v)
+{
+    uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
+    if (v) *f = (uint8_t)(*f | TR_LIQUID_CHECKING);
+    else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_CHECKING);
+}
+
+static inline void wu_set_active(tr_world_t *w, int32_t x, int32_t y, int v)
+{
+    uint32_t *b = &w->state[wu_id(w, x, y)].bits;
+    if (v) *b |= TR_STATE_ACTIVE;
+    else *b &= ~TR_STATE_ACTIVE;
+}
+
+static inline void wu_set_type(tr_world_t *w, int32_t x, int32_t y, uint16_t t)
+{
+    w->tile_type[wu_id(w, x, y)] = t;
+}
+
+static inline void wu_set_wall(tr_world_t *w, int32_t x, int32_t y, uint16_t t)
+{
+    w->wall_type[wu_id(w, x, y)] = t;
+}
+
+static inline int32_t wu_frame_x(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w->state[wu_id(w, x, y)].frame_x;
+}
+
+static inline int32_t wu_frame_y(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w->state[wu_id(w, x, y)].frame_y;
+}
+
+static inline void wu_set_frame_x(tr_world_t *w, int32_t x, int32_t y, int16_t v)
+{
+    w->state[wu_id(w, x, y)].frame_x = v;
+}
+
+static inline void wu_set_frame_y(tr_world_t *w, int32_t x, int32_t y, int16_t v)
+{
+    w->state[wu_id(w, x, y)].frame_y = v;
+}
+
+static inline int wu_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint32_t bits = w->state[wu_id(w, x, y)].bits;
+    return (int)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+}
+
+static inline int wu_half(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (w->state[wu_id(w, x, y)].bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static inline int wu_top_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int s = wu_slope(w, x, y);
+    return s == 1 || s == 2;
+}
+
+static inline int wu_bottom_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int s = wu_slope(w, x, y);
+    return s == 3 || s == 4;
+}
+
+static inline int wu_solid(const tr_tick_sim_t *sim, uint16_t t)
+{
+    if (t >= 699) return 0;
+    return sim->world.tile_solid[t] != 0;
+}
+
+static inline int wu_solid_top(const tr_tick_sim_t *sim, uint16_t t)
+{
+    if (t >= 699) return 0;
+    return sim->world.tile_solid_top[t] != 0;
+}
+
+/* WorldGen.SolidTile WorldGen.cs:51917. */
+static inline int wu_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    uint16_t t;
+    if (!wu_in_array(w, x, y)) return 1;
+    if (!wu_active(w, x, y)) return 0;
+    t = wu_type(w, x, y);
+    if (!wu_solid(sim, t) || wu_solid_top(sim, t)) return 0;
+    if (wu_half(w, x, y) || wu_slope(w, x, y) != 0) return 0;
+    if (wu_inactive(w, x, y)) return 0;
+    return 1;
+}
+
+static inline int wu_alch(const tr_tick_sim_t *sim, uint16_t t)
+{
+    if (t >= 699) return 0;
+    return sim->world.tile_alch[t] != 0;
+}
+
+static inline int wu_moss(const tr_tick_sim_t *sim, uint16_t t)
+{
+    if (t >= 699) return 0;
+    return sim->world.tile_moss[t] != 0;
+}
+
+static inline int wu_cut(const tr_tick_sim_t *sim, uint16_t t)
+{
+    if (t >= 699) return 0;
+    return sim->world.tile_cut[t] != 0;
+}
+
+static inline void wu_copy_paint(tr_world_t *w, int32_t dx, int32_t dy,
+                                 int32_t sx, int32_t sy)
+{
+    size_t di = wu_id(w, dx, dy);
+    size_t si = wu_id(w, sx, sy);
+    uint32_t db = w->state[di].bits;
+    uint32_t sb = w->state[si].bits;
+    db = (db & ~TR_STATE_COLOR_MASK) | (sb & TR_STATE_COLOR_MASK);
+    w->state[di].bits = db;
+    w->visibility[di] = (uint8_t)((w->visibility[di] & (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT))
+        | (w->visibility[si] & (uint8_t)(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT)));
+}
+
+static inline tr_ck_value_t *wu_work(tr_tick_sim_t *sim, int idx)
+{
+    tr_ck_section_t *sec;
+    if (!sim || !sim->ck) return NULL;
+    sec = &sim->ck->bin_section[TR_WU_WORK_SEC];
+    if (idx < 0 || idx >= sec->field_count) return NULL;
+    return &sec->fields[idx].value;
+}
+
+static inline int32_t wu_work_i32(tr_tick_sim_t *sim, int idx)
+{
+    tr_ck_value_t *v = wu_work(sim, idx);
+    if (!v || v->kind != TR_CK_KIND_I32) return 0;
+    return v->u.i32;
+}
+
+static inline int wu_work_bool(tr_tick_sim_t *sim, int idx)
+{
+    tr_ck_value_t *v = wu_work(sim, idx);
+    if (!v || v->kind != TR_CK_KIND_BOOL) return 0;
+    return v->b ? 1 : 0;
+}
+
+static inline int wu_set_work_i32(tr_tick_sim_t *sim, int idx, int32_t x)
+{
+    tr_ck_value_t *v = wu_work(sim, idx);
+    if (!v || v->kind != TR_CK_KIND_I32) return -1;
+    v->u.i32 = x;
+    return 0;
+}
+
+static inline int wu_set_work_bool(tr_tick_sim_t *sim, int idx, int x)
+{
+    tr_ck_value_t *v = wu_work(sim, idx);
+    if (!v || v->kind != TR_CK_KIND_BOOL) return -1;
+    v->b = x ? 1u : 0u;
+    return 0;
+}
+
+static inline tr_ck_value_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *arr = wu_work(sim, TR_WU_FLD_MAIN_LIQUID);
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY) return NULL;
+    if (slot < 0 || slot >= arr->n) return NULL;
+    return &arr->u.seq.items[slot];
+}
+
+static inline int32_t wu_liq_field(tr_ck_value_t *obj, int field)
+{
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return 0;
+    if (field < 0 || field >= obj->n) return 0;
+    if (obj->u.object.fields[field].kind != TR_CK_KIND_I32) return 0;
+    return obj->u.object.fields[field].u.i32;
+}
+
+static inline void wu_set_liq_field(tr_ck_value_t *obj, int field, int32_t v)
+{
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return;
+    if (field < 0 || field >= obj->n) return;
+    if (obj->u.object.fields[field].kind != TR_CK_KIND_I32) return;
+    obj->u.object.fields[field].u.i32 = v;
+}
+
+static inline int32_t wu_main(tr_tick_sim_t *sim, int32_t maxv, uint32_t site)
+{
+    return tr_rng_next_max(&sim->main_rand, maxv, site);
+}
+
+static inline int32_t wu_main_range(tr_tick_sim_t *sim, int32_t lo, int32_t hi, uint32_t site)
+{
+    return tr_rng_next_range(&sim->main_rand, lo, hi, site);
+}
+
+static inline int32_t wu_gen(tr_tick_sim_t *sim, int32_t maxv, uint32_t site)
+{
+    return tr_rng_next_max(&sim->gen_rand, maxv, site);
+}
+
+static inline int32_t wu_gen_range(tr_tick_sim_t *sim, int32_t lo, int32_t hi, uint32_t site)
+{
+    return tr_rng_next_range(&sim->gen_rand, lo, hi, site);
+}
+
+static inline double wu_gen_double(tr_tick_sim_t *sim, uint32_t site)
+{
+    return tr_rng_next_double(&sim->gen_rand, site);
+}
+
+static inline int32_t wu_underworld_layer(const tr_tick_sim_t *sim)
+{
+    return sim->world.max_tiles_y - 200;
+}
+
+#endif

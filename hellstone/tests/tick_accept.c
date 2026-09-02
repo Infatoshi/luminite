@@ -715,8 +715,46 @@ static int cmp_checkpoint(const tr_tick_checkpoint_t *got, const tr_tick_checkpo
                 || memcmp(got->world.liquid, want->world.liquid, n * sizeof(*got->world.liquid)) != 0
                 || memcmp(got->world.visibility, want->world.visibility, n) != 0
                 || memcmp(got->world.state, want->world.state, n * sizeof(*got->world.state)) != 0) {
+                int32_t x, y;
+                int32_t wdt = got->width;
+                int32_t hgt = got->height;
                 print_mismatch(out, "tiles", "tile_arrays", 0, 0, 0, 0, "oracle", "native",
                                0, 0, native_draws, oracle_draws);
+                for (x = 0; x < wdt; x++) {
+                    for (y = 0; y < hgt; y++) {
+                        size_t id = tr_tile_id(&got->world, x, y);
+                        if (got->world.tile_type[id] != want->world.tile_type[id]
+                            || got->world.wall_type[id] != want->world.wall_type[id]
+                            || got->world.liquid[id].amount != want->world.liquid[id].amount
+                            || got->world.liquid[id].flags != want->world.liquid[id].flags
+                            || got->world.visibility[id] != want->world.visibility[id]
+                            || got->world.state[id].frame_x != want->world.state[id].frame_x
+                            || got->world.state[id].frame_y != want->world.state[id].frame_y
+                            || got->world.state[id].bits != want->world.state[id].bits) {
+                            fprintf(stderr,
+                                    "tile %d,%d native t=%u w=%u liq=%u lf=%u vis=%u fx=%d fy=%d bits=%08x  oracle t=%u w=%u liq=%u lf=%u vis=%u fx=%d fy=%d bits=%08x\n",
+                                    x, y,
+                                    (unsigned)got->world.tile_type[id],
+                                    (unsigned)got->world.wall_type[id],
+                                    (unsigned)got->world.liquid[id].amount,
+                                    (unsigned)got->world.liquid[id].flags,
+                                    (unsigned)got->world.visibility[id],
+                                    (int)got->world.state[id].frame_x,
+                                    (int)got->world.state[id].frame_y,
+                                    (unsigned)got->world.state[id].bits,
+                                    (unsigned)want->world.tile_type[id],
+                                    (unsigned)want->world.wall_type[id],
+                                    (unsigned)want->world.liquid[id].amount,
+                                    (unsigned)want->world.liquid[id].flags,
+                                    (unsigned)want->world.visibility[id],
+                                    (int)want->world.state[id].frame_x,
+                                    (int)want->world.state[id].frame_y,
+                                    (unsigned)want->world.state[id].bits);
+                            x = wdt;
+                            break;
+                        }
+                    }
+                }
                 return -1;
             }
         }
@@ -762,18 +800,16 @@ static int collect_draws(const tr_tick_sim_t *sim, side_draw *out, int cap)
 {
     int n = 0;
     size_t gi = 0, mi = 0;
-    for (mi = 0; mi < sim->main_rand.call_count && n < cap; mi++) {
-        const tr_rng_call_t *c = &sim->main_draws[mi];
-        out[n].arg0 = c->arg0;
-        out[n].arg1 = c->arg1;
-        out[n].result = c->result_i32;
-        out[n].result_bits = c->result_bits;
-        snprintf(out[n].stream, sizeof(out[n].stream), "%s", stream_name(c->stream_id));
-        snprintf(out[n].method, sizeof(out[n].method), "%s", op_method(c->op));
-        n++;
-    }
-    for (gi = 0; gi < sim->gen_rand.call_count && n < cap; gi++) {
-        const tr_rng_call_t *c = &sim->gen_draws[gi];
+    while ((mi < sim->main_rand.call_count || gi < sim->gen_rand.call_count) && n < cap) {
+        const tr_rng_call_t *m = (mi < sim->main_rand.call_count) ? &sim->main_draws[mi] : NULL;
+        const tr_rng_call_t *g = (gi < sim->gen_rand.call_count) ? &sim->gen_draws[gi] : NULL;
+        const tr_rng_call_t *c;
+        if (m && g)
+            c = (m->seq <= g->seq) ? m : g;
+        else
+            c = m ? m : g;
+        if (c == m) mi++;
+        else gi++;
         out[n].arg0 = c->arg0;
         out[n].arg1 = c->arg1;
         out[n].result = c->result_i32;
@@ -793,6 +829,68 @@ static int cmp_sidecar(const tr_tick_sim_t *sim, const side_t *side, FILE *out)
     uint64_t nd = sim->main_rand.draw_count + sim->gen_rand.draw_count;
     uint64_t od = (uint64_t)side->draw_count;
     n = collect_draws(sim, native, TR_TICK_DRAW_CAP);
+    {
+        int lim = n < side->n_draws ? n : side->n_draws;
+        for (i = 0; i < lim; i++) {
+            const side_draw *a = &native[i];
+            const side_draw *e = &side->draws[i];
+            if (strcmp(a->stream, e->stream) != 0 || strcmp(a->method, e->method) != 0
+                || a->arg0 != e->arg0 || a->arg1 != e->arg1 || a->result != e->result
+                || a->result_bits != e->result_bits) {
+                char ea[80], aa[80];
+                snprintf(ea, sizeof(ea), "%.7s %.15s arg0=%d arg1=%d bits=%016" PRIx64,
+                         e->stream, e->method, (int)e->arg0, (int)e->arg1, e->result_bits);
+                snprintf(aa, sizeof(aa), "%.7s %.15s arg0=%d arg1=%d bits=%016" PRIx64,
+                         a->stream, a->method, (int)a->arg0, (int)a->arg1, a->result_bits);
+                print_mismatch(out, "sidecar", "draws", 0, 0, i, 1, ea, aa,
+                               i, 1, nd, od);
+                {
+                    int k;
+                    int from = i - 4;
+                    if (from < 0) from = 0;
+                    for (k = from; k <= i && k < n; k++) {
+                        fprintf(stderr, "draw %d native %s %s a0=%d a1=%d r=%d  oracle %s %s a0=%d a1=%d r=%d\n",
+                                k, native[k].stream, native[k].method, (int)native[k].arg0,
+                                (int)native[k].arg1, (int)native[k].result,
+                                side->draws[k].stream, side->draws[k].method,
+                                (int)side->draws[k].arg0, (int)side->draws[k].arg1,
+                                (int)side->draws[k].result);
+                    }
+                }
+                return -1;
+            }
+        }
+        if (n != side->n_draws) {
+            char ea[40], aa[40];
+            snprintf(ea, sizeof(ea), "n=%d", side->n_draws);
+            snprintf(aa, sizeof(aa), "n=%d", n);
+            print_mismatch(out, "sidecar", "draws", 0, 0, lim, 1, ea, aa,
+                           lim, 1, nd, od);
+            {
+                int k;
+                int from = lim - 4;
+                if (from < 0) from = 0;
+                for (k = from; k < lim; k++) {
+                    fprintf(stderr, "draw %d native %s %s a0=%d a1=%d r=%d  oracle %s %s a0=%d a1=%d r=%d\n",
+                            k, native[k].stream, native[k].method, (int)native[k].arg0,
+                            (int)native[k].arg1, (int)native[k].result,
+                            side->draws[k].stream, side->draws[k].method,
+                            (int)side->draws[k].arg0, (int)side->draws[k].arg1,
+                            (int)side->draws[k].result);
+                }
+                if (n > lim)
+                    fprintf(stderr, "native extra %s %s a0=%d a1=%d r=%d\n",
+                            native[lim].stream, native[lim].method, (int)native[lim].arg0,
+                            (int)native[lim].arg1, (int)native[lim].result);
+                if (side->n_draws > lim)
+                    fprintf(stderr, "oracle extra %s %s a0=%d a1=%d r=%d\n",
+                            side->draws[lim].stream, side->draws[lim].method,
+                            (int)side->draws[lim].arg0, (int)side->draws[lim].arg1,
+                            (int)side->draws[lim].result);
+            }
+            return -1;
+        }
+    }
     if (sim->main_rand.oracle_digest != side->main_digest
         || sim->gen_rand.oracle_digest != side->gen_digest) {
         char ea[40], aa[40];
@@ -948,6 +1046,12 @@ int main(int argc, char **argv)
         /* The sim binds world globals for every phase (tick_sim_bind.inc), so
          * that section is loaded even when the phase leaves it unchanged. */
         memset(skip_before[TR_TICK_SEC_WORLD_GLOBALS], 0, TR_CK_DIGEST_LEN);
+        /* Collision phases (npc, item, player) read the tile store even when
+         * the phase leaves tiles unchanged. */
+        memset(skip_before[TR_TICK_SEC_TILES], 0, TR_CK_DIGEST_LEN);
+        /* World update also reads Main.player (TELogicSensor.playerBox). */
+        if (strcmp(cfg.phase, "world") == 0)
+            memset(skip_before[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
         tr_tick_checkpoint_release(&after_meta);
         tr_ck_arena_reset(&arena_after);
         rc = tr_tick_checkpoint_load_sections(before_path, &arena_before, &ck_before,
@@ -958,9 +1062,17 @@ int main(int argc, char **argv)
             return TR_TICK_ACCEPT_FAIL;
         }
     }
-    rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &ck_after,
-                                          TR_TICK_MASK_ALL, &ck_before.section_digest[0][0],
-                                          err, sizeof(err));
+    {
+        uint8_t skip_after[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN];
+        digest_copy_table(&skip_after[0][0], &ck_before.section_digest[0][0]);
+        if (strcmp(cfg.phase, "world") == 0) {
+            memset(skip_after[TR_TICK_SEC_TILES], 0, TR_CK_DIGEST_LEN);
+            memset(skip_after[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
+        }
+        rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &ck_after,
+                                              TR_TICK_MASK_ALL, &skip_after[0][0],
+                                              err, sizeof(err));
+    }
     if (rc != TR_CK_OK) {
         fprintf(stderr, "load after failed rc=%d %s\n", rc, err);
         tr_tick_checkpoint_release(&ck_before);
@@ -977,7 +1089,7 @@ int main(int argc, char **argv)
     }
     rc = tr_tick_phase_run(sim, cfg.phase, cfg.have_slot ? cfg.slot : TR_TICK_SLOT_NONE);
     if (rc == TR_TICK_ERR_UNIMPLEMENTED) {
-        fprintf(stderr, "UNIMPLEMENTED phase=%s\n", cfg.phase);
+        fprintf(stderr, "UNIMPLEMENTED phase=%s %s\n", cfg.phase, sim->err);
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
         free(mem_before); free(mem_after); free(sim);

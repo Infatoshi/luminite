@@ -607,6 +607,7 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     sim->projectile_count = checkpoint->projectiles.count;
     sim->item_count = checkpoint->items.count;
 
+    tr_rng_seq_reset();
     tr_rng_stream_init(&sim->main_rand, TR_RNG_STREAM_MAIN);
     tr_rng_stream_init(&sim->gen_rand, TR_RNG_STREAM_GEN);
     sim->main_rand.u = checkpoint->main_rand;
