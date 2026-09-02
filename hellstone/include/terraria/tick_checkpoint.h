@@ -23,8 +23,20 @@ enum {
     TR_TICK_ENV_CAPACITY = 1,
     TR_TICK_POOL_NPC = 0,
     TR_TICK_POOL_PLAYER = 1,
-    TR_TICK_POOL_PROJECTILE = 2
+    TR_TICK_POOL_PROJECTILE = 2,
+    TR_TICK_SEC_IDENTITY = 0,
+    TR_TICK_SEC_TILES = 1,
+    TR_TICK_SEC_WORLD_GLOBALS = 2,
+    TR_TICK_SEC_GENERATION_GLOBALS = 3,
+    TR_TICK_SEC_STRUCTURES = 4,
+    TR_TICK_SEC_COLLECTIONS = 5,
+    TR_TICK_SEC_WORK = 6,
+    TR_TICK_SEC_RANDOM = 7
 };
+
+#define TR_TICK_MASK_BIT(sec) (UINT32_C(1) << (sec))
+#define TR_TICK_MASK_ALL ((UINT32_C(1) << TR_CK_SECTION_COUNT) - UINT32_C(1))
+#define TR_TICK_MASK_NO_TILES (TR_TICK_MASK_ALL & ~TR_TICK_MASK_BIT(TR_TICK_SEC_TILES))
 
 enum {
     TR_TICK_OK = 0
@@ -154,6 +166,8 @@ typedef struct tr_tick_checkpoint {
     tr_tick_player_pool_t players;
     tr_tick_projectile_pool_t projectiles;
     tr_tick_item_pool_t items;
+    uint32_t loaded_mask;
+    char source_dir[4096];
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
@@ -180,11 +194,32 @@ int tr_tick_checkpoint_load(const char *path,
                             char *err,
                             size_t err_cap);
 
+/* Load only sections whose bit is set in section_mask. Identity is always
+ * parsed. Tiles and any section whose packed manifest digest equals
+ * skip_digest[sec] (when skip_digest is non-NULL) are not read or decoded.
+ * skip_digest is TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN bytes, or NULL. */
+int tr_tick_checkpoint_load_sections(const char *path,
+                                     tr_ck_arena_t *arena,
+                                     tr_tick_checkpoint_t *out,
+                                     uint32_t section_mask,
+                                     const uint8_t *skip_digest,
+                                     char *err,
+                                     size_t err_cap);
+
 int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck,
                                const char *dest,
                                tr_ck_arena_t *arena,
                                char *err,
                                size_t err_cap);
+
+/* Re-pack loaded bin sections, refresh section and root digests, and write a
+ * checkpoint that may differ from the bytes that were loaded. Unloaded
+ * sections are hard-linked or copied from source_dir. */
+int tr_tick_checkpoint_write_mutated(tr_tick_checkpoint_t *ck,
+                                     const char *dest,
+                                     tr_ck_arena_t *arena,
+                                     char *err,
+                                     size_t err_cap);
 
 size_t tr_tick_entity_index(int32_t slot, int32_t count);
 

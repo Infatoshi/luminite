@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <unistd.h>
 
 enum { TR_TICK_MAX_DEPTH = 64 };
 enum { TR_TICK_MAX_ARRAY = 16 * 1024 * 1024 };
@@ -226,6 +227,15 @@ static int is_abs(const char *p)
 static int digest_eq(const uint8_t a[32], const uint8_t b[32])
 {
     return memcmp(a, b, 32) == 0;
+}
+
+static int section_wanted(uint32_t mask, const uint8_t *skip, int sec,
+                          const uint8_t have[TR_CK_DIGEST_LEN])
+{
+    if (sec < 0 || sec >= TR_CK_SECTION_COUNT) return 0;
+    if ((mask & TR_TICK_MASK_BIT(sec)) == 0) return 0;
+    if (skip && digest_eq(skip + (size_t)sec * (size_t)TR_CK_DIGEST_LEN, have)) return 0;
+    return 1;
 }
 
 static int need(bin_t *b, size_t n)
@@ -2079,8 +2089,10 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     return TR_CK_OK;
 }
 
-int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_checkpoint_t *out,
-                            char *err, size_t err_cap)
+int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
+                                     tr_tick_checkpoint_t *out, uint32_t section_mask,
+                                     const uint8_t *skip_digest,
+                                     char *err, size_t err_cap)
 {
     ck_ctx ctx;
     char manifest_path[4096];
@@ -2102,6 +2114,9 @@ int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_chec
     int32_t schema = 0;
     int32_t fmt = 0;
     int32_t cx = 0, cy = 0;
+    int want_tiles;
+    int want_collections;
+    int want_random;
 
     if (!path || !arena || !out)
         return TR_CK_ERR_ARG;
@@ -2125,6 +2140,9 @@ int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_chec
     }
     if (parent_dir(manifest_path, dir, sizeof(dir)) != 0)
         return fail(&ctx, TR_CK_ERR_IO, "cannot take parent of %s", manifest_path);
+    if (strlen(dir) >= sizeof(out->source_dir))
+        return fail(&ctx, TR_CK_ERR_IO, "source dir too long");
+    memcpy(out->source_dir, dir, strlen(dir) + 1);
     if (read_file(&ctx, manifest_path, &man_bytes, &man_len) != TR_CK_OK)
         return ctx.err_code;
 
@@ -2255,12 +2273,23 @@ int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_chec
         if (!out->identity.json) return ctx.err_code;
         *out->identity.json = parsed;
     }
+    out->loaded_mask |= TR_TICK_MASK_BIT(TR_TICK_SEC_IDENTITY);
+
+    want_tiles = section_wanted(section_mask, skip_digest, TR_TICK_SEC_TILES,
+                                out->section_digest[TR_TICK_SEC_TILES]);
+    want_collections = section_wanted(section_mask, skip_digest, TR_TICK_SEC_COLLECTIONS,
+                                      out->section_digest[TR_TICK_SEC_COLLECTIONS]);
+    want_random = section_wanted(section_mask, skip_digest, TR_TICK_SEC_RANDOM,
+                                 out->section_digest[TR_TICK_SEC_RANDOM]);
 
     out->field_count = 0;
     for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {
         const uint8_t *bytes;
         size_t n;
         tr_ck_section_t *sec = &out->bin_section[i];
+        int sec_id = i + 2;
+        if (!section_wanted(section_mask, skip_digest, sec_id, out->section_digest[sec_id]))
+            continue;
         {
             int pn = snprintf(secpath, sizeof(secpath), "%s/sections/%s", dir, k_bin_files[i]);
             if (pn < 0 || (size_t)pn >= sizeof(secpath))
@@ -2270,15 +2299,16 @@ int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_chec
         {
             uint8_t got[TR_CK_DIGEST_LEN];
             tr_ck_sha256(bytes, n, got);
-            if (!digest_eq(got, out->section_digest[i + 2]))
+            if (!digest_eq(got, out->section_digest[sec_id]))
                 return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
         }
         if (unpack_section(&ctx, bytes, n, sec, i) != TR_CK_OK) return ctx.err_code;
         sec->name = k_bin_names[i];
         out->field_count += sec->field_count;
+        out->loaded_mask |= TR_TICK_MASK_BIT(sec_id);
     }
 
-    {
+    if (want_random) {
         const tr_ck_field_t *mr = find_field(&out->bin_section[5], "Main._rand");
         const tr_ck_field_t *gr = find_field(&out->bin_section[5], "WorldGen._genRand");
         const tr_ck_field_t *gs = find_field(&out->bin_section[5], "WorldGen._genRandSeed");
@@ -2296,14 +2326,19 @@ int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_chec
         out->has_rng = 1;
     }
 
-    if (extract_npcs(&ctx, out) != TR_CK_OK) return ctx.err_code;
-    if (extract_players(&ctx, out) != TR_CK_OK) return ctx.err_code;
-    if (extract_projectiles(&ctx, out) != TR_CK_OK) return ctx.err_code;
-    if (extract_items(&ctx, out) != TR_CK_OK) return ctx.err_code;
+    if (want_collections) {
+        if (extract_npcs(&ctx, out) != TR_CK_OK) return ctx.err_code;
+        if (extract_players(&ctx, out) != TR_CK_OK) return ctx.err_code;
+        if (extract_projectiles(&ctx, out) != TR_CK_OK) return ctx.err_code;
+        if (extract_items(&ctx, out) != TR_CK_OK) return ctx.err_code;
+    }
 
-    if (load_tiles(&ctx, out) != TR_CK_OK) {
-        tr_tick_checkpoint_release(out);
-        return ctx.err_code;
+    if (want_tiles) {
+        if (load_tiles(&ctx, out) != TR_CK_OK) {
+            tr_tick_checkpoint_release(out);
+            return ctx.err_code;
+        }
+        out->loaded_mask |= TR_TICK_MASK_BIT(TR_TICK_SEC_TILES);
     }
 
     for (i = 0; i < TR_CK_SECTION_COUNT; i++)
@@ -2315,6 +2350,12 @@ int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_chec
     }
     out->value_count = value_count;
     return TR_CK_OK;
+}
+
+int tr_tick_checkpoint_load(const char *path, tr_ck_arena_t *arena, tr_tick_checkpoint_t *out,
+                            char *err, size_t err_cap)
+{
+    return tr_tick_checkpoint_load_sections(path, arena, out, TR_TICK_MASK_ALL, NULL, err, err_cap);
 }
 
 static int mkdir_p(const char *path)
@@ -2485,6 +2526,143 @@ int tr_tick_checkpoint_rewrite(const tr_tick_checkpoint_t *ck, const char *dest,
             return fail(&ctx, TR_CK_ERR_IO, "section path too long");
         if (write_all(path, out.p, out.o) != 0)
             return fail(&ctx, TR_CK_ERR_IO, "cannot write %s", k_bin_files[i]);
+    }
+    if (join_path(path, sizeof(path), dest, "manifest.json") != 0)
+        return fail(&ctx, TR_CK_ERR_IO, "manifest path too long");
+    if (write_manifest(&ctx, ck, path) != TR_CK_OK) return ctx.err_code;
+    return TR_CK_OK;
+}
+
+static int copy_or_link(const char *src, const char *dst)
+{
+    uint8_t buf[1 << 16];
+    FILE *in;
+    FILE *out;
+    size_t n;
+    if (link(src, dst) == 0) return 0;
+    if (errno == EEXIST) {
+        if (unlink(dst) != 0) return -1;
+        if (link(src, dst) == 0) return 0;
+    }
+    in = fopen(src, "rb");
+    if (!in) return -1;
+    out = fopen(dst, "wb");
+    if (!out) {
+        fclose(in);
+        return -1;
+    }
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0) {
+        if (fwrite(buf, 1, n, out) != n) {
+            fclose(in);
+            fclose(out);
+            return -1;
+        }
+    }
+    if (ferror(in)) {
+        fclose(in);
+        fclose(out);
+        return -1;
+    }
+    fclose(in);
+    fclose(out);
+    return 0;
+}
+
+static int recompute_loaded_digests(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
+{
+    bout_t out;
+    int i;
+    uint8_t got[TR_CK_DIGEST_LEN];
+    uint8_t root_cat[TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN];
+    size_t pack_cap = (size_t)384 * 1024u * 1024u;
+
+    if ((ck->loaded_mask & TR_TICK_MASK_BIT(TR_TICK_SEC_COLLECTIONS)) == 0)
+        pack_cap = (size_t)64 * 1024u * 1024u;
+    out.p = (uint8_t *)arena_alloc(ctx, pack_cap, 8);
+    if (!out.p) return ctx->err_code;
+    out.n = pack_cap;
+    out.ctx = ctx;
+    for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {
+        int sec_id = i + 2;
+        tr_ck_section_t *sec = &ck->bin_section[i];
+        uint8_t *stable;
+        if ((ck->loaded_mask & TR_TICK_MASK_BIT(sec_id)) == 0) continue;
+        if (sec->field_count <= 0 && sec->bytes && sec->size) {
+            tr_ck_sha256(sec->bytes, sec->size, got);
+            memcpy(ck->section_digest[sec_id], got, TR_CK_DIGEST_LEN);
+            tr_ck_hex32(got, ck->section_hex[sec_id]);
+            memcpy(sec->digest, got, TR_CK_DIGEST_LEN);
+            tr_ck_hex32(got, sec->digest_hex);
+            continue;
+        }
+        if (pack_section(ctx, sec, &out) != TR_CK_OK) return ctx->err_code;
+        tr_ck_sha256(out.p, out.o, got);
+        stable = (uint8_t *)arena_alloc(ctx, out.o, 1);
+        if (!stable) return ctx->err_code;
+        memcpy(stable, out.p, out.o);
+        sec->bytes = stable;
+        sec->size = out.o;
+        memcpy(sec->digest, got, TR_CK_DIGEST_LEN);
+        tr_ck_hex32(got, sec->digest_hex);
+        memcpy(ck->section_digest[sec_id], got, TR_CK_DIGEST_LEN);
+        tr_ck_hex32(got, ck->section_hex[sec_id]);
+    }
+    for (i = 0; i < TR_CK_SECTION_COUNT; i++)
+        memcpy(root_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, ck->section_digest[i], TR_CK_DIGEST_LEN);
+    tr_ck_sha256(root_cat, sizeof(root_cat), ck->root);
+    tr_ck_hex32(ck->root, ck->root_hex);
+    return TR_CK_OK;
+}
+
+int tr_tick_checkpoint_write_mutated(tr_tick_checkpoint_t *ck, const char *dest,
+                                     tr_ck_arena_t *arena, char *err, size_t err_cap)
+{
+    ck_ctx ctx;
+    char secdir[4096];
+    char path[4096];
+    char src[4096];
+    int i;
+
+    if (!ck || !dest || !arena)
+        return TR_CK_ERR_ARG;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.arena = arena;
+    ctx.err = err;
+    ctx.err_cap = err_cap;
+    if (err && err_cap) err[0] = 0;
+    if (ck->source_dir[0] == 0)
+        return fail(&ctx, TR_CK_ERR_ARG, "write_mutated needs a loaded source_dir");
+    if (recompute_loaded_digests(&ctx, ck) != TR_CK_OK) return ctx.err_code;
+    if (mkdir_p(dest) != 0)
+        return fail(&ctx, TR_CK_ERR_IO, "cannot create %s", dest);
+    if (join_path(secdir, sizeof(secdir), dest, "sections") != 0)
+        return fail(&ctx, TR_CK_ERR_IO, "sections path too long");
+    if (mkdir_p(secdir) != 0)
+        return fail(&ctx, TR_CK_ERR_IO, "cannot create %s", secdir);
+    if (join_path(path, sizeof(path), secdir, "identity.json") != 0)
+        return fail(&ctx, TR_CK_ERR_IO, "identity path too long");
+    if (write_all(path, ck->identity.bytes, ck->identity.size) != 0)
+        return fail(&ctx, TR_CK_ERR_IO, "cannot write identity.json");
+
+    for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {
+        int sec_id = i + 2;
+        const tr_ck_section_t *sec = &ck->bin_section[i];
+        if (join_path(path, sizeof(path), secdir, k_bin_files[i]) != 0)
+            return fail(&ctx, TR_CK_ERR_IO, "section path too long");
+        if ((ck->loaded_mask & TR_TICK_MASK_BIT(sec_id)) != 0 && sec->bytes && sec->size) {
+            if (write_all(path, sec->bytes, sec->size) != 0)
+                return fail(&ctx, TR_CK_ERR_IO, "cannot write %s", k_bin_files[i]);
+            continue;
+        }
+        if (join_path(src, sizeof(src), ck->source_dir, "sections") != 0)
+            return fail(&ctx, TR_CK_ERR_IO, "source section path too long");
+        {
+            char src_file[4096];
+            if (join_path(src_file, sizeof(src_file), src, k_bin_files[i]) != 0)
+                return fail(&ctx, TR_CK_ERR_IO, "source file path too long");
+            if (copy_or_link(src_file, path) != 0)
+                return fail(&ctx, TR_CK_ERR_IO, "cannot copy %s from %s", k_bin_files[i], src_file);
+        }
     }
     if (join_path(path, sizeof(path), dest, "manifest.json") != 0)
         return fail(&ctx, TR_CK_ERR_IO, "manifest path too long");

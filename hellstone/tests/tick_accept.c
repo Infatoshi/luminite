@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 
 #include "terraria/tick_driver.h"
 
@@ -701,22 +702,36 @@ static int cmp_checkpoint(const tr_tick_checkpoint_t *got, const tr_tick_checkpo
                        0, 0, native_draws, oracle_draws);
         return -1;
     }
-    if (got->world.tile_type && want->world.tile_type) {
-        size_t n = (size_t)got->width * (size_t)got->height;
-        if (memcmp(got->world.tile_type, want->world.tile_type, n * sizeof(*got->world.tile_type)) != 0
-            || memcmp(got->world.wall_type, want->world.wall_type, n * sizeof(*got->world.wall_type)) != 0
-            || memcmp(got->world.liquid, want->world.liquid, n * sizeof(*got->world.liquid)) != 0
-            || memcmp(got->world.visibility, want->world.visibility, n) != 0
-            || memcmp(got->world.state, want->world.state, n * sizeof(*got->world.state)) != 0) {
+    if (want->world_owned) {
+        if (!got->world_owned || !got->world.tile_type || !want->world.tile_type) {
             print_mismatch(out, "tiles", "tile_arrays", 0, 0, 0, 0, "oracle", "native",
                            0, 0, native_draws, oracle_draws);
             return -1;
+        }
+        {
+            size_t n = (size_t)got->width * (size_t)got->height;
+            if (memcmp(got->world.tile_type, want->world.tile_type, n * sizeof(*got->world.tile_type)) != 0
+                || memcmp(got->world.wall_type, want->world.wall_type, n * sizeof(*got->world.wall_type)) != 0
+                || memcmp(got->world.liquid, want->world.liquid, n * sizeof(*got->world.liquid)) != 0
+                || memcmp(got->world.visibility, want->world.visibility, n) != 0
+                || memcmp(got->world.state, want->world.state, n * sizeof(*got->world.state)) != 0) {
+                print_mismatch(out, "tiles", "tile_arrays", 0, 0, 0, 0, "oracle", "native",
+                               0, 0, native_draws, oracle_draws);
+                return -1;
+            }
         }
     }
     for (sec = 0; sec < TR_TICK_BIN_SECTION_COUNT; sec++) {
         int32_t i;
         const tr_ck_section_t *gs = &got->bin_section[sec];
         const tr_ck_section_t *ws = &want->bin_section[sec];
+        if (ws->field_count == 0)
+            continue;
+        if (gs->field_count == 0) {
+            print_mismatch(out, k_bin_names[sec], "<missing>", 0, 0, 0, 0, "oracle", "native",
+                           0, 0, native_draws, oracle_draws);
+            return -1;
+        }
         if (gs->field_count != ws->field_count) {
             print_mismatch(out, k_bin_names[sec], "<count>", 0, 0, 0, 0, "oracle", "native",
                            0, 0, native_draws, oracle_draws);
@@ -830,6 +845,18 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
     return 0;
 }
 
+static double wall_seconds(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0.0;
+    return (double)ts.tv_sec + (double)ts.tv_nsec / 1e9;
+}
+
+static void digest_copy_table(uint8_t *dst, const uint8_t *src)
+{
+    memcpy(dst, src, (size_t)TR_CK_SECTION_COUNT * (size_t)TR_CK_DIGEST_LEN);
+}
+
 int main(int argc, char **argv)
 {
     accept_cfg cfg;
@@ -850,6 +877,8 @@ int main(int argc, char **argv)
     side_t side;
     uint64_t native_draws;
     const char *phase_print;
+    double t0;
+    double elapsed;
 
     cfg_init(&cfg);
     rc = parse_args(&cfg, argc, argv, stderr);
@@ -900,13 +929,35 @@ int main(int argc, char **argv)
     tr_tick_checkpoint_init(&ck_after);
     tr_tick_sim_init(sim);
     err[0] = 0;
-    rc = tr_tick_checkpoint_load(before_path, &arena_before, &ck_before, err, sizeof(err));
-    if (rc != TR_CK_OK) {
-        fprintf(stderr, "load before failed rc=%d %s\n", rc, err);
-        free(mem_before); free(mem_after); free(sim);
-        return TR_TICK_ACCEPT_FAIL;
+    t0 = wall_seconds();
+    {
+        tr_tick_checkpoint_t after_meta;
+        uint8_t skip_before[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN];
+        tr_tick_checkpoint_init(&after_meta);
+        rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &after_meta,
+                                              TR_TICK_MASK_BIT(TR_TICK_SEC_IDENTITY),
+                                              NULL, err, sizeof(err));
+        if (rc != TR_CK_OK) {
+            fprintf(stderr, "load after manifest failed rc=%d %s\n", rc, err);
+            free(mem_before); free(mem_after); free(sim);
+            return TR_TICK_ACCEPT_FAIL;
+        }
+        digest_copy_table(&skip_before[0][0], &after_meta.section_digest[0][0]);
+        memset(skip_before[TR_TICK_SEC_IDENTITY], 0, TR_CK_DIGEST_LEN);
+        memset(skip_before[TR_TICK_SEC_RANDOM], 0, TR_CK_DIGEST_LEN);
+        tr_tick_checkpoint_release(&after_meta);
+        tr_ck_arena_reset(&arena_after);
+        rc = tr_tick_checkpoint_load_sections(before_path, &arena_before, &ck_before,
+                                              TR_TICK_MASK_ALL, &skip_before[0][0], err, sizeof(err));
+        if (rc != TR_CK_OK) {
+            fprintf(stderr, "load before failed rc=%d %s\n", rc, err);
+            free(mem_before); free(mem_after); free(sim);
+            return TR_TICK_ACCEPT_FAIL;
+        }
     }
-    rc = tr_tick_checkpoint_load(after_path, &arena_after, &ck_after, err, sizeof(err));
+    rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &ck_after,
+                                          TR_TICK_MASK_ALL, &ck_before.section_digest[0][0],
+                                          err, sizeof(err));
     if (rc != TR_CK_OK) {
         fprintf(stderr, "load after failed rc=%d %s\n", rc, err);
         tr_tick_checkpoint_release(&ck_before);
@@ -958,10 +1009,11 @@ int main(int argc, char **argv)
         free(mem_before); free(mem_after); free(sim);
         return TR_TICK_ACCEPT_FAIL;
     }
+    elapsed = wall_seconds() - t0;
     if (info->slot_mode == TR_TICK_SLOT_REQUIRED)
-        printf("PASS phase=%s[%d]\n", info->key, (int)slot);
+        printf("PASS phase=%s[%d] wall_s=%.4f\n", info->key, (int)slot, elapsed);
     else
-        printf("PASS phase=%s\n", phase_print);
+        printf("PASS phase=%s wall_s=%.4f\n", phase_print, elapsed);
     tr_tick_checkpoint_release(&ck_before);
     tr_tick_checkpoint_release(&ck_after);
     free(mem_before);
