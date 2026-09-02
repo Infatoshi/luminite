@@ -2653,6 +2653,762 @@ static int frame_platform(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 32145-32185 Check2x1 validity for workbenches (18), anvils (16), etc. */
+static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id0, id1;
+    int32_t num = i;
+    int32_t num2;
+    int flag = 1;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, y))
+        return TR_WG_OK;
+
+    id0 = tr_tile_id(w, num, y);
+    num2 = (int32_t)w->state[id0].frame_x / 18;
+    num2 %= 2;
+    num -= num2;
+
+    if (!in_array(w, num, y) || !in_array(w, num + 1, y)
+        || !in_array(w, num, y + 1) || !in_array(w, num + 1, y + 1))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    id0 = tr_tile_id(w, num, y);
+    id1 = tr_tile_id(w, num + 1, y);
+
+    if (active_at(w, id0) && active_at(w, id1)
+        && (int32_t)w->tile_type[id0] == type
+        && (int32_t)w->tile_type[id1] == type
+        && (int32_t)w->state[id1].frame_x == (int32_t)w->state[id0].frame_x + 18)
+        flag = 0;
+
+    if (type == 29 || type == 103 || type == 462) {
+        size_t b0 = tr_tile_id(w, num, y + 1);
+        size_t b1 = tr_tile_id(w, num + 1, y + 1);
+        int32_t sl0 = slope_at(w, b0);
+        int32_t sl1 = slope_at(w, b1);
+        if (!active_at(w, b0) || !tr_tile_sets_main_tile_table((int32_t)w->tile_type[b0])
+            || half_at(w, b0) || sl0 == 1 || sl0 == 2)
+            flag = 1;
+        if (!active_at(w, b1) || !tr_tile_sets_main_tile_table((int32_t)w->tile_type[b1])
+            || half_at(w, b1) || sl1 == 1 || sl1 == 2)
+            flag = 1;
+    } else {
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num, y + 1))
+            flag = 1;
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num + 1, y + 1))
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 29344-29375 CheckOnTable1x1 */
+static int check_on_table_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id_below;
+    int32_t below_type;
+    int32_t sl;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, y) || !in_array(w, x, y + 1))
+        return TR_WG_OK;
+
+    id_below = tr_tile_id(w, x, y + 1);
+    below_type = (int32_t)w->tile_type[id_below];
+    sl = slope_at(w, id_below);
+
+    if (sl == 1 || sl == 2) {
+        if (is_platform(below_type)) {
+            int32_t bt = block_type_at(w, id_below);
+            int ok = 0;
+            if (bt == 3 && in_array(w, x - 1, y + 1)) {
+                size_t id_left = tr_tile_id(w, x - 1, y + 1);
+                if (active_at(w, id_left) && block_type_at(w, id_left) == 0
+                    && is_platform((int32_t)w->tile_type[id_left]))
+                    ok = 1;
+            }
+            if (bt == 2 && in_array(w, x + 1, y + 1)) {
+                size_t id_right = tr_tile_id(w, x + 1, y + 1);
+                if (active_at(w, id_right) && block_type_at(w, id_right) == 0
+                    && is_platform((int32_t)w->tile_type[id_right]))
+                    ok = 1;
+            }
+            if (!ok)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            return TR_WG_OK;
+        }
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+
+    if (active_at(w, id_below) && tr_tile_sets_main_tile_table(below_type) && !half_at(w, id_below))
+        return TR_WG_OK;
+
+    if (type == 78) {
+        if (tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1))
+            return TR_WG_OK;
+    }
+
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 41735-41775 CheckChest */
+static int check_chest(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num = 0;
+    int32_t num2 = j;
+    int flag = 0;
+    int32_t k, l;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    num += (int32_t)w->state[id].frame_x / 18;
+    num2 += (int32_t)w->state[id].frame_y / 18 * -1;
+    while (num > 1)
+        num -= 2;
+
+    num *= -1;
+    num += i;
+
+    for (k = num; k < num + 2; k++) {
+        for (l = num2; l < num2 + 2; l++) {
+            int32_t num3;
+            if (!in_array(w, k, l))
+                return TR_WG_ERR_UNIMPLEMENTED;
+            id = tr_tile_id(w, k, l);
+            for (num3 = (int32_t)w->state[id].frame_x / 18; num3 > 1; num3 -= 2) {
+            }
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || num3 != k - num
+                || (int32_t)w->state[id].frame_y != (l - num2) * 18)
+                flag = 1;
+        }
+
+        if (!in_array(w, k, num2 + 2))
+            return TR_WG_ERR_UNIMPLEMENTED;
+        id = tr_tile_id(w, k, num2 + 2);
+        if (!active_at(w, id) || !tr_worldgen_tbl_solid((int32_t)w->tile_type[id]))
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 34331-34475 Check3x2 validity for tables (14), dressers (88), etc. */
+static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num = j;
+    int32_t num2 = 36;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num6 = 0;
+    int32_t num7;
+    int32_t num8;
+    int32_t k, l;
+    int flag = 0;
+    int flag2 = 0;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    num3 = (int32_t)w->state[id].frame_y / num2;
+    num4 = (int32_t)w->state[id].frame_y % num2;
+    num -= num4 / 18;
+    num5 = (int32_t)w->state[id].frame_x / 18;
+    while (num5 > 2) {
+        num5 -= 3;
+        num6++;
+    }
+    num5 = i - num5;
+    num7 = num6 * 54;
+    if (type == 14 && num6 == 25)
+        flag2 = 1;
+
+    num8 = num + 2;
+    if (flag2)
+        num8--;
+
+    if (!in_array(w, num5, num) || !in_array(w, num5 + 2, num8))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (k = num5; k < num5 + 3; k++) {
+        for (l = num; l < num8; l++) {
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || (int32_t)w->state[id].frame_x != (k - num5) * 18 + num7
+                || (int32_t)w->state[id].frame_y != (l - num) * 18 + num3 * 36)
+                flag = 1;
+        }
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8))
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 32565-32620 Check4x2 validity for beds (79), bathtubs (90), etc. */
+static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num = i;
+    int32_t num2;
+    int32_t num3 = 0;
+    int32_t k, l;
+    int flag = 0;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    num = (type != 487) ? (num + (int32_t)w->state[id].frame_x / 18 * -1)
+                        : (num + (int32_t)w->state[id].frame_x / 18 % 4 * -1);
+    if ((type == 79 || type == 90) && (int32_t)w->state[id].frame_x >= 72)
+        num += 4;
+
+    num2 = (int32_t)w->state[id].frame_y / 18;
+    while (num2 > 1) {
+        num2 -= 2;
+        num3++;
+    }
+    num2 = j - num2;
+    if (type == 487)
+        num3 = (int32_t)w->state[id].frame_x / 72;
+
+    if (!in_array(w, num, num2) || !in_array(w, num + 3, num2 + 2))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (k = num; k < num + 4; k++) {
+        for (l = num2; l < num2 + 2; l++) {
+            int32_t num4 = (k - num) * 18;
+            int32_t num5 = (l - num2) * 18;
+            if ((type == 79 || type == 90) && (int32_t)w->state[id].frame_x >= 72)
+                num4 = (k - num + 4) * 18;
+            if (type == 487)
+                num4 += num3 * 72;
+            else
+                num5 += num3 * 36;
+
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || (int32_t)w->state[id].frame_x != num4
+                || (int32_t)w->state[id].frame_y != num5)
+                flag = 1;
+        }
+
+        id = tr_tile_id(w, k, num2 + 2);
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 2)
+            && (!active_at(w, id) || !is_platform((int32_t)w->tile_type[id])))
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 35174-35220 Check3x4 validity for bookcases (101), etc. */
+static int check_3x4(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num = i;
+    int32_t num2 = j;
+    int32_t num3 = 0;
+    int32_t num4 = 0;
+    int32_t num5;
+    int32_t num6;
+    int32_t k, l;
+    int flag = 0;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    num5 = (int32_t)w->state[id].frame_x / 18;
+    num6 = (int32_t)w->state[id].frame_y / 18;
+    while (num5 >= 3) {
+        num3++;
+        num5 -= 3;
+    }
+    while (num6 >= 4) {
+        num4++;
+        num6 -= 4;
+    }
+    num -= num5;
+    num2 -= num6;
+
+    if (!in_array(w, num, num2) || !in_array(w, num + 2, num2 + 4))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (k = num; k < num + 3; k++) {
+        for (l = num2; l < num2 + 4; l++) {
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || (int32_t)w->state[id].frame_x != num3 * 54 + (k - num) * 18
+                || (int32_t)w->state[id].frame_y != num4 * 72 + (l - num2) * 18)
+                flag = 1;
+        }
+        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 4))
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 27519-27635 Check2xX validity for statues (105), clocks (104), etc. */
+static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num = i;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4 = 3;
+    int32_t num5 = 0;
+    int32_t num6;
+    int32_t frame_x;
+    int flag = 0;
+    int32_t k;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    for (num2 = (int32_t)w->state[id].frame_x; num2 >= 36; num2 -= 36) {
+    }
+    if (num2 == 18)
+        num--;
+
+    if (!in_array(w, num, j))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    id = tr_tile_id(w, num, j);
+    num3 = (int32_t)w->state[id].frame_y / 18;
+    if (type == 104)
+        num4 = 5;
+    if (type == 207)
+        num4 = 4;
+
+    while (num3 >= num4) {
+        num3 -= num4;
+        num5 += num4 * 18;
+    }
+    num6 = j - num3;
+    if (type == 410 && num5 != 0)
+        num5 += 2;
+
+    if (!in_array(w, num, num6) || !in_array(w, num + 1, num6 + num4))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    frame_x = (int32_t)w->state[tr_tile_id(w, num, j)].frame_x;
+
+    for (k = 0; k < num4; k++) {
+        size_t id_left = tr_tile_id(w, num, num6 + k);
+        size_t id_right = tr_tile_id(w, num + 1, num6 + k);
+
+        if (!active_at(w, id_left) || (int32_t)w->tile_type[id_left] != type
+            || (int32_t)w->state[id_left].frame_y != k * 18 + num5
+            || (int32_t)w->state[id_left].frame_x != frame_x)
+            flag = 1;
+
+        if (!active_at(w, id_right) || (int32_t)w->tile_type[id_right] != type
+            || (int32_t)w->state[id_right].frame_y != k * 18 + num5
+            || (int32_t)w->state[id_right].frame_x != frame_x + 18)
+            flag = 1;
+    }
+
+    if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num, num6 + num4))
+        flag = 1;
+    if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, num + 1, num6 + num4))
+        flag = 1;
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 31293-31350 CheckBanner */
+static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    size_t id_up;
+    int32_t num;
+    int32_t num2 = 0;
+    int32_t frame_x;
+    int32_t up_type;
+    int32_t up_slope;
+    int flag = 0;
+    int num3, flag2, flag3;
+    int i;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, x, j);
+    num = (int32_t)w->state[id].frame_y / 18;
+    while (num >= 3) {
+        num -= 3;
+        num2++;
+    }
+    num = j - num;
+    frame_x = (int32_t)w->state[id].frame_x;
+
+    if (!in_array(w, x, num - 1) || !in_array(w, x, num + 2))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (i = 0; i < 3; i++) {
+        id = tr_tile_id(w, x, num + i);
+        if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+            || (int32_t)w->state[id].frame_y != i * 18 + num2 * 18 * 3
+            || (int32_t)w->state[id].frame_x != frame_x) {
+            flag = 1;
+            break;
+        }
+    }
+
+    id_up = tr_tile_id(w, x, num - 1);
+    if (!nactive_at(w, id_up)) {
+        flag = 1;
+    } else {
+        up_type = (int32_t)w->tile_type[id_up];
+        up_slope = slope_at(w, id_up);
+        num3 = (up_slope == 1 || up_slope == 2) || half_at(w, id_up)
+            || tr_worldgen_tbl_solid(up_type);
+        flag2 = !tr_worldgen_tbl_solid_top(up_type)
+            || (is_platform(up_type) && (half_at(w, id_up) || up_slope == 1 || up_slope == 2));
+        flag3 = num3 && flag2 && !(up_slope == 3 || up_slope == 4);
+        if (is_platform(up_type) || up_type == 380)
+            flag3 = 1;
+        if (!flag3)
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 37811-37865 CheckChand */
+static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num;
+    int32_t num2;
+    int32_t num3 = (type == 454) ? 4 : 3;
+    int32_t num4 = 0;
+    int32_t num5;
+    int32_t num6;
+    int32_t num7 = 0;
+    int32_t num8;
+    int32_t k, l;
+    int flag = 0;
+    size_t id_ceil;
+    int32_t ceil_type;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    num = (int32_t)w->state[id].frame_x / 18;
+    while (num >= num3) {
+        num4++;
+        num -= num3;
+    }
+    num5 = i - num;
+    num6 = 18 * num3 * num4;
+    if (num >= num3)
+        num -= num3;
+    num = i - num;
+
+    num2 = (int32_t)w->state[id].frame_y / 18;
+    while (num2 >= 3) {
+        num7++;
+        num2 -= 3;
+    }
+    if (num6 >= 108)
+        num7 += 37 * (num6 / 108);
+    num8 = 54 * num7;
+    if (num6 >= 108)
+        num8 -= 54 * (num6 / 108) * 37;
+    if (num2 >= 3)
+        num2 -= 3;
+    num2 = j - num2;
+
+    if (!in_array(w, num, num2 - 1) || !in_array(w, num + num3 - 1, num2 + 2))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (k = num; k < num + num3; k++) {
+        for (l = num2; l < num2 + 3; l++) {
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || (int32_t)w->state[id].frame_x != (k - num5) * 18 + num6
+                || (int32_t)w->state[id].frame_y != (l - num2) * 18 + num8)
+                flag = 1;
+        }
+    }
+
+    id_ceil = tr_tile_id(w, num + 1, num2 - 1);
+    ceil_type = (int32_t)w->tile_type[id_ceil];
+    if (!nactive_at(w, id_ceil) || !tr_worldgen_tbl_solid(ceil_type)
+        || tr_worldgen_tbl_solid_top(ceil_type))
+        flag = 1;
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 27347-27388 Check1xX validity for lamps (93), etc. */
+static int check_1xX(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t frame_x;
+    int32_t num = (type == 92) ? 6 : 3;
+    int32_t num2;
+    int32_t num3 = 0;
+    int32_t num5;
+    int flag = 0;
+    int32_t i;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, x, j);
+    frame_x = (int32_t)w->state[id].frame_x;
+    num2 = (int32_t)w->state[id].frame_y;
+    while (num2 >= 18 * num) {
+        num2 -= 18 * num;
+        num3++;
+    }
+
+    num5 = j - num2 / 18;
+
+    if (!in_array(w, x, num5) || !in_array(w, x, num5 + num))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (i = 0; i < num; i++) {
+        id = tr_tile_id(w, x, num5 + i);
+        if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+            || (int32_t)w->state[id].frame_y != i * 18 + num3 * num * 18
+            || (int32_t)w->state[id].frame_x != frame_x) {
+            flag = 1;
+            break;
+        }
+    }
+
+    if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, x, num5 + num))
+        flag = 1;
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 64754-64800 CheckDoorClosed */
+static int check_door_closed(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                             int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num;
+    int32_t frame_y;
+    int flag = 0;
+    int32_t k;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    frame_y = (int32_t)w->state[id].frame_y;
+    num = j - (frame_y % 54) / 18;
+
+    if (!in_array(w, i, num - 1) || !in_array(w, i, num + 3))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    if (!tr_worldgen_solid_tile(sim, i, num - 1, 0))
+        flag = 1;
+    if (!tr_worldgen_solid_tile(sim, i, num + 3, 0))
+        flag = 1;
+
+    for (k = num; k <= num + 2; k++) {
+        id = tr_tile_id(w, i, k);
+        if (!active_at(w, id) || (int32_t)w->tile_type[id] != type)
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 64676-64730 CheckDoorOpen */
+static int check_door_open(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                           int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num = 0;
+    int32_t num2 = i;
+    int32_t num3;
+    int32_t frame_x;
+    int32_t frame_y;
+    int32_t num5;
+    int flag = 0;
+    int32_t k, l;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    frame_x = (int32_t)w->state[id].frame_x;
+    frame_y = (int32_t)w->state[id].frame_y;
+    num3 = j - (frame_y % 54) / 18;
+
+    switch (frame_x % 72) {
+    case 0:
+        num2 = i;
+        num = 1;
+        break;
+    case 18:
+        num2 = i - 1;
+        num = 1;
+        break;
+    case 36:
+        num2 = i + 1;
+        num = -1;
+        break;
+    case 54:
+        num2 = i;
+        num = -1;
+        break;
+    default:
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+
+    if (!in_array(w, num2, num3 - 1) || !in_array(w, num2, num3 + 3))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    if (!tr_worldgen_solid_tile(sim, num2, num3 - 1, 0)
+        || !tr_worldgen_solid_tile(sim, num2, num3 + 3, 0))
+        flag = 1;
+
+    num5 = num2;
+    if (num == -1)
+        num5 = num2 - 1;
+
+    for (k = num5; k < num5 + 2; k++) {
+        for (l = num3; l < num3 + 3; l++) {
+            if (!in_array(w, k, l)) {
+                flag = 1;
+                break;
+            }
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != 11)
+                flag = 1;
+        }
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 29169-29202 Check1x2 validity for chairs (15) and other 1x2s.
+ * Saplings (20, 590) are not handled and fail closed.
+ * A valid object is a no-op. The destroy branch is not ported: fail closed. */
+static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    size_t id_low;
+    size_t id_bot;
+    int32_t num = j;
+    int32_t num2;
+    int32_t num3 = 0;
+    int32_t bot_type;
+    int flag = 1;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, x, num);
+    num2 = (int32_t)w->state[id].frame_y;
+    while (num2 >= 40) {
+        num2 -= 40;
+        num3++;
+    }
+    if (num2 == 18)
+        num--;
+
+    if (!in_array(w, x, num) || !in_array(w, x, num + 1) || !in_array(w, x, num + 2))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    id = tr_tile_id(w, x, num);
+    id_low = tr_tile_id(w, x, num + 1);
+    if ((int32_t)w->state[id].frame_y == 40 * num3
+        && (int32_t)w->state[id_low].frame_y == 40 * num3 + 18
+        && (int32_t)w->tile_type[id] == type
+        && (int32_t)w->tile_type[id_low] == type)
+        flag = 0;
+
+    id_bot = tr_tile_id(w, x, num + 2);
+    bot_type = (int32_t)w->tile_type[id_bot];
+    if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, x, num + 2)
+        && !is_platform(bot_type))
+        flag = 1;
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 /* WorldGen.cs 31784-31829 Check1x2Top validity for hanging 1x2 objects
  * (lanterns 42, 270, 271, 572, 581, 660 hang from platforms or 380 too).
  * A valid object is a no-op. The destroy branch at 31833 (KillTile of both
@@ -2838,9 +3594,61 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         switch (num) {
         case 4:
             return check_torch(sim, i, j);
+        case 10:
+            return check_door_closed(sim, i, j, num);
+        case 11:
+            return check_door_open(sim, i, j, num);
+        case 13:
+        case 33:
+        case 49:
+        case 50:
+        case 78:
+        case 174:
+        case 372:
+        case 646:
+            return check_on_table_1x1(sim, i, j, num);
+        case 14:
+        case 17:
+        case 26:
+        case 86:
+        case 87:
+        case 88:
+        case 89:
+        case 114:
+        case 133:
+        case 215:
+        case 217:
+        case 218:
+        case 237:
+        case 244:
+        case 469:
+            return check_3x2_general(sim, i, j, num);
+        case 15:
+        case 216:
+        case 338:
+        case 390:
+        case 493:
+        case 497:
+        case 595:
+        case 615:
+            return check_1x2(sim, i, j, num);
+        case 16:
+        case 18:
+        case 29:
+        case 103:
+        case 134:
+        case 462:
+        case 649:
+            return check_2x1(sim, i, j, num);
+        case 21:
+        case 467:
+            return check_chest(sim, i, j, num);
         case 28:
         case 653:
             return check_pot(sim, i, j, num);
+        case 34:
+        case 454:
+            return check_chand(sim, i, j, num);
         case 42:
         case 270:
         case 271:
@@ -2851,10 +3659,79 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 77:
         case 187:
             return tr_worldgen_check_3x2(sim, i, j, num);
+        case 79:
+        case 90:
+        case 487:
+            return check_4x2(sim, i, j, num);
+        case 91:
+            return check_banner(sim, i, j, num);
+        case 92:
+        case 93:
+        case 453:
+            return check_1xX(sim, i, j, num);
+        case 94:
+        case 95:
+        case 97:
+        case 98:
+        case 99:
+        case 100:
+        case 125:
+        case 126:
+        case 138:
+        case 142:
+        case 143:
+        case 173:
+        case 282:
+        case 287:
+        case 288:
+        case 289:
+        case 290:
+        case 291:
+        case 292:
+        case 293:
+        case 294:
+        case 295:
+        case 319:
+        case 335:
+        case 411:
+        case 484:
+        case 490:
+        case 564:
+        case 565:
+        case 594:
+        case 621:
+        case 622:
+        case 664:
+        case 665:
+            return check_2x2(sim, i, j, num);
+        case 101:
+        case 102:
+        case 463:
+        case 617:
+            return check_3x4(sim, i, j, num);
+        case 104:
+        case 105:
+        case 207:
+        case 320:
+        case 337:
+        case 349:
+        case 356:
+        case 378:
+        case 410:
+        case 456:
+        case 465:
+        case 480:
+        case 489:
+        case 506:
+        case 509:
+        case 545:
+        case 560:
+        case 657:
+        case 658:
+        case 663:
+            return check_2xX(sim, i, j, num);
         case 165:
             return check_tight(sim, i, j);
-        case 484:
-            return check_2x2(sim, i, j, num);
         case 485:
             return check_super_485(sim, i, j);
         default:
