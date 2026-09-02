@@ -100,6 +100,7 @@ cases=(
     "worldgen_pass_049_jungle_chests|root|worldgen_pass_049_jungle_chests_test"
     "worldgen_pass_051_remove_water_from_sand|root|worldgen_pass_051_remove_water_from_sand_test"
     "worldgen_pass_055_waterfalls|root|worldgen_pass_055_waterfalls_test"
+    "worldgen_pass_056_ice|root|worldgen_pass_056_ice_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
     "worldgen_audit_registered|hellstone|worldgen_audit_registered_test"
