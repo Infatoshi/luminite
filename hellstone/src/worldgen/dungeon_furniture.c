@@ -3,6 +3,8 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "terraria/worldgen_pass_032_dungeon.h"
+
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/npc_defaults.h"
@@ -1245,60 +1247,82 @@ static int place_tile_furniture(tr_worldgen_sim_t *sim,
     }
     switch (type) {
     case 136:
-        return place_switch_136(sim, i, j);
+        rc = place_switch_136(sim, i, j);
+        break;
     case 137:
         set_active(w, id, 1);
         w->tile_type[id] = (uint16_t)type;
         w->state[id].frame_y = tr_i32_to_i16(cs_mul(18, style));
-        return TR_WG_OK;
+        rc = TR_WG_OK;
+        break;
     case 34:
-        return place_chand(sim, i, j, (uint16_t)type, style);
+        rc = place_chand(sim, i, j, (uint16_t)type, style);
+        break;
     case 42:
-        return place_1x2_top(sim, i, j, (uint16_t)type, style);
+        rc = place_1x2_top(sim, i, j, (uint16_t)type, style);
+        break;
     case 91:
-        return place_banner(sim, i, j, (uint16_t)type, style);
+        rc = place_banner(sim, i, j, (uint16_t)type, style);
+        break;
     case 135:
-        return place_1x1(sim, i, j, type, style);
+        rc = place_1x1(sim, i, j, type, style);
+        break;
     case 15:
-        return place_1x2(sim, i, j, (uint16_t)type, style);
+        rc = place_1x2(sim, i, j, (uint16_t)type, style);
+        break;
     case 18:
     case 103:
-        return place_2x1(sim, i, j, (uint16_t)type, style);
+        rc = place_2x1(sim, i, j, (uint16_t)type, style);
+        break;
     case 93:
-        return place_1x_x(sim, i, j, (uint16_t)type, style);
+        rc = place_1x_x(sim, i, j, (uint16_t)type, style);
+        break;
     case 104:
     case 105:
-        return place_2x_x(sim, i, j, (uint16_t)type, style);
+        rc = place_2x_x(sim, i, j, (uint16_t)type, style);
+        break;
     case 14:
     case 86:
     case 87:
     case 88:
     case 89:
-        return place_3x2(sim, ws, i, j, (uint16_t)type, style);
+        rc = place_3x2(sim, ws, i, j, (uint16_t)type, style);
+        break;
     case 354:
     case 355:
-        return place_3x3(sim, i, j, (uint16_t)type, style);
+        rc = place_3x3(sim, i, j, (uint16_t)type, style);
+        break;
     case 101:
-        return place_3x4(sim, i, j, (uint16_t)type, style);
+        rc = place_3x4(sim, i, j, (uint16_t)type, style);
+        break;
     case 79:
     case 90:
-        return place_4x2(sim, i, j, (uint16_t)type, 1, style);
+        rc = place_4x2(sim, i, j, (uint16_t)type, 1, style);
+        break;
     case 100:
-        return place_2x2(sim, i, j, (uint16_t)type, style);
+        rc = place_2x2(sim, i, j, (uint16_t)type, style);
+        break;
     case 13:
     case 33:
     case 49:
     case 50:
-        return place_on_table_1x1(sim, i, j, type, style);
+        rc = place_on_table_1x1(sim, i, j, type, style);
+        break;
     case 240:
-        return place_3x3_wall(sim, i, j, (uint16_t)type, style);
+        rc = place_3x3_wall(sim, i, j, (uint16_t)type, style);
+        break;
     case 241:
-        return place_4x3_wall(sim, i, j, (uint16_t)type, style);
+        rc = place_4x3_wall(sim, i, j, (uint16_t)type, style);
+        break;
     case 242:
-        return place_6x4_wall(sim, i, j, (uint16_t)type, style);
+        rc = place_6x4_wall(sim, i, j, (uint16_t)type, style);
+        break;
     default:
         return TR_WG_ERR_UNIMPLEMENTED;
     }
+    if (rc != TR_WG_OK)
+        return rc;
+    return tr_worldgen_pass_032_square_tile_frame(sim, i, j, 1);
 }
 
 static int wire_path(tr_world_t *w, int32_t *px, int32_t *py, int32_t tx,

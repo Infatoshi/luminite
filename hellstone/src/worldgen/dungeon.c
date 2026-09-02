@@ -9,6 +9,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 #include "terraria/worldgen_dungeon_rooms.h"
+#include "terraria/worldgen_pass_032_dungeon.h"
 #include "terraria/worldgen_place_wall.h"
 
 
@@ -122,28 +123,30 @@ static int dungeon_wall_dungeon(tr_worldgen_sim_t *sim,
         solid = tr_worldgen_solid_tile(sim, px, py, 0);
         if (solid < 0)
             return solid;
-        if (solid)
-            continue;
-        if (w->wall_type[id] == want || w->wall_type[id] == 0
-            || w->wall_type[id] == (uint16_t)TR_DUNGEON_WALL_LAVA)
-            continue;
-        w->wall_type[id] = want;
-        nx[0] = tr_dungeon_cs_sub(px, 1);
-        ny[0] = py;
-        nx[1] = tr_dungeon_cs_add(px, 1);
-        ny[1] = py;
-        nx[2] = px;
-        ny[2] = tr_dungeon_cs_sub(py, 1);
-        nx[3] = px;
-        ny[3] = tr_dungeon_cs_add(py, 1);
-        for (k = 0; k < 4; k++) {
-            if (wall_vis_has(ws, nx[k], ny[k]))
-                continue;
-            if (qt >= TR_DUNGEON_WALL_QCAP)
-                return TR_WG_ERR_OVERFLOW;
-            ws->wall_qx[qt] = nx[k];
-            ws->wall_qy[qt] = ny[k];
-            qt++;
+        /* Spread.WallDungeon:465. Missing else-if painted brick walls and
+         * left wall 7 where the sidecar/oracle wrote 95 at (3113,564). */
+        if (!solid && w->wall_type[id] != want && w->wall_type[id] > 0
+            && w->wall_type[id] != (uint16_t)TR_DUNGEON_WALL_LAVA) {
+            w->wall_type[id] = want;
+            nx[0] = tr_dungeon_cs_sub(px, 1);
+            ny[0] = py;
+            nx[1] = tr_dungeon_cs_add(px, 1);
+            ny[1] = py;
+            nx[2] = px;
+            ny[2] = tr_dungeon_cs_sub(py, 1);
+            nx[3] = px;
+            ny[3] = tr_dungeon_cs_add(py, 1);
+            for (k = 0; k < 4; k++) {
+                if (wall_vis_has(ws, nx[k], ny[k]))
+                    continue;
+                if (qt >= TR_DUNGEON_WALL_QCAP)
+                    return TR_WG_ERR_OVERFLOW;
+                ws->wall_qx[qt] = nx[k];
+                ws->wall_qy[qt] = ny[k];
+                qt++;
+            }
+        } else if (tr_dungeon_active(w, id)) {
+            w->wall_type[id] = want;
         }
     }
     return TR_WG_OK;
@@ -285,8 +288,7 @@ static int dungeon_place_tile_door(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             rc = dungeon_place_door(sim, i, tr_dungeon_cs_sub(j, 1), style);
             if (rc != TR_WG_OK)
                 return rc;
-            /* INTEGRATE: SquareTileFrame after PlaceDoor. */
-            return TR_WG_OK;
+            return tr_worldgen_pass_032_square_tile_frame(sim, i, j, 1);
         }
         s3 = tr_worldgen_tile_solid(sim, (int32_t)w->tile_type[dn3]);
         if (s3 < 0)
@@ -297,7 +299,7 @@ static int dungeon_place_tile_door(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         rc = dungeon_place_door(sim, i, tr_dungeon_cs_add(j, 1), style);
         if (rc != TR_WG_OK)
             return rc;
-        /* INTEGRATE: SquareTileFrame after PlaceDoor. */
+        return tr_worldgen_pass_032_square_tile_frame(sim, i, j, 1);
     }
     return TR_WG_OK;
 }
@@ -2593,89 +2595,10 @@ int tr_worldgen_make_dungeon(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     rc = make_dungeon_wall_paint(sim, workspace, num3);
     if (rc != TR_WG_OK)
         return rc;
-    /* INTEGRATE: dungeon_furniture platforms (tile 19) WorldGen.cs:22908 */
-    /* INTEGRATE: dungeon_loot biome chests AddBuriedChest WorldGen.cs:23021 */
-    /* INTEGRATE: dungeon_furniture books / bottles WorldGen.cs:23076 */
-    /* INTEGRATE: dungeon_loot room chests WorldGen.cs:23194 */
-    sim->d_min_x = tr_dungeon_cs_sub(sim->d_min_x, 25);
-    sim->d_max_x = tr_dungeon_cs_add(sim->d_max_x, 25);
-    sim->d_min_y = tr_dungeon_cs_sub(sim->d_min_y, 25);
-    sim->d_max_y = tr_dungeon_cs_add(sim->d_max_y, 25);
-    if (sim->d_min_x < 0)
-        sim->d_min_x = 0;
-    if (sim->d_max_x > sim->identity.max_tiles_x)
-        sim->d_max_x = sim->identity.max_tiles_x;
-    if (sim->d_min_y < 0)
-        sim->d_min_y = 0;
-    if (sim->d_max_y > sim->identity.max_tiles_y)
-        sim->d_max_y = sim->identity.max_tiles_y;
-    /* INTEGRATE: MakeDungeon_Lights WorldGen.cs:23274 */
-    /* INTEGRATE: MakeDungeon_Traps WorldGen.cs:23278 */
-    /* INTEGRATE: MakeDungeon_GroundFurniture WorldGen.cs:23279 */
-    /* INTEGRATE: MakeDungeon_Pictures WorldGen.cs:23280 */
-    /* INTEGRATE: MakeDungeon_Banners WorldGen.cs:23281 */
+    /* Platforms, chests, books, dMin/dMax expand, and furniture tail are
+     * owned by pass_032_dungeon.c. Expanding here used to run before those
+     * loops, so the first special-chest Next(dMinX, dMaxX) (native gen_draw
+     * 41518, sidecar block starting at 40960) saw the padded range. */
     (void)num5;
     return TR_WG_OK;
-}
-
-/* Pass 32 lambda WorldGen.cs:8771-8794. */
-int tr_worldgen_pass_032_dungeon(tr_worldgen_sim_t *sim,
-                                 tr_worldgen_dungeon_workspace_t *workspace)
-{
-    int32_t dungeon_location;
-    int32_t num755;
-    int32_t num756;
-    int32_t num757;
-    int32_t draw;
-    int32_t mid;
-    int flag47;
-    int32_t num758;
-    int solid;
-    int rc;
-
-    rc = tr_dungeon_require_sim(sim);
-    if (rc != TR_WG_OK)
-        return rc;
-    rc = tr_dungeon_require_standard(sim);
-    if (rc != TR_WG_OK)
-        return rc;
-    if (workspace == NULL)
-        return TR_WG_ERR_INVAL;
-    dungeon_location = sim->dungeon_location;
-    rc = tr_dungeon_conv_i32((sim->main_world_surface + sim->main_rock_layer)
-                                 / 2.0,
-                             &mid);
-    if (rc != TR_WG_OK)
-        return rc;
-    rc = tr_dungeon_next_range(&sim->gen_rand, -200, 200, 8774u, &draw);
-    if (rc != TR_WG_OK)
-        return rc;
-    num755 = tr_dungeon_cs_add(mid, draw);
-    num756 = tr_dungeon_cs_add(mid, 200);
-    num757 = num755;
-    flag47 = 0;
-    for (num758 = 0; num758 < 10; num758 = tr_dungeon_cs_add(num758, 1)) {
-        solid = tr_worldgen_solid_tile(sim, dungeon_location,
-                                       tr_dungeon_cs_add(num757, num758), 0);
-        if (solid < 0)
-            return solid;
-        if (solid) {
-            flag47 = 1;
-            break;
-        }
-    }
-    if (!flag47) {
-        for (;;) {
-            if (num757 >= num756)
-                break;
-            solid = tr_worldgen_solid_tile(
-                sim, dungeon_location, tr_dungeon_cs_add(num757, 10), 0);
-            if (solid < 0)
-                return solid;
-            if (solid)
-                break;
-            num757++;
-        }
-    }
-    return tr_worldgen_make_dungeon(sim, dungeon_location, num757, workspace);
 }
