@@ -47,6 +47,15 @@ enum {
     TR_WG_MUSHROOM_BIOME_CAP = 50,
     /* GenVars.mCaveX/Y are new int[30]. There is no named maxMCaves. */
     TR_WG_MCAVE_CAP = 30,
+    /* GenVars.maxOceanCaveTreasure is initonly 2.
+     * oceanCaveTreasure is new Point[maxOceanCaveTreasure]. */
+    TR_WG_OCEAN_CAVE_TREASURE_CAP = 2,
+    /* GenVars.maxDRooms is initonly 100. dRoom* arrays are new T[maxDRooms]. */
+    TR_WG_DROOM_CAP = 100,
+    /* GenVars.DDoorX/Y/Pos are new int[500]. There is no named maxDDoors. */
+    TR_WG_DDOOR_CAP = 500,
+    /* GenVars.dungeonPlatformX/Y are new int[500]. */
+    TR_WG_DPLATFORM_CAP = 500,
     TR_WG_STRUCT_CAP = 4096,
     TR_WG_TILE_SOLID_MAX = 1024,
     /* Main.liquid = new Liquid[maxLiquid]; Liquid.maxLiquid defaults to 25000. */
@@ -180,6 +189,8 @@ typedef struct tr_worldgen_sim {
 
     bool crimson_left;
     int32_t num_ocean_cave_treasure;
+    int32_t ocean_cave_treasure_x[TR_WG_OCEAN_CAVE_TREASURE_CAP];
+    int32_t ocean_cave_treasure_y[TR_WG_OCEAN_CAVE_TREASURE_CAP];
     bool skip_desert_tile_check;
     bool grow_grass_underground;
     bool gen;
@@ -211,6 +222,8 @@ typedef struct tr_worldgen_sim {
     float max_raining;
     bool raining;
     int32_t heart_count;
+    int32_t heart_pos_x[100];
+    int32_t heart_pos_y[100];
     double slime_rain_time;
     float cloud_bg_active;
     int32_t world_id;
@@ -269,6 +282,36 @@ typedef struct tr_worldgen_sim {
     int32_t num_j_chests;
     int32_t jungle_item_count;
     tr_vec2d_t last_dungeon_hall;
+    tr_vec2d_t shimmer_position;
+    /* GenVars.dungeonX/Y and Main.dungeonX/Y. Pass 32 writes both. */
+    int32_t dungeon_x;
+    int32_t dungeon_y;
+    int32_t main_dungeon_x;
+    int32_t main_dungeon_y;
+    int32_t d_min_x;
+    int32_t d_max_x;
+    int32_t d_min_y;
+    int32_t d_max_y;
+    int32_t d_room_x[TR_WG_DROOM_CAP];
+    int32_t d_room_y[TR_WG_DROOM_CAP];
+    int32_t d_room_size[TR_WG_DROOM_CAP];
+    int32_t d_room_l[TR_WG_DROOM_CAP];
+    int32_t d_room_r[TR_WG_DROOM_CAP];
+    int32_t d_room_t[TR_WG_DROOM_CAP];
+    int32_t d_room_b[TR_WG_DROOM_CAP];
+    bool d_room_treasure[TR_WG_DROOM_CAP];
+    int32_t dungeon_platform_x[TR_WG_DPLATFORM_CAP];
+    int32_t dungeon_platform_y[TR_WG_DPLATFORM_CAP];
+    int32_t d_door_x[TR_WG_DDOOR_CAP];
+    int32_t d_door_y[TR_WG_DDOOR_CAP];
+    int32_t d_door_pos[TR_WG_DDOOR_CAP];
+    uint16_t cracked_type;
+    bool dungeon_lake;
+    bool d_surface;
+    double dx_strength1;
+    double dy_strength1;
+    double dx_strength2;
+    double dy_strength2;
 
     tr_rect_i32_t underground_desert_location;
     tr_rect_i32_t underground_desert_hive_location;
@@ -433,6 +476,10 @@ typedef struct tr_worldgen_sim {
     /* Pass-31 Lakes scratch. Heap storage is filled in sim_init and
      * released in sim_free. lake_x aliases lakes->lake_x for schema bind. */
     struct tr_worldgen_lakes_workspace *lakes;
+
+    /* Main.chest. Heap storage is filled in sim_init and released in sim_free.
+     * Pass execution only uses these slots. Chest.maxItems is 40. */
+    struct tr_worldgen_buried_chest_workspace *chests;
 } tr_worldgen_sim_t;
 
 _Static_assert(TR_WG_TILE_COUNTER_CAP == 20,
@@ -482,6 +529,35 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).mushroom_biome_x)
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).mushroom_biome_y)
                    == 50u * sizeof(int32_t),
                "mushroomBiomesPosition Y is a fixed 50-int inline array");
+_Static_assert(TR_WG_OCEAN_CAVE_TREASURE_CAP == 2,
+               "GenVars.maxOceanCaveTreasure is 2");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).ocean_cave_treasure_x)
+                   == 2u * sizeof(int32_t),
+               "oceanCaveTreasure X is a fixed 2-int inline array");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).ocean_cave_treasure_y)
+                   == 2u * sizeof(int32_t),
+               "oceanCaveTreasure Y is a fixed 2-int inline array");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).heart_pos_x)
+                   == 100u * sizeof(int32_t),
+               "WorldGen.heartPos X is Point[100]");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).heart_pos_y)
+                   == 100u * sizeof(int32_t),
+               "WorldGen.heartPos Y is Point[100]");
+_Static_assert(TR_WG_DROOM_CAP == 100, "GenVars.maxDRooms is 100");
+_Static_assert(TR_WG_DDOOR_CAP == 500, "GenVars.DDoorX length is 500");
+_Static_assert(TR_WG_DPLATFORM_CAP == 500, "GenVars.dungeonPlatformX length is 500");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).d_room_x)
+                   == (size_t)TR_WG_DROOM_CAP * sizeof(int32_t),
+               "dRoomX is a fixed maxDRooms int array");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).d_door_x)
+                   == (size_t)TR_WG_DDOOR_CAP * sizeof(int32_t),
+               "DDoorX is a fixed 500-int array");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).dungeon_platform_x)
+                   == (size_t)TR_WG_DPLATFORM_CAP * sizeof(int32_t),
+               "dungeonPlatformX is a fixed 500-int array");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).d_room_treasure)
+                   == (size_t)TR_WG_DROOM_CAP * sizeof(bool),
+               "dRoomTreasure is a fixed maxDRooms bool array");
 
 void tr_worldgen_identity_default(tr_worldgen_identity_t *id);
 

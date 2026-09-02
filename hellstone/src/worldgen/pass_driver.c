@@ -36,9 +36,12 @@
 #include "terraria/worldgen_pass_028_webs.h"
 #include "terraria/worldgen_pass_031_lakes.h"
 #include "terraria/worldgen_pass_033_slush.h"
+#include "terraria/worldgen_pass_034_mountain_caves.h"
 #include "terraria/worldgen_pass_035_beaches.h"
 #include "terraria/worldgen_pass_036_gems.h"
 #include "terraria/worldgen_pass_037_gravitating_sand.h"
+#include "terraria/worldgen_pass_038_ocean_caves.h"
+#include "terraria/worldgen_pass_039_shimmer.h"
 #include "terraria/worldgen_pass_046_wet_jungle.h"
 
 #include <stdio.h>
@@ -445,9 +448,12 @@ static void ensure_table(void)
     g_table[28].fn = tr_worldgen_pass_webs;
     g_table[31].fn = pass_031_lakes;
     g_table[33].fn = tr_worldgen_pass_slush;
+    g_table[34].fn = tr_worldgen_pass_034_mountain_caves;
     g_table[35].fn = tr_worldgen_pass_035_beaches;
     g_table[36].fn = tr_worldgen_pass_036_gems;
     g_table[37].fn = tr_worldgen_pass_037_gravitating_sand;
+    g_table[38].fn = tr_worldgen_pass_038_ocean_caves;
+    g_table[39].fn = tr_worldgen_pass_039_shimmer;
     g_table[40].fn = tr_worldgen_pass_clean_up_dirt;
     g_table[42].fn = tr_worldgen_dirt_rock_wall_runner;
     g_table[44].fn = tr_worldgen_wood_tree_walls;

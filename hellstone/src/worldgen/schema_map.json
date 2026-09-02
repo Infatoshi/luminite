@@ -186,6 +186,20 @@
       "field": "main_desert_bg"
     },
     {
+      "name": "Main.dungeonX",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "main_dungeon_x"
+    },
+    {
+      "name": "Main.dungeonY",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "main_dungeon_y"
+    },
+    {
       "name": "Main.hallowBG",
       "section": 0,
       "kind": "SB_I32_ARR",
@@ -669,6 +683,27 @@
       "field": "underworld_bg"
     },
     {
+      "name": "GenVars.JungleItemCount",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_item_count"
+    },
+    {
+      "name": "GenVars.JungleX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "jungle_x"
+    },
+    {
+      "name": "GenVars.LakeX",
+      "section": 1,
+      "kind": "SB_I32_PTR_ARR",
+      "count": "TR_WG_LAKE_CAP",
+      "field": "lake_x"
+    },
+    {
       "name": "GenVars.beachBordersWidth",
       "section": 1,
       "kind": "SB_I32",
@@ -718,6 +753,13 @@
       "field": "copper_bar"
     },
     {
+      "name": "GenVars.crackedType",
+      "section": 1,
+      "kind": "SB_U16",
+      "count": "0",
+      "field": "cracked_type"
+    },
+    {
       "name": "GenVars.crimsonLeft",
       "section": 1,
       "kind": "SB_BOOL",
@@ -730,6 +772,41 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "d_enterance_x"
+    },
+    {
+      "name": "GenVars.dMaxX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "d_max_x"
+    },
+    {
+      "name": "GenVars.dMaxY",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "d_max_y"
+    },
+    {
+      "name": "GenVars.dMinX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "d_min_x"
+    },
+    {
+      "name": "GenVars.dMinY",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "d_min_y"
+    },
+    {
+      "name": "GenVars.dSurface",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "d_surface"
     },
     {
       "name": "GenVars.desertHiveHigh",
@@ -760,6 +837,13 @@
       "field": "desert_hive_right"
     },
     {
+      "name": "GenVars.dungeonLake",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "dungeon_lake"
+    },
+    {
       "name": "GenVars.dungeonLocation",
       "section": 1,
       "kind": "SB_I32",
@@ -772,6 +856,48 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "dungeon_side"
+    },
+    {
+      "name": "GenVars.dungeonX",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "dungeon_x"
+    },
+    {
+      "name": "GenVars.dungeonY",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "dungeon_y"
+    },
+    {
+      "name": "GenVars.dxStrength1",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "dx_strength1"
+    },
+    {
+      "name": "GenVars.dxStrength2",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "dx_strength2"
+    },
+    {
+      "name": "GenVars.dyStrength1",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "dy_strength1"
+    },
+    {
+      "name": "GenVars.dyStrength2",
+      "section": 1,
+      "kind": "SB_F64",
+      "count": "0",
+      "field": "dy_strength2"
     },
     {
       "name": "GenVars.evilBiomeAvoidanceMidFixer",
@@ -823,6 +949,13 @@
       "field": "floating_island_style"
     },
     {
+      "name": "GenVars.generatedShadowKey",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "generated_shadow_key"
+    },
+    {
       "name": "GenVars.gold",
       "section": 1,
       "kind": "SB_I32",
@@ -835,13 +968,6 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "gold_bar"
-    },
-    {
-      "name": "GenVars.generatedShadowKey",
-      "section": 1,
-      "kind": "SB_BOOL",
-      "count": "0",
-      "field": "generated_shadow_key"
     },
     {
       "name": "GenVars.hellChest",
@@ -891,27 +1017,6 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "jungle_origin_x"
-    },
-    {
-      "name": "GenVars.JungleItemCount",
-      "section": 1,
-      "kind": "SB_I32",
-      "count": "0",
-      "field": "jungle_item_count"
-    },
-    {
-      "name": "GenVars.JungleX",
-      "section": 1,
-      "kind": "SB_I32",
-      "count": "0",
-      "field": "jungle_x"
-    },
-    {
-      "name": "GenVars.LakeX",
-      "section": 1,
-      "kind": "SB_I32_PTR_ARR",
-      "count": "TR_WG_LAKE_CAP",
-      "field": "lake_x"
     },
     {
       "name": "GenVars.lakesBeachAvoidance",
@@ -1117,20 +1222,6 @@
       "field": "gen_rock_layer_low"
     },
     {
-      "name": "GenVars.silver",
-      "section": 1,
-      "kind": "SB_I32",
-      "count": "0",
-      "field": "silver"
-    },
-    {
-      "name": "GenVars.silverBar",
-      "section": 1,
-      "kind": "SB_I32",
-      "count": "0",
-      "field": "silver_bar"
-    },
-    {
       "name": "GenVars.shellStartXLeft",
       "section": 1,
       "kind": "SB_I32",
@@ -1159,11 +1250,25 @@
       "field": "shell_start_y_right"
     },
     {
-      "name": "GenVars.skyLakes",
+      "name": "GenVars.silver",
       "section": 1,
       "kind": "SB_I32",
       "count": "0",
-      "field": "sky_lakes"
+      "field": "silver"
+    },
+    {
+      "name": "GenVars.silverBar",
+      "section": 1,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "silver_bar"
+    },
+    {
+      "name": "GenVars.skipDesertTileCheck",
+      "section": 1,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "skip_desert_tile_check"
     },
     {
       "name": "GenVars.skyIslandHouseCount",
@@ -1173,11 +1278,11 @@
       "field": "sky_island_house_count"
     },
     {
-      "name": "GenVars.skipDesertTileCheck",
+      "name": "GenVars.skyLakes",
       "section": 1,
-      "kind": "SB_BOOL",
+      "kind": "SB_I32",
       "count": "0",
-      "field": "skip_desert_tile_check"
+      "field": "sky_lakes"
     },
     {
       "name": "GenVars.smallHolesBeachAvoidance",
@@ -1399,274 +1504,6 @@
   ],
   "writable": [
     {
-      "name": "Main.caveBackStyle",
-      "section": 0
-    },
-    {
-      "name": "Main.caveBackX",
-      "section": 0
-    },
-    {
-      "name": "Main.cloudAlpha",
-      "section": 0
-    },
-    {
-      "name": "Main.corruptBG",
-      "section": 0
-    },
-    {
-      "name": "Main.crimsonBG",
-      "section": 0
-    },
-    {
-      "name": "Main.desertBG",
-      "section": 0
-    },
-    {
-      "name": "Main.hallowBG",
-      "section": 0
-    },
-    {
-      "name": "Main.halloween",
-      "section": 0
-    },
-    {
-      "name": "Main.jungleBG",
-      "section": 0
-    },
-    {
-      "name": "Main.moonType",
-      "section": 0
-    },
-    {
-      "name": "Main.mushroomBG",
-      "section": 0
-    },
-    {
-      "name": "Main.raining",
-      "section": 0
-    },
-    {
-      "name": "Main.rockLayer",
-      "section": 0
-    },
-    {
-      "name": "Main.snowBG",
-      "section": 0
-    },
-    {
-      "name": "Main.snowMntBG",
-      "section": 0
-    },
-    {
-      "name": "Main.tileSolid",
-      "section": 0
-    },
-    {
-      "name": "Main.treeBGSet1",
-      "section": 0
-    },
-    {
-      "name": "Main.treeBGSet2",
-      "section": 0
-    },
-    {
-      "name": "Main.treeBGSet3",
-      "section": 0
-    },
-    {
-      "name": "Main.treeBGSet4",
-      "section": 0
-    },
-    {
-      "name": "Main.treeMntBGSet1",
-      "section": 0
-    },
-    {
-      "name": "Main.treeMntBGSet2",
-      "section": 0
-    },
-    {
-      "name": "Main.treeMntBGSet3",
-      "section": 0
-    },
-    {
-      "name": "Main.treeMntBGSet4",
-      "section": 0
-    },
-    {
-      "name": "Main.treeStyle",
-      "section": 0
-    },
-    {
-      "name": "Main.treeX",
-      "section": 0
-    },
-    {
-      "name": "Main.underworldBG",
-      "section": 0
-    },
-    {
-      "name": "Main.windSpeedCurrent",
-      "section": 0
-    },
-    {
-      "name": "Main.windSpeedTarget",
-      "section": 0
-    },
-    {
-      "name": "Main.worldSurface",
-      "section": 0
-    },
-    {
-      "name": "Main.xMas",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.SavedOreTiers.Copper",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.SavedOreTiers.Iron",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.SavedOreTiers.Silver",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.SmallConsecutivesEliminated",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.SmallConsecutivesFound",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.TreeTops",
-      "section": 0
-    },
-    {
-      "name": "WorldGen._lastSeed",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.corruptBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.crimson",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.crimsonBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.desertBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.destroyObject",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.gen",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.generatingWorld",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.growGrassUnderground",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.hallowBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.heartCount",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.jungleBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeDown",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeLeft",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeRight",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mergeUp",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.mushroomBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.noTileActions",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.notTheBees",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.oceanBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.skipFramingDuringGen",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.snowBG",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.tileCounterNum",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.tileCounterX",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.tileCounterY",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.treeBG1",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.treeBG2",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.treeBG3",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.treeBG4",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.underworldBG",
-      "section": 0
-    },
-    {
       "name": "GenVars.JungleItemCount",
       "section": 1
     },
@@ -1723,11 +1560,35 @@
       "section": 1
     },
     {
+      "name": "GenVars.crackedType",
+      "section": 1
+    },
+    {
       "name": "GenVars.crimsonLeft",
       "section": 1
     },
     {
       "name": "GenVars.dEnteranceX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMaxX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMaxY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMinX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dMinY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dSurface",
       "section": 1
     },
     {
@@ -1747,11 +1608,39 @@
       "section": 1
     },
     {
+      "name": "GenVars.dungeonLake",
+      "section": 1
+    },
+    {
       "name": "GenVars.dungeonLocation",
       "section": 1
     },
     {
       "name": "GenVars.dungeonSide",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dxStrength1",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dxStrength2",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dyStrength1",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dyStrength2",
       "section": 1
     },
     {
@@ -1923,6 +1812,10 @@
       "section": 1
     },
     {
+      "name": "GenVars.oceanCaveTreasure",
+      "section": 1
+    },
+    {
       "name": "GenVars.oceanWaterForcedJungleLength",
       "section": 1
     },
@@ -1951,14 +1844,6 @@
       "section": 1
     },
     {
-      "name": "GenVars.silver",
-      "section": 1
-    },
-    {
-      "name": "GenVars.silverBar",
-      "section": 1
-    },
-    {
       "name": "GenVars.shellStartXLeft",
       "section": 1
     },
@@ -1975,15 +1860,27 @@
       "section": 1
     },
     {
+      "name": "GenVars.shimmerPosition",
+      "section": 1
+    },
+    {
+      "name": "GenVars.silver",
+      "section": 1
+    },
+    {
+      "name": "GenVars.silverBar",
+      "section": 1
+    },
+    {
       "name": "GenVars.skipDesertTileCheck",
       "section": 1
     },
     {
-      "name": "GenVars.skyLake",
+      "name": "GenVars.skyIslandHouseCount",
       "section": 1
     },
     {
-      "name": "GenVars.skyIslandHouseCount",
+      "name": "GenVars.skyLake",
       "section": 1
     },
     {
@@ -2023,6 +1920,10 @@
       "section": 1
     },
     {
+      "name": "GenVars.structures",
+      "section": 2
+    },
+    {
       "name": "GenVars.surfaceCavesBeachAvoidance",
       "section": 1
     },
@@ -2049,10 +1950,6 @@
     {
       "name": "GenVars.worldSurfaceLow",
       "section": 1
-    },
-    {
-      "name": "GenVars.structures",
-      "section": 2
     },
     {
       "name": "Liquid.curMaxLiquid",
@@ -2115,6 +2012,162 @@
       "section": 5
     },
     {
+      "name": "Main.caveBackStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.caveBackX",
+      "section": 0
+    },
+    {
+      "name": "Main.cloudAlpha",
+      "section": 0
+    },
+    {
+      "name": "Main.corruptBG",
+      "section": 0
+    },
+    {
+      "name": "Main.crimsonBG",
+      "section": 0
+    },
+    {
+      "name": "Main.desertBG",
+      "section": 0
+    },
+    {
+      "name": "Main.dungeonX",
+      "section": 0
+    },
+    {
+      "name": "Main.dungeonY",
+      "section": 0
+    },
+    {
+      "name": "Main.hallowBG",
+      "section": 0
+    },
+    {
+      "name": "Main.halloween",
+      "section": 0
+    },
+    {
+      "name": "Main.jungleBG",
+      "section": 0
+    },
+    {
+      "name": "Main.moonType",
+      "section": 0
+    },
+    {
+      "name": "Main.mushroomBG",
+      "section": 0
+    },
+    {
+      "name": "Main.raining",
+      "section": 0
+    },
+    {
+      "name": "Main.rockLayer",
+      "section": 0
+    },
+    {
+      "name": "Main.snowBG",
+      "section": 0
+    },
+    {
+      "name": "Main.snowMntBG",
+      "section": 0
+    },
+    {
+      "name": "Main.tileSolid",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet1",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet2",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet3",
+      "section": 0
+    },
+    {
+      "name": "Main.treeBGSet4",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet1",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet2",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet3",
+      "section": 0
+    },
+    {
+      "name": "Main.treeMntBGSet4",
+      "section": 0
+    },
+    {
+      "name": "Main.treeStyle",
+      "section": 0
+    },
+    {
+      "name": "Main.treeX",
+      "section": 0
+    },
+    {
+      "name": "Main.underworldBG",
+      "section": 0
+    },
+    {
+      "name": "Main.windSpeedCurrent",
+      "section": 0
+    },
+    {
+      "name": "Main.windSpeedTarget",
+      "section": 0
+    },
+    {
+      "name": "Main.worldSurface",
+      "section": 0
+    },
+    {
+      "name": "Main.xMas",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Copper",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Iron",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SavedOreTiers.Silver",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SmallConsecutivesEliminated",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.SmallConsecutivesFound",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.TreeTops",
+      "section": 0
+    },
+    {
       "name": "WorldGen._genRand",
       "section": 5
     },
@@ -2124,7 +2177,127 @@
     },
     {
       "name": "WorldGen._lastSeed",
+      "section": 0
+    },
+    {
+      "name": "WorldGen._lastSeed",
       "section": 5
+    },
+    {
+      "name": "WorldGen.corruptBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.crimson",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.crimsonBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.desertBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.destroyObject",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.gen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.generatingWorld",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.growGrassUnderground",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.hallowBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.heartCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.jungleBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeDown",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeLeft",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeRight",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mergeUp",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.mushroomBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.noTileActions",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.notTheBees",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.oceanBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.skipFramingDuringGen",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.snowBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterNum",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterX",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.tileCounterY",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG1",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG2",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG3",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.treeBG4",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.underworldBG",
+      "section": 0
     }
   ],
   "unobserved_writable": [
@@ -2276,14 +2449,6 @@
     },
     {
       "name": "Main.drunkWorld",
-      "section": 0
-    },
-    {
-      "name": "Main.dungeonX",
-      "section": 0
-    },
-    {
-      "name": "Main.dungeonY",
       "section": 0
     },
     {
@@ -3491,26 +3656,6 @@
       "section": 1
     },
     {
-      "name": "GenVars.crackedType",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dMaxX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dMaxY",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dMinX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dMinY",
-      "section": 1
-    },
-    {
       "name": "GenVars.dRoomB",
       "section": 1
     },
@@ -3543,43 +3688,11 @@
       "section": 1
     },
     {
-      "name": "GenVars.dSurface",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dungeonLake",
-      "section": 1
-    },
-    {
       "name": "GenVars.dungeonPlatformX",
       "section": 1
     },
     {
       "name": "GenVars.dungeonPlatformY",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dungeonX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dungeonY",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dxStrength1",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dxStrength2",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dyStrength1",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dyStrength2",
       "section": 1
     },
     {
@@ -3615,15 +3728,7 @@
       "section": 1
     },
     {
-      "name": "GenVars.oceanCaveTreasure",
-      "section": 1
-    },
-    {
       "name": "GenVars.orePatchX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.shimmerPosition",
       "section": 1
     },
     {

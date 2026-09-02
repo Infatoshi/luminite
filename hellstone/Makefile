@@ -94,6 +94,16 @@ WORLDGEN_PASS_031_TEST := $(OUT)/worldgen_pass_031_lakes_test
 WORLDGEN_PASS_035_TEST := $(OUT)/worldgen_pass_035_beaches_test
 WORLDGEN_PASS_036_TEST := $(OUT)/worldgen_pass_036_gems_test
 WORLDGEN_PASS_037_TEST := $(OUT)/worldgen_pass_037_gravitating_sand_test
+WORLDGEN_PASS_034_TEST := $(OUT)/worldgen_pass_034_mountain_caves_test
+WORLDGEN_PASS_038_TEST := $(OUT)/worldgen_pass_038_ocean_caves_test
+WORLDGEN_PASS_039_TEST := $(OUT)/worldgen_pass_039_shimmer_test
+WORLDGEN_GROW_TREE_TEST := $(OUT)/worldgen_grow_tree_test
+WORLDGEN_CHASM_RUNNER_TEST := $(OUT)/worldgen_chasm_runner_test
+WORLDGEN_PLACE_3X2_TEST := $(OUT)/worldgen_place_3x2_test
+WORLDGEN_CRIM_BIOME_TEST := $(OUT)/worldgen_crim_biome_test
+WORLDGEN_DUNGEON_GEOMETRY_TEST := $(OUT)/worldgen_dungeon_geometry_test
+WORLDGEN_BURIED_CHEST_TEST := $(OUT)/worldgen_buried_chest_test
+WORLDGEN_DUNGEON_FURNITURE_TEST := $(OUT)/worldgen_dungeon_furniture_test
 UNIFIED_RANDOM_LARGE_RANGE_TEST := $(OUT)/unified_random_large_range_test
 WORLDGEN_TILE_RULES_TEST := $(OUT)/worldgen_tile_rules_test
 WORLDGEN_QUERIES_TEST := $(OUT)/worldgen_queries_test
@@ -144,6 +154,12 @@ $(OBJ)/%.o: %.c
 $(SAN_OBJ)/%.o: %.c
 	@mkdir -p $(dir $@)
 	$(COMPILE_CC) $(SAN_CFLAGS) -MMD -MP -c -o $@ $<
+
+# Generated table bit helpers trip -Wsign-conversion under SAN_CFLAGS.
+# Keep SAN_LIB buildable so accept-san can instrument worldgen.
+$(SAN_OBJ)/src/tables/%.o: src/tables/%.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -MMD -MP -c -o $@ $<
 
 $(LIB): $(OBJS) Makefile
 	@mkdir -p $(dir $@)
@@ -486,6 +502,11 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLL
 		$(WORLDGEN_PASSES_033_046_TEST) \
 		$(WORLDGEN_PASS_035_TEST) $(WORLDGEN_PASS_036_TEST) \
 		$(WORLDGEN_PASS_037_TEST) \
+		$(WORLDGEN_PASS_034_TEST) $(WORLDGEN_PASS_038_TEST) \
+		$(WORLDGEN_PASS_039_TEST) $(WORLDGEN_GROW_TREE_TEST) \
+		$(WORLDGEN_CHASM_RUNNER_TEST) $(WORLDGEN_PLACE_3X2_TEST) \
+		$(WORLDGEN_CRIM_BIOME_TEST) $(WORLDGEN_DUNGEON_GEOMETRY_TEST) \
+		$(WORLDGEN_BURIED_CHEST_TEST) $(WORLDGEN_DUNGEON_FURNITURE_TEST) \
 		$(WORLDGEN_TILE_RULES_TEST) $(WORLDGEN_QUERIES_TEST) \
 		$(WORLDGEN_TUNNELS_TEST) $(WORLDGEN_MOUNT_CAVES_TEST) \
 		$(DIRT_ROCK_WALL_RUNNER_TEST) $(WOOD_TREE_WALLS_TEST) \
@@ -537,6 +558,16 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		tests/worldgen_pass_035_beaches_test.c \
 		tests/worldgen_pass_036_gems_test.c \
 		tests/worldgen_pass_037_gravitating_sand_test.c \
+		tests/worldgen_pass_034_mountain_caves_test.c \
+		tests/worldgen_pass_038_ocean_caves_test.c \
+		tests/worldgen_pass_039_shimmer_test.c \
+		tests/worldgen_grow_tree_test.c \
+		tests/worldgen_chasm_runner_test.c \
+		tests/worldgen_place_3x2_test.c \
+		tests/worldgen_crim_biome_test.c \
+		tests/worldgen_dungeon_geometry_test.c \
+		tests/worldgen_buried_chest_test.c \
+		tests/worldgen_dungeon_furniture_test.c \
 		tests/worldgen_tile_rules_test.c tests/worldgen_queries_test.c \
 		tests/worldgen_tunnels_test.c tests/worldgen_mount_caves_test.c \
 		tests/dirt_rock_wall_runner_test.c tests/wood_tree_walls_test.c \
@@ -709,6 +740,36 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		-o $(OUT)/worldgen_pass_037_gravitating_sand_test.asan \
 		tests/worldgen_pass_037_gravitating_sand_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_034_mountain_caves_test.asan \
+		tests/worldgen_pass_034_mountain_caves_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_038_ocean_caves_test.asan \
+		tests/worldgen_pass_038_ocean_caves_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_039_shimmer_test.asan \
+		tests/worldgen_pass_039_shimmer_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_grow_tree_test.asan \
+		tests/worldgen_grow_tree_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_chasm_runner_test.asan \
+		tests/worldgen_chasm_runner_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_place_3x2_test.asan \
+		tests/worldgen_place_3x2_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_crim_biome_test.asan \
+		tests/worldgen_crim_biome_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_dungeon_geometry_test.asan \
+		tests/worldgen_dungeon_geometry_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_buried_chest_test.asan \
+		tests/worldgen_buried_chest_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_dungeon_furniture_test.asan \
+		tests/worldgen_dungeon_furniture_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_tile_rules_test.asan tests/worldgen_tile_rules_test.c \
 		src/worldgen/worldgen_tile_rules.c
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
@@ -871,6 +932,36 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_037_gravitating_sand_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_034_mountain_caves_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_038_ocean_caves_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_039_shimmer_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_grow_tree_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_chasm_runner_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_place_3x2_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_crim_biome_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_dungeon_geometry_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_buried_chest_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_dungeon_furniture_test.asan'
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		$(OUT)/worldgen_tile_rules_test.asan

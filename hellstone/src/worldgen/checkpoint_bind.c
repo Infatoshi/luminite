@@ -90,8 +90,10 @@ static int bound_name(const char *name, int section)
                          || strcmp(name, "GenVars.UndergroundDesertLocation") == 0
                          || strcmp(name, "GenVars.UndergroundDesertHiveLocation") == 0
                          || strcmp(name, "GenVars.lastDungeonHall") == 0
+                         || strcmp(name, "GenVars.shimmerPosition") == 0
                          || strcmp(name, "GenVars.skyLake") == 0
-                         || strcmp(name, "GenVars.mushroomBiomesPosition") == 0))
+                         || strcmp(name, "GenVars.mushroomBiomesPosition") == 0
+                         || strcmp(name, "GenVars.oceanCaveTreasure") == 0))
         return 1;
     if (section == 5 && (strcmp(name, "Main._rand") == 0
                          || strcmp(name, "WorldGen._genRand") == 0))
@@ -1152,6 +1154,13 @@ static int apply_specials(tr_worldgen_sim_t *sim, const tr_checkpoint_t *ck)
         sim->last_dungeon_hall.x = f->value.u.vec2d.x;
         sim->last_dungeon_hall.y = f->value.u.vec2d.y;
     }
+    f = find_field(&ck->bin_section[1], "GenVars.shimmerPosition");
+    if (!f || f->value.kind != TR_CK_KIND_VEC2D)
+        return TR_WG_ERR_INVAL;
+    {
+        sim->shimmer_position.x = f->value.u.vec2d.x;
+        sim->shimmer_position.y = f->value.u.vec2d.y;
+    }
 
     if (field_occurrences(&ck->bin_section[1], "GenVars.skyLake") != 1)
         return TR_WG_ERR_INVAL;
@@ -1177,6 +1186,20 @@ static int apply_specials(tr_worldgen_sim_t *sim, const tr_checkpoint_t *ck)
     }
     {
         int rc = validate_mushroom_count(sim->num_mushroom_biomes);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+
+    if (field_occurrences(&ck->bin_section[1], "GenVars.oceanCaveTreasure") != 1)
+        return TR_WG_ERR_INVAL;
+    f = find_field(&ck->bin_section[1], "GenVars.oceanCaveTreasure");
+    if (!f)
+        return TR_WG_ERR_INVAL;
+    {
+        int rc = apply_fixed_point_xy_arrays(sim->ocean_cave_treasure_x,
+                                             sim->ocean_cave_treasure_y,
+                                             TR_WG_OCEAN_CAVE_TREASURE_CAP,
+                                             &f->value);
         if (rc != TR_WG_OK)
             return rc;
     }
@@ -1364,6 +1387,19 @@ static int match_specials(const tr_worldgen_sim_t *sim, const tr_checkpoint_t *w
             return report(diff, "mismatch GenVars.lastDungeonHall");
     }
 
+    f = find_field(&want->bin_section[1], "GenVars.shimmerPosition");
+    if (!f || f->value.kind != TR_CK_KIND_VEC2D)
+        return report(diff, "mismatch GenVars.shimmerPosition kind");
+    {
+        uint64_t ax, ay, bx, by;
+        memcpy(&ax, &sim->shimmer_position.x, sizeof(ax));
+        memcpy(&ay, &sim->shimmer_position.y, sizeof(ay));
+        memcpy(&bx, &f->value.u.vec2d.x, sizeof(bx));
+        memcpy(&by, &f->value.u.vec2d.y, sizeof(by));
+        if (ax != bx || ay != by)
+            return report(diff, "mismatch GenVars.shimmerPosition");
+    }
+
     if (field_occurrences(&want->bin_section[1], "GenVars.skyLake") > 1)
         return report(diff, "mismatch GenVars.skyLake duplicate field");
     f = find_field(&want->bin_section[1], "GenVars.skyLake");
@@ -1381,6 +1417,18 @@ static int match_specials(const tr_worldgen_sim_t *sim, const tr_checkpoint_t *w
         int rc = match_fixed_point_xy_arrays(sim->mushroom_biome_x, sim->mushroom_biome_y,
                                              TR_WG_MUSHROOM_BIOME_CAP, &f->value,
                                              "GenVars.mushroomBiomesPosition", diff);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (field_occurrences(&want->bin_section[1], "GenVars.oceanCaveTreasure") > 1)
+        return report(diff, "mismatch GenVars.oceanCaveTreasure duplicate field");
+    f = find_field(&want->bin_section[1], "GenVars.oceanCaveTreasure");
+    if (f) {
+        int rc = match_fixed_point_xy_arrays(sim->ocean_cave_treasure_x,
+                                             sim->ocean_cave_treasure_y,
+                                             TR_WG_OCEAN_CAVE_TREASURE_CAP,
+                                             &f->value,
+                                             "GenVars.oceanCaveTreasure", diff);
         if (rc != TR_WG_OK)
             return rc;
     }
@@ -2431,7 +2479,7 @@ static int selftest_specials(FILE *out)
     tr_worldgen_sim_t sim;
     tr_checkpoint_t want;
     tr_ck_field_t world_fields[2];
-    tr_ck_field_t gen_fields[9];
+    tr_ck_field_t gen_fields[10];
     tr_ck_field_t structure_field;
     tr_ck_value_t tile_item;
     tr_ck_value_t tree_object_field;
@@ -2508,7 +2556,7 @@ static int selftest_specials(FILE *out)
         tree_items[i].kind = TR_CK_KIND_I32;
 
     want.bin_section[1].fields = gen_fields;
-    want.bin_section[1].field_count = 9;
+    want.bin_section[1].field_count = 10;
     gen_fields[0].name = "GenVars.hellChestItem";
     gen_fields[0].value.kind = TR_CK_KIND_ARRAY;
     gen_fields[0].value.n = 1;
@@ -2545,6 +2593,8 @@ static int selftest_specials(FILE *out)
     gen_fields[7].value.kind = TR_CK_KIND_RECT;
     gen_fields[8].name = "GenVars.lastDungeonHall";
     gen_fields[8].value.kind = TR_CK_KIND_VEC2D;
+    gen_fields[9].name = "GenVars.shimmerPosition";
+    gen_fields[9].value.kind = TR_CK_KIND_VEC2D;
 
     want.bin_section[2].fields = &structure_field;
     want.bin_section[2].field_count = 1;
@@ -2608,6 +2658,9 @@ static int selftest_specials(FILE *out)
     EXPECT_SPECIAL_MUTATION(sim.last_dungeon_hall.x = 1.0,
                             sim.last_dungeon_hall.x = 0.0,
                             "GenVars.lastDungeonHall");
+    EXPECT_SPECIAL_MUTATION(sim.shimmer_position.x = 1.0,
+                            sim.shimmer_position.x = 0.0,
+                            "GenVars.shimmerPosition");
     EXPECT_SPECIAL_MUTATION(sim.gen_rand.u.r.inext = 1,
                             sim.gen_rand.u.r.inext = 0, "WorldGen._genRand");
     EXPECT_SPECIAL_MUTATION(sim.main_rand.u.r.inext = 1,

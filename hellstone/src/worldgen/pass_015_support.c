@@ -1861,6 +1861,29 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             merge_lookfor_dirt(num, &left);
             merge_lookfor_dirt(num, &right);
         }
+    } else if (num == 56 || num == 57) {
+        /* WorldGen.TileFrame 56 obsidian / 57 ash. WorldGen.cs 61743-61766.
+         * 56 uses tileMergeDirt[-2, Dirt] in the block below. 57 is the
+         * HellSpecial / stone / ash-grass merge. */
+        if (num == 57) {
+            /* WorldGen.TileFrame case 57 ash. WorldGen.cs 61762-61766. */
+            merge_eight_val(-2, 1, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+            merge_eight_val(num, 633, &up, &down, &left, &right, &up_left,
+                            &up_right, &down_left, &down_right);
+            rc = merge_frametest(sim, i, j, num, 58, &up, &down, &left, &right,
+                                 &up_left, &up_right, &down_left, &down_right);
+            if (rc < 0)
+                return rc;
+            rc = merge_frametest(sim, i, j, num, 75, &up, &down, &left, &right,
+                                 &up_left, &up_right, &down_left, &down_right);
+            if (rc < 0)
+                return rc;
+            rc = merge_frametest(sim, i, j, num, 76, &up, &down, &left, &right,
+                                 &up_left, &up_right, &down_left, &down_right);
+            if (rc < 0)
+                return rc;
+        }
     }
 
     if (is_tile_merge_dirt(num))

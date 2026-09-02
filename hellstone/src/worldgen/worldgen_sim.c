@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "terraria/unified_random.h"
+#include "terraria/worldgen_buried_chest.h"
 #include "terraria/worldgen_granite_biome.h"
 #include "terraria/worldgen_pass_031_lakes.h"
 
@@ -139,6 +140,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
         sim->lake_x = sim->lakes->lake_x;
         sim->lake_cap = TR_WG_LAKE_CAP;
     }
+    sim->chests = (tr_worldgen_buried_chest_workspace_t *)calloc(
+        1, sizeof(*sim->chests));
     if (sim->snow_min_x == NULL || sim->snow_max_x == NULL
         || sim->pyr_x == NULL || sim->pyr_y == NULL
         || sim->tile_solid == NULL || sim->tile_solid_top == NULL
@@ -153,7 +156,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
         || sim->desert_post_effects == NULL
         || sim->desert_shape_points == NULL
         || sim->granite == NULL
-        || sim->lakes == NULL) {
+        || sim->lakes == NULL
+        || sim->chests == NULL) {
         tr_worldgen_sim_free(sim);
         return TR_WG_ERR_INVAL;
     }
@@ -202,6 +206,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     free(sim->desert_shape_points);
     free(sim->granite);
     free(sim->lakes);
+    free(sim->chests);
     sim->snow_min_x = NULL;
     sim->snow_max_x = NULL;
     sim->gen_calls = NULL;
@@ -248,6 +253,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     sim->lakes = NULL;
     sim->lake_x = NULL;
     sim->lake_cap = 0;
+    sim->chests = NULL;
 }
 
 void tr_worldgen_sim_attach_world(tr_worldgen_sim_t *sim, tr_world_t *world)
@@ -407,6 +413,12 @@ uint64_t tr_worldgen_reset_fields_digest(const tr_worldgen_sim_t *sim)
     fnv_u32(&h, (uint32_t)sim->hell_chest);
     fnv_u64(&h, bits_f64(sim->last_dungeon_hall.x));
     fnv_u64(&h, bits_f64(sim->last_dungeon_hall.y));
+    fnv_u64(&h, bits_f64(sim->shimmer_position.x));
+    fnv_u64(&h, bits_f64(sim->shimmer_position.y));
+    fnv_u32(&h, (uint32_t)sim->ocean_cave_treasure_x[0]);
+    fnv_u32(&h, (uint32_t)sim->ocean_cave_treasure_y[0]);
+    fnv_u32(&h, (uint32_t)sim->ocean_cave_treasure_x[1]);
+    fnv_u32(&h, (uint32_t)sim->ocean_cave_treasure_y[1]);
     fnv_u32(&h, (uint32_t)sim->underground_desert_location.width);
     fnv_u32(&h, (uint32_t)sim->num_larva);
     for (i = 0; i < sim->hell_chest_item_count; i++)
