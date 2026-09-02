@@ -2772,10 +2772,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         num = 0;
 
     if (tr_worldgen_tbl_frame_important(num)) {
-        if (num == 5)
-            return TR_WG_ERR_UNIMPLEMENTED;
-        if (num == 10 && w->state[id].frame_y >= 594 && w->state[id].frame_y <= 646)
-            return TR_WG_ERR_UNIMPLEMENTED;
         if (is_platform(num))
             return frame_platform(sim, i, j);
         switch (num) {
@@ -2794,8 +2790,10 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 485:
             return check_super_485(sim, i, j);
         default:
-            /* WorldGen.cs 61305: all other frameImportant tiles return. */
-            return TR_WG_OK;
+            /* WorldGen.cs 60300-61305 dispatch the other frameImportant
+             * types to their Check* helpers (trees, doors, chests, signs,
+             * 3x3, 6x3, ...). Those are not ported yet: fail closed. */
+            return TR_WG_ERR_UNIMPLEMENTED;
         }
     }
     if (num >= 255 && num <= 268)
