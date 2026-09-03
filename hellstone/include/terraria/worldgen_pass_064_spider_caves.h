@@ -1,8 +1,8 @@
 /* Registered pass 64: WorldGen "Spider Caves" lambda, WorldGen.cs 10474-10515.
  * Places wall 62 through Spread.Spider after countTiles site search.
  * Remix, drunk, notTheBees, getGoodWorldGen, and other secret seeds are
- * unsupported. The integrator registers this body on g_table[64]. Tests may
- * wrap run_range. Caller owns the workspace. */
+ * unsupported. Registered on g_table[64] through pass_driver.c. Caller
+ * owns the workspace. */
 
 #ifndef TERRARIA_WORLDGEN_PASS_064_SPIDER_CAVES_H
 #define TERRARIA_WORLDGEN_PASS_064_SPIDER_CAVES_H

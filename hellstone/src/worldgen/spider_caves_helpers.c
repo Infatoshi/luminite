@@ -203,6 +203,21 @@ static int map_add(const tr_worldgen_sim_t *sim, uint8_t *bits, int32_t x,
     return TR_WG_OK;
 }
 
+/* WorldGen.CountedTiles.Add(new Point(x, y), true). Insertion order. */
+static int counted_tiles_add(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t n;
+
+    n = sim->counted_tiles.count;
+    if (n < 0 || n >= TR_WG_COUNTED_TILES_CAP)
+        return TR_WG_ERR_OVERFLOW;
+    sim->counted_tiles.x[n] = x;
+    sim->counted_tiles.y[n] = y;
+    sim->counted_tiles.val[n] = 1;
+    sim->counted_tiles.count = cs_add(n, 1);
+    return TR_WG_OK;
+}
+
 static void map_clear(uint8_t *bits, const tr_worldgen_sim_t *sim)
 {
     size_t n;
@@ -1293,6 +1308,7 @@ static int decorate_spider_cell(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     int placed;
     int rc;
 
+    tr_wg_rng_scope("SpiderDecorate");
     w = sim->world;
     id = tr_tile_id(w, x, y);
     if (active_at(w, id))
@@ -1333,8 +1349,11 @@ static int decorate_spider_cell(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     }
     if (active_at(w, id))
         return TR_WG_OK;
-    /* WorldGen.cs 405-418: if SolidTile above and Next(3)==0 PlaceTight;
-     * else if SolidTile below PlaceTile 187 then maybe small piles. */
+    /* WorldGen.cs 406-418:
+     * if (SolidTile(x, y-1) && Next(3)==0) PlaceTight;
+     * else if (SolidTile(x, y+1)) PlaceTile 187 then maybe small piles.
+     * Next(3) is only drawn when the ceiling is solid. A failed PlaceTight
+     * roll still takes the else-if floor path. */
     solid = tr_worldgen_solid_tile(sim, x, cs_sub(y, 1), 0);
     if (solid < 0)
         return solid;
@@ -1344,7 +1363,6 @@ static int decorate_spider_cell(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
             return rc;
         if (draw == 0)
             return place_tight_spiders(sim, x, y);
-        return TR_WG_OK;
     }
     solid = tr_worldgen_solid_tile(sim, x, cs_add(y, 1), 0);
     if (solid < 0)
@@ -1398,12 +1416,14 @@ int tr_worldgen_count_tiles(tr_worldgen_sim_t *sim,
     if (ws == NULL || count == NULL)
         return TR_WG_ERR_INVAL;
     w = sim->world;
-    ws->num_tile_count = 0;
-    ws->shroom_count = 0;
-    ws->lava_count = 0;
-    ws->ice_count = 0;
-    ws->sand_count = 0;
-    ws->rock_count = 0;
+    /* WorldGen.cs 4945-4951: reset leftover scalars and CountedTiles. */
+    sim->num_tile_count = 0;
+    sim->shroom_count = 0;
+    sim->lava_count = 0;
+    sim->ice_count = 0;
+    sim->sand_count = 0;
+    sim->rock_count = 0;
+    sim->counted_tiles.count = 0;
     map_clear(ws->counted, sim);
     sp = 0;
     if (sp >= TR_SPIDER_COUNT_STACK)
@@ -1420,11 +1440,11 @@ int tr_worldgen_count_tiles(tr_worldgen_sim_t *sim,
         sp = cs_sub(sp, 1);
         cx = ws->count_sx[sp];
         cy = ws->count_sy[sp];
-        if (ws->num_tile_count >= ws->max_tile_count)
+        if (sim->num_tile_count >= sim->max_tile_count)
             continue;
         if (cx <= 1 || cx >= cs_sub(max_x(sim), 1) || cy <= 1
             || cy >= cs_sub(max_y(sim), 1)) {
-            ws->num_tile_count = ws->max_tile_count;
+            sim->num_tile_count = sim->max_tile_count;
             continue;
         }
         {
@@ -1440,39 +1460,39 @@ int tr_worldgen_count_tiles(tr_worldgen_sim_t *sim,
             return TR_WG_ERR_RANGE;
         id = tr_tile_id(w, cx, cy);
         if (w->wall_type[id] == (uint16_t)TR_WALL_SPIDER_LAVA) {
-            ws->num_tile_count = ws->max_tile_count;
+            sim->num_tile_count = sim->max_tile_count;
             continue;
         }
         if (liquid_type_at(w, id) == TR_LIQUID_SHIMMER
             && w->liquid[id].amount > 0) {
-            ws->num_tile_count = ws->max_tile_count;
+            sim->num_tile_count = sim->max_tile_count;
             continue;
         }
         if (!jungle) {
             if (w->wall_type[id] != 0) {
-                ws->num_tile_count = ws->max_tile_count;
+                sim->num_tile_count = sim->max_tile_count;
                 continue;
             }
             if (tr_worldgen_tile_lava(w, id) && w->liquid[id].amount > 0) {
-                ws->lava_count = cs_add(ws->lava_count, 1);
+                sim->lava_count = cs_add(sim->lava_count, 1);
                 if (!lava_ok) {
-                    ws->num_tile_count = ws->max_tile_count;
+                    sim->num_tile_count = sim->max_tile_count;
                     continue;
                 }
             }
         }
         if (active_at(w, id)) {
             if (w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_SHROOM)
-                ws->shroom_count = cs_add(ws->shroom_count, 1);
+                sim->shroom_count = cs_add(sim->shroom_count, 1);
             if (w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_STONE)
-                ws->rock_count = cs_add(ws->rock_count, 1);
+                sim->rock_count = cs_add(sim->rock_count, 1);
             if (w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_SNOW
                 || w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_ICE)
-                ws->ice_count = cs_add(ws->ice_count, 1);
+                sim->ice_count = cs_add(sim->ice_count, 1);
             if (w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_SAND
                 || w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_SANDSTONE
                 || w->tile_type[id] == (uint16_t)TR_TILE_SPIDER_HARD_SAND)
-                ws->sand_count = cs_add(ws->sand_count, 1);
+                sim->sand_count = cs_add(sim->sand_count, 1);
         }
         solid = tr_worldgen_solid_tile(sim, cx, cy, 0);
         if (solid < 0)
@@ -1481,9 +1501,14 @@ int tr_worldgen_count_tiles(tr_worldgen_sim_t *sim,
             rc = map_add(sim, ws->counted, cx, cy);
             if (rc != TR_WG_OK)
                 return rc;
-            ws->num_tile_count = cs_add(ws->num_tile_count, 1);
+            rc = counted_tiles_add(sim, cx, cy);
+            if (rc != TR_WG_OK)
+                return rc;
+            sim->num_tile_count = cs_add(sim->num_tile_count, 1);
             if (sp + 4 > TR_SPIDER_COUNT_STACK)
                 return TR_WG_ERR_OVERFLOW;
+            /* Push reverse of WorldGen.cs 5013-5016 so LIFO is left, right,
+             * up, down. */
             ws->count_sx[sp] = cx;
             ws->count_sy[sp] = cs_add(cy, 1);
             sp = cs_add(sp, 1);
@@ -1498,7 +1523,7 @@ int tr_worldgen_count_tiles(tr_worldgen_sim_t *sim,
             sp = cs_add(sp, 1);
         }
     }
-    *count = ws->num_tile_count;
+    *count = sim->num_tile_count;
     return TR_WG_OK;
 }
 
@@ -1520,6 +1545,7 @@ int tr_worldgen_spread_spider(tr_worldgen_sim_t *sim,
         return TR_WG_ERR_INVAL;
     if (!tr_worldgen_in_world_sim(sim, x, y, 0))
         return TR_WG_OK;
+    tr_wg_rng_scope("Spread.Spider");
     w = sim->world;
     map_clear(ws->vis, sim);
     list2_n = 1;

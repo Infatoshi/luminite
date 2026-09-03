@@ -108,6 +108,7 @@ WORLDGEN_PASS_055_TEST := $(OUT)/worldgen_pass_055_waterfalls_test
 WORLDGEN_PASS_056_TEST := $(OUT)/worldgen_pass_056_ice_test
 WORLDGEN_PASS_052_TEST := $(OUT)/worldgen_pass_052_oasis_test
 WORLDGEN_PASS_053_TEST := $(OUT)/worldgen_pass_053_shell_piles_test
+WORLDGEN_PASS_064_TEST := $(OUT)/worldgen_pass_064_spider_caves_test
 WORLDGEN_PASS_073_TEST := $(OUT)/worldgen_pass_073_hellforge_test
 WORLDGEN_PASS_057_TEST := $(OUT)/worldgen_pass_057_wall_variety_test
 WORLDGEN_PASS_058_TEST := $(OUT)/worldgen_pass_058_life_crystals_test
@@ -529,7 +530,8 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLL
 		$(WORLDGEN_PASS_047_TEST) $(WORLDGEN_PASS_049_TEST) \
 		$(WORLDGEN_PASS_051_TEST) $(WORLDGEN_PASS_055_TEST) \
 		$(WORLDGEN_PASS_056_TEST) $(WORLDGEN_PASS_057_TEST) $(WORLDGEN_PASS_058_TEST) \
-		$(WORLDGEN_PASS_052_TEST) $(WORLDGEN_PASS_053_TEST) $(WORLDGEN_PASS_073_TEST) \
+		$(WORLDGEN_PASS_052_TEST) $(WORLDGEN_PASS_053_TEST) $(WORLDGEN_PASS_064_TEST) \
+		$(WORLDGEN_PASS_073_TEST) \
 		$(WORLDGEN_AUDIT_REGISTERED_TEST) $(WORLDGEN_GROW_TREE_TEST) \
 		$(WORLDGEN_CHASM_RUNNER_TEST) $(WORLDGEN_PLACE_3X2_TEST) \
 		$(WORLDGEN_CRIM_BIOME_TEST) $(WORLDGEN_DUNGEON_GEOMETRY_TEST) \
@@ -599,6 +601,7 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		tests/worldgen_pass_056_ice_test.c \
 		tests/worldgen_pass_052_oasis_test.c \
 		tests/worldgen_pass_053_shell_piles_test.c \
+		tests/worldgen_pass_064_spider_caves_test.c \
 		tests/worldgen_pass_073_hellforge_test.c \
 		tests/worldgen_pass_057_wall_variety_test.c \
 		tests/worldgen_pass_058_life_crystals_test.c \
@@ -823,6 +826,9 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_053_shell_piles_test.asan \
 		tests/worldgen_pass_053_shell_piles_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_064_spider_caves_test.asan \
+		tests/worldgen_pass_064_spider_caves_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_073_hellforge_test.asan \
 		tests/worldgen_pass_073_hellforge_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
@@ -1061,6 +1067,9 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_053_shell_piles_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_064_spider_caves_test.asan'
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_073_hellforge_test.asan'

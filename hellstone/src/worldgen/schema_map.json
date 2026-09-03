@@ -690,6 +690,62 @@
       "field": "underworld_bg"
     },
     {
+      "name": "WorldGen.CountedTiles",
+      "section": 0,
+      "kind": "SB_DICT_POINT_BOOL",
+      "count": "TR_WG_COUNTED_TILES_CAP",
+      "field": "counted_tiles"
+    },
+    {
+      "name": "WorldGen.iceCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "ice_count"
+    },
+    {
+      "name": "WorldGen.lavaCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "lava_count"
+    },
+    {
+      "name": "WorldGen.maxTileCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "max_tile_count"
+    },
+    {
+      "name": "WorldGen.numTileCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "num_tile_count"
+    },
+    {
+      "name": "WorldGen.rockCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "rock_count"
+    },
+    {
+      "name": "WorldGen.sandCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "sand_count"
+    },
+    {
+      "name": "WorldGen.shroomCount",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "shroom_count"
+    },
+    {
       "name": "GenVars.JungleItemCount",
       "section": 1,
       "kind": "SB_I32",
@@ -2419,6 +2475,38 @@
     {
       "name": "WorldGen.underworldBG",
       "section": 0
+    },
+    {
+      "name": "WorldGen.CountedTiles",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.iceCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.lavaCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.maxTileCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.numTileCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.rockCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.sandCount",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.shroomCount",
+      "section": 0
     }
   ],
   "unobserved_writable": [
@@ -3541,10 +3629,6 @@
       "section": 0
     },
     {
-      "name": "WorldGen.CountedTiles",
-      "section": 0
-    },
-    {
       "name": "WorldGen.ExploitDestroyQueue",
       "section": 0
     },
@@ -3633,23 +3717,11 @@
       "section": 0
     },
     {
-      "name": "WorldGen.iceCount",
-      "section": 0
-    },
-    {
       "name": "WorldGen.lastMaxTilesX",
       "section": 0
     },
     {
       "name": "WorldGen.lastMaxTilesY",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.lavaCount",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.maxTileCount",
       "section": 0
     },
     {
@@ -3685,10 +3757,6 @@
       "section": 0
     },
     {
-      "name": "WorldGen.numTileCount",
-      "section": 0
-    },
-    {
       "name": "WorldGen.numTreeShakes",
       "section": 0
     },
@@ -3697,23 +3765,11 @@
       "section": 0
     },
     {
-      "name": "WorldGen.rockCount",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.sandCount",
-      "section": 0
-    },
-    {
       "name": "WorldGen.shadowOrbCount",
       "section": 0
     },
     {
       "name": "WorldGen.shadowOrbSmashed",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.shroomCount",
       "section": 0
     },
     {

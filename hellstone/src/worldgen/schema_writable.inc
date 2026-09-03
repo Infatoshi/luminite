@@ -219,6 +219,14 @@ static const sb_writable_t k_schema_writable[] = {
     {"WorldGen.treeBG3", 0},
     {"WorldGen.treeBG4", 0},
     {"WorldGen.underworldBG", 0},
+    {"WorldGen.CountedTiles", 0},
+    {"WorldGen.iceCount", 0},
+    {"WorldGen.lavaCount", 0},
+    {"WorldGen.maxTileCount", 0},
+    {"WorldGen.numTileCount", 0},
+    {"WorldGen.rockCount", 0},
+    {"WorldGen.sandCount", 0},
+    {"WorldGen.shroomCount", 0},
 };
 
 enum { k_schema_writable_count =

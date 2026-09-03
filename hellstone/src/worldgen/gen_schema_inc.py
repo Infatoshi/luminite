@@ -61,7 +61,15 @@ BIND_KINDS = {
     "SB_LIQUID_BUFFER_ARR",
     "SB_CHEST_ARR",
     "SB_I32_2D",
+    "SB_DICT_POINT_BOOL",
 }
+
+COUNTED_TILES_CLR = (
+    "System.Collections.Generic.Dictionary`2[[Microsoft.Xna.Framework.Point, FNA, "
+    "Version=23.10.0.0, Culture=neutral, PublicKeyToken=null],[System.Boolean, "
+    "System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, "
+    "PublicKeyToken=7cec85d7bea7798e]]"
+)
 
 BIND_SCHEMA_TYPES = {
     "SB_BOOL": (1, "System.Boolean"),
@@ -75,6 +83,7 @@ BIND_SCHEMA_TYPES = {
     "SB_LIQUID_BUFFER_ARR": (14, "Terraria.LiquidBuffer[]"),
     "SB_CHEST_ARR": (14, "Terraria.Chest[]"),
     "SB_I32_2D": (14, "System.Int32[,]"),
+    "SB_DICT_POINT_BOOL": (18, COUNTED_TILES_CLR),
 }
 
 
@@ -408,6 +417,7 @@ def validate(mapping: dict, schema_fields: dict[str, dict], digest: str, packed:
     required_object_binds = (
         ("Main.chest", 3, "SB_CHEST_ARR"),
         ("WorldGen.trapDiag", 0, "SB_I32_2D"),
+        ("WorldGen.CountedTiles", 0, "SB_DICT_POINT_BOOL"),
     )
     for name, section, kind in required_object_binds:
         bind_hits = [r for r in bind if r["name"] == name]
@@ -461,7 +471,8 @@ enum {
     SB_LIQUID_ARR = 8,
     SB_LIQUID_BUFFER_ARR = 9,
     SB_CHEST_ARR = 10,
-    SB_I32_2D = 11
+    SB_I32_2D = 11,
+    SB_DICT_POINT_BOOL = 12
 };
 
 typedef struct {
@@ -670,6 +681,7 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
 
     chest_bind = [r for r in mapping["bind"] if r["name"] == "Main.chest"]
     trap_bind = [r for r in mapping["bind"] if r["name"] == "WorldGen.trapDiag"]
+    counted_bind = [r for r in mapping["bind"] if r["name"] == "WorldGen.CountedTiles"]
     if not chest_bind:
         fail("Main.chest must be bound")
     if chest_bind[0]["kind"] != "SB_CHEST_ARR":
@@ -682,6 +694,12 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
         fail("WorldGen.trapDiag bind kind must be SB_I32_2D")
     if BIND_SCHEMA_TYPES[trap_bind[0]["kind"]][1] != "System.Int32[,]":
         fail("WorldGen.trapDiag bind kind must validate System.Int32[,]")
+    if not counted_bind:
+        fail("WorldGen.CountedTiles must be bound")
+    if counted_bind[0]["kind"] != "SB_DICT_POINT_BOOL":
+        fail("WorldGen.CountedTiles bind kind must be SB_DICT_POINT_BOOL")
+    if BIND_SCHEMA_TYPES[counted_bind[0]["kind"]][1] != COUNTED_TILES_CLR:
+        fail("WorldGen.CountedTiles bind kind must validate Dictionary<Point,bool>")
 
     bad = json.loads(json.dumps(mapping))
     for row in bad["bind"]:
@@ -714,6 +732,29 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
     try:
         validate(bad, fields, digest, packed)
         fail("Main.chest invariant fallback did not fail closed")
+    except SystemExit as e:
+        if "must not be invariant" not in str(e) and "must be writable and bound" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    for row in bad["bind"]:
+        if row["name"] == "WorldGen.CountedTiles":
+            row["kind"] = "SB_I32_ARR"
+            break
+    try:
+        validate(bad, fields, digest, packed)
+        fail("WorldGen.CountedTiles Int32[] kind did not fail closed")
+    except SystemExit as e:
+        if "does not match schema" not in str(e) and "bind kind must be SB_DICT_POINT_BOOL" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    bad["writable"] = [r for r in bad["writable"] if r["name"] != "WorldGen.CountedTiles"]
+    bad["invariant"].append({"name": "WorldGen.CountedTiles", "section": 0})
+    bad["bind"] = [r for r in bad["bind"] if r["name"] != "WorldGen.CountedTiles"]
+    try:
+        validate(bad, fields, digest, packed)
+        fail("WorldGen.CountedTiles invariant fallback did not fail closed")
     except SystemExit as e:
         if "must not be invariant" not in str(e) and "must be writable and bound" not in str(e):
             raise

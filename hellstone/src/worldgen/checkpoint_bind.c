@@ -846,6 +846,123 @@ static const uint8_t *cbyte_at(const tr_worldgen_sim_t *sim, size_t off)
     return ((const uint8_t *)sim) + off;
 }
 
+/* Schema.bin WorldGen.CountedTiles clr_type without the outer CoreLib suffix.
+ * Packed checkpoints include `, System.Private.CoreLib, Version=8.0.0.0, ...`
+ * after the generic args; clr_eq strips that comma-at-depth-0 suffix. */
+static const char k_counted_tiles_clr[] =
+    "System.Collections.Generic.Dictionary`2[[Microsoft.Xna.Framework.Point, FNA, "
+    "Version=23.10.0.0, Culture=neutral, PublicKeyToken=null],[System.Boolean, "
+    "System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, "
+    "PublicKeyToken=7cec85d7bea7798e]]";
+
+static int apply_dict_point_bool(tr_worldgen_counted_tiles_t *dt,
+                                 const tr_ck_value_t *v, const sb_row_t *row)
+{
+    int32_t i;
+
+    if (dt == NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->kind != TR_CK_KIND_DICT)
+        return TR_WG_ERR_INVAL;
+    if (v->u.dict.type_name && !clr_eq(v->u.dict.type_name, k_counted_tiles_clr))
+        return TR_WG_ERR_INVAL;
+    if (v->n < 0)
+        return TR_WG_ERR_INVAL;
+    if (v->n > (int32_t)row->count)
+        return TR_WG_ERR_OVERFLOW;
+    if (v->n > 0 && (v->u.dict.keys == NULL || v->u.dict.vals == NULL))
+        return TR_WG_ERR_INVAL;
+    dt->count = v->n;
+    for (i = 0; i < v->n; i++) {
+        if (v->u.dict.keys[i].kind != TR_CK_KIND_POINT)
+            return TR_WG_ERR_INVAL;
+        if (v->u.dict.vals[i].kind != TR_CK_KIND_BOOL)
+            return TR_WG_ERR_INVAL;
+        dt->x[i] = v->u.dict.keys[i].u.point.x;
+        dt->y[i] = v->u.dict.keys[i].u.point.y;
+        dt->val[i] = v->u.dict.vals[i].b ? 1u : 0u;
+    }
+    return TR_WG_OK;
+}
+
+typedef struct {
+    int32_t x;
+    int32_t y;
+    uint8_t val;
+} counted_wire_rec_t;
+
+/* LuminiteWorldGenCheckpoint.WriteDict sorts pairs by CompareBytes on the
+ * encoded key. Point wire is kind u8 + x i32le + y i32le; kind is identical
+ * so this is little-endian x then y. */
+static int counted_wire_rec_cmp(const void *va, const void *vb)
+{
+    const counted_wire_rec_t *a = va;
+    const counted_wire_rec_t *b = vb;
+    unsigned char ax[4], bx[4], ay[4], by[4];
+    int c;
+
+    memcpy(ax, &a->x, 4);
+    memcpy(bx, &b->x, 4);
+    c = memcmp(ax, bx, 4);
+    if (c != 0)
+        return c;
+    memcpy(ay, &a->y, 4);
+    memcpy(by, &b->y, 4);
+    return memcmp(ay, by, 4);
+}
+
+static int match_dict_point_bool(const tr_worldgen_counted_tiles_t *dt,
+                                 const tr_ck_value_t *v, const sb_row_t *row,
+                                 FILE *diff)
+{
+    counted_wire_rec_t recs[TR_WG_COUNTED_TILES_CAP];
+    int32_t i;
+    int32_t n;
+
+    if (dt == NULL)
+        return report(diff, "mismatch %s missing native storage", row->name);
+    if (v->kind != TR_CK_KIND_DICT)
+        return report(diff, "mismatch %s kind", row->name);
+    if (v->u.dict.type_name && !clr_eq(v->u.dict.type_name, k_counted_tiles_clr))
+        return report(diff, "mismatch %s clr_type", row->name);
+    if (v->n > (int32_t)row->count)
+        return report(diff, "mismatch %s overflow expected_cap=%d actual=%d",
+                      row->name, (int)row->count, (int)v->n);
+    if (v->n != dt->count)
+        return report(diff, "mismatch %s count expected=%d actual=%d",
+                      row->name, (int)v->n, (int)dt->count);
+    if (v->n > 0 && (v->u.dict.keys == NULL || v->u.dict.vals == NULL))
+        return report(diff, "mismatch %s missing items", row->name);
+    n = dt->count;
+    for (i = 0; i < n; i++) {
+        recs[i].x = dt->x[i];
+        recs[i].y = dt->y[i];
+        recs[i].val = dt->val[i];
+    }
+    if (n > 1)
+        qsort(recs, (size_t)n, sizeof(recs[0]), counted_wire_rec_cmp);
+    for (i = 0; i < n; i++) {
+        int32_t wx;
+        int32_t wy;
+        int want_b;
+        int got_b;
+
+        if (v->u.dict.keys[i].kind != TR_CK_KIND_POINT
+            || v->u.dict.vals[i].kind != TR_CK_KIND_BOOL)
+            return report(diff, "mismatch %s[%d] kind", row->name, (int)i);
+        wx = v->u.dict.keys[i].u.point.x;
+        wy = v->u.dict.keys[i].u.point.y;
+        want_b = v->u.dict.vals[i].b ? 1 : 0;
+        got_b = recs[i].val ? 1 : 0;
+        if (recs[i].x != wx || recs[i].y != wy || got_b != want_b)
+            return report(diff,
+                          "mismatch %s[%d] expected=(%d,%d,%d) actual=(%d,%d,%d)",
+                          row->name, (int)i, (int)wx, (int)wy, want_b,
+                          (int)recs[i].x, (int)recs[i].y, got_b);
+    }
+    return TR_WG_OK;
+}
+
 static int apply_row(tr_worldgen_sim_t *sim, const tr_ck_value_t *v, const sb_row_t *row)
 {
     uint8_t *p = byte_at(sim, row->offset);
@@ -928,6 +1045,9 @@ static int apply_row(tr_worldgen_sim_t *sim, const tr_ck_value_t *v, const sb_ro
     if (row->kind == SB_I32_2D) {
         return apply_i32_2d((int32_t *)p, v, row, TR_WG_TRAP_DIAG_N0,
                             TR_WG_TRAP_DIAG_N1);
+    }
+    if (row->kind == SB_DICT_POINT_BOOL) {
+        return apply_dict_point_bool((tr_worldgen_counted_tiles_t *)p, v, row);
     }
     return TR_WG_ERR_INVAL;
 }
@@ -1037,6 +1157,10 @@ static int match_row(const tr_worldgen_sim_t *sim, const tr_ck_value_t *v,
     if (row->kind == SB_I32_2D) {
         return match_i32_2d((const int32_t *)p, v, row, TR_WG_TRAP_DIAG_N0,
                             TR_WG_TRAP_DIAG_N1, diff);
+    }
+    if (row->kind == SB_DICT_POINT_BOOL) {
+        return match_dict_point_bool((const tr_worldgen_counted_tiles_t *)p, v,
+                                     row, diff);
     }
     return report(diff, "mismatch %s unsupported bind kind", row->name);
 }
@@ -2434,7 +2558,8 @@ static int selftest_rows(FILE *out)
             ptr_store[0] = 1;
             field_bytes = 0;
         } else if (row->kind == SB_LIQUID_ARR || row->kind == SB_LIQUID_BUFFER_ARR
-                   || row->kind == SB_CHEST_ARR || row->kind == SB_I32_2D) {
+                   || row->kind == SB_CHEST_ARR || row->kind == SB_I32_2D
+                   || row->kind == SB_DICT_POINT_BOOL) {
             continue;
         } else {
             return TR_WG_ERR_INVAL;
@@ -2886,6 +3011,94 @@ static int selftest_chest_and_trapdiag(FILE *out)
         return TR_WG_ERR_MISMATCH;
     }
     tr_worldgen_sim_free(&sim);
+    return TR_WG_OK;
+}
+
+static int selftest_counted_tiles(FILE *out)
+{
+    tr_worldgen_sim_t sim;
+    tr_ck_value_t value;
+    tr_ck_value_t keys[2];
+    tr_ck_value_t vals[2];
+    sb_row_t row;
+
+    memset(&sim, 0, sizeof(sim));
+    memset(&row, 0, sizeof(row));
+    row.name = "WorldGen.CountedTiles";
+    row.section = 0;
+    row.kind = SB_DICT_POINT_BOOL;
+    row.count = (uint16_t)TR_WG_COUNTED_TILES_CAP;
+    row.offset = offsetof(tr_worldgen_sim_t, counted_tiles);
+
+    memset(&value, 0, sizeof(value));
+    value.kind = TR_CK_KIND_DICT;
+    value.n = TR_WG_COUNTED_TILES_CAP + 1;
+    value.u.dict.type_name = k_counted_tiles_clr;
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_OVERFLOW) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles capacity overflow did not fail closed\n");
+        return TR_WG_ERR_MISMATCH;
+    }
+
+    value.n = 0;
+    value.u.dict.type_name = "System.Int32[]";
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_INVAL) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles wrong CLR did not fail closed\n");
+        return TR_WG_ERR_MISMATCH;
+    }
+
+    value.u.dict.type_name = k_counted_tiles_clr;
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles empty load/match\n");
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.counted_tiles.count = 1;
+    sim.counted_tiles.x[0] = 1;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_ERR_MISMATCH) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles empty mutation did not mismatch\n");
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.counted_tiles.count = 0;
+    sim.counted_tiles.x[0] = 0;
+
+    memset(&keys, 0, sizeof(keys));
+    memset(&vals, 0, sizeof(vals));
+    keys[0].kind = TR_CK_KIND_POINT;
+    keys[0].u.point.x = 2749;
+    keys[0].u.point.y = 713;
+    vals[0].kind = TR_CK_KIND_BOOL;
+    vals[0].b = 1;
+    keys[1].kind = TR_CK_KIND_POINT;
+    keys[1].u.point.x = 2749;
+    keys[1].u.point.y = 714;
+    vals[1].kind = TR_CK_KIND_BOOL;
+    vals[1].b = 1;
+    value.n = 2;
+    value.u.dict.keys = keys;
+    value.u.dict.vals = vals;
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles two-entry load/match\n");
+        return TR_WG_ERR_MISMATCH;
+    }
+    if (sim.counted_tiles.count != 2 || sim.counted_tiles.x[0] != 2749
+        || sim.counted_tiles.y[0] != 713 || sim.counted_tiles.val[0] != 1
+        || sim.counted_tiles.x[1] != 2749 || sim.counted_tiles.y[1] != 714) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles two-entry fields not applied\n");
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.counted_tiles.x[1] = 2750;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_ERR_MISMATCH) {
+        if (out)
+            fprintf(out, "FAIL WorldGen.CountedTiles key mutation did not mismatch\n");
+        return TR_WG_ERR_MISMATCH;
+    }
     return TR_WG_OK;
 }
 
@@ -3758,6 +3971,12 @@ int tr_worldgen_matcher_selftest(FILE *out)
     if (rc != TR_WG_OK) {
         if (out)
             fprintf(out, "FAIL matcher chest/trapDiag selftest rc=%d\n", rc);
+        return TR_WG_ERR_MISMATCH;
+    }
+    rc = selftest_counted_tiles(out);
+    if (rc != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL matcher CountedTiles selftest rc=%d\n", rc);
         return TR_WG_ERR_MISMATCH;
     }
     rc = selftest_island_arrays(out);

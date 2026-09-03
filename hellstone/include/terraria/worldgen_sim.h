@@ -71,6 +71,10 @@ enum {
     TR_WG_TRAP_DIAG_N0 = 4,
     TR_WG_TRAP_DIAG_N1 = 2,
     TR_WG_TRAP_DIAG_LEN = 8,
+    /* WorldGen.maxTileCount defaults to 3500. CountedTiles is
+     * new Dictionary<Point, bool>(maxTileCount). Spider Caves sets 3500;
+     * later gem/cave passes set 300, 1500, or 2500. */
+    TR_WG_COUNTED_TILES_CAP = 3500,
     /* Fixed preallocation covers hardened worlds through 8400 by 2400. */
     TR_WG_LOAD_ARENA_BYTES = 512 * 1024 * 1024,
     TR_WG_HARDENED_MAX_TILES_X = 8400,
@@ -172,6 +176,14 @@ _Static_assert(sizeof(tr_worldgen_liquid_buffer_t) == 8, "Main.liquidBuffer entr
 _Static_assert(offsetof(tr_worldgen_liquid_buffer_t, x) == 0, "LiquidBuffer.x is first");
 _Static_assert(offsetof(tr_worldgen_liquid_buffer_t, y) == 4, "LiquidBuffer.y is second");
 
+/* WorldGen.CountedTiles leftover. .NET Dictionary insertion order. */
+typedef struct {
+    int32_t count;
+    int32_t x[TR_WG_COUNTED_TILES_CAP];
+    int32_t y[TR_WG_COUNTED_TILES_CAP];
+    uint8_t val[TR_WG_COUNTED_TILES_CAP];
+} tr_worldgen_counted_tiles_t;
+
 typedef struct {
     uint64_t gen_draw_count;
     uint64_t main_draw_count;
@@ -214,6 +226,16 @@ typedef struct tr_worldgen_sim {
     int32_t tile_counter_x[TR_WG_TILE_COUNTER_CAP];
     int32_t tile_counter_y[TR_WG_TILE_COUNTER_CAP];
     int32_t trap_diag[TR_WG_TRAP_DIAG_N0][TR_WG_TRAP_DIAG_N1];
+
+    /* WorldGen.countTiles leftovers. WorldGen.cs 4943-5018. */
+    tr_worldgen_counted_tiles_t counted_tiles;
+    int32_t num_tile_count;
+    int32_t max_tile_count;
+    int32_t shroom_count;
+    int32_t lava_count;
+    int32_t ice_count;
+    int32_t sand_count;
+    int32_t rock_count;
 
     tr_liquid_state_t liquid;
     tr_worldgen_liquid_t *liquids;
@@ -513,6 +535,8 @@ _Static_assert(TR_WG_TRAP_DIAG_N0 == 4 && TR_WG_TRAP_DIAG_N1 == 2
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).trap_diag)
                    == (size_t)TR_WG_TRAP_DIAG_LEN * sizeof(int32_t),
                "trapDiag is a fixed 4 by 2 int array");
+_Static_assert(TR_WG_COUNTED_TILES_CAP == 3500,
+               "WorldGen.CountedTiles cap is maxTileCount 3500");
 _Static_assert(TR_WG_HARDENED_MAX_TILES_X == 8400
                    && TR_WG_HARDENED_MAX_TILES_Y == 2400,
                "hardened world cap is 8400 by 2400");

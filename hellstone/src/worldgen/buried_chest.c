@@ -11,6 +11,7 @@
 #include "terraria/tables/wall_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/worldgen_pass_015_support.h"
 
 enum {
     SITE_BC_DESERT = 32100,
@@ -587,9 +588,12 @@ static int chest_can_place(tr_worldgen_sim_t *sim,
                 return TR_WG_OK;
             if (active_at(w, id)) {
                 t = (int32_t)w->tile_type[id];
+                /* TileObject.CanPlace 300: cut (except 484/654) and
+                 * BreakableWhenPlacing are replaceable. TileObject.Place
+                 * 70-71 KillTile those cells. */
                 if ((tr_tile_sets_main_tile_cut(t) && t != 484 && t != 654)
                     || tr_tile_sets_breakable_when_placing(t))
-                    return TR_WG_ERR_UNIMPLEMENTED;
+                    continue;
                 return TR_WG_OK;
             }
         }
@@ -692,6 +696,37 @@ int tr_worldgen_place_chest(tr_worldgen_sim_t *sim,
     }
     if (!flag)
         return TR_WG_OK;
+    {
+        int32_t i;
+        int32_t j;
+
+        /* TileObject.Place 67-76: KillTile cut/breakable except type 484. */
+        for (i = 0; i < 2; i++) {
+            for (j = 0; j < 2; j++) {
+                int32_t tx;
+                int32_t ty;
+                size_t id;
+                int32_t t;
+
+                tx = cs_add(x, i);
+                ty = cs_add(cs_sub(y, 1), j);
+                rc = tile_id_at(w, tx, ty, &id);
+                if (rc != TR_WG_OK)
+                    return rc;
+                if (!active_at(w, id))
+                    continue;
+                t = (int32_t)w->tile_type[id];
+                if (t == 484)
+                    continue;
+                if (!tr_tile_sets_main_tile_cut(t)
+                    && !tr_tile_sets_breakable_when_placing(t))
+                    continue;
+                rc = tr_worldgen_kill_tile_basic(sim, tx, ty);
+                if (rc < 0)
+                    return rc;
+            }
+        }
+    }
     rc = chest_place_tiles(sim->world, x, y, type, style);
     if (rc != TR_WG_OK)
         return rc;

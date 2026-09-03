@@ -3,7 +3,6 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/world.h"
-#include "terraria/worldgen_driver.h"
 
 enum {
     TR_P64_X_PAD = 200,
@@ -72,28 +71,6 @@ static int conv_i32(double x, int32_t *out)
     return TR_WG_OK;
 }
 
-static int pass_064_entry(tr_worldgen_sim_t *sim)
-{
-    static tr_worldgen_spider_caves_workspace_t ws;
-
-    if (sim == NULL)
-        return TR_WG_ERR_INVAL;
-    return tr_worldgen_pass_064_spider_caves(sim, &ws);
-}
-
-/* Snapshot-local driver bind so accept-fast can run before pass_driver.c
- * is patched. INTEGRATE: g_table[64].fn = pass_064_entry; then delete. */
-static void register_pass_064(void) __attribute__((constructor));
-static void register_pass_064(void)
-{
-    size_t n = 0;
-    tr_worldgen_pass_info_t *table;
-
-    table = (tr_worldgen_pass_info_t *)tr_worldgen_pass_table(&n);
-    if (table != NULL && n > 64u)
-        table[64].fn = pass_064_entry;
-}
-
 int tr_worldgen_pass_064_spider_caves(
     tr_worldgen_sim_t *sim, tr_worldgen_spider_caves_workspace_t *workspace)
 {
@@ -131,7 +108,7 @@ int tr_worldgen_pass_064_spider_caves(
         return TR_WG_ERR_RANGE;
 
     /* WorldGen.cs 10477 maxTileCount = 3500. */
-    workspace->max_tile_count = TR_SPIDER_MAX_TILE_COUNT;
+    sim->max_tile_count = TR_SPIDER_MAX_TILE_COUNT;
     num513 = max_x / 2;
     rc = conv_i32((double)max_x * 0.005, &num514);
     if (rc != TR_WG_OK)
@@ -158,6 +135,7 @@ int tr_worldgen_pass_064_spider_caves(
             return TR_WG_ERR_RANGE;
     }
 
+    tr_wg_rng_scope("SpiderCaves");
     for (num515 = 0; num515 < num514; num515 = cs_add(num515, 1)) {
         int32_t num516;
         int32_t x10;
@@ -189,7 +167,7 @@ int tr_worldgen_pass_064_spider_caves(
                                          &num517);
             if (rc != TR_WG_OK)
                 return rc;
-            if (workspace->shroom_count > 1)
+            if (sim->shroom_count > 1)
                 num517 = 0;
         }
         if (num516 < num513) {

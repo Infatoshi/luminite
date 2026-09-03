@@ -50,6 +50,8 @@ enum {
 _Static_assert(TR_SPIDER_WALL == 62, "Spread.Spider wall is 62");
 _Static_assert(TR_SPIDER_MAX_TILE_COUNT == 3500,
                "Spider Caves maxTileCount is 3500");
+_Static_assert((int)TR_SPIDER_MAX_TILE_COUNT == (int)TR_WG_COUNTED_TILES_CAP,
+               "countTiles leftover cap matches WorldGen.maxTileCount 3500");
 _Static_assert(TR_SPIDER_COUNT_STACK >= TR_SPIDER_MAX_TILE_COUNT,
                "countTiles DFS stack covers maxTileCount");
 
@@ -57,13 +59,6 @@ typedef struct tr_worldgen_spider_caves_workspace {
     int32_t count_sx[TR_SPIDER_COUNT_STACK];
     int32_t count_sy[TR_SPIDER_COUNT_STACK];
     uint8_t counted[TR_SPIDER_MAP_BYTES];
-    int32_t num_tile_count;
-    int32_t shroom_count;
-    int32_t lava_count;
-    int32_t ice_count;
-    int32_t sand_count;
-    int32_t rock_count;
-    int32_t max_tile_count;
     int32_t list_x[TR_SPIDER_BFS_QCAP];
     int32_t list_y[TR_SPIDER_BFS_QCAP];
     int32_t list2_x[TR_SPIDER_BFS_QCAP];

@@ -607,7 +607,8 @@ typedef enum tr_tile_core_merge_predicate {
     TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS,
     TR_TILE_CORE_MERGE_PRED_MOSS,
     TR_TILE_CORE_MERGE_PRED_MOSS_BRICK,
-    TR_TILE_CORE_MERGE_PRED_ASH
+    TR_TILE_CORE_MERGE_PRED_ASH,
+    TR_TILE_CORE_MERGE_PRED_ORE_MERGES_WITH_MUD
 } tr_tile_core_merge_predicate_t;
 
 static int tile_core_merge_predicate_matches(tr_tile_core_merge_predicate_t pred,
@@ -630,6 +631,8 @@ static int tile_core_merge_predicate_matches(tr_tile_core_merge_predicate_t pred
         return is_moss_brick(value);
     case TR_TILE_CORE_MERGE_PRED_ASH:
         return tr_tile_sets_ash(value);
+    case TR_TILE_CORE_MERGE_PRED_ORE_MERGES_WITH_MUD:
+        return tr_tile_sets_ore_merges_with_mud(value);
     default:
         return 0;
     }
@@ -4118,6 +4121,16 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     else if (tr_tile_is_ore(num))
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS, &up, &down, &left, &right,
                          &up_left, &up_right, &down_left, &down_right);
+
+    /* WorldGen.cs 61916-61919 mud merges with OreMergesWithMud (tin 166, ...). */
+    if (is_mud(num))
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_ORE_MERGES_WITH_MUD,
+                                   &up, &down, &left, &right, &up_left,
+                                   &up_right, &down_left, &down_right);
+    else if (tr_tile_sets_ore_merges_with_mud(num))
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
+                                   &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
 
     /* WorldGen.cs 61581 TileMergeAttempt(num, Dirt) when ForcedDirtMerging.
      * Hell bricks 75/76 blend with dirt 0 so a roof over dirt uses 18,36

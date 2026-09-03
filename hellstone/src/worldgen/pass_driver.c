@@ -55,6 +55,7 @@
 #include "terraria/worldgen_pass_056_ice.h"
 #include "terraria/worldgen_pass_052_oasis.h"
 #include "terraria/worldgen_pass_053_shell_piles.h"
+#include "terraria/worldgen_pass_064_spider_caves.h"
 #include "terraria/worldgen_pass_073_hellforge.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 
@@ -107,6 +108,15 @@ static int pass_052_oasis(tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     memset(&ws, 0, sizeof(ws));
     return tr_worldgen_pass_052_oasis(sim, &ws);
+}
+
+static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
+{
+    static tr_worldgen_spider_caves_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    return tr_worldgen_pass_064_spider_caves(sim, &ws);
 }
 
 static int pass_049_jungle_chests(tr_worldgen_sim_t *sim)
@@ -525,6 +535,7 @@ static void ensure_table(void)
     g_table[56].fn = tr_worldgen_pass_056_ice;
     g_table[52].fn = pass_052_oasis;
     g_table[53].fn = tr_worldgen_pass_053_shell_piles;
+    g_table[64].fn = pass_064_spider_caves;
     g_table[73].fn = tr_worldgen_pass_073_hellforge;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;

@@ -15,7 +15,8 @@ enum {
     SB_LIQUID_ARR = 8,
     SB_LIQUID_BUFFER_ARR = 9,
     SB_CHEST_ARR = 10,
-    SB_I32_2D = 11
+    SB_I32_2D = 11,
+    SB_DICT_POINT_BOOL = 12
 };
 
 typedef struct {
@@ -108,6 +109,14 @@ static const sb_row_t k_schema_bind[] = {
     {"WorldGen.treeBG3", 0, SB_I32, 0, SB_OFF(tree_bg3)},
     {"WorldGen.treeBG4", 0, SB_I32, 0, SB_OFF(tree_bg4)},
     {"WorldGen.underworldBG", 0, SB_I32, 0, SB_OFF(underworld_bg)},
+    {"WorldGen.CountedTiles", 0, SB_DICT_POINT_BOOL, TR_WG_COUNTED_TILES_CAP, SB_OFF(counted_tiles)},
+    {"WorldGen.iceCount", 0, SB_I32, 0, SB_OFF(ice_count)},
+    {"WorldGen.lavaCount", 0, SB_I32, 0, SB_OFF(lava_count)},
+    {"WorldGen.maxTileCount", 0, SB_I32, 0, SB_OFF(max_tile_count)},
+    {"WorldGen.numTileCount", 0, SB_I32, 0, SB_OFF(num_tile_count)},
+    {"WorldGen.rockCount", 0, SB_I32, 0, SB_OFF(rock_count)},
+    {"WorldGen.sandCount", 0, SB_I32, 0, SB_OFF(sand_count)},
+    {"WorldGen.shroomCount", 0, SB_I32, 0, SB_OFF(shroom_count)},
     {"GenVars.JungleItemCount", 1, SB_I32, 0, SB_OFF(jungle_item_count)},
     {"GenVars.JungleX", 1, SB_I32, 0, SB_OFF(jungle_x)},
     {"GenVars.LakeX", 1, SB_I32_PTR_ARR, TR_WG_LAKE_CAP, SB_OFF(lake_x)},
