@@ -37,6 +37,7 @@
 #include "terraria/worldgen_pass_029_underworld.h"
 #include "terraria/worldgen_pass_030_corruption.h"
 #include "terraria/worldgen_pass_031_lakes.h"
+#include "terraria/worldgen_pass_032_dungeon.h"
 #include "terraria/worldgen_pass_033_slush.h"
 #include "terraria/worldgen_pass_034_mountain_caves.h"
 #include "terraria/worldgen_pass_035_beaches.h"
@@ -88,6 +89,13 @@ static int pass_031_lakes(tr_worldgen_sim_t *sim)
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
     return tr_worldgen_pass_031_lakes(sim, sim->lakes);
+}
+
+static int pass_032_dungeon(tr_worldgen_sim_t *sim)
+{
+    if (sim == NULL || sim->dungeon == NULL)
+        return TR_WG_ERR_INVAL;
+    return tr_worldgen_pass_032_dungeon(sim, sim->dungeon);
 }
 
 static int pass_047_jungle_temple(tr_worldgen_sim_t *sim)
@@ -515,6 +523,7 @@ static void ensure_table(void)
     g_table[29].fn = pass_029_underworld;
     g_table[30].fn = tr_worldgen_pass_030_corruption;
     g_table[31].fn = pass_031_lakes;
+    g_table[32].fn = pass_032_dungeon;
     g_table[33].fn = tr_worldgen_pass_slush;
     g_table[34].fn = tr_worldgen_pass_034_mountain_caves;
     g_table[35].fn = tr_worldgen_pass_035_beaches;

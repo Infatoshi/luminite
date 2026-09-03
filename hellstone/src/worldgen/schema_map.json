@@ -837,6 +837,27 @@
       "field": "d_enterance_x"
     },
     {
+      "name": "GenVars.DDoorPos",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DDOOR_CAP",
+      "field": "d_door_pos"
+    },
+    {
+      "name": "GenVars.DDoorX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DDOOR_CAP",
+      "field": "d_door_x"
+    },
+    {
+      "name": "GenVars.DDoorY",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DDOOR_CAP",
+      "field": "d_door_y"
+    },
+    {
       "name": "GenVars.dMaxX",
       "section": 1,
       "kind": "SB_I32",
@@ -863,6 +884,55 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "d_min_y"
+    },
+    {
+      "name": "GenVars.dRoomB",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_b"
+    },
+    {
+      "name": "GenVars.dRoomL",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_l"
+    },
+    {
+      "name": "GenVars.dRoomR",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_r"
+    },
+    {
+      "name": "GenVars.dRoomSize",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_size"
+    },
+    {
+      "name": "GenVars.dRoomT",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_t"
+    },
+    {
+      "name": "GenVars.dRoomX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_x"
+    },
+    {
+      "name": "GenVars.dRoomY",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DROOM_CAP",
+      "field": "d_room_y"
     },
     {
       "name": "GenVars.dSurface",
@@ -912,6 +982,20 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "dungeon_location"
+    },
+    {
+      "name": "GenVars.dungeonPlatformX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DPLATFORM_CAP",
+      "field": "dungeon_platform_x"
+    },
+    {
+      "name": "GenVars.dungeonPlatformY",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_DPLATFORM_CAP",
+      "field": "dungeon_platform_y"
     },
     {
       "name": "GenVars.dungeonSide",
@@ -1621,6 +1705,13 @@
       "field": "chests"
     },
     {
+      "name": "Main.npc",
+      "section": 3,
+      "kind": "SB_NPC_ARR",
+      "count": "TR_WG_NPC_CAP",
+      "field": "npcs"
+    },
+    {
       "name": "WorldGen._genRandSeed",
       "section": 5,
       "kind": "SB_I32",
@@ -1705,6 +1796,18 @@
       "section": 1
     },
     {
+      "name": "GenVars.DDoorPos",
+      "section": 1
+    },
+    {
+      "name": "GenVars.DDoorX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.DDoorY",
+      "section": 1
+    },
+    {
       "name": "GenVars.dMaxX",
       "section": 1
     },
@@ -1718,6 +1821,34 @@
     },
     {
       "name": "GenVars.dMinY",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomB",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomL",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomR",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomSize",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomT",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dRoomY",
       "section": 1
     },
     {
@@ -1746,6 +1877,14 @@
     },
     {
       "name": "GenVars.dungeonLocation",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonPlatformX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.dungeonPlatformY",
       "section": 1
     },
     {
@@ -2235,6 +2374,10 @@
     {
       "name": "Main.mushroomBG",
       "section": 0
+    },
+    {
+      "name": "Main.npc",
+      "section": 3
     },
     {
       "name": "Main.raining",
@@ -3805,59 +3948,11 @@
       "section": 0
     },
     {
-      "name": "GenVars.DDoorPos",
-      "section": 1
-    },
-    {
-      "name": "GenVars.DDoorX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.DDoorY",
-      "section": 1
-    },
-    {
       "name": "GenVars.StatuesWithTraps",
       "section": 1
     },
     {
-      "name": "GenVars.dRoomB",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dRoomL",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dRoomR",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dRoomSize",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dRoomT",
-      "section": 1
-    },
-    {
       "name": "GenVars.dRoomTreasure",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dRoomX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dRoomY",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dungeonPlatformX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.dungeonPlatformY",
       "section": 1
     },
     {
@@ -3890,10 +3985,6 @@
     },
     {
       "name": "Main.item",
-      "section": 3
-    },
-    {
-      "name": "Main.npc",
       "section": 3
     },
     {

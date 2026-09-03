@@ -24,11 +24,11 @@ static int map_jungle_hut(int32_t hut)
     return hut;
 }
 
-/* Exact supported set after pass 29: 0-31, 33-42, 44-47, 49, 51, 55, 56, 57, 58,
- * 92, 96. Fifty-four IDs. No extra ID may pass. */
+/* Exact supported set after pass 32 and 64: 0-42, 44-47, 49, 51, 52, 53,
+ * 55-58, 64, 73, 92, 96. No extra ID may pass. */
 static int expected_supported(int32_t id)
 {
-    if (id >= 0 && id <= 31)
+    if (id >= 0 && id <= 32)
         return 1;
     switch (id) {
     case 30:
@@ -124,7 +124,7 @@ static int test_registry(void)
             if (want)
                 supported_count++;
         }
-        CHECK(supported_count == 58);
+        CHECK(supported_count == 59);
     }
     CHECK(tr_worldgen_pass_supported(-1) == 0);
     CHECK(tr_worldgen_pass_supported(107) == 0);

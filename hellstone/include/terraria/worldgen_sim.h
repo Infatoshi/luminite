@@ -75,6 +75,11 @@ enum {
      * new Dictionary<Point, bool>(maxTileCount). Spider Caves sets 3500;
      * later gem/cave passes set 300, 1500, or 2500. */
     TR_WG_COUNTED_TILES_CAP = 3500,
+    /* Main.npc = new NPC[201]. Main.maxNPCs is 200. NewNPC returns 200 when
+     * no slot is free. Bound subset is the NPC.NewNPC writes plus the
+     * MakeDungeon homeTileX/Y/homeless stores. */
+    TR_WG_NPC_CAP = 201,
+    TR_WG_NPC_AI = 4,
     /* Fixed preallocation covers hardened worlds through 8400 by 2400. */
     TR_WG_LOAD_ARENA_BYTES = 512 * 1024 * 1024,
     TR_WG_HARDENED_MAX_TILES_X = 8400,
@@ -193,6 +198,24 @@ typedef struct {
     uint64_t main_transcript_digest;
     bool valid;
 } tr_worldgen_pass_rng_evidence_t;
+
+/* Main.npc bound subset. Names match the tick/NPC checkpoint layout. */
+typedef struct tr_worldgen_npc_slot {
+    uint8_t active;
+    uint8_t wet;
+    uint8_t homeless;
+    int32_t type;
+    int32_t who_am_i;
+    int32_t width;
+    int32_t height;
+    int32_t home_tile_x;
+    int32_t home_tile_y;
+    int32_t time_left;
+    int32_t target;
+    float pos_x;
+    float pos_y;
+    float ai[TR_WG_NPC_AI];
+} tr_worldgen_npc_slot_t;
 
 typedef struct tr_worldgen_sim {
     tr_worldgen_identity_t identity;
@@ -519,6 +542,14 @@ typedef struct tr_worldgen_sim {
      * Pass execution only uses these slots. Chest.maxItems is 40. Bound subset
      * is occupied, x, y, and item[40] type/stack/prefix. */
     struct tr_worldgen_buried_chest_workspace *chests;
+
+    /* Main.npc. Bound subset is NPC.NewNPC writes plus MakeDungeon
+     * homeless / homeTileX / homeTileY. Checkpoint objects are never null. */
+    tr_worldgen_npc_slot_t npcs[TR_WG_NPC_CAP];
+
+    /* Pass-32 Dungeon WallDungeon flood. Heap storage is filled in sim_init
+     * and released in sim_free. Pass execution only uses these cells. */
+    struct tr_worldgen_dungeon_workspace *dungeon;
 } tr_worldgen_sim_t;
 
 _Static_assert(TR_WG_TILE_COUNTER_CAP == 20,
@@ -537,6 +568,14 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).trap_diag)
                "trapDiag is a fixed 4 by 2 int array");
 _Static_assert(TR_WG_COUNTED_TILES_CAP == 3500,
                "WorldGen.CountedTiles cap is maxTileCount 3500");
+_Static_assert(TR_WG_NPC_CAP == 201 && TR_WG_NPC_AI == 4,
+               "Main.npc length is 201 and NPC.ai is 4");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).npcs)
+                   == (size_t)TR_WG_NPC_CAP * sizeof(tr_worldgen_npc_slot_t),
+               "Main.npc is a fixed 201-slot array");
+_Static_assert(sizeof(((tr_worldgen_npc_slot_t){0}).ai)
+                   == (size_t)TR_WG_NPC_AI * sizeof(float),
+               "NPC.ai is 4 floats");
 _Static_assert(TR_WG_HARDENED_MAX_TILES_X == 8400
                    && TR_WG_HARDENED_MAX_TILES_Y == 2400,
                "hardened world cap is 8400 by 2400");

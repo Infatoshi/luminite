@@ -5,6 +5,7 @@
 
 #include "terraria/unified_random.h"
 #include "terraria/worldgen_buried_chest.h"
+#include "terraria/worldgen_dungeon.h"
 #include "terraria/worldgen_granite_biome.h"
 #include "terraria/worldgen_pass_031_lakes.h"
 
@@ -142,6 +143,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
     }
     sim->chests = (tr_worldgen_buried_chest_workspace_t *)calloc(
         1, sizeof(*sim->chests));
+    sim->dungeon = (tr_worldgen_dungeon_workspace_t *)calloc(
+        1, sizeof(*sim->dungeon));
     if (sim->snow_min_x == NULL || sim->snow_max_x == NULL
         || sim->pyr_x == NULL || sim->pyr_y == NULL
         || sim->tile_solid == NULL || sim->tile_solid_top == NULL
@@ -157,7 +160,8 @@ int tr_worldgen_sim_init(tr_worldgen_sim_t *sim, const tr_worldgen_identity_t *i
         || sim->desert_shape_points == NULL
         || sim->granite == NULL
         || sim->lakes == NULL
-        || sim->chests == NULL) {
+        || sim->chests == NULL
+        || sim->dungeon == NULL) {
         tr_worldgen_sim_free(sim);
         return TR_WG_ERR_INVAL;
     }
@@ -207,6 +211,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     free(sim->granite);
     free(sim->lakes);
     free(sim->chests);
+    free(sim->dungeon);
     sim->snow_min_x = NULL;
     sim->snow_max_x = NULL;
     sim->gen_calls = NULL;
@@ -254,6 +259,7 @@ void tr_worldgen_sim_free(tr_worldgen_sim_t *sim)
     sim->lake_x = NULL;
     sim->lake_cap = 0;
     sim->chests = NULL;
+    sim->dungeon = NULL;
 }
 
 void tr_worldgen_sim_attach_world(tr_worldgen_sim_t *sim, tr_world_t *world)

@@ -60,6 +60,7 @@ BIND_KINDS = {
     "SB_LIQUID_ARR",
     "SB_LIQUID_BUFFER_ARR",
     "SB_CHEST_ARR",
+    "SB_NPC_ARR",
     "SB_I32_2D",
     "SB_DICT_POINT_BOOL",
 }
@@ -82,6 +83,7 @@ BIND_SCHEMA_TYPES = {
     "SB_LIQUID_ARR": (14, "Terraria.Liquid[]"),
     "SB_LIQUID_BUFFER_ARR": (14, "Terraria.LiquidBuffer[]"),
     "SB_CHEST_ARR": (14, "Terraria.Chest[]"),
+    "SB_NPC_ARR": (14, "Terraria.NPC[]"),
     "SB_I32_2D": (14, "System.Int32[,]"),
     "SB_DICT_POINT_BOOL": (18, COUNTED_TILES_CLR),
 }
@@ -416,6 +418,7 @@ def validate(mapping: dict, schema_fields: dict[str, dict], digest: str, packed:
 
     required_object_binds = (
         ("Main.chest", 3, "SB_CHEST_ARR"),
+        ("Main.npc", 3, "SB_NPC_ARR"),
         ("WorldGen.trapDiag", 0, "SB_I32_2D"),
         ("WorldGen.CountedTiles", 0, "SB_DICT_POINT_BOOL"),
     )
@@ -472,7 +475,8 @@ enum {
     SB_LIQUID_BUFFER_ARR = 9,
     SB_CHEST_ARR = 10,
     SB_I32_2D = 11,
-    SB_DICT_POINT_BOOL = 12
+    SB_DICT_POINT_BOOL = 12,
+    SB_NPC_ARR = 13
 };
 
 typedef struct {
@@ -680,6 +684,7 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
             raise
 
     chest_bind = [r for r in mapping["bind"] if r["name"] == "Main.chest"]
+    npc_bind = [r for r in mapping["bind"] if r["name"] == "Main.npc"]
     trap_bind = [r for r in mapping["bind"] if r["name"] == "WorldGen.trapDiag"]
     counted_bind = [r for r in mapping["bind"] if r["name"] == "WorldGen.CountedTiles"]
     if not chest_bind:
@@ -688,6 +693,12 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
         fail("Main.chest bind kind must be SB_CHEST_ARR")
     if BIND_SCHEMA_TYPES[chest_bind[0]["kind"]][1] != "Terraria.Chest[]":
         fail("Main.chest bind kind must validate Terraria.Chest[]")
+    if not npc_bind:
+        fail("Main.npc must be bound")
+    if npc_bind[0]["kind"] != "SB_NPC_ARR":
+        fail("Main.npc bind kind must be SB_NPC_ARR")
+    if BIND_SCHEMA_TYPES[npc_bind[0]["kind"]][1] != "Terraria.NPC[]":
+        fail("Main.npc bind kind must validate Terraria.NPC[]")
     if not trap_bind:
         fail("WorldGen.trapDiag must be bound")
     if trap_bind[0]["kind"] != "SB_I32_2D":
@@ -755,6 +766,29 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
     try:
         validate(bad, fields, digest, packed)
         fail("WorldGen.CountedTiles invariant fallback did not fail closed")
+    except SystemExit as e:
+        if "must not be invariant" not in str(e) and "must be writable and bound" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    for row in bad["bind"]:
+        if row["name"] == "Main.npc":
+            row["kind"] = "SB_CHEST_ARR"
+            break
+    try:
+        validate(bad, fields, digest, packed)
+        fail("Main.npc Chest[] kind did not fail closed")
+    except SystemExit as e:
+        if "does not match schema" not in str(e) and "bind kind must be SB_NPC_ARR" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    bad["writable"] = [r for r in bad["writable"] if r["name"] != "Main.npc"]
+    bad["invariant"].append({"name": "Main.npc", "section": 3})
+    bad["bind"] = [r for r in bad["bind"] if r["name"] != "Main.npc"]
+    try:
+        validate(bad, fields, digest, packed)
+        fail("Main.npc invariant fallback did not fail closed")
     except SystemExit as e:
         if "must not be invariant" not in str(e) and "must be writable and bound" not in str(e):
             raise

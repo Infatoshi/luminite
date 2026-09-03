@@ -6,6 +6,7 @@
 #include "terraria/worldgen_pass_032_dungeon.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/npc_defaults.h"
 #include "terraria/tables/tile_sets.h"
@@ -1536,6 +1537,8 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
         num26 = -1;
     } else {
         if (!flag5) {
+            /* WorldGen.cs:4663 trapDiag[type, 0]++. MakeDungeon_Traps type 0. */
+            sim->trap_diag[0][0] = cs_add(sim->trap_diag[0][0], 1);
             ws->trap_diag[0] = cs_add(ws->trap_diag[0], 1);
             return TR_WG_OK;
         }
@@ -1546,6 +1549,8 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     if (rc != TR_WG_OK)
         return rc;
     if (w->tile_type[id] == 190u) {
+        /* WorldGen.cs:4672 trapDiag[type, 0]++. */
+        sim->trap_diag[0][0] = cs_add(sim->trap_diag[0][0], 1);
         ws->trap_diag[0] = cs_add(ws->trap_diag[0], 1);
         return TR_WG_OK;
     }
@@ -1591,6 +1596,8 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
         if (rc != TR_WG_OK)
             return rc;
     }
+    /* WorldGen.cs:4706 trapDiag[type, 1]++. */
+    sim->trap_diag[0][1] = cs_add(sim->trap_diag[0][1], 1);
     ws->trap_diag[1] = cs_add(ws->trap_diag[1], 1);
     *placed = 1;
     return TR_WG_OK;
@@ -3960,14 +3967,17 @@ int tr_worldgen_dungeon_place_old_man(
     int32_t height;
     int64_t w64;
     int64_t h64;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int wet;
+    tr_worldgen_npc_slot_t *npc;
 
     rc = preflight(sim, ws);
     if (rc != TR_WG_OK)
         return rc;
-    /* INTEGRATE: replace with NPC.NewNPC(EntitySource_WorldGen,
-     * Main.dungeonX * 16 + 8, Main.dungeonY * 16, 37) then
-     * homeless=false, homeTileX/Y = Main.dungeonX/Y.
-     * DungeonEnt.cs 25764-25769. */
+    /* NPC.NewNPC(EntitySource_WorldGen, Main.dungeonX * 16 + 8,
+     * Main.dungeonY * 16, 37) then homeless=false, homeTileX/Y.
+     * WorldGen.cs:25766-25769. NPC.cs:65240-65278. */
     w64 = tr_npc_defaults_width(TR_DF_NPC_OLD_MAN);
     h64 = tr_npc_defaults_height(TR_DF_NPC_OLD_MAN);
     if (w64 < 0 || w64 > 2147483647LL || h64 < 0 || h64 > 2147483647LL)
@@ -3985,5 +3995,31 @@ int tr_worldgen_dungeon_place_old_man(
     ws->old_man.pos_y = cs_sub(cs_mul(ws->main_dungeon_y, 16), height);
     ws->old_man.homeless = 0;
     ws->old_man.placed = 1;
+    npc = &sim->npcs[0];
+    memset(npc, 0, sizeof(*npc));
+    npc->type = TR_DF_NPC_OLD_MAN;
+    npc->who_am_i = 0;
+    npc->width = width;
+    npc->height = height;
+    npc->pos_x = (float)ws->old_man.pos_x;
+    npc->pos_y = (float)ws->old_man.pos_y;
+    npc->active = 1;
+    /* NPC.cs:180 activeTime = 750. NewNPC:65262 timeLeft =
+     * (int)((double)activeTime * 1.25). */
+    npc->time_left = (int32_t)((double)750 * 1.25);
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = sim->world;
+    ctx.max_tiles_x = sim->identity.max_tiles_x;
+    ctx.max_tiles_y = sim->identity.max_tiles_y;
+    pos.x = npc->pos_x;
+    pos.y = npc->pos_y;
+    wet = tr_collision_wet_collision(&ctx, pos, width, height);
+    if (wet < 0)
+        return wet;
+    npc->wet = wet ? 1u : 0u;
+    npc->target = 255;
+    npc->homeless = 0;
+    npc->home_tile_x = ws->main_dungeon_x;
+    npc->home_tile_y = ws->main_dungeon_y;
     return TR_WG_OK;
 }

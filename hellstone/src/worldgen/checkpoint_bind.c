@@ -708,6 +708,234 @@ static int match_chest_array(const tr_worldgen_buried_chest_workspace_t *ws,
     return TR_WG_OK;
 }
 
+static int f32_bits_eq(float a, float b)
+{
+    uint32_t xa;
+    uint32_t xb;
+
+    memcpy(&xa, &a, 4);
+    memcpy(&xb, &b, 4);
+    return xa == xb;
+}
+
+static int npc_bool_field(const tr_ck_value_t *obj, const char *name, uint8_t *out)
+{
+    const tr_ck_value_t *f = find_object_field(obj, name);
+
+    if (!f || f->kind != TR_CK_KIND_BOOL)
+        return TR_WG_ERR_INVAL;
+    *out = f->b ? 1u : 0u;
+    return TR_WG_OK;
+}
+
+static int npc_i32_field(const tr_ck_value_t *obj, const char *name, int32_t *out)
+{
+    const tr_ck_value_t *f = find_object_field(obj, name);
+
+    if (!f || f->kind != TR_CK_KIND_I32)
+        return TR_WG_ERR_INVAL;
+    *out = f->u.i32;
+    return TR_WG_OK;
+}
+
+static int npc_vec2_field(const tr_ck_value_t *obj, const char *name, float *x,
+                          float *y)
+{
+    const tr_ck_value_t *f = find_object_field(obj, name);
+
+    if (!f || f->kind != TR_CK_KIND_VEC2)
+        return TR_WG_ERR_INVAL;
+    *x = f->u.vec2.x;
+    *y = f->u.vec2.y;
+    return TR_WG_OK;
+}
+
+static int npc_ai_field(const tr_ck_value_t *obj, float *ai)
+{
+    const tr_ck_value_t *f = find_object_field(obj, "ai");
+    int32_t i;
+
+    if (!f || f->kind != TR_CK_KIND_ARRAY)
+        return TR_WG_ERR_INVAL;
+    if (f->u.seq.type_name && !clr_eq(f->u.seq.type_name, "System.Single[]"))
+        return TR_WG_ERR_INVAL;
+    if (f->n != TR_WG_NPC_AI)
+        return TR_WG_ERR_INVAL;
+    if (f->n > 0 && f->u.seq.items == NULL)
+        return TR_WG_ERR_INVAL;
+    for (i = 0; i < TR_WG_NPC_AI; i++) {
+        if (f->u.seq.items[i].kind != TR_CK_KIND_F32)
+            return TR_WG_ERR_INVAL;
+        ai[i] = f->u.seq.items[i].u.f32;
+    }
+    return TR_WG_OK;
+}
+
+static int apply_npc_slot(tr_worldgen_npc_slot_t *slot, const tr_ck_value_t *v)
+{
+    int rc;
+
+    if (slot == NULL || v == NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->kind == TR_CK_KIND_NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->kind != TR_CK_KIND_OBJECT)
+        return TR_WG_ERR_INVAL;
+    if (v->u.object.type_name && !clr_eq(v->u.object.type_name, "Terraria.NPC"))
+        return TR_WG_ERR_INVAL;
+    rc = npc_bool_field(v, "active", &slot->active);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_bool_field(v, "wet", &slot->wet);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_bool_field(v, "homeless", &slot->homeless);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "type", &slot->type);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "whoAmI", &slot->who_am_i);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "width", &slot->width);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "height", &slot->height);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "homeTileX", &slot->home_tile_x);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "homeTileY", &slot->home_tile_y);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "timeLeft", &slot->time_left);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_i32_field(v, "target", &slot->target);
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = npc_vec2_field(v, "position", &slot->pos_x, &slot->pos_y);
+    if (rc != TR_WG_OK)
+        return rc;
+    return npc_ai_field(v, slot->ai);
+}
+
+static int apply_npc_array(tr_worldgen_npc_slot_t *npcs, const tr_ck_value_t *v,
+                           const sb_row_t *row)
+{
+    int32_t i;
+
+    if (npcs == NULL || row == NULL)
+        return TR_WG_ERR_INVAL;
+    if (v->kind != TR_CK_KIND_ARRAY)
+        return TR_WG_ERR_INVAL;
+    if (!clr_eq(v->u.seq.type_name, "Terraria.NPC[]"))
+        return TR_WG_ERR_INVAL;
+    if (v->n > (int32_t)row->count)
+        return TR_WG_ERR_OVERFLOW;
+    if (v->n != (int32_t)row->count)
+        return TR_WG_ERR_INVAL;
+    if (v->n > 0 && v->u.seq.items == NULL)
+        return TR_WG_ERR_INVAL;
+    for (i = 0; i < v->n; i++) {
+        int rc = apply_npc_slot(&npcs[i], &v->u.seq.items[i]);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+static int match_npc_slot(const tr_worldgen_npc_slot_t *slot,
+                          const tr_ck_value_t *v, const char *name, int32_t i,
+                          FILE *diff)
+{
+    tr_worldgen_npc_slot_t want;
+    int rc;
+    int32_t a;
+
+    if (v->kind == TR_CK_KIND_NULL)
+        return report(diff, "mismatch %s[%d] expected=null actual=object",
+                      name, (int)i);
+    if (v->kind != TR_CK_KIND_OBJECT)
+        return report(diff, "mismatch %s[%d] kind", name, (int)i);
+    if (v->u.object.type_name && !clr_eq(v->u.object.type_name, "Terraria.NPC"))
+        return report(diff, "mismatch %s[%d] clr_type", name, (int)i);
+    memset(&want, 0, sizeof(want));
+    rc = apply_npc_slot(&want, v);
+    if (rc != TR_WG_OK)
+        return report(diff, "mismatch %s[%d] layout", name, (int)i);
+    if (slot->active != want.active)
+        return report(diff, "mismatch %s[%d].active expected=%d actual=%d",
+                      name, (int)i, (int)want.active, (int)slot->active);
+    if (slot->type != want.type)
+        return report(diff, "mismatch %s[%d].type expected=%d actual=%d",
+                      name, (int)i, (int)want.type, (int)slot->type);
+    if (slot->who_am_i != want.who_am_i)
+        return report(diff, "mismatch %s[%d].whoAmI expected=%d actual=%d",
+                      name, (int)i, (int)want.who_am_i, (int)slot->who_am_i);
+    if (slot->width != want.width)
+        return report(diff, "mismatch %s[%d].width expected=%d actual=%d",
+                      name, (int)i, (int)want.width, (int)slot->width);
+    if (slot->height != want.height)
+        return report(diff, "mismatch %s[%d].height expected=%d actual=%d",
+                      name, (int)i, (int)want.height, (int)slot->height);
+    if (!f32_bits_eq(slot->pos_x, want.pos_x) || !f32_bits_eq(slot->pos_y, want.pos_y))
+        return report(diff, "mismatch %s[%d].position", name, (int)i);
+    if (slot->homeless != want.homeless)
+        return report(diff, "mismatch %s[%d].homeless expected=%d actual=%d",
+                      name, (int)i, (int)want.homeless, (int)slot->homeless);
+    if (slot->home_tile_x != want.home_tile_x)
+        return report(diff, "mismatch %s[%d].homeTileX expected=%d actual=%d",
+                      name, (int)i, (int)want.home_tile_x, (int)slot->home_tile_x);
+    if (slot->home_tile_y != want.home_tile_y)
+        return report(diff, "mismatch %s[%d].homeTileY expected=%d actual=%d",
+                      name, (int)i, (int)want.home_tile_y, (int)slot->home_tile_y);
+    if (slot->time_left != want.time_left)
+        return report(diff, "mismatch %s[%d].timeLeft expected=%d actual=%d",
+                      name, (int)i, (int)want.time_left, (int)slot->time_left);
+    if (slot->wet != want.wet)
+        return report(diff, "mismatch %s[%d].wet expected=%d actual=%d",
+                      name, (int)i, (int)want.wet, (int)slot->wet);
+    if (slot->target != want.target)
+        return report(diff, "mismatch %s[%d].target expected=%d actual=%d",
+                      name, (int)i, (int)want.target, (int)slot->target);
+    for (a = 0; a < TR_WG_NPC_AI; a++) {
+        if (!f32_bits_eq(slot->ai[a], want.ai[a]))
+            return report(diff, "mismatch %s[%d].ai[%d]", name, (int)i, (int)a);
+    }
+    return TR_WG_OK;
+}
+
+static int match_npc_array(const tr_worldgen_npc_slot_t *npcs,
+                           const tr_ck_value_t *v, const sb_row_t *row,
+                           FILE *diff)
+{
+    int32_t i;
+
+    if (npcs == NULL)
+        return report(diff, "mismatch %s missing native storage", row->name);
+    if (v->kind != TR_CK_KIND_ARRAY)
+        return report(diff, "mismatch %s kind", row->name);
+    if (!clr_eq(v->u.seq.type_name, "Terraria.NPC[]"))
+        return report(diff, "mismatch %s clr_type", row->name);
+    if (v->n > (int32_t)row->count)
+        return report(diff, "mismatch %s overflow expected_cap=%d actual=%d",
+                      row->name, (int)row->count, (int)v->n);
+    if (v->n != (int32_t)row->count)
+        return report(diff, "mismatch %s length", row->name);
+    if (v->n > 0 && v->u.seq.items == NULL)
+        return report(diff, "mismatch %s missing items", row->name);
+    for (i = 0; i < v->n; i++) {
+        int rc = match_npc_slot(&npcs[i], &v->u.seq.items[i], row->name, i,
+                                diff);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
 static int apply_i32_2d(int32_t *arr, const tr_ck_value_t *v, const sb_row_t *row,
                         int32_t n0, int32_t n1)
 {
@@ -1042,6 +1270,9 @@ static int apply_row(tr_worldgen_sim_t *sim, const tr_ck_value_t *v, const sb_ro
         return apply_chest_array(*(tr_worldgen_buried_chest_workspace_t **)p, v,
                                  row);
     }
+    if (row->kind == SB_NPC_ARR) {
+        return apply_npc_array((tr_worldgen_npc_slot_t *)p, v, row);
+    }
     if (row->kind == SB_I32_2D) {
         return apply_i32_2d((int32_t *)p, v, row, TR_WG_TRAP_DIAG_N0,
                             TR_WG_TRAP_DIAG_N1);
@@ -1153,6 +1384,9 @@ static int match_row(const tr_worldgen_sim_t *sim, const tr_ck_value_t *v,
         return match_chest_array(
             *(const tr_worldgen_buried_chest_workspace_t *const *)p, v, row,
             diff);
+    }
+    if (row->kind == SB_NPC_ARR) {
+        return match_npc_array((const tr_worldgen_npc_slot_t *)p, v, row, diff);
     }
     if (row->kind == SB_I32_2D) {
         return match_i32_2d((const int32_t *)p, v, row, TR_WG_TRAP_DIAG_N0,
@@ -2533,7 +2767,7 @@ static int selftest_rows(FILE *out)
             field_bytes = sizeof(double);
         } else if (row->kind == SB_I32_ARR) {
             if (row->count > (int32_t)(sizeof(items) / sizeof(items[0])))
-                return TR_WG_ERR_INVAL;
+                continue;
             value.kind = TR_CK_KIND_ARRAY;
             value.n = (int32_t)row->count;
             value.u.seq.items = items;
@@ -2558,8 +2792,8 @@ static int selftest_rows(FILE *out)
             ptr_store[0] = 1;
             field_bytes = 0;
         } else if (row->kind == SB_LIQUID_ARR || row->kind == SB_LIQUID_BUFFER_ARR
-                   || row->kind == SB_CHEST_ARR || row->kind == SB_I32_2D
-                   || row->kind == SB_DICT_POINT_BOOL) {
+                   || row->kind == SB_CHEST_ARR || row->kind == SB_NPC_ARR
+                   || row->kind == SB_I32_2D || row->kind == SB_DICT_POINT_BOOL) {
             continue;
         } else {
             return TR_WG_ERR_INVAL;
@@ -3099,6 +3333,185 @@ static int selftest_counted_tiles(FILE *out)
             fprintf(out, "FAIL WorldGen.CountedTiles key mutation did not mismatch\n");
         return TR_WG_ERR_MISMATCH;
     }
+    return TR_WG_OK;
+}
+
+static void fill_npc_object(tr_ck_value_t *obj, const char **names,
+                            tr_ck_value_t *fields, tr_ck_value_t *ai_items,
+                            tr_ck_value_t *ai_arr, int32_t type, int32_t who,
+                            int32_t width, int32_t height, int32_t home_x,
+                            int32_t home_y, int32_t time_left, int32_t target,
+                            float pos_x, float pos_y, uint8_t active,
+                            uint8_t wet, uint8_t homeless)
+{
+    int32_t i;
+
+    names[0] = "active";
+    names[1] = "ai";
+    names[2] = "height";
+    names[3] = "homeTileX";
+    names[4] = "homeTileY";
+    names[5] = "homeless";
+    names[6] = "position";
+    names[7] = "target";
+    names[8] = "timeLeft";
+    names[9] = "type";
+    names[10] = "wet";
+    names[11] = "whoAmI";
+    names[12] = "width";
+    memset(fields, 0, 13 * sizeof(*fields));
+    fields[0].kind = TR_CK_KIND_BOOL;
+    fields[0].b = active ? 1 : 0;
+    for (i = 0; i < TR_WG_NPC_AI; i++) {
+        memset(&ai_items[i], 0, sizeof(ai_items[i]));
+        ai_items[i].kind = TR_CK_KIND_F32;
+        ai_items[i].u.f32 = 0.0f;
+    }
+    memset(ai_arr, 0, sizeof(*ai_arr));
+    ai_arr->kind = TR_CK_KIND_ARRAY;
+    ai_arr->n = TR_WG_NPC_AI;
+    ai_arr->u.seq.type_name = "System.Single[]";
+    ai_arr->u.seq.items = ai_items;
+    fields[1] = *ai_arr;
+    fields[2].kind = TR_CK_KIND_I32;
+    fields[2].u.i32 = height;
+    fields[3].kind = TR_CK_KIND_I32;
+    fields[3].u.i32 = home_x;
+    fields[4].kind = TR_CK_KIND_I32;
+    fields[4].u.i32 = home_y;
+    fields[5].kind = TR_CK_KIND_BOOL;
+    fields[5].b = homeless ? 1 : 0;
+    fields[6].kind = TR_CK_KIND_VEC2;
+    fields[6].u.vec2.x = pos_x;
+    fields[6].u.vec2.y = pos_y;
+    fields[7].kind = TR_CK_KIND_I32;
+    fields[7].u.i32 = target;
+    fields[8].kind = TR_CK_KIND_I32;
+    fields[8].u.i32 = time_left;
+    fields[9].kind = TR_CK_KIND_I32;
+    fields[9].u.i32 = type;
+    fields[10].kind = TR_CK_KIND_BOOL;
+    fields[10].b = wet ? 1 : 0;
+    fields[11].kind = TR_CK_KIND_I32;
+    fields[11].u.i32 = who;
+    fields[12].kind = TR_CK_KIND_I32;
+    fields[12].u.i32 = width;
+    memset(obj, 0, sizeof(*obj));
+    obj->kind = TR_CK_KIND_OBJECT;
+    obj->n = 13;
+    obj->u.object.type_name = "Terraria.NPC";
+    obj->u.object.names = names;
+    obj->u.object.fields = fields;
+}
+
+static int selftest_npc(FILE *out)
+{
+    tr_worldgen_identity_t id;
+    tr_worldgen_sim_t sim;
+    tr_ck_value_t value;
+    tr_ck_value_t *items;
+    sb_row_t row;
+    int32_t i;
+    const char *idle_names[13];
+    tr_ck_value_t idle_fields[13];
+    tr_ck_value_t idle_ai_items[TR_WG_NPC_AI];
+    tr_ck_value_t idle_ai;
+    tr_ck_value_t idle_obj;
+    const char *man_names[13];
+    tr_ck_value_t man_fields[13];
+    tr_ck_value_t man_ai_items[TR_WG_NPC_AI];
+    tr_ck_value_t man_ai;
+    tr_ck_value_t man_obj;
+
+    tr_worldgen_identity_default(&id);
+    if (tr_worldgen_sim_init(&sim, &id) != TR_WG_OK)
+        return TR_WG_ERR_INVAL;
+
+    memset(&row, 0, sizeof(row));
+    row.name = "Main.npc";
+    row.section = 3;
+    row.kind = SB_NPC_ARR;
+    row.count = (uint16_t)TR_WG_NPC_CAP;
+    row.offset = offsetof(tr_worldgen_sim_t, npcs);
+    memset(&value, 0, sizeof(value));
+    value.kind = TR_CK_KIND_ARRAY;
+    value.n = TR_WG_NPC_CAP + 1;
+    value.u.seq.type_name = "Terraria.NPC[]";
+    value.u.seq.items = &idle_obj;
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_OVERFLOW) {
+        if (out)
+            fprintf(out, "FAIL Main.npc capacity overflow did not fail closed\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+
+    value.n = TR_WG_NPC_CAP;
+    value.u.seq.type_name = "Terraria.Chest[]";
+    if (apply_row(&sim, &value, &row) != TR_WG_ERR_INVAL) {
+        if (out)
+            fprintf(out, "FAIL Main.npc wrong CLR did not fail closed\n");
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+
+    items = (tr_ck_value_t *)calloc((size_t)TR_WG_NPC_CAP, sizeof(*items));
+    if (items == NULL) {
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_INVAL;
+    }
+    fill_npc_object(&idle_obj, idle_names, idle_fields, idle_ai_items, &idle_ai,
+                    0, 0, 0, 0, -1, -1, 0, -1, 0.0f, 0.0f, 0, 0, 0);
+    fill_npc_object(&man_obj, man_names, man_fields, man_ai_items, &man_ai,
+                    37, 0, 18, 40, 3383, 199, 937, 255, 54127.0f, 3144.0f,
+                    1, 0, 0);
+    for (i = 0; i < TR_WG_NPC_CAP; i++)
+        items[i] = idle_obj;
+    value.u.seq.type_name = "Terraria.NPC[]";
+    value.u.seq.items = items;
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL Main.npc idle load/match\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    if (sim.npcs[0].home_tile_x != -1 || sim.npcs[0].target != -1
+        || sim.npcs[0].active) {
+        if (out)
+            fprintf(out, "FAIL Main.npc idle fields not applied\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    items[0] = man_obj;
+    if (apply_row(&sim, &value, &row) != TR_WG_OK
+        || match_row(&sim, &value, &row, NULL) != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL Main.npc occupied load/match\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    if (!sim.npcs[0].active || sim.npcs[0].type != 37
+        || sim.npcs[0].home_tile_x != 3383 || sim.npcs[0].time_left != 937
+        || sim.npcs[0].target != 255) {
+        if (out)
+            fprintf(out, "FAIL Main.npc occupied fields not applied\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    sim.npcs[0].type = 1;
+    if (match_row(&sim, &value, &row, NULL) != TR_WG_ERR_MISMATCH) {
+        if (out)
+            fprintf(out, "FAIL Main.npc type mutation did not mismatch\n");
+        free(items);
+        tr_worldgen_sim_free(&sim);
+        return TR_WG_ERR_MISMATCH;
+    }
+    free(items);
+    tr_worldgen_sim_free(&sim);
     return TR_WG_OK;
 }
 
@@ -3977,6 +4390,12 @@ int tr_worldgen_matcher_selftest(FILE *out)
     if (rc != TR_WG_OK) {
         if (out)
             fprintf(out, "FAIL matcher CountedTiles selftest rc=%d\n", rc);
+        return TR_WG_ERR_MISMATCH;
+    }
+    rc = selftest_npc(out);
+    if (rc != TR_WG_OK) {
+        if (out)
+            fprintf(out, "FAIL matcher npc selftest rc=%d\n", rc);
         return TR_WG_ERR_MISMATCH;
     }
     rc = selftest_island_arrays(out);

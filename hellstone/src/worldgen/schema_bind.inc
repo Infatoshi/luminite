@@ -16,7 +16,8 @@ enum {
     SB_LIQUID_BUFFER_ARR = 9,
     SB_CHEST_ARR = 10,
     SB_I32_2D = 11,
-    SB_DICT_POINT_BOOL = 12
+    SB_DICT_POINT_BOOL = 12,
+    SB_NPC_ARR = 13
 };
 
 typedef struct {
@@ -130,10 +131,20 @@ static const sb_row_t k_schema_bind[] = {
     {"GenVars.crackedType", 1, SB_U16, 0, SB_OFF(cracked_type)},
     {"GenVars.crimsonLeft", 1, SB_BOOL, 0, SB_OFF(crimson_left)},
     {"GenVars.dEnteranceX", 1, SB_I32, 0, SB_OFF(d_enterance_x)},
+    {"GenVars.DDoorPos", 1, SB_I32_ARR, TR_WG_DDOOR_CAP, SB_OFF(d_door_pos)},
+    {"GenVars.DDoorX", 1, SB_I32_ARR, TR_WG_DDOOR_CAP, SB_OFF(d_door_x)},
+    {"GenVars.DDoorY", 1, SB_I32_ARR, TR_WG_DDOOR_CAP, SB_OFF(d_door_y)},
     {"GenVars.dMaxX", 1, SB_I32, 0, SB_OFF(d_max_x)},
     {"GenVars.dMaxY", 1, SB_I32, 0, SB_OFF(d_max_y)},
     {"GenVars.dMinX", 1, SB_I32, 0, SB_OFF(d_min_x)},
     {"GenVars.dMinY", 1, SB_I32, 0, SB_OFF(d_min_y)},
+    {"GenVars.dRoomB", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_b)},
+    {"GenVars.dRoomL", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_l)},
+    {"GenVars.dRoomR", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_r)},
+    {"GenVars.dRoomSize", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_size)},
+    {"GenVars.dRoomT", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_t)},
+    {"GenVars.dRoomX", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_x)},
+    {"GenVars.dRoomY", 1, SB_I32_ARR, TR_WG_DROOM_CAP, SB_OFF(d_room_y)},
     {"GenVars.dSurface", 1, SB_BOOL, 0, SB_OFF(d_surface)},
     {"GenVars.desertHiveHigh", 1, SB_I32, 0, SB_OFF(desert_hive_high)},
     {"GenVars.desertHiveLeft", 1, SB_I32, 0, SB_OFF(desert_hive_left)},
@@ -141,6 +152,8 @@ static const sb_row_t k_schema_bind[] = {
     {"GenVars.desertHiveRight", 1, SB_I32, 0, SB_OFF(desert_hive_right)},
     {"GenVars.dungeonLake", 1, SB_BOOL, 0, SB_OFF(dungeon_lake)},
     {"GenVars.dungeonLocation", 1, SB_I32, 0, SB_OFF(dungeon_location)},
+    {"GenVars.dungeonPlatformX", 1, SB_I32_ARR, TR_WG_DPLATFORM_CAP, SB_OFF(dungeon_platform_x)},
+    {"GenVars.dungeonPlatformY", 1, SB_I32_ARR, TR_WG_DPLATFORM_CAP, SB_OFF(dungeon_platform_y)},
     {"GenVars.dungeonSide", 1, SB_I32, 0, SB_OFF(dungeon_side)},
     {"GenVars.dungeonX", 1, SB_I32, 0, SB_OFF(dungeon_x)},
     {"GenVars.dungeonY", 1, SB_I32, 0, SB_OFF(dungeon_y)},
@@ -242,6 +255,7 @@ static const sb_row_t k_schema_bind[] = {
     {"Main.liquid", 4, SB_LIQUID_ARR, TR_WG_LIQUID_CAP, SB_OFF(liquids)},
     {"Main.liquidBuffer", 4, SB_LIQUID_BUFFER_ARR, TR_WG_LIQUID_BUFFER_CAP, SB_OFF(liquid_buffer)},
     {"Main.chest", 3, SB_CHEST_ARR, TR_WG_CHEST_CAP, SB_OFF(chests)},
+    {"Main.npc", 3, SB_NPC_ARR, TR_WG_NPC_CAP, SB_OFF(npcs)},
     {"WorldGen._genRandSeed", 5, SB_I32, 0, SB_OFF(gen_rand_seed)},
     {"WorldGen._lastSeed", 5, SB_I32, 0, SB_OFF(last_seed)},
 };
