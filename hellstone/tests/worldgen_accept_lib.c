@@ -1650,13 +1650,32 @@ int tr_wg_accept_validate(const tr_wg_accept_config_t *config, FILE *err)
     if (config->fixture[config->end][0] == '\0')
         return (fail_config(err, "missing fixture", "isolated output"),
                 TR_WG_ACCEPT_CONFIG);
-    if (config->start > 0 && config->fixture[0][0] == '\0')
-        return (fail_config(err, "missing fixture", "prefix input"),
-                TR_WG_ACCEPT_CONFIG);
-    if (prefix_end != 0 && prefix_end != config->start
-        && config->fixture[prefix_end][0] == '\0')
-        return (fail_config(err, "missing fixture", "prefix output"),
-                TR_WG_ACCEPT_CONFIG);
+    if (!config->isolated_only) {
+        if (config->start > 0 && config->fixture[0][0] == '\0')
+            return (fail_config(err, "missing fixture", "prefix input"),
+                    TR_WG_ACCEPT_CONFIG);
+        if (prefix_end != 0 && prefix_end != config->start
+            && config->fixture[prefix_end][0] == '\0') {
+            int synthesized = 0;
+            if (config->fixture[0][0] != '\0') {
+                const char *slash = strrchr(config->fixture[0], '/');
+                if (slash != NULL) {
+                    char synth[TR_WG_ACCEPT_PATH_CAP];
+                    int n = snprintf(synth, sizeof(synth), "%.*s/b%03d",
+                                     (int)(slash - config->fixture[0]),
+                                     config->fixture[0], (int)prefix_end);
+                    if (n > 0 && (size_t)n < sizeof(synth) && fixture_exists(synth)) {
+                        (void)snprintf(((tr_wg_accept_config_t *)config)->fixture[prefix_end],
+                                       sizeof(config->fixture[prefix_end]), "%s", synth);
+                        synthesized = 1;
+                    }
+                }
+            }
+            if (!synthesized)
+                return (fail_config(err, "missing fixture", "prefix output"),
+                        TR_WG_ACCEPT_CONFIG);
+        }
+    }
 
     for (i = 0; i < TR_WG_ACCEPT_BOUNDARIES; i++) {
         char key[40];

@@ -63,6 +63,7 @@
 #include "terraria/worldgen_pass_073_hellforge.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
+#include "terraria/worldgen_pass_061_surface_chests.h"
 #include "terraria/worldgen_pass_062_jungle_chests_placement.h"
 #include "terraria/worldgen_pass_065_gem_caves.h"
 
@@ -582,6 +583,7 @@ static void ensure_table(void)
     g_table[56].fn = tr_worldgen_pass_056_ice;
     g_table[52].fn = pass_052_oasis;
     g_table[53].fn = tr_worldgen_pass_053_shell_piles;
+    g_table[61].fn = tr_worldgen_pass_061_surface_chests;
     g_table[62].fn = tr_worldgen_pass_062_jungle_chests_placement;
     g_table[64].fn = pass_064_spider_caves;
     g_table[72].fn = tr_worldgen_pass_072_pots;
