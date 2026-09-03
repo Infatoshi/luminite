@@ -109,6 +109,7 @@ cases=(
     "worldgen_pass_053_shell_piles|root|worldgen_pass_053_shell_piles_test"
     "worldgen_pass_061_surface_chests|root|worldgen_pass_061_surface_chests_test"
     "worldgen_pass_062_jungle_chests_placement|root|worldgen_pass_062_jungle_chests_placement_test"
+    "worldgen_pass_063_water_chests|root|worldgen_pass_063_water_chests_test"
     "worldgen_pass_064_spider_caves|root|worldgen_pass_064_spider_caves_test"
     "worldgen_pass_072_pots|root|worldgen_pass_072_pots_test"
     "worldgen_pass_073_hellforge|root|worldgen_pass_073_hellforge_test"
