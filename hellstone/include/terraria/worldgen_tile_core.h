@@ -119,4 +119,12 @@ int tr_worldgen_place_small_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                  int32_t x_style, int32_t y_style,
                                  uint16_t type);
 
+/*
+ * WorldGen.PlacePot. Returns 1 if placed (oracle true), 0 if not placed
+ * (oracle false), negative on fatal error.
+ * WorldGen.cs:38872-38912.
+ */
+int tr_worldgen_place_pot(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                          uint16_t type, int32_t style);
+
 #endif

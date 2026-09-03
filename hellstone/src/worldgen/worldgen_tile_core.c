@@ -18,6 +18,7 @@ enum {
     SITE_PT_DOOR = 5724,
     SITE_PT_EXPOSED_GEM_FRAME_Y = 5725,
     SITE_TF_EXPOSED_GEM_VAR = 5726,
+    SITE_PT_POT_FRAME = 5727,
     TR_TILE_CLOSED_DOOR = 10,
     TR_TILE_CLAY = 40,
     TR_TILE_MUD = 59,
@@ -5407,5 +5408,76 @@ int tr_worldgen_place_small_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         write_tile_frame(w, i, j, type, frame_x, frame_y);
         return 1;
     }
+    return 0;
+}
+
+/* WorldGen.cs 38872-38912 PlacePot. */
+int tr_worldgen_place_pot(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                          uint16_t type, int32_t style)
+{
+    tr_world_t *w;
+    int flag;
+    int32_t i;
+    int32_t num;
+    int32_t k;
+    int32_t l;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    w = sim->world;
+    flag = 1;
+    if (sim->identity.remix
+        && (double)x > (double)max_x(sim) * 0.48
+        && (double)x < (double)max_x(sim) * 0.52
+        && y > max_y(sim) - 220)
+        flag = 0;
+
+    for (i = x; i < x + 2; i++) {
+        int32_t j;
+        size_t below;
+        int solid;
+
+        for (j = y - 1; j < y + 1; j++) {
+            if (!in_array(w, i, j))
+                return 0;
+            if (active_at(w, tr_tile_id(w, i, j)))
+                flag = 0;
+        }
+        if (!in_array(w, i, y + 1))
+            return 0;
+        below = tr_tile_id(w, i, y + 1);
+        solid = tr_worldgen_tile_solid(sim, (int32_t)w->tile_type[below]);
+        if (solid < 0)
+            solid = tr_worldgen_tbl_solid((int32_t)w->tile_type[below]);
+        if (!nactive_at(w, below) || half_at(w, below) || slope_at(w, below) != 0
+            || !solid)
+            flag = 0;
+    }
+
+    if (flag) {
+        num = tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_POT_FRAME) * 36;
+        for (k = 0; k < 2; k++) {
+            for (l = -1; l < 1; l++) {
+                int32_t num2 = k * 18 + num;
+                int32_t num3 = (l + 1) * 18;
+                int32_t tx = x + k;
+                int32_t ty = y + l;
+                size_t id;
+
+                if (!in_array(w, tx, ty))
+                    return 0;
+                id = tr_tile_id(w, tx, ty);
+                w->tile_type[id] = type;
+                w->state[id].bits |= TR_STATE_ACTIVE;
+                w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+                w->state[id].frame_x = (int16_t)num2;
+                w->state[id].frame_y = (int16_t)(num3 + style * 36);
+            }
+        }
+        return 1;
+    }
+
     return 0;
 }
