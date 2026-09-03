@@ -2,6 +2,7 @@
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
 
 #include <stdio.h>
@@ -37,6 +38,11 @@ static int phase_world_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_world(sim);
 }
 
+static int phase_projectile_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    return tr_tick_phase_projectile(sim, slot);
+}
+
 static const tr_tick_phase_info_t k_phases[] = {
     {"player", "player", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_PLAYERS,
      TR_TICK_PHASE_BODY, phase_player_wrap},
@@ -46,7 +52,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"gore", "gore", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_GORE,
      TR_TICK_PHASE_STUB, NULL},
     {"projectile", "projectile[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_PROJECTILES,
-     TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_PHASE_BODY, phase_projectile_wrap},
     {"item", "item[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,
      TR_TICK_PHASE_BODY, tr_tick_phase_item},
     {"dust", "dust", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},

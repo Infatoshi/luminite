@@ -1,0 +1,17 @@
+#ifndef TERRARIA_PROJECTILE_PROJECTILE_H
+#define TERRARIA_PROJECTILE_PROJECTILE_H
+
+#include "terraria/tick_sim.h"
+
+/*
+ * Projectile.Update phase for Type B tick fixtures.
+ * Census: out/cs/tick/census-v1/phases.json name=projectile, Main.cs 15376-15392,
+ * body Projectile.Update at Projectile.cs 12986-13500.
+ *
+ * Lane projectile-update owns restored vanilla projectiles that this
+ * fixture reaches. Unknown types or aiStyles fail closed.
+ */
+
+int tr_tick_phase_projectile(tr_tick_sim_t *sim, int32_t slot);
+
+#endif

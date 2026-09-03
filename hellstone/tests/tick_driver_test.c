@@ -45,7 +45,7 @@ int main(void)
     rc = tr_tick_phase_run(NULL, "player", TR_TICK_SLOT_NONE);
     check(rc == TR_TICK_ERR_ARG, "player requires sim");
     rc = tr_tick_phase_run(NULL, "projectile[0]", TR_TICK_SLOT_NONE);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "unimplemented projectile");
+    check(rc == TR_TICK_ERR_ARG, "projectile requires sim");
     rc = tr_tick_phase_resolve("world", TR_TICK_SLOT_NONE, &info, &slot);
     check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "world implemented");
     rc = tr_tick_phase_resolve("time", 0, &info, &slot);
