@@ -60,6 +60,7 @@
 #include "terraria/worldgen_pass_053_shell_piles.h"
 #include "terraria/worldgen_pass_063_water_chests.h"
 #include "terraria/worldgen_pass_064_spider_caves.h"
+#include "terraria/worldgen_pass_066_moss.h"
 #include "terraria/worldgen_pass_072_pots.h"
 #include "terraria/worldgen_pass_073_hellforge.h"
 #include "terraria/worldgen_pass_059_statues.h"
@@ -163,6 +164,15 @@ static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
     return tr_worldgen_pass_064_spider_caves(sim, &ws);
+}
+
+static int pass_066_moss(tr_worldgen_sim_t *sim)
+{
+    static tr_worldgen_moss_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    return tr_worldgen_pass_066_moss(sim, &ws);
 }
 
 static int pass_049_jungle_chests(tr_worldgen_sim_t *sim)
@@ -588,6 +598,7 @@ static void ensure_table(void)
     g_table[62].fn = tr_worldgen_pass_062_jungle_chests_placement;
     g_table[63].fn = tr_worldgen_pass_063_water_chests;
     g_table[64].fn = pass_064_spider_caves;
+    g_table[66].fn = pass_066_moss;
     g_table[72].fn = tr_worldgen_pass_072_pots;
     g_table[73].fn = tr_worldgen_pass_073_hellforge;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;

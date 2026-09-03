@@ -339,6 +339,8 @@ int tr_worldgen_sim_apply_prepare_defaults(tr_worldgen_sim_t *sim)
     sim->shell_start_x_right = 0;
     sim->shell_start_y_right = 0;
     sim->num_pyr = 0;
+    sim->moss_tile = 179;
+    sim->moss_wall = 54;
     sim->jungle_min_x = -1;
     sim->jungle_max_x = -1;
     sim->snow_top = 0;

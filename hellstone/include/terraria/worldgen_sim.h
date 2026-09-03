@@ -369,6 +369,10 @@ typedef struct tr_worldgen_sim {
     int32_t d_door_y[TR_WG_DDOOR_CAP];
     int32_t d_door_pos[TR_WG_DDOOR_CAP];
     uint16_t cracked_type;
+    uint16_t moss_tile;
+    uint16_t moss_wall;
+    uint16_t neon_moss_type;
+    int32_t moss_type[3];
     bool dungeon_lake;
     bool d_surface;
     double dx_strength1;

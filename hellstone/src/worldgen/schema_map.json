@@ -629,11 +629,25 @@
       "field": "merge_up"
     },
     {
+      "name": "WorldGen.mossType",
+      "section": 0,
+      "kind": "SB_I32_ARR",
+      "count": "3",
+      "field": "moss_type"
+    },
+    {
       "name": "WorldGen.mushroomBG",
       "section": 0,
       "kind": "SB_I32",
       "count": "0",
       "field": "mushroom_bg"
+    },
+    {
+      "name": "WorldGen.neonMossType",
+      "section": 0,
+      "kind": "SB_U16",
+      "count": "0",
+      "field": "neon_moss_type"
     },
     {
       "name": "WorldGen.noTileActions",
@@ -1299,6 +1313,20 @@
       "kind": "SB_I32_PTR_ARR",
       "count": "TR_WG_MCAVE_CAP",
       "field": "m_cave_y"
+    },
+    {
+      "name": "GenVars.mossTile",
+      "section": 1,
+      "kind": "SB_U16",
+      "count": "0",
+      "field": "moss_tile"
+    },
+    {
+      "name": "GenVars.mossWall",
+      "section": 1,
+      "kind": "SB_U16",
+      "count": "0",
+      "field": "moss_wall"
     },
     {
       "name": "GenVars.mudWall",
@@ -2102,6 +2130,14 @@
       "section": 1
     },
     {
+      "name": "GenVars.mossTile",
+      "section": 1
+    },
+    {
+      "name": "GenVars.mossWall",
+      "section": 1
+    },
+    {
       "name": "GenVars.mudWall",
       "section": 1
     },
@@ -2630,7 +2666,15 @@
       "section": 0
     },
     {
+      "name": "WorldGen.mossType",
+      "section": 0
+    },
+    {
       "name": "WorldGen.mushroomBG",
+      "section": 0
+    },
+    {
+      "name": "WorldGen.neonMossType",
       "section": 0
     },
     {
@@ -3942,15 +3986,7 @@
       "section": 0
     },
     {
-      "name": "WorldGen.mossType",
-      "section": 0
-    },
-    {
       "name": "WorldGen.mysticLogsEvent",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.neonMossType",
       "section": 0
     },
     {
@@ -4019,14 +4055,6 @@
     },
     {
       "name": "GenVars.dRoomTreasure",
-      "section": 1
-    },
-    {
-      "name": "GenVars.mossTile",
-      "section": 1
-    },
-    {
-      "name": "GenVars.mossWall",
       "section": 1
     },
     {
