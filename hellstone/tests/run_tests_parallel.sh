@@ -111,6 +111,7 @@ cases=(
     "worldgen_pass_073_hellforge|root|worldgen_pass_073_hellforge_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
+    "worldgen_pass_065_gem_caves|root|worldgen_pass_065_gem_caves_test"
     "worldgen_audit_registered|hellstone|worldgen_audit_registered_test"
     "worldgen_grow_tree|root|worldgen_grow_tree_test"
     "worldgen_chasm_runner|root|worldgen_chasm_runner_test"

@@ -2586,6 +2586,10 @@
       "section": 0
     },
     {
+      "name": "WorldGen.gem",
+      "section": 0
+    },
+    {
       "name": "WorldGen.gen",
       "section": 0
     },
@@ -3907,10 +3911,6 @@
     },
     {
       "name": "WorldGen.fossilBreak",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.gem",
       "section": 0
     },
     {

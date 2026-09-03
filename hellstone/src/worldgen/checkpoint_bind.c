@@ -80,7 +80,16 @@ static int bound_name(const char *name, int section)
             return 1;
     }
     if (section == 0 && (strcmp(name, "Main.tileSolid") == 0
-                         || strcmp(name, "WorldGen.TreeTops") == 0))
+                         || strcmp(name, "WorldGen.TreeTops") == 0
+                         || strcmp(name, "WorldGen.CountedTiles") == 0
+                         || strcmp(name, "WorldGen.gem") == 0
+                         || strcmp(name, "WorldGen.iceCount") == 0
+                         || strcmp(name, "WorldGen.maxTileCount") == 0
+                         || strcmp(name, "WorldGen.numTileCount") == 0
+                         || strcmp(name, "WorldGen.rockCount") == 0
+                         || strcmp(name, "WorldGen.shroomCount") == 0
+                         || strcmp(name, "WorldGen.lavaCount") == 0
+                         || strcmp(name, "WorldGen.sandCount") == 0))
         return 1;
     if (section == 1 && (strcmp(name, "GenVars.hellChestItem") == 0
                          || strcmp(name, "GenVars.statueList") == 0

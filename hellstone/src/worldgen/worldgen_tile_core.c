@@ -16,6 +16,8 @@ enum {
     SITE_PT_TIGHT_VAR = 5722,
     SITE_PO_485_MAIN = 5723,
     SITE_PT_DOOR = 5724,
+    SITE_PT_EXPOSED_GEM_FRAME_Y = 5725,
+    SITE_TF_EXPOSED_GEM_VAR = 5726,
     TR_TILE_CLOSED_DOOR = 10,
     TR_TILE_CLAY = 40,
     TR_TILE_MUD = 59,
@@ -3807,6 +3809,100 @@ static int check_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t y)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 60425-60443: Main.tileSolid[type] && !Main.tileSolidTop[type]. */
+static int is_tile_solid_not_top(const tr_worldgen_sim_t *sim, int32_t type)
+{
+    int s;
+
+    s = tr_worldgen_tile_solid(sim, type);
+    if (s < 0)
+        s = tr_worldgen_tbl_solid(type);
+    if (!s)
+        return 0;
+    if (sim->tile_solid_top != NULL && type >= 0 && type < sim->tile_solid_top_len)
+        return !sim->tile_solid_top[type];
+    return !tr_worldgen_tbl_solid_top(type);
+}
+
+/* WorldGen.cs TileFrame 60401-60449, case 178. */
+static int check_exposed_gem(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num15 = -1;
+    int32_t num16 = -1;
+    int32_t num17 = -1;
+    int32_t num18 = -1;
+    int16_t num19;
+    int32_t roll;
+    int rc;
+
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+
+    if (in_array(w, i, j - 1)) {
+        size_t up = tr_tile_id(w, i, j - 1);
+        int32_t sl = slope_at(w, up);
+
+        if (nactive_at(w, up) && !(sl == 3 || sl == 4))
+            num16 = (int32_t)w->tile_type[up];
+    }
+
+    if (in_array(w, i, j + 1)) {
+        size_t down = tr_tile_id(w, i, j + 1);
+        int32_t sl = slope_at(w, down);
+
+        if (nactive_at(w, down) && !half_at(w, down) && !(sl == 1 || sl == 2))
+            num15 = (int32_t)w->tile_type[down];
+    }
+
+    if (in_array(w, i - 1, j)) {
+        size_t left = tr_tile_id(w, i - 1, j);
+        int32_t sl = slope_at(w, left);
+
+        if (nactive_at(w, left) && !half_at(w, left) && !(sl == 1 || sl == 3))
+            num17 = (int32_t)w->tile_type[left];
+    }
+
+    if (in_array(w, i + 1, j)) {
+        size_t right = tr_tile_id(w, i + 1, j);
+        int32_t sl = slope_at(w, right);
+
+        if (nactive_at(w, right) && !half_at(w, right) && !(sl == 2 || sl == 4))
+            num18 = (int32_t)w->tile_type[right];
+    }
+
+    if (num17 == 10)
+        num17 = -1;
+    if (num18 == 10)
+        num18 = -1;
+
+    roll = tr_rng_next_max(&sim->gen_rand, 3, SITE_TF_EXPOSED_GEM_VAR);
+    num19 = (int16_t)(roll * 18);
+
+    if (num15 >= 0 && is_tile_solid_not_top(sim, num15)) {
+        if (w->state[id].frame_y < 0 || w->state[id].frame_y > 36)
+            w->state[id].frame_y = num19;
+    } else if (num17 >= 0 && is_tile_solid_not_top(sim, num17)) {
+        if (w->state[id].frame_y < 108 || w->state[id].frame_y > 144)
+            w->state[id].frame_y = (int16_t)(108 + num19);
+    } else if (num18 >= 0 && is_tile_solid_not_top(sim, num18)) {
+        if (w->state[id].frame_y < 162 || w->state[id].frame_y > 198)
+            w->state[id].frame_y = (int16_t)(162 + num19);
+    } else if (num16 >= 0 && is_tile_solid_not_top(sim, num16)) {
+        if (w->state[id].frame_y < 54 || w->state[id].frame_y > 90)
+            w->state[id].frame_y = (int16_t)(54 + num19);
+    } else {
+        rc = tr_worldgen_kill_tile_basic(sim, i, j);
+        if (rc == TR_WG_CS_EXCEPTION)
+            rc = TR_WG_OK;
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame);
 
@@ -4025,6 +4121,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_2xX(sim, i, j, num);
         case 165:
             return check_tight(sim, i, j);
+        case 178:
+            return check_exposed_gem(sim, i, j);
         case 485:
             return check_super_485(sim, i, j);
         default:
@@ -4735,6 +4833,7 @@ static int place_tile_type_supported(int32_t num)
     case 19:
     case 77:
     case 162:
+    case 178:
     case 304:
         return 1;
     default:
@@ -4875,6 +4974,22 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         w->tile_type[id] = (uint16_t)num;
         w->state[id].frame_x = 0;
         w->state[id].frame_y = 0;
+        break;
+    case 178:
+        /* WorldGen.cs 43153-43160 case 178. */
+        if (tr_worldgen_solid_tile(sim, i - 1, j, 1) > 0
+            || tr_worldgen_solid_tile(sim, i + 1, j, 1) > 0
+            || tr_worldgen_solid_tile(sim, i, j - 1, 0) > 0
+            || tr_worldgen_solid_tile(sim, i, j + 1, 0) > 0) {
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = (uint16_t)num;
+            w->state[id].frame_x = (int16_t)(style * 18);
+            w->state[id].frame_y = (int16_t)(tr_rng_next_max(&sim->gen_rand, 3,
+                                                             SITE_PT_EXPOSED_GEM_FRAME_Y) * 18);
+            rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+            if (rc < 0)
+                return rc;
+        }
         break;
     case 485:
         placed = place_object_485(sim, i, j, style);

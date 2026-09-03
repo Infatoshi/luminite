@@ -288,7 +288,7 @@ static void test_inval(void)
     ws.max_tile_count = 300;
     check_i32(tr_worldgen_pass_065_gem_caves(NULL, &ws), TR_WG_ERR_INVAL,
               "null sim");
-    check_i32(tr_worldgen_count_tiles(NULL, &ws, 10, 10, 0, 0, &count),
+    check_i32(tr_worldgen_gem_caves_count_tiles(NULL, &ws, 10, 10, 0, 0, &count),
               TR_WG_ERR_INVAL, "count null sim");
     memset(&sim, 0, sizeof(sim));
     check_i32(tr_worldgen_pass_065_gem_caves(&sim, &ws), TR_WG_ERR_INVAL,
@@ -300,7 +300,7 @@ static void test_inval(void)
     sim.identity.max_tiles_x = 0;
     check_i32(tr_worldgen_pass_065_gem_caves(&sim, &ws), TR_WG_ERR_INVAL,
               "max_x 0");
-    check_i32(tr_worldgen_count_tiles(&sim, &ws, 10, 10, 0, 0, NULL),
+    check_i32(tr_worldgen_gem_caves_count_tiles(&sim, &ws, 10, 10, 0, 0, NULL),
               TR_WG_ERR_INVAL, "count null out");
     teardown(&sim, &world);
 }
@@ -333,7 +333,7 @@ static void test_secret(void)
     sim.identity.tenth_anniversary = true;
     check_i32(tr_worldgen_pass_065_gem_caves(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "tenth");
-    check_i32(tr_worldgen_count_tiles(&sim, &ws, 10, 10, 0, 0, &count),
+    check_i32(tr_worldgen_gem_caves_count_tiles(&sim, &ws, 10, 10, 0, 0, &count),
               TR_WG_ERR_UNIMPLEMENTED, "count tenth");
     teardown(&sim, &world);
 }
@@ -372,7 +372,7 @@ static void test_count_tiles(void)
     check(setup_dim(&sim, &world, SMALL_W, SMALL_H) == 0, "count setup");
     fill_all(&world, (uint16_t)TR_TILE_STONE, 1);
     carve_open(&world, 10, 10, 14, 14);
-    check_i32(tr_worldgen_count_tiles(&sim, &ws, 12, 12, 0, 0, &count),
+    check_i32(tr_worldgen_gem_caves_count_tiles(&sim, &ws, 12, 12, 0, 0, &count),
               TR_WG_OK, "count rc");
     check_i32(count, 25, "open 5x5 count");
     check(ws.rock_count > 0, "stone shell counted");

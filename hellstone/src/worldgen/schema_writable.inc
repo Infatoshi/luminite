@@ -209,6 +209,7 @@ static const sb_writable_t k_schema_writable[] = {
     {"WorldGen.crimsonBG", 0},
     {"WorldGen.desertBG", 0},
     {"WorldGen.destroyObject", 0},
+    {"WorldGen.gem", 0},
     {"WorldGen.gen", 0},
     {"WorldGen.generatingWorld", 0},
     {"WorldGen.growGrassUnderground", 0},

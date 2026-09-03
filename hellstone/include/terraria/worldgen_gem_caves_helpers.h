@@ -50,7 +50,7 @@ typedef struct tr_worldgen_gem_caves_workspace {
     int32_t list2_y[TR_GEM_CAVES_LIST_CAP];
 } tr_worldgen_gem_caves_workspace_t;
 
-int tr_worldgen_count_tiles(tr_worldgen_sim_t *sim,
+int tr_worldgen_gem_caves_count_tiles(tr_worldgen_sim_t *sim,
                             tr_worldgen_gem_caves_workspace_t *workspace,
                             int32_t x, int32_t y, int jungle, int lava_ok,
                             int32_t *out_count);

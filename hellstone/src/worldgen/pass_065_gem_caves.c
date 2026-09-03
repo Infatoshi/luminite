@@ -109,6 +109,7 @@ int tr_worldgen_pass_065_gem_caves(tr_worldgen_sim_t *sim,
 
     /* WorldGen.cs 10520-10521: maxTileCount = 300; num509 = maxTilesX * 0.003. */
     workspace->max_tile_count = TR_P65_MAX_TILE_COUNT;
+    sim->max_tile_count = TR_P65_MAX_TILE_COUNT;
     num509 = (double)max_x * 0.003;
     rc = conv_i32(sim->main_rock_layer, &rock_i);
     if (rc != TR_WG_OK)
@@ -135,7 +136,7 @@ int tr_worldgen_pass_065_gem_caves(tr_worldgen_sim_t *sim,
         rc = next_range_or_throw(&sim->gen_rand, y_lo, y_hi, SITE_P65_Y, &y7);
         if (rc != TR_WG_OK)
             return rc;
-        rc = tr_worldgen_count_tiles(sim, workspace, x9, y7, 0, 0, &num512);
+        rc = tr_worldgen_gem_caves_count_tiles(sim, workspace, x9, y7, 0, 0, &num512);
         if (rc != TR_WG_OK)
             return rc;
         while ((num512 >= TR_P65_MAX_TILE_COUNT || num512 < TR_P65_COUNT_LO
@@ -151,7 +152,7 @@ int tr_worldgen_pass_065_gem_caves(tr_worldgen_sim_t *sim,
                                      &y7);
             if (rc != TR_WG_OK)
                 return rc;
-            rc = tr_worldgen_count_tiles(sim, workspace, x9, y7, 0, 0,
+            rc = tr_worldgen_gem_caves_count_tiles(sim, workspace, x9, y7, 0, 0,
                                          &num512);
             if (rc != TR_WG_OK)
                 return rc;
