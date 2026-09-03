@@ -4,6 +4,7 @@
 #include "terraria/world.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_core.h"
+#include "terraria/tables/tile_sets.h"
 
 enum {
     TR_CHECK3X2_TYPE_186 = 186,
@@ -125,7 +126,7 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_ERR_INVAL;
     if (sim->destroy_object)
         return TR_WG_OK;
-    if (type != TR_TILE_LARGE_PILE2 && type != 77)
+    if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     w = sim->world;
@@ -164,13 +165,16 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             flag = 1;
             continue;
         }
-        if (type == TR_TILE_LARGE_PILE2) {
-            if (!in_array(w, k, num8))
-                continue;
-            id = tr_tile_id(w, k, num8);
-            if (!tile_active(w, id))
-                continue;
-            below = (int32_t)w->tile_type[id];
+        if (!in_array(w, k, num8))
+            continue;
+        id = tr_tile_id(w, k, num8);
+        if (!tile_active(w, id))
+            continue;
+        below = (int32_t)w->tile_type[id];
+        if (type == 26) {
+            if (tr_tile_sets_boulders(below))
+                flag = 1;
+        } else if (type == TR_TILE_LARGE_PILE2) {
             switch (num6) {
             case 0:
             case 1:
@@ -227,14 +231,16 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (!flag)
         return TR_WG_OK;
 
-    if (type != TR_TILE_LARGE_PILE2)
+    if (type == 77)
         return TR_WG_ERR_UNIMPLEMENTED;
 
-    if (!in_array(w, i, j))
-        return TR_WG_CS_EXCEPTION;
-    frame_x = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
-    if (frame_x >= 918 && frame_x <= 970)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (type == TR_TILE_LARGE_PILE2) {
+        if (!in_array(w, i, j))
+            return TR_WG_CS_EXCEPTION;
+        frame_x = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
+        if (frame_x >= 918 && frame_x <= 970)
+            return TR_WG_ERR_UNIMPLEMENTED;
+    }
 
     sim->destroy_object = true;
     for (k = num5; k < num5 + 3; k++) {

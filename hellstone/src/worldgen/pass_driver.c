@@ -60,6 +60,7 @@
 #include "terraria/worldgen_pass_053_shell_piles.h"
 #include "terraria/worldgen_pass_064_spider_caves.h"
 #include "terraria/worldgen_pass_073_hellforge.h"
+#include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_065_gem_caves.h"
 
@@ -583,6 +584,7 @@ static void ensure_table(void)
     g_table[73].fn = tr_worldgen_pass_073_hellforge;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
+    g_table[59].fn = tr_worldgen_pass_059_statues;
     g_table[65].fn = pass_065_gem_caves;
     g_table[92].fn = tr_worldgen_pass_mushrooms;
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;

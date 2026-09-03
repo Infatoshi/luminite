@@ -57,6 +57,7 @@ static int expected_supported(int32_t id)
     case 56:
     case 57:
     case 58:
+    case 59:
     case 64:
     case 65:
     case 73:
@@ -127,7 +128,7 @@ static int test_registry(void)
             if (want)
                 supported_count++;
         }
-        CHECK(supported_count == 62);
+        CHECK(supported_count == 63);
     }
     CHECK(tr_worldgen_pass_supported(-1) == 0);
     CHECK(tr_worldgen_pass_supported(107) == 0);
