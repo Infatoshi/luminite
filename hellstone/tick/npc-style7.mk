@@ -1,0 +1,34 @@
+# Old Man aiStyle 7 Type B gate. Included from tick.mk.
+# Does not edit hellstone/Makefile.
+
+NPC_STYLE7_TEST := $(OUT)/npc_style7_test
+NPC_STYLE7_TEST_ASAN := $(OUT)/npc_style7_test.asan
+NPC_STYLE7_CONF_DIR := tick/confs/npc-style7
+NPC_STYLE7_CONFS := $(sort $(wildcard $(NPC_STYLE7_CONF_DIR)/*.conf))
+
+$(NPC_STYLE7_TEST): tests/npc_style7_test.c $(NPC_TICK_SRCS) \
+		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
+		$(TICK_DRIVER_LINK)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/npc_style7_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(NPC_STYLE7_TEST_ASAN): tests/npc_style7_test.c $(NPC_TICK_SRCS) \
+		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
+		$(TICK_DRIVER_LINK)
+	@mkdir -p $(OUT)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Isrc/tick -o $@ tests/npc_style7_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+test-build: $(NPC_STYLE7_TEST)
+
+.PHONY: tick-accept-npc-style7
+
+tick-accept-npc-style7: $(TICK_ACCEPT) $(NPC_STYLE7_TEST)
+	$(NPC_STYLE7_TEST)
+	@if [ -z "$(NPC_STYLE7_CONFS)" ]; then echo "FAIL no npc-style7 confs"; exit 2; fi
+	@here=`pwd`; \
+	for c in $(NPC_STYLE7_CONFS); do \
+		case "$$c" in /*) abs="$$c" ;; *) abs="$$here/$$c" ;; esac; \
+		echo "tick-accept-fast $$abs"; \
+		$(TICK_ACCEPT) --conf "$$abs" || exit 1; \
+	done
+	@echo "PASS tick-accept-npc-style7"

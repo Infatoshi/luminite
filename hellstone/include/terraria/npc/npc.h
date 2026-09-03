@@ -8,7 +8,8 @@
  * Census: out/cs/tick/census-v1/phases.json name=npc, Main.cs 15332-15346,
  * body NPC.UpdateNPC / UpdateNPC_Inner at NPC.cs 73645-73879.
  *
- * Lane npc_style1 owns aiStyle 1 only. Unknown type or aiStyle fail closed.
+ * Lane npc_style1 owns aiStyle 1. Lane npc_style7 owns type 37 / aiStyle 7.
+ * Unknown type or aiStyle fail closed.
  */
 
 int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
@@ -20,6 +21,8 @@ int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_targe
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
 
 int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

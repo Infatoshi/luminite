@@ -4,11 +4,16 @@
 #include "terraria/tick_sim.h"
 
 /*
- * VanillaAI_Inner dispatch for aiStyle 1.
- * Census: out/cs/tick/census-v1/ai_styles.json style=1 method=AI_001_Slimes
- * NPC.cs 13050-13052 and body NPC.cs 45835-46424.
+ * VanillaAI_Inner dispatch for aiStyle 1 and 7.
+ * Census: out/cs/tick/census-v1/ai_styles.json
+ * style=1 method=AI_001_Slimes NPC.cs 13050-13052 / 45835-46424
+ * style=7 method=AI_007_TownEntities NPC.cs 13787-13789 / 39955-42169
  */
 
 int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_style7_supported_type(int32_t type);
+
+int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 #endif

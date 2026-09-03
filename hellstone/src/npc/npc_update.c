@@ -209,6 +209,56 @@ int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 }
 
+int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    /* VanillaFindFrame type 37 idle. NPC.cs 52073 and 52794-52817.
+     * dedServ keeps frame height 1. NPC.cs 50537-50544. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    if (npc->type != 37) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame town type NPC.cs 52073");
+    }
+    if (npc->velocity.y != 0.0f) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame town airborne NPC.cs 52165");
+    }
+    if (npc->direction == 1)
+        npc->sprite_direction = 1;
+    if (npc->direction == -1)
+        npc->sprite_direction = -1;
+    if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame town ai[0] NPC.cs 52176");
+    }
+    if (npc->velocity.x == 0.0f) {
+        npc->frame.y = 0;
+        npc->frame_counter = 0.0;
+    } else {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame town walk NPC.cs 52819");
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    (void)num;
+    return TR_TICK_OK;
+}
+
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int flag;
@@ -231,8 +281,27 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!npc->active)
         return TR_TICK_OK;
     if (npc->town_npc) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented CheckActive townNPC NPC.cs 59233");
+        /* AddIntoPlayersTownNPCSlots. NPC.cs 59353-59359. */
+        rx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)
+                           - (float)sim->world.npc_town_range_x);
+        ry = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)
+                           - (float)sim->world.npc_town_range_y);
+        rw = sim->world.npc_town_range_x * 2;
+        rh = sim->world.npc_town_range_y * 2;
+        n = sim->player_count;
+        if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+        for (i = 0; i < n && i < 255; i++) {
+            tr_tick_player_t *pl = &sim->players[i];
+            int32_t hx;
+            int32_t hy;
+            if (!pl->active)
+                continue;
+            hx = tr_f32_to_i32(pl->position.x);
+            hy = tr_f32_to_i32(pl->position.y);
+            if (rect_intersects(rx, ry, rw, rh, hx, hy, pl->width, pl->height))
+                pl->town_npcs += npc->npc_slots;
+        }
+        return TR_TICK_OK;
     }
     flag = tr_npc_sets_doesnt_despawn_to_inactivity_and_counts_npcslots(npc->type);
     rx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2) - (float)ax);
@@ -495,7 +564,24 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                                 "unimplemented NPC netOffset smoothing NPC.cs 73666");
     }
 
-    /* UpdateAltTexture: townNPC only. NPC.cs 73592. */
+    /* UpdateAltTexture. NPC.cs 73592-73609. */
+    if (npc->town_npc) {
+        int32_t old_alt = npc->alt_texture;
+        int party = (sim->world.birthday_party_genuine_party
+                     || sim->world.birthday_party_manual_party
+                     || npc->force_party_hat_on) ? 1 : 0;
+        if (npc->type == 441 || npc->type == 453 || npc->type == 633)
+            party = 0;
+        npc->alt_texture = 0;
+        if (party)
+            npc->alt_texture = 1;
+        if (npc->type == 633)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented BestiaryGirl altTexture NPC.cs 73604");
+        if (!npc->force_party_hat_on && old_alt != npc->alt_texture)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented altTexture dust RNG NPC.cs 73612");
+    }
     if (npc->type == 368)
         sim->world.npc_travel_npc = 1;
     if (sim->world.net_mode != 2) {
@@ -552,12 +638,28 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     npc->old_direction_y = npc->direction_y;
     gfx_off(npc);
     if (npc->town_npc && sim->world.net_mode != 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented TryPortalJumping NPC.cs 77816");
+        int32_t pi;
+        int32_t pc;
+        /* TryPortalJumping / PortalHelper.TryGoingThroughPortals.
+         * PortalHelper.cs 84-86: no type-602 pair is a no-op. */
+        pc = sim->projectile_count;
+        if (pc > TR_TICK_SIM_PROJECTILE_CAP) pc = TR_TICK_SIM_PROJECTILE_CAP;
+        for (pi = 0; pi < pc; pi++) {
+            if (sim->projectiles[pi].active && sim->projectiles[pi].type == 602)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented portal jump NPC.cs 77819");
+        }
     }
-    /* IdleSounds: type 1 is a no-op. NPC.cs 73522. */
+    /* IdleSounds: type 1 and type 37 are no-ops. NPC.cs 73522. */
 
-    rc = tr_npc_ai_style_001(sim, npc);
+    if (npc->ai_style == 1)
+        rc = tr_npc_ai_style_001(sim, npc);
+    else if (npc->ai_style == 7)
+        rc = tr_npc_ai_style_007(sim, npc);
+    else
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
+                                (int)npc->type, (int)npc->ai_style);
     if (rc != TR_TICK_OK) return rc;
 
     if (npc->catchable_npc_temp_immunity_counter > 0) {
@@ -632,7 +734,10 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
 
-    rc = tr_npc_find_frame_style1(sim, npc);
+    if (npc->ai_style == 7)
+        rc = tr_npc_find_frame_style7(sim, npc);
+    else
+        rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     rc = update_trails(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -660,10 +765,11 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     npc->who_am_i = slot;
     if (!npc->active)
         return TR_TICK_OK;
-    if (!tr_npc_style1_supported_type(npc->type) || npc->ai_style != 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
-                                (int)npc->type, (int)npc->ai_style);
-    }
-    return update_inner(sim, npc, slot);
+    if (tr_npc_style1_supported_type(npc->type) && npc->ai_style == 1)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
+                            (int)npc->type, (int)npc->ai_style);
 }

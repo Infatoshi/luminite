@@ -6,6 +6,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 
 #include <math.h>
@@ -50,6 +51,12 @@ static int tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
     if (!tile_in(w, x, y)) return 0;
     bits = w->state[tid(w, x, y)].bits;
     return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
+}
+
+static int tile_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
 }
 
 static uint8_t tile_slope(const tr_world_t *w, int32_t x, int32_t y)
@@ -297,8 +304,36 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (fall)
         npc->stair_fall = 1;
     if (npc->ai_style == 7) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented stair aiStyle 7 NPC.cs 75541");
+        int32_t num;
+        int32_t num2;
+        int32_t num3 = 16;
+        int flag = 0;
+        int32_t num4;
+        /* Collision_MoveSlopesAndStairFall aiStyle 7. NPC.cs 75541-75568. */
+        num = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
+        num2 = tr_f32_to_i32(npc->position.y) / 16;
+        if (tr_worldgen_in_world(num, num2, 0, sim->world.max_tiles_x,
+                                 sim->world.max_tiles_y)) {
+            if (tile_active(&sim->ck->world, num, num2)
+                && tr_worldgen_tbl_solid((int32_t)tile_type_at(&sim->ck->world, num, num2)))
+                flag = 1;
+            if (!npc->town_npc)
+                flag = 0;
+            if (!sim->world.day_time || sim->world.eclipse) {
+                flag = 1;
+            } else {
+                num4 = tr_f32_to_i32(npc->position.y + (float)npc->height) / 16;
+                if (npc->home_tile_y - num4 > num3)
+                    flag = 1;
+            }
+            if (flag) {
+                if ((npc->position.y + (float)npc->height - 8.0f) / 16.0f
+                    < (float)npc->home_tile_y)
+                    npc->stair_fall = 1;
+                else
+                    npc->stair_fall = 0;
+            }
+        }
     }
     cpos.x = npc->position.x;
     cpos.y = npc->position.y;
@@ -324,6 +359,98 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     npc->velocity.y = v4.w;
     npc->position.x += vector.x;
     npc->position.y += vector.y;
+    return TR_TICK_OK;
+}
+
+enum { TR_NPC_EDGE_CAP = 64 };
+
+static tr_ck_value_t g_npc_edge_pts[TR_NPC_EDGE_CAP];
+
+static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    int32_t i;
+    if (!sim->ck)
+        return NULL;
+    sec = &sim->ck->bin_section[0];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name
+            && strcmp(sec->fields[i].name, "Terraria.Collision._cacheForConveyorBelts") == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+/* Collision.StepConveyorBelt. Collision.cs 2823. Hitbox.Inflate copies a
+ * value Rectangle. GetEntityEdgeTiles with left=false, right=false fills
+ * the cache even when no belt is present. */
+static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num, num2, num3, num4, num5, num6, i, n;
+    tr_ck_value_t *list;
+    tr_world_t *w;
+
+    num = tr_f32_to_i32(npc->position.x);
+    num2 = tr_f32_to_i32(npc->position.y);
+    num3 = tr_f32_to_i32(npc->position.x + (float)npc->width);
+    num4 = tr_f32_to_i32(npc->position.y + (float)npc->height);
+    if (num % 16 == 0)
+        num--;
+    if (num2 % 16 == 0)
+        num2--;
+    if (num3 % 16 == 0)
+        num3++;
+    if (num4 % 16 == 0)
+        num4++;
+    num5 = num3 / 16 - num / 16;
+    num6 = num4 / 16 - num2 / 16;
+    num /= 16;
+    num2 /= 16;
+    n = 0;
+    for (i = num; i <= num + num5; i++) {
+        if (n + 2 > TR_NPC_EDGE_CAP) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented GetEntityEdgeTiles overflow Collision.cs 2782");
+        }
+        g_npc_edge_pts[n].kind = TR_CK_KIND_POINT;
+        g_npc_edge_pts[n].n = 0;
+        g_npc_edge_pts[n].u.point.x = i;
+        g_npc_edge_pts[n].u.point.y = num2;
+        n++;
+        g_npc_edge_pts[n].kind = TR_CK_KIND_POINT;
+        g_npc_edge_pts[n].n = 0;
+        g_npc_edge_pts[n].u.point.x = i;
+        g_npc_edge_pts[n].u.point.y = num2 + num6;
+        n++;
+    }
+    list = conveyor_list(sim);
+    if (!list || (list->kind != TR_CK_KIND_LIST && list->kind != TR_CK_KIND_ARRAY)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "missing Collision._cacheForConveyorBelts");
+    }
+    list->n = n;
+    list->u.seq.items = g_npc_edge_pts;
+    sim->world.collision_cache_for_conveyor_belts = n;
+
+    w = &sim->ck->world;
+    for (i = 0; i < n; i++) {
+        int32_t tx = g_npc_edge_pts[i].u.point.x;
+        int32_t ty = g_npc_edge_pts[i].u.point.y;
+        size_t id;
+        uint16_t type;
+        if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
+            continue;
+        id = tr_tile_id(w, tx, ty);
+        if ((w->state[id].bits & TR_STATE_ACTIVE) == 0)
+            continue;
+        if ((w->state[id].bits & TR_STATE_ACTUATED) != 0)
+            continue;
+        type = w->tile_type[id];
+        if (tr_tile_sets_conveyor_direction((int32_t)type) != 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented StepConveyorBelt NPC.cs 75502");
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -403,8 +530,8 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     rc = move_slopes_and_stair(sim, npc, &ctx, fall, gravity);
     if (rc != TR_TICK_OK) return rc;
     if (npc->town_npc) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StepConveyorBelt NPC.cs 75502");
+        rc = step_conveyor_belt(sim, npc);
+        if (rc != TR_TICK_OK) return rc;
     }
     return TR_TICK_OK;
 }
