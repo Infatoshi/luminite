@@ -41,7 +41,7 @@ int main(void)
     CHECK(tr_worldgen_pass_supported(46) == 1);
     CHECK(tr_worldgen_pass_supported(30) == 1);
     CHECK(tr_worldgen_pass_supported(41) == 1);
-    CHECK(tr_worldgen_pass_supported(43) == 0);
+    CHECK(tr_worldgen_pass_supported(43) == 1);
     CHECK(tr_worldgen_pass_supported(45) == 1);
     CHECK(tr_worldgen_pass_supported(47) == 1);
     CHECK(tr_worldgen_pass_supported(49) == 1);

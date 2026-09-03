@@ -46,6 +46,7 @@
 #include "terraria/worldgen_pass_038_ocean_caves.h"
 #include "terraria/worldgen_pass_039_shimmer.h"
 #include "terraria/worldgen_pass_041_pyramids.h"
+#include "terraria/worldgen_pass_043_living_trees.h"
 #include "terraria/worldgen_pass_045_altars.h"
 #include "terraria/worldgen_pass_046_wet_jungle.h"
 #include "terraria/worldgen_pass_047_jungle_temple.h"
@@ -116,6 +117,16 @@ static int pass_052_oasis(tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     memset(&ws, 0, sizeof(ws));
     return tr_worldgen_pass_052_oasis(sim, &ws);
+}
+
+static int pass_043_living_trees(tr_worldgen_sim_t *sim)
+{
+    tr_worldgen_living_tree_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    return tr_worldgen_pass_043_living_trees(sim, &ws);
 }
 
 static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
@@ -534,6 +545,7 @@ static void ensure_table(void)
     g_table[40].fn = tr_worldgen_pass_clean_up_dirt;
     g_table[41].fn = tr_worldgen_pass_041_pyramids;
     g_table[42].fn = tr_worldgen_dirt_rock_wall_runner;
+    g_table[43].fn = pass_043_living_trees;
     g_table[44].fn = tr_worldgen_wood_tree_walls;
     g_table[45].fn = tr_worldgen_pass_045_altars;
     g_table[46].fn = tr_worldgen_pass_wet_jungle;

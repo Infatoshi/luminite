@@ -2144,6 +2144,57 @@ static void test_place_162_resets_frames(void)
     teardown(&w);
 }
 
+static void test_place_19_resets_frames(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    size_t id;
+    int rc;
+
+    check(setup(&sim, &w, &store) == 0, "place 19 setup");
+    fill_solid(&w, CX - 2, CY - 2, CX + 2, CY + 2, 191);
+    id = tid(&w, CX, CY);
+    w.state[id].bits = 0;
+    w.state[id].frame_x = -1;
+    w.state[id].frame_y = -1;
+    w.tile_type[id] = 0;
+    rc = tr_worldgen_place_tile(&sim, CX, CY, 19, true, false, -1, 23);
+    check(rc == 0 || rc == 1, "place 19 bool");
+    if (rc == 1) {
+        check_i32((int32_t)ttype(&w, CX, CY), 19, "placed 19");
+        check(active(&w, CX, CY), "19 active");
+        check(fx(&w, CX, CY) >= 0, "19 frame x reset");
+        check_i32((int32_t)fy(&w, CX, CY), 18 * 23, "19 frame y style");
+    }
+    teardown(&w);
+}
+
+static void test_place_304_and_small_pile(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    int rc;
+
+    check(setup(&sim, &w, &store) == 0, "place 304 setup");
+    fill_solid(&w, CX - 2, CY - 2, CX + 2, CY + 2, 191);
+    w.state[tid(&w, CX - 1, CY)].bits = 0;
+    w.state[tid(&w, CX, CY)].bits = 0;
+    w.state[tid(&w, CX + 1, CY)].bits = 0;
+    w.state[tid(&w, CX - 1, CY - 1)].bits = 0;
+    w.state[tid(&w, CX, CY - 1)].bits = 0;
+    w.state[tid(&w, CX + 1, CY - 1)].bits = 0;
+    w.state[tid(&w, CX - 1, CY - 2)].bits = 0;
+    w.state[tid(&w, CX, CY - 2)].bits = 0;
+    w.state[tid(&w, CX + 1, CY - 2)].bits = 0;
+    rc = tr_worldgen_place_tile(&sim, CX, CY, 304, true, false, -1, 0);
+    check(rc == 0 || rc == 1, "place 304 bool");
+    rc = tr_worldgen_place_small_pile(&sim, CX, CY + 3, 72, 0, 185);
+    check(rc == 0 || rc == 1, "place small pile bool");
+    teardown(&w);
+}
+
 static void test_frame_new_centers(void)
 {
     tr_worldgen_sim_t sim;
@@ -2241,6 +2292,8 @@ int main(void)
     test_place_tight_marble_host();
     test_placeslab_cell_sequence();
     test_place_162_resets_frames();
+    test_place_19_resets_frames();
+    test_place_304_and_small_pile();
     test_frame_new_centers();
     test_silt_merge_dirt_isolated_right();
     if (g_fails != 0) {

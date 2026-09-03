@@ -1,13 +1,11 @@
 #include "terraria/worldgen_pass_043_living_trees.h"
 
 #include <stdint.h>
-#include <string.h>
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
-#include "terraria/worldgen_driver.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_queries.h"
 
@@ -329,29 +327,4 @@ int tr_worldgen_pass_043_living_trees(
 
     sim->tile_solid[TR_TILE_LEAF_BLOCK] = 0;
     return TR_WG_OK;
-}
-
-static int pass_043_driver(tr_worldgen_sim_t *sim)
-{
-    tr_worldgen_living_tree_workspace_t ws;
-
-    if (sim == NULL)
-        return TR_WG_ERR_INVAL;
-    memset(&ws, 0, sizeof(ws));
-    return tr_worldgen_pass_043_living_trees(sim, &ws);
-}
-
-static void register_pass_043(void)
-{
-    tr_worldgen_pass_info_t *row;
-
-    row = (tr_worldgen_pass_info_t *)tr_worldgen_pass_info(43);
-    if (row != NULL)
-        row->fn = pass_043_driver;
-}
-
-__attribute__((constructor))
-static void pass_043_ctor(void)
-{
-    register_pass_043();
 }

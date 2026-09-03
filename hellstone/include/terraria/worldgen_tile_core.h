@@ -20,7 +20,10 @@
  * mushroom grass. Pass 23 adds TileFrame of marble 367 / granite 368 and
  * TileID.Sets.Ore, ResetToType with ore preservation, and PlaceTight.
  * Pass 56 adds PlaceTile default-branch type 162 (WorldGen.cs 43604-43609)
- * with frameX/Y reset from -1 to 0 before SquareTileFrame.
+ * with frameX/Y reset from -1 to 0 before SquareTileFrame. Pass 43 adds
+ * PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
+ * and CheckPile of 185 so SquareTileFrame of living-tree furniture can
+ * TileFrame living wood 191 / leaves 192 neighbors.
  *
  * Wall framing stays in wall_frame.c. Liquid.AddWater stays in pass-15
  * support. Unsupported frame or placement paths return
@@ -104,5 +107,14 @@ int tr_worldgen_place_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int32_t type, bool mute, bool forced, int32_t plr,
                            int32_t style);
+
+/*
+ * WorldGen.PlaceSmallPile. Returns 1 if the oracle bool is true, 0 if
+ * false, negative if the native path is unsupported. Does not
+ * SquareTileFrame. type is the placed tile (185 in GrowLivingTree).
+ */
+int tr_worldgen_place_small_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                 int32_t x_style, int32_t y_style,
+                                 uint16_t type);
 
 #endif

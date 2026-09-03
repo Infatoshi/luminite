@@ -7,9 +7,8 @@
  * Caller owns the int[1000]/int[2000] scratch. Pass execution does not
  * heap-allocate. Secret-seed modes return TR_WG_ERR_UNIMPLEMENTED.
  *
- * PlaceTile types 10, 15, 19, and 304, PlaceSmallPile 185, and TileFrame
- * of 191/192 are INTEGRATE stand-ins. Shared worldgen_tile_core.c rejects
- * those frame centers. */
+ * PlaceTile types 10, 15, 19, 187, and 304, PlaceSmallPile 185, and
+ * TileFrame of 191/192 go through worldgen_tile_core.c. */
 
 #ifndef TERRARIA_WORLDGEN_LIVING_TREE_H
 #define TERRARIA_WORLDGEN_LIVING_TREE_H
