@@ -2,7 +2,7 @@
  * schema_sha256 c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0
  * Do not hand-edit.
  */
-#define TR_TICK_SIM_WORLD_BOUND 1280
+#define TR_TICK_SIM_WORLD_BOUND 1290
 #define TR_TICK_SIM_WORLD_UNBOUND 93
 #define TR_TICK_SIM_PLAYER_BOUND 989
 #define TR_TICK_SIM_PLAYER_UNBOUND 37
@@ -86,6 +86,19 @@ typedef struct {
     int32_t map_y_offset; /* Terraria.DataStructures.PortableStoolUsage.MapYOffset */
     int32_t visual_y_offset; /* Terraria.DataStructures.PortableStoolUsage.VisualYOffset */
 } tr_tick_portable_stool_usage_t;
+
+typedef struct {
+    uint8_t active; /* Terraria.DataStructures.TileObjectPreviewData._active */
+    int32_t alternate; /* Terraria.DataStructures.TileObjectPreviewData._alternate */
+    tr_tick_point16_t coordinates; /* Terraria.DataStructures.TileObjectPreviewData._coordinates */
+    tr_tick_point16_t data_size; /* Terraria.DataStructures.TileObjectPreviewData._dataSize */
+    tr_tick_point16_t object_start; /* Terraria.DataStructures.TileObjectPreviewData._objectStart */
+    float percent_valid; /* Terraria.DataStructures.TileObjectPreviewData._percentValid */
+    int32_t random; /* Terraria.DataStructures.TileObjectPreviewData._random */
+    tr_tick_point16_t size; /* Terraria.DataStructures.TileObjectPreviewData._size */
+    int16_t style; /* Terraria.DataStructures.TileObjectPreviewData._style */
+    uint16_t type; /* Terraria.DataStructures.TileObjectPreviewData._type */
+} tr_tick_tile_object_preview_data_t;
 
 typedef struct {
     uint8_t can_spawn_fairies; /* Terraria.GameContent.Events.MysticLogFairiesEvent._canSpawnFairies */
@@ -1254,6 +1267,7 @@ typedef struct {
     tr_tick_vec2_t minecart_track_magnet_offset; /* Terraria.Minecart._trackMagnetOffset */
     int32_t minecart_track_type[36]; /* Terraria.Minecart._trackType */
     tr_tick_tile_object_t tile_object_empty; /* Terraria.TileObject.Empty */
+    tr_tick_tile_object_preview_data_t tile_object_object_preview; /* Terraria.TileObject.objectPreview */
     int32_t wiring_current_user; /* Terraria.Wiring.CurrentUser */
     int32_t wiring_gates_current; /* Terraria.Wiring._GatesCurrent count */
     int32_t wiring_gates_next; /* Terraria.Wiring._GatesNext count */

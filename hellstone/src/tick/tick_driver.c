@@ -26,6 +26,11 @@ static int phase_npc_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_npc(sim, slot);
 }
 
+static int phase_player_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    return tr_tick_phase_player(sim, slot);
+}
+
 static int phase_world_wrap(tr_tick_sim_t *sim, int32_t slot)
 {
     (void)slot;
@@ -34,7 +39,7 @@ static int phase_world_wrap(tr_tick_sim_t *sim, int32_t slot)
 
 static const tr_tick_phase_info_t k_phases[] = {
     {"player", "player", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_PLAYERS,
-     TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_PHASE_BODY, phase_player_wrap},
     {"spawn_npc", "spawn_npc", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_STUB, NULL},
     {"npc", "npc[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_NPCS,
      TR_TICK_PHASE_BODY, phase_npc_wrap},

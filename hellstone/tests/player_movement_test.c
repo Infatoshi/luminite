@@ -46,7 +46,7 @@ int main(void)
               body[i]);
     }
     rc = tr_tick_phase_run(NULL, "player", TR_TICK_SLOT_NONE);
-    check(rc == TR_TICK_ERR_UNIMPLEMENTED, "player");
+    check(rc == TR_TICK_ERR_ARG, "player requires sim");
     for (i = 0; i < sizeof(stub_named) / sizeof(stub_named[0]); i++) {
         rc = tr_tick_phase_run(NULL, stub_named[i], 0);
         check(rc == TR_TICK_ERR_UNIMPLEMENTED, stub_named[i]);

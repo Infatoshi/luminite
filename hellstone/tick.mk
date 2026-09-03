@@ -41,6 +41,7 @@ TICK_LINK_SRCS := $(TICK_CODEC_SRCS) $(TICK_BASE_SRCS)
 TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 	$(NPC_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT)
 -include tick/player-movement.mk
+-include tick/player.mk
 -include tick/npc-style1.mk
 -include tick/npc-style7.mk
 -include tick/item-update.mk

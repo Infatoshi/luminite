@@ -44,6 +44,7 @@ ENTITY_CLR = {
 WORLD_FLATTEN_CLR = {
     "Terraria.GameContent.TeleportPylonsSystem",
     "Terraria.GameContent.Events.MysticLogFairiesEvent",
+    "Terraria.DataStructures.TileObjectPreviewData",
 }
 
 SCALAR_KINDS = {
