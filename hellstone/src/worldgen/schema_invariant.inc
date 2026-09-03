@@ -320,8 +320,6 @@ static const sb_invariant_t k_schema_invariant[] = {
     {"WorldGen.treeShakeY", 0},
     {"GenVars.StatuesWithTraps", 1},
     {"GenVars.dRoomTreasure", 1},
-    {"GenVars.larvaX", 1},
-    {"GenVars.larvaY", 1},
     {"GenVars.mossTile", 1},
     {"GenVars.mossWall", 1},
     {"GenVars.oasisPosition", 1},

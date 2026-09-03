@@ -4,6 +4,7 @@
 #include <string.h>
 
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/wall_frame.h"
 #include "terraria/world.h"
@@ -2200,7 +2201,7 @@ static void test_frame_new_centers(void)
     tr_worldgen_sim_t sim;
     tr_world_t w;
     test_store_t store;
-    int32_t types[9];
+    int32_t types[12];
     int i;
 
     types[0] = 51;
@@ -2212,14 +2213,36 @@ static void test_frame_new_centers(void)
     types[6] = 162;
     types[7] = 191;
     types[8] = 192;
+    types[9] = 225;
+    types[10] = 226;
+    types[11] = 229;
     check(setup(&sim, &w, &store) == 0, "new centers setup");
-    for (i = 0; i < 9; i++) {
+    for (i = 0; i < 12; i++) {
         fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, (uint16_t)types[i]);
         check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_OK,
                   "new center frames");
         check(fx(&w, CX, CY) >= 0, "new center frame x");
         check(fy(&w, CX, CY) >= 0, "new center frame y");
     }
+    teardown(&w);
+}
+
+static void test_mud_merges_tungsten(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+
+    /* WorldGen.cs 61916: mud treats OreMergesWithMud 166 as num, so a
+     * 3-cardinal mud with tungsten below uses generic 54,18 not 54,36. */
+    check(setup(&sim, &w, &store) == 0, "mud tungsten setup");
+    fill_solid(&w, CX - 1, CY - 1, CX + 1, CY + 1, 59);
+    place(&w, CX, CY + 1, 166);
+    set_frame_number_at(&w, CX, CY, 2);
+    check_i32(tr_tile_sets_ore_merges_with_mud(166), 1, "166 OreMergesWithMud");
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "mud frame");
+    check_i32((int32_t)fx(&w, CX, CY), 54, "mud fx with tungsten down");
+    check_i32((int32_t)fy(&w, CX, CY), 18, "mud fy with tungsten down");
     teardown(&w);
 }
 
@@ -2295,6 +2318,7 @@ int main(void)
     test_place_19_resets_frames();
     test_place_304_and_small_pile();
     test_frame_new_centers();
+    test_mud_merges_tungsten();
     test_silt_merge_dirt_isolated_right();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL worldgen_tile_core_test %d checks\n", g_fails);

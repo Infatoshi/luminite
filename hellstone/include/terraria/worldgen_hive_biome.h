@@ -7,11 +7,9 @@
  *
  * Pass execution does not heap-allocate. The caller owns this workspace.
  *
- * TileFrame of hive 225 / honey 229 is not in worldgen_tile_core.c
- * is_supported_frame_center. INTEGRATE: add `|| type == 225 || type == 229`
- * there, plus TileMergeAttempt(-2, TileID.Sets.Mud) for case 225/226.
- * Until then this file keeps a static-path stand-in used through
- * tr_worldgen_hive_tile_frame. */
+ * TileFrame of hive 225 / lihzard 226 / honey 229 goes through
+ * worldgen_tile_core.c. SquareTileFrame of hive contents still uses
+ * tr_worldgen_hive_tile_frame so vine neighbors 52/62 can finish. */
 
 #ifndef TERRARIA_WORLDGEN_HIVE_BIOME_H
 #define TERRARIA_WORLDGEN_HIVE_BIOME_H
@@ -74,9 +72,8 @@ int tr_worldgen_hive_structures_can_place(tr_worldgen_sim_t *sim, int32_t x,
                                           int *ok);
 
 /*
- * INTEGRATE: replace with tr_worldgen_tile_frame once 225/229 are supported.
- * Mirrors WorldGen.TileFrame for hive 225, honey 229, and mud 59 when a hive
- * neighbor would recurse into 225.
+ * WorldGen.TileFrame via the shared core, with a vine-neighbor fallback
+ * so FrameOutAllHiveContents SquareTileFrame can finish.
  */
 int tr_worldgen_hive_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                 int reset_frame);

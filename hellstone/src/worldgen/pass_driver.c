@@ -50,6 +50,7 @@
 #include "terraria/worldgen_pass_045_altars.h"
 #include "terraria/worldgen_pass_046_wet_jungle.h"
 #include "terraria/worldgen_pass_047_jungle_temple.h"
+#include "terraria/worldgen_pass_048_hives.h"
 #include "terraria/worldgen_pass_049_jungle_chests.h"
 #include "terraria/worldgen_pass_051_remove_water_from_sand.h"
 #include "terraria/worldgen_pass_055_waterfalls.h"
@@ -107,6 +108,16 @@ static int pass_047_jungle_temple(tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     memset(&ws, 0, sizeof(ws));
     return tr_worldgen_pass_047_jungle_temple(sim, &ws);
+}
+
+static int pass_048_hives(tr_worldgen_sim_t *sim)
+{
+    tr_worldgen_hive_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    return tr_worldgen_pass_048_hives(sim, &ws);
 }
 
 static int pass_052_oasis(tr_worldgen_sim_t *sim)
@@ -550,6 +561,7 @@ static void ensure_table(void)
     g_table[45].fn = tr_worldgen_pass_045_altars;
     g_table[46].fn = tr_worldgen_pass_wet_jungle;
     g_table[47].fn = pass_047_jungle_temple;
+    g_table[48].fn = pass_048_hives;
     g_table[49].fn = pass_049_jungle_chests;
     g_table[51].fn = tr_worldgen_pass_051_remove_water_from_sand;
     g_table[55].fn = tr_worldgen_pass_055_waterfalls;

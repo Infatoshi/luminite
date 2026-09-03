@@ -79,6 +79,8 @@ static const sb_writable_t k_schema_writable[] = {
     {"GenVars.lAltarX", 1},
     {"GenVars.lAltarY", 1},
     {"GenVars.lakesBeachAvoidance", 1},
+    {"GenVars.larvaX", 1},
+    {"GenVars.larvaY", 1},
     {"GenVars.lastDungeonHall", 1},
     {"GenVars.lavaLine", 1},
     {"GenVars.leftBeachEnd", 1},

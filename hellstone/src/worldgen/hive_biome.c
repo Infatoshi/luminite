@@ -1039,16 +1039,14 @@ static int hive_frame_cell(tr_worldgen_sim_t *sim, tr_hive_frame_ctx_t *ctx,
     if (!active_at(w, id))
         return TR_WG_OK;
     type = (int32_t)w->tile_type[id];
-    if (hive_frame_owns(type))
-        return hive_frame_inner(sim, ctx, i, j, reset_frame);
     rc = tr_worldgen_tile_frame(sim, i, j, reset_frame);
     if (rc == TR_WG_CS_EXCEPTION)
         return TR_WG_OK;
     if (rc != TR_WG_ERR_UNIMPLEMENTED)
         return rc;
-    /* INTEGRATE: worldgen_tile_core.c is_supported_frame_center. Neighbor
-     * tiles of hive 225 that the core rejects still need a TileFrame body
-     * so SquareTileFrame can finish. Frame-important types stay skipped. */
+    /* Frame-important Check* paths stay skipped. Non-frame-important
+     * neighbors (vines 52/62) still need a merge TileFrame body so
+     * SquareTileFrame of hive 225 can finish. WorldGen.cs 61534. */
     if (tr_worldgen_tbl_frame_important(type))
         return TR_WG_OK;
     return hive_frame_inner(sim, ctx, i, j, reset_frame);
@@ -1065,7 +1063,8 @@ int tr_worldgen_hive_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return rc;
     memset(&ctx, 0, sizeof(ctx));
     rc = hive_frame_cell(sim, &ctx, i, j, reset_frame);
-    if (rc == TR_WG_OK) {
+    if (rc == TR_WG_OK
+        && (ctx.merge_up || ctx.merge_down || ctx.merge_left || ctx.merge_right)) {
         sim->merge_up = ctx.merge_up != 0;
         sim->merge_down = ctx.merge_down != 0;
         sim->merge_left = ctx.merge_left != 0;
@@ -1702,13 +1701,18 @@ static int create_stand_for_larva(tr_worldgen_sim_t *sim, tr_vec2d_t position,
         return rc;
     mx = max_x(sim);
     my = max_y(sim);
-    if (sim->num_larva < 0 || sim->num_larva >= TR_HIVE_LARVA_CAP)
+    if (sim->num_larva < 0 || sim->num_larva >= TR_WG_LARVA_CAP)
         return TR_WG_ERR_OVERFLOW;
-    ws->larva_x[sim->num_larva] = clamp_i32(num, 5, cs_sub(mx, 5));
-    ws->larva_y[sim->num_larva] = clamp_i32(num2, 5, cs_sub(my, 5));
+    /* HiveBiome.cs 305-309 GenVars.larvaX/Y then numLarva++. */
+    sim->larva_x[sim->num_larva] = clamp_i32(num, 5, cs_sub(mx, 5));
+    sim->larva_y[sim->num_larva] = clamp_i32(num2, 5, cs_sub(my, 5));
+    if (ws != NULL) {
+        ws->larva_x[sim->num_larva] = sim->larva_x[sim->num_larva];
+        ws->larva_y[sim->num_larva] = sim->larva_y[sim->num_larva];
+    }
     sim->num_larva = cs_add(sim->num_larva, 1);
-    if (sim->num_larva >= TR_HIVE_LARVA_CAP)
-        sim->num_larva = cs_sub(TR_HIVE_LARVA_CAP, 1);
+    if (sim->num_larva >= TR_WG_LARVA_CAP)
+        sim->num_larva = cs_sub(TR_WG_LARVA_CAP, 1);
     for (i = cs_sub(num, 1); i <= cs_add(num, 1) && i > 0 && i < mx;
          i = cs_add(i, 1)) {
         int32_t j;

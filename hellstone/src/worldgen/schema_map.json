@@ -133,6 +133,50 @@
           "code": "GenVars.LakeX[GenVars.numLakes] = num763;"
         }
       ]
+    },
+    "GenVars.larvaX": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
+        "line": 69,
+        "code": "public static int[] larvaX = new int[100];",
+        "capacity": 100
+      },
+      "store_kind": "array_element_store",
+      "census_path": "GenVars.larvaX",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 1,
+      "note": "census written=false misses array-element stores; HiveBiome.CreateStandForLarva",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/GameContent/Biomes/HiveBiome.cs",
+          "pass": "Hives",
+          "line": 305,
+          "code": "GenVars.larvaX[GenVars.numLarva] = Utils.Clamp((int)position.X, 5, Main.maxTilesX - 5);"
+        }
+      ]
+    },
+    "GenVars.larvaY": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
+        "line": 70,
+        "code": "public static int[] larvaY = new int[100];",
+        "capacity": 100
+      },
+      "store_kind": "array_element_store",
+      "census_path": "GenVars.larvaY",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 1,
+      "note": "census written=false misses array-element stores; HiveBiome.CreateStandForLarva",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/GameContent/Biomes/HiveBiome.cs",
+          "pass": "Hives",
+          "line": 306,
+          "code": "GenVars.larvaY[GenVars.numLarva] = Utils.Clamp((int)position.Y, 5, Main.maxTilesY - 5);"
+        }
+      ]
     }
   },
   "bind": [
@@ -1201,6 +1245,20 @@
       "field": "lakes_beach_avoidance"
     },
     {
+      "name": "GenVars.larvaX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_LARVA_CAP",
+      "field": "larva_x"
+    },
+    {
+      "name": "GenVars.larvaY",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_LARVA_CAP",
+      "field": "larva_y"
+    },
+    {
       "name": "GenVars.lavaLine",
       "section": 1,
       "kind": "SB_I32",
@@ -2005,6 +2063,14 @@
     },
     {
       "name": "GenVars.lakesBeachAvoidance",
+      "section": 1
+    },
+    {
+      "name": "GenVars.larvaX",
+      "section": 1
+    },
+    {
+      "name": "GenVars.larvaY",
       "section": 1
     },
     {
@@ -3953,14 +4019,6 @@
     },
     {
       "name": "GenVars.dRoomTreasure",
-      "section": 1
-    },
-    {
-      "name": "GenVars.larvaX",
-      "section": 1
-    },
-    {
-      "name": "GenVars.larvaY",
       "section": 1
     },
     {

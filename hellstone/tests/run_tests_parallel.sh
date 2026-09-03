@@ -100,6 +100,7 @@ cases=(
     "worldgen_pass_043_living_trees|root|worldgen_pass_043_living_trees_test"
     "worldgen_pass_045_altars|root|worldgen_pass_045_altars_test"
     "worldgen_pass_047_jungle_temple|root|worldgen_pass_047_jungle_temple_test"
+    "worldgen_pass_048_hives|root|worldgen_pass_048_hives_test"
     "worldgen_pass_049_jungle_chests|root|worldgen_pass_049_jungle_chests_test"
     "worldgen_pass_051_remove_water_from_sand|root|worldgen_pass_051_remove_water_from_sand_test"
     "worldgen_pass_055_waterfalls|root|worldgen_pass_055_waterfalls_test"

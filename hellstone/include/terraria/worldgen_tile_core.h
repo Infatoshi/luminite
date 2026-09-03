@@ -23,7 +23,9 @@
  * with frameX/Y reset from -1 to 0 before SquareTileFrame. Pass 43 adds
  * PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
  * and CheckPile of 185 so SquareTileFrame of living-tree furniture can
- * TileFrame living wood 191 / leaves 192 neighbors.
+ * TileFrame living wood 191 / leaves 192 neighbors. Pass 48 adds
+ * TileFrame of hive 225 / lihzard 226 (TileMergeAttempt -2 Mud at
+ * WorldGen.cs 61784-61787) and honey 229.
  *
  * Wall framing stays in wall_frame.c. Liquid.AddWater stays in pass-15
  * support. Unsupported frame or placement paths return

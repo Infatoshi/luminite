@@ -23,6 +23,8 @@ enum {
     TR_TILE_SNOW = 147,
     TR_TILE_ICE = 161,
     TR_TILE_HIVE = 225,
+    TR_TILE_LIHZARD = 226,
+    TR_TILE_HONEY = 229,
     TR_TILE_EBONSTONE = 25,
     TR_TILE_PEARLSTONE = 117,
     TR_TILE_CRIMSTONE = 203,
@@ -383,6 +385,8 @@ static int is_supported_frame_center(int32_t type)
      * cobweb 51, HellSpecial 58/75/76 (61759), silt 123, thin ice 162
      * (61818), IcesSlush 163/164/200/224 (61815), living wood 191 / leaves
      * 192 (61840-61845). Snow 147 and ice 161 are already desert-frame.
+     * Hive 225 / lihzard 226 / honey 229: WorldGen.cs 61784-61787 and the
+     * generic merge path for 229 (HoneyPatchBiome SetTile).
      * All Main.tileFrameImportant centers (furniture, multitiles, torches,
      * platforms, pots) exit at WorldGen.cs 61305 without block framing. */
     return is_desert_frame_type(type) || tr_tile_is_stone(type)
@@ -392,6 +396,8 @@ static int is_supported_frame_center(int32_t type)
         || type == 75 || type == 76 || type == 123 || type == 162
         || type == 163 || type == 164 || type == 191 || type == 192
         || type == 200 || type == 224
+        || type == TR_TILE_HIVE || type == TR_TILE_LIHZARD
+        || type == TR_TILE_HONEY
         || tr_worldgen_tbl_frame_important(type)
         || is_tile_merge_dirt(type);
 }
@@ -4356,6 +4362,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_ASH, &up, &down,
                                    &left, &right, &up_left, &up_right,
                                    &down_left, &down_right);
+    } else if (num == TR_TILE_HIVE || num == TR_TILE_LIHZARD) {
+        /* WorldGen.cs 61784-61787 TileMergeAttempt(-2, TileID.Sets.Mud). */
+        tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
+                                   &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
     } else if (is_snow(num)) {
         /* WorldGen.cs 61805-61806 Snow TileMergeAttemptFrametest IcesSlush. */
         rc = merge_frametest_set(sim, ctx, i, j, num, tr_tile_sets_ices_slush,
@@ -4406,8 +4417,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_CONVERSION_GRASS, &up, &down, &left, &right,
                          &up_left, &up_right, &down_left, &down_right);
 
-    /* WorldGen.cs 61916-61919 mud merges with OreMergesWithMud (tin 166, ...). */
-    if (is_mud(num))
+    /* WorldGen.cs 61916-61919 Mud <-> OreMergesWithMud (7/166/6/167/...). */
+    if (num >= 0 && is_mud(num))
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_ORE_MERGES_WITH_MUD,
                                    &up, &down, &left, &right, &up_left,
                                    &up_right, &down_left, &down_right);

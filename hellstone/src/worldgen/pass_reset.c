@@ -933,6 +933,13 @@ int tr_worldgen_pass_reset(tr_worldgen_sim_t *sim)
     sim->underground_desert_location = (tr_rect_i32_t){0, 0, 0, 0};
     sim->underground_desert_hive_location = (tr_rect_i32_t){0, 0, 0, 0};
     sim->num_larva = 0;
+    {
+        int32_t li;
+        for (li = 0; li < TR_WG_LARVA_CAP; li++) {
+            sim->larva_x[li] = 0;
+            sim->larva_y[li] = 0;
+        }
+    }
 
     list3[0] = 274;
     list3[1] = 220;

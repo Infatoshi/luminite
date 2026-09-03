@@ -183,6 +183,8 @@ static const sb_row_t k_schema_bind[] = {
     {"GenVars.lAltarX", 1, SB_I32, 0, SB_OFF(l_altar_x)},
     {"GenVars.lAltarY", 1, SB_I32, 0, SB_OFF(l_altar_y)},
     {"GenVars.lakesBeachAvoidance", 1, SB_I32, 0, SB_OFF(lakes_beach_avoidance)},
+    {"GenVars.larvaX", 1, SB_I32_ARR, TR_WG_LARVA_CAP, SB_OFF(larva_x)},
+    {"GenVars.larvaY", 1, SB_I32_ARR, TR_WG_LARVA_CAP, SB_OFF(larva_y)},
     {"GenVars.lavaLine", 1, SB_I32, 0, SB_OFF(lava_line)},
     {"GenVars.leftBeachEnd", 1, SB_I32, 0, SB_OFF(left_beach_end)},
     {"GenVars.logX", 1, SB_I32, 0, SB_OFF(log_x)},
