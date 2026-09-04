@@ -6931,6 +6931,7 @@ static int place_tile_type_supported(int32_t num)
     case TR_TILE_CORE_LARGE_PILE2:
     case TR_TILE_CORE_ROLLING_CACTUS:
     case TR_TILE_CORE_ANTLION_EGGS:
+    case 51:
     case 10:
     case 14:
     case 15:
@@ -7226,6 +7227,12 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return rc;
         break;
     case 59:
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
+        break;
+    case 51:
+        /* WorldGen.cs 43604-43609 PlaceTile default branch. Cobweb is not
+         * frameImportant; skipFramingDuringGen may leave frameX/Y as stored. */
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
         break;
