@@ -47,6 +47,11 @@ typedef struct tr_collision_query {
 	int32_t player_count;
 	const tr_cq_entity_t *npcs;
 	int32_t npc_count;
+	/* Optional live Main.tileSolid / tileSolidTop. NULL uses the dump tables. */
+	const uint8_t *tile_solid;
+	int32_t tile_solid_len;
+	const uint8_t *tile_solid_top;
+	int32_t tile_solid_top_len;
 } tr_collision_query_t;
 
 void tr_collision_query_init(tr_collision_query_t *cq, const tr_world_t *world);

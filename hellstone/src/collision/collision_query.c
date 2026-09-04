@@ -79,22 +79,38 @@ static int tile_index(const tr_collision_query_t *cq, int32_t x, int32_t y,
 	return 1;
 }
 
+static const tr_collision_query_t *s_cq;
+
 static int tbl_solid(int32_t type, int *threw)
 {
-	if (type < 0 || type >= TR_CQ_TILE_COUNT) {
+	const uint8_t *table = tr_cq_tile_solid;
+	int32_t n = TR_CQ_TILE_COUNT;
+
+	if (s_cq != NULL && s_cq->tile_solid != NULL) {
+		table = s_cq->tile_solid;
+		n = s_cq->tile_solid_len;
+	}
+	if (type < 0 || type >= n) {
 		*threw = 1;
 		return 0;
 	}
-	return tr_cq_tile_solid[type] != 0;
+	return table[type] != 0;
 }
 
 static int tbl_solid_top(int32_t type, int *threw)
 {
-	if (type < 0 || type >= TR_CQ_TILE_COUNT) {
+	const uint8_t *table = tr_cq_tile_solid_top;
+	int32_t n = TR_CQ_TILE_COUNT;
+
+	if (s_cq != NULL && s_cq->tile_solid_top != NULL) {
+		table = s_cq->tile_solid_top;
+		n = s_cq->tile_solid_top_len;
+	}
+	if (type < 0 || type >= n) {
 		*threw = 1;
 		return 0;
 	}
-	return tr_cq_tile_solid_top[type] != 0;
+	return table[type] != 0;
 }
 
 /* active, not actuated, solid, not solidTop. -1 table throw. */
@@ -171,12 +187,17 @@ void tr_collision_query_init(tr_collision_query_t *cq, const tr_world_t *world)
 	cq->player_count = 0;
 	cq->npcs = NULL;
 	cq->npc_count = 0;
+	cq->tile_solid = NULL;
+	cq->tile_solid_len = 0;
+	cq->tile_solid_top = NULL;
+	cq->tile_solid_top_len = 0;
 }
 
 int tr_collision_can_hit(const tr_collision_query_t *cq, float x1, float y1,
 			 int32_t w1, int32_t h1, float x2, float y2, int32_t w2,
 			 int32_t h2)
 {
+	s_cq = cq;
 	int32_t p1x = tr_f32_to_i32(x1);
 	int32_t p1y = tr_f32_to_i32(y1);
 	int32_t p2x = tr_f32_to_i32(x2);
@@ -256,6 +277,7 @@ int tr_collision_can_hit_line(const tr_collision_query_t *cq, float x1, float y1
 			      int32_t w1, int32_t h1, float x2, float y2,
 			      int32_t w2, int32_t h2)
 {
+	s_cq = cq;
 	int32_t num = tr_f32_to_i32((x1 + (float)(w1 / 2)) / 16.0f);
 	int32_t num2 = tr_f32_to_i32((y1 + (float)(h1 / 2)) / 16.0f);
 	int32_t num3 = tr_f32_to_i32((x2 + (float)(w2 / 2)) / 16.0f);
@@ -642,6 +664,7 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
 int tr_collision_empty_tile(const tr_collision_query_t *cq, int32_t i,
 			    int32_t j, int ignore_tiles, int *out)
 {
+	s_cq = cq;
 	size_t id;
 	int32_t rx;
 	int32_t ry;
@@ -692,6 +715,7 @@ int tr_collision_solid_tiles(const tr_collision_query_t *cq, int32_t start_x,
 			     int32_t end_x, int32_t start_y, int32_t end_y,
 			     int *out)
 {
+	s_cq = cq;
 	int32_t i;
 	int32_t j;
 	int32_t x_hi;
@@ -742,6 +766,7 @@ int tr_collision_drown_collision(const tr_collision_query_t *cq, float x,
 				 float y, int32_t width, int32_t height,
 				 float grav_dir, int include_slopes, int *out)
 {
+	s_cq = cq;
 	int32_t num = 10;
 	int32_t num2 = 12;
 	float vec_x;
@@ -850,6 +875,7 @@ int tr_cq_tile_collision(tr_collision_query_t *cq, float pos_x,
 				int fall2, int32_t grav_dir, float *out_vx,
 				float *out_vy)
 {
+	s_cq = cq;
 	float result_x;
 	float result_y;
 	float vector_x;
@@ -1058,6 +1084,7 @@ int tr_collision_laser_scan(const tr_collision_query_t *cq, float origin_x,
 			    float sampling_width, float max_distance,
 			    float samples[3])
 {
+	s_cq = cq;
 	int i;
 	float cosv;
 	float sinv;
