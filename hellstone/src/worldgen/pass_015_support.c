@@ -4,6 +4,8 @@
 
 #include <stdint.h>
 
+#include "terraria/rng_stream.h"
+
 /*
  * WorldGen.KillTile / SquareTileFrame / TileFrame / Liquid.AddWater
  * specialization reachable while WorldGen.gen is true under empty mods.
@@ -2121,7 +2123,7 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                 return TR_WG15_OK;
             }
         }
-        if (is_boulder(type))
+        if (is_boulder(type) && !sim->gen)
             return TR_WG_ERR_UNIMPLEMENTED;
         if (type == 10 && is_locked_door_tile(w, id)) {
             *src = 1;
@@ -2410,7 +2412,10 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     }
 
     type = (int32_t)w->tile_type[id];
-    if (is_kill_special_unimp(type) && !fail)
+    /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
+     * Check2x2 destroy therefore uses the common clear path. */
+    if (is_kill_special_unimp(type) && !fail
+        && !(sim->gen && is_boulder(type)))
         return TR_WG_ERR_UNIMPLEMENTED;
     if (sim->identity.for_the_worthy && type == 57 && !fail)
         return TR_WG_ERR_UNIMPLEMENTED;

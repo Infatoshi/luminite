@@ -20,9 +20,11 @@
  * mushroom grass. Pass 23 adds TileFrame of marble 367 / granite 368 and
  * TileID.Sets.Ore, ResetToType with ore preservation, and PlaceTight.
  * Pass 56 adds PlaceTile default-branch type 162 (WorldGen.cs 43604-43609)
- * with frameX/Y reset from -1 to 0 before SquareTileFrame. Pass 85 adds
- * PlaceTile/CheckDye type 227, PlaceTile 656, CheckTree, PlantCheck,
- * CheckAlch, and TileFrame of hanging moss 184. Pass 43 adds
+ * with frameX/Y reset from -1 to 0 before SquareTileFrame. Pass 77 adds
+ * PlaceTile 130/137/138, Place1x1 135, Check1x1 kill, Check2x2 destroy of
+ * boulders, CheckPot destroy plus Gore type draws, and CheckSuper 443.
+ * Pass 85 adds PlaceTile/CheckDye type 227, PlaceTile 656, CheckTree,
+ * PlantCheck, CheckAlch, and TileFrame of hanging moss 184. Pass 43 adds
  * PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
  * and CheckPile of 185 so SquareTileFrame of living-tree furniture can
  * TileFrame living wood 191 / leaves 192 neighbors. Pass 48 adds
