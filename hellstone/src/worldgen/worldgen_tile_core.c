@@ -457,6 +457,13 @@ static int is_supported_frame_center(int32_t type)
         || type == 52 || type == 62 || type == 115 || type == 205
         || type == 382 || type == 528 || type == 636 || type == 638
         || type == 32 || type == 352
+        /* Pass 78 SquareTileFrame of piles visits dungeon brick 41/43/44
+         * and cracked 481/482/483 (WorldGen.cs generic merge), beams, and
+         * cactus 80 (CactusFrame at 61524). */
+        || type == 41 || type == 43 || type == 44
+        || type == 481 || type == 482 || type == 483
+        || tr_tile_sets_is_beam(type)
+        || type == 80
         || tr_worldgen_tbl_frame_important(type)
         || is_tile_merge_dirt(type)
         /* Pass 83 RangeFrame (WorldGen.cs 59551) frames grass beside trees.
@@ -4140,7 +4147,8 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     rc = tr_worldgen_square_tile_frame(sim, num, y, 1);
     if (rc < 0)
         return rc;
-    return tr_worldgen_square_tile_frame(sim, num + 1, y, 1);}
+    return tr_worldgen_square_tile_frame(sim, num + 1, y, 1);
+}
 
 /* WorldGen.cs 29344-29375 CheckOnTable1x1 */
 static int check_on_table_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
@@ -6046,6 +6054,155 @@ static int check_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     return TR_WG_OK;
 }
 
+static int check_switch_136(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num20 = -1;
+    int32_t num21 = -1;
+    int32_t num22 = -1;
+    int32_t tree = -1;
+    int32_t tree2 = -1;
+    int32_t tree3 = -1;
+    int32_t tree4 = -1;
+    int32_t sl;
+    int rc;
+
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+
+    if (in_array(w, i, j + 1)) {
+        size_t down = tr_tile_id(w, i, j + 1);
+
+        sl = slope_at(w, down);
+        if (nactive_at(w, down) && !half_at(w, down) && sl != 1 && sl != 2)
+            num20 = (int32_t)w->tile_type[down];
+    }
+    if (in_array(w, i - 1, j)) {
+        size_t left = tr_tile_id(w, i - 1, j);
+
+        if (nactive_at(w, left))
+            num21 = (int32_t)w->tile_type[left];
+    }
+    if (in_array(w, i + 1, j)) {
+        size_t right = tr_tile_id(w, i + 1, j);
+
+        if (nactive_at(w, right))
+            num22 = (int32_t)w->tile_type[right];
+    }
+    if (in_array(w, i - 1, j + 1) && nactive_at(w, tr_tile_id(w, i - 1, j + 1)))
+        tree = (int32_t)w->tile_type[tr_tile_id(w, i - 1, j + 1)];
+    if (in_array(w, i + 1, j + 1) && nactive_at(w, tr_tile_id(w, i + 1, j + 1)))
+        tree2 = (int32_t)w->tile_type[tr_tile_id(w, i + 1, j + 1)];
+    if (in_array(w, i - 1, j - 1) && nactive_at(w, tr_tile_id(w, i - 1, j - 1)))
+        tree3 = (int32_t)w->tile_type[tr_tile_id(w, i - 1, j - 1)];
+    if (in_array(w, i + 1, j - 1) && nactive_at(w, tr_tile_id(w, i + 1, j - 1)))
+        tree4 = (int32_t)w->tile_type[tr_tile_id(w, i + 1, j - 1)];
+
+    if (num20 >= 0 && runtime_tile_solid(sim, num20)
+        && !tr_tile_sets_main_tile_no_attach(num20) && in_array(w, i, j + 1)
+        && !half_at(w, tr_tile_id(w, i, j + 1))
+        && (slope_at(w, tr_tile_id(w, i, j + 1)) == 0
+            || slope_at(w, tr_tile_id(w, i, j + 1)) == 3
+            || slope_at(w, tr_tile_id(w, i, j + 1)) == 4)) {
+        w->state[id].frame_x = 0;
+    } else if ((num21 >= 0 && runtime_tile_solid(sim, num21)
+                && !tr_tile_sets_main_tile_no_attach(num21)
+                && in_array(w, i - 1, j)
+                && (slope_at(w, tr_tile_id(w, i - 1, j)) == 2
+                    || slope_at(w, tr_tile_id(w, i - 1, j)) == 4
+                    || slope_at(w, tr_tile_id(w, i - 1, j)) == 0)
+                && !half_at(w, tr_tile_id(w, i - 1, j)))
+               || (num21 >= 0 && tr_tile_sets_is_beam(num21))
+               || (tr_tile_sets_is_atree_trunk(num21)
+                   && tr_tile_sets_is_atree_trunk(tree3)
+                   && tr_tile_sets_is_atree_trunk(tree))) {
+        w->state[id].frame_x = 18;
+    } else if ((num22 >= 0 && runtime_tile_solid(sim, num22)
+                && !tr_tile_sets_main_tile_no_attach(num22)
+                && in_array(w, i + 1, j)
+                && (slope_at(w, tr_tile_id(w, i + 1, j)) == 1
+                    || slope_at(w, tr_tile_id(w, i + 1, j)) == 3
+                    || slope_at(w, tr_tile_id(w, i + 1, j)) == 0)
+                && !half_at(w, tr_tile_id(w, i + 1, j)))
+               || (num22 >= 0 && tr_tile_sets_is_beam(num22))
+               || (tr_tile_sets_is_atree_trunk(num22)
+                   && tr_tile_sets_is_atree_trunk(tree4)
+                   && tr_tile_sets_is_atree_trunk(tree2))) {
+        w->state[id].frame_x = 36;
+    } else if (w->wall_type[id] > 0) {
+        w->state[id].frame_x = 54;
+    } else {
+        rc = tr_worldgen_kill_tile_basic(sim, i, j);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+/* WorldGen.cs 60363-60396 TileFrame types 129 and 149. */
+static int check_crystal_129(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num23 = -1;
+    int32_t num24 = -1;
+    int32_t num25 = -1;
+    int32_t num26 = -1;
+    int rc;
+
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+
+    if (in_array(w, i, j - 1)) {
+        size_t up = tr_tile_id(w, i, j - 1);
+
+        if (nactive_at(w, up) && slope_at(w, up) != 3 && slope_at(w, up) != 4)
+            num24 = (int32_t)w->tile_type[up];
+    }
+    if (in_array(w, i, j + 1)) {
+        size_t down = tr_tile_id(w, i, j + 1);
+
+        if (nactive_at(w, down) && !half_at(w, down)
+            && slope_at(w, down) != 1 && slope_at(w, down) != 2)
+            num23 = (int32_t)w->tile_type[down];
+    }
+    if (in_array(w, i - 1, j) && in_array(w, i + 1, j)) {
+        size_t left = tr_tile_id(w, i - 1, j);
+        size_t right = tr_tile_id(w, i + 1, j);
+
+        /* WorldGen.cs 60379 uses tile5 (right) slope for the left-neighbor
+         * nactive test. */
+        if (nactive_at(w, left)
+            && slope_at(w, right) != 1 && slope_at(w, right) != 3)
+            num25 = (int32_t)w->tile_type[left];
+        if (nactive_at(w, right)
+            && slope_at(w, right) != 2 && slope_at(w, right) != 4)
+            num26 = (int32_t)w->tile_type[right];
+    }
+
+    if (num23 >= 0 && runtime_tile_solid(sim, num23)
+        && !tr_worldgen_tbl_solid_top(num23))
+        w->state[id].frame_y = 0;
+    else if (num25 >= 0 && runtime_tile_solid(sim, num25)
+             && !tr_worldgen_tbl_solid_top(num25))
+        w->state[id].frame_y = 54;
+    else if (num26 >= 0 && runtime_tile_solid(sim, num26)
+             && !tr_worldgen_tbl_solid_top(num26))
+        w->state[id].frame_y = 36;
+    else if (num24 >= 0 && runtime_tile_solid(sim, num24)
+             && !tr_worldgen_tbl_solid_top(num24))
+        w->state[id].frame_y = 18;
+    else {
+        rc = tr_worldgen_kill_tile_basic(sim, i, j);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 60187-60226 GetTileMossColor */
 static int32_t get_tile_moss_color(int32_t tile_type)
 {
@@ -6611,6 +6768,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return frame_moss_184(sim, i, j);
         case 4:
             return check_torch(sim, i, j);
+        case 136:
+            return check_switch_136(sim, i, j);
+        case 129:
+        case 149:
+            return check_crystal_129(sim, i, j);
         case 10:
             return check_door_closed(sim, i, j, num);
         case 11:
