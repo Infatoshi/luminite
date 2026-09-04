@@ -85,6 +85,7 @@
 #include "terraria/worldgen_pass_095_moss_grass.h"
 #include "terraria/worldgen_pass_098_settle_liquids_again.h"
 #include "terraria/worldgen_pass_100_tile_cleanup.h"
+#include "terraria/worldgen_pass_101_lihzahrd_altars.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -701,6 +702,7 @@ static void ensure_table(void)
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
     g_table[97].fn = tr_worldgen_pass_097_larva;
     g_table[98].fn = tr_worldgen_pass_098_settle_liquids_again;
+    g_table[101].fn = tr_worldgen_pass_101_lihzahrd_altars;
     g_table_ready = 1;
     if (!tr_worldgen_loader_present())
         tr_worldgen_attach_b3_loader();
