@@ -53,6 +53,7 @@
 #include "terraria/worldgen_pass_048_hives.h"
 #include "terraria/worldgen_pass_049_jungle_chests.h"
 #include "terraria/worldgen_pass_051_remove_water_from_sand.h"
+#include "terraria/worldgen_pass_054_smooth_world.h"
 #include "terraria/worldgen_pass_055_waterfalls.h"
 #include "terraria/worldgen_pass_057_wall_variety.h"
 #include "terraria/worldgen_pass_056_ice.h"
@@ -606,6 +607,7 @@ static void ensure_table(void)
     g_table[48].fn = pass_048_hives;
     g_table[49].fn = pass_049_jungle_chests;
     g_table[51].fn = tr_worldgen_pass_051_remove_water_from_sand;
+    g_table[54].fn = tr_worldgen_pass_054_smooth_world;
     g_table[55].fn = tr_worldgen_pass_055_waterfalls;
     g_table[56].fn = tr_worldgen_pass_056_ice;
     g_table[52].fn = pass_052_oasis;

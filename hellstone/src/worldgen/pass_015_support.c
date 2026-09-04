@@ -539,6 +539,8 @@ static int is_locked_door_tile(const tr_world_t *w, size_t id)
 
 static int is_kill_special_unimp(int32_t type)
 {
+    if (type == 484 || type == 138 || type == 165 || type == 664 || type == 665)
+        return 0;
     switch (type) {
     case 128:
     case 269:
@@ -550,9 +552,6 @@ static int is_kill_special_unimp(int32_t type)
     case 470:
     case 471:
     case 475:
-    case 481:
-    case 482:
-    case 483:
     case 520:
     case 235:
         return 1;
@@ -1647,8 +1646,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         num = TR_TILE_STONE;
     if (num == 668)
         num = 0;
-    if (in_tbl(k_tile_frame_important, num))
+    if (in_tbl(k_tile_frame_important, num)) {
+        if (sim->destroy_object)
+            return TR_WG15_OK;
         return TR_WG_ERR_UNIMPLEMENTED;
+    }
     if (num >= 255 && num <= 268)
         return TR_WG_ERR_UNIMPLEMENTED;
     if (num == 49 || num == 80 || num == 385 || num == 446 || num == 447
@@ -2159,6 +2161,223 @@ static int apply_fail_convert(tr_world_t *w, size_t id, int32_t type)
     return TR_WG15_OK;
 }
 
+static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
+{
+    switch (type) {
+    case 654:
+    case 630:
+    case 631:
+        return 0;
+    case 231:
+        return (!fail) ? 6 : 3;
+    case 481:
+    case 482:
+    case 483:
+        return 3;
+    case 541:
+        return 1;
+    case 549:
+        return 2;
+    case 125:
+    case 138:
+    case 172:
+    case 287:
+    case 300:
+    case 301:
+    case 302:
+    case 303:
+    case 304:
+    case 305:
+    case 306:
+    case 307:
+    case 308:
+    case 354:
+    case 355:
+    case 373:
+    case 374:
+    case 375:
+    case 376:
+    case 461:
+    case 484:
+    case 499:
+    case 564:
+    case 565:
+    case 593:
+    case 594:
+    case 617:
+    case 664:
+    case 665:
+        return 0;
+    case 534:
+    case 536:
+    case 539:
+    case 625:
+    case 627:
+        return (!fail) ? 5 : 3;
+    case 184:
+        if (frame_x / 22 >= 5)
+            return 5;
+        return (!fail) ? 10 : 3;
+    default:
+        return (!fail) ? 10 : 3;
+    }
+}
+
+static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t frame_x, int16_t frame_y)
+{
+    tr_rng_stream_t *rng = &sim->gen_rand;
+    int32_t num = 0;
+
+    (void)frame_y;
+    switch (type) {
+    case 583:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 87;
+        break;
+    case 584:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 86;
+        break;
+    case 585:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 88;
+        break;
+    case 586:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 89;
+        break;
+    case 587:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 90;
+        break;
+    case 588:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 91;
+        break;
+    case 589:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 1 : 138;
+        break;
+    case 633:
+        num = (tr_rng_next_max(rng, 6, 0) != 0) ? 237 : 36;
+        break;
+    case 634:
+        num = (tr_rng_next_max(rng, 10, 0) != 0) ? 36 : 31;
+        if (tr_rng_next_max(rng, 12, 0) == 0)
+            num = 6;
+        break;
+    default:
+        break;
+    }
+
+    if (type == 641)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 161 : 243;
+    if (type == 370)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 23 : 6;
+    if (type == 171)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? -1 : 196;
+
+    if (type == 5) {
+        if (frame_x >= 22) {
+            num = 7;
+            if (tr_rng_next_max(rng, 3, 0) == 0)
+                num = 3;
+            if (tr_rng_next_max(rng, 2, 0) == 0)
+                num = 189;
+        } else {
+            num = 3;
+            if (tr_rng_next_max(rng, 4, 0) != 0)
+                num = 189;
+        }
+    }
+
+    if (type == 2 || type == 477)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 2 : 0;
+
+    if (type == 204 || type == 478) {
+        num = 117;
+        if (tr_rng_next_max(rng, 2, 0) == 0)
+            num = 1;
+    }
+
+    if (type == 243)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 13 : 7;
+    if (type == 244)
+        num = (tr_rng_next_max(rng, 2, 0) == 0) ? 1 : 13;
+
+    if ((type >= 358 && type <= 364) || (type >= 275 && type <= 282)
+        || type == 285 || type == 286 || (type >= 288 && type <= 297)
+        || (type >= 316 && type <= 318) || type == 298 || type == 299
+        || type == 309 || type == 310 || type == 339 || type == 538
+        || type == 413 || type == 414 || type == 505 || type == 521
+        || type == 522 || type == 523 || type == 524 || type == 525
+        || type == 526 || type == 527 || type == 532 || type == 543
+        || type == 544 || type == 550 || type == 551 || type == 533
+        || type == 553 || type == 554 || type == 555 || type == 556
+        || type == 558 || type == 559 || type == 542 || type == 391
+        || type == 394 || type == 392 || type == 393 || type == 568
+        || type == 569 || type == 570 || type == 582 || type == 580
+        || type == 598 || type == 599 || type == 600 || type == 601
+        || type == 602 || type == 603 || type == 604 || type == 605
+        || type == 606 || type == 607 || type == 608 || type == 609
+        || type == 610 || type == 611 || type == 612 || type == 619
+        || type == 620 || type == 629 || type == 632 || type == 640
+        || type == 643 || type == 644 || type == 645) {
+        num = 13;
+        if (tr_rng_next_max(rng, 3, 0) != 0)
+            num = -1;
+    }
+
+    if (type == 231) {
+        num = 153;
+        if (tr_rng_next_max(rng, 3, 0) == 0)
+            num = 26;
+    }
+
+    if (type == 238)
+        num = (tr_rng_next_max(rng, 3, 0) != 0) ? 166 : 167;
+
+    if (type == 109 || type == 492)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 47 : 0;
+
+    if (type == 58 || type == 76 || type == 77 || type == 684)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 25 : 6;
+
+    if (type == 37)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 23 : 6;
+
+    if (type == 32)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 24 : 14;
+
+    if (type == 352)
+        num = (tr_rng_next_max(rng, 3, 0) != 0) ? 125 : 5;
+
+    if (type == 23 || type == 24 || type == 661)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 17 : 14;
+
+    if (type == 25 || type == 31) {
+        if (type == 31 && frame_x >= 36)
+            num = 5;
+        else
+            num = (tr_rng_next_max(rng, 2, 0) != 0) ? 1 : 14;
+    }
+
+    if (type == 27)
+        num = (tr_rng_next_max(rng, 2, 0) != 0) ? 19 : 3;
+
+    if (type == 385)
+        num = tr_rng_next_range(rng, 68, 71, 0);
+
+    if (type == 35) {
+        num = 189;
+        if (frame_x < 36 && tr_rng_next_max(rng, 2, 0) == 0)
+            num = 6;
+    }
+
+    if ((type == 34 || type == 42) && tr_rng_next_max(rng, 2, 0) == 0)
+        num = 6;
+
+    if (type == 314) {
+        (void)tr_rng_next_range(rng, -2, 3, 0);
+        (void)tr_rng_next_range(rng, -2, 3, 0);
+        (void)tr_rng_next_range(rng, 0, 51, 0);
+    }
+    (void)num;
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
@@ -2196,6 +2415,75 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         return TR_WG_ERR_UNIMPLEMENTED;
     if (sim->identity.for_the_worthy && type == 57 && !fail)
         return TR_WG_ERR_UNIMPLEMENTED;
+
+    {
+        int dust_count = kill_tile_dust_amount(type, w->state[id].frame_x, fail);
+        int d;
+
+        for (d = 0; d < dust_count; d++)
+            kill_tile_make_dust(sim, type, w->state[id].frame_x,
+                                w->state[id].frame_y);
+    }
+
+    /* WorldGen.cs 46467-46505: cracked brick cascade. */
+    if (type >= 481 && type <= 483) {
+        int m;
+
+        for (m = 0; m < 8; m++) {
+            int num20 = 6;
+            int32_t num21 = x;
+            int32_t num22 = y;
+            size_t nid;
+            int32_t roll;
+            int32_t ntype;
+            int krc;
+
+            switch (m) {
+            case 0:
+                num21--;
+                break;
+            case 1:
+                num21++;
+                break;
+            case 2:
+                num22--;
+                num20 /= 2;
+                break;
+            case 3:
+                num22++;
+                break;
+            case 4:
+                num21--;
+                num22--;
+                break;
+            case 5:
+                num21++;
+                num22--;
+                break;
+            case 6:
+                num21--;
+                num22++;
+                break;
+            case 7:
+                num21++;
+                num22++;
+                break;
+            }
+            if (!in_world(w, num21, num22))
+                continue;
+            nid = tr_tile_id(w, num21, num22);
+            if (!active_at(w, nid))
+                continue;
+            roll = tr_rng_next_max(&sim->gen_rand, num20, 0);
+            ntype = (int32_t)w->tile_type[nid];
+            if (roll == 0 && ntype >= 481 && ntype <= 483) {
+                w->state[id].bits &= ~TR_STATE_ACTIVE;
+                krc = tr_worldgen_kill_tile_basic(sim, num21, num22);
+                if (krc < 0)
+                    return krc;
+            }
+        }
+    }
 
     if (fail) {
         apply_fail_convert(w, id, type);

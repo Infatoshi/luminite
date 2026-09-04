@@ -103,6 +103,7 @@ cases=(
     "worldgen_pass_048_hives|root|worldgen_pass_048_hives_test"
     "worldgen_pass_049_jungle_chests|root|worldgen_pass_049_jungle_chests_test"
     "worldgen_pass_051_remove_water_from_sand|root|worldgen_pass_051_remove_water_from_sand_test"
+    "worldgen_pass_054_smooth_world|root|worldgen_pass_054_smooth_world_test"
     "worldgen_pass_055_waterfalls|root|worldgen_pass_055_waterfalls_test"
     "worldgen_pass_056_ice|root|worldgen_pass_056_ice_test"
     "worldgen_pass_052_oasis|root|worldgen_pass_052_oasis_test"
