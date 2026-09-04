@@ -2389,6 +2389,100 @@ static int check_super_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 33328-33571 CheckSuper for type 444 (bee hive 2x2). */
+static int check_super_444(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t width = 2;
+    int32_t height = 2;
+    int32_t num2;
+    int32_t num3;
+    int32_t i;
+    int32_t j;
+    int32_t fx;
+    int32_t fy;
+    int flag5 = 0;
+    int flag6 = 0;
+    int flag9 = 1;
+    int solid;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    fx = (int32_t)w->state[id].frame_x;
+    fy = (int32_t)w->state[id].frame_y;
+    num2 = x - (fx / 18 % width);
+    num3 = y - (fy / 18 % height);
+    for (i = 0; i < width; i++) {
+        for (j = 0; j < height; j++) {
+            if (!in_array(w, num2 + i, num3 + j)) {
+                flag5 = 1;
+                continue;
+            }
+            id = tr_tile_id(w, num2 + i, num3 + j);
+            if (!active_at(w, id) || w->tile_type[id] != 444u
+                || w->state[id].frame_x != (int16_t)(i * 18)
+                || w->state[id].frame_y != (int16_t)(j * 18))
+                flag5 = 1;
+        }
+    }
+    for (i = 0; i < width; i++) {
+        if (!in_array(w, num2 + i, num3 - 1)) {
+            flag9 = 0;
+            break;
+        }
+        id = tr_tile_id(w, num2 + i, num3 - 1);
+        solid = tr_worldgen_tile_solid(sim, (int32_t)w->tile_type[id]);
+        if (solid < 0)
+            solid = tr_worldgen_tbl_solid((int32_t)w->tile_type[id]);
+        if (!nactive_at(w, id) || !solid
+            || tr_worldgen_tbl_solid_top((int32_t)w->tile_type[id])
+            || tr_tile_sets_main_tile_no_attach((int32_t)w->tile_type[id])
+            || block_type_at(w, id) != 0)
+            flag9 = 0;
+    }
+    if (!flag9)
+        flag5 = 1;
+    for (i = 0; i < width; i++) {
+        for (j = 0; j < height; j++) {
+            if (!in_array(w, num2 + i, num3 + j))
+                continue;
+            id = tr_tile_id(w, num2 + i, num3 + j);
+            if (w->liquid[id].amount > 0) {
+                flag5 = 1;
+                flag6 = 1;
+            }
+        }
+    }
+    if (!flag5)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (i = 0; i < width; i++) {
+        for (j = 0; j < height; j++) {
+            if (!in_array(w, num2 + i, num3 + j))
+                continue;
+            id = tr_tile_id(w, num2 + i, num3 + j);
+            if (active_at(w, id) && w->tile_type[id] == 444u) {
+                rc = tr_worldgen_kill_tile_basic(sim, num2 + i, num3 + j);
+                if (rc < 0 || rc == TR_WG_CS_EXCEPTION)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    }
+    /* WorldGen.cs 33559-33560: projectile 655 skipped while gen, and when
+     * liquid (flag6) caused the break. Item drops skipped while gen. */
+    (void)flag6;
+    rc = restore_destroy_object(sim, TR_WG_OK);
+    if (rc != TR_WG_OK)
+        return rc;
+    return reframe_rect(sim, num2 - 1, num3 - 1, num2 + width + 1,
+                        num3 + height + 1);
+}
+
 static int clamp_i32(int32_t v, int32_t lo, int32_t hi)
 {
     if (v < lo)
@@ -2807,8 +2901,7 @@ static int check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     int flag = 0;
     int rc;
 
-    if (sim->destroy_object)
-        return TR_WG_OK;
+    /* WorldGen.CheckAlch has no destroyObject guard. */
     if (!in_array(w, x, y) || !in_array(w, x, y + 1))
         return TR_WG_CS_EXCEPTION;
 
@@ -2896,6 +2989,150 @@ static int check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
             return rc;
     }
     return TR_WG_OK;
+}
+
+int tr_worldgen_check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    return check_alch(sim, x, y);
+}
+
+/* WorldGen.cs 42732-42813 CheckLilyPad. */
+static int check_lily_pad(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num;
+    int32_t num2;
+    int32_t type;
+    int32_t my;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    /* WorldGen.cs 42735: netMode == 1 returns. Worldgen is not client. */
+    if (liquid_type_at(w, id) != 0) {
+        rc = tr_worldgen_kill_tile_basic(sim, x, y);
+        if (rc < 0)
+            return rc;
+        return TR_WG_OK;
+    }
+
+    num = y;
+    my = max_y(sim);
+    while (num < cs_sub(my, 50)) {
+        int solid;
+        int solid_top;
+        size_t nid;
+        int32_t ntype;
+
+        if (!in_array(w, x, num))
+            return TR_WG_OK;
+        nid = tr_tile_id(w, x, num);
+        ntype = (int32_t)w->tile_type[nid];
+        solid = tr_worldgen_tile_solid(sim, ntype);
+        if (solid < 0)
+            return TR_WG_CS_EXCEPTION;
+        if (ntype < 0 || ntype >= sim->tile_solid_top_len)
+            return TR_WG_CS_EXCEPTION;
+        solid_top = sim->tile_solid_top[ntype] != 0;
+        if (active_at(w, nid) && solid && !solid_top)
+            break;
+        num = cs_add(num, 1);
+        if (!in_array(w, x, num))
+            return TR_WG_OK;
+    }
+    if (!in_array(w, x, num))
+        return TR_WG_OK;
+
+    type = (int32_t)w->tile_type[tr_tile_id(w, x, num)];
+    num2 = -1;
+    if (type == 2 || type == 477)
+        num2 = 0;
+    /* WorldGen.cs 42757: type == 109 || type == 109 || type == 116. */
+    if (type == 109 || type == 116)
+        num2 = 18;
+    if (type == 60)
+        num2 = 36;
+
+    if (num2 >= 0) {
+        id = tr_tile_id(w, x, y);
+        if (num2 != (int32_t)w->state[id].frame_y)
+            w->state[id].frame_y = (int16_t)num2;
+        if (in_array(w, x, cs_sub(y, 1))) {
+            size_t id_up = tr_tile_id(w, x, cs_sub(y, 1));
+
+            if (w->liquid[id_up].amount > 0 && !active_at(w, id_up)) {
+                w->state[id_up].bits |= TR_STATE_ACTIVE;
+                w->tile_type[id_up] = 518;
+                w->state[id_up].frame_x = w->state[id].frame_x;
+                w->state[id_up].frame_y = w->state[id].frame_y;
+                set_half(w, id_up, 0);
+                set_slope(w, id_up, 0);
+                w->state[id].bits &= ~TR_STATE_ACTIVE;
+                w->tile_type[id] = 0;
+                return tr_worldgen_square_tile_frame(sim, x, cs_sub(y, 1), 0);
+            }
+        }
+        if (w->liquid[id].amount != 0)
+            return TR_WG_OK;
+        if (!in_array(w, x, cs_add(y, 1)))
+            return TR_WG_OK;
+        {
+            size_t id_down = tr_tile_id(w, x, cs_add(y, 1));
+            int32_t down_type = (int32_t)w->tile_type[id_down];
+            int solid;
+            int solid_top;
+
+            if (!active_at(w, id_down)) {
+                w->state[id_down].bits |= TR_STATE_ACTIVE;
+                w->tile_type[id_down] = 518;
+                w->state[id_down].frame_x = w->state[id].frame_x;
+                w->state[id_down].frame_y = w->state[id].frame_y;
+                set_half(w, id_down, 0);
+                set_slope(w, id_down, 0);
+                w->state[id].bits &= ~TR_STATE_ACTIVE;
+                w->tile_type[id] = 0;
+                return tr_worldgen_square_tile_frame(sim, x, cs_add(y, 1), 0);
+            }
+            if (tr_tile_sets_platforms(down_type))
+                return TR_WG_OK;
+            solid = tr_worldgen_tile_solid(sim, down_type);
+            if (solid < 0)
+                return TR_WG_CS_EXCEPTION;
+            if (down_type < 0 || down_type >= sim->tile_solid_top_len)
+                return TR_WG_CS_EXCEPTION;
+            solid_top = sim->tile_solid_top[down_type] != 0;
+            if (!solid || solid_top) {
+                rc = tr_worldgen_kill_tile_basic(sim, x, y);
+                if (rc < 0)
+                    return rc;
+            }
+        }
+        return TR_WG_OK;
+    }
+    rc = tr_worldgen_kill_tile_basic(sim, x, y);
+    if (rc < 0)
+        return rc;
+    return TR_WG_OK;
+}
+
+int tr_worldgen_check_lily_pad(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    return check_lily_pad(sim, x, y);
 }
 
 /* WorldGen.cs 33328-33420 CheckSuper for geyser 443 (Style2x1, width 2 height 1). */
@@ -6946,6 +7183,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return TR_WG_OK;
         case 443:
             return check_super_443(sim, i, j);
+        case 444:
+            return check_super_444(sim, i, j);
         case 12:
         case 31:
         case 639:
@@ -6965,6 +7204,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 83:
         case 84:
             return check_alch(sim, i, j);
+        case 518:
+            return check_lily_pad(sim, i, j);
         case 227:
             return check_dye(sim, i, j);
         case 519:

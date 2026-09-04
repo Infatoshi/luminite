@@ -200,6 +200,7 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
     static const int imm_door[] = { 19, 48 };
     static const int imm_chand[] = { 32, 48 };
     static const int imm_torch[] = { 8, 11, 17 };
+    static const int imm_platform[] = { 13, 43, 47 };
 
     if (!active_at(w, id))
         return 0;
@@ -224,6 +225,26 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
         immune = imm_door;
         nimm = 2;
         break;
+    case 19:
+        /* ObjectData.cs 1905-1914: LavaDeath true except styles 13/43/47.
+         * StyleMultiplier 27: each sprite row is one material style. */
+        style = (int)fy / 18;
+        if (style < 0)
+            style = 0;
+        immune = imm_platform;
+        nimm = 3;
+        base_die = lava ? 1 : 0;
+        break;
+    case 82:
+    case 83:
+    case 84:
+        /* StyleAlch LavaDeath true. Fireblossom subtile 5 is LavaDeath false
+         * for immature 82 (ObjectData.cs 4581-4583). Grown 83 and blooming 84
+         * still die in lava under WaterCheck. */
+        style = (int)fx / 18;
+        if (style == 5 && type == 82)
+            return 0;
+        return lava ? 1 : 0;
     case 14:
     case 15:
     case 18:
@@ -278,6 +299,37 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
     case 105:
         /* Style2xX LavaDeath stays false (ObjectData.cs 1566, 2672, 2831). */
         return 0;
+    case 3:
+    case 24:
+    case 61:
+    case 71:
+    case 73:
+    case 74:
+    case 110:
+    case 113:
+    case 184:
+    case 201:
+    case 233:
+    case 236:
+    case 238:
+    case 637:
+        /* No TOD: ObjectData CheckLavaDeath falls back to Main.tileLavaDeath. */
+        if (lava)
+            return tr_tile_sets_main_tile_lava_death(type);
+        return tr_tile_sets_main_tile_water_death(type);
+    case 28:
+        if (lava)
+            return tr_tile_sets_main_tile_lava_death(type);
+        return tr_tile_sets_main_tile_water_death(type);
+    case 653:
+        /* Style2x2 LavaDeath true (ObjectData.cs 3523-3527). */
+        return lava ? 1 : 0;
+    case 227:
+        /* StyleDye LavaDeath true (ObjectData.cs 1969, 2004). */
+        return lava ? 1 : 0;
+    case 444:
+        /* ObjectData.cs 3540-3545: Style2x2 LavaDeath stays true. */
+        return lava ? 1 : 0;
     case 484:
         return 1;
     case 485:
@@ -323,27 +375,16 @@ static int water_check(tr_worldgen_sim_t *sim)
                 size_t id4;
 
                 if (active_at(w, id)) {
-                    int32_t type = (int32_t)w->tile_type[id];
                     int death;
 
                     death = tod_liquid_death(w, id,
                                              liq_type(w, id) == TR_LIQ_LAVA);
-                    if (death < 0) {
-                        fprintf(stderr,
-                                "water_check TOD death unimp x=%d y=%d type=%d lava=%d\n",
-                                (int)i, (int)num, (int)type,
-                                liq_type(w, id) == TR_LIQ_LAVA);
+                    if (death < 0)
                         return TR_WG_ERR_UNIMPLEMENTED;
-                    }
                     if (death) {
                         rc = tr_worldgen_kill_tile_basic(sim, i, num);
-                        if (rc != TR_WG_OK) {
-                            fprintf(stderr,
-                                    "water_check KillTile rc=%d x=%d y=%d type=%d lava=%d\n",
-                                    rc, (int)i, (int)num, (int)type,
-                                    liq_type(w, id) == TR_LIQ_LAVA);
+                        if (rc != TR_WG_OK)
                             return rc;
-                        }
                     }
                 }
                 id2 = tr_tile_id(w, i, num + 1);
@@ -961,10 +1002,28 @@ static int del_water(tr_worldgen_sim_t *sim, int32_t l)
     sim->liquids[l].x = sim->liquids[sim->liquid.num_liquid].x;
     sim->liquids[l].y = sim->liquids[sim->liquid.num_liquid].y;
     sim->liquids[l].kill = sim->liquids[sim->liquid.num_liquid].kill;
-    if (tr_tile_sets_main_tile_alch((int32_t)w->tile_type[id_here]))
-        return TR_WG_ERR_UNIMPLEMENTED;
-    if (w->tile_type[id_here] == 518)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (tr_tile_sets_main_tile_alch((int32_t)w->tile_type[id_here])) {
+        /* Liquid.cs 1265-1266. */
+        rc = tr_worldgen_check_alch(sim, num, num2);
+        if (rc != TR_WG_OK)
+            return rc;
+    } else if (w->tile_type[id_here] == 518) {
+        /* Liquid.cs 1268-1274. */
+        if (sim->liquid.quick_fall) {
+            rc = tr_worldgen_check_lily_pad(sim, num, num2);
+            if (rc != TR_WG_OK)
+                return rc;
+        } else if (w->liquid[id_down].amount < 255
+                   || w->liquid[id_up].amount > 0) {
+            rc = tr_worldgen_square_tile_frame(sim, num, num2, 1);
+            if (rc != TR_WG_OK)
+                return rc;
+        } else {
+            rc = tr_worldgen_check_lily_pad(sim, num, num2);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
+    }
     return TR_WG_OK;
 }
 
@@ -1100,16 +1159,13 @@ static int update_liquid(tr_worldgen_sim_t *sim)
     return TR_WG_OK;
 }
 
-int tr_worldgen_pass_050_settle_liquids(tr_worldgen_sim_t *sim)
+int tr_worldgen_settle_liquids(tr_worldgen_sim_t *sim)
 {
-    /* WorldGen.cs 9685-9733. */
+    /* WorldGen.cs 9691-9732 / 12931-12968. */
     int rc;
     int32_t num606;
     int32_t num607;
 
-    rc = require_pass(sim);
-    if (rc != TR_WG_OK)
-        return rc;
     world_gen_tiles_ignore_water(sim, 1);
     rc = tr_worldgen_underworld_quick_water(sim, 3, -1, -1);
     if (rc != TR_WG_OK)
@@ -1144,4 +1200,15 @@ int tr_worldgen_pass_050_settle_liquids(tr_worldgen_sim_t *sim)
     world_gen_tiles_ignore_water(sim, 0);
     sim->tile_solid[484] = 0;
     return TR_WG_OK;
+}
+
+int tr_worldgen_pass_050_settle_liquids(tr_worldgen_sim_t *sim)
+{
+    /* WorldGen.cs 9685-9733. */
+    int rc;
+
+    rc = require_pass(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    return tr_worldgen_settle_liquids(sim);
 }

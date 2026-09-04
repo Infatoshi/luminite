@@ -83,6 +83,7 @@
 #include "terraria/worldgen_pass_091_flowers.h"
 #include "terraria/worldgen_pass_094_random_gems.h"
 #include "terraria/worldgen_pass_095_moss_grass.h"
+#include "terraria/worldgen_pass_098_settle_liquids_again.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -685,6 +686,7 @@ static void ensure_table(void)
     g_table[93].fn = tr_worldgen_pass_093_gems_in_ice_biome;
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
     g_table[97].fn = tr_worldgen_pass_097_larva;
+    g_table[98].fn = tr_worldgen_pass_098_settle_liquids_again;
     g_table_ready = 1;
     if (!tr_worldgen_loader_present())
         tr_worldgen_attach_b3_loader();

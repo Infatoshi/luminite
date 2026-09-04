@@ -7,6 +7,7 @@
 #include "terraria/checkpoint.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/wall_frame.h"
 #include "terraria/world.h"
@@ -366,37 +367,8 @@ static int is_tile_table(int32_t type)
 
 static int is_obsidian_kill(int32_t type)
 {
-    switch (type) {
-    case 77:
-    case 78:
-    case 82:
-    case 83:
-    case 84:
-    case 85:
-    case 105:
-    case 129:
-    case 132:
-    case 133:
-    case 134:
-    case 135:
-    case 136:
-    case 139:
-    case 165:
-    case 178:
-    case 185:
-    case 186:
-    case 187:
-    case 231:
-    case 314:
-    case 324:
-    case 337:
-    case 349:
-    case 506:
-    case 546:
-        return 1;
-    default:
-        return 0;
-    }
+    /* Main.tileObsidianKill. Liquid.cs 998/1041. */
+    return tr_tile_sets_main_tile_obsidian_kill(type);
 }
 
 
@@ -682,10 +654,13 @@ static int liquid_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         if (active_at(w, id) && is_container((int32_t)w->tile_type[id])
             && !is_container((int32_t)w->tile_type[id_d]))
             flag = 1;
-        if (this_type != 0) {
-            /* tileCut kill skipped under gen for unsupported KillTile types. */
-        }
-        if (active_at(w, id_d) && is_obsidian_kill((int32_t)w->tile_type[id_d])) {
+        if (this_type != 0 && active_at(w, id_d)
+            && tr_tile_sets_main_tile_cut((int32_t)w->tile_type[id_d])) {
+            /* Liquid.cs 1036-1037. */
+            rc = tr_worldgen_kill_tile_basic(sim, x, cs_add(y, 1));
+            if (rc < 0)
+                return rc;
+        } else if (active_at(w, id_d) && is_obsidian_kill((int32_t)w->tile_type[id_d])) {
             rc = tr_worldgen_kill_tile_basic(sim, x, cs_add(y, 1));
             if (rc < 0)
                 return rc;

@@ -169,6 +169,12 @@ int tr_worldgen_place_2x_x(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
 int tr_worldgen_place_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                            int32_t style);
 
+/* WorldGen.CheckAlch. WorldGen.cs 31213-31291. */
+int tr_worldgen_check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.CheckLilyPad. WorldGen.cs 42732-42813. */
+int tr_worldgen_check_lily_pad(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
 /*
  * WorldGen.SwitchFountain. WorldGen.cs:36150-36177.
  */
