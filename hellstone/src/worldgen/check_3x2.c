@@ -54,6 +54,22 @@ static int is_mud(int32_t type)
     return type == 59;
 }
 
+static void set_slope(tr_world_t *w, size_t id, uint32_t slope)
+{
+    uint32_t bits = w->state[id].bits;
+    bits &= ~TR_STATE_SLOPE_MASK;
+    bits |= (slope & 7u) << TR_STATE_SLOPE_SHIFT;
+    w->state[id].bits = bits;
+}
+
+static void set_half(tr_world_t *w, size_t id, int on)
+{
+    if (on)
+        w->state[id].bits |= TR_STATE_HALF_BLOCK;
+    else
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+}
+
 static int restore_destroy(tr_worldgen_sim_t *sim, int rc)
 {
     sim->destroy_object = false;
@@ -126,7 +142,8 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_ERR_INVAL;
     if (sim->destroy_object)
         return TR_WG_OK;
-    if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26 && type != TR_CHECK3X2_TYPE_186)
+    if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26
+        && type != TR_CHECK3X2_TYPE_186 && type != 488)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     w = sim->world;
@@ -158,19 +175,30 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 flag = 1;
         }
 
-        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
-        if (allow < 0)
-            return TR_WG_CS_EXCEPTION;
-        if (!allow) {
-            flag = 1;
-            continue;
-        }
-        if (!in_array(w, k, num8))
-            continue;
-        id = tr_tile_id(w, k, num8);
-        if (!tile_active(w, id))
-            continue;
-        below = (int32_t)w->tile_type[id];
+        if (type == 488) {
+            int32_t num9 = 0;
+            if (!in_array(w, k, num8))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, k, num8);
+            if (tile_active(w, id))
+                num9 = (int32_t)w->tile_type[id];
+            /* WorldGen.cs 34383: AnchorValidTiles: 2 (Grass), 477 (Golf), 109 (Hallowed), 492 (GolfHallowed) */
+            if (num9 != 2 && num9 != 477 && num9 != 109 && num9 != 492)
+                flag = 1;
+        } else {
+            allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
+            if (allow < 0)
+                return TR_WG_CS_EXCEPTION;
+            if (!allow) {
+                flag = 1;
+                continue;
+            }
+            if (!in_array(w, k, num8))
+                continue;
+            id = tr_tile_id(w, k, num8);
+            if (!tile_active(w, id))
+                continue;
+            below = (int32_t)w->tile_type[id];
         if (type == 26) {
             if (tr_tile_sets_boulders(below))
                 flag = 1;
@@ -226,6 +254,7 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 break;
             }
         }
+        }
     }
 
     if (type == TR_TILE_LARGE_PILE2
@@ -249,10 +278,36 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         }
     }
 
+    /* WorldGen.cs 34489-34505 */
+    if (flag && type == 488 && sim->gen) {
+        int32_t m;
+        int32_t n;
+
+        for (m = num5; m < num5 + 3; m++) {
+            for (n = num; n < num + 2; n++) {
+                if (!in_array(w, m, n))
+                    return TR_WG_CS_EXCEPTION;
+                id = tr_tile_id(w, m, n);
+                w->state[id].bits |= TR_STATE_ACTIVE;
+                w->tile_type[id] = 488;
+                w->state[id].frame_x = (int16_t)((m - num5) * 18);
+                w->state[id].frame_y = (int16_t)((n - num) * 18);
+            }
+            if (!in_array(w, m, num + 2))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, m, num + 2);
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = 2;
+            set_slope(w, id, 0);
+            set_half(w, id, 0);
+        }
+        flag = 0;
+    }
+
     if (!flag)
         return TR_WG_OK;
 
-    if (type == 77)
+    if (type == 77 || type == 488)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     if (type == TR_CHECK3X2_TYPE_186) {

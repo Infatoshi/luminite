@@ -4372,6 +4372,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 77:
         case 186:
         case 187:
+        case 488:
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 185:
             return check_pile(sim, i, j);
@@ -5252,6 +5253,7 @@ static int place_tile_type_supported(int32_t num)
     case 105:
     case 349:
     case 135:
+    case 488:
         return 1;
     default:
         return 0;
@@ -5435,6 +5437,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 186:
     case 187:
     case 469:
+    case 488:
         rc = place_3x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
