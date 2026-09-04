@@ -418,23 +418,10 @@ static void tiles_ignore_water(tr_worldgen_sim_t *sim, int ignore)
 
 static int shimmer_pos(const tr_worldgen_sim_t *sim, double *ox, double *oy)
 {
-    const tr_ck_section_t *sec;
-    int32_t i;
-
-    *ox = 0.0;
-    *oy = 0.0;
-    if (!sim->has_checkpoint)
-        return TR_WG_OK;
-    sec = &sim->checkpoint.bin_section[1];
-    for (i = 0; i < sec->field_count; i++) {
-        if (strcmp(sec->fields[i].name, "GenVars.shimmerPosition") != 0)
-            continue;
-        if (sec->fields[i].value.kind != TR_CK_KIND_VEC2D)
-            return TR_WG_ERR_INVAL;
-        *ox = sec->fields[i].value.u.vec2d.x;
-        *oy = sec->fields[i].value.u.vec2d.y;
-        return TR_WG_OK;
-    }
+    if (sim == NULL || ox == NULL || oy == NULL)
+        return TR_WG_ERR_INVAL;
+    *ox = sim->shimmer_position.x;
+    *oy = sim->shimmer_position.y;
     return TR_WG_OK;
 }
 
@@ -488,7 +475,8 @@ static int square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                              int reset_frame);
 static int resets_half_brick_placement_attempt(int32_t num);
 
-static int place_obsidian(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+static int place_merge_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                            int32_t merge_tile)
 {
     /* Liquid.cs 1022/1084: PlaceTile then SquareTileFrame. PlaceTile also
      * SquareTileFrame. Each center TileFrame(resetFrame=true) draws
@@ -504,7 +492,7 @@ static int place_obsidian(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     /* WorldGen.PlaceTile 42988-42991 then SquareTileFrame. Old frames -1 skip
      * the 64381 cardinal reframe (right then down). Zeroing to 0,0 matches
      * C# so lava-contact AddWater order matches b030 Main.liquid. */
-    if (resets_half_brick_placement_attempt(TR_TILE_OBSIDIAN)
+    if (resets_half_brick_placement_attempt(merge_tile)
         && (!active_at(w, id)
             || !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))) {
         set_half(w, id, 0);
@@ -512,7 +500,7 @@ static int place_obsidian(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         w->state[id].frame_x = 0;
     }
     set_active(w, id, 1);
-    w->tile_type[id] = (uint16_t)TR_TILE_OBSIDIAN;
+    w->tile_type[id] = (uint16_t)merge_tile;
     rc = square_tile_frame(sim, x, y, 1);
     if (rc != TR_WG_OK)
         return rc;
@@ -678,12 +666,9 @@ static int liquid_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                 set_liquid_type(&w->liquid[id], 0);
             else if (this_type == 3)
                 set_liquid_type(&w->liquid[id], 0);
-            rc = place_obsidian(sim, x, y);
+            rc = place_merge_tile(sim, x, y, merge_tile);
             if (rc != TR_WG_OK)
                 return rc;
-            if (merge_tile != TR_TILE_OBSIDIAN) {
-                w->tile_type[id] = (uint16_t)merge_tile;
-            }
         }
         return TR_WG_OK;
     }
@@ -721,11 +706,9 @@ static int liquid_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         else
             set_liquid_type(&w->liquid[id], 0);
         w->liquid[id_d].amount = 0;
-        rc = place_obsidian(sim, x, cs_add(y, 1));
+        rc = place_merge_tile(sim, x, cs_add(y, 1), merge_tile);
         if (rc != TR_WG_OK)
             return rc;
-        if (merge_tile != TR_TILE_OBSIDIAN)
-            w->tile_type[tr_tile_id(w, x, cs_add(y, 1))] = (uint16_t)merge_tile;
     }
     return TR_WG_OK;
 }
@@ -1382,6 +1365,7 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_OK;
     id = tr_tile_id(w, i, j);
     type = (int32_t)w->tile_type[id];
+    /* WorldGen.cs 60259: skip before inactive reset and AddWater. */
     if (tr_worldgen_skip_framing_because_of_gen(sim)
         && !tr_worldgen_tbl_frame_important(type))
         return TR_WG_OK;
@@ -3794,4 +3778,28 @@ int tr_worldgen_underworld_add_hell_houses(
         }
     }
     return TR_WG_OK;
+}
+
+int tr_worldgen_underworld_liquid_check(tr_worldgen_sim_t *sim, int32_t x,
+                                        int32_t y, int this_type)
+{
+    return liquid_check(sim, x, y, this_type);
+}
+
+int tr_worldgen_underworld_lava_check(tr_worldgen_sim_t *sim, int32_t x,
+                                      int32_t y)
+{
+    return lava_check(sim, x, y);
+}
+
+int tr_worldgen_underworld_honey_check(tr_worldgen_sim_t *sim, int32_t x,
+                                       int32_t y)
+{
+    return honey_check(sim, x, y);
+}
+
+int tr_worldgen_underworld_shimmer_check(tr_worldgen_sim_t *sim, int32_t x,
+                                         int32_t y)
+{
+    return shimmer_check(sim, x, y);
 }

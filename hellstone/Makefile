@@ -106,6 +106,7 @@ WORLDGEN_PASS_045_TEST := $(OUT)/worldgen_pass_045_altars_test
 WORLDGEN_PASS_047_TEST := $(OUT)/worldgen_pass_047_jungle_temple_test
 WORLDGEN_PASS_048_TEST := $(OUT)/worldgen_pass_048_hives_test
 WORLDGEN_PASS_049_TEST := $(OUT)/worldgen_pass_049_jungle_chests_test
+WORLDGEN_PASS_050_TEST := $(OUT)/worldgen_pass_050_settle_liquids_test
 WORLDGEN_PASS_051_TEST := $(OUT)/worldgen_pass_051_remove_water_from_sand_test
 WORLDGEN_PASS_054_TEST := $(OUT)/worldgen_pass_054_smooth_world_test
 WORLDGEN_PASS_055_TEST := $(OUT)/worldgen_pass_055_waterfalls_test
@@ -333,13 +334,12 @@ $(OUT)/worldgen_accept.asan: tests/worldgen_accept.c tests/worldgen_accept_lib.c
 		-o $@ tests/worldgen_accept.c \
 		tests/worldgen_accept_lib.c $(SAN_WHOLE_LIB) $(LDLIBS)
 
-# Passes 32, 43, and 48 closed the contiguous prefix through 49, so the
-# first hole is 50. The committed accept unit test still names prefix
-# [0,18) and unsupported pass 19. Compile a patched variant; do not edit
-# that test source.
+# Pass 50 is supported. The first unsupported id is 60. The committed
+# accept unit test still names prefix [0,18) and unsupported pass 19.
+# Compile a patched variant; do not edit that test source.
 $(WORLDGEN_ACCEPT_TEST_P20): tests/worldgen_accept_test.c Makefile
 	@mkdir -p $(OUT)
-	$(UV_PYTHON) -B -c "from pathlib import Path; s=Path('tests/worldgen_accept_test.c').read_text(); s=s.replace('PASS prefix [0,18)', 'PASS prefix [0,42)', 1); s=s.replace('pass.id\", \"19\"', 'pass.id\", \"50\"', 1); s=s.replace('    CHECK(contains(outbuf, \"PASS prefix [0,42)\"));\n    CHECK(!contains(outbuf, \"prefix [0,42)\"));\n    CHECK(!contains(outbuf, \"prefix [0,43)\"));', '    CHECK(contains(outbuf, \"PASS prefix [0,42)\"));\n    CHECK(contains(outbuf, \"PASS prefix [0,43)\"));', 1); s=s.replace('    CHECK(tr_wg_accept_set_key(&config, \"pass.id\", \"42\", 0, err) == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_0\", k_b0, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_42\", k_b42, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_43\", k_b43, 0, err)\n          == TR_WG_ACCEPT_OK);', '    CHECK(tr_wg_accept_set_key(&config, \"pass.id\", \"47\", 0, err) == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_0\", k_b0, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_42\", k_b42, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_43\", k_b43, 0, err)\n          == TR_WG_ACCEPT_OK);', 1); needle='        '+chr(34)+'fixture.boundary_18 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018'+chr(92)+'n'+chr(34)+chr(10); insert=needle+'        '+chr(34)+'fixture.boundary_19 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b019'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_20 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_21 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b021'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_22 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_23 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_24 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_25 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b025'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_26 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b026'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_27 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b027'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_28 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b028'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_29 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b029'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_30 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b030'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_31 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b031'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_32 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b032'+chr(92)+'n'+chr(34)+chr(10); assert needle in s, 'FAIL accept-test prefix-42 patch'; Path('$(WORLDGEN_ACCEPT_TEST_P20)').write_text(s.replace(needle, insert, 1))"
+	$(UV_PYTHON) -B -c "from pathlib import Path; s=Path('tests/worldgen_accept_test.c').read_text(); s=s.replace('PASS prefix [0,18)', 'PASS prefix [0,42)', 1); s=s.replace('pass.id\", \"19\"', 'pass.id\", \"60\"', 1); s=s.replace('    CHECK(contains(outbuf, \"PASS prefix [0,42)\"));\n    CHECK(!contains(outbuf, \"prefix [0,42)\"));\n    CHECK(!contains(outbuf, \"prefix [0,43)\"));', '    CHECK(contains(outbuf, \"PASS prefix [0,42)\"));\n    CHECK(contains(outbuf, \"PASS prefix [0,43)\"));', 1); s=s.replace('    CHECK(tr_wg_accept_set_key(&config, \"pass.id\", \"42\", 0, err) == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_0\", k_b0, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_42\", k_b42, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_43\", k_b43, 0, err)\n          == TR_WG_ACCEPT_OK);', '    CHECK(tr_wg_accept_set_key(&config, \"pass.id\", \"47\", 0, err) == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_0\", k_b0, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_42\", k_b42, 0, err)\n          == TR_WG_ACCEPT_OK);\n    CHECK(tr_wg_accept_set_key(&config, \"fixture.boundary_43\", k_b43, 0, err)\n          == TR_WG_ACCEPT_OK);', 1); needle='        '+chr(34)+'fixture.boundary_18 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b018'+chr(92)+'n'+chr(34)+chr(10); insert=needle+'        '+chr(34)+'fixture.boundary_19 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b019'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_20 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b020'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_21 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b021'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_22 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b022'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_23 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b023'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_24 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b024'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_25 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b025'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_26 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b026'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_27 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b027'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_28 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b028'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_29 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b029'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_30 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b030'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_31 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b031'+chr(92)+'n'+chr(34)+chr(10)+'        '+chr(34)+'fixture.boundary_32 = /home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b032'+chr(92)+'n'+chr(34)+chr(10); assert needle in s, 'FAIL accept-test prefix-42 patch'; Path('$(WORLDGEN_ACCEPT_TEST_P20)').write_text(s.replace(needle, insert, 1))"
 
 $(WORLDGEN_ACCEPT_TEST): $(WORLDGEN_ACCEPT_TEST_P20) tests/worldgen_accept_lib.c \
 		tests/worldgen_accept.h $(LIB) $(WG_SCHEMA)
@@ -561,7 +561,7 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLL
 		$(WORLDGEN_PASS_039_TEST) $(WORLDGEN_PASS_029_TEST) $(WORLDGEN_PASS_032_TEST) $(WORLDGEN_PASS_030_TEST) \
 		$(WORLDGEN_PASS_041_TEST) $(WORLDGEN_PASS_043_TEST) $(WORLDGEN_PASS_045_TEST) \
 		$(WORLDGEN_PASS_047_TEST) $(WORLDGEN_PASS_048_TEST) $(WORLDGEN_PASS_049_TEST) \
-		$(WORLDGEN_PASS_051_TEST) $(WORLDGEN_PASS_054_TEST) $(WORLDGEN_PASS_055_TEST) \
+		$(WORLDGEN_PASS_050_TEST) $(WORLDGEN_PASS_051_TEST) $(WORLDGEN_PASS_054_TEST) $(WORLDGEN_PASS_055_TEST) \
 		$(WORLDGEN_PASS_056_TEST) $(WORLDGEN_PASS_057_TEST) $(WORLDGEN_PASS_058_TEST) \
 		$(WORLDGEN_PASS_059_TEST) \
 		$(WORLDGEN_PASS_052_TEST) $(WORLDGEN_PASS_053_TEST) $(WORLDGEN_PASS_061_TEST) $(WORLDGEN_PASS_062_TEST) $(WORLDGEN_PASS_063_TEST) $(WORLDGEN_PASS_064_TEST) \
@@ -633,6 +633,7 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		tests/worldgen_pass_047_jungle_temple_test.c \
 		tests/worldgen_pass_048_hives_test.c \
 		tests/worldgen_pass_049_jungle_chests_test.c \
+		tests/worldgen_pass_050_settle_liquids_test.c \
 		tests/worldgen_pass_051_remove_water_from_sand_test.c \
 		tests/worldgen_pass_054_smooth_world_test.c \
 		tests/worldgen_pass_055_waterfalls_test.c \
@@ -880,6 +881,9 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_049_jungle_chests_test.asan \
 		tests/worldgen_pass_049_jungle_chests_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_050_settle_liquids_test.asan \
+		tests/worldgen_pass_050_settle_liquids_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_051_remove_water_from_sand_test.asan \
 		tests/worldgen_pass_051_remove_water_from_sand_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
@@ -1199,6 +1203,9 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_049_jungle_chests_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_050_settle_liquids_test.asan'
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_051_remove_water_from_sand_test.asan'

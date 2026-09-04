@@ -683,10 +683,11 @@ static void test_breakability_and_fail(void)
     place(&w, CX, CY - 1, 1);
     w.state[tid(&w, CX, CY)].frame_y = 594;
     w.state[tid(&w, CX, CY)].frame_x = 0;
-    /* Locked door with an active tile above: source fail=true, then the
-     * grass conversion does not match type 10, SquareTileFrame, return. */
-    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "locked door fail then door frame");
+    /* Locked door with an active tile above: source fail=true, then
+     * SquareTileFrame / CheckDoorClosed. Destroy KillTile also fails closed
+     * because the stone above still blocks breakability. WorldGen.cs 64808. */
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY), TR_WG15_OK,
+              "locked door fail then door frame");
     check(active(&w, CX, CY), "locked door still active after fail");
     check_i32((int32_t)ttype(&w, CX, CY), 10, "door type kept");
     (void)id;

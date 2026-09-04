@@ -556,8 +556,7 @@ static int is_kill_special_unimp(int32_t type)
     case 235:
         return 1;
     default:
-        return is_blocks_water_draw(type) || is_basic_chest_or_dresser(type)
-            || is_boulder(type);
+        return is_blocks_water_draw(type) || is_basic_chest_or_dresser(type);
     }
 }
 

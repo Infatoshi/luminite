@@ -2050,7 +2050,10 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     int flag = 0;
     int s0;
     int s1;
+    int rc;
 
+    if (sim->destroy_object)
+        return TR_WG_OK;
     if (!in_array(w, i, j))
         return TR_WG_OK;
     id = tr_tile_id(w, i, j);
@@ -2108,8 +2111,23 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     } else {
         return TR_WG_ERR_UNIMPLEMENTED;
     }
-    if (flag)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (flag) {
+        /* WorldGen.cs 33697-33707. */
+        sim->destroy_object = true;
+        for (k = num2; k < num2 + 2; k++) {
+            for (l = num6; l < num6 + 2; l++) {
+                if (!in_array(w, k, l))
+                    continue;
+                id = tr_tile_id(w, k, l);
+                if (active_at(w, id) && (int32_t)w->tile_type[id] == type) {
+                    rc = tr_worldgen_kill_tile_basic(sim, k, l);
+                    if (rc < 0)
+                        return restore_destroy_object(sim, rc);
+                }
+            }
+        }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
     return TR_WG_OK;
 }
 
@@ -2129,7 +2147,10 @@ static int check_super_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     int flag5 = 0;
     int flag10 = 1;
     int solid;
+    int rc;
 
+    if (sim->destroy_object)
+        return TR_WG_OK;
     if (!in_array(w, x, y))
         return TR_WG_OK;
     id = tr_tile_id(w, x, y);
@@ -2170,24 +2191,22 @@ static int check_super_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (!flag10)
         flag5 = 1;
     if (flag5) {
+        /* WorldGen.CheckSuper 33328 destroy loop; NPC spawn skipped while gen. */
         sim->destroy_object = true;
         for (i = 0; i < width; i++) {
             for (j = 0; j < height; j++) {
-                if (in_array(w, num2 + i, num3 + j)) {
-                    id = tr_tile_id(w, num2 + i, num3 + j);
-                    if (active_at(w, id)
-                        && w->tile_type[id] == (uint16_t)TR_TILE_CORE_ANTLION_EGGS) {
-                        int rc = tr_worldgen_kill_tile_basic(sim, num2 + i, num3 + j);
-                        if (rc < 0 || rc == TR_WG_CS_EXCEPTION) {
-                            sim->destroy_object = false;
-                            return rc;
-                        }
-                    }
+                if (!in_array(w, num2 + i, num3 + j))
+                    continue;
+                id = tr_tile_id(w, num2 + i, num3 + j);
+                if (active_at(w, id)
+                    && w->tile_type[id] == (uint16_t)TR_TILE_CORE_ANTLION_EGGS) {
+                    rc = tr_worldgen_kill_tile_basic(sim, num2 + i, num3 + j);
+                    if (rc < 0 || rc == TR_WG_CS_EXCEPTION)
+                        return restore_destroy_object(sim, rc);
                 }
             }
         }
-        sim->destroy_object = false;
-        return TR_WG_OK;
+        return restore_destroy_object(sim, TR_WG_OK);
     }
     return TR_WG_OK;
 }
@@ -3769,6 +3788,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     int32_t frame_x;
     int flag = 0;
     int32_t k;
+    int rc;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -3826,7 +3846,23 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs 27623-27631. NewItem is a no-op while WorldGen.gen. */
+    sim->destroy_object = true;
+    for (k = 0; k < num4; k++) {
+        if (in_array(w, num, num6 + k)
+            && (int32_t)w->tile_type[tr_tile_id(w, num, num6 + k)] == type) {
+            rc = tr_worldgen_kill_tile_basic(sim, num, num6 + k);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+        if (in_array(w, num + 1, num6 + k)
+            && (int32_t)w->tile_type[tr_tile_id(w, num + 1, num6 + k)] == type) {
+            rc = tr_worldgen_kill_tile_basic(sim, num + 1, num6 + k);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
 }
 
 /* WorldGen.cs 31293-31350 CheckBanner */
@@ -3890,10 +3926,25 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    {
+        int rc;
+        int32_t k;
+
+        /* WorldGen.cs 31341-31388. NewItem is a no-op while WorldGen.gen. */
+        sim->destroy_object = true;
+        for (k = 0; k < 3; k++) {
+            if (in_array(w, x, num + k)
+                && (int32_t)w->tile_type[tr_tile_id(w, x, num + k)] == type) {
+                rc = tr_worldgen_kill_tile_basic(sim, x, num + k);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
 }
 
-/* WorldGen.cs 37811-37865 CheckChand */
+/* WorldGen.cs 37811-38100 CheckChand */
 static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -3910,6 +3961,7 @@ static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
     int flag = 0;
     size_t id_ceil;
     int32_t ceil_type;
+    int rc;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -3963,10 +4015,34 @@ static int check_chand(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs 37873-38099. Type 454 draws Main.rand; fail closed. */
+    if (type == 454)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    sim->destroy_object = true;
+    for (k = num; k < num + num3; k++) {
+        for (l = num2; l < num2 + 3; l++) {
+            if (!in_array(w, k, l))
+                continue;
+            id = tr_tile_id(w, k, l);
+            if ((int32_t)w->tile_type[id] == type && active_at(w, id)) {
+                rc = tr_worldgen_kill_tile_basic(sim, k, l);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    }
+    sim->destroy_object = false;
+    for (k = num - 1; k < num + num3 + 1; k++) {
+        for (l = num2 - 1; l < num2 + 4; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0)
+                return rc;
+        }
+    }
+    return TR_WG_OK;
 }
 
-/* WorldGen.cs 27347-27388 Check1xX validity for lamps (93), etc. */
+/* WorldGen.cs 27347-27517 Check1xX. */
 static int check_1xX(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -3978,6 +4054,7 @@ static int check_1xX(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
     int32_t num5;
     int flag = 0;
     int32_t i;
+    int rc;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -4012,7 +4089,17 @@ static int check_1xX(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs 27390-27516. NewItem is a no-op while WorldGen.gen. */
+    sim->destroy_object = true;
+    for (i = 0; i < num; i++) {
+        if (in_array(w, x, num5 + i)
+            && (int32_t)w->tile_type[tr_tile_id(w, x, num5 + i)] == type) {
+            rc = tr_worldgen_kill_tile_basic(sim, x, num5 + i);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
 }
 
 static int is_door_anchor_solid(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
@@ -4064,10 +4151,25 @@ static int check_door_closed(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    {
+        int rc;
+
+        /* WorldGen.cs 64808-64818. DropDoorItem is NewItem, no-op while gen. */
+        sim->destroy_object = true;
+        rc = tr_worldgen_kill_tile_basic(sim, i, num);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        rc = tr_worldgen_kill_tile_basic(sim, i, num + 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        rc = tr_worldgen_kill_tile_basic(sim, i, num + 2);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
 }
 
-/* WorldGen.cs 64676-64730 CheckDoorOpen */
+/* WorldGen.cs 64676-64752 CheckDoorOpen */
 static int check_door_open(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int32_t type)
 {
@@ -4138,7 +4240,20 @@ static int check_door_open(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    {
+        int rc;
+
+        /* WorldGen.cs 64721-64751. DropDoorItem is NewItem, no-op while gen. */
+        sim->destroy_object = true;
+        for (k = num5; k < num5 + 2; k++) {
+            for (l = num3; l < num3 + 3; l++) {
+                rc = tr_worldgen_kill_tile_basic(sim, k, l);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
 }
 
 /* WorldGen.cs 29169-29202 Check1x2 validity for chairs (15) and other 1x2s.
@@ -4189,7 +4304,23 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    {
+        int rc;
+
+        /* WorldGen.cs 29277-29283. NewItem is a no-op while WorldGen.gen. */
+        sim->destroy_object = true;
+        if ((int32_t)w->tile_type[id] == type) {
+            rc = tr_worldgen_kill_tile_basic(sim, x, num);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+        if ((int32_t)w->tile_type[id_low] == type) {
+            rc = tr_worldgen_kill_tile_basic(sim, x, num + 1);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
 }
 
 /* WorldGen.cs 31784-31829 Check1x2Top validity for hanging 1x2 objects
@@ -4210,7 +4341,10 @@ static int check_1x2_top(tr_worldgen_sim_t *sim, int32_t x, int32_t j,
     int flag = 1;
     int flag2 = 0;
     int flag3;
+    int rc;
 
+    if (sim->destroy_object)
+        return TR_WG_OK;
     if (!in_array(w, x, j))
         return TR_WG_OK;
     num2 = (int32_t)w->state[tr_tile_id(w, x, j)].frame_y / 18;
@@ -4250,7 +4384,19 @@ static int check_1x2_top(tr_worldgen_sim_t *sim, int32_t x, int32_t j,
         flag = 1;
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs 31834-32001. NewItem is a no-op while WorldGen.gen. */
+    sim->destroy_object = true;
+    if ((int32_t)w->tile_type[id] == type) {
+        rc = tr_worldgen_kill_tile_basic(sim, x, num);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    if ((int32_t)w->tile_type[id_low] == type) {
+        rc = tr_worldgen_kill_tile_basic(sim, x, num + 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
 }
 
 /* WorldGen.cs 40945-40974 CheckPot. */

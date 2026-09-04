@@ -29,5 +29,13 @@ int tr_worldgen_underworld_try_ash_tree(tr_worldgen_sim_t *sim, int32_t x,
                                         int32_t y);
 int tr_worldgen_underworld_add_hell_houses(
     tr_worldgen_sim_t *sim, tr_worldgen_underworld_workspace_t *workspace);
+int tr_worldgen_underworld_liquid_check(tr_worldgen_sim_t *sim, int32_t x,
+                                        int32_t y, int this_type);
+int tr_worldgen_underworld_lava_check(tr_worldgen_sim_t *sim, int32_t x,
+                                      int32_t y);
+int tr_worldgen_underworld_honey_check(tr_worldgen_sim_t *sim, int32_t x,
+                                       int32_t y);
+int tr_worldgen_underworld_shimmer_check(tr_worldgen_sim_t *sim, int32_t x,
+                                         int32_t y);
 
 #endif
