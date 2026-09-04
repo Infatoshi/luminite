@@ -8071,7 +8071,8 @@ int tr_worldgen_place_small_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (!in_array(w, i, j) || !in_array(w, i + 1, j)
         || !in_array(w, i, j + 1) || !in_array(w, i + 1, j + 1))
         return 0;
-    if (tr_worldgen_tile_lava_with_amount(w, tr_tile_id(w, i, j)))
+    /* WorldGen.cs 32029 Tile.lava() is the liquid-type bit, not amount. */
+    if (tr_worldgen_tile_lava(w, tr_tile_id(w, i, j)))
         return 0;
     frame_y = (int16_t)(y_style * 18);
     frame_x = (int16_t)(x_style * 18);

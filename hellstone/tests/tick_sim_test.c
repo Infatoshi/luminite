@@ -238,6 +238,13 @@ int main(void)
                 g_fails++;
         }
     }
+    {
+        char cmd[640];
+
+        snprintf(cmd, sizeof(cmd), "rm -rf %s", dest);
+        if (system(cmd) != 0)
+            fprintf(stderr, "WARN cleanup rewrite dest\n");
+    }
 
     if (g_fails) {
         fprintf(stderr, "FAIL tick_sim_test %d sizeof_sim=%zu load_ms=%.3f store_ms=%.3f\n",

@@ -370,12 +370,31 @@ int tr_worldgen_solid_tile(const tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return 1;
 }
 
+/* TileID.Sets.Platforms. WorldGen.cs SolidTile2 52137. */
+static int type_is_platform(int32_t type)
+{
+    switch (type) {
+    case 19:
+    case 427:
+    case 435:
+    case 436:
+    case 437:
+    case 438:
+    case 439:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int tr_worldgen_solid_tile2(const tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
     size_t id;
     int32_t type;
+    int32_t slope;
     int solid;
+    int half;
 
     if (require_query_sim(sim) != 0)
         return -1;
@@ -391,13 +410,21 @@ int tr_worldgen_solid_tile2(const tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         return 0;
     if (!solid)
         return 0;
-    if ((w->state[id].bits & TR_STATE_SLOPE_MASK) != 0)
-        return 0;
-    if ((w->state[id].bits & TR_STATE_HALF_BLOCK) != 0)
+    /* WorldGen.cs 52131-52143: slope==0, or a platform with topSlope.
+     * halfBrick still rejects (the Platforms&&halfBrick clause is then
+     * AND-ed with !halfBrick). */
+    slope = (int32_t)((w->state[id].bits & TR_STATE_SLOPE_MASK)
+                      >> TR_STATE_SLOPE_SHIFT);
+    half = (w->state[id].bits & TR_STATE_HALF_BLOCK) != 0;
+    if (half)
         return 0;
     if ((w->state[id].bits & TR_STATE_ACTUATED) != 0)
         return 0;
-    return 1;
+    if (slope == 0)
+        return 1;
+    if (type_is_platform(type) && (slope == 1 || slope == 2))
+        return 1;
+    return 0;
 }
 
 int tr_worldgen_solid_or_sloped_tile(const tr_worldgen_sim_t *sim, int32_t x,

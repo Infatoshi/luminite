@@ -78,7 +78,8 @@ int tr_worldgen_tbl_moss(int32_t type);
 int tr_worldgen_solid_tile(const tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                            int no_doors);
 
-/* WorldGen.SolidTile2(i, j). Same catch rule. Allows tileSolidTop. */
+/* WorldGen.SolidTile2(i, j). Same catch rule. Allows tileSolidTop.
+ * Platforms with topSlope (not halfBrick) also count. WorldGen.cs 52131. */
 int tr_worldgen_solid_tile2(const tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 
 /*

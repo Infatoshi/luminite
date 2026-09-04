@@ -225,6 +225,18 @@ static void test_solid_tile_coord(void)
     check_i32(tr_worldgen_tbl_solid_top(14), 1, "table 14 is solid top");
     check_i32(tr_worldgen_solid_tile(&sim, 2, 3, 0), 0, "solid top rejected");
     check_i32(tr_worldgen_solid_tile2(&sim, 2, 3), 1, "solid2 allows top");
+    table[19] = 1;
+    set_active(&w, 2, 3, 19);
+    w.state[id].bits = TR_STATE_ACTIVE | (1u << TR_STATE_SLOPE_SHIFT);
+    check_i32(tr_worldgen_solid_tile2(&sim, 2, 3), 1,
+              "solid2 platform topSlope");
+    w.state[id].bits = TR_STATE_ACTIVE | (3u << TR_STATE_SLOPE_SHIFT);
+    check_i32(tr_worldgen_solid_tile2(&sim, 2, 3), 0,
+              "solid2 platform bottomSlope");
+    w.state[id].bits = TR_STATE_ACTIVE | TR_STATE_HALF_BLOCK
+        | (1u << TR_STATE_SLOPE_SHIFT);
+    check_i32(tr_worldgen_solid_tile2(&sim, 2, 3), 0,
+              "solid2 platform halfBrick");
     set_active(&w, 2, 3, 10);
     check_i32(tr_worldgen_solid_tile(&sim, 2, 3, 0), 1, "door solid");
     check_i32(tr_worldgen_solid_tile(&sim, 2, 3, 1), 0, "noDoors rejects 10");

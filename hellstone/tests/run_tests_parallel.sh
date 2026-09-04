@@ -124,6 +124,7 @@ cases=(
     "worldgen_pass_075_surface_ore_and_stone|root|worldgen_pass_075_surface_ore_and_stone_test"
     "worldgen_pass_076_place_fallen_log|root|worldgen_pass_076_place_fallen_log_test"
     "worldgen_pass_077_traps|root|worldgen_pass_077_traps_test"
+    "worldgen_pass_078_piles|root|worldgen_pass_078_piles_test"
     "worldgen_pass_079_spawn_point|root|worldgen_pass_079_spawn_point_test"
     "worldgen_pass_080_grass_wall|root|worldgen_pass_080_grass_wall_test"
     "worldgen_pass_081_guide|root|worldgen_pass_081_guide_test"
