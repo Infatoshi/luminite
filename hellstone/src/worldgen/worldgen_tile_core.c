@@ -1297,7 +1297,6 @@ static int tile_frame(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
 
 /* WorldGen.cs tileReframeCount. Shared across nested TileFrame. */
 static int32_t s_tile_reframe_count;
-
 static int maybe_reframe_cardinals(tr_worldgen_sim_t *sim,
                                    tr_tile_frame_ctx_t *ctx, int32_t i,
                                    int32_t j, int16_t old_x, int16_t old_y,
@@ -6666,7 +6665,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         return TR_WG_ERR_UNIMPLEMENTED;
     /* Vines (52/62/115/205/382/528/636/638) take the merge-tile path, then
      * vine_post_frame (WorldGen.cs 64300-64374). */
-
     old_x = w->state[id].frame_x;
     old_y = w->state[id].frame_y;
 
@@ -6784,8 +6782,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                 return TR_WG_ERR_UNIMPLEMENTED;
             if (solid)
                 down = num;
-        }
-    }
+        }    }
 
     if (half_xy(w, i, j - 1) && up > -1 && !is_platform(up))
         up = num;
@@ -7232,8 +7229,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return rc;
         if (converted)
             return rc;
-    }
-    if (!sim->no_tile_actions && is_falling(num))
+    }    if (!sim->no_tile_actions && is_falling(num))
         return TR_WG_ERR_UNIMPLEMENTED;
     if ((num >= 255 && num <= 268) || num == 385
         || (num >= 446 && num <= 448))

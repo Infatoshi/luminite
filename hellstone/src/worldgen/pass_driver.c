@@ -79,6 +79,7 @@
 #include "terraria/worldgen_pass_089_jungle_plants.h"
 #include "terraria/worldgen_pass_090_vines.h"
 #include "terraria/worldgen_pass_091_flowers.h"
+#include "terraria/worldgen_pass_094_random_gems.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -666,6 +667,7 @@ static void ensure_table(void)
     g_table[89].fn = tr_worldgen_pass_089_jungle_plants;
     g_table[90].fn = tr_worldgen_pass_090_vines;
     g_table[91].fn = tr_worldgen_pass_091_flowers;
+    g_table[94].fn = tr_worldgen_pass_094_random_gems;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;
