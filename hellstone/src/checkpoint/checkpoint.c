@@ -7,6 +7,8 @@
 #include <string.h>
 #include <sys/stat.h>
 
+#include <openssl/evp.h>
+
 #include "section_fields.inc"
 
 enum { TR_CK_MAX_DEPTH = 64 };
@@ -231,10 +233,19 @@ static void sha256_final(sha256_t *c, uint8_t out[32])
 
 void tr_ck_sha256(const uint8_t *data, size_t len, uint8_t out[TR_CK_DIGEST_LEN])
 {
-    sha256_t c;
-    sha256_init(&c);
-    if (data && len) sha256_update(&c, data, len);
-    sha256_final(&c, out);
+    unsigned int n = (unsigned int)TR_CK_DIGEST_LEN;
+    const uint8_t *p = data;
+    size_t ln = len;
+    if (!p || !ln) {
+        p = (const uint8_t *)"";
+        ln = 0;
+    }
+    if (EVP_Digest(p, ln, out, &n, EVP_sha256(), NULL) != 1 || n != (unsigned int)TR_CK_DIGEST_LEN) {
+        sha256_t c;
+        sha256_init(&c);
+        if (data && len) sha256_update(&c, data, len);
+        sha256_final(&c, out);
+    }
 }
 
 void tr_ck_hex32(const uint8_t in[TR_CK_DIGEST_LEN], char out[65])

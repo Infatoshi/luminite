@@ -672,7 +672,8 @@ static int cmp_value(const tr_ck_value_t *a, const tr_ck_value_t *b,
             size_t nlen = path_len;
             char fld[256];
             const char *nm = a->u.object.names[i] ? a->u.object.names[i] : "";
-            if (b->u.object.names[i] && strcmp(nm, b->u.object.names[i]) != 0) {
+            if (b->u.object.names[i] != nm
+                && b->u.object.names[i] && strcmp(nm, b->u.object.names[i]) != 0) {
                 print_mismatch(out, section, path, 0, 0, i, 1, b->u.object.names[i], nm,
                                0, 0, native_draws, oracle_draws);
                 return -1;
@@ -955,6 +956,36 @@ static void digest_copy_table(uint8_t *dst, const uint8_t *src)
     memcpy(dst, src, (size_t)TR_CK_SECTION_COUNT * (size_t)TR_CK_DIGEST_LEN);
 }
 
+static int cmp_skipped_sections(const tr_tick_checkpoint_t *got,
+                                const tr_tick_checkpoint_t *want,
+                                tr_ck_arena_t *arena, FILE *out,
+                                uint64_t native_draws, uint64_t oracle_draws)
+{
+    int i;
+    for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {
+        int sec_id = i + 2;
+        uint8_t digest[TR_CK_DIGEST_LEN];
+        char err[256];
+        char ea[65], aa[65];
+        if (got->bin_section[i].field_count == 0)
+            continue;
+        if (want->bin_section[i].field_count > 0)
+            continue;
+        if (tr_tick_section_sha256(&got->bin_section[i], arena, digest, err, sizeof(err)) != TR_CK_OK) {
+            fprintf(stderr, "pack %s failed %s\n", k_bin_names[i], err);
+            return -1;
+        }
+        if (memcmp(digest, want->section_digest[sec_id], TR_CK_DIGEST_LEN) != 0) {
+            tr_ck_hex32(want->section_digest[sec_id], ea);
+            tr_ck_hex32(digest, aa);
+            print_mismatch(out, k_bin_names[i], "digest", 0, 0, 0, 0, ea, aa,
+                           0, 0, native_draws, oracle_draws);
+            return -1;
+        }
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     accept_cfg cfg;
@@ -977,6 +1008,7 @@ int main(int argc, char **argv)
     const char *phase_print;
     double t0;
     double elapsed;
+    uint8_t after_digests[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN];
 
     cfg_init(&cfg);
     rc = parse_args(&cfg, argc, argv, stderr);
@@ -1040,6 +1072,7 @@ int main(int argc, char **argv)
             free(mem_before); free(mem_after); free(sim);
             return TR_TICK_ACCEPT_FAIL;
         }
+        digest_copy_table(&after_digests[0][0], &after_meta.section_digest[0][0]);
         digest_copy_table(&skip_before[0][0], &after_meta.section_digest[0][0]);
         memset(skip_before[TR_TICK_SEC_IDENTITY], 0, TR_CK_DIGEST_LEN);
         memset(skip_before[TR_TICK_SEC_RANDOM], 0, TR_CK_DIGEST_LEN);
@@ -1065,10 +1098,12 @@ int main(int argc, char **argv)
     {
         uint8_t skip_after[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN];
         digest_copy_table(&skip_after[0][0], &ck_before.section_digest[0][0]);
-        if (strcmp(cfg.phase, "world") == 0) {
+        /* Never decode after collections. After store, pack native collections
+         * and compare that digest to the after manifest (canonical encode). */
+        memcpy(skip_after[TR_TICK_SEC_COLLECTIONS],
+               after_digests[TR_TICK_SEC_COLLECTIONS], TR_CK_DIGEST_LEN);
+        if (strcmp(cfg.phase, "world") == 0)
             memset(skip_after[TR_TICK_SEC_TILES], 0, TR_CK_DIGEST_LEN);
-            memset(skip_after[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
-        }
         rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &ck_after,
                                               TR_TICK_MASK_ALL, &skip_after[0][0],
                                               err, sizeof(err));
@@ -1112,6 +1147,13 @@ int main(int argc, char **argv)
     }
     native_draws = sim->main_rand.draw_count + sim->gen_rand.draw_count;
     if (cmp_sidecar(sim, &side, stdout) != 0) {
+        tr_tick_checkpoint_release(&ck_before);
+        tr_tick_checkpoint_release(&ck_after);
+        free(mem_before); free(mem_after); free(sim);
+        return TR_TICK_ACCEPT_FAIL;
+    }
+    if (cmp_skipped_sections(&ck_before, &ck_after, &arena_after, stdout,
+                             native_draws, (uint64_t)side.draw_count) != 0) {
         tr_tick_checkpoint_release(&ck_before);
         tr_tick_checkpoint_release(&ck_after);
         free(mem_before); free(mem_after); free(sim);

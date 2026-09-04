@@ -299,9 +299,11 @@ static const uint8_t *rd_raw(bin_t *b, size_t n)
     return p;
 }
 
-static int rd_str(bin_t *b, const char **out, int32_t *out_len)
+static int rd_str_intern(bin_t *b, const char *intern, const char **out, int32_t *out_len)
 {
     int32_t n = rd_i32(b);
+    const uint8_t *p;
+    size_t in;
     if (b->ctx->err_code != TR_CK_OK) return b->ctx->err_code;
     if (n < -1) return fail(b->ctx, TR_CK_ERR_SCHEMA, "invalid string length %d", (int)n);
     if (n < 0) {
@@ -309,14 +311,25 @@ static int rd_str(bin_t *b, const char **out, int32_t *out_len)
         *out_len = -1;
         return TR_CK_OK;
     }
-    {
-        const uint8_t *p = rd_raw(b, (size_t)n);
-        if (!p && n > 0) return b->ctx->err_code;
-        *out = arena_str(b->ctx, p, n);
-        *out_len = n;
-        if (n > 0 && !*out) return b->ctx->err_code;
-        return TR_CK_OK;
+    p = rd_raw(b, (size_t)n);
+    if (!p && n > 0) return b->ctx->err_code;
+    if (intern) {
+        in = strlen(intern);
+        if (in == (size_t)n && memcmp(p, intern, in) == 0) {
+            *out = intern;
+            *out_len = n;
+            return TR_CK_OK;
+        }
     }
+    *out = arena_str(b->ctx, p, n);
+    *out_len = n;
+    if (n > 0 && !*out) return b->ctx->err_code;
+    return TR_CK_OK;
+}
+
+static int rd_str(bin_t *b, const char **out, int32_t *out_len)
+{
+    return rd_str_intern(b, NULL, out, out_len);
 }
 
 static int rd_payload(bin_t *b, const uint8_t **out, size_t *out_len)
@@ -390,15 +403,8 @@ static int type_eq(const char *a, const char *b)
 
 static int layout_index_clr(const char *clr)
 {
-    int i;
-    int n;
     if (!clr) return -1;
-    n = (int)tr_tick_schema_layout_count();
-    for (i = 0; i < n; i++) {
-        const char *wire = tr_tick_layout_wire(i);
-        if (wire && type_eq(clr, wire)) return i;
-    }
-    return -1;
+    return tr_tick_layout_index_n(clr, clr_name_len(clr));
 }
 
 static int assignable_to(const char *encoded_wire, const char *expected_clr)
@@ -571,11 +577,12 @@ static int decode_seq(bin_t *b, tr_ck_value_t *v, uint8_t kind, int depth,
     char elem_clr[512];
     uint8_t elem_kind = 255;
     const char *elem = NULL;
-    if (rd_str(b, &v->u.seq.type_name, &v->u.seq.type_len) != TR_CK_OK)
+    if (rd_str_intern(b, expected_clr, &v->u.seq.type_name, &v->u.seq.type_len) != TR_CK_OK)
         return b->ctx->err_code;
     if (!v->u.seq.type_name)
         return fail(b->ctx, TR_CK_ERR_SCHEMA, "null sequence wire type");
     if (expected_clr && expected_clr[0]
+        && v->u.seq.type_name != expected_clr
         && !type_eq(v->u.seq.type_name, expected_clr))
         return fail(b->ctx, TR_CK_ERR_SCHEMA, "sequence type mismatch");
     if (expected_clr && expected_clr[0]) {
@@ -702,11 +709,12 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
     case TR_CK_KIND_STRING:
         return rd_str(b, &v->u.str.ptr, &v->u.str.len);
     case TR_CK_KIND_ENUM:
-        if (rd_str(b, &v->u.enumv.type_name, &v->u.enumv.type_len) != TR_CK_OK)
+        if (rd_str_intern(b, expected_clr, &v->u.enumv.type_name, &v->u.enumv.type_len) != TR_CK_OK)
             return b->ctx->err_code;
         if (!v->u.enumv.type_name)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "null enum wire type");
         if (expected_clr && expected_clr[0]
+            && v->u.enumv.type_name != expected_clr
             && !type_eq(v->u.enumv.type_name, expected_clr))
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "enum type mismatch");
         v->u.enumv.raw = rd_i32(b);
@@ -772,11 +780,12 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
         char kclr[512], vclr[512];
         uint8_t kkind = 255, vkind = 255;
         const char *ks = NULL, *vs = NULL;
-        if (rd_str(b, &v->u.dict.type_name, &v->u.dict.type_len) != TR_CK_OK)
+        if (rd_str_intern(b, expected_clr, &v->u.dict.type_name, &v->u.dict.type_len) != TR_CK_OK)
             return b->ctx->err_code;
         if (!v->u.dict.type_name)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "null dict wire type");
         if (expected_clr && expected_clr[0]
+            && v->u.dict.type_name != expected_clr
             && !type_eq(v->u.dict.type_name, expected_clr))
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "dict type mismatch");
         if (expected_clr && expected_clr[0]) {
@@ -812,12 +821,13 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
         char aclr[512], bclr[512];
         uint8_t ak = 255, bk = 255;
         const char *as = NULL, *bs = NULL;
-        if (rd_str(b, &v->u.seq.type_name, &v->u.seq.type_len) != TR_CK_OK)
+        if (rd_str_intern(b, expected_clr, &v->u.seq.type_name, &v->u.seq.type_len) != TR_CK_OK)
             return b->ctx->err_code;
         if (!v->u.seq.type_name)
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "null tuple wire type");
         if (expected_clr && expected_clr[0]) {
-            if (!type_eq(v->u.seq.type_name, expected_clr))
+            if (v->u.seq.type_name != expected_clr
+                && !type_eq(v->u.seq.type_name, expected_clr))
                 return fail(b->ctx, TR_CK_ERR_SCHEMA, "tuple type mismatch");
             if (generic_arg(expected_clr, 0, aclr, sizeof(aclr)) == 0) {
                 as = aclr; ak = kind_from_clr(as);
@@ -839,25 +849,38 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
         int32_t count;
         int32_t i;
         int idx;
-        if (rd_str(b, &v->u.object.type_name, &v->u.object.type_len) != TR_CK_OK)
-            return b->ctx->err_code;
-        if (!v->u.object.type_name)
+        int32_t tn;
+        const uint8_t *tp;
+        const char *wire;
+        int32_t layout_n;
+        tn = rd_i32(b);
+        if (b->ctx->err_code != TR_CK_OK) return b->ctx->err_code;
+        if (tn < 0)
             return fail(b->ctx, TR_CK_ERR_UNKNOWN, "null object wire type");
-        idx = tr_tick_layout_index(v->u.object.type_name);
-        if (idx < 0)
+        tp = rd_raw(b, (size_t)tn);
+        if (!tp && tn > 0) return b->ctx->err_code;
+        idx = tr_tick_layout_index_n((const char *)tp, (size_t)tn);
+        if (idx < 0) {
+            const char *copied = arena_str(b->ctx, tp, tn);
             return fail(b->ctx, TR_CK_ERR_UNKNOWN, "unknown object wire type %s",
-                        v->u.object.type_name);
+                        copied ? copied : "");
+        }
+        wire = tr_tick_layout_wire(idx);
+        v->u.object.type_name = wire;
+        v->u.object.type_len = tn;
         if (expected_clr && expected_clr[0]
-            && !assignable_to(tr_tick_layout_wire(idx), expected_clr)
-            && !assignable_to(v->u.object.type_name, expected_clr))
+            && expected_clr != wire
+            && !assignable_to(wire, expected_clr)
+            && !type_eq((const char *)tp, expected_clr))
             return fail(b->ctx, TR_CK_ERR_SCHEMA, "unassignable wire type %s expected %s",
-                        v->u.object.type_name, expected_clr);
+                        wire, expected_clr);
         count = rd_i32(b);
         if (b->ctx->err_code != TR_CK_OK) return b->ctx->err_code;
+        layout_n = tr_tick_layout_n(idx);
         if (count < 0) return fail(b->ctx, TR_CK_ERR_SCHEMA, "negative object field count");
-        if (count != tr_tick_layout_n(idx))
+        if (count != layout_n)
             return fail(b->ctx, TR_CK_ERR_NAME, "object field count %d want %d for %s",
-                        (int)count, (int)tr_tick_layout_n(idx), tr_tick_layout_wire(idx));
+                        (int)count, (int)layout_n, wire);
         v->n = count;
         if (count > 0) {
             v->u.object.names = (const char **)arena_alloc(b->ctx, (size_t)count * sizeof(char *), 8);
@@ -866,32 +889,30 @@ static int decode_value(bin_t *b, tr_ck_value_t *v, int depth,
             memset(v->u.object.fields, 0, (size_t)count * sizeof(tr_ck_value_t));
             for (i = 0; i < count; i++) {
                 int32_t nlen = 0;
-                int32_t j;
                 const char *want = tr_tick_layout_field_name(idx, i);
-                if (rd_str(b, &v->u.object.names[i], &nlen) != TR_CK_OK)
+                if (rd_str_intern(b, want, &v->u.object.names[i], &nlen) != TR_CK_OK)
                     return b->ctx->err_code;
                 if (!v->u.object.names[i])
                     return fail(b->ctx, TR_CK_ERR_NAME, "null instance field name");
-                for (j = 0; j < i; j++) {
-                    if (strcmp(v->u.object.names[j], v->u.object.names[i]) == 0)
-                        return fail(b->ctx, TR_CK_ERR_NAME, "duplicate nested field '%s'",
-                                    v->u.object.names[i]);
-                }
-                if (!want || strcmp(v->u.object.names[i], want) != 0) {
+                if (v->u.object.names[i] != want) {
                     int found = 0;
-                    int32_t ln = tr_tick_layout_n(idx);
-                    for (j = 0; j < ln; j++) {
-                        const char *nm = tr_tick_layout_field_name(idx, j);
-                        if (nm && strcmp(v->u.object.names[i], nm) == 0) {
-                            found = 1;
-                            break;
+                    int32_t j;
+                    if (want && strcmp(v->u.object.names[i], want) == 0) {
+                        v->u.object.names[i] = want;
+                    } else {
+                        for (j = 0; j < layout_n; j++) {
+                            const char *nm = tr_tick_layout_field_name(idx, j);
+                            if (nm && strcmp(v->u.object.names[i], nm) == 0) {
+                                found = 1;
+                                break;
+                            }
                         }
+                        if (!found)
+                            return fail(b->ctx, TR_CK_ERR_UNKNOWN, "unknown nested field '%s' on %s",
+                                        v->u.object.names[i], wire);
+                        return fail(b->ctx, TR_CK_ERR_ORDER, "reordered nested field '%s' on %s",
+                                    v->u.object.names[i], wire);
                     }
-                    if (!found)
-                        return fail(b->ctx, TR_CK_ERR_UNKNOWN, "unknown nested field '%s' on %s",
-                                    v->u.object.names[i], tr_tick_layout_wire(idx));
-                    return fail(b->ctx, TR_CK_ERR_ORDER, "reordered nested field '%s' on %s",
-                                v->u.object.names[i], tr_tick_layout_wire(idx));
                 }
                 if (decode_value(b, &v->u.object.fields[i], depth + 1,
                                  (int)tr_tick_layout_field_kind(idx, i),
@@ -1132,7 +1153,8 @@ static int encode_value(bout_t *b, const tr_ck_value_t *v)
     }
 }
 
-static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_section_t *sec, int sec_index)
+static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_section_t *sec,
+                          int sec_index, const uint8_t digest[TR_CK_DIGEST_LEN])
 {
     bin_t b;
     uint32_t magic;
@@ -1143,7 +1165,7 @@ static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_sect
     memset(sec, 0, sizeof(*sec));
     sec->bytes = data;
     sec->size = n;
-    tr_ck_sha256(data, n, sec->digest);
+    memcpy(sec->digest, digest, TR_CK_DIGEST_LEN);
     tr_ck_hex32(sec->digest, sec->digest_hex);
     b.p = data;
     b.n = n;
@@ -1170,20 +1192,25 @@ static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_sect
     for (i = 0; i < count; i++) {
         tr_ck_field_t *f = &sec->fields[i];
         bin_t pb;
-        uint8_t ek = 255;
-        const char *clr = NULL;
+        uint8_t ek;
+        const char *clr;
         const char *want = tr_tick_packed_name(sec_index, i);
-        if (rd_str(&b, &f->name, &f->name_len) != TR_CK_OK) return ctx->err_code;
+        if (rd_str_intern(&b, want, &f->name, &f->name_len) != TR_CK_OK) return ctx->err_code;
         if (!f->name) return fail(ctx, TR_CK_ERR_NAME, "null field name");
         if (rd_payload(&b, &f->bytes, &f->size) != TR_CK_OK) return ctx->err_code;
         if (prev && strcmp(prev, f->name) >= 0)
             return fail(ctx, TR_CK_ERR_ORDER, "section fields are not strictly increasing: '%s' then '%s'",
                         prev, f->name);
         prev = f->name;
-        if (!want || strcmp(f->name, want) != 0)
-            return fail(ctx, TR_CK_ERR_NAME, "%s field %d got '%s' want '%s'",
-                        k_bin_names[sec_index], (int)i, f->name, want ? want : "<null>");
-        if (tr_tick_packed_lookup(sec_index, f->name, &ek, &clr) != 0)
+        if (!want || f->name != want) {
+            if (!want || strcmp(f->name, want) != 0)
+                return fail(ctx, TR_CK_ERR_NAME, "%s field %d got '%s' want '%s'",
+                            k_bin_names[sec_index], (int)i, f->name, want ? want : "<null>");
+            f->name = want;
+        }
+        ek = tr_tick_packed_kind(sec_index, i);
+        clr = tr_tick_packed_clr(sec_index, i);
+        if (ek == 255)
             return fail(ctx, TR_CK_ERR_UNKNOWN, "packed field not in schema tables: %s", f->name);
         pb.p = f->bytes;
         pb.n = f->size;
@@ -1196,6 +1223,34 @@ static int unpack_section(ck_ctx *ctx, const uint8_t *data, size_t n, tr_ck_sect
     if (b.o != b.n)
         return fail(ctx, TR_CK_ERR_SCHEMA, "trailing section bytes");
     return TR_CK_OK;
+}
+
+static int pack_section(ck_ctx *ctx, const tr_ck_section_t *sec, bout_t *out);
+
+int tr_tick_section_sha256(const tr_ck_section_t *sec, tr_ck_arena_t *arena,
+                           uint8_t digest[TR_CK_DIGEST_LEN], char *err, size_t err_cap)
+{
+    ck_ctx ctx;
+    bout_t out;
+    size_t aligned;
+    int rc;
+    if (!sec || !arena || !digest) return TR_CK_ERR_ARG;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.arena = arena;
+    ctx.err = err;
+    ctx.err_cap = err_cap;
+    if (err && err_cap) err[0] = 0;
+    aligned = (arena->used + 7u) & ~(size_t)7u;
+    if (aligned >= arena->cap)
+        return fail(&ctx, TR_CK_ERR_ARENA, "section pack buffer empty");
+    out.p = (uint8_t *)arena->base + aligned;
+    out.n = arena->cap - aligned;
+    out.o = 0;
+    out.ctx = &ctx;
+    rc = pack_section(&ctx, sec, &out);
+    if (rc == TR_CK_OK)
+        tr_ck_sha256(out.p, out.o, digest);
+    return rc;
 }
 
 static int pack_section(ck_ctx *ctx, const tr_ck_section_t *sec, bout_t *out)
@@ -2301,8 +2356,8 @@ int tr_tick_checkpoint_load_sections(const char *path, tr_ck_arena_t *arena,
             tr_ck_sha256(bytes, n, got);
             if (!digest_eq(got, out->section_digest[sec_id]))
                 return fail(&ctx, TR_CK_ERR_HASH, "%s digest mismatch", k_bin_names[i]);
+            if (unpack_section(&ctx, bytes, n, sec, i, got) != TR_CK_OK) return ctx.err_code;
         }
-        if (unpack_section(&ctx, bytes, n, sec, i) != TR_CK_OK) return ctx.err_code;
         sec->name = k_bin_names[i];
         out->field_count += sec->field_count;
         out->loaded_mask |= TR_TICK_MASK_BIT(sec_id);

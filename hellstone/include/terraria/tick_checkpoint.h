@@ -177,7 +177,10 @@ int32_t tr_tick_schema_layout_count(void);
 int tr_tick_packed_lookup(int section, const char *name, uint8_t *kind, const char **clr);
 int32_t tr_tick_packed_count(int section);
 const char *tr_tick_packed_name(int section, int32_t i);
+uint8_t tr_tick_packed_kind(int section, int32_t i);
+const char *tr_tick_packed_clr(int section, int32_t i);
 int tr_tick_layout_index(const char *wire);
+int tr_tick_layout_index_n(const char *wire, size_t n);
 const char *tr_tick_layout_wire(int idx);
 const char *tr_tick_layout_base(int idx);
 int32_t tr_tick_layout_n(int idx);
@@ -220,6 +223,15 @@ int tr_tick_checkpoint_write_mutated(tr_tick_checkpoint_t *ck,
                                      tr_ck_arena_t *arena,
                                      char *err,
                                      size_t err_cap);
+
+/* Pack one loaded bin section into arena scratch and SHA-256 it. Restores
+ * arena->used. Canonical encode, so the digest matches the fixture section
+ * digest iff every packed field matches. */
+int tr_tick_section_sha256(const tr_ck_section_t *sec,
+                           tr_ck_arena_t *arena,
+                           uint8_t digest[TR_CK_DIGEST_LEN],
+                           char *err,
+                           size_t err_cap);
 
 size_t tr_tick_entity_index(int32_t slot, int32_t count);
 

@@ -9,7 +9,7 @@ COMPILE_CC := $(if $(CCACHE),$(CCACHE) )$(CC)
 CFLAGS := -std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion \
           -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror
 OUT := ../out/hellstone
-LDLIBS := -lm
+LDLIBS := -lm -lcrypto
 TEST_JOBS ?= 6
 
 CK_SRCS := src/checkpoint/checkpoint.c

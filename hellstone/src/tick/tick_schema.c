@@ -1,10 +1,44 @@
 #include "terraria/tick_checkpoint.h"
 
+#include <stdint.h>
 #include <string.h>
 
 #include "tick_schema_header.inc"
 #include "tick_schema_fields.inc"
 #include "tick_schema_layouts.inc"
+
+enum { TR_TICK_LAYOUT_HASH = 256 };
+
+static int g_layout_hash_ready;
+static int16_t g_layout_hash[TR_TICK_LAYOUT_HASH];
+static int16_t g_layout_next[TR_TICK_OBJECT_LAYOUT_COUNT];
+
+static uint32_t layout_hash_bytes(const char *s, size_t n)
+{
+    uint32_t h = 2166136261u;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= (uint8_t)s[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static void layout_hash_init(void)
+{
+    int i;
+    if (g_layout_hash_ready) return;
+    for (i = 0; i < TR_TICK_LAYOUT_HASH; i++)
+        g_layout_hash[i] = -1;
+    for (i = 0; i < k_tick_object_layout_count; i++) {
+        size_t n = strlen(k_tick_layout_wire[i]);
+        uint32_t h = layout_hash_bytes(k_tick_layout_wire[i], n)
+            & (uint32_t)(TR_TICK_LAYOUT_HASH - 1);
+        g_layout_next[i] = g_layout_hash[h];
+        g_layout_hash[h] = (int16_t)i;
+    }
+    g_layout_hash_ready = 1;
+}
 
 const char *tr_tick_schema_sha256_hex(void)
 {
@@ -43,14 +77,38 @@ int tr_tick_packed_lookup(int section, const char *name, uint8_t *kind, const ch
     return -1;
 }
 
-int tr_tick_layout_index(const char *wire)
+int tr_tick_layout_index_n(const char *wire, size_t n)
 {
+    uint32_t h;
     int i;
     if (!wire) return -1;
-    for (i = 0; i < k_tick_object_layout_count; i++) {
-        if (strcmp(wire, k_tick_layout_wire[i]) == 0) return i;
+    layout_hash_init();
+    h = layout_hash_bytes(wire, n) & (uint32_t)(TR_TICK_LAYOUT_HASH - 1);
+    for (i = g_layout_hash[h]; i >= 0; i = g_layout_next[i]) {
+        const char *w = k_tick_layout_wire[i];
+        if (strlen(w) == n && memcmp(w, wire, n) == 0) return i;
     }
     return -1;
+}
+
+int tr_tick_layout_index(const char *wire)
+{
+    if (!wire) return -1;
+    return tr_tick_layout_index_n(wire, strlen(wire));
+}
+
+uint8_t tr_tick_packed_kind(int section, int32_t i)
+{
+    if (section < 0 || section >= TR_TICK_BIN_SECTION_COUNT) return 255;
+    if (i < 0 || i >= k_tick_section_field_counts[section]) return 255;
+    return k_tick_section_kinds[section][i];
+}
+
+const char *tr_tick_packed_clr(int section, int32_t i)
+{
+    if (section < 0 || section >= TR_TICK_BIN_SECTION_COUNT) return NULL;
+    if (i < 0 || i >= k_tick_section_field_counts[section]) return NULL;
+    return k_tick_section_clr[section][i];
 }
 
 int32_t tr_tick_packed_count(int section)
