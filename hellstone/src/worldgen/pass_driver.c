@@ -99,6 +99,7 @@
 #include "terraria/worldgen_pass_084_herbs.h"
 #include "terraria/worldgen_pass_093_gems_in_ice_biome.h"
 #include "terraria/worldgen_pass_097_larva.h"
+#include "terraria/worldgen_pass_099_cactus_palm_coral.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -176,6 +177,16 @@ static int pass_052_oasis(tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     memset(&ws, 0, sizeof(ws));
     return tr_worldgen_pass_052_oasis(sim, &ws);
+}
+
+static int pass_099_cactus_palm_coral(tr_worldgen_sim_t *sim)
+{
+    tr_worldgen_oasis_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    return tr_worldgen_pass_099_cactus_palm_coral(sim, &ws);
 }
 
 static int pass_043_living_trees(tr_worldgen_sim_t *sim)
@@ -676,6 +687,7 @@ static void ensure_table(void)
     g_table[91].fn = tr_worldgen_pass_091_flowers;
     g_table[94].fn = tr_worldgen_pass_094_random_gems;
     g_table[95].fn = tr_worldgen_pass_095_moss_grass;
+    g_table[99].fn = pass_099_cactus_palm_coral;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;

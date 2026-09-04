@@ -143,6 +143,7 @@ cases=(
     "worldgen_pass_095_moss_grass|root|worldgen_pass_095_moss_grass_test"
     "worldgen_pass_097_larva|root|worldgen_pass_097_larva_test"
     "worldgen_pass_098_settle_liquids_again|root|worldgen_pass_098_settle_liquids_again_test"
+    "worldgen_pass_099_cactus_palm_coral|root|worldgen_pass_099_cactus_palm_coral_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
     "worldgen_pass_059_statues|root|worldgen_pass_059_statues_test"
