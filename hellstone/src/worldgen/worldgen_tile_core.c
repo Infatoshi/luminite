@@ -8227,6 +8227,14 @@ int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc != TR_WG_OK)
         return rc;
     memset(&ctx, 0, sizeof(ctx));
+    /* WorldGen.cs mergeUp/Down/Left/Right are statics. TileFrame only
+     * clears them at 61529 after the frameImportant early returns, so an
+     * inactive or Check* exit keeps the previous call's leftover. Seed
+     * from sim the same way SquareTileFrame does. */
+    ctx.merge_up = sim->merge_up;
+    ctx.merge_down = sim->merge_down;
+    ctx.merge_left = sim->merge_left;
+    ctx.merge_right = sim->merge_right;
     rc = tile_frame(sim, &ctx, i, j, reset_frame);
     if (rc == TR_WG_ERR_UNIMPLEMENTED && sim->world != NULL
         && tr_worldgen_tile_in_array(sim->world, i, j)) {
