@@ -13,8 +13,8 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/item/item_update.c src/item/item_pickup.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
-NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_007.c \
-	src/npc/npc_collision.c
+NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_003.c \
+	src/npc/ai_style_007.c src/npc/npc_collision.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
 	src/tables/item_defaults.c src/tables/item_sets.c src/sim/player_helper.c
@@ -45,6 +45,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-movement.mk
 -include tick/player.mk
 -include tick/npc-style1.mk
+-include tick/npc-style3.mk
 -include tick/npc-style7.mk
 -include tick/item-update.mk
 -include tick/world-update.mk

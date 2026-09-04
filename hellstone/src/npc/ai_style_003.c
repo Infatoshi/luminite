@@ -1,0 +1,881 @@
+/* Exact port of NPC.AI_003_Fighters for type 3 (Zombie) and the default
+ * walk/jump path other census style-3 types share. Unreached type-specific
+ * branches stay fail-closed. Oracle: NPC.cs 42405-45796. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tile_query.h"
+
+#include <math.h>
+#include <string.h>
+
+static int fail_line(tr_tick_sim_t *sim, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented AI_003_Fighters NPC.cs %d", line);
+}
+
+static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
+{
+    if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
+        return NULL;
+    return &sim->players[i];
+}
+
+static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->state) return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) return 0;
+    return 1;
+}
+
+static size_t tid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tr_tile_id(w, x, y);
+}
+
+static int tile_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static int tile_actuated(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_ACTUATED) != 0;
+}
+
+static int tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tile_active(w, x, y) && !tile_actuated(w, x, y);
+}
+
+static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return w->tile_type[tid(w, x, y)];
+}
+
+static int tile_half(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static int tile_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (int)((w->state[tid(w, x, y)].bits & TR_STATE_SLOPE_MASK)
+                 >> TR_STATE_SLOPE_SHIFT);
+}
+
+static int tile_top_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int s = tile_slope(w, x, y);
+    return s == 1 || s == 2;
+}
+
+static int main_tile_solid(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return -1;
+    return sim->world.tile_solid[type] != 0;
+}
+
+static int main_tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return -1;
+    return sim->world.tile_solid_top[type] != 0;
+}
+
+static int nactive_solid(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int sol;
+    const tr_world_t *w = &sim->ck->world;
+    if (!tile_in(w, x, y) || !tile_nactive(w, x, y))
+        return 0;
+    sol = main_tile_solid(sim, (int32_t)tile_type_at(w, x, y));
+    if (sol < 0)
+        return -1;
+    return sol;
+}
+
+static int is_it_day(const tr_tick_sim_t *sim)
+{
+    /* Main.IsItDay. Main.cs 54525. remixWorld is always night. */
+    if (sim->world.remix_world)
+        return 0;
+    return sim->world.day_time ? 1 : 0;
+}
+
+static int bits_get(tr_tick_bits_byte_t b, int bit)
+{
+    return (b.value & (uint8_t)(1u << bit)) != 0;
+}
+
+static int zone_graveyard(const tr_tick_player_t *pl)
+{
+    /* Player.ZoneGraveyard is zone4 bit 6. Player.cs UpdateBiomes. */
+    return bits_get(pl->zone4, 6);
+}
+
+static float npc_center_x(const tr_tick_npc_t *npc)
+{
+    return npc->position.x + (float)(npc->width / 2);
+}
+
+static float npc_bottom_y(const tr_tick_npc_t *npc)
+{
+    return npc->position.y + (float)npc->height;
+}
+
+static float pl_center_x(const tr_tick_player_t *pl)
+{
+    return pl->position.x + (float)(pl->width / 2);
+}
+
+static float pl_center_y(const tr_tick_player_t *pl)
+{
+    return pl->position.y + (float)(pl->height / 2);
+}
+
+static int hitbox_intersects(const tr_tick_npc_t *npc, const tr_tick_player_t *pl)
+{
+    /* Entity.Hitbox is (int)position, width, height. Rectangle.Intersects. */
+    int32_t ax = tr_f32_to_i32(npc->position.x);
+    int32_t ay = tr_f32_to_i32(npc->position.y);
+    int32_t bx = tr_f32_to_i32(pl->position.x);
+    int32_t by = tr_f32_to_i32(pl->position.y);
+    return bx < ax + npc->width && ax < bx + pl->width
+        && by < ay + npc->height && ay < by + pl->height;
+}
+
+static int closed_door(const tr_world_t *w, int32_t x, int32_t y)
+{
+    /* TileLoader.IsClosedDoor: vanilla type 10. TileLoader.cs 435. */
+    return tile_type_at(w, x, y) == 10;
+}
+
+static int flag8_false(int32_t type)
+{
+    /* NPC.cs 43414. Types that do not break doors. */
+    if (type == 343 || type == 47 || type == 67 || type == 109 || type == 110
+        || type == 111 || type == 120 || type == 163 || type == 164
+        || type == 239 || type == 168 || type == 199 || type == 206
+        || type == 214 || type == 215 || type == 216 || type == 217
+        || type == 218 || type == 219 || type == 220 || type == 226
+        || type == 243 || type == 251 || type == 257 || type == 258
+        || type == 290 || type == 291 || type == 292 || type == 293
+        || type == 305 || type == 306 || type == 307 || type == 308
+        || type == 309 || type == 348 || type == 349 || type == 350
+        || type == 351 || type == 379 || (type >= 430 && type <= 436)
+        || type == 591 || type == 380 || type == 381 || type == 382
+        || type == 383 || type == 386 || type == 391
+        || (type >= 449 && type <= 452) || type == 466 || type == 464
+        || type == 166 || type == 469 || type == 468 || type == 471
+        || type == 470 || type == 480 || type == 481 || type == 482
+        || type == 411 || type == 424 || type == 409
+        || (type >= 494 && type <= 506) || type == 425 || type == 427
+        || type == 426 || type == 428 || type == 580 || type == 508
+        || type == 415 || type == 419 || type == 520
+        || (type >= 524 && type <= 527) || type == 528 || type == 529
+        || type == 530 || type == 532 || type == 582 || type == 624
+        || type == 631)
+        return 1;
+    return 0;
+}
+
+static int busy_with_action(int32_t id)
+{
+    /* DespawnEncouragement_AIStyle3_Fighters_CanBeBusyWithAction. NPC.cs 45827. */
+    if (id != 110 && id != 111 && id != 206 && id != 216 && id != 214
+        && id != 215 && id != 291 && id != 292 && id != 293 && id != 350
+        && id != 381 && id != 382 && id != 383 && id != 385 && id != 386
+        && id != 389 && id != 391 && id != 469 && id != 166 && id != 466
+        && id != 471 && id != 411 && id != 409 && id != 424 && id != 425
+        && id != 426 && id != 415 && id != 419)
+        return id == 520;
+    return 1;
+}
+
+static int not_discouraged(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* DespawnEncouragement_AIStyle3_Fighters_NotDiscouraged. NPC.cs 45798. */
+    int32_t id = npc->type;
+    const tr_tick_player_t *pl;
+    int grave = 0;
+
+    pl = player_at(sim, npc->target);
+    if (pl)
+        grave = zone_graveyard(pl);
+
+    if (!sim->world.eclipse && is_it_day(sim) && !npc->spawned_from_statue
+        && !((double)npc->position.y > sim->world.world_surface * 16.0)
+        && !grave
+        && (!sim->world.snow_moon || (id != 343 && id != 350))
+        && (sim->world.invasion_type != 1
+            || (id != 26 && id != 27 && id != 28 && id != 111 && id != 471))
+        && (!sim->world.dont_starve_world || (id != 164 && id != 163))
+        && id != 73 && id != 624
+        && (id != 631 || !(npc->ai[2] > 0.0f))
+        && (sim->world.invasion_type != 3 || id < 212 || id > 216)
+        && (sim->world.invasion_type != 4
+            || (id != 381 && id != 382 && id != 383 && id != 385 && id != 386
+                && id != 389 && id != 391 && id != 520))
+        && id != 31 && id != 294 && id != 295 && id != 296 && id != 47
+        && id != 67 && id != 77 && id != 78 && id != 79 && id != 80
+        && id != 630 && id != 110 && id != 120 && id != 168 && id != 181
+        && id != 185 && id != 198 && id != 199 && id != 206 && id != 217
+        && id != 218 && id != 219 && id != 220 && id != 239 && id != 243
+        && id != 254 && id != 255 && id != 257 && id != 258 && id != 291
+        && id != 292 && id != 293 && id != 379 && id != 380 && id != 464
+        && id != 470 && id != 424
+        && (id != 411 || !(npc->ai[1] >= 180.0f) || !(npc->ai[1] < 90.0f))) {
+        switch (id) {
+        case 409:
+        case 415:
+        case 419:
+        case 425:
+        case 427:
+        case 428:
+        case 429:
+        case 508:
+        case 524:
+        case 525:
+        case 526:
+        case 527:
+        case 580:
+        case 582:
+            break;
+        default:
+            if (id != 528 && id != 529 && id != 530)
+                return id == 532;
+            break;
+        }
+    }
+    return 1;
+}
+
+static int groan_type(int32_t type)
+{
+    /* NPC.cs 43637 sound roll. */
+    return type == 3 || type == 591 || type == 590 || type == 331
+        || type == 332 || type == 21 || (type >= 449 && type <= 452)
+        || type == 31 || type == 294 || type == 295 || type == 296
+        || type == 77 || type == 110 || type == 132 || type == 167
+        || type == 161 || type == 162 || type == 186 || type == 187
+        || type == 188 || type == 189 || type == 197 || type == 200
+        || type == 201 || type == 202 || type == 203 || type == 223
+        || type == 291 || type == 292 || type == 293 || type == 320
+        || type == 321 || type == 319 || type == 481 || type == 632
+        || type == 635;
+}
+
+static int prefix_special(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    int32_t t = npc->type;
+    if (t == 624) return fail_line(sim, 42411);
+    if (t == 466) return fail_line(sim, 42445);
+    if (t == 166) return fail_line(sim, 42477);
+    if (t == 461) return fail_line(sim, 42506);
+    if (t == 586) return fail_line(sim, 42578);
+    if (t == 379 || t == 380) return fail_line(sim, 42690);
+    if (t == 383) return fail_line(sim, 42727);
+    if (t == 482) return fail_line(sim, 42752);
+    if (t == 631) return fail_line(sim, 42786);
+    if (t == 480) return fail_line(sim, 42844);
+    if (t == 471) return fail_line(sim, 42959);
+    if (t == 419) return fail_line(sim, 43152);
+    if (t == 415) return fail_line(sim, 43210);
+    if (t == 428) return fail_line(sim, 43268);
+    if (t == 427) return fail_line(sim, 43297);
+    if (t == 590 || t == 591) return fail_line(sim, 43323);
+    return TR_TICK_OK;
+}
+
+static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t type = npc->type;
+    float num104;
+
+    if (type == 159 || type == 349)
+        return fail_line(sim, 43685);
+    if (type == 199)
+        return fail_line(sim, 43710);
+    if (type == 120 || type == 166 || type == 213 || type == 258
+        || type == 528 || type == 529)
+        return fail_line(sim, 43732);
+    if (type == 461 || type == 27 || type == 77 || type == 104 || type == 163
+        || type == 162 || type == 196 || type == 197 || type == 212
+        || type == 257 || type == 326 || type == 343 || type == 348
+        || type == 351 || (type >= 524 && type <= 527) || type == 530
+        || type == 236)
+        return fail_line(sim, 43754);
+    if (type == 109)
+        return fail_line(sim, 43770);
+    if (type == 21 || type == 26 || type == 31 || type == 294 || type == 295
+        || type == 296 || type == 47 || type == 73 || type == 140 || type == 164
+        || type == 239 || type == 167 || type == 168 || type == 185
+        || type == 198 || type == 201 || type == 202 || type == 203
+        || type == 217 || type == 218 || type == 219 || type == 226
+        || type == 181 || type == 254 || type == 338 || type == 339
+        || type == 340 || type == 342 || type == 385 || type == 389
+        || type == 462 || type == 463 || type == 466 || type == 464
+        || type == 469 || type == 470 || type == 480 || type == 482
+        || type == 425 || type == 429 || type == 586 || type == 631
+        || type == 635)
+        return fail_line(sim, 43786);
+    if (type >= 269 && type <= 280)
+        return fail_line(sim, 43864);
+    if (type >= 305 && type <= 314)
+        return fail_line(sim, 43918);
+    if (type == 67 || type == 220 || type == 428)
+        return fail_line(sim, 43963);
+    if (type == 78 || type == 79 || type == 80 || type == 630)
+        return fail_line(sim, 43979);
+    if (type == 287)
+        return fail_line(sim, 44005);
+    if (type == 243)
+        return fail_line(sim, 44023);
+    if (type == 251)
+        return fail_line(sim, 44043);
+    if (type == 386)
+        return fail_line(sim, 44063);
+    if (type == 460)
+        return fail_line(sim, 44087);
+    if (type == 508 || type == 580 || type == 582)
+        return fail_line(sim, 44136);
+    if (type == 391 || type == 427 || type == 415 || type == 419
+        || type == 518 || type == 532)
+        return fail_line(sim, 44188);
+    if ((type >= 430 && type <= 436) || type == 494 || type == 495
+        || type == 591)
+        return fail_line(sim, 44233);
+    if (type == 110 || type == 111 || type == 206 || type == 214
+        || type == 215 || type == 216 || type == 290 || type == 291
+        || type == 292 || type == 293 || type == 350 || type == 379
+        || type == 380 || type == 381 || type == 382
+        || (type >= 449 && type <= 452) || type == 468 || type == 481
+        || type == 411 || type == 409 || (type >= 498 && type <= 506)
+        || type == 424 || type == 426 || type == 520)
+        return fail_line(sim, 44852);
+
+    /* Default walk. NPC.cs 44277-44333. */
+    num104 = 1.0f;
+    if (type == 624)
+        num104 = 2.5f;
+    if (type == 186)
+        num104 = 1.1f;
+    if (type == 187)
+        num104 = 0.9f;
+    if (type == 188)
+        num104 = 1.2f;
+    if (type == 189)
+        num104 = 0.8f;
+    if (type == 132)
+        num104 = 0.95f;
+    if (type == 200)
+        num104 = 0.87f;
+    if (type == 223)
+        num104 = 1.05f;
+    if (type == 632)
+        num104 = 0.8f;
+    if (type == 489)
+        return fail_line(sim, 44306);
+    if (type == 489 || type == 3 || type == 132 || type == 186 || type == 187
+        || type == 188 || type == 189 || type == 200 || type == 223
+        || type == 331 || type == 332)
+        num104 *= 1.0f + (1.0f - npc->scale);
+
+    if (npc->velocity.x < 0.0f - num104 || npc->velocity.x > num104) {
+        if (npc->velocity.y == 0.0f) {
+            npc->velocity.x *= 0.8f;
+            npc->velocity.y *= 0.8f;
+        }
+    } else if (npc->velocity.x < num104 && npc->direction == 1) {
+        npc->velocity.x += 0.07f;
+        if (npc->velocity.x > num104)
+            npc->velocity.x = num104;
+    } else if (npc->velocity.x > 0.0f - num104 && npc->direction == -1) {
+        npc->velocity.x -= 0.07f;
+        if (npc->velocity.x < 0.0f - num104)
+            npc->velocity.x = 0.0f - num104;
+    }
+    return TR_TICK_OK;
+}
+
+static int mid_specials(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    int32_t t = npc->type;
+    if (t >= 277 && t <= 280)
+        return fail_line(sim, 44335);
+    if (t == 520)
+        return fail_line(sim, 44338);
+    if (t == 525 || t == 526 || t == 527)
+        return fail_line(sim, 44341);
+    if (t == 415)
+        return fail_line(sim, 44353);
+    if (t == 258)
+        return fail_line(sim, 44362);
+    if (t == 425)
+        return fail_line(sim, 44381);
+    if (t == 427)
+        return fail_line(sim, 44500);
+    if (t == 426)
+        return fail_line(sim, 44562);
+    if (t == 386)
+        return fail_line(sim, 44784);
+    if (t == 389)
+        return fail_line(sim, 44834);
+    if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
+        || t == 290 || t == 291 || t == 292 || t == 293 || t == 350
+        || t == 379 || t == 380 || t == 381 || t == 382
+        || (t >= 449 && t <= 452) || t == 468 || t == 481 || t == 411
+        || t == 409 || (t >= 498 && t <= 506) || t == 424 || t == 426
+        || t == 520)
+        return fail_line(sim, 44852);
+    if (t == 109)
+        return fail_line(sim, 45418);
+    return TR_TICK_OK;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    return 0;
+}
+
+static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
+                         int flag5, int flag6, int flag8, int32_t num56)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t type = npc->type;
+    int32_t num181, num182, num183, num184, num185, num186, num187;
+    int flag22;
+    int ns;
+    int32_t num188;
+    tr_tick_vec2_t vector39;
+    int32_t num189, num190;
+    int32_t num194, num195;
+    int32_t num197;
+    tr_tick_player_t *pl;
+
+    /* Ground probe. NPC.cs 45440-45468. Integer divide after conv.i4. */
+    if (npc->velocity.y == 0.0f || flag) {
+        num181 = tr_f32_to_i32(npc->position.y + (float)npc->height + 7.0f) / 16;
+        num182 = tr_f32_to_i32(npc->position.y - 9.0f) / 16;
+        num183 = tr_f32_to_i32(npc->position.x) / 16;
+        num184 = tr_f32_to_i32(npc->position.x + (float)npc->width) / 16;
+        num185 = tr_f32_to_i32(npc->position.x + 8.0f) / 16;
+        num186 = tr_f32_to_i32(npc->position.x + (float)npc->width - 8.0f) / 16;
+        flag22 = 0;
+        for (num187 = num185; num187 <= num186; num187++) {
+            if (num187 >= num183 && num187 <= num184 && !tile_in(w, num187, num181)) {
+                flag22 = 1;
+                continue;
+            }
+            ns = nactive_solid(sim, num187, num182);
+            if (ns < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented tileSolid OOB NPC.cs 45454");
+            if (ns) {
+                flag5 = 0;
+                break;
+            }
+            ns = nactive_solid(sim, num187, num181);
+            if (ns < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented tileSolid OOB NPC.cs 45459");
+            if (!flag22 && num187 >= num183 && num187 <= num184 && ns)
+                flag5 = 1;
+        }
+        if (!flag5 && npc->velocity.y < 0.0f)
+            npc->velocity.y = 0.0f;
+        if (flag22)
+            return TR_TICK_OK;
+    }
+
+    if (type == 428)
+        flag5 = 0;
+
+    /* Step up. NPC.cs 45473-45529. */
+    if (npc->velocity.y >= 0.0f && (type != 580 || npc->direction_y != 1)) {
+        num188 = 0;
+        if (npc->velocity.x < 0.0f)
+            num188 = -1;
+        if (npc->velocity.x > 0.0f)
+            num188 = 1;
+        vector39 = npc->position;
+        vector39.x += npc->velocity.x;
+        num189 = tr_f32_to_i32((vector39.x + (float)(npc->width / 2)
+                                + (float)((npc->width / 2 + 1) * num188)) / 16.0f);
+        num190 = tr_f32_to_i32((vector39.y + (float)npc->height - 1.0f) / 16.0f);
+        if (tr_worldgen_in_world(num189, num190, 4, sim->world.max_tiles_x,
+                                 sim->world.max_tiles_y)) {
+            int a0, a1, a2, a3, a4, aside;
+            int s0, s1, s2, s3, s4, sside;
+            int st0, st1, st2, st3, st4;
+            int ts0, ts1;
+            int hb0, hb1;
+            if (!tile_in(w, num189, num190) || !tile_in(w, num189, num190 - 1)
+                || !tile_in(w, num189, num190 - 2)
+                || !tile_in(w, num189, num190 - 3)
+                || !tile_in(w, num189, num190 + 1)
+                || !tile_in(w, num189 - num188, num190 - 3)
+                || !tile_in(w, num189, num190 - 4)) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented step-up tile OOB NPC.cs 45486");
+            }
+            a0 = tile_nactive(w, num189, num190);
+            a1 = tile_nactive(w, num189, num190 - 1);
+            a2 = tile_nactive(w, num189, num190 - 2);
+            a3 = tile_nactive(w, num189, num190 - 3);
+            a4 = tile_nactive(w, num189, num190 - 4);
+            aside = tile_nactive(w, num189 - num188, num190 - 3);
+            s0 = main_tile_solid(sim, (int32_t)tile_type_at(w, num189, num190));
+            s1 = main_tile_solid(sim, (int32_t)tile_type_at(w, num189, num190 - 1));
+            s2 = main_tile_solid(sim, (int32_t)tile_type_at(w, num189, num190 - 2));
+            s3 = main_tile_solid(sim, (int32_t)tile_type_at(w, num189, num190 - 3));
+            s4 = main_tile_solid(sim, (int32_t)tile_type_at(w, num189, num190 - 4));
+            sside = main_tile_solid(sim, (int32_t)tile_type_at(w, num189 - num188, num190 - 3));
+            st0 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num189, num190));
+            st1 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num189, num190 - 1));
+            st2 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num189, num190 - 2));
+            st3 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num189, num190 - 3));
+            st4 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num189, num190 - 4));
+            ts0 = tile_top_slope(w, num189, num190);
+            ts1 = tile_top_slope(w, num189, num190 - 1);
+            hb0 = tile_half(w, num189, num190);
+            hb1 = tile_half(w, num189, num190 - 1);
+            if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0 || s4 < 0 || sside < 0
+                || st0 < 0 || st1 < 0 || st2 < 0 || st3 < 0 || st4 < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented tileSolid OOB NPC.cs 45504");
+            if ((float)(num189 * 16) < vector39.x + (float)npc->width
+                && (float)(num189 * 16 + 16) > vector39.x
+                && ((a0 && !ts0 && !ts1 && s0 && !st0) || (hb1 && a1))
+                && (!a1 || !s1 || st1 || (hb1 && (!a4 || !s4 || st4)))
+                && (!a2 || !s2 || st2)
+                && (!a3 || !s3 || st3)
+                && (!aside || !sside)) {
+                float num191 = (float)(num190 * 16);
+                if (hb0)
+                    num191 += 8.0f;
+                if (hb1)
+                    num191 -= 8.0f;
+                if (num191 < vector39.y + (float)npc->height) {
+                    float num192 = vector39.y + (float)npc->height - num191;
+                    float num193 = 16.1f;
+                    if (type == 163 || type == 164 || type == 236
+                        || type == 239 || type == 530)
+                        num193 += 8.0f;
+                    if (num192 <= num193) {
+                        npc->gfx_off_y += npc->position.y + (float)npc->height - num191;
+                        npc->position.y = num191 - (float)npc->height;
+                        if (num192 < 9.0f)
+                            npc->step_speed = 1.0f;
+                        else
+                            npc->step_speed = 2.0f;
+                    }
+                }
+            }
+        }
+    }
+
+    if (!flag5)
+        goto not_ground;
+
+    num194 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)
+                            + (float)(15 * npc->direction)) / 16.0f);
+    num195 = tr_f32_to_i32((npc->position.y + (float)npc->height - 15.0f) / 16.0f);
+    if (type == 109 || type == 163 || type == 164 || type == 199 || type == 236
+        || type == 239 || type == 257 || type == 258 || type == 290
+        || type == 391 || type == 425 || type == 427 || type == 426
+        || type == 580 || type == 508 || type == 415 || type == 530
+        || type == 532 || type == 582)
+        num194 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)
+                                + (float)((npc->width / 2 + 16) * npc->direction))
+                               / 16.0f);
+
+    if (!tile_in(w, num194, num195) || !tile_in(w, num194, num195 - 1)
+        || !tile_in(w, num194, num195 - 2) || !tile_in(w, num194, num195 - 3)
+        || !tile_in(w, num194, num195 + 1)
+        || !tile_in(w, num194 + npc->direction, num195 - 1)
+        || !tile_in(w, num194 + npc->direction, num195 + 1)
+        || !tile_in(w, num194 - npc->direction, num195 + 1))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented jump tile OOB NPC.cs 45537");
+
+    /* halfBrick() on (num194, num195+1) is a discarded call. NPC.cs 45561. */
+
+    if (tile_nactive(w, num194, num195 - 1)
+        && (closed_door(w, num194, num195 - 1)
+            || tile_type_at(w, num194, num195 - 1) == 388)
+        && flag8)
+        return fail_line(sim, 45565);
+
+    num197 = npc->sprite_direction;
+    if (type == 425)
+        num197 *= -1;
+
+    if ((npc->velocity.x < 0.0f && num197 == -1)
+        || (npc->velocity.x > 0.0f && num197 == 1)) {
+        int s_m2, s_m3, s_m1, s0, s_p1, s_dir_p1;
+        s_m2 = nactive_solid(sim, num194, num195 - 2);
+        s_m3 = nactive_solid(sim, num194, num195 - 3);
+        s_m1 = nactive_solid(sim, num194, num195 - 1);
+        s0 = nactive_solid(sim, num194, num195);
+        s_p1 = nactive_solid(sim, num194, num195 + 1);
+        s_dir_p1 = nactive_solid(sim, num194 + npc->direction, num195 + 1);
+        if (s_m2 < 0 || s_m3 < 0 || s_m1 < 0 || s0 < 0 || s_p1 < 0 || s_dir_p1 < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented tileSolid OOB NPC.cs 45636");
+        if (npc->height >= 32 && s_m2) {
+            if (s_m3) {
+                npc->velocity.y = -8.0f;
+                npc->net_update = 1;
+            } else {
+                npc->velocity.y = -7.0f;
+                npc->net_update = 1;
+            }
+        } else if (s_m1) {
+            if (type == 624)
+                return fail_line(sim, 45647);
+            npc->velocity.y = -6.0f;
+            npc->net_update = 1;
+        } else if (npc->position.y + (float)npc->height - (float)(num195 * 16) > 20.0f
+                   && s0 && !tile_top_slope(w, num194, num195)) {
+            npc->velocity.y = -5.0f;
+            npc->net_update = 1;
+        } else if (npc->direction_y < 0 && type != 67
+                   && (!s_p1) && (!s_dir_p1)) {
+            npc->velocity.y = -8.0f;
+            npc->velocity.x *= 1.5f;
+            npc->net_update = 1;
+        } else if (flag8) {
+            npc->ai[1] = 0.0f;
+            npc->ai[2] = 0.0f;
+        }
+
+        if (npc->velocity.y == 0.0f && flag6 && npc->ai[3] == 1.0f)
+            npc->velocity.y = -5.0f;
+
+        if (npc->velocity.y == 0.0f && (expert_mode(sim) || type == 586)) {
+            pl = player_at(sim, npc->target);
+            if (!pl)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented expert jump player NPC.cs 45679");
+            if (pl->position.y + (float)pl->height < npc->position.y
+                && fabsf(npc_center_x(npc) - pl_center_x(pl))
+                   < (float)(pl->width * 3))
+                return fail_line(sim, 45679);
+        }
+    }
+
+    if ((type == 31 || type == 294 || type == 295 || type == 296 || type == 47
+         || type == 77 || type == 104 || type == 168 || type == 196
+         || type == 385 || type == 389 || type == 464 || type == 470
+         || (type >= 524 && type <= 527))
+        && npc->velocity.y == 0.0f)
+        return fail_line(sim, 45717);
+    if (type == 120 && npc->velocity.y < 0.0f)
+        return fail_line(sim, 45760);
+    if (type == 287)
+        return fail_line(sim, 45763);
+    if (type == 460 && npc->velocity.y < 0.0f)
+        return fail_line(sim, 45774);
+    return TR_TICK_OK;
+
+not_ground:
+    if (flag8) {
+        npc->ai[1] = 0.0f;
+        npc->ai[2] = 0.0f;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    tr_tick_player_t *pl;
+    int32_t type;
+    int flag = 0;
+    int flag5 = 0;
+    int flag6 = 0;
+    int flag7 = 0;
+    int flag8;
+    int flag9;
+    int flag10 = 1;
+    int32_t num56 = 60;
+    int rc;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_003 has no sim");
+
+    type = npc->type;
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_003 target slot NPC.cs 42408");
+
+    /* NPC.cs 42408. */
+    if (pl->position.y + (float)pl->height
+        == npc->position.y + (float)npc->height)
+        npc->direction_y = -1;
+
+    rc = prefix_special(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+
+    if (npc->velocity.x == 0.0f)
+        flag6 = 1;
+    if (npc->just_hit)
+        flag6 = 0;
+
+    if (sim->world.net_mode != 1 && type == 198
+        && (double)npc->life <= (double)npc->life_max * 0.55)
+        return fail_line(sim, 43375);
+    if (sim->world.net_mode != 1 && type == 348
+        && (double)npc->life <= (double)npc->life_max * 0.55)
+        return fail_line(sim, 43378);
+    if (type == 120)
+        return fail_line(sim, 43382);
+
+    flag8 = flag8_false(type) ? 0 : 1;
+    flag9 = (type == 425 || type == 471) ? 1 : 0;
+    switch (type) {
+    case 110:
+    case 111:
+    case 206:
+    case 214:
+    case 215:
+    case 216:
+    case 291:
+    case 292:
+    case 293:
+    case 350:
+    case 379:
+    case 380:
+    case 381:
+    case 382:
+    case 409:
+    case 411:
+    case 424:
+    case 426:
+    case 466:
+    case 498:
+    case 499:
+    case 500:
+    case 501:
+    case 502:
+    case 503:
+    case 504:
+    case 505:
+    case 506:
+    case 520:
+        if (npc->ai[2] > 0.0f)
+            flag10 = 0;
+        break;
+    default:
+        break;
+    }
+
+    if (!flag9 && flag10) {
+        if (npc->velocity.y == 0.0f
+            && ((npc->velocity.x > 0.0f && npc->direction < 0)
+                || (npc->velocity.x < 0.0f && npc->direction > 0)))
+            flag7 = 1;
+        if (npc->position.x == npc->old_position.x
+            || npc->ai[3] >= (float)num56 || flag7)
+            npc->ai[3] += 1.0f;
+        else if ((double)fabsf(npc->velocity.x) > 0.9 && npc->ai[3] > 0.0f)
+            npc->ai[3] -= 1.0f;
+        if (npc->ai[3] > (float)(num56 * 10))
+            npc->ai[3] = 0.0f;
+        if (npc->just_hit)
+            npc->ai[3] = 0.0f;
+        if (npc->ai[3] == (float)num56)
+            npc->net_update = 1;
+        if (hitbox_intersects(npc, pl))
+            npc->ai[3] = 0.0f;
+    }
+
+    if (type == 463 && sim->world.net_mode != 1)
+        return fail_line(sim, 43480);
+    if (type == 460)
+        return fail_line(sim, 43541);
+    if (type == 469)
+        return fail_line(sim, 43548);
+    if (type == 462 && npc->velocity.y == 0.0f)
+        return fail_line(sim, 43594);
+    if (type == 624 && npc->target < 255)
+        return fail_line(sim, 43618);
+
+    if (npc->ai[3] < (float)num56 && not_discouraged(sim, npc)) {
+        if (npc->shimmer_transparency < 1.0f) {
+            if (groan_type(type))
+                (void)tr_rng_next_max(&sim->main_rand, 1000, 43637u);
+            if ((type == 489 || type == 586))
+                (void)tr_rng_next_max(&sim->main_rand, 800, 43640u);
+            if ((type == 78 || type == 79 || type == 80 || type == 630))
+                (void)tr_rng_next_max(&sim->main_rand, 500, 43643u);
+            if (type == 159)
+                (void)tr_rng_next_max(&sim->main_rand, 500, 43646u);
+            if (type == 162)
+                (void)tr_rng_next_max(&sim->main_rand, 500, 43649u);
+            if (type == 181)
+                (void)tr_rng_next_max(&sim->main_rand, 500, 43652u);
+            if (type >= 269 && type <= 280)
+                (void)tr_rng_next_max(&sim->main_rand, 1000, 43655u);
+        }
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_003 retarget NPC.cs 43659");
+        if (npc->direction_y > 0 && pl_center_y(pl) <= npc_bottom_y(npc))
+            npc->direction_y = -1;
+    } else if (!(npc->ai[2] > 0.0f) || !busy_with_action(type)) {
+        if (is_it_day(sim)
+            && (double)(npc->position.y / 16.0f) < sim->world.world_surface
+            && type != 624 && type != 631) {
+            if (npc->time_left > 10)
+                npc->time_left = 10;
+            npc->despawn_encouraged = 1;
+        }
+        if (npc->velocity.x == 0.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->ai[0] += 1.0f;
+                if (npc->ai[0] >= 2.0f) {
+                    npc->direction *= -1;
+                    npc->sprite_direction = npc->direction;
+                    npc->ai[0] = 0.0f;
+                }
+            }
+        } else {
+            npc->ai[0] = 0.0f;
+        }
+        if (npc->direction == 0)
+            npc->direction = 1;
+    }
+
+    rc = walk_accel(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    rc = mid_specials(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+
+    rc = jump_and_step(sim, npc, flag, flag5, flag6, flag8, num56);
+    if (rc != TR_TICK_OK) return rc;
+
+    if (sim->world.net_mode != 1 && type == 120 && npc->ai[3] >= (float)num56)
+        return fail_line(sim, 45785);
+
+    return TR_TICK_OK;
+}

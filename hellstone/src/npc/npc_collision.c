@@ -176,8 +176,10 @@ static void walk_down_slope(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
 static int decide_fall_through(const tr_tick_npc_t *npc)
 {
     /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893.
-     * Type 1 / aiStyle 1 is false. */
-    (void)npc;
+     * Type 1 / aiStyle 1 is false. aiStyle 3 falls through when
+     * directionY == 1. NPC.cs 75832. */
+    if (npc->ai_style == 3 && npc->direction_y == 1)
+        return 1;
     return 0;
 }
 
