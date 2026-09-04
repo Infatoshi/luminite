@@ -181,6 +181,8 @@ static const sb_writable_t k_schema_writable[] = {
     {"Main.rockLayer", 0},
     {"Main.snowBG", 0},
     {"Main.snowMntBG", 0},
+    {"Main.spawnTileX", 0},
+    {"Main.spawnTileY", 0},
     {"Main.tileSolid", 0},
     {"Main.treeBGSet1", 0},
     {"Main.treeBGSet2", 0},

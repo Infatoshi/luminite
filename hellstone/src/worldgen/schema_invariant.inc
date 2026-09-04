@@ -58,8 +58,6 @@ static const sb_invariant_t k_schema_invariant[] = {
     {"Main.screenHeight", 0},
     {"Main.screenPosition", 0},
     {"Main.screenWidth", 0},
-    {"Main.spawnTileX", 0},
-    {"Main.spawnTileY", 0},
     {"Main.starGame", 0},
     {"Main.sundialCooldown", 0},
     {"Main.tenthAnniversaryWorld", 0},

@@ -356,6 +356,20 @@
       "field": "snow_mnt_bg"
     },
     {
+      "name": "Main.spawnTileX",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "spawn_tile_x"
+    },
+    {
+      "name": "Main.spawnTileY",
+      "section": 0,
+      "kind": "SB_I32",
+      "count": "0",
+      "field": "spawn_tile_y"
+    },
+    {
       "name": "Main.treeBGSet1",
       "section": 0,
       "kind": "SB_I32_ARR",
@@ -2509,6 +2523,14 @@
       "section": 0
     },
     {
+      "name": "Main.spawnTileX",
+      "section": 0
+    },
+    {
+      "name": "Main.spawnTileY",
+      "section": 0
+    },
+    {
       "name": "Main.tileSolid",
       "section": 0
     },
@@ -3030,14 +3052,6 @@
     },
     {
       "name": "Main.screenWidth",
-      "section": 0
-    },
-    {
-      "name": "Main.spawnTileX",
-      "section": 0
-    },
-    {
-      "name": "Main.spawnTileY",
       "section": 0
     },
     {

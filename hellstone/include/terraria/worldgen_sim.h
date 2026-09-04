@@ -490,6 +490,8 @@ typedef struct tr_worldgen_sim {
     int32_t lava_line;
     int32_t gen_rand_seed;
     int32_t last_seed;
+    int32_t spawn_tile_x;
+    int32_t spawn_tile_y;
 
     int32_t *pyr_x;
     int32_t *pyr_y;

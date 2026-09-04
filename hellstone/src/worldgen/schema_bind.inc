@@ -56,6 +56,8 @@ static const sb_row_t k_schema_bind[] = {
     {"Main.slimeRainTime", 0, SB_F64, 0, SB_OFF(slime_rain_time)},
     {"Main.snowBG", 0, SB_I32_ARR, 3, SB_OFF(main_snow_bg)},
     {"Main.snowMntBG", 0, SB_I32_ARR, 2, SB_OFF(snow_mnt_bg)},
+    {"Main.spawnTileX", 0, SB_I32, 0, SB_OFF(spawn_tile_x)},
+    {"Main.spawnTileY", 0, SB_I32, 0, SB_OFF(spawn_tile_y)},
     {"Main.treeBGSet1", 0, SB_I32_ARR, 3, SB_OFF(tree_bg_set1)},
     {"Main.treeBGSet2", 0, SB_I32_ARR, 3, SB_OFF(tree_bg_set2)},
     {"Main.treeBGSet3", 0, SB_I32_ARR, 3, SB_OFF(tree_bg_set3)},
