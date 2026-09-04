@@ -1,0 +1,189 @@
+/* Exact port of NPC.AI_002_FloatingEye for census style-2 types.
+ * Oracle: NPC.cs 39439-39758. Census ai_styles.json style=2. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/npc/npc.h"
+#include "terraria/rng_stream.h"
+
+#include <math.h>
+
+static const int32_t k_style2_types[] = {
+    2, 116, 133, 170, 171, 180, 190, 191, 192, 193, 194, 317, 318
+};
+
+int tr_npc_style2_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style2_types) / sizeof(k_style2_types[0]); i++) {
+        if (k_style2_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int zone_graveyard(const tr_tick_player_t *pl)
+{
+    /* Player.ZoneGraveyard. Player.cs 2633-2639. zone4 bit 6. */
+    return (pl->zone4.value & (uint8_t)(1u << 6)) != 0;
+}
+
+static int is_it_day(const tr_tick_sim_t *sim)
+{
+    /* Main.IsItDay. Main.cs 54525-54530. */
+    if (sim->world.remix_world)
+        return 0;
+    return sim->world.day_time ? 1 : 0;
+}
+
+static int floating_eye_discouraged(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    int32_t type;
+    int32_t ti;
+    /* DespawnEncouragement_AIStyle2_FloatingEye_IsDiscouraged. NPC.cs 39778-39787. */
+    ti = npc->target;
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        ti = 0;
+    if (zone_graveyard(&sim->players[ti]))
+        return 0;
+    if (!is_it_day(sim))
+        return 0;
+    if ((double)npc->position.y > sim->world.world_surface * 16.0)
+        return 0;
+    type = npc->type;
+    if (type != 2 && type != 133 && type != 190 && type != 191 && type != 192
+        && type != 193 && type != 194 && type != 317)
+        return type == 318;
+    return 1;
+}
+
+static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
+{
+    /* NPC.EncourageDespawn. NPC.cs 1439-1445. */
+    if (npc->time_left > despawn_time)
+        npc->time_left = despawn_time;
+    npc->despawn_encouraged = 1;
+}
+
+int tr_npc_ai_style_002(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t type;
+    int rc;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_002 has no sim");
+
+    type = npc->type;
+
+    /* NPC.cs 39441-39442. PlaySound is presentation; Next(1000) still runs. */
+    if ((type == 170 || type == 171 || type == 180)
+        && tr_rng_next_max(&sim->main_rand, 1000, 39441u) == 0) {
+        /* SoundEngine.PlaySound skipped under dedServ. */
+    }
+
+    npc->no_gravity = 1;
+    if (!npc->no_tile_collide) {
+        if (npc->collide_x) {
+            npc->velocity.x = npc->old_velocity.x * -0.5f;
+            if (npc->direction == -1 && npc->velocity.x > 0.0f && npc->velocity.x < 2.0f)
+                npc->velocity.x = 2.0f;
+            if (npc->direction == 1 && npc->velocity.x < 0.0f && npc->velocity.x > -2.0f)
+                npc->velocity.x = -2.0f;
+        }
+        if (npc->collide_y) {
+            npc->velocity.y = npc->old_velocity.y * -0.5f;
+            if (npc->velocity.y > 0.0f && npc->velocity.y < 1.0f)
+                npc->velocity.y = 1.0f;
+            if (npc->velocity.y < 0.0f && npc->velocity.y > -1.0f)
+                npc->velocity.y = -1.0f;
+        }
+    }
+
+    if (floating_eye_discouraged(sim, npc)) {
+        encourage_despawn(npc, 10);
+        npc->direction_y = -1;
+        if (npc->velocity.y > 0.0f)
+            npc->direction = 1;
+        npc->direction = -1;
+        if (npc->velocity.x > 0.0f)
+            npc->direction = 1;
+    } else {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+    }
+
+    if (type == 170 || type == 171 || type == 180) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_002 pigron NPC.cs 39479");
+    }
+    if (type == 116) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_002 type 116 NPC.cs 39551");
+    }
+    if (type == 133) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_002 wandering eye NPC.cs 39604");
+    }
+
+    /* Generic flying-eye steering. NPC.cs 39692-39737. */
+    {
+        float num2 = 4.0f;
+        float num3 = 1.5f;
+        num2 *= 1.0f + (1.0f - npc->scale);
+        num3 *= 1.0f + (1.0f - npc->scale);
+        if (npc->direction == -1 && npc->velocity.x > 0.0f - num2) {
+            npc->velocity.x -= 0.1f;
+            if (npc->velocity.x > num2)
+                npc->velocity.x -= 0.1f;
+            else if (npc->velocity.x > 0.0f)
+                npc->velocity.x += 0.05f;
+            if (npc->velocity.x < 0.0f - num2)
+                npc->velocity.x = 0.0f - num2;
+        } else if (npc->direction == 1 && npc->velocity.x < num2) {
+            npc->velocity.x += 0.1f;
+            if (npc->velocity.x < 0.0f - num2)
+                npc->velocity.x += 0.1f;
+            else if (npc->velocity.x < 0.0f)
+                npc->velocity.x -= 0.05f;
+            if (npc->velocity.x > num2)
+                npc->velocity.x = num2;
+        }
+        if (npc->direction_y == -1 && npc->velocity.y > 0.0f - num3) {
+            npc->velocity.y -= 0.04f;
+            if (npc->velocity.y > num3)
+                npc->velocity.y -= 0.05f;
+            else if (npc->velocity.y > 0.0f)
+                npc->velocity.y += 0.03f;
+            if (npc->velocity.y < 0.0f - num3)
+                npc->velocity.y = 0.0f - num3;
+        } else if (npc->direction_y == 1 && npc->velocity.y < num3) {
+            npc->velocity.y += 0.04f;
+            if (npc->velocity.y < 0.0f - num3)
+                npc->velocity.y += 0.05f;
+            else if (npc->velocity.y < 0.0f)
+                npc->velocity.y -= 0.03f;
+            if (npc->velocity.y > num3)
+                npc->velocity.y = num3;
+        }
+    }
+
+    /* NPC.cs 39740-39746. Next(40) always runs. Dust.NewDust is skipped
+     * under presentation; an actual dust spawn still consumes RNG. */
+    if ((type == 2 || type == 133 || type == 190 || type == 191 || type == 192
+         || type == 193 || type == 194)
+        && tr_rng_next_max(&sim->main_rand, 40, 39740u) == 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_002 Dust.NewDust NPC.cs 39742");
+    }
+
+    if (npc->wet && type != 170 && type != 171 && type != 172) {
+        if (npc->velocity.y > 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.5f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    return TR_TICK_OK;
+}

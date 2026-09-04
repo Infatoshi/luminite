@@ -236,6 +236,57 @@ int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 }
 
+int tr_npc_find_frame_style2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t type;
+    int32_t count;
+    /* VanillaFindFrame flying-eye cases. NPC.cs 56208-56266.
+     * dedServ keeps frame height 1. NPC.cs 50537-50544. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    type = npc->type;
+    if (type != 2 && type != 190 && type != 191 && type != 192 && type != 193
+        && type != 194 && type != 317 && type != 318) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-2 type NPC.cs 56208");
+    }
+    if (npc->velocity.x > 0.0f) {
+        npc->sprite_direction = 1;
+        npc->rotation = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x);
+    }
+    if (npc->velocity.x < 0.0f) {
+        npc->sprite_direction = -1;
+        npc->rotation = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x)
+            + 3.14f;
+    }
+    npc->frame_counter += 1.0;
+    if (npc->frame_counter >= 8.0) {
+        npc->frame.y += num;
+        npc->frame_counter = 0.0;
+    }
+    if (type < 0 || type >= 688) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame type NPC.cs 56263");
+    }
+    count = sim->world.npc_frame_count[type];
+    if (npc->frame.y >= num * count)
+        npc->frame.y = 0;
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
+
 static int zombie_find_frame(tr_tick_npc_t *npc, int32_t num)
 {
     /* VanillaFindFrame zombie family. NPC.cs 57903-57953. */
@@ -763,8 +814,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                                         "unimplemented portal jump NPC.cs 77819");
         }
     }
-    /* IdleSounds. NPC.cs 73522. Type 3 is a no-op. Other style-3 types that
-     * roll Main.rand stay fail-closed. */
+    /* IdleSounds. NPC.cs 73522. Type 1, 2, 3, and 37 are no-ops. Other
+     * style-3 types that roll Main.rand stay fail-closed. */
     if (npc->shimmer_transparency <= 0.0f) {
         int32_t t = npc->type;
         if (t == 239 || t == 240 || t == 198 || t == 199 || t == 258
@@ -779,6 +830,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
 
     if (npc->ai_style == 1)
         rc = tr_npc_ai_style_001(sim, npc);
+    else if (npc->ai_style == 2)
+        rc = tr_npc_ai_style_002(sim, npc);
     else if (npc->ai_style == 3)
         rc = tr_npc_ai_style_003(sim, npc);
     else if (npc->ai_style == 7)
@@ -863,6 +916,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
 
     if (npc->ai_style == 7)
         rc = tr_npc_find_frame_style7(sim, npc);
+    else if (npc->ai_style == 2)
+        rc = tr_npc_find_frame_style2(sim, npc);
     else if (npc->ai_style == 3)
         rc = tr_npc_find_frame_style3(sim, npc);
     else
@@ -895,6 +950,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (!npc->active)
         return TR_TICK_OK;
     if (tr_npc_style1_supported_type(npc->type) && npc->ai_style == 1)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style2_supported_type(npc->type) && npc->ai_style == 2)
         return update_inner(sim, npc, slot);
     if (tr_npc_style3_supported_type(npc->type) && npc->ai_style == 3)
         return update_inner(sim, npc, slot);
