@@ -414,7 +414,11 @@ static int is_supported_frame_center(int32_t type)
         || type == TR_TILE_HONEY || type == 48
         || type == 232
         || tr_worldgen_tbl_frame_important(type)
-        || is_tile_merge_dirt(type);
+        || is_tile_merge_dirt(type)
+        /* Pass 83 RangeFrame (WorldGen.cs 59551) frames grass beside trees.
+         * Type 2/60/70 are desert-frame; 23/109/199/477/492/661/662 take the
+         * grass merge at WorldGen.cs 61920 / tile_core is_grass. */
+        || is_grass(type) || is_grass_special(type);
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)

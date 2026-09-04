@@ -81,6 +81,7 @@
 #include "terraria/worldgen_pass_070_floating_island_houses.h"
 #include "terraria/worldgen_pass_080_grass_wall.h"
 #include "terraria/worldgen_pass_081_guide.h"
+#include "terraria/worldgen_pass_083_planting_trees.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -643,6 +644,7 @@ static void ensure_table(void)
     g_table[80].fn = pass_080_grass_wall;
     g_table[81].fn = tr_worldgen_pass_081_guide;
     g_table[82].fn = tr_worldgen_pass_082_sunflowers;
+    g_table[83].fn = tr_worldgen_pass_083_planting_trees;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;

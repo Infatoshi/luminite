@@ -1,15 +1,16 @@
 /* WorldGen.TryGrowingTreeByType, GrowTreeWithSettings, GrowTreeSettings
- * profiles, and EmptyTileCheck.
+ * profiles, EmptyTileCheck, GrowTree, GrowEpicTree, GrowPalmTree, CheckTree,
+ * CheckPalmTree, and AddTrees.
  *
- * Oracle: Terraria/WorldGen.cs 18547-18988 (TryGrowingTreeByType,
- * GrowTreeWithSettings), 529-711 (GrowTreeSettings / Profiles),
+ * Oracle: Terraria/WorldGen.cs 18547-18587 (TryGrowingTreeByType),
+ * 18589-18987 (GrowTreeWithSettings), 529-711 (GrowTreeSettings / Profiles),
  * 19513-19599 (EmptyTileCheck), 18035-18056 (IsTileTypeFitForTree),
- * 18473-18545 (wall and ground tests).
+ * 18473-18545 (wall and ground tests), 15731-16125 (GrowEpicTree),
+ * 18059-18471 (GrowTree), 15639-15721 (GrowPalmTree),
+ * 39474-39816 (CheckTree), 39118-39163 (CheckPalmTree),
+ * 19441-19503 (AddTrees).
  *
- * Exact for ash (634) and gem trees (583-589). The generic settings path
- * is ported as written so vanity or later tree types can reuse it.
- * GrowTree (tile 5) is not this owner: TryGrowingTreeByType case 5 returns
- * TR_WG_ERR_UNIMPLEMENTED.
+ * Exact for regular (5), palm (323), ash (634), and gem trees (583-589).
  *
  * No heap during execution. Pass execution does not allocate. */
 
@@ -45,6 +46,7 @@ enum {
     TR_WG_TREE_GROUND_GEM = 1,
     TR_WG_TREE_GROUND_VANITY = 2,
     TR_WG_TREE_GROUND_ASH = 3,
+    TR_WG_TREE_GROUND_REGULAR = 4,
     TR_WG_TREE_WALL_DEFAULT = 1,
     TR_WG_TREE_WALL_GEM = 2
 };
@@ -84,10 +86,11 @@ extern const tr_worldgen_grow_tree_settings_t
 int tr_worldgen_default_tree_wall_test(int32_t wall_type);
 int tr_worldgen_gem_tree_wall_test(int32_t wall_type);
 
-/* WorldGen.GemTreeGroundTest / VanityTreeGroundTest / AshTreeGroundTest. */
+/* WorldGen.GemTreeGroundTest / VanityTreeGroundTest / AshTreeGroundTest / RegularTreeGroundTest. */
 int tr_worldgen_gem_tree_ground_test(int32_t tile_type);
 int tr_worldgen_vanity_tree_ground_test(int32_t tile_type);
 int tr_worldgen_ash_tree_ground_test(int32_t tile_type);
+int tr_worldgen_regular_tree_ground_test(int32_t tile_type);
 
 /* WorldGen.IsTileTypeFitForTree. Empty-mod TileLoader.CanGrowModTree is
  * false. */
@@ -131,5 +134,26 @@ int tr_worldgen_try_growing_tree_by_type(tr_worldgen_sim_t *sim,
  */
 int tr_worldgen_tile_frame_obsidian_ash(tr_worldgen_sim_t *sim, int32_t i,
                                         int32_t j, int reset_frame);
+
+/* WorldGen.GrowEpicTree */
+int tr_worldgen_grow_epic_tree(tr_worldgen_sim_t *sim, int32_t checked_x,
+                               int32_t checked_y, int *grown);
+
+/* WorldGen.GrowTree */
+int tr_worldgen_grow_tree(tr_worldgen_sim_t *sim, int32_t checked_x,
+                          int32_t checked_y, int *grown);
+
+/* WorldGen.GrowPalmTree */
+int tr_worldgen_grow_palm_tree(tr_worldgen_sim_t *sim, int32_t checked_x,
+                               int32_t checked_y, int *grown);
+
+/* WorldGen.CheckTree */
+int tr_worldgen_check_tree(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.CheckPalmTree */
+int tr_worldgen_check_palm_tree(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.AddTrees */
+int tr_worldgen_add_trees(tr_worldgen_sim_t *sim, int underground_only);
 
 #endif
