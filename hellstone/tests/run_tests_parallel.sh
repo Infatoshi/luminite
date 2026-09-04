@@ -146,6 +146,7 @@ cases=(
     "worldgen_pass_099_cactus_palm_coral|root|worldgen_pass_099_cactus_palm_coral_test"
     "worldgen_pass_100_tile_cleanup|root|worldgen_pass_100_tile_cleanup_test"
     "worldgen_pass_101_lihzahrd_altars|root|worldgen_pass_101_lihzahrd_altars_test"
+    "worldgen_pass_103_water_plants|root|worldgen_pass_103_water_plants_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
     "worldgen_pass_059_statues|root|worldgen_pass_059_statues_test"

@@ -86,6 +86,7 @@
 #include "terraria/worldgen_pass_098_settle_liquids_again.h"
 #include "terraria/worldgen_pass_100_tile_cleanup.h"
 #include "terraria/worldgen_pass_101_lihzahrd_altars.h"
+#include "terraria/worldgen_pass_103_water_plants.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -691,6 +692,7 @@ static void ensure_table(void)
     g_table[95].fn = tr_worldgen_pass_095_moss_grass;
     g_table[99].fn = pass_099_cactus_palm_coral;
     g_table[100].fn = tr_worldgen_pass_100_tile_cleanup;
+    g_table[103].fn = tr_worldgen_pass_103_water_plants;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;

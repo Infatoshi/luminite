@@ -38,7 +38,10 @@
  * Place1x1 30683-30689), TileFrame of cactus 80 (CactusFrame 40606-40783 /
  * CheckCactus 38914-38949), coral 81 (61075-61093), seashell 324 (60538-60541),
  * sea oat 529 (60499-60510), oasis plant 530 (CheckOasisPlant 32940-32997),
- * and palm 323 (CheckPalmTree 61164-61166). Pass 43 adds PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
+ * and palm 323 (CheckPalmTree 61164-61166). Pass 103 adds PlaceLilyPad 518,
+ * PlaceCatTail 519, GrowCatTail, PlaceBamboo 571, PlaceUnderwaterPlant 549,
+ * GrowCheckSeaweed, and TileFrame CheckLilyPad/CheckCatTail/CheckBamboo/
+ * CheckUnderwaterPlant (WorldGen.cs 42050-42813, 60289-60300). Pass 43 adds PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
  * and CheckPile of 185 so SquareTileFrame of living-tree furniture can
  * TileFrame living wood 191 / leaves 192 neighbors. Pass 48 adds
  * TileFrame of hive 225 / lihzard 226 (TileMergeAttempt -2 Mud at
@@ -177,12 +180,29 @@ int tr_worldgen_place_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
 /* WorldGen.CheckAlch. WorldGen.cs 31213-31291. */
 int tr_worldgen_check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 
-/* WorldGen.CheckLilyPad. WorldGen.cs 42732-42813. */
-int tr_worldgen_check_lily_pad(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
-
 /*
  * WorldGen.SwitchFountain. WorldGen.cs:36150-36177.
  */
 int tr_worldgen_switch_fountain(tr_worldgen_sim_t *sim, int32_t i, int32_t j);
+
+/*
+ * Pass 103 water plants. Place helpers return 1 if the oracle bool is true,
+ * 0 if false, negative on error. Grow and Check helpers return TR_WG_OK or
+ * negative. PlaceCatTail writes Point(-1,-1) on a miss.
+ */
+int tr_worldgen_place_lily_pad(tr_worldgen_sim_t *sim, int32_t x, int32_t j);
+int tr_worldgen_place_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j,
+                               int32_t *out_x, int32_t *out_y);
+int tr_worldgen_grow_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j);
+int tr_worldgen_place_bamboo(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+int tr_worldgen_grow_check_seaweed(tr_worldgen_sim_t *sim, int32_t x,
+                                   int32_t y);
+int tr_worldgen_place_underwater_plant(tr_worldgen_sim_t *sim, uint16_t type,
+                                       int32_t x, int32_t y);
+int tr_worldgen_check_lily_pad(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+int tr_worldgen_check_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j);
+int tr_worldgen_check_bamboo(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+int tr_worldgen_check_underwater_plant(tr_worldgen_sim_t *sim, uint16_t type,
+                                       int32_t x, int32_t y);
 
 #endif
