@@ -5184,6 +5184,46 @@ static int resets_half_brick_placement_attempt(int32_t num)
     }
 }
 
+/* WorldGen.cs 31391-31425 PlaceBanner */
+static int place_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                        uint16_t type, int32_t style)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = style * 18;
+    int32_t num2 = 0;
+    size_t id_up;
+    size_t id0, id1, id2;
+    int32_t up_type;
+
+    if (style >= 90) {
+        num -= 1620;
+        num2 += 54;
+    }
+
+    if (!in_array(w, x, y - 1) || !in_array(w, x, y + 2))
+        return TR_WG_OK;
+
+    id_up = tr_tile_id(w, x, y - 1);
+    if (!nactive_at(w, id_up))
+        return TR_WG_OK;
+
+    up_type = (int32_t)w->tile_type[id_up];
+    if (!is_tile_solid_not_top(sim, up_type))
+        return TR_WG_OK;
+
+    id0 = tr_tile_id(w, x, y);
+    id1 = tr_tile_id(w, x, y + 1);
+    id2 = tr_tile_id(w, x, y + 2);
+
+    if (active_at(w, id0) || active_at(w, id1) || active_at(w, id2))
+        return TR_WG_OK;
+
+    write_tile_frame(w, x, y, type, (int16_t)num, (int16_t)num2);
+    write_tile_frame(w, x, y + 1, type, (int16_t)num, (int16_t)(num2 + 18));
+    write_tile_frame(w, x, y + 2, type, (int16_t)num, (int16_t)(num2 + 36));
+    return TR_WG_OK;
+}
+
 static int place_tile_type_supported(int32_t num)
 {
     switch (num) {
@@ -5198,11 +5238,13 @@ static int place_tile_type_supported(int32_t num)
     case 18:
     case 19:
     case 77:
+    case 91:
     case 137:
     case 162:
     case 178:
     case 240:
     case 304:
+    case 469:
         return 1;
     case 105:
     case 349:
@@ -5388,6 +5430,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 14:
     case 77:
     case 187:
+    case 469:
         rc = place_3x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
@@ -5397,6 +5440,14 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     case 18:
         rc = place_2x1(sim, i, j, (uint16_t)num, style);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 91:
+        rc = place_banner(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
         rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
@@ -5592,4 +5643,52 @@ int tr_worldgen_place_pot(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     }
 
     return 0;
+}
+
+/* WorldGen.cs 28867-28920 Place2xX */
+int tr_worldgen_place_2x_x(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                           uint16_t type, int32_t style)
+{
+    return place_2x_x(sim, x, y, type, style);
+}
+
+/* WorldGen.cs 36150-36177 SwitchFountain */
+int tr_worldgen_switch_fountain(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w;
+    int32_t num3;
+    int32_t num4;
+    int32_t num;
+    int32_t num2;
+    int32_t k;
+    int32_t l;
+    size_t id;
+
+    if (sim == NULL || sim->world == NULL)
+        return TR_WG_ERR_INVAL;
+    w = sim->world;
+    if (!in_array(w, i, j))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, i, j);
+    for (num3 = (int32_t)w->state[id].frame_x / 18; num3 >= 2; num3 -= 2) {
+    }
+    num4 = (int32_t)w->state[id].frame_y / 18;
+    if (num4 >= 4)
+        num4 -= 4;
+    num = i - num3;
+    num2 = j - num4;
+    for (k = num; k < num + 2; k++) {
+        for (l = num2; l < num2 + 4; l++) {
+            if (!in_array(w, k, l))
+                return TR_WG_ERR_RANGE;
+            id = tr_tile_id(w, k, l);
+            if (active_at(w, id) && (int32_t)w->tile_type[id] == 207) {
+                if (w->state[id].frame_y < 72)
+                    w->state[id].frame_y = (int16_t)(w->state[id].frame_y + 72);
+                else
+                    w->state[id].frame_y = (int16_t)(w->state[id].frame_y - 72);
+            }
+        }
+    }
+    return TR_WG_OK;
 }

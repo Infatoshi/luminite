@@ -70,6 +70,7 @@
 #include "terraria/worldgen_pass_065_gem_caves.h"
 #include "terraria/worldgen_pass_067_temple.h"
 #include "terraria/worldgen_pass_068_cave_walls.h"
+#include "terraria/worldgen_pass_070_floating_island_houses.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -613,6 +614,7 @@ static void ensure_table(void)
     g_table[68].fn = pass_068_cave_walls;
     g_table[72].fn = tr_worldgen_pass_072_pots;
     g_table[73].fn = tr_worldgen_pass_073_hellforge;
+    g_table[70].fn = tr_worldgen_pass_070_floating_island_houses;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;

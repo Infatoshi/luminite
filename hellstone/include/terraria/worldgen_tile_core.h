@@ -127,4 +127,16 @@ int tr_worldgen_place_small_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 int tr_worldgen_place_pot(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                           uint16_t type, int32_t style);
 
+/*
+ * WorldGen.Place2xX. Returns TR_WG_OK on success, negative on error.
+ * WorldGen.cs:28867-28920.
+ */
+int tr_worldgen_place_2x_x(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                           uint16_t type, int32_t style);
+
+/*
+ * WorldGen.SwitchFountain. WorldGen.cs:36150-36177.
+ */
+int tr_worldgen_switch_fountain(tr_worldgen_sim_t *sim, int32_t i, int32_t j);
+
 #endif
