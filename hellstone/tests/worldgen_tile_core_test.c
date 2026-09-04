@@ -2246,6 +2246,26 @@ static void test_mud_merges_tungsten(void)
     teardown(&w);
 }
 
+static void test_frame_wooden_beam_solid_neighbors(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+
+    /* WorldGen.cs 61480-61486: beam 124 with stone above/below uses the
+     * vertical shaft frames (90,0) for frameNumber 0, not isolated 162,54. */
+    check(setup(&sim, &w, &store) == 0, "beam 124 setup");
+    place(&w, CX, CY, 124);
+    place(&w, CX, CY - 1, 1);
+    place(&w, CX, CY + 1, 1);
+    set_frame_number_at(&w, CX, CY, 0);
+    check_i32(tr_worldgen_tbl_solid(1), 1, "stone is solid");
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK, "beam frame");
+    check_i32((int32_t)fx(&w, CX, CY), 90, "beam fx with solid up/down");
+    check_i32((int32_t)fy(&w, CX, CY), 0, "beam fy with solid up/down");
+    teardown(&w);
+}
+
 static void test_silt_merge_dirt_isolated_right(void)
 {
     tr_worldgen_sim_t sim;
@@ -2319,6 +2339,7 @@ int main(void)
     test_place_304_and_small_pile();
     test_frame_new_centers();
     test_mud_merges_tungsten();
+    test_frame_wooden_beam_solid_neighbors();
     test_silt_merge_dirt_isolated_right();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL worldgen_tile_core_test %d checks\n", g_fails);

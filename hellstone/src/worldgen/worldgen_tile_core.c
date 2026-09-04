@@ -3771,10 +3771,26 @@ static int frame_platform(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         num5 = frame_platform_neighbor_id(num, (int32_t)w->tile_type[id_l]);
     if (active_at(w, id_r))
         num4 = frame_platform_neighbor_id(num, (int32_t)w->tile_type[id_r]);
-    if (num4 >= 0 && !tr_worldgen_tbl_solid(num4))
-        num4 = -1;
-    if (num5 >= 0 && !tr_worldgen_tbl_solid(num5))
-        num5 = -1;
+    /* WorldGen.cs 60658-60662 use Main.tileSolid, not the default table.
+     * Pass 54 leaves tileSolid[190]/[192] false through this pass. */
+    {
+        int solid;
+
+        if (num4 >= 0) {
+            solid = tr_worldgen_tile_solid(sim, num4);
+            if (solid < 0)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            if (!solid)
+                num4 = -1;
+        }
+        if (num5 >= 0) {
+            solid = tr_worldgen_tile_solid(sim, num5);
+            if (solid < 0)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            if (!solid)
+                num5 = -1;
+        }
+    }
     if (num5 == num && half_at(w, id_l) != half_at(w, id))
         num5 = -1;
     if (num4 == num && half_at(w, id_r) != half_at(w, id))
@@ -4148,8 +4164,10 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
         }
     }
     sim->destroy_object = false;
+    /* WorldGen.cs 35041-35045: always TileFrame the 5x5 around the 3x2
+     * origin (num-1 .. num+3), not the 3x1-shortened num8. */
     for (k = num5 - 1; k < num5 + 4; k++) {
-        for (l = num - 1; l < num8 + 1; l++) {
+        for (l = num - 1; l < num + 4; l++) {
             int frc = tr_worldgen_tile_frame(sim, k, l, 0);
 
             if (frc < 0)
@@ -6134,6 +6152,27 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (down > -1 && (slope_xy(w, i, j + 1) == 3 || slope_xy(w, i, j + 1) == 4)
         && !is_platform(down))
         down = num;
+
+    /* WorldGen.cs 61480-61486: wooden beam 124 treats solid non-platform
+     * neighbors above/below as the same type so the beam connects. */
+    if (num == 124) {
+        int solid;
+
+        if (up > -1 && !is_platform(up)) {
+            solid = tr_worldgen_tile_solid(sim, up);
+            if (solid < 0)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            if (solid)
+                up = num;
+        }
+        if (down > -1 && !is_platform(down)) {
+            solid = tr_worldgen_tile_solid(sim, down);
+            if (solid < 0)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            if (solid)
+                down = num;
+        }
+    }
 
     if (half_xy(w, i, j - 1) && up > -1 && !is_platform(up))
         up = num;
