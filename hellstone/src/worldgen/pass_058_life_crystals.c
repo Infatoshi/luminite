@@ -53,7 +53,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
      * notTheBees, tenthAnniversaryWorldGen, starGame, and remixWorldGen
      * change count or placement. Fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -109,8 +109,10 @@ int tr_worldgen_pass_058_life_crystals(tr_worldgen_sim_t *sim)
     if (max_x > sim->world->width || max_y > sim->world->height)
         return TR_WG_ERR_RANGE;
 
-    /* WorldGen.cs 10121: (double)(maxTilesX * maxTilesY) * 2E-05. */
+    /* WorldGen.cs 10121-10123: count * 1.2 on tenthAnniversaryWorldGen. */
     num565 = (double)cs_mul(max_x, max_y) * 2E-05;
+    if (sim->identity.tenth_anniversary)
+        num565 *= 1.2;
     rc = conv_i32(num565, &bound);
     if (rc != TR_WG_OK)
         return rc;

@@ -72,7 +72,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -694,7 +694,7 @@ static int grass_place_rejected(const tr_world_t *w, size_t id, int32_t num)
  * INTEGRATE: replace with tr_worldgen_place_tile once PlaceTile default
  * solids (WorldGen.cs 43604-43621) are in worldgen_tile_core.c.
  * Mute/forced/plr/style stay at PlaceTile defaults. generatingWorld mutes
- * sound. tenthAnniversaryWorld is fail-closed above.
+ * sound. WorldGen.cs 43607 paints sand/hardened/sandstone color 7 on tenth.
  */
 static int place_tile_default(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                               int32_t type)
@@ -739,6 +739,16 @@ static int place_tile_default(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                          num);
     w->state[id].bits |= TR_STATE_ACTIVE;
     w->tile_type[id] = (uint16_t)num;
+    /* WorldGen.cs 43607-43608. */
+    if (sim->identity.tenth_anniversary && !sim->identity.remix
+        && (num == 53 || num == 396 || num == 397)) {
+        tr_tile_color_cache_t paint;
+
+        paint.color = 7;
+        paint.fullbright = 0;
+        paint.invisible = 0;
+        tr_worldgen_use_block_colors(w, id, paint);
+    }
     if ((w->state[id].bits & TR_STATE_ACTIVE) != 0) {
         if (tr_tile_sets_blocks_water_drawing_behind_self(
                 (int32_t)w->tile_type[id])) {

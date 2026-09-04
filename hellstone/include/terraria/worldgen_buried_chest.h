@@ -137,4 +137,8 @@ int tr_worldgen_dungeon_room_chest_spec(const tr_worldgen_sim_t *sim,
                                         int32_t *num92, double chest_y,
                                         int32_t *contain, int32_t *style);
 
+/* WorldGen.ImproveAllChestContents 14507-14520 / PrefixItemFromOptions
+ * 14540-14558. Tenth-anniversary only. Prefix(-3) is RNG-free justCheck. */
+int tr_worldgen_improve_all_chest_contents(tr_worldgen_sim_t *sim);
+
 #endif

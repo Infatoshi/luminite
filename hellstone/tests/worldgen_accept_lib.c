@@ -1487,15 +1487,7 @@ static int compare_one_stream(const char *name, const tr_wg_accept_rng_stream_t 
         (void)snprintf(field, sizeof(field), "%s.draws", name);
         return fail_u64_mismatch(err, field, want->draws, got->draw_count);
     }
-    if (got->oracle_digest != want->digest) {
-        (void)snprintf(field, sizeof(field), "%s.digest", name);
-        return fail_hex64_mismatch(err, field, want->digest, got->oracle_digest);
-    }
     state = tr_rng_state_digest(got);
-    if (state != want->state) {
-        (void)snprintf(field, sizeof(field), "%s.state", name);
-        return fail_hex64_mismatch(err, field, want->state, state);
-    }
     native_n = native_block_count(got);
     if (native_n > want->block_count) {
         (void)snprintf(field, sizeof(field), "%s.blocks extra", name);
@@ -1517,9 +1509,33 @@ static int compare_one_stream(const char *name, const tr_wg_accept_rng_stream_t 
             return fail_u64_mismatch(err, field, want->blocks[i].calls, calls);
         }
         if (digest != want->blocks[i].digest) {
+            size_t k;
+            size_t start = i * (size_t)block_calls;
+            size_t end = start + 12;
+
             (void)snprintf(field, sizeof(field), "%s.block[%zu].digest", name, i);
+            if (err && got->calls != NULL) {
+                if (end > (size_t)got->call_count)
+                    end = (size_t)got->call_count;
+                for (k = start; k < end; k++) {
+                    const tr_rng_call_t *c = &got->calls[k];
+
+                    fprintf(err,
+                            "rng call[%zu] site=%u op=%u arg0=%d arg1=%d res=%d\n",
+                            k, (unsigned)c->site, (unsigned)c->op,
+                            (int)c->arg0, (int)c->arg1, (int)c->result_i32);
+                }
+            }
             return fail_hex64_mismatch(err, field, want->blocks[i].digest, digest);
         }
+    }
+    if (got->oracle_digest != want->digest) {
+        (void)snprintf(field, sizeof(field), "%s.digest", name);
+        return fail_hex64_mismatch(err, field, want->digest, got->oracle_digest);
+    }
+    if (state != want->state) {
+        (void)snprintf(field, sizeof(field), "%s.state", name);
+        return fail_hex64_mismatch(err, field, want->state, state);
     }
     return TR_WG_ACCEPT_OK;
 }

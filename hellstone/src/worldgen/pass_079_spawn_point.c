@@ -9,7 +9,8 @@
 
 enum {
     SITE_P79_X_OFFSET = 7900,
-    SITE_P79_X_FALLBACK = 7901
+    SITE_P79_X_FALLBACK = 7901,
+    SITE_P79_TENTH_SIDE = 7902
 };
 
 static int32_t cs_add(int32_t a, int32_t b)
@@ -43,7 +44,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     /* WorldGen.cs 11973-11976 and 12006-12014 secret-seed branches fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -96,7 +97,16 @@ int tr_worldgen_pass_079_spawn_point(tr_worldgen_sim_t *sim)
     flag10 = 1;
     num311 = max_x / 2;
 
-    /* WorldGen.cs 11973-11976: tenthAnniversaryWorld && !remixWorldGen fail-closed. */
+    /* WorldGen.cs 11973-11976: beach spawn on tenthAnniversaryWorld. */
+    if (sim->identity.tenth_anniversary && !sim->identity.remix) {
+        int32_t num312;
+
+        num312 = cs_add(sim->beach_borders_width, 15);
+        if (tr_rng_next_max(&sim->gen_rand, 2, SITE_P79_TENTH_SIDE) != 0)
+            num311 = cs_sub(max_x, num312);
+        else
+            num311 = num312;
+    }
 
     /* WorldGen.cs 11976-11992: */
     while (flag10) {

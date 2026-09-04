@@ -147,8 +147,6 @@ static const sb_invariant_t k_schema_invariant[] = {
     {"Terraria.GameContent.Biomes.GraniteBiome._normalisedVectors", 0},
     {"Terraria.GameContent.ChildSafety.Disabled", 0},
     {"Terraria.GameContent.ChildSafety.SafeGore", 0},
-    {"Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs", 0},
-    {"Terraria.GameContent.Events.BirthdayParty.GenuineParty", 0},
     {"Terraria.GameContent.Events.BirthdayParty.ManualParty", 0},
     {"Terraria.GameContent.Events.DD2Event.ArenaHitbox", 0},
     {"Terraria.GameContent.NetModules.NetLiquidModule._changesForPlayerCache", 0},

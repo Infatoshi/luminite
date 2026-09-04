@@ -28,7 +28,9 @@ enum {
     TR_HOUSE_SCANNER_TYPES = 12,
     TR_HOUSE_BLACKLIST_LEN = 693,
     TR_HOUSE_STAIR_SLOT = 0,
-    TR_HOUSE_ROOM_CAP = 3
+    TR_HOUSE_ROOM_CAP = 3,
+    SITE_HOUSE_TENTH_TILE = 6001,
+    SITE_HOUSE_TENTH_RAINBOW = 6002
 };
 
 typedef struct {
@@ -320,7 +322,7 @@ static int room_has_lava(const tr_worldgen_sim_t *sim, tr_rect_i32_t room)
     return 0;
 }
 
-static tr_house_builder_t builder_for(int32_t type)
+static tr_house_builder_t builder_for(tr_worldgen_sim_t *sim, int32_t type)
 {
     tr_house_builder_t b;
 
@@ -333,6 +335,12 @@ static tr_house_builder_t builder_for(int32_t type)
         b.wall_type = 27;
         b.beam_type = 124;
         b.chest_style = 1;
+        /* WoodHouseBuilder.cs 15-25. getGoodWorld is fail-closed. */
+        if (sim->identity.tenth_anniversary
+            && tr_rng_next_max(&sim->gen_rand, 2, SITE_HOUSE_TENTH_TILE) == 0) {
+            b.tile_type = 160;
+            b.wall_type = 44;
+        }
         break;
     case TR_HOUSE_ICE:
         b.tile_type = 321;
@@ -1620,7 +1628,7 @@ int tr_worldgen_cave_house_place(tr_worldgen_sim_t *sim,
         }
     }
 
-    b = builder_for(best_type);
+    b = builder_for(sim, best_type);
 
     for (r = 0; r < nrooms; r++) {
         tr_rect_i32_t rm = rooms[r];
@@ -1888,6 +1896,51 @@ int tr_worldgen_cave_house_place(tr_worldgen_sim_t *sim,
     rc = place_biome_tool(sim, ctx, &b, rooms, nrooms);
     if (rc != TR_WG_OK) {
         return rc;
+    }
+
+    /* WoodHouseBuilder.cs 56-63 RainbowifyOnTenthAnniversaryWorlds. */
+    if (b.type == TR_HOUSE_WOOD && sim->identity.tenth_anniversary) {
+        int skip = 0;
+
+        if (b.tile_type == 160
+            && tr_rng_next_max(&sim->gen_rand, 2, SITE_HOUSE_TENTH_RAINBOW) == 0)
+            skip = 1;
+        if (!skip) {
+            int32_t rr;
+
+            for (rr = 0; rr < nrooms; rr++) {
+                tr_rect_i32_t rm = rooms[rr];
+                int32_t x;
+                int32_t y;
+
+                for (x = rm.x; x < rm.x + rm.width; x++) {
+                    for (y = rm.y; y < rm.y + rm.height; y++) {
+                        int32_t num;
+                        uint8_t paint;
+                        size_t id;
+
+                        if (!in_array(sim->world, x, y))
+                            continue;
+                        num = x % 52 + y % 52;
+                        num %= 26;
+                        if (num > 12)
+                            num = 12 - (num - 12);
+                        if (num < 1)
+                            num = 1;
+                        if (num > 12)
+                            num = 12;
+                        paint = (uint8_t)(12 + num);
+                        id = tr_tile_id(sim->world, x, y);
+                        sim->world->state[id].bits &= ~UINT32_C(0x000000f8);
+                        sim->world->state[id].bits |=
+                            ((uint32_t)(paint & 0x1f) << 3);
+                        sim->world->state[id].bits &= ~UINT32_C(0x00001f00);
+                        sim->world->state[id].bits |=
+                            ((uint32_t)(paint & 0x1f) << 8);
+                    }
+                }
+            }
+        }
     }
 
     *placed = 1;

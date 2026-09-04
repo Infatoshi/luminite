@@ -35,7 +35,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     /* WorldGen.cs 10238-10272 remix / starGame branches are not ported. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;

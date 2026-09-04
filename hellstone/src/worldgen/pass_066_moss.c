@@ -49,7 +49,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -372,16 +372,25 @@ int tr_worldgen_pass_066_moss(tr_worldgen_sim_t *sim,
     w = sim->world;
     rand_moss(sim, 0);
 
-    /* WorldGen.cs:10558: int num479 = Main.maxTilesX / 2100; */
+    /* WorldGen.cs:10558-10562: tenth doubles the moss biome count. */
     int32_t num479 = sim->identity.max_tiles_x / 2100;
     int32_t num480 = 0;
     int32_t num481 = 0;
 
+    if (sim->identity.tenth_anniversary)
+        num479 *= 2;
+
     /* WorldGen.cs:10562: while (num481 < num479) */
     while (num481 < num479) {
         int32_t num482 = tr_rng_next_range(&sim->gen_rand, 100, sim->identity.max_tiles_x - 100, 10563);
-        while ((double)num482 > (double)sim->identity.max_tiles_x * 0.38 && (double)num482 < (double)sim->identity.max_tiles_x * 0.62) {
-            num482 = tr_rng_next_range(&sim->gen_rand, 100, sim->identity.max_tiles_x - 100, 10580);
+        if (sim->identity.tenth_anniversary) {
+            /* WorldGen.cs 10571-10573: 50% chance to reroll neon moss. */
+            if (tr_rng_next_max(&sim->gen_rand, 2, 10572) == 0)
+                rand_moss(sim, 1);
+        } else {
+            while ((double)num482 > (double)sim->identity.max_tiles_x * 0.38 && (double)num482 < (double)sim->identity.max_tiles_x * 0.62) {
+                num482 = tr_rng_next_range(&sim->gen_rand, 100, sim->identity.max_tiles_x - 100, 10580);
+            }
         }
         int32_t y_min = tr_f64_to_i32(sim->main_rock_layer) + 40;
         int32_t y_max = sim->lava_line - 40;

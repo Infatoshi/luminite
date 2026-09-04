@@ -268,10 +268,7 @@ static void test_secret(void)
         sim.identity.remix = true;
         check_i32(tr_worldgen_pass_079_spawn_point(&sim), TR_WG_ERR_UNIMPLEMENTED, "remix closed");
         sim.identity.remix = false;
-        sim.identity.tenth_anniversary = true;
-        check_i32(tr_worldgen_pass_079_spawn_point(&sim), TR_WG_ERR_UNIMPLEMENTED, "tenth_anniversary closed");
-        sim.identity.tenth_anniversary = false;
-        sim.identity.no_traps = true;
+sim.identity.no_traps = true;
         check_i32(tr_worldgen_pass_079_spawn_point(&sim), TR_WG_ERR_UNIMPLEMENTED, "no_traps closed");
         teardown(&sim, &world);
     }

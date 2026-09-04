@@ -120,7 +120,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
      * celebration, worthy, and the other secret flags are out of standard
      * scope. Reject before any gen draw or tile write. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;

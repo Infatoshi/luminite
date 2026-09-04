@@ -122,7 +122,7 @@ static int require_sim(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -1396,6 +1396,8 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     int32_t num23;
     int32_t num24;
     int32_t num25;
+    int flag = 0;
+    int flag2 = 0;
     int flag5 = 0;
     int flag6 = 0;
     int32_t num26;
@@ -1410,10 +1412,14 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     dist2 = dx * dx + dy * dy;
     if (dist2 < 100.0 * 100.0)
         return TR_WG_OK;
+    /* WorldGen.cs 4536-4543. flag2 is set if the solid search reaches
+     * maxTilesY-300; type 0 then returns before Next(3) at 4582-4583. */
     while (!solid_tile(sim, x2, num)) {
         num = cs_add(num, 1);
         if (num > cs_sub(max_y(sim), 10))
             return TR_WG_OK;
+        if (num >= cs_sub(max_y(sim), 300))
+            flag2 = 1;
     }
     num = cs_sub(num, 1);
     rc = is_tile_nearby(sim, x2, num, 70, 20, &nearby);
@@ -1426,7 +1432,12 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
         return rc;
     if (w->wall_type[id] == 87u)
         return TR_WG_OK;
+    /* WorldGen.cs 4555-4556, 4576-4583. MakeDungeon_Traps always type 0. */
+    if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+        flag = 1;
     if (!tr_worldgen_in_world_sim(sim, x2, num, 3))
+        return TR_WG_OK;
+    if (flag || flag2)
         return TR_WG_OK;
     {
         int32_t ax;
@@ -1571,8 +1582,11 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     rc = tile_id_at(w, num20, num21, &id);
     if (rc != TR_WG_OK)
         return rc;
+    /* WorldGen.cs 46540-46541 KillTile: ClearBlockPaintAndCoating +
+     * frameNumber(0). The standin cannot SquareTileFrame dungeon brick. */
     w->state[id].bits &= ~(TR_STATE_ACTIVE | TR_STATE_ACTUATED
-                           | TR_STATE_HALF_BLOCK | TR_STATE_SLOPE_MASK);
+                           | TR_STATE_HALF_BLOCK | TR_STATE_SLOPE_MASK
+                           | TR_STATE_FRAME_NUMBER_MASK);
     w->state[id].frame_x = 0;
     w->state[id].frame_y = 0;
     w->tile_type[id] = 0;

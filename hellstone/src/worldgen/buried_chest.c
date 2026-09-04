@@ -21,6 +21,7 @@ enum {
     SITE_BC_PRE_SKIP = 32110,
     SITE_BC_PRE_ROLL = 32111,
     SITE_BC_PRE_REDUCED = 32112,
+    SITE_BC_TENTH_PRE = 32113,
     SITE_BC_SHADOW = 32120,
     SITE_BC_SURF_MAIN = 32130,
     SITE_BC_SURF_832 = 32131,
@@ -278,7 +279,7 @@ static int require_sim(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -1312,6 +1313,15 @@ static int fill_surface(tr_worldgen_sim_t *sim, tr_worldgen_chest_slot_t *ch,
                     return rc;
             }
         }
+        /* WorldGen.cs 26196-26198. */
+        if (sim->identity.tenth_anniversary && cx->flag9) {
+            rc = chest_add_plain(ch, num10, 848);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = chest_add_plain(ch, num10, 866);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
     } else {
         int32_t n12;
         int32_t main_id;
@@ -1804,7 +1814,10 @@ static int fill_cavern(tr_worldgen_sim_t *sim, tr_worldgen_chest_slot_t *ch,
 
         n21 = tr_rng_next_max(&sim->gen_rand, 7, SITE_BC_CAV_MAIN);
         flag14 = cx->num7 > sim->lava_line;
-        if (rng_eq0(sim, 20, SITE_BC_CAV_MAIN) && flag14) {
+        /* WorldGen.cs 26668-26670: tenthAnniversaryWorldGen uses Next(15). */
+        if (rng_eq0(sim, sim->identity.tenth_anniversary ? 15 : 20,
+                    SITE_BC_CAV_MAIN)
+            && flag14) {
             rc = chest_add_prefixed(sim, ch, num10, 906);
             if (rc != TR_WG_OK)
                 return rc;
@@ -2832,5 +2845,220 @@ int tr_worldgen_dungeon_room_chest_spec(const tr_worldgen_sim_t *sim,
         *style = 0;
     }
     *num92 = n;
+    return TR_WG_OK;
+}
+
+static const int32_t k_good_acc[] = { 65, 68, 72, 76 };
+static const int32_t k_good_melee[] = { 81, 59, 57 };
+static const int32_t k_good_ranged[] = { 82, 57, 60 };
+static const int32_t k_good_magic[] = { 83, 57, 60 };
+static const int32_t k_good_summon[] = { 83, 57, 60 };
+
+static int collect_prefix_ids(const tr_bc_item_t *it, int32_t *ids, int32_t *n)
+{
+    int32_t cats;
+
+    *n = 0;
+    cats = 0;
+    if (id_in_sorted(k_swords, K_SWORDS_N, it->type)) {
+        add_pre_list(ids, n, k_pre_swords, K_PRE_SWORDS_N);
+        cats = 1;
+    }
+    if (id_in_sorted(k_guns, K_GUNS_N, it->type)) {
+        add_pre_list(ids, n, k_pre_guns, K_PRE_GUNS_N);
+        cats = 1;
+    }
+    if (id_in_sorted(k_magic, K_MAGIC_N, it->type)) {
+        add_pre_list(ids, n, k_pre_magic, K_PRE_MAGIC_N);
+        cats = 1;
+    }
+    if (id_in_sorted(k_spears, K_SPEARS_N, it->type)
+        || id_in_sorted(k_boomerangs, K_BOOMERANGS_N, it->type)
+        || id_in_sorted(k_legendary2_items, K_LEGENDARY2_ITEMS_N, it->type)
+        || cats != 0) {
+        add_pre_list(ids, n, k_pre_spears, K_PRE_SPEARS_N);
+        cats = 1;
+    }
+    if (it->accessory && !it->vanity && can_get_prefixes(it->type)) {
+        add_pre_list(ids, n, k_pre_acc, K_PRE_ACC_N);
+        cats = 1;
+    }
+    if (id_in_sorted(k_legendary2_items, K_LEGENDARY2_ITEMS_N, it->type))
+        add_unique_pre(ids, n, TR_PREFIX_LEGENDARY2);
+    if (cats == 0 || *n == 0)
+        return 0;
+    return 1;
+}
+
+static int prefix_just_check(const tr_bc_item_t *it)
+{
+    int32_t ids[TR_BC_PRE_CAP];
+    int32_t n;
+
+    /* Item.Prefix(-3): CanHavePrefixes then PrefixLoader.Roll justCheck. */
+    if (!can_have_prefixes(it))
+        return 0;
+    return collect_prefix_ids(it, ids, &n);
+}
+
+static int can_roll_prefix(const tr_bc_item_t *it, int32_t pre)
+{
+    int32_t ids[TR_BC_PRE_CAP];
+    int32_t n;
+
+    if (!can_have_prefixes(it))
+        return 0;
+    if (!collect_prefix_ids(it, ids, &n))
+        return 0;
+    return id_in_list(ids, n, pre);
+}
+
+static int apply_prefix_stats(tr_bc_item_t *it, int32_t pre)
+{
+    float dmg;
+    float kb;
+    float spd;
+    float size;
+    float sht;
+    float mcst;
+    int32_t crt;
+
+    if (!prefix_mults(pre, &dmg, &kb, &spd, &size, &sht, &mcst, &crt))
+        return 0;
+    it->damage = cs_round_mul(it->damage, dmg);
+    it->use_animation = cs_round_mul(it->use_animation, spd);
+    it->mana = cs_round_mul(it->mana, mcst);
+    it->knock_back *= kb;
+    it->prefix = pre;
+    return 1;
+}
+
+static int prefix_apply_specific(tr_bc_item_t *it, int32_t pre)
+{
+    /* Item.Prefix(n>0): CanApplyPrefix then apply. No random fallback. */
+    if (pre == 0)
+        return 0;
+    if (!can_have_prefixes(it))
+        return 0;
+    if (!can_roll_prefix(it, pre))
+        return 0;
+    if (!prefix_stats_ok(it, pre))
+        return 0;
+    return apply_prefix_stats(it, pre);
+}
+
+static void opts_remove_at(int32_t *list, int32_t *n, int32_t idx)
+{
+    int32_t i;
+
+    for (i = idx; i < cs_sub(*n, 1); i = cs_add(i, 1))
+        list[i] = list[cs_add(i, 1)];
+    *n = cs_sub(*n, 1);
+}
+
+static int prefix_item_from_options(tr_worldgen_sim_t *sim, tr_bc_item_t *it,
+                                    const int32_t *options, int32_t nopt)
+{
+    int32_t saved;
+    int32_t list[8];
+    int32_t n;
+    int32_t i;
+
+    /* WorldGen.cs 14540-14558. */
+    saved = it->prefix;
+    if (!prefix_just_check(it))
+        return TR_WG_OK;
+    if (nopt < 0 || nopt > 8)
+        return TR_WG_ERR_RANGE;
+    for (i = 0; i < nopt; i = cs_add(i, 1))
+        list[i] = options[i];
+    n = nopt;
+    while (n > 0) {
+        int32_t index;
+        int32_t num;
+
+        index = tr_rng_next_max(&sim->gen_rand, n, SITE_BC_TENTH_PRE);
+        if (index < 0 || index >= n)
+            return TR_WG_ERR_RANGE;
+        num = list[index];
+        (void)prefix_apply_specific(it, num);
+        if (it->prefix == num)
+            return TR_WG_OK;
+        opts_remove_at(list, &n, index);
+    }
+    if (saved != 0)
+        (void)prefix_apply_specific(it, saved);
+    return TR_WG_OK;
+}
+
+static int give_item_good_prefixes(tr_worldgen_sim_t *sim, tr_bc_item_t *it)
+{
+    int32_t dc;
+    int rc;
+
+    /* WorldGen.cs 14522-14537. CountsAsClass via damage_class_type_id. */
+    if (it->accessory) {
+        rc = prefix_item_from_options(sim, it, k_good_acc, 4);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    dc = tr_item_defaults_damage_class_type_id((uint32_t)it->type);
+    if (dc == 2 || dc == 3) {
+        rc = prefix_item_from_options(sim, it, k_good_melee, 3);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (dc == 4) {
+        rc = prefix_item_from_options(sim, it, k_good_ranged, 3);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (dc == 5) {
+        rc = prefix_item_from_options(sim, it, k_good_magic, 3);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (dc == 6 || dc == 7) {
+        rc = prefix_item_from_options(sim, it, k_good_summon, 3);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
+int tr_worldgen_improve_all_chest_contents(tr_worldgen_sim_t *sim)
+{
+    int32_t i;
+    int32_t j;
+    int rc;
+
+    /* WorldGen.cs 14507-14520. */
+    if (sim == NULL || sim->chests == NULL)
+        return TR_WG_ERR_INVAL;
+    for (i = 0; i < TR_WG_CHEST_CAP; i = cs_add(i, 1)) {
+        tr_worldgen_chest_slot_t *ch = &sim->chests->chests[i];
+
+        if (!ch->occupied)
+            continue;
+        for (j = 0; j < TR_WG_CHEST_ITEMS; j = cs_add(j, 1)) {
+            tr_bc_item_t it;
+            int32_t type = ch->item[j].type;
+            int32_t stack = ch->item[j].stack;
+            int32_t prefix = ch->item[j].prefix;
+
+            if (type == 0 || stack <= 0)
+                continue;
+            rc = item_set_defaults(&it, type);
+            if (rc != TR_WG_OK)
+                return rc;
+            it.stack = stack;
+            if (prefix != 0)
+                (void)apply_prefix_stats(&it, prefix);
+            rc = give_item_good_prefixes(sim, &it);
+            if (rc != TR_WG_OK)
+                return rc;
+            ch->item[j].prefix = it.prefix;
+        }
+    }
     return TR_WG_OK;
 }

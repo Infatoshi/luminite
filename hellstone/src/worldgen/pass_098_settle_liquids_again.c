@@ -33,7 +33,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
      * with the rest of the standard-world gate. getGoodWorldGen is handled. */
     if (sim->identity.drunk || sim->identity.remix
         || sim->identity.dont_starve || sim->identity.not_the_bees
-        || sim->identity.tenth_anniversary || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;

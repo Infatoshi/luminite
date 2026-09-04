@@ -129,11 +129,7 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "dont_starve");
     sim.identity.dont_starve = false;
 
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "tenth_anniversary");
-    sim.identity.tenth_anniversary = false;
-
-    sim.identity.not_the_bees = true;
+sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "not_the_bees");
     sim.identity.not_the_bees = false;
 

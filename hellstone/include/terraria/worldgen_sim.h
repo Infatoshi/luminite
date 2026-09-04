@@ -84,6 +84,8 @@ enum {
      * MakeDungeon homeTileX/Y/homeless stores. */
     TR_WG_NPC_CAP = 201,
     TR_WG_NPC_AI = 4,
+    /* BirthdayParty.CelebratingNPCs. Guide tenth adds 4 whoAmI values. */
+    TR_WG_CELEBRATING_NPCS_CAP = 16,
     /* Fixed preallocation covers hardened worlds through 8400 by 2400. */
     TR_WG_LOAD_ARENA_BYTES = 512 * 1024 * 1024,
     TR_WG_HARDENED_MAX_TILES_X = 8400,
@@ -220,6 +222,11 @@ typedef struct tr_worldgen_npc_slot {
     float pos_y;
     float ai[TR_WG_NPC_AI];
 } tr_worldgen_npc_slot_t;
+
+typedef struct tr_worldgen_i32_list {
+    int32_t len;
+    int32_t items[TR_WG_CELEBRATING_NPCS_CAP];
+} tr_worldgen_i32_list_t;
 
 typedef struct tr_worldgen_sim {
     tr_worldgen_identity_t identity;
@@ -559,6 +566,10 @@ typedef struct tr_worldgen_sim {
     /* Main.npc. Bound subset is NPC.NewNPC writes plus MakeDungeon
      * homeless / homeTileX / homeTileY. Checkpoint objects are never null. */
     tr_worldgen_npc_slot_t npcs[TR_WG_NPC_CAP];
+
+    /* BirthdayParty.CelebratingNPCs / GenuineParty. WorldGen.cs 12090-12135. */
+    tr_worldgen_i32_list_t celebrating_npcs;
+    bool genuine_party;
 
     /* Pass-32 Dungeon WallDungeon flood. Heap storage is filled in sim_init
      * and released in sim_free. Pass execution only uses these cells. */

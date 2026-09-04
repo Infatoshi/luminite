@@ -80,7 +80,7 @@ static int require_sim(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -1087,10 +1087,7 @@ int tr_worldgen_pyramid(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     walks = 0;
     while (flag2) {
         int32_t jit_l;
-        int32_t jit_r;
         int32_t num33;
-        int32_t left;
-        int32_t right;
 
         walks = cs_add(walks, 1);
         if (walks > TR_PY_WALK_CAP)
@@ -1098,17 +1095,23 @@ int tr_worldgen_pyramid(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         num29 = cs_sub(num29, 1);
         num30 = cs_sub(num30, 1);
         num12 = cs_sub(num12, 1);
+        /* WorldGen.cs 16319: Next(0, 2) in the for-init and again in the
+         * condition, so the upper bound is redrawn every inner iteration. */
         rc = next_range_or_throw(&sim->gen_rand, 0, 2, SITE_PY_TUN_L, &jit_l);
         if (rc != TR_WG_OK)
             return rc;
-        rc = next_range_or_throw(&sim->gen_rand, 0, 2, SITE_PY_TUN_R, &jit_r);
-        if (rc != TR_WG_OK)
-            return rc;
-        left = cs_sub(cs_sub(num9, num32), jit_l);
-        right = cs_add(cs_add(cs_add(num9, num31), num32), jit_r);
-        for (num33 = left; num33 <= right; num33 = cs_add(num33, 1)) {
+        num33 = cs_sub(cs_sub(num9, num32), jit_l);
+        for (;;) {
+            int32_t jit_r;
             int32_t num34;
+            int32_t right;
 
+            rc = next_range_or_throw(&sim->gen_rand, 0, 2, SITE_PY_TUN_R, &jit_r);
+            if (rc != TR_WG_OK)
+                return rc;
+            right = cs_add(cs_add(cs_add(num9, num31), num32), jit_r);
+            if (!(num33 <= right))
+                break;
             num34 = num10;
             if (num33 >= num9 && num33 <= cs_add(num9, num31)) {
                 rc = deactivate_xy(w, num33, num34);
@@ -1125,6 +1128,7 @@ int tr_worldgen_pyramid(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 if (rc != TR_WG_OK)
                     return rc;
             }
+            num33 = cs_add(num33, 1);
         }
         num10 = cs_add(num10, 1);
         num9 = cs_add(num9, num8);

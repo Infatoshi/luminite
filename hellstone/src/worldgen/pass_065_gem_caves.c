@@ -49,7 +49,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 10518-10525: notTheBees skips the pass; tenthAnniversary
      * and starGame scale the count; remixWorldGen changes y. Fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -111,6 +111,9 @@ int tr_worldgen_pass_065_gem_caves(tr_worldgen_sim_t *sim,
     workspace->max_tile_count = TR_P65_MAX_TILE_COUNT;
     sim->max_tile_count = TR_P65_MAX_TILE_COUNT;
     num509 = (double)max_x * 0.003;
+    /* WorldGen.cs 10522-10523. */
+    if (sim->identity.tenth_anniversary)
+        num509 *= 1.5;
     rc = conv_i32(sim->main_rock_layer, &rock_i);
     if (rc != TR_WG_OK)
         return rc;

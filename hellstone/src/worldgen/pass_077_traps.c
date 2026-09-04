@@ -20,6 +20,7 @@
 enum {
     TR_TILE_DART_TRAP = 137,
     TR_TILE_BOULDER = 138,
+    TR_TILE_LIFE_CRYSTAL_BOULDER = 664,
     TR_TILE_PRESSURE_PLATE = 135,
     TR_TILE_INACTIVE_STONE = 130,
     TR_TILE_EXPLOSIVE = 141,
@@ -42,7 +43,8 @@ enum {
     SITE_P77_EXP_FRAME = 7712,
     SITE_P77_GEYSER_STYLE = 7713,
     SITE_P77_SAND_W = 7714,
-    SITE_P77_SAND_H = 7715
+    SITE_P77_SAND_H = 7715,
+    SITE_P77_TENTH_BOULDER = 7716
 };
 
 static int32_t cs_add(int32_t a, int32_t b)
@@ -506,6 +508,7 @@ static int place_trap(tr_worldgen_sim_t *sim, int32_t x2, int32_t y2,
         int32_t num7;
         int32_t num8;
         int32_t num9;
+        int32_t boulder_type;
 
         rc = next_range_or_throw(&sim->gen_rand, -1, 2, SITE_P77_BOULDER_DRIFT,
                                  &draw);
@@ -614,7 +617,17 @@ static int place_trap(tr_worldgen_sim_t *sim, int32_t x2, int32_t y2,
                         TR_TILE_INACTIVE_STONE, true, false, 0);
         if (rc != TR_WG_OK)
             return rc;
-        rc = call_place(sim, cs_add(num3, 1), cs_add(num4, 1), TR_TILE_BOULDER,
+        /* WorldGen.cs 4791-4794. */
+        boulder_type = TR_TILE_BOULDER;
+        if (sim->identity.tenth_anniversary || sim->identity.no_traps) {
+            rc = next_max_or_throw(&sim->gen_rand, 3, SITE_P77_TENTH_BOULDER,
+                                   &draw);
+            if (rc != TR_WG_OK)
+                return rc;
+            if (draw == 0)
+                boulder_type = TR_TILE_LIFE_CRYSTAL_BOULDER;
+        }
+        rc = call_place(sim, cs_add(num3, 1), cs_add(num4, 1), boulder_type,
                         true, false, 0);
         if (rc != TR_WG_OK)
             return rc;
@@ -1111,7 +1124,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     /* WorldGen.cs 11395/11402-11405 secret-seed branches fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;

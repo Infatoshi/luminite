@@ -316,24 +316,53 @@ static int is_moss_brick(int32_t type)
     }
 }
 
-static int is_falling(int32_t type)
+/* WorldGen.cs 64893-64911 BlockBelowMakesSandFall. */
+static int block_below_makes_sand_fall(const tr_worldgen_sim_t *sim,
+                                       int32_t i, int32_t j)
 {
-    switch (type) {
-    case 53:
-    case 234:
-    case 112:
-    case 116:
-    case 224:
-    case 123:
-    case 330:
-    case 331:
-    case 332:
-    case 333:
-    case 495:
-        return 1;
-    default:
+    const tr_world_t *w = sim->world;
+    int32_t my = max_y(sim);
+    size_t id1;
+    int nactive2;
+    int solid;
+
+    if (j >= my - 1)
         return 0;
-    }
+    if (!in_array(w, i, j + 1))
+        return 0;
+    id1 = tr_tile_id(w, i, j + 1);
+    if (!nactive_at(w, id1))
+        return 1;
+    if (in_array(w, i, j + 2))
+        nactive2 = nactive_at(w, tr_tile_id(w, i, j + 2));
+    else
+        nactive2 = 0;
+    solid = tr_worldgen_tile_solid(sim, (int32_t)w->tile_type[id1]);
+    if (solid < 0)
+        solid = tr_worldgen_tbl_solid((int32_t)w->tile_type[id1]);
+    if (!nactive2 && (!active_at(w, id1) || !solid))
+        return 1;
+    if (active_at(w, id1) && w->tile_type[id1] == 165)
+        return 1;
+    return 0;
+}
+
+/* WorldGen.cs 64913-64921 AllowsSandfall(tile at i, j-1). */
+static int allows_sandfall(const tr_world_t *w, int32_t i, int32_t j)
+{
+    size_t id;
+    int32_t t;
+
+    if (!in_array(w, i, j - 1))
+        return 0;
+    id = tr_tile_id(w, i, j - 1);
+    if (!active_at(w, id))
+        return 1;
+    t = (int32_t)w->tile_type[id];
+    if (tr_tile_sets_basic_chest(t) || tr_tile_sets_basic_chest_fake(t)
+        || tr_tile_sets_basic_dresser(t) || tr_tile_sets_prevents_sandfall(t))
+        return 0;
+    return 1;
 }
 
 static int is_vine(int32_t type)
@@ -8249,12 +8278,13 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         rx = (int32_t)w->state[id].frame_x;
         ry = (int32_t)w->state[id].frame_y;
     }
-    if (!sim->no_tile_actions && is_falling(num)) {
-        fprintf(stderr, "UNIMP falling type=%d nta=%d x=%d y=%d\n", (int)num,
-                (int)sim->no_tile_actions, (int)i, (int)j);
-        fflush(stderr);
+    /* WorldGen.cs 64377-64379: SpawnFallingBlockProjectile then still
+     * maybe_reframe_cardinals at 64381. Projectile spawn is unimplemented;
+     * the no-op path (BlockBelowMakesSandFall false) must reframe. */
+    if (!sim->no_tile_actions && active_at(w, id) && tr_tile_sets_falling(num)
+        && block_below_makes_sand_fall(sim, i, j)
+        && allows_sandfall(w, i, j))
         return TR_WG_ERR_UNIMPLEMENTED;
-    }
     if ((num >= 255 && num <= 268) || num == 385
         || (num >= 446 && num <= 448))
         return TR_WG_OK;

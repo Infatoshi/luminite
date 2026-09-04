@@ -1299,6 +1299,27 @@ static int apply_row(tr_worldgen_sim_t *sim, const tr_ck_value_t *v, const sb_ro
         int32_t *ys = xs + row->count;
         return apply_fixed_point_xy_arrays(xs, ys, (int32_t)row->count, v);
     }
+    if (row->kind == SB_I32_LIST) {
+        tr_worldgen_i32_list_t *lst = (tr_worldgen_i32_list_t *)p;
+        static const char *list_clr =
+            "System.Collections.Generic.List`1[[System.Int32, "
+            "System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, "
+            "PublicKeyToken=7cec85d7bea7798e]]";
+
+        if (v->kind != TR_CK_KIND_LIST)
+            return TR_WG_ERR_INVAL;
+        if (v->u.seq.type_name && !clr_eq(v->u.seq.type_name, list_clr))
+            return TR_WG_ERR_INVAL;
+        if (v->n < 0 || v->n > (int32_t)row->count)
+            return TR_WG_ERR_OVERFLOW;
+        lst->len = v->n;
+        for (i = 0; i < v->n; i++) {
+            if (v->u.seq.items[i].kind != TR_CK_KIND_I32)
+                return TR_WG_ERR_INVAL;
+            lst->items[i] = v->u.seq.items[i].u.i32;
+        }
+        return TR_WG_OK;
+    }
     return TR_WG_ERR_INVAL;
 }
 
@@ -1420,6 +1441,32 @@ static int match_row(const tr_worldgen_sim_t *sim, const tr_ck_value_t *v,
         const int32_t *ys = xs + row->count;
         return match_fixed_point_xy_arrays(xs, ys, (int32_t)row->count, v,
                                            row->name, diff);
+    }
+    if (row->kind == SB_I32_LIST) {
+        const tr_worldgen_i32_list_t *lst = (const tr_worldgen_i32_list_t *)p;
+        static const char *list_clr =
+            "System.Collections.Generic.List`1[[System.Int32, "
+            "System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, "
+            "PublicKeyToken=7cec85d7bea7798e]]";
+
+        if (v->kind != TR_CK_KIND_LIST)
+            return report(diff, "mismatch %s kind", row->name);
+        if (v->u.seq.type_name && !clr_eq(v->u.seq.type_name, list_clr))
+            return report(diff, "mismatch %s clr_type", row->name);
+        if (v->n > (int32_t)row->count)
+            return report(diff, "mismatch %s overflow expected_cap=%d actual=%d",
+                          row->name, (int)row->count, (int)v->n);
+        if (lst->len != v->n)
+            return report(diff, "mismatch %s length expected=%d actual=%d",
+                          row->name, (int)v->n, (int)lst->len);
+        for (i = 0; i < v->n; i++) {
+            if (v->u.seq.items[i].kind != TR_CK_KIND_I32
+                || lst->items[i] != v->u.seq.items[i].u.i32)
+                return report(diff, "mismatch %s[%d] expected=%d actual=%d",
+                              row->name, (int)i,
+                              (int)v->u.seq.items[i].u.i32, (int)lst->items[i]);
+        }
+        return TR_WG_OK;
     }
     return report(diff, "mismatch %s unsupported bind kind", row->name);
 }
@@ -2836,6 +2883,17 @@ static int selftest_rows(FILE *out)
             }
             ptr_store[0] = 1;
             field_bytes = 0;
+        } else if (row->kind == SB_I32_LIST) {
+            tr_worldgen_i32_list_t *lst = (tr_worldgen_i32_list_t *)p;
+
+            if (row->count > (int32_t)(sizeof(items) / sizeof(items[0])))
+                continue;
+            value.kind = TR_CK_KIND_LIST;
+            value.n = 0;
+            value.u.seq.items = items;
+            lst->len = 1;
+            lst->items[0] = 1;
+            field_bytes = sizeof(*lst);
         } else if (row->kind == SB_LIQUID_ARR || row->kind == SB_LIQUID_BUFFER_ARR
                    || row->kind == SB_CHEST_ARR || row->kind == SB_NPC_ARR
                    || row->kind == SB_I32_2D || row->kind == SB_DICT_POINT_BOOL) {

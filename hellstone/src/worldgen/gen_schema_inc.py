@@ -64,11 +64,17 @@ BIND_KINDS = {
     "SB_I32_2D",
     "SB_DICT_POINT_BOOL",
     "SB_POINT_ARR",
+    "SB_I32_LIST",
 }
 
 COUNTED_TILES_CLR = (
     "System.Collections.Generic.Dictionary`2[[Microsoft.Xna.Framework.Point, FNA, "
     "Version=23.10.0.0, Culture=neutral, PublicKeyToken=null],[System.Boolean, "
+    "System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, "
+    "PublicKeyToken=7cec85d7bea7798e]]"
+)
+CELEBRATING_NPCS_CLR = (
+    "System.Collections.Generic.List`1[[System.Int32, "
     "System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, "
     "PublicKeyToken=7cec85d7bea7798e]]"
 )
@@ -88,6 +94,7 @@ BIND_SCHEMA_TYPES = {
     "SB_I32_2D": (14, "System.Int32[,]"),
     "SB_DICT_POINT_BOOL": (18, COUNTED_TILES_CLR),
     "SB_POINT_ARR": (14, "Microsoft.Xna.Framework.Point[]"),
+    "SB_I32_LIST": (15, CELEBRATING_NPCS_CLR),
 }
 
 
@@ -479,7 +486,8 @@ enum {
     SB_I32_2D = 11,
     SB_DICT_POINT_BOOL = 12,
     SB_NPC_ARR = 13,
-    SB_POINT_ARR = 14
+    SB_POINT_ARR = 14,
+    SB_I32_LIST = 15
 };
 
 typedef struct {

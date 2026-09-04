@@ -2,7 +2,6 @@
 
 #include <stdint.h>
 
-#include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -52,7 +51,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -93,6 +92,20 @@ int tr_worldgen_pass_041_pyramids(tr_worldgen_sim_t *sim)
     if (sim->pyr_len >= 0 && sim->num_pyr > sim->pyr_len)
         return TR_WG_ERR_RANGE;
 
+    /* WorldGen.cs 9198-9202: extra Pyramid at desert center. */
+    if (sim->identity.tenth_anniversary) {
+        int32_t x15;
+        int32_t j4;
+        int placed0 = 0;
+
+        x15 = cs_add(sim->underground_desert_location.x,
+                     sim->underground_desert_location.width / 2);
+        j4 = cs_sub(sim->underground_desert_location.y, 10);
+        rc = tr_worldgen_pyramid(sim, x15, j4, &placed0);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+
     for (num689 = 0; num689 < sim->num_pyr; num689 = cs_add(num689, 1)) {
         int32_t num690;
         int32_t num691;
@@ -123,7 +136,14 @@ int tr_worldgen_pass_041_pyramids(tr_worldgen_sim_t *sim)
         }
         if (!right_ok)
             continue;
-        /* !tenthAnniversaryWorld short-circuits Contains. */
+        /* WorldGen.cs 9207: skip desert-contained PyrX/Y on tenth. */
+        if (sim->identity.tenth_anniversary) {
+            tr_rect_i32_t d = sim->underground_desert_location;
+
+            if (num690 >= d.x && num690 < cs_add(d.x, d.width)
+                && num691 >= d.y && num691 < cs_add(d.y, d.height))
+                continue;
+        }
         for (;;) {
             if (!tr_worldgen_tile_in_array(w, num690, num691))
                 return TR_WG_ERR_RANGE;

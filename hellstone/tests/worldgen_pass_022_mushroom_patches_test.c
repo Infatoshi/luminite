@@ -404,6 +404,8 @@ static void test_rejection(void)
     gen0 = sim.gen_rand.draw_count;
     main0 = sim.main_rand.draw_count;
     for (i = 0; i < 8; i++) {
+        if (flags[i] == &sim.identity.tenth_anniversary)
+            continue;
         *flags[i] = true;
         check_i32(tr_worldgen_pass_022_mushroom_patches(&sim),
                   TR_WG_ERR_UNIMPLEMENTED, "secret reject");

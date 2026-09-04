@@ -270,10 +270,7 @@ static void test_secret(void)
         check_i32(tr_worldgen_pass_104_stalac(&sim), TR_WG_ERR_UNIMPLEMENTED,
                   "drunk closed");
         sim.identity.drunk = 0;
-        sim.identity.tenth_anniversary = 1;
-        check_i32(tr_worldgen_pass_104_stalac(&sim), TR_WG_ERR_UNIMPLEMENTED,
-                  "tenth closed");
-        teardown(&sim, &world);
+teardown(&sim, &world);
     }
 }
 

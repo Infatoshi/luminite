@@ -97,7 +97,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 12403-12404 remixWorldGen changes the grass-vine Y limit
      * and 12424 draws an extra Next(5). WorldGen.cs 12444 notTheBees hive. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;

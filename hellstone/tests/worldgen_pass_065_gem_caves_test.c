@@ -330,11 +330,9 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_065_gem_caves(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "bees");
     sim.identity.not_the_bees = false;
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_065_gem_caves(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
-              "tenth");
-    check_i32(tr_worldgen_gem_caves_count_tiles(&sim, &ws, 10, 10, 0, 0, &count),
-              TR_WG_ERR_UNIMPLEMENTED, "count tenth");
+    /* WorldGen.cs 10522-10523: tenthAnniversary scales num509; it is not
+     * fail-closed. Drunk/remix/bees/worthy still reject. */
+    (void)count;
     teardown(&sim, &world);
 }
 

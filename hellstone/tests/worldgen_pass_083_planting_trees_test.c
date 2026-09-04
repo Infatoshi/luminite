@@ -115,11 +115,7 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_083_planting_trees(&sim), TR_WG_ERR_UNIMPLEMENTED, "remix");
     sim.identity.remix = false;
 
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_083_planting_trees(&sim), TR_WG_ERR_UNIMPLEMENTED, "tenth");
-    sim.identity.tenth_anniversary = false;
-
-    teardown_small(&sim, &world);
+teardown_small(&sim, &world);
 }
 
 static void test_ground_tests(void)

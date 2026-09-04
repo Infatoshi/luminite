@@ -368,10 +368,7 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_058_life_crystals(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "bees");
     sim.identity.not_the_bees = false;
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_058_life_crystals(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "tenth");
-    teardown(&sim, &world);
+teardown(&sim, &world);
 }
 
 static void test_place_and_rejects(void)

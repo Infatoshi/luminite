@@ -66,7 +66,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     if (sim->identity.drunk || sim->identity.remix
         || sim->identity.dont_starve || sim->identity.not_the_bees
-        || sim->identity.tenth_anniversary || sim->identity.for_the_worthy
+        || sim->identity.for_the_worthy
         || sim->identity.no_traps || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;

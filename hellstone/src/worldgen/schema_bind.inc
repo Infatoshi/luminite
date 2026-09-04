@@ -18,7 +18,8 @@ enum {
     SB_I32_2D = 11,
     SB_DICT_POINT_BOOL = 12,
     SB_NPC_ARR = 13,
-    SB_POINT_ARR = 14
+    SB_POINT_ARR = 14,
+    SB_I32_LIST = 15
 };
 
 typedef struct {
@@ -267,6 +268,8 @@ static const sb_row_t k_schema_bind[] = {
     {"Main.liquidBuffer", 4, SB_LIQUID_BUFFER_ARR, TR_WG_LIQUID_BUFFER_CAP, SB_OFF(liquid_buffer)},
     {"Main.chest", 3, SB_CHEST_ARR, TR_WG_CHEST_CAP, SB_OFF(chests)},
     {"Main.npc", 3, SB_NPC_ARR, TR_WG_NPC_CAP, SB_OFF(npcs)},
+    {"Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs", 0, SB_I32_LIST, TR_WG_CELEBRATING_NPCS_CAP, SB_OFF(celebrating_npcs)},
+    {"Terraria.GameContent.Events.BirthdayParty.GenuineParty", 0, SB_BOOL, 0, SB_OFF(genuine_party)},
     {"WorldGen._genRandSeed", 5, SB_I32, 0, SB_OFF(gen_rand_seed)},
     {"WorldGen._lastSeed", 5, SB_I32, 0, SB_OFF(last_seed)},
 };

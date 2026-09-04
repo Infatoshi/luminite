@@ -177,6 +177,8 @@ static const sb_writable_t k_schema_writable[] = {
     {"Main.moonType", 0},
     {"Main.mushroomBG", 0},
     {"Main.npc", 3},
+    {"Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs", 0},
+    {"Terraria.GameContent.Events.BirthdayParty.GenuineParty", 0},
     {"Main.raining", 0},
     {"Main.rockLayer", 0},
     {"Main.snowBG", 0},

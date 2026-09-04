@@ -53,7 +53,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -187,6 +187,15 @@ int tr_worldgen_pass_043_living_trees(
     if (num671 == 0
         && tr_rng_next_max(&sim->gen_rand, 2, SITE_P43_ZERO_GATE) == 0)
         num671 = cs_add(num671, 1);
+    /* WorldGen.cs 9250-9251: tenth adds (int)(3.0 * num670). */
+    if (sim->identity.tenth_anniversary) {
+        int32_t extra;
+
+        rc = conv_i32(3.0 * num670, &extra);
+        if (rc != TR_WG_OK)
+            return rc;
+        num671 = cs_add(num671, extra);
+    }
 
     for (num672 = 0; num672 < num671; num672 = cs_add(num672, 1)) {
         int flag41 = 0;
@@ -204,11 +213,28 @@ int tr_worldgen_pass_043_living_trees(
             if (num673 > max_x / 2)
                 flag41 = 1;
             beach_hi = cs_sub(max_x, TR_WORLDGEN_BEACH_DISTANCE);
-            rc = next_range_or_throw(&sim->gen_rand, TR_WORLDGEN_BEACH_DISTANCE,
-                                     beach_hi, SITE_P43_X, &num674);
+            /* WorldGen.cs 9263-9265: beach Next is always drawn, then
+             * tenth overwrites with a second Next. */
+            rc = next_range_or_throw(&sim->gen_rand,
+                                     TR_WORLDGEN_BEACH_DISTANCE, beach_hi,
+                                     SITE_P43_X, &num674);
             if (rc != TR_WG_OK)
                 return rc;
-            (void)SITE_P43_TENTH_X;
+            if (sim->identity.tenth_anniversary && !sim->identity.remix) {
+                int32_t tlo;
+                int32_t thi;
+
+                rc = conv_i32((double)max_x * 0.15, &tlo);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = conv_i32((double)max_x * 0.85f, &thi);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = next_range_or_throw(&sim->gen_rand, tlo, thi,
+                                         SITE_P43_TENTH_X, &num674);
+            }
+            if (rc != TR_WG_OK)
+                return rc;
             mid = max_x / 2;
             lo = cs_sub(mid, num669);
             hi = cs_add(mid, num669);
@@ -260,7 +286,17 @@ int tr_worldgen_pass_043_living_trees(
                                     num680 = num674;
                                     num681 = tr_rng_next_max(&sim->gen_rand, 4,
                                                              SITE_P43_PATCH_COUNT);
-                                    (void)SITE_P43_PATCH_DRUNK;
+                                    /* WorldGen.cs 9310-9311. */
+                                    if (sim->identity.tenth_anniversary) {
+                                        int32_t extra_p;
+
+                                        rc = next_range_or_throw(
+                                            &sim->gen_rand, 2, 5,
+                                            SITE_P43_PATCH_DRUNK, &extra_p);
+                                        if (rc != TR_WG_OK)
+                                            return rc;
+                                        num681 = cs_add(num681, extra_p);
+                                    }
                                     (void)SITE_P43_PATCH_REMIX;
                                     for (num682 = 0; num682 < num681;
                                          num682 = cs_add(num682, 1)) {

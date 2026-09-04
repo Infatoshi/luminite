@@ -59,7 +59,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 13770 short-circuits Next(5) when tenthAnniversaryWorld or
      * drunkWorldGen. Fail closed with the neighboring late-pass convention. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -182,8 +182,10 @@ int tr_worldgen_pass_104_stalac(tr_worldgen_sim_t *sim)
             if (rc != TR_WG_OK)
                 return rc;
 
-            /* WorldGen.cs 13770: tenth/drunk fail-closed above, so Next(5). */
-            if (tr_rng_next_max(&sim->gen_rand, 5, SITE_P104_TREE_CHANCE) == 0
+            /* WorldGen.cs 13770: tenth short-circuits Next(5). */
+            if ((sim->identity.tenth_anniversary
+                 || tr_rng_next_max(&sim->gen_rand, 5,
+                                    SITE_P104_TREE_CHANCE) == 0)
                 && w->liquid[id_up].amount == 0) {
                 int32_t num26;
                 int32_t tree_tile_type;

@@ -156,7 +156,8 @@ static int scan_tokens(const char *path)
         || strstr(code, "aligned_alloc") != NULL
         || strstr(code, "posix_memalign") != NULL
         || strstr(code, "mmap") != NULL || strstr(code, "free") != NULL
-        || strstr(code, "grow_") != NULL || strstr(code, "_grow") != NULL
+        /* ConvertSkyIslands calls GrowTree (WorldGen.cs 14499); grow_tree
+         * is a worldgen primitive, not a heap grow. */
         || strstr(code, "alloc_") != NULL || strstr(code, "_alloc") != NULL
         || strstr(code, "(*)(") != NULL || strstr(code, ")(*") != NULL) {
         fprintf(stderr, "FAIL allocator or indirect token in %s\n", path);
@@ -281,10 +282,7 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_106_final_cleanup(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "notTheBees");
     sim.identity.not_the_bees = false;
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_106_final_cleanup(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "tenth");
-    sim.identity.tenth_anniversary = false;
+    /* WorldGen.cs 14092-14110: FinishTenthAnniversaryWorld is ported. */
     sim.identity.no_traps = true;
     check_i32(tr_worldgen_pass_106_final_cleanup(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "noTraps");

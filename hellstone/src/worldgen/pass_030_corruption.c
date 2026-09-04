@@ -132,7 +132,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -297,7 +297,7 @@ static int scan_jungle_snow(tr_worldgen_sim_t *sim, int32_t *jung_lo,
     return TR_WG_OK;
 }
 
-/* WorldGen.cs 8282-8348 / 8483-8537 standard (non-drunk, non-remix, non-tenth). */
+/* WorldGen.cs 8282-8348 / 8483-8537 standard (non-drunk, non-remix). */
 static int pick_evil_span(tr_worldgen_sim_t *sim, int32_t num785, int32_t num786,
                           int32_t *snow_lo, int32_t *snow_hi, int32_t *jung_lo,
                           int32_t *jung_hi, int crimson_branch, int32_t *out_x,
@@ -354,15 +354,18 @@ static int pick_evil_span(tr_worldgen_sim_t *sim, int32_t num785, int32_t num786
         if (left < cs_add(sim->dungeon_location, num786)
             && right > cs_sub(sim->dungeon_location, num786))
             flag = 0;
-        if (center > cs_sub(spawn, TR_P30_SPAWN_HALF)
-            && center < cs_add(spawn, TR_P30_SPAWN_HALF))
-            flag = 0;
-        if (left > cs_sub(spawn, TR_P30_SPAWN_HALF)
-            && left < cs_add(spawn, TR_P30_SPAWN_HALF))
-            flag = 0;
-        if (right > cs_sub(spawn, TR_P30_SPAWN_HALF)
-            && right < cs_add(spawn, TR_P30_SPAWN_HALF))
-            flag = 0;
+        /* WorldGen.cs 8317-8326 / 8506-8515: tenth skips spawn-half reject. */
+        if (!sim->identity.tenth_anniversary) {
+            if (center > cs_sub(spawn, TR_P30_SPAWN_HALF)
+                && center < cs_add(spawn, TR_P30_SPAWN_HALF))
+                flag = 0;
+            if (left > cs_sub(spawn, TR_P30_SPAWN_HALF)
+                && left < cs_add(spawn, TR_P30_SPAWN_HALF))
+                flag = 0;
+            if (right > cs_sub(spawn, TR_P30_SPAWN_HALF)
+                && right < cs_add(spawn, TR_P30_SPAWN_HALF))
+                flag = 0;
+        }
         desert_x = sim->underground_desert_location.x;
         desert_r = cs_add(desert_x, sim->underground_desert_location.width);
         if (center > desert_x && center < desert_r)
@@ -984,6 +987,11 @@ int tr_worldgen_pass_030_corruption(tr_worldgen_sim_t *sim)
         return rc;
     num785 = TR_P30_EDGE;
     num786 = TR_P30_DUNGEON_PAD;
+    /* WorldGen.cs 8259-8261: tenthAnniversaryWorldGen doubles both pads. */
+    if (sim->identity.tenth_anniversary) {
+        num785 = cs_add(num785, num785);
+        num786 = cs_add(num786, num786);
+    }
     flag49 = sim->crimson ? 1 : 0;
     num787 = (double)max_x * 0.00045;
     rc = conv_i32(sim->gen_world_surface_low, &y0);

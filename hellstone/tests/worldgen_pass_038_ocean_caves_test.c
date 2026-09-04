@@ -342,10 +342,7 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_038_ocean_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "drunk");
     sim.identity.drunk = false;
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_038_ocean_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "tenth anniversary");
-    teardown(&sim, &world);
+teardown(&sim, &world);
 }
 
 static void test_dungeon_side_skip(void)

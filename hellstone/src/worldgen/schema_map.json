@@ -1848,6 +1848,20 @@
       "field": "npcs"
     },
     {
+      "name": "Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs",
+      "section": 0,
+      "kind": "SB_I32_LIST",
+      "count": "TR_WG_CELEBRATING_NPCS_CAP",
+      "field": "celebrating_npcs"
+    },
+    {
+      "name": "Terraria.GameContent.Events.BirthdayParty.GenuineParty",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "genuine_party"
+    },
+    {
       "name": "WorldGen._genRandSeed",
       "section": 5,
       "kind": "SB_I32",
@@ -2534,6 +2548,14 @@
     {
       "name": "Main.npc",
       "section": 3
+    },
+    {
+      "name": "Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs",
+      "section": 0
+    },
+    {
+      "name": "Terraria.GameContent.Events.BirthdayParty.GenuineParty",
+      "section": 0
     },
     {
       "name": "Main.raining",
@@ -3441,14 +3463,6 @@
     },
     {
       "name": "Terraria.GameContent.ChildSafety.SafeGore",
-      "section": 0
-    },
-    {
-      "name": "Terraria.GameContent.Events.BirthdayParty.CelebratingNPCs",
-      "section": 0
-    },
-    {
-      "name": "Terraria.GameContent.Events.BirthdayParty.GenuineParty",
       "section": 0
     },
     {

@@ -304,9 +304,7 @@ static void test_secret(void)
     sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_067_temple(&sim), TR_WG_ERR_UNIMPLEMENTED, "bees");
     sim.identity.not_the_bees = false;
-    sim.identity.tenth_anniversary = true;
-    check_i32(tr_worldgen_pass_067_temple(&sim), TR_WG_ERR_UNIMPLEMENTED, "tenth");
-    teardown(&sim, &world);
+teardown(&sim, &world);
 }
 
 static void seed_pass_streams(tr_worldgen_sim_t *sim)

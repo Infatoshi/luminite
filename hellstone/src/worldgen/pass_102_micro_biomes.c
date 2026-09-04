@@ -53,8 +53,9 @@ int tr_p102_place_lava_trap(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     id = tr_tile_id(w, x, y);
     if ((w->state[id].bits & TR_STATE_ACTIVE)
         || w->liquid[id].amount < 255
-        || !tr_worldgen_tile_lava(w, id))
+        || !tr_worldgen_tile_lava(w, id)) {
         return TR_WG_OK;
+    }
     num6 = 0;
     for (i = x - num; i <= x + num; i++) {
         for (j = y - num; j <= y + num; j++) {
@@ -67,60 +68,70 @@ int tr_p102_place_lava_trap(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                 num6++;
         }
     }
-    if (num6 < num2)
+    if (num6 < num2) {
         return TR_WG_OK;
+    }
     num7 = y;
     while ((w->state[tr_tile_id(w, x, num7)].bits & TR_STATE_ACTIVE) == 0) {
         num7++;
-        if (num7 > sim->identity.max_tiles_y - 200)
+        if (num7 > sim->identity.max_tiles_y - 200) {
             return TR_WG_OK;
+        }
         if (!tr_worldgen_tile_in_array(w, x, num7))
             return TR_WG_ERR_RANGE;
     }
     id = tr_tile_id(w, x, num7);
     if (!sim->tile_solid[w->tile_type[id]]
-        || sim->tile_solid_top[w->tile_type[id]])
+        || sim->tile_solid_top[w->tile_type[id]]) {
         return TR_WG_OK;
+    }
     num8 = num7;
     for (k = x - num4; k <= x + num4; k++) {
         for (l = num7 - num4; l <= num7 + num4; l++) {
             if (!tr_worldgen_tile_in_array(w, k, l))
                 return TR_WG_ERR_RANGE;
-            if (w->state[tr_tile_id(w, k, l)].bits & TR_STATE_WIRE_RED)
+            if (w->state[tr_tile_id(w, k, l)].bits & TR_STATE_WIRE_RED) {
                 return TR_WG_OK;
+            }
         }
     }
     while ((w->state[tr_tile_id(w, x, num7)].bits & TR_STATE_ACTIVE)
            && sim->tile_solid[w->tile_type[tr_tile_id(w, x, num7)]]
            && !sim->tile_solid_top[w->tile_type[tr_tile_id(w, x, num7)]]) {
         num7++;
-        if (num7 > sim->identity.max_tiles_y - 200)
+        if (num7 > sim->identity.max_tiles_y - 200) {
             return TR_WG_OK;
+        }
         if (!tr_worldgen_tile_in_array(w, x, num7))
             return TR_WG_ERR_RANGE;
     }
     id = tr_tile_id(w, x, num7 - 1);
     if (tr_tile_sets_main_tile_dungeon((int32_t)w->tile_type[id])
-        || w->tile_type[id] == 225 || w->tile_type[id] == 226)
+        || w->tile_type[id] == 225 || w->tile_type[id] == 226) {
         return TR_WG_OK;
+    }
     num9 = num7;
     while ((w->state[tr_tile_id(w, x, num7)].bits & TR_STATE_ACTIVE) == 0) {
         num7++;
         if (num7 > sim->identity.max_tiles_y - 200
-            || w->liquid[tr_tile_id(w, x, num7)].amount > 0)
+            || w->liquid[tr_tile_id(w, x, num7)].amount > 0) {
             return TR_WG_OK;
+        }
         if (!tr_worldgen_tile_in_array(w, x, num7))
             return TR_WG_ERR_RANGE;
     }
     id = tr_tile_id(w, x, num7);
     if (!sim->tile_solid[w->tile_type[id]]
-        || sim->tile_solid_top[w->tile_type[id]] || w->tile_type[id] == 162)
+        || sim->tile_solid_top[w->tile_type[id]] || w->tile_type[id] == 162) {
         return TR_WG_OK;
+    }
     num10 = num7 - 1;
-    if (num10 - num8 > num3)
+    if (num10 - num8 > num3) {
         return TR_WG_OK;
-    if (num10 - num9 < num5)
+    }
+    if (num10 - num9 < num5) {
         return TR_WG_OK;
+    }
     id = tr_tile_id(w, x, num7);
     w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
     w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
@@ -255,8 +266,14 @@ int tr_worldgen_pass_102_micro_biomes(tr_worldgen_sim_t *sim,
     num43 = tr_dunes_range_next(&sim->gen_rand, 1, 2, TR_WG_SCALE_WORLD_WIDTH,
                                 max_x, max_y, 0);
     num44 = 0.5;
+    /* WorldGen.cs 13571-13578. */
+    if (sim->identity.tenth_anniversary) {
+        num43 *= 2;
+        num44 /= 2.0;
+    }
     for (num45 = 0; num45 < num43; num45++) {
-        if (tr_rng_next_double(&sim->gen_rand, SITE_P102_SWORD_Y) > num44)
+        if (!(num45 == 0 && sim->identity.tenth_anniversary)
+            && tr_rng_next_double(&sim->gen_rand, SITE_P102_SWORD_Y) > num44)
             continue;
         num46 = 0;
         while (num46++ <= max_x) {

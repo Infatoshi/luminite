@@ -67,7 +67,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
-        || sim->identity.tenth_anniversary || sim->identity.not_the_bees
+        || sim->identity.not_the_bees
         || sim->identity.for_the_worthy || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -212,8 +212,13 @@ int tr_worldgen_pass_039_shimmer(tr_worldgen_sim_t *sim)
     num708 = tmp / 2;
     if (num708 <= num707)
         num708 = cs_add(num707, TR_P39_MIN_SPAN);
-    (void)SITE_P39_ANNIV_Y;
-    (void)SITE_P39_ANNIV_X;
+    /* WorldGen.cs 9092-9093. */
+    if (sim->identity.tenth_anniversary) {
+        rc = next_range_or_throw(&sim->gen_rand, num707, num708,
+                                 SITE_P39_ANNIV_Y, &num705);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
 
     num709 = 0;
     rc = tr_worldgen_shimmer_make_biome(sim, num706, num705, &made);
@@ -221,7 +226,16 @@ int tr_worldgen_pass_039_shimmer(tr_worldgen_sim_t *sim)
         return rc;
     while (!made) {
         num709 = cs_add(num709, 1);
-        if (num709 > TR_P39_RETRY_WIDE) {
+        if (sim->identity.tenth_anniversary && num709 < 10000) {
+            /* WorldGen.cs 9098-9100. */
+            rc = next_range_or_throw(&sim->gen_rand, num707, num708,
+                                     SITE_P39_ANNIV_Y, &num705);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = pick_x_by_dungeon(sim, 0.89, 0.11, SITE_P39_ANNIV_X, &num706);
+            if (rc != TR_WG_OK)
+                return rc;
+        } else if (num709 > TR_P39_RETRY_WIDE) {
             rc = conv_i32(sim->main_world_surface, &surf_i);
             if (rc != TR_WG_OK)
                 return rc;
