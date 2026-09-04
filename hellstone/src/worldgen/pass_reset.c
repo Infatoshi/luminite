@@ -114,6 +114,11 @@ static void randomize_weather(tr_worldgen_sim_t *sim)
 static void reset_generator(tr_worldgen_sim_t *sim)
 {
     sim->num_ore_patch = 0;
+    {
+        int32_t i;
+        for (i = 0; i < TR_WG_ORE_PATCH_CAP; i++)
+            sim->ore_patch_x[i] = 0;
+    }
     sim->num_tunnels = 0;
     sim->num_lakes = 0;
     sim->num_mushroom_biomes = 0;

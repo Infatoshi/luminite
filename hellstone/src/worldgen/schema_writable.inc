@@ -110,6 +110,7 @@ static const sb_writable_t k_schema_writable[] = {
     {"GenVars.oceanWaterForcedJungleLength", 1},
     {"GenVars.oceanWaterStartRandomMax", 1},
     {"GenVars.oceanWaterStartRandomMin", 1},
+    {"GenVars.orePatchX", 1},
     {"GenVars.rightBeachStart", 1},
     {"GenVars.rockLayer", 1},
     {"GenVars.rockLayerHigh", 1},

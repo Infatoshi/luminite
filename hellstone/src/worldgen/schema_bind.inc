@@ -213,6 +213,7 @@ static const sb_row_t k_schema_bind[] = {
     {"GenVars.oceanWaterForcedJungleLength", 1, SB_I32, 0, SB_OFF(ocean_water_forced_jungle_length)},
     {"GenVars.oceanWaterStartRandomMax", 1, SB_I32, 0, SB_OFF(ocean_water_start_random_max)},
     {"GenVars.oceanWaterStartRandomMin", 1, SB_I32, 0, SB_OFF(ocean_water_start_random_min)},
+    {"GenVars.orePatchX", 1, SB_I32_ARR, TR_WG_ORE_PATCH_CAP, SB_OFF(ore_patch_x)},
     {"GenVars.rightBeachStart", 1, SB_I32, 0, SB_OFF(right_beach_start)},
     {"GenVars.rockLayer", 1, SB_F64, 0, SB_OFF(gen_rock_layer)},
     {"GenVars.rockLayerHigh", 1, SB_F64, 0, SB_OFF(gen_rock_layer_high)},

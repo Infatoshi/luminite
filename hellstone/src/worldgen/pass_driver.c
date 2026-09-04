@@ -65,6 +65,7 @@
 #include "terraria/worldgen_pass_072_pots.h"
 #include "terraria/worldgen_pass_073_hellforge.h"
 #include "terraria/worldgen_pass_074_spreading_grass.h"
+#include "terraria/worldgen_pass_075_surface_ore_and_stone.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -619,6 +620,7 @@ static void ensure_table(void)
     g_table[73].fn = tr_worldgen_pass_073_hellforge;
     g_table[70].fn = tr_worldgen_pass_070_floating_island_houses;
     g_table[74].fn = tr_worldgen_pass_074_spreading_grass;
+    g_table[75].fn = tr_worldgen_pass_075_surface_ore_and_stone;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;

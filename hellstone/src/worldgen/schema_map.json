@@ -1455,6 +1455,13 @@
       "field": "ocean_water_start_random_min"
     },
     {
+      "name": "GenVars.orePatchX",
+      "section": 1,
+      "kind": "SB_I32_ARR",
+      "count": "TR_WG_ORE_PATCH_CAP",
+      "field": "ore_patch_x"
+    },
+    {
       "name": "GenVars.rightBeachStart",
       "section": 1,
       "kind": "SB_I32",
@@ -2215,6 +2222,10 @@
     },
     {
       "name": "GenVars.oceanWaterStartRandomMin",
+      "section": 1
+    },
+    {
+      "name": "GenVars.orePatchX",
       "section": 1
     },
     {
@@ -4063,10 +4074,6 @@
     },
     {
       "name": "GenVars.oasisWidth",
-      "section": 1
-    },
-    {
-      "name": "GenVars.orePatchX",
       "section": 1
     },
     {

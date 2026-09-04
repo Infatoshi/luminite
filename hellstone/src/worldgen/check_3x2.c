@@ -126,7 +126,7 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_ERR_INVAL;
     if (sim->destroy_object)
         return TR_WG_OK;
-    if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26)
+    if (type != TR_TILE_LARGE_PILE2 && type != 77 && type != 237 && type != 26 && type != TR_CHECK3X2_TYPE_186)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     w = sim->world;
@@ -174,6 +174,27 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (type == 26) {
             if (tr_tile_sets_boulders(below))
                 flag = 1;
+        } else if (type == TR_CHECK3X2_TYPE_186) {
+            switch (num6) {
+            case 26:
+            case 27:
+            case 28:
+            case 29:
+            case 30:
+            case 31:
+                if (!tr_tile_sets_snow(below) && !tr_tile_sets_conversion_ice(below)
+                    && below != 162 && below != 224)
+                    flag = 1;
+                break;
+            case 32:
+            case 33:
+            case 34:
+                if (!tr_tile_sets_mud(below) && below != 70)
+                    flag = 1;
+                break;
+            default:
+                break;
+            }
         } else if (type == TR_TILE_LARGE_PILE2) {
             switch (num6) {
             case 0:
@@ -233,6 +254,14 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 
     if (type == 77)
         return TR_WG_ERR_UNIMPLEMENTED;
+
+    if (type == TR_CHECK3X2_TYPE_186) {
+        if (!in_array(w, i, j))
+            return TR_WG_CS_EXCEPTION;
+        frame_x = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
+        if (frame_x >= 864)
+            return TR_WG_ERR_UNIMPLEMENTED;
+    }
 
     if (type == TR_TILE_LARGE_PILE2) {
         if (!in_array(w, i, j))

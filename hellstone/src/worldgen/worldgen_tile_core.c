@@ -358,6 +358,7 @@ static int is_desert_frame_type(int32_t type)
     case 147:
     case 161:
     case 165:
+    case 186:
     case 187:
     case 189:
     case 196:
@@ -4369,6 +4370,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 660:
             return check_1x2_top(sim, i, j, num);
         case 77:
+        case 186:
         case 187:
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 185:
@@ -5229,6 +5231,7 @@ static int place_tile_type_supported(int32_t num)
     switch (num) {
     case TR_TILE_MUD:
     case TR_TILE_CORE_TIGHT:
+    case TR_TILE_CORE_LARGE_PILE:
     case TR_TILE_CORE_LARGE_PILE2:
     case TR_TILE_CORE_ROLLING_CACTUS:
     case TR_TILE_CORE_ANTLION_EGGS:
@@ -5429,6 +5432,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     case 14:
     case 77:
+    case 186:
     case 187:
     case 469:
         rc = place_3x2(sim, i, j, (uint16_t)num, style);

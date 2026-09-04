@@ -6,6 +6,7 @@
 #include "terraria/worldgen_sim.h"
 
 enum {
+    TR_TILE_LARGE_PILE = 186,
     TR_TILE_LARGE_PILE2 = 187,
     TR_TILE_SANDSTONE = 396,
     TR_TILE_HARDENED_SAND = 397,

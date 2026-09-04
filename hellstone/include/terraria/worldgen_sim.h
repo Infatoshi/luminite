@@ -38,6 +38,8 @@ enum {
     TR_WG_TREE_TOPS = 13,
     TR_WG_RNG_CALL_CAP = 1048576,
     TR_WG_PYR_CAP = 32,
+    /* GenVars.maxOrePatch is initonly 50. orePatchX is new int[maxOrePatch]. */
+    TR_WG_ORE_PATCH_CAP = 50,
     /* GenVars.maxTunnels is initonly 50. tunnelX is new int[maxTunnels]. */
     TR_WG_TUNNEL_CAP = 50,
     /* GenVars.maxLakes is initonly 50. LakeX is new int[maxLakes]. */
@@ -305,6 +307,7 @@ typedef struct tr_worldgen_sim {
     uint16_t jungle_hut;
 
     int32_t num_ore_patch;
+    int32_t ore_patch_x[TR_WG_ORE_PATCH_CAP];
     int32_t num_tunnels;
     int32_t *tunnel_x;
     int32_t tunnel_cap;
@@ -651,6 +654,10 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).heart_pos_x)
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).heart_pos_y)
                    == 100u * sizeof(int32_t),
                "WorldGen.heartPos Y is Point[100]");
+_Static_assert(TR_WG_ORE_PATCH_CAP == 50, "GenVars.maxOrePatch is 50");
+_Static_assert(sizeof(((tr_worldgen_sim_t){0}).ore_patch_x)
+                   == (size_t)TR_WG_ORE_PATCH_CAP * sizeof(int32_t),
+               "orePatchX is a fixed maxOrePatch int array");
 _Static_assert(TR_WG_DROOM_CAP == 100, "GenVars.maxDRooms is 100");
 _Static_assert(TR_WG_DDOOR_CAP == 500, "GenVars.DDoorX length is 500");
 _Static_assert(TR_WG_DPLATFORM_CAP == 500, "GenVars.dungeonPlatformX length is 500");

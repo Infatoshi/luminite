@@ -319,7 +319,6 @@ static const sb_invariant_t k_schema_invariant[] = {
     {"GenVars.dRoomTreasure", 1},
     {"GenVars.oasisPosition", 1},
     {"GenVars.oasisWidth", 1},
-    {"GenVars.orePatchX", 1},
     {"Main.item", 3},
     {"Main.projectile", 3},
     {"Main.sign", 3},
