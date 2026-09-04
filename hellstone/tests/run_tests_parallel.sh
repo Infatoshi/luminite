@@ -117,6 +117,7 @@ cases=(
     "worldgen_pass_071_quick_cleanup|root|worldgen_pass_071_quick_cleanup_test"
     "worldgen_pass_072_pots|root|worldgen_pass_072_pots_test"
     "worldgen_pass_073_hellforge|root|worldgen_pass_073_hellforge_test"
+    "worldgen_pass_074_spreading_grass|root|worldgen_pass_074_spreading_grass_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
     "worldgen_pass_059_statues|root|worldgen_pass_059_statues_test"
