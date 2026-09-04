@@ -25,7 +25,11 @@
 enum {
     TR_SPIDER_WALL = 62,
     TR_SPIDER_MAX_TILE_COUNT = 3500,
-    TR_SPIDER_COUNT_STACK = 8192,
+    /* nextCount is recursive in WorldGen.cs 4956-5018 (depth = path
+     * length, <= maxTileCount). Native is iterative and pushes the four
+     * neighbors before walking any of them, so the LIFO leftover is up
+     * to 4 * maxTileCount. 8192 overflowed at ntiles=3405 on medium. */
+    TR_SPIDER_COUNT_STACK = 16384,
     TR_SPIDER_MAP_W = 8400,
     TR_SPIDER_MAP_H = 2400,
     TR_SPIDER_MAP_BITS = TR_SPIDER_MAP_W * TR_SPIDER_MAP_H,
@@ -52,8 +56,8 @@ _Static_assert(TR_SPIDER_MAX_TILE_COUNT == 3500,
                "Spider Caves maxTileCount is 3500");
 _Static_assert((int)TR_SPIDER_MAX_TILE_COUNT == (int)TR_WG_COUNTED_TILES_CAP,
                "countTiles leftover cap matches WorldGen.maxTileCount 3500");
-_Static_assert(TR_SPIDER_COUNT_STACK >= TR_SPIDER_MAX_TILE_COUNT,
-               "countTiles DFS stack covers maxTileCount");
+_Static_assert(TR_SPIDER_COUNT_STACK >= 4 * TR_SPIDER_MAX_TILE_COUNT,
+               "iterative nextCount leftover is 4 neighbors per counted tile");
 
 typedef struct tr_worldgen_spider_caves_workspace {
     int32_t count_sx[TR_SPIDER_COUNT_STACK];
