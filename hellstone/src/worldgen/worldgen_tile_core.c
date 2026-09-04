@@ -45,6 +45,16 @@ typedef struct tr_tile_frame_ctx {
     int32_t reframe_count;
 } tr_tile_frame_ctx_t;
 
+static inline int32_t cs_add(int32_t a, int32_t b)
+{
+    return (int32_t)((uint32_t)a + (uint32_t)b);
+}
+
+static inline int32_t cs_sub(int32_t a, int32_t b)
+{
+    return (int32_t)((uint32_t)a - (uint32_t)b);
+}
+
 static int require_sim(const tr_worldgen_sim_t *sim)
 {
     const tr_world_t *w;
@@ -375,8 +385,6 @@ static int is_desert_frame_type(int32_t type)
 
 static int is_supported_frame_center(int32_t type)
 {
-    if (type == 5)
-        return 0;
     /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame. Types 56 (obsidian)
      * and 57 (ash) take the merge-tile path; 56 is tileMergeDirt, 57 is the
      * ash/HellSpecial/ash-grass branch at 61762. Listed extra centers:
@@ -4232,6 +4240,174 @@ static int check_exposed_gem(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     return TR_WG_OK;
 }
 
+static void set_tree_frame_num(tr_world_t *w, size_t id, int32_t fn,
+                               int16_t x0, int16_t y0, int16_t y1, int16_t y2)
+{
+    w->state[id].frame_x = x0;
+    if (fn == 0)
+        w->state[id].frame_y = y0;
+    else if (fn == 1)
+        w->state[id].frame_y = y1;
+    else if (fn == 2)
+        w->state[id].frame_y = y2;
+}
+
+static inline int is_valid_tree_ground(int32_t type)
+{
+    return type == 2 || type == 23 || type == 60 || type == 70 || type == 109
+        || type == 147 || type == 199 || type == 477 || type == 492
+        || type == 661 || type == 662;
+}
+
+/* WorldGen.cs 39474-39824 CheckTree */
+static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
+                      int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t type;
+    int16_t old_x;
+    int16_t old_y;
+    int32_t num = -1;
+    int32_t num2 = -1;
+    int32_t num3 = -1;
+    int32_t num4 = -1;
+    int flag;
+    int flag2;
+    int flag3;
+    int32_t fn;
+    int rc;
+
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+    type = (int32_t)w->tile_type[id];
+    old_x = w->state[id].frame_x;
+    old_y = w->state[id].frame_y;
+    fn = frame_number_at(w, id);
+
+    if (in_array(w, cs_sub(i, 1), j) && active_at(w, tr_tile_id(w, cs_sub(i, 1), j)))
+        num2 = (int32_t)w->tile_type[tr_tile_id(w, cs_sub(i, 1), j)];
+    if (in_array(w, cs_add(i, 1), j) && active_at(w, tr_tile_id(w, cs_add(i, 1), j)))
+        num3 = (int32_t)w->tile_type[tr_tile_id(w, cs_add(i, 1), j)];
+    if (in_array(w, i, cs_sub(j, 1)) && active_at(w, tr_tile_id(w, i, cs_sub(j, 1))))
+        num = (int32_t)w->tile_type[tr_tile_id(w, i, cs_sub(j, 1))];
+    if (in_array(w, i, cs_add(j, 1)) && active_at(w, tr_tile_id(w, i, cs_add(j, 1))))
+        num4 = (int32_t)w->tile_type[tr_tile_id(w, i, cs_add(j, 1))];
+
+    if (is_valid_tree_ground(num4))
+        num4 = 2;
+
+    flag = (num4 == 2);
+    flag2 = (num3 == type);
+    flag3 = (num2 == type);
+
+    if (!flag && num4 != type
+        && ((w->state[id].frame_x == 0 && w->state[id].frame_y <= 130)
+            || (w->state[id].frame_x == 22 && w->state[id].frame_y <= 130)
+            || (w->state[id].frame_x == 44 && w->state[id].frame_y <= 130))) {
+        rc = tr_worldgen_kill_tile_basic(sim, i, j);
+        if (rc < 0)
+            return rc;
+    }
+
+    if (w->state[id].frame_x >= 22 && w->state[id].frame_x <= 44
+        && w->state[id].frame_y >= 132 && w->state[id].frame_y <= 176) {
+        if (!flag) {
+            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            if (rc < 0)
+                return rc;
+        } else if (!(w->state[id].frame_x == 22 && flag3)
+                   && !(w->state[id].frame_x == 44 && flag2)) {
+            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            if (rc < 0)
+                return rc;
+        }
+    } else if ((w->state[id].frame_x == 88 && w->state[id].frame_y >= 0
+                && w->state[id].frame_y <= 44)
+               || (w->state[id].frame_x == 66 && w->state[id].frame_y >= 66
+                   && w->state[id].frame_y <= 130)
+               || (w->state[id].frame_x == 110 && w->state[id].frame_y >= 66
+                   && w->state[id].frame_y <= 110)
+               || (w->state[id].frame_x == 132 && w->state[id].frame_y >= 0
+                   && w->state[id].frame_y <= 176)) {
+        if (flag3 && flag2)
+            set_tree_frame_num(w, id, fn, 110, 66, 88, 110);
+        else if (flag3)
+            set_tree_frame_num(w, id, fn, 88, 0, 22, 44);
+        else if (flag2)
+            set_tree_frame_num(w, id, fn, 66, 66, 88, 110);
+        else
+            set_tree_frame_num(w, id, fn, 0, 0, 22, 44);
+    }
+
+    if (w->state[id].frame_y >= 132 && w->state[id].frame_y <= 176
+        && (w->state[id].frame_x == 0 || w->state[id].frame_x == 66
+            || w->state[id].frame_x == 88)) {
+        if (!flag) {
+            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            if (rc < 0)
+                return rc;
+        }
+        if (!flag3 && !flag2)
+            set_tree_frame_num(w, id, fn, 0, 0, 22, 44);
+        else if (!flag3)
+            set_tree_frame_num(w, id, fn, 0, 132, 154, 176);
+        else if (!flag2)
+            set_tree_frame_num(w, id, fn, 66, 132, 154, 176);
+        else
+            set_tree_frame_num(w, id, fn, 88, 132, 154, 176);
+    }
+
+    {
+        int16_t fx = w->state[id].frame_x;
+        int16_t fy = w->state[id].frame_y;
+
+        if ((fx == 66 && (fy == 0 || fy == 22 || fy == 44))
+            || (fx == 44 && (fy == 198 || fy == 220 || fy == 242))) {
+            if (!flag2) {
+                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                if (rc < 0)
+                    return rc;
+            }
+        } else if ((fx == 88 && (fy == 66 || fy == 88 || fy == 110))
+                   || (fx == 66 && (fy == 198 || fy == 220 || fy == 242))) {
+            if (!flag3) {
+                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                if (rc < 0)
+                    return rc;
+            }
+        } else if (num4 == -1 || num4 == 23) {
+            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            if (rc < 0)
+                return rc;
+        } else if (num != type && fy < 198
+                   && ((fx != 22 && fx != 44) || fy < 132)) {
+            if (flag3 || flag2) {
+                if (num4 == type) {
+                    if (flag3 && flag2)
+                        set_tree_frame_num(w, id, fn, 132, 132, 154, 176);
+                    else if (flag3)
+                        set_tree_frame_num(w, id, fn, 132, 0, 22, 44);
+                    else if (flag2)
+                        set_tree_frame_num(w, id, fn, 132, 66, 88, 110);
+                } else if (flag3 && flag2) {
+                    set_tree_frame_num(w, id, fn, 154, 132, 154, 176);
+                } else if (flag3) {
+                    set_tree_frame_num(w, id, fn, 154, 0, 22, 44);
+                } else if (flag2) {
+                    set_tree_frame_num(w, id, fn, 154, 66, 88, 110);
+                }
+            } else {
+                set_tree_frame_num(w, id, fn, 110, 0, 22, 44);
+            }
+        }
+    }
+
+    return maybe_reframe_cardinals(sim, ctx, i, j, old_x, old_y,
+                                   w->state[id].frame_x, w->state[id].frame_y);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame);
 
@@ -4308,6 +4484,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         switch (num) {
         case 4:
             return check_torch(sim, i, j);
+        case 5:
+            return check_tree(sim, ctx, i, j);
         case 10:
             return check_door_closed(sim, i, j, num);
         case 11:
@@ -5123,6 +5301,33 @@ int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     sim->merge_down = ctx.merge_down;
     sim->merge_left = ctx.merge_left;
     sim->merge_right = ctx.merge_right;
+    return TR_WG_OK;
+}
+
+/* WorldGen.cs 59551-59561 RangeFrame */
+int tr_worldgen_range_frame(tr_worldgen_sim_t *sim, int32_t start_x,
+                            int32_t start_y, int32_t end_x, int32_t end_y)
+{
+    int32_t num = cs_add(end_x, 1);
+    int32_t num2 = cs_add(end_y, 1);
+    int32_t i;
+    int32_t j;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+
+    for (i = cs_sub(start_x, 1); i < cs_add(num, 1); i = cs_add(i, 1)) {
+        for (j = cs_sub(start_y, 1); j < cs_add(num2, 1); j = cs_add(j, 1)) {
+            rc = tr_worldgen_tile_frame(sim, i, j, 0);
+            if (rc < 0 && rc != TR_WG_ERR_UNIMPLEMENTED)
+                return rc;
+            rc = tr_worldgen_wall_frame(sim, i, j, false);
+            if (rc < 0 && rc != TR_WG_ERR_RANGE)
+                return rc;
+        }
+    }
     return TR_WG_OK;
 }
 

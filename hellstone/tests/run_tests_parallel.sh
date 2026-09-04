@@ -126,6 +126,7 @@ cases=(
     "worldgen_pass_059_statues|root|worldgen_pass_059_statues_test"
     "worldgen_pass_065_gem_caves|root|worldgen_pass_065_gem_caves_test"
     "worldgen_pass_067_temple|root|worldgen_pass_067_temple_test"
+    "worldgen_pass_069_jungle_trees|root|worldgen_pass_069_jungle_trees_test"
     "worldgen_audit_registered|hellstone|worldgen_audit_registered_test"
     "worldgen_grow_tree|root|worldgen_grow_tree_test"
     "worldgen_chasm_runner|root|worldgen_chasm_runner_test"

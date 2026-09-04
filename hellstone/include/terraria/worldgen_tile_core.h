@@ -81,6 +81,13 @@ int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                   int reset_frame);
 
 /*
+ * WorldGen.RangeFrame. Rectangular framing over
+ * [start_x - 1, end_x + 1] x [start_y - 1, end_y + 1].
+ */
+int tr_worldgen_range_frame(tr_worldgen_sim_t *sim, int32_t start_x,
+                            int32_t start_y, int32_t end_x, int32_t end_y);
+
+/*
  * Tile.ResetToType. Keeps wall. Clears liquid, visibility, frames, and
  * state bits, then sets active and type.
  */

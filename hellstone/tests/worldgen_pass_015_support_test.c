@@ -657,8 +657,8 @@ static void test_breakability_and_fail(void)
     place(&w, CX, CY - 1, 5);
     w.state[tid(&w, CX, CY - 1)].frame_x = 66;
     w.state[tid(&w, CX, CY - 1)].frame_y = 0;
-    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "tree top then frame-important neighbor");
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY), TR_WG15_OK,
+              "tree top allows kill");
     check(!active(&w, CX, CY), "stone already cleared before tree frame");
     teardown(&sim, &w);
 

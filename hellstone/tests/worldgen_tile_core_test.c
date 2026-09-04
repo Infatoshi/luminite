@@ -1181,10 +1181,10 @@ static void test_frame_unsupported_type(void)
     uint8_t rec2[TR_TILE_RECORD_BYTES];
 
     check(setup(&sim, &w, &store) == 0, "unimp frame setup");
-    place(&w, CX, CY, 5);
+    place(&w, CX, CY, 85);
     tr_tile_encode(&w, tid(&w, CX, CY), rec);
     check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_ERR_UNIMPLEMENTED,
-              "tree frame unsupported");
+              "tombstone frame unsupported");
     tr_tile_encode(&w, tid(&w, CX, CY), rec2);
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
           "unsupported frame does not mutate");
@@ -1885,15 +1885,15 @@ static void test_frame_ore_and_fail_closed_neighbor(void)
     check_i32((int32_t)fy(&w, CX, CY), (int32_t)sy, "iron fy==stone");
     teardown(&w);
 
-    check(setup(&sim, &w, &store) == 0, "marble+tree setup");
+    check(setup(&sim, &w, &store) == 0, "marble+unimp setup");
     place(&w, CX, CY, TR_TILE_CORE_MARBLE);
-    place(&w, CX + 1, CY, 5);
+    place(&w, CX + 1, CY, 85);
     encode_at(&w, CX + 1, CY, rec);
     check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_ERR_UNIMPLEMENTED,
-              "marble reframe of tree");
+              "marble reframe of unimp");
     encode_at(&w, CX + 1, CY, rec2);
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "tree neighbor not mutated");
+          "unimp neighbor not mutated");
     teardown(&w);
 }
 
@@ -1920,15 +1920,15 @@ static void test_tile_frame_neighbors_rng(void)
     check(fx(&w, CX, CY - 1) >= 0, "north framed");
     teardown(&w);
 
-    check(setup(&sim, &w, &store) == 0, "neighbors tree setup");
+    check(setup(&sim, &w, &store) == 0, "neighbors unimp setup");
     place(&w, CX, CY, TR_TILE_CORE_MARBLE);
-    place(&w, CX + 1, CY, 5);
+    place(&w, CX + 1, CY, 85);
     encode_at(&w, CX + 1, CY, rec);
     check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "neighbors tree fail-closed");
+              TR_WG_ERR_UNIMPLEMENTED, "neighbors unimp fail-closed");
     encode_at(&w, CX + 1, CY, rec2);
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "neighbors tree unchanged");
+          "neighbors unimp unchanged");
     teardown(&w);
 }
 

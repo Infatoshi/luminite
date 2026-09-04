@@ -75,6 +75,7 @@
 #include "terraria/worldgen_pass_065_gem_caves.h"
 #include "terraria/worldgen_pass_067_temple.h"
 #include "terraria/worldgen_pass_068_cave_walls.h"
+#include "terraria/worldgen_pass_069_jungle_trees.h"
 #include "terraria/worldgen_pass_070_floating_island_houses.h"
 
 #include <stdio.h>
@@ -630,6 +631,7 @@ static void ensure_table(void)
     g_table[59].fn = tr_worldgen_pass_059_statues;
     g_table[65].fn = pass_065_gem_caves;
     g_table[67].fn = tr_worldgen_pass_067_temple;
+    g_table[69].fn = tr_worldgen_pass_069_jungle_trees;
     g_table[92].fn = tr_worldgen_pass_mushrooms;
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
     g_table_ready = 1;
