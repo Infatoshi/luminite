@@ -88,6 +88,7 @@
 #include "terraria/worldgen_pass_101_lihzahrd_altars.h"
 #include "terraria/worldgen_pass_102_micro_biomes.h"
 #include "terraria/worldgen_pass_103_water_plants.h"
+#include "terraria/worldgen_pass_104_stalac.h"
 #include "terraria/worldgen_pass_105_remove_broken_traps.h"
 #include "terraria/worldgen_pass_106_final_cleanup.h"
 #include "terraria/worldgen_pass_059_statues.h"
@@ -708,6 +709,7 @@ static void ensure_table(void)
     g_table[101].fn = tr_worldgen_pass_101_lihzahrd_altars;
     g_table[102].fn = pass_102_micro_biomes;
     g_table[103].fn = tr_worldgen_pass_103_water_plants;
+    g_table[104].fn = tr_worldgen_pass_104_stalac;
     g_table[105].fn = tr_worldgen_pass_105_remove_broken_traps;
     g_table[106].fn = tr_worldgen_pass_106_final_cleanup;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;

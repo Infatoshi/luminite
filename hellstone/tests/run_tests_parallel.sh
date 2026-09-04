@@ -148,6 +148,7 @@ cases=(
     "worldgen_pass_101_lihzahrd_altars|root|worldgen_pass_101_lihzahrd_altars_test"
     "worldgen_pass_102_micro_biomes|root|worldgen_pass_102_micro_biomes_test"
     "worldgen_pass_103_water_plants|root|worldgen_pass_103_water_plants_test"
+    "worldgen_pass_104_stalac|root|worldgen_pass_104_stalac_test"
     "worldgen_pass_105_remove_broken_traps|root|worldgen_pass_105_remove_broken_traps_test"
     "worldgen_pass_106_final_cleanup|root|worldgen_pass_106_final_cleanup_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"

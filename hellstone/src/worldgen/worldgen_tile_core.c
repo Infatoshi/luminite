@@ -1928,7 +1928,8 @@ static int update_stalagtite_style(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     if (!get_desired_stalagtite_style(sim, x, j, &desired, &height, &y))
         return 0;
     if (style != desired) {
-        num = tr_rng_next_range(&sim->gen_rand, 0, 3, SITE_TF_FRAME_NUMBER) * 18;
+        /* WorldGen.cs 28207 genRand.Next(3). */
+        num = tr_rng_next_max(&sim->gen_rand, 3, SITE_TF_FRAME_NUMBER) * 18;
         switch (desired) {
         case 0:
             num += 54;
@@ -2671,9 +2672,10 @@ static int place_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     rc = place_unchecked_stalactite(sim, x, y, prefer, variation);
     if (rc != TR_WG_OK)
         return rc;
+    /* WorldGen.cs 27956: if (Main.tile[x, y].type == 165) CheckTight.
+     * Does not require active (leftover type 165 still frames). */
     if (in_array(sim->world, x, y)
-        && sim->world->tile_type[tr_tile_id(sim->world, x, y)] == 165u
-        && active_at(sim->world, tr_tile_id(sim->world, x, y)))
+        && sim->world->tile_type[tr_tile_id(sim->world, x, y)] == 165u)
         return check_tight(sim, x, y);
     return TR_WG_OK;
 }
@@ -5551,6 +5553,37 @@ static int check_3x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 61291-61298 TileFrame of WaterDrip 373 / LavaDrip 374 /
+ * HoneyDrip 375, plus 461 via the 60399 goto. Null ceiling KillTile, not
+ * exception. Live Main.tileSolid, not the snapshot table. */
+static int check_drip(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t up;
+    int32_t t;
+    int32_t sl;
+    int st;
+    int rc;
+
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    if (!in_array(w, i, j - 1))
+        return tr_worldgen_kill_tile_basic(sim, i, j);
+    up = tr_tile_id(w, i, j - 1);
+    t = (int32_t)w->tile_type[up];
+    sl = slope_at(w, up);
+    st = tr_worldgen_tile_solid(sim, t);
+    if (st < 0)
+        return TR_WG_CS_EXCEPTION;
+    if (!active_at(w, up) || sl == 3 || sl == 4 || !st
+        || tr_worldgen_tbl_solid_top(t)) {
+        rc = tr_worldgen_kill_tile_basic(sim, i, j);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 32061-32142 CheckPile. */
 static int check_pile(tr_worldgen_sim_t *sim, int32_t i, int32_t y)
 {
@@ -7254,43 +7287,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         }
         case 323:
             return tr_worldgen_check_palm_tree(sim, i, j);
-        case 373:
-        case 374:
-        case 375:
-        case 461: {
-            /* WorldGen.cs 60399 skips 461 into 61290-61298 with 373-375. */
-            int32_t above_type;
-            int st;
-            int top;
-            int kill = 0;
-
-            if (!in_array(w, i, j - 1))
-                kill = 1;
-            else if (!active_at(w, tr_tile_id(w, i, j - 1)))
-                kill = 1;
-            else if (slope_at(w, tr_tile_id(w, i, j - 1)) == 3
-                     || slope_at(w, tr_tile_id(w, i, j - 1)) == 4)
-                kill = 1;
-            else {
-                above_type = (int32_t)w->tile_type[tr_tile_id(w, i, j - 1)];
-                st = tr_worldgen_tile_solid(sim, above_type);
-                if (st < 0)
-                    return TR_WG_CS_EXCEPTION;
-                if (!st)
-                    kill = 1;
-                else {
-                    top = tr_worldgen_tbl_solid_top(above_type);
-                    if (top)
-                        kill = 1;
-                }
-            }
-            if (kill) {
-                rc = tr_worldgen_kill_tile_basic(sim, i, j);
-                if (rc < 0)
-                    return rc;
-            }
-            return TR_WG_OK;
-        }
         case 583:
         case 584:
         case 585:
@@ -7402,10 +7398,32 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 185:
             return check_pile(sim, i, j);
+        case 106:
+        case 212:
         case 219:
+        case 220:
+        case 228:
         case 231:
+        case 243:
+        case 247:
+        case 283:
+        case 300:
+        case 301:
+        case 302:
+        case 303:
         case 304:
+        case 305:
+        case 306:
+        case 307:
+        case 308:
+            /* WorldGen.cs 61252-61270 TileFrame Check3x3. */
             return check_3x3(sim, i, j, num);
+        case 373:
+        case 374:
+        case 375:
+        case 461:
+            /* WorldGen.cs 60399 skips 461 into 61290-61298 with 373-375. */
+            return check_drip(sim, i, j);
         case 79:
         case 90:
         case 487:
