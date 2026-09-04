@@ -40,4 +40,38 @@ int tr_tick_phase_resolve(const char *name, int32_t slot_arg,
 
 int tr_tick_phase_run(tr_tick_sim_t *sim, const char *name, int32_t slot);
 
+/* One action-tape line. Matches verify/tick/TAPE.md and LuminiteTickTape.cs. */
+typedef struct {
+    int32_t tick;
+    uint8_t left;
+    uint8_t right;
+    uint8_t up;
+    uint8_t down;
+    uint8_t jump;
+    uint8_t use;
+    uint8_t interact;
+    uint8_t grapple;
+    uint8_t mouse_left;
+    uint8_t mouse_right;
+    int32_t mouse_x;
+    int32_t mouse_y;
+    int32_t selected_item;
+    uint8_t hotbar[10];
+} tr_tick_action_t;
+
+void tr_tick_action_idle(tr_tick_action_t *a);
+
+/* Write the action onto Main.player[myPlayer] and Main.mouse* the way
+ * LuminiteTickTape.ApplyAction does. PlayerInput.Triggers is unbound. */
+int tr_tick_apply_action(tr_tick_sim_t *sim, const tr_tick_action_t *action);
+
+/* One Main.DoUpdateInWorld (Main.cs 15222). Named phases in registry order,
+ * every slot the oracle walks. Fail-closed bodies stop the tick. */
+int tr_tick_run_in_world(tr_tick_sim_t *sim);
+
+int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_phase_gore(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_phase_dust(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_phase_popup(tr_tick_sim_t *sim, int32_t slot);
+
 #endif

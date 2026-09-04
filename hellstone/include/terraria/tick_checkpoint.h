@@ -233,6 +233,14 @@ int tr_tick_section_sha256(const tr_ck_section_t *sec,
                            char *err,
                            size_t err_cap);
 
+/* Re-hash tiles from the live arrays and re-pack loaded bin sections, then
+ * refresh section and root digests. Scratch comes from arena remaining
+ * space and is released. Does not write files. */
+int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
+                                      tr_ck_arena_t *arena,
+                                      char *err,
+                                      size_t err_cap);
+
 size_t tr_tick_entity_index(int32_t slot, int32_t count);
 
 #endif

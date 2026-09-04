@@ -2724,3 +2724,92 @@ int tr_tick_checkpoint_write_mutated(tr_tick_checkpoint_t *ck, const char *dest,
     if (write_manifest(&ctx, ck, path) != TR_CK_OK) return ctx.err_code;
     return TR_CK_OK;
 }
+
+int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
+                                      tr_ck_arena_t *arena,
+                                      char *err,
+                                      size_t err_cap)
+{
+    int i;
+    uint8_t got[TR_CK_DIGEST_LEN];
+    uint8_t root_cat[TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN];
+    char local_err[256];
+    uint8_t *chunk_buf = NULL;
+    uint8_t *cat = NULL;
+
+    if (!ck || !arena)
+        return TR_CK_ERR_ARG;
+    if (!err) {
+        err = local_err;
+        err_cap = sizeof(local_err);
+    }
+    if (err_cap)
+        err[0] = 0;
+
+    if (ck->world_owned && ck->chunks && ck->chunk_count > 0
+        && ck->world.tile_type) {
+        size_t cat_n = (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN;
+        chunk_buf = (uint8_t *)malloc((size_t)TR_CK_CHUNK_SIZE
+                                      * (size_t)TR_CK_CHUNK_SIZE
+                                      * (size_t)TR_CK_TILE_BYTES);
+        cat = (uint8_t *)malloc(cat_n);
+        if (!chunk_buf || !cat) {
+            free(chunk_buf);
+            free(cat);
+            if (err_cap)
+                snprintf(err, err_cap, "tile digest scratch alloc failed");
+            return TR_CK_ERR_ARENA;
+        }
+        for (i = 0; i < ck->chunk_count; i++) {
+            tr_ck_chunk_t *ch = &ck->chunks[i];
+            int32_t x;
+            int32_t y;
+            size_t o = 0;
+            size_t want = (size_t)ch->width * (size_t)ch->height
+                * (size_t)TR_CK_TILE_BYTES;
+            for (x = 0; x < ch->width; x++) {
+                for (y = 0; y < ch->height; y++) {
+                    size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
+                    tr_tile_encode(&ck->world, id, chunk_buf + o);
+                    o += (size_t)TR_TILE_RECORD_BYTES;
+                }
+            }
+            if (o != want) {
+                free(chunk_buf);
+                free(cat);
+                if (err_cap)
+                    snprintf(err, err_cap, "tile chunk size mismatch");
+                return TR_CK_ERR_CHUNK;
+            }
+            tr_ck_sha256(chunk_buf, o, ch->digest);
+            tr_ck_hex32(ch->digest, ch->digest_hex);
+            memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, ch->digest,
+                   TR_CK_DIGEST_LEN);
+        }
+        tr_ck_sha256(cat, cat_n, got);
+        memcpy(ck->section_digest[TR_TICK_SEC_TILES], got, TR_CK_DIGEST_LEN);
+        tr_ck_hex32(got, ck->section_hex[TR_TICK_SEC_TILES]);
+        free(chunk_buf);
+        free(cat);
+    }
+
+    for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {
+        int sec_id = i + 2;
+        if ((ck->loaded_mask & TR_TICK_MASK_BIT(sec_id)) == 0)
+            continue;
+        if (tr_tick_section_sha256(&ck->bin_section[i], arena, got, err,
+                                   err_cap) != TR_CK_OK)
+            return TR_CK_ERR_HASH;
+        memcpy(ck->section_digest[sec_id], got, TR_CK_DIGEST_LEN);
+        tr_ck_hex32(got, ck->section_hex[sec_id]);
+        memcpy(ck->bin_section[i].digest, got, TR_CK_DIGEST_LEN);
+        tr_ck_hex32(got, ck->bin_section[i].digest_hex);
+    }
+
+    for (i = 0; i < TR_CK_SECTION_COUNT; i++)
+        memcpy(root_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN,
+               ck->section_digest[i], TR_CK_DIGEST_LEN);
+    tr_ck_sha256(root_cat, sizeof(root_cat), ck->root);
+    tr_ck_hex32(ck->root, ck->root_hex);
+    return TR_CK_OK;
+}

@@ -128,7 +128,9 @@ static int self_frame_8way(tr_tick_sim_t *sim, int32_t i, int32_t j, int reset)
         int b2 = wu_block_type(w, i, j + 1);
         if (b2 >= 0 && b2 <= 5 && styles[b2][0]) num |= 8;
     }
-    /* Corners omitted when adjacent styles cleared; match Framing.cs 276-309. */
+    /* Full Framing.cs 276-309 corners plus TileFrame merge/large-frames
+     * (WorldGen.cs 61542) are a later world-update lane. Cardinal 8-way
+     * matches the isolated grass-spread fixtures. */
     if (reset)
         wu_set_frame_num(w, i, j, wu_gen_range(sim, 0, 3, 313u));
     fn = wu_frame_num(w, i, j);
@@ -154,7 +156,17 @@ static int square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
                 rc = tr_liquid_add_water(sim, x, y);
                 if (rc != TR_TICK_OK) return rc;
             }
-            if (!wu_active(w, x, y)) continue;
+            if (!wu_active(w, x, y)) {
+                /* TileFrame inactive prefix WorldGen.cs:60264. */
+                uint32_t *b = &w->state[wu_id(w, x, y)].bits;
+                *b &= ~TR_STATE_HALF_BLOCK;
+                *b &= ~TR_STATE_SLOPE_MASK;
+                *b &= ~TR_STATE_COLOR_MASK;
+                w->visibility[wu_id(w, x, y)] = (uint8_t)(
+                    w->visibility[wu_id(w, x, y)]
+                    & (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT));
+                continue;
+            }
             if (wu_type(w, x, y) < 699
                 && sim->world.tile_frame_important[wu_type(w, x, y)])
                 continue;
@@ -305,6 +317,174 @@ static int moss_tick(tr_tick_sim_t *sim, int32_t i, int32_t j,
         || moss_adj_solid(sim, dest_x, dest_y, 1))
         return WU_UNIMP(sim, 54466, "PlaceTile moss plant 184 at %d,%d",
                         dest_x, dest_y);
+    return TR_TICK_OK;
+}
+
+static int kill_cut_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = wu_w(sim);
+    uint16_t t;
+    int rc;
+    /* WorldGen.KillTile noItem=true for jungle plant occupants. WorldGen.cs:46207.
+     * Dust/sound skipped under dedServ before RNG. */
+    if (!wu_in_array(w, x, y) || !wu_active(w, x, y))
+        return TR_TICK_OK;
+    t = wu_type(w, x, y);
+    if (t != 61 && t != 62 && t != 69 && t != 74 && t != 655
+        && !(t == 185 && wu_frame_y(w, x, y) == 0) && t != 233)
+        return WU_UNIMP(sim, 46207, "KillTile type %u at %d,%d",
+                        (unsigned)t, x, y);
+    /* WorldGen.cs 46536-46560. Dust/drops skipped: dedServ / noItem. */
+    wu_set_active(w, x, y, 0);
+    {
+        uint32_t *b = &w->state[wu_id(w, x, y)].bits;
+        *b &= ~TR_STATE_HALF_BLOCK;
+        *b &= ~TR_STATE_ACTUATED;
+        *b &= ~TR_STATE_COLOR_MASK;
+        w->visibility[wu_id(w, x, y)] = (uint8_t)(
+            w->visibility[wu_id(w, x, y)]
+            & (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT));
+    }
+    wu_set_frame_x(w, x, y, (int16_t)-1);
+    wu_set_frame_y(w, x, y, (int16_t)-1);
+    wu_set_frame_num(w, x, y, 0);
+    wu_set_type(w, x, y, 0);
+    rc = square_tile_frame(sim, x, y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return TR_TICK_OK;
+}
+
+static int place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
+                              uint16_t type, int style_x, int style_y)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num;
+    int32_t a;
+    int32_t b;
+    int flag;
+    int rc;
+    int16_t num2;
+    int16_t num3;
+
+    /* WorldGen.PlaceJunglePlant WorldGen.cs:33078. */
+    if (style_y > 0 || type == 236 || type == 238) {
+        num = y2;
+        if (type == 95 || type == 126)
+            num++;
+        if (x2 < 5 || x2 > sim->world.max_tiles_x - 5 || num < 5
+            || num > sim->world.max_tiles_y - 5)
+            return TR_TICK_OK;
+        flag = 1;
+        for (a = x2 - 1; a < x2 + 1; a++) {
+            for (b = num - 1; b < num + 1; b++) {
+                uint16_t t;
+                if (!wu_in_array(w, a, b)) {
+                    flag = 0;
+                    continue;
+                }
+                t = wu_type(w, a, b);
+                if (wu_active(w, a, b) && t != 61 && t != 62 && t != 655
+                    && t != 69 && t != 74
+                    && (type != 236 || t != 233)
+                    && (type != 238 || t != 233)
+                    && (t != 185 || wu_frame_y(w, a, b) != 0))
+                    flag = 0;
+            }
+            if (!wu_solid_tile(sim, a, num + 1) || wu_type(w, a, num + 1) != 60)
+                flag = 0;
+        }
+        if (!flag)
+            return TR_TICK_OK;
+        for (a = x2 - 1; a < x2 + 1; a++) {
+            for (b = num - 1; b < num + 1; b++) {
+                if (wu_in_array(w, a, b) && wu_active(w, a, b)) {
+                    rc = kill_cut_tile_noitem(sim, a, b);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        num2 = 36;
+        if (type == 236 || type == 238)
+            num2 = 0;
+        num3 = (int16_t)(36 * style_x);
+        wu_set_active(w, x2 - 1, num - 1, 1);
+        wu_set_frame_y(w, x2 - 1, num - 1, num2);
+        wu_set_frame_x(w, x2 - 1, num - 1, num3);
+        wu_set_type(w, x2 - 1, num - 1, type);
+        wu_set_active(w, x2, num - 1, 1);
+        wu_set_frame_y(w, x2, num - 1, num2);
+        wu_set_frame_x(w, x2, num - 1, (int16_t)(18 + num3));
+        wu_set_type(w, x2, num - 1, type);
+        wu_set_active(w, x2 - 1, num, 1);
+        wu_set_frame_y(w, x2 - 1, num, (int16_t)(num2 + 18));
+        wu_set_frame_x(w, x2 - 1, num, num3);
+        wu_set_type(w, x2 - 1, num, type);
+        wu_set_active(w, x2, num, 1);
+        wu_set_frame_y(w, x2, num, (int16_t)(num2 + 18));
+        wu_set_frame_x(w, x2, num, (int16_t)(18 + num3));
+        wu_set_type(w, x2, num, type);
+        return TR_TICK_OK;
+    }
+
+    if (x2 < 5 || x2 > sim->world.max_tiles_x - 5 || y2 < 5
+        || y2 > sim->world.max_tiles_y - 5)
+        return TR_TICK_OK;
+    flag = 1;
+    for (a = x2 - 1; a < x2 + 2; a++) {
+        for (b = y2 - 1; b < y2 + 1; b++) {
+            uint16_t t;
+            if (!wu_in_array(w, a, b)) {
+                flag = 0;
+                continue;
+            }
+            t = wu_type(w, a, b);
+            if (wu_active(w, a, b) && t != 61 && t != 62 && t != 69 && t != 655
+                && t != 74 && (t != 185 || wu_frame_y(w, a, b) != 0))
+                flag = 0;
+        }
+        if (!wu_solid_tile(sim, a, y2 + 1) || wu_type(w, a, y2 + 1) != 60)
+            flag = 0;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    for (a = x2 - 1; a < x2 + 2; a++) {
+        for (b = y2 - 1; b < y2 + 1; b++) {
+            if (wu_in_array(w, a, b) && wu_active(w, a, b)) {
+                rc = kill_cut_tile_noitem(sim, a, b);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    {
+        int16_t num6 = (int16_t)(54 * style_x);
+        wu_set_active(w, x2 - 1, y2 - 1, 1);
+        wu_set_frame_y(w, x2 - 1, y2 - 1, 0);
+        wu_set_frame_x(w, x2 - 1, y2 - 1, num6);
+        wu_set_type(w, x2 - 1, y2 - 1, type);
+        wu_set_active(w, x2, y2 - 1, 1);
+        wu_set_frame_y(w, x2, y2 - 1, 0);
+        wu_set_frame_x(w, x2, y2 - 1, (int16_t)(num6 + 18));
+        wu_set_type(w, x2, y2 - 1, type);
+        wu_set_active(w, x2 + 1, y2 - 1, 1);
+        wu_set_frame_y(w, x2 + 1, y2 - 1, 0);
+        wu_set_frame_x(w, x2 + 1, y2 - 1, (int16_t)(num6 + 36));
+        wu_set_type(w, x2 + 1, y2 - 1, type);
+        wu_set_active(w, x2 - 1, y2, 1);
+        wu_set_frame_y(w, x2 - 1, y2, 18);
+        wu_set_frame_x(w, x2 - 1, y2, num6);
+        wu_set_type(w, x2 - 1, y2, type);
+        wu_set_active(w, x2, y2, 1);
+        wu_set_frame_y(w, x2, y2, 18);
+        wu_set_frame_x(w, x2, y2, (int16_t)(num6 + 18));
+        wu_set_type(w, x2, y2, type);
+        wu_set_active(w, x2 + 1, y2, 1);
+        wu_set_frame_y(w, x2 + 1, y2, 18);
+        wu_set_frame_x(w, x2 + 1, y2, (int16_t)(num6 + 36));
+        wu_set_type(w, x2 + 1, y2, type);
+    }
     return TR_TICK_OK;
 }
 
@@ -498,10 +678,57 @@ static int vine_from_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t ty
 {
     tr_world_t *w = wu_w(sim);
     int32_t num34 = 1;
-    if (wu_gen(sim, num34, 53536u) == 0 && grow_more_vines(sim, i, j)
-        && !wu_active(w, i, j + 1) && !wu_lava(w, i, j + 1)) {
-        return WU_UNIMP(sim, 53536, "vine grow type %u at %d,%d",
-                        (unsigned)type, i, j);
+    int flag5;
+    uint16_t type7;
+    int32_t num35;
+    int32_t num36;
+    int rc;
+    uint16_t wall;
+    uint16_t wall1;
+
+    /* WorldGen.cs 53529-53573. num34 is forced to 1 after the type-52/382
+     * 20/60 assignment. */
+    if (!(wu_gen(sim, num34, 53536u) == 0 && grow_more_vines(sim, i, j)
+          && !wu_active(w, i, j + 1) && !wu_lava(w, i, j + 1)))
+        return TR_TICK_OK;
+
+    flag5 = 0;
+    type7 = 52;
+    if (type == 382)
+        type7 = 382;
+    else if (type != 52) {
+        wall = wu_wall(w, i, j);
+        wall1 = wu_wall(w, i, j + 1);
+        if (wall == 68 || wall == 65 || wall == 66 || wall == 63)
+            type7 = 382;
+        else if (wall1 == 68 || wall1 == 65 || wall1 == 66 || wall1 == 63)
+            type7 = 382;
+        if (sim->world.remix_world && wu_gen(sim, 5, 53548u) == 0)
+            type7 = 382;
+    }
+
+    for (num35 = j; num35 > j - 10; num35--) {
+        if (!wu_in_array(w, i, num35))
+            break;
+        if (wu_bottom_slope(w, i, num35)) {
+            flag5 = 0;
+            break;
+        }
+        if (wu_active(w, i, num35) && wu_type(w, i, num35) == 2
+            && !wu_bottom_slope(w, i, num35)) {
+            flag5 = 1;
+            break;
+        }
+    }
+
+    if (flag5) {
+        num36 = j + 1;
+        wu_set_type(w, i, num36, type7);
+        wu_set_active(w, i, num36, 1);
+        wu_copy_paint(w, i, num36, i, j);
+        rc = square_tile_frame(sim, i, num36);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -583,9 +810,31 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 }
             }
             if (type == 60) {
+                int rcj;
+                int32_t style;
                 if (flag || wu_gen(sim, 25, 54952u) != 0 || wu_liq(w, i, min_j) != 0)
                     return TR_TICK_OK;
-                return WU_UNIMP(sim, 54955, "GrassGrowth underground jungle plant");
+                if (sim->world.hard_mode && sim->world.npc_downed_mech_boss1
+                    && sim->world.npc_downed_mech_boss2
+                    && sim->world.npc_downed_mech_boss3
+                    && wu_gen(sim, 60, 54955u) == 0)
+                    return WU_UNIMP(sim, 54955, "PlaceJunglePlant 238");
+                {
+                    int32_t max_value2 = 40;
+                    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+                        max_value2 = 30;
+                    if (sim->world.hard_mode && sim->world.npc_downed_mech_boss_any
+                        && wu_gen(sim, max_value2, 54978u) == 0)
+                        return WU_UNIMP(sim, 54978, "PlaceJunglePlant 236");
+                }
+                style = wu_gen(sim, 8, 55004u);
+                rcj = place_jungle_plant(sim, i, min_j, 233, style, 0);
+                if (rcj != TR_TICK_OK)
+                    return rcj;
+                if (wu_type(w, i, min_j) != 233)
+                    return TR_TICK_OK;
+                style = wu_gen(sim, 12, 55013u);
+                return place_jungle_plant(sim, i, min_j, 233, style, 1);
             }
             if (type == 70) {
                 if (wu_liq(w, i, j - 1) > 0)
@@ -687,7 +936,16 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
                        || wu_type(w, i, min_j) == 74 || wu_type(w, i, min_j) == 69)) {
             return WU_UNIMP(sim, 55225, "jungle GrowTree");
         } else if (wu_gen(sim, 25, 55229u) == 0 && wu_liq(w, i, min_j) == 0) {
-            return WU_UNIMP(sim, 55229, "jungle PlaceJunglePlant");
+            int32_t style = wu_gen(sim, 8, 55230u);
+            int rcj = place_jungle_plant(sim, i, min_j, 233, style, 0);
+            if (rcj != TR_TICK_OK)
+                return rcj;
+            if (wu_type(w, i, min_j) == 233) {
+                style = wu_gen(sim, 12, 55236u);
+                rcj = place_jungle_plant(sim, i, min_j, 233, style, 1);
+                if (rcj != TR_TICK_OK)
+                    return rcj;
+            }
         }
         {
             int32_t a, b;
@@ -1021,7 +1279,93 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         } else if ((type == 60 || type == 62) && wu_gen(sim, 80, 54296u) == 0) {
             return WU_UNIMP(sim, 54296, "jungle spore 444");
         } else if (type == 396 && wu_gen(sim, 80, 54351u) == 0) {
-            return WU_UNIMP(sim, 54351, "desert fossil plant");
+            int flag7 = 1;
+            int32_t num19 = j - 1;
+            int32_t num20;
+            int pl;
+            int los = 0;
+            /* WorldGen.PlayerLOS WorldGen.cs:51261. */
+            for (pl = 0; pl < sim->player_count && pl < 255; pl++) {
+                const tr_tick_player_t *p = &sim->players[pl];
+                int32_t rx, ry, rw, rh;
+                int32_t tx = i * 16;
+                int32_t ty = j * 16;
+                if (!p->active)
+                    continue;
+                rx = tr_f64_to_i32((double)p->position.x
+                                   + (double)p->width * 0.5
+                                   - (double)sim->world.npc_s_width * 0.6);
+                ry = tr_f64_to_i32((double)p->position.y
+                                   + (double)p->height * 0.5
+                                   - (double)sim->world.npc_s_height * 0.6);
+                rw = tr_f64_to_i32((double)sim->world.npc_s_width * 1.2);
+                rh = tr_f64_to_i32((double)sim->world.npc_s_height * 1.2);
+                if (tx < rx + rw && rx < tx + 16 && ty < ry + rh && ry < ty + 16)
+                    los = 1;
+            }
+            if (!los) {
+                for (num20 = i; num20 < i + 2; num20++) {
+                    int32_t num21 = num19 + 1;
+                    int32_t num22;
+                    if (!wu_solid_tile(sim, num20, num21)
+                        || wu_top_slope(w, num20, num21))
+                        flag7 = 0;
+                    if (wu_liq(w, num20, num21) > 0
+                        || tr_wall_sets_main_wall_house((int32_t)wu_wall(w, num20, num21)))
+                        flag7 = 0;
+                    if (!flag7)
+                        break;
+                    for (num22 = num19 - 2; num22 < num19; num22++) {
+                        if ((wu_active(w, num20, num22)
+                             && (!wu_cut(sim, wu_type(w, num20, num22))
+                                 || wu_type(w, num20, num22) == 485))
+                            || wu_lava(w, num20, num22))
+                            flag7 = 0;
+                        if (!flag7)
+                            break;
+                    }
+                    if (!flag7)
+                        break;
+                }
+                if (flag7) {
+                    int32_t k, l;
+                    int32_t x0 = i - 20;
+                    int32_t x1 = i + 20;
+                    int32_t y0 = j - 20;
+                    int32_t y1 = j + 20;
+                    int n2 = 0;
+                    if (x0 < 0) x0 = 0;
+                    if (x1 > sim->world.max_tiles_x - 1)
+                        x1 = sim->world.max_tiles_x - 1;
+                    if (y0 < 0) y0 = 0;
+                    if (y1 > sim->world.max_tiles_y - 1)
+                        y1 = sim->world.max_tiles_y - 1;
+                    for (k = x0; k <= x1; k++) {
+                        for (l = y0; l <= y1; l++) {
+                            if (wu_active(w, k, l) && wu_type(w, k, l) == 485) {
+                                n2++;
+                                if (n2 >= 1) {
+                                    flag7 = 0;
+                                    k = x1 + 1;
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                if (flag7) {
+                    int flag8 = 1;
+                    int32_t n23;
+                    for (n23 = -1; n23 >= -3; n23--) {
+                        if (wu_active(w, i, j + n23)) {
+                            flag8 = 0;
+                            break;
+                        }
+                    }
+                    if (flag8)
+                        return WU_UNIMP(sim, 54390, "PlaceTile desert fossil 485");
+                }
+            }
         } else if (type == 69) {
             return WU_UNIMP(sim, 54397, "GrowSpike thorn 69");
         } else if (type == 147 || type == 161 || type == 163 || type == 164 || type == 200) {

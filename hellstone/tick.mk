@@ -11,12 +11,14 @@ TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.i
 TICK_SIM_INC := src/tick/tick_sim_layout.inc src/tick/tick_sim_bind.inc
 TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
+	src/tick/tick_in_world.c \
 	src/item/item_update.c src/item/item_pickup.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
 NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/ai_style_014.c src/npc/ai_style_016.c \
-	src/npc/ai_style_024.c src/npc/npc_collision.c src/npc/npc_new.c
+	src/npc/ai_style_024.c src/npc/npc_collision.c src/npc/npc_new.c \
+	src/npc/spawn_npc.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_005.c \
@@ -39,6 +41,8 @@ TICK_SIM_TEST := $(OUT)/tick_sim_test
 TICK_SIM_TEST_ASAN := $(OUT)/tick_sim_test.asan
 TICK_ACCEPT := $(OUT)/tick_accept
 TICK_ACCEPT_ASAN := $(OUT)/tick_accept.asan
+TICK_TAPE := $(OUT)/tick_tape
+TICK_TAPE_ASAN := $(OUT)/tick_tape.asan
 TICK_REWRITE_OUT := $(OUT)/tick-rewrite
 UV_PYTHON ?= uv run --no-project python
 
@@ -68,12 +72,13 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style3.mk
 -include tick/proj-style5.mk
 -include tick/proj-style14.mk
+-include tick/tape-e0.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))
 
 .PHONY: tick-schema tick-schema-check tick-sim-inc tick-sim-inc-check \
-	tick-rewrite-check tick-accept-fast tick-accept-inspect
+	tick-rewrite-check tick-accept-fast tick-accept-inspect tick-tape-fast
 
 tick-schema:
 	@mkdir -p $(OUT)/tick-schema-a $(OUT)/tick-schema-b
@@ -173,7 +178,19 @@ $(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_LINK) \
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
-test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST)
+$(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST) $(TICK_TAPE)
 
 all: tick-schema-check tick-sim-inc-check
 
@@ -191,7 +208,7 @@ tick-rewrite-check: tick-schema-check tick-sim-inc-check $(TICK_CHECKPOINT_TEST)
 		$(TICK_SIM_TEST_ASAN)
 	@echo "PASS tick-rewrite-check"
 
-tick-accept-fast: $(TICK_ACCEPT)
+tick-accept-fast: $(TICK_ACCEPT) $(TICK_TAPE)
 	@if [ -z "$(ACCEPT_CONF)" ]; then \
 		echo "FAIL ACCEPT_CONF is required"; exit 2; \
 	fi
@@ -199,7 +216,11 @@ tick-accept-fast: $(TICK_ACCEPT)
 		/*) ;; \
 		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
 	esac
-	$(TICK_ACCEPT) --conf "$(ACCEPT_CONF)"
+	@if grep -q '^[[:space:]]*tape[[:space:]]*=' "$(ACCEPT_CONF)"; then \
+		$(TICK_TAPE) --conf "$(ACCEPT_CONF)"; \
+	else \
+		$(TICK_ACCEPT) --conf "$(ACCEPT_CONF)"; \
+	fi
 
 tick-accept-inspect: $(TICK_ACCEPT)
 	@if [ -z "$(ACCEPT_CONF)" ]; then \
@@ -210,3 +231,13 @@ tick-accept-inspect: $(TICK_ACCEPT)
 		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
 	esac
 	$(TICK_ACCEPT) --conf "$(ACCEPT_CONF)" --inspect
+
+tick-tape-fast: $(TICK_TAPE)
+	@if [ -z "$(ACCEPT_CONF)" ]; then \
+		echo "FAIL ACCEPT_CONF is required"; exit 2; \
+	fi
+	@case "$(ACCEPT_CONF)" in \
+		/*) ;; \
+		*) echo "FAIL ACCEPT_CONF must be an absolute path"; exit 2;; \
+	esac
+	$(TICK_TAPE) --conf "$(ACCEPT_CONF)"

@@ -19,6 +19,8 @@
 
 int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
 
+int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
+
 int tr_npc_style1_supported_type(int32_t type);
 
 int tr_npc_style2_supported_type(int32_t type);
