@@ -78,6 +78,7 @@
 #include "terraria/worldgen_pass_068_cave_walls.h"
 #include "terraria/worldgen_pass_069_jungle_trees.h"
 #include "terraria/worldgen_pass_070_floating_island_houses.h"
+#include "terraria/worldgen_pass_080_grass_wall.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -192,6 +193,15 @@ static int pass_068_cave_walls(tr_worldgen_sim_t *sim)
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
     return tr_worldgen_pass_068_cave_walls(sim, &ws);
+}
+
+static int pass_080_grass_wall(tr_worldgen_sim_t *sim)
+{
+    static tr_worldgen_grass_wall_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    return tr_worldgen_pass_080_grass_wall(sim, &ws);
 }
 
 static int pass_049_jungle_chests(tr_worldgen_sim_t *sim)
@@ -628,6 +638,7 @@ static void ensure_table(void)
     g_table[75].fn = tr_worldgen_pass_075_surface_ore_and_stone;
     g_table[76].fn = tr_worldgen_pass_076_place_fallen_log;
     g_table[79].fn = tr_worldgen_pass_079_spawn_point;
+    g_table[80].fn = pass_080_grass_wall;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;
