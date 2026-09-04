@@ -54,6 +54,7 @@ enum {
     SITE_PT_MOSS_PLANT_FRAME_Y = 5757,
     SITE_PT_CORAL_FRAME = 5758,
     SITE_PT_SEASHELL_FRAME = 5759,
+    SITE_TF_MUSHROOM_STEM = 5760,
     TR_TILE_CLOSED_DOOR = 10,
     /* WorldGen.cs 924: private static int catTailDistance = 8. Invariant. */
     TR_WG_CAT_TAIL_DISTANCE = 8,
@@ -431,7 +432,8 @@ static int is_supported_frame_center(int32_t type)
      * ash/HellSpecial/ash-grass branch at 61762. Listed extra centers:
      * cobweb 51, HellSpecial 58/75/76 (61759), silt 123, thin ice 162
      * (61818), IcesSlush 163/164/200/224 (61815), living wood 191 / leaves
-     * 192 (61840-61845). Snow 147 and ice 161 are already desert-frame.
+     * 192 (61840-61845), living mahogany 383 / leaves 384 (61848-61852).
+     * Snow 147 and ice 161 are already desert-frame.
      * Hive 225 / lihzard 226 / honey 229: WorldGen.cs 61784-61787 and the
      * generic merge path for 229 (HoneyPatchBiome SetTile). Moss blocks
      * and moss brick take the merge path when SquareTileFrame visits them
@@ -448,6 +450,7 @@ static int is_supported_frame_center(int32_t type)
         || type == 633 || type == 51 || type == 58
         || type == 75 || type == 76 || type == 123 || type == 162
         || type == 163 || type == 164 || type == 191 || type == 192
+        || type == 383 || type == 384
         || type == 200 || type == 224
         || type == TR_TILE_HIVE || type == TR_TILE_LIHZARD
         || type == TR_TILE_HONEY || type == 48
@@ -2390,7 +2393,19 @@ static int check_super_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
                 }
             }
         }
-        return restore_destroy_object(sim, TR_WG_OK);    }
+        /* WorldGen.cs 33565-33570: TileFrame the (width+2)x(height+2)
+         * neighborhood after destroyObject is cleared. KillTile's 3x3
+         * does not cover the far corner of this 2x2. */
+        sim->destroy_object = false;
+        for (i = -1; i < width + 1; i++) {
+            for (j = -1; j < height + 1; j++) {
+                rc = tr_worldgen_tile_frame(sim, num2 + i, num3 + j, 0);
+                if (rc < 0)
+                    return rc;
+            }
+        }
+        return TR_WG_OK;
+    }
     return TR_WG_OK;
 }
 
@@ -7194,6 +7209,77 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         switch (num) {
         case 5:
             return check_tree(sim, ctx, i, j, 0);
+        case 72: {
+            /* WorldGen.cs 61101-61134 mushroom stem. */
+            int32_t num6 = -1;
+            int32_t num7 = -1;
+            int32_t fn;
+
+            if (in_array(w, i, j - 1) && active_at(w, tr_tile_id(w, i, j - 1)))
+                num7 = (int32_t)w->tile_type[tr_tile_id(w, i, j - 1)];
+            if (in_array(w, i, j + 1) && active_at(w, tr_tile_id(w, i, j + 1)))
+                num6 = (int32_t)w->tile_type[tr_tile_id(w, i, j + 1)];
+            if (num6 != num && num6 != 70) {
+                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                if (rc < 0)
+                    return rc;
+            } else if (num7 != num && w->state[id].frame_x == 0) {
+                fn = tr_rng_next_max(&sim->gen_rand, 3, SITE_TF_MUSHROOM_STEM);
+                set_frame_number(w, id, fn);
+                if (fn == 0) {
+                    w->state[id].frame_x = 18;
+                    w->state[id].frame_y = 0;
+                }
+                if (fn == 1) {
+                    w->state[id].frame_x = 18;
+                    w->state[id].frame_y = 18;
+                }
+                if (fn == 2) {
+                    w->state[id].frame_x = 18;
+                    w->state[id].frame_y = 36;
+                }
+            }
+            return TR_WG_OK;
+        }
+        case 323:
+            return tr_worldgen_check_palm_tree(sim, i, j);
+        case 373:
+        case 374:
+        case 375:
+        case 461: {
+            /* WorldGen.cs 60399 skips 461 into 61290-61298 with 373-375. */
+            int32_t above_type;
+            int st;
+            int top;
+            int kill = 0;
+
+            if (!in_array(w, i, j - 1))
+                kill = 1;
+            else if (!active_at(w, tr_tile_id(w, i, j - 1)))
+                kill = 1;
+            else if (slope_at(w, tr_tile_id(w, i, j - 1)) == 3
+                     || slope_at(w, tr_tile_id(w, i, j - 1)) == 4)
+                kill = 1;
+            else {
+                above_type = (int32_t)w->tile_type[tr_tile_id(w, i, j - 1)];
+                st = tr_worldgen_tile_solid(sim, above_type);
+                if (st < 0)
+                    return TR_WG_CS_EXCEPTION;
+                if (!st)
+                    kill = 1;
+                else {
+                    top = tr_worldgen_tbl_solid_top(above_type);
+                    if (top)
+                        kill = 1;
+                }
+            }
+            if (kill) {
+                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                if (rc < 0)
+                    return rc;
+            }
+            return TR_WG_OK;
+        }
         case 583:
         case 584:
         case 585:
@@ -7438,8 +7524,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_oasis_plant(sim, i, j);
         case 81:
             return check_coral(sim, i, j);
-        case 323:
-            return tr_worldgen_check_palm_tree(sim, i, j);
         default:
             /* WorldGen.cs 61096-61098: Main.tileAlch types CheckAlch. */
             if (tr_tile_sets_main_tile_alch(num))
@@ -7847,6 +7931,20 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                         &down_left, &down_right);
         merge_eight_dirt(num, &up, &down, &left, &right, &up_left, &up_right,
                          &down_left, &down_right);
+    } else if (num == 384) {
+        /* WorldGen.cs 61848 living mahogany leaves TileMergeAttemptFrametest 383. */
+        rc = merge_frametest(sim, ctx, i, j, num, 383, &up, &down, &left,
+                             &right, &up_left, &up_right, &down_left,
+                             &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 383) {
+        /* WorldGen.cs 61850-61852 living mahogany merge leaves as -2 and Mud. */
+        merge_eight_val(-2, 384, &up, &down, &left, &right, &up_left, &up_right,
+                        &down_left, &down_right);
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
+                                   &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
     } else if (num == 225 || num == 226) {
         /* WorldGen.cs 61784-61788 Hive and Lihzahrd Brick TileMergeAttempt(-2, Mud). */
         tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,

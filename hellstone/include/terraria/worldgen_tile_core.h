@@ -53,6 +53,10 @@
  * (WorldGen.cs 61251-61271). Pass 90 adds TileFrame of
  * vines (WorldGen.cs 64300-64374), CheckPot destroy under gen
  * (40989-41139), and CheckJunglePlant 233/236/238 (33200-33326).
+ * Pass 106 adds TileFrame of mushroom stem 72 (WorldGen.cs 61101-61134),
+ * palm 323 CheckPalmTree (61164-61166 / 39118-39163), geyser 461 with
+ * 373-375 CheckDangler (61290-61298), living mahogany 383 / leaves 384
+ * (61848-61852), and CheckSuper 485's post-destroy TileFrame (33565-33570).
  *
  * Wall framing stays in wall_frame.c. Liquid.AddWater stays in pass-15
  * support. Unsupported frame or placement paths return

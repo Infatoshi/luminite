@@ -88,6 +88,7 @@
 #include "terraria/worldgen_pass_101_lihzahrd_altars.h"
 #include "terraria/worldgen_pass_103_water_plants.h"
 #include "terraria/worldgen_pass_105_remove_broken_traps.h"
+#include "terraria/worldgen_pass_106_final_cleanup.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -695,6 +696,7 @@ static void ensure_table(void)
     g_table[100].fn = tr_worldgen_pass_100_tile_cleanup;
     g_table[103].fn = tr_worldgen_pass_103_water_plants;
     g_table[105].fn = tr_worldgen_pass_105_remove_broken_traps;
+    g_table[106].fn = tr_worldgen_pass_106_final_cleanup;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;
