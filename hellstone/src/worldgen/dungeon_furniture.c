@@ -13,6 +13,7 @@
 #include "terraria/tables/wall_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/worldgen_buried_chest.h"
 
 
 enum {
@@ -315,25 +316,20 @@ static int conv_i32(double x, int32_t *out)
     return TR_WG_OK;
 }
 
-/* INTEGRATE: replace with Chest.CreateChest */
-static int create_chest(tr_worldgen_dungeon_furniture_workspace_t *ws,
-                        int32_t x, int32_t y, int *ok)
+/* Chest.CreateChest. WorldGen.Place3x2 37089-37091. Dressers occupy
+ * Main.chest; the furniture workspace counter is not Main.chest. */
+static int create_chest(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int *ok)
 {
-    int32_t cap;
+    int32_t index = -1;
+    int rc;
 
-    (void)x;
-    (void)y;
-    cap = ws->chest_cap;
-    if (cap <= 0)
-        cap = TR_DF_CHEST_CAP;
-    if (ws->chest_count < 0)
+    *ok = 0;
+    if (sim == NULL || sim->chests == NULL)
         return TR_WG_ERR_INVAL;
-    if (ws->chest_count >= cap) {
-        *ok = 0;
-        return TR_WG_OK;
-    }
-    ws->chest_count = cs_add(ws->chest_count, 1);
-    *ok = 1;
+    rc = tr_worldgen_create_chest(sim->chests, x, y, -1, &index);
+    if (rc != TR_WG_OK)
+        return rc;
+    *ok = index >= 0;
     return TR_WG_OK;
 }
 
@@ -682,6 +678,7 @@ static int place_3x2(tr_worldgen_sim_t *sim,
     size_t id;
     int16_t num2;
 
+    (void)ws;
     if (x < 5 || x > cs_sub(max_x(sim), 5) || y < 5
         || y > cs_sub(max_y(sim), 5))
         return TR_WG_OK;
@@ -700,7 +697,7 @@ static int place_3x2(tr_worldgen_sim_t *sim,
     if (tr_tile_sets_basic_dresser((int32_t)type)) {
         int ok = 0;
 
-        rc = create_chest(ws, cs_sub(x, 1), cs_sub(y, 1), &ok);
+        rc = create_chest(sim, cs_sub(x, 1), cs_sub(y, 1), &ok);
         if (rc != TR_WG_OK)
             return rc;
         if (!ok)
