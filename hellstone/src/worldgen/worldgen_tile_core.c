@@ -4390,45 +4390,50 @@ static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         return TR_WG_OK;
 
     id = tr_tile_id(w, i, j);
-    num = (type != 487) ? (num + (int32_t)w->state[id].frame_x / 18 * -1)
-                        : (num + (int32_t)w->state[id].frame_x / 18 % 4 * -1);
-    if ((type == 79 || type == 90) && (int32_t)w->state[id].frame_x >= 72)
-        num += 4;
+    {
+        int32_t origin_fx = (int32_t)w->state[id].frame_x;
 
-    num2 = (int32_t)w->state[id].frame_y / 18;
-    while (num2 > 1) {
-        num2 -= 2;
-        num3++;
-    }
-    num2 = j - num2;
-    if (type == 487)
-        num3 = (int32_t)w->state[id].frame_x / 72;
+        num = (type != 487) ? (num + origin_fx / 18 * -1)
+                            : (num + origin_fx / 18 % 4 * -1);
+        /* WorldGen.cs 32139 and 32157: Main.tile[i, j].frameX, not the loop cell. */
+        if ((type == 79 || type == 90) && origin_fx >= 72)
+            num += 4;
 
-    if (!in_array(w, num, num2) || !in_array(w, num + 3, num2 + 2))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        num2 = (int32_t)w->state[id].frame_y / 18;
+        while (num2 > 1) {
+            num2 -= 2;
+            num3++;
+        }
+        num2 = j - num2;
+        if (type == 487)
+            num3 = origin_fx / 72;
 
-    for (k = num; k < num + 4; k++) {
-        for (l = num2; l < num2 + 2; l++) {
-            int32_t num4 = (k - num) * 18;
-            int32_t num5 = (l - num2) * 18;
-            if ((type == 79 || type == 90) && (int32_t)w->state[id].frame_x >= 72)
-                num4 = (k - num + 4) * 18;
-            if (type == 487)
-                num4 += num3 * 72;
-            else
-                num5 += num3 * 36;
+        if (!in_array(w, num, num2) || !in_array(w, num + 3, num2 + 2))
+            return TR_WG_ERR_UNIMPLEMENTED;
 
-            id = tr_tile_id(w, k, l);
-            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
-                || (int32_t)w->state[id].frame_x != num4
-                || (int32_t)w->state[id].frame_y != num5)
+        for (k = num; k < num + 4; k++) {
+            for (l = num2; l < num2 + 2; l++) {
+                int32_t num4 = (k - num) * 18;
+                int32_t num5 = (l - num2) * 18;
+                if ((type == 79 || type == 90) && origin_fx >= 72)
+                    num4 = (k - num + 4) * 18;
+                if (type == 487)
+                    num4 += num3 * 72;
+                else
+                    num5 += num3 * 36;
+
+                id = tr_tile_id(w, k, l);
+                if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                    || (int32_t)w->state[id].frame_x != num4
+                    || (int32_t)w->state[id].frame_y != num5)
+                    flag = 1;
+            }
+
+            id = tr_tile_id(w, k, num2 + 2);
+            if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 2)
+                && (!active_at(w, id) || !is_platform((int32_t)w->tile_type[id])))
                 flag = 1;
         }
-
-        id = tr_tile_id(w, k, num2 + 2);
-        if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 2)
-            && (!active_at(w, id) || !is_platform((int32_t)w->tile_type[id])))
-            flag = 1;
     }
 
     if (!flag)
