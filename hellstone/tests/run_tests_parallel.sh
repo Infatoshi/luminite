@@ -127,6 +127,7 @@ cases=(
     "worldgen_pass_082_sunflowers|root|worldgen_pass_082_sunflowers_test"
     "worldgen_pass_083_planting_trees|root|worldgen_pass_083_planting_trees_test"
     "worldgen_pass_084_herbs|root|worldgen_pass_084_herbs_test"
+    "worldgen_pass_085_dye_plants|root|worldgen_pass_085_dye_plants_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
     "worldgen_pass_059_statues|root|worldgen_pass_059_statues_test"

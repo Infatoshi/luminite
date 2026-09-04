@@ -21,6 +21,7 @@ enum {
     SITE_PT_POT_FRAME = 5727,
     SITE_PT_SUNFLOWER_STYLE = 5728,
     SITE_PT_SUNFLOWER_RAND = 5729,
+    SITE_TF_MOSS_VAR = 5730,
     TR_TILE_CLOSED_DOOR = 10,
     TR_TILE_CLAY = 40,
     TR_TILE_MUD = 59,
@@ -392,18 +393,16 @@ static int is_supported_frame_center(int32_t type)
      * ash/HellSpecial/ash-grass branch at 61762. Listed extra centers:
      * cobweb 51, HellSpecial 58/75/76 (61759), silt 123, thin ice 162
      * (61818), IcesSlush 163/164/200/224 (61815), living wood 191 / leaves
-     * 192 (61840-61845). Snow 147 and ice 161 are already desert-frame. */
-    /* WorldGen.cs 60252 TileFrame and 59551 RangeFrame. Types 56 (obsidian)
-     * and 57 (ash) take the merge-tile path; 56 is tileMergeDirt, 57 is the
-     * ash/HellSpecial/ash-grass branch at 61762. Listed extra centers:
-     * cobweb 51, HellSpecial 58/75/76 (61759), silt 123, thin ice 162
-     * (61818), IcesSlush 163/164/200/224 (61815), living wood 191 / leaves
      * 192 (61840-61845). Snow 147 and ice 161 are already desert-frame.
      * Hive 225 / lihzard 226 / honey 229: WorldGen.cs 61784-61787 and the
-     * generic merge path for 229 (HoneyPatchBiome SetTile).
+     * generic merge path for 229 (HoneyPatchBiome SetTile). Moss blocks
+     * and moss brick take the merge path when SquareTileFrame visits them
+     * as neighbors of PlaceTile 227. Type 5 trees are frameImportant and
+     * dispatch to CheckTree.
      * All Main.tileFrameImportant centers (furniture, multitiles, torches,
      * platforms, pots) exit at WorldGen.cs 61305 without block framing. */
     return is_desert_frame_type(type) || tr_tile_is_stone(type)
+        || is_moss(type) || is_moss_brick(type)
         || tr_tile_is_ore(type) || type == 668 || type == TR_TILE_MARBLE
         || type == TR_TILE_GRANITE || type == 56 || type == 57
         || type == 633 || type == 51 || type == 58
@@ -2486,16 +2485,18 @@ static int check_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
     tr_world_t *w = sim->world;
     int allow;
 
+    /* WorldGen.cs 30712-30721 Check1x1. Type 624 Abigail extra ground
+     * test is unused by pass 85 (glow tulip 656). */
     (void)type;
     if (sim->destroy_object)
         return TR_WG_OK;
     if (!in_array(w, x, y + 1))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_OK;
     allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1);
     if (allow < 0)
-        return TR_WG_ERR_UNIMPLEMENTED;
+        return allow;
     if (!allow)
-        return TR_WG_ERR_UNIMPLEMENTED;
+        return tr_worldgen_kill_tile_basic(sim, x, y);
     return TR_WG_OK;
 }
 
@@ -4472,6 +4473,268 @@ static int is_tile_solid_not_top(const tr_worldgen_sim_t *sim, int32_t type)
     return !tr_worldgen_tbl_solid_top(type);
 }
 
+/* WorldGen.cs 38709-38725 CheckDye */
+static int check_dye(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t style;
+    int solid;
+
+    if (!in_array(w, x, y))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    style = (int32_t)w->state[id].frame_x / 34;
+    switch (style) {
+    case 7:
+        solid = tr_worldgen_solid_tile(sim, x, y - 1, 0);
+        if (solid < 0)
+            return solid;
+        if (!solid)
+            return tr_worldgen_kill_tile_basic(sim, x, y);
+        break;
+    case 6:
+        if (!in_array(w, x, y + 1))
+            return tr_worldgen_kill_tile_basic(sim, x, y);
+        {
+            size_t down = tr_tile_id(w, x, y + 1);
+            if (!nactive_at(w, down) || w->tile_type[down] != 80u)
+                return tr_worldgen_kill_tile_basic(sim, x, y);
+        }
+        break;
+    default:
+        solid = tr_worldgen_solid_tile(sim, x, y + 1, 0);
+        if (solid < 0)
+            return solid;
+        if (!solid)
+            return tr_worldgen_kill_tile_basic(sim, x, y);
+        break;
+    }
+    return TR_WG_OK;
+}
+
+/* WorldGen.cs 59641-59747 PlantCheck */
+static int plant_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    int32_t mx = max_x(sim);
+    int32_t my = max_y(sim);
+    int32_t i, j;
+    int32_t num = -1;
+    int32_t num2;
+    size_t id;
+    int flag;
+
+    x = clamp_i32(x, 1, mx - 2);
+    y = clamp_i32(y, 1, my - 2);
+    for (i = x - 1; i <= x + 1; i++) {
+        for (j = y - 1; j <= y + 1; j++) {
+            if (!in_array(w, i, j))
+                return TR_WG_OK;
+        }
+    }
+
+    id = tr_tile_id(w, x, y);
+    num2 = (int32_t)w->tile_type[id];
+    if (y + 1 >= my)
+        num = num2;
+
+    if (y + 1 < my && in_array(w, x, y + 1)) {
+        size_t down = tr_tile_id(w, x, y + 1);
+
+        if (nactive_at(w, down) && !half_at(w, down) && slope_at(w, down) == 0)
+            num = (int32_t)w->tile_type[down];
+    }
+
+    if ((num2 != 3 || num == 2 || num == 477 || num == 78 || num == 380
+         || num == 579)
+        && (num2 != 73 || num == 2 || num == 477 || num == 78 || num == 380
+            || num == 579)
+        && (num2 != 24 || num == 23 || num == 661)
+        && (num2 != 61 || num == 60)
+        && (num2 != 74 || num == 60)
+        && (num2 != 71 || num == 70)
+        && (num2 != 110 || num == 109 || num == 492)
+        && (num2 != 113 || num == 109 || num == 492)
+        && (num2 != 201 || num == 199 || num == 662)
+        && (num2 != 637 || num == 633))
+        return TR_WG_OK;
+
+    flag = 0;
+    if (num2 == 3 || num2 == 110 || num2 == 24)
+        flag = (w->state[id].frame_x == 144);
+    if (num2 == 201)
+        flag = (w->state[id].frame_x == 270);
+
+    if ((num2 == 3 || num2 == 73) && num != 2 && num != 477
+        && w->state[id].frame_x >= 162)
+        w->state[id].frame_x = 126;
+    if (num2 == 74 && num != 60 && w->state[id].frame_x >= 162)
+        w->state[id].frame_x = 126;
+
+    switch (num) {
+    case 23:
+    case 661:
+        num2 = 24;
+        if (w->state[id].frame_x >= 162)
+            w->state[id].frame_x = 126;
+        break;
+    case 2:
+    case 477:
+        num2 = (num2 != 113) ? 3 : 73;
+        break;
+    case 109:
+    case 492:
+        num2 = (num2 != 73) ? 110 : 113;
+        break;
+    case 199:
+    case 662:
+        num2 = 201;
+        break;
+    case 60:
+        num2 = 61;
+        while (w->state[id].frame_x > 126)
+            w->state[id].frame_x = (int16_t)(w->state[id].frame_x - 126);
+        break;
+    case 70:
+        num2 = 71;
+        while (w->state[id].frame_x > 72)
+            w->state[id].frame_x = (int16_t)(w->state[id].frame_x - 72);
+        break;
+    default:
+        break;
+    }
+
+    if (num2 != (int32_t)w->tile_type[id]) {
+        w->tile_type[id] = (uint16_t)num2;
+        if (flag) {
+            w->state[id].frame_x = 144;
+            if (num2 == 201)
+                w->state[id].frame_x = 270;
+        }
+        return TR_WG_OK;
+    }
+    return tr_worldgen_kill_tile_basic(sim, x, y);
+}
+
+/* WorldGen.cs 60187-60226 GetTileMossColor */
+static int32_t get_tile_moss_color(int32_t tile_type)
+{
+    switch (tile_type) {
+    case 179:
+    case 512:
+        return 0;
+    case 180:
+    case 513:
+        return 1;
+    case 181:
+    case 514:
+        return 2;
+    case 182:
+    case 515:
+        return 3;
+    case 183:
+    case 516:
+        return 4;
+    case 381:
+    case 517:
+        return 5;
+    case 534:
+    case 535:
+        return 6;
+    case 536:
+    case 537:
+        return 7;
+    case 539:
+    case 540:
+        return 8;
+    case 625:
+    case 626:
+        return 9;
+    case 627:
+    case 628:
+        return 10;
+    default:
+        return -1;
+    }
+}
+
+/* WorldGen.cs 60451-60497 TileFrame case 184 (hanging moss). */
+static int frame_moss_184(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num10 = -1;
+    int32_t num11 = -1;
+    int32_t num12 = -1;
+    int32_t num13 = -1;
+    int16_t num14;
+    int32_t color;
+
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+
+    if (in_array(w, i, j - 1)) {
+        size_t up = tr_tile_id(w, i, j - 1);
+        int32_t sl = slope_at(w, up);
+
+        if (active_at(w, up) && !(sl == 3 || sl == 4))
+            num11 = (int32_t)w->tile_type[up];
+    }
+    if (in_array(w, i, j + 1)) {
+        size_t down = tr_tile_id(w, i, j + 1);
+        int32_t sl = slope_at(w, down);
+
+        if (active_at(w, down) && !half_at(w, down) && !(sl == 1 || sl == 2))
+            num10 = (int32_t)w->tile_type[down];
+    }
+    if (in_array(w, i - 1, j)) {
+        size_t left = tr_tile_id(w, i - 1, j);
+
+        if (active_at(w, left))
+            num12 = (int32_t)w->tile_type[left];
+    }
+    if (in_array(w, i + 1, j)) {
+        size_t right = tr_tile_id(w, i + 1, j);
+
+        if (active_at(w, right))
+            num13 = (int32_t)w->tile_type[right];
+    }
+
+    num14 = (int16_t)(tr_rng_next_max(&sim->gen_rand, 3, SITE_TF_MOSS_VAR) * 18);
+    color = (num10 >= 0) ? get_tile_moss_color(num10) : -1;
+    if (num10 >= 0 && color != -1) {
+        w->state[id].frame_x = (int16_t)(22 * color);
+        if (w->state[id].frame_y < 0 || w->state[id].frame_y > 36)
+            w->state[id].frame_y = num14;
+    } else {
+        color = (num11 >= 0) ? get_tile_moss_color(num11) : -1;
+        if (num11 >= 0 && color != -1) {
+            w->state[id].frame_x = (int16_t)(22 * color);
+            if (w->state[id].frame_y < 54 || w->state[id].frame_y > 90)
+                w->state[id].frame_y = (int16_t)(54 + num14);
+        } else {
+            color = (num12 >= 0) ? get_tile_moss_color(num12) : -1;
+            if (num12 >= 0 && color != -1) {
+                w->state[id].frame_x = (int16_t)(22 * color);
+                if (w->state[id].frame_y < 108 || w->state[id].frame_y > 144)
+                    w->state[id].frame_y = (int16_t)(108 + num14);
+            } else {
+                color = (num13 >= 0) ? get_tile_moss_color(num13) : -1;
+                if (num13 >= 0 && color != -1) {
+                    w->state[id].frame_x = (int16_t)(22 * color);
+                    if (w->state[id].frame_y < 162 || w->state[id].frame_y > 198)
+                        w->state[id].frame_y = (int16_t)(162 + num14);
+                } else {
+                    return tr_worldgen_kill_tile_basic(sim, i, j);
+                }
+            }
+        }
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs TileFrame 60401-60449, case 178. */
 static int check_exposed_gem(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
@@ -4551,34 +4814,27 @@ static int check_exposed_gem(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     return TR_WG_OK;
 }
 
-static void set_tree_frame_num(tr_world_t *w, size_t id, int32_t fn,
-                               int16_t x0, int16_t y0, int16_t y1, int16_t y2)
+static void set_tree_frame_num(tr_world_t *w, size_t id, int32_t fn, int16_t x0,
+                               int16_t y0, int16_t y1, int16_t y2)
 {
     w->state[id].frame_x = x0;
     if (fn == 0)
         w->state[id].frame_y = y0;
     else if (fn == 1)
         w->state[id].frame_y = y1;
-    else if (fn == 2)
+    else
         w->state[id].frame_y = y2;
 }
 
-static inline int is_valid_tree_ground(int32_t type)
-{
-    return type == 2 || type == 23 || type == 60 || type == 70 || type == 109
-        || type == 147 || type == 199 || type == 477 || type == 492
-        || type == 661 || type == 662;
-}
-
-/* WorldGen.cs 39474-39824 CheckTree */
 static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
-                      int32_t i, int32_t j)
+                      int32_t x, int32_t y)
 {
+    /* WorldGen.cs 39474-39816 CheckTree */
     tr_world_t *w = sim->world;
     size_t id;
     int32_t type;
-    int16_t old_x;
-    int16_t old_y;
+    int32_t frame_x;
+    int32_t frame_y;
     int32_t num = -1;
     int32_t num2 = -1;
     int32_t num3 = -1;
@@ -4589,24 +4845,24 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     int32_t fn;
     int rc;
 
-    if (!in_array(w, i, j))
+    if (!in_array(w, x, y))
         return TR_WG_OK;
-    id = tr_tile_id(w, i, j);
+    id = tr_tile_id(w, x, y);
     type = (int32_t)w->tile_type[id];
-    old_x = w->state[id].frame_x;
-    old_y = w->state[id].frame_y;
+    frame_x = (int32_t)w->state[id].frame_x;
+    frame_y = (int32_t)w->state[id].frame_y;
     fn = frame_number_at(w, id);
+    if (in_array(w, x - 1, y) && active_at(w, tr_tile_id(w, x - 1, y)))
+        num2 = (int32_t)w->tile_type[tr_tile_id(w, x - 1, y)];
+    if (in_array(w, x + 1, y) && active_at(w, tr_tile_id(w, x + 1, y)))
+        num3 = (int32_t)w->tile_type[tr_tile_id(w, x + 1, y)];
+    if (in_array(w, x, y - 1) && active_at(w, tr_tile_id(w, x, y - 1)))
+        num = (int32_t)w->tile_type[tr_tile_id(w, x, y - 1)];
+    if (in_array(w, x, y + 1) && active_at(w, tr_tile_id(w, x, y + 1)))
+        num4 = (int32_t)w->tile_type[tr_tile_id(w, x, y + 1)];
 
-    if (in_array(w, cs_sub(i, 1), j) && active_at(w, tr_tile_id(w, cs_sub(i, 1), j)))
-        num2 = (int32_t)w->tile_type[tr_tile_id(w, cs_sub(i, 1), j)];
-    if (in_array(w, cs_add(i, 1), j) && active_at(w, tr_tile_id(w, cs_add(i, 1), j)))
-        num3 = (int32_t)w->tile_type[tr_tile_id(w, cs_add(i, 1), j)];
-    if (in_array(w, i, cs_sub(j, 1)) && active_at(w, tr_tile_id(w, i, cs_sub(j, 1))))
-        num = (int32_t)w->tile_type[tr_tile_id(w, i, cs_sub(j, 1))];
-    if (in_array(w, i, cs_add(j, 1)) && active_at(w, tr_tile_id(w, i, cs_add(j, 1))))
-        num4 = (int32_t)w->tile_type[tr_tile_id(w, i, cs_add(j, 1))];
-
-    if (is_valid_tree_ground(num4))
+    if (num4 == 23 || num4 == 661 || num4 == 477 || num4 == 60 || num4 == 70
+        || num4 == 109 || num4 == 147 || num4 == 199 || num4 == 662 || num4 == 492)
         num4 = 2;
 
     flag = (num4 == 2);
@@ -4614,23 +4870,21 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     flag3 = (num2 == type);
 
     if (!flag && num4 != type
-        && ((w->state[id].frame_x == 0 && w->state[id].frame_y <= 130)
-            || (w->state[id].frame_x == 22 && w->state[id].frame_y <= 130)
-            || (w->state[id].frame_x == 44 && w->state[id].frame_y <= 130))) {
-        rc = tr_worldgen_kill_tile_basic(sim, i, j);
+        && ((frame_x == 0 && frame_y <= 130) || (frame_x == 22 && frame_y <= 130)
+            || (frame_x == 44 && frame_y <= 130))) {
+        rc = tr_worldgen_kill_tile_basic(sim, x, y);
         if (rc < 0)
             return rc;
     }
-
     if (w->state[id].frame_x >= 22 && w->state[id].frame_x <= 44
         && w->state[id].frame_y >= 132 && w->state[id].frame_y <= 176) {
         if (!flag) {
-            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            rc = tr_worldgen_kill_tile_basic(sim, x, y);
             if (rc < 0)
                 return rc;
         } else if (!(w->state[id].frame_x == 22 && flag3)
                    && !(w->state[id].frame_x == 44 && flag2)) {
-            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            rc = tr_worldgen_kill_tile_basic(sim, x, y);
             if (rc < 0)
                 return rc;
         }
@@ -4651,12 +4905,11 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         else
             set_tree_frame_num(w, id, fn, 0, 0, 22, 44);
     }
-
     if (w->state[id].frame_y >= 132 && w->state[id].frame_y <= 176
         && (w->state[id].frame_x == 0 || w->state[id].frame_x == 66
             || w->state[id].frame_x == 88)) {
         if (!flag) {
-            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            rc = tr_worldgen_kill_tile_basic(sim, x, y);
             if (rc < 0)
                 return rc;
         }
@@ -4669,7 +4922,6 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         else
             set_tree_frame_num(w, id, fn, 88, 132, 154, 176);
     }
-
     {
         int16_t fx = w->state[id].frame_x;
         int16_t fy = w->state[id].frame_y;
@@ -4677,19 +4929,19 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         if ((fx == 66 && (fy == 0 || fy == 22 || fy == 44))
             || (fx == 44 && (fy == 198 || fy == 220 || fy == 242))) {
             if (!flag2) {
-                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                rc = tr_worldgen_kill_tile_basic(sim, x, y);
                 if (rc < 0)
                     return rc;
             }
         } else if ((fx == 88 && (fy == 66 || fy == 88 || fy == 110))
                    || (fx == 66 && (fy == 198 || fy == 220 || fy == 242))) {
             if (!flag3) {
-                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                rc = tr_worldgen_kill_tile_basic(sim, x, y);
                 if (rc < 0)
                     return rc;
             }
         } else if (num4 == -1 || num4 == 23) {
-            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            rc = tr_worldgen_kill_tile_basic(sim, x, y);
             if (rc < 0)
                 return rc;
         } else if (num != type && fy < 198
@@ -4714,9 +4966,24 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             }
         }
     }
-
-    return maybe_reframe_cardinals(sim, ctx, i, j, old_x, old_y,
-                                   w->state[id].frame_x, w->state[id].frame_y);
+    if ((w->state[id].frame_x != (int16_t)frame_x
+         && w->state[id].frame_y != (int16_t)frame_y)
+        && frame_x >= 0 && frame_y >= 0) {
+        rc = tr_worldgen_tile_frame(sim, x - 1, y, 0);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_worldgen_tile_frame(sim, x + 1, y, 0);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_worldgen_tile_frame(sim, x, y - 1, 0);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_worldgen_tile_frame(sim, x, y + 1, 0);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    (void)ctx;
+    return TR_WG_OK;
 }
 
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
@@ -4793,10 +5060,23 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         if (is_platform(num))
             return frame_platform(sim, i, j);
         switch (num) {
-        case 4:
-            return check_torch(sim, i, j);
         case 5:
             return check_tree(sim, ctx, i, j);
+        case 3:
+        case 24:
+        case 61:
+        case 71:
+        case 73:
+        case 74:
+        case 110:
+        case 113:
+        case 201:
+        case 637:
+            return plant_check(sim, i, j);
+        case 184:
+            return frame_moss_184(sim, i, j);
+        case 4:
+            return check_torch(sim, i, j);
         case 10:
             return check_door_closed(sim, i, j, num);
         case 11:
@@ -4949,6 +5229,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 485:
             return check_super_485(sim, i, j);
         case 135:
+        case 656:
             return check_1x1(sim, i, j, num);
         case 137:
             return TR_WG_OK;
@@ -4971,7 +5252,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 83:
         case 84:
             return check_alch(sim, i, j);
+        case 227:
+            return check_dye(sim, i, j);
         default:
+            /* WorldGen.cs 61096-61098: Main.tileAlch types CheckAlch. */
+            if (tr_tile_sets_main_tile_alch(num))
+                return check_alch(sim, i, j);
             /* WorldGen.cs 60300-61305 dispatch the other frameImportant
              * types to their Check* helpers (trees, doors, chests, signs,
              * 3x3, 6x3, ...). Those are not ported yet: fail closed. */
@@ -5355,6 +5641,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                                    &down, &left, &right, &up_left, &up_right,
                                    &down_left, &down_right);
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MOSS_BRICK, &up,
+                                   &down, &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
+    } else if (is_moss(num) || is_moss_brick(num)) {
+        /* WorldGen.cs 61901-61903 moss / moss-brick TileMergeAttempt Dirt. */
+        tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_DIRT_SET, &up,
                                    &down, &left, &right, &up_left, &up_right,
                                    &down_left, &down_right);
     }
@@ -5749,6 +6040,33 @@ static int place_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+static int has_valid_ground_for_glow_tulip_below_spot(tr_worldgen_sim_t *sim,
+                                                     int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    int32_t max_x = sim->identity.max_tiles_x;
+    int32_t max_y = sim->identity.max_tiles_y;
+    size_t id_dn;
+    int32_t type;
+
+    if (x < 2 || x >= max_x - 2 || y < 2 || y >= max_y - 2)
+        return 0;
+    if (!in_array(w, x, y + 1))
+        return 0;
+    id_dn = tr_tile_id(w, x, y + 1);
+    if (!active_at(w, id_dn))
+        return 0;
+    type = (int32_t)w->tile_type[id_dn];
+    if (type < 0 || type >= TR_TILE_ID_COUNT)
+        return 0;
+    if (type != 0 && type != 70 && type != 633 && type != 59 && type != 225
+        && !tr_tile_sets_conversion_grass(type)
+        && !tr_tile_sets_conversion_stone(type)
+        && !is_moss(type))
+        return 0;
+    return tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1) > 0;
+}
+
 static int place_tile_type_supported(int32_t num)
 {
     switch (num) {
@@ -5769,9 +6087,11 @@ static int place_tile_type_supported(int32_t num)
     case 137:
     case 162:
     case 178:
+    case 227:
     case 240:
     case 304:
     case 469:
+    case 656:
         return 1;
     case 105:
     case 349:
@@ -5798,6 +6118,91 @@ static void reset_half_brick_placement_attempt(tr_world_t *w, size_t id,
     set_half(w, id, 0);
     w->state[id].frame_y = 0;
     w->state[id].frame_x = 0;
+}
+
+/* WorldGen.cs 38814-38870 PlaceDye */
+static int place_dye(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t style)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int flag = 0;
+    int solid;
+
+    if (!in_array(w, x, y) || !in_array(w, x, y + 1) || !in_array(w, x, y - 1))
+        return 0;
+
+    id = tr_tile_id(w, x, y);
+
+    if (style == 7) {
+        size_t id_dn = tr_tile_id(w, x, y + 1);
+        if (active_at(w, id_dn)) {
+            uint16_t t = w->tile_type[id_dn];
+            if (t != 3 && t != 51 && t != 61 && t != 73 && t != 74 && t != 184)
+                return 0;
+        }
+
+        solid = tr_worldgen_solid_tile(sim, x, y - 1, 0);
+        if (solid < 0)
+            return solid;
+        if (solid && !active_at(w, id_dn))
+            flag = 1;
+    } else {
+        size_t id_up = tr_tile_id(w, x, y - 1);
+        if (active_at(w, id_up)) {
+            uint16_t t = w->tile_type[id_up];
+            if (t != 3 && t != 51 && t != 61 && t != 73 && t != 74 && t != 184)
+                return 0;
+        }
+
+        if (style == 6) {
+            size_t id_dn = tr_tile_id(w, x, y + 1);
+            if (in_array(w, x - 1, y + 1) && in_array(w, x + 1, y + 1)) {
+                if (nactive_at(w, id_dn) && w->tile_type[id_dn] == 80
+                    && !active_at(w, tr_tile_id(w, x - 1, y + 1))
+                    && !active_at(w, tr_tile_id(w, x + 1, y + 1)))
+                    flag = 1;
+            }
+        } else {
+            solid = tr_worldgen_solid_tile(sim, x, y + 1, 0);
+            if (solid < 0)
+                return solid;
+            if (solid && !active_at(w, id_up)) {
+                switch (style) {
+                case 5:
+                    if (w->liquid[id].amount == 255
+                        && (w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == 0)
+                        flag = 1;
+                    break;
+                case 8:
+                case 9:
+                case 10:
+                case 11:
+                    flag = 1;
+                    break;
+                default:
+                    if (w->liquid[id].amount != 0)
+                        break;
+                    if (style == 3 || style == 4) {
+                        if (w->wall_type[id] == 0)
+                            flag = 1;
+                    } else {
+                        flag = 1;
+                    }
+                    break;
+                }
+            }
+        }
+    }
+
+    if (flag) {
+        w->tile_type[id] = 227;
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        set_half(w, id, 0);
+        set_slope(w, id, 0);
+        w->state[id].frame_y = 0;
+        w->state[id].frame_x = (int16_t)(34 * style);
+    }
+    return 0;
 }
 
 int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
@@ -5952,6 +6357,26 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
         if (rc < 0)
             return rc;
+        break;
+    case 227:
+        placed = place_dye(sim, i, j, style);
+        if (placed < 0)
+            return placed;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 656:
+        if ((!active_at(w, id) || tr_tile_sets_main_tile_cut((int32_t)w->tile_type[id])
+             || tr_tile_sets_breakable_when_placing((int32_t)w->tile_type[id]))
+            && has_valid_ground_for_glow_tulip_below_spot(sim, i, j)) {
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = 656;
+            set_half(w, id, 0);
+            set_slope(w, id, 0);
+            w->state[id].frame_x = 0;
+            w->state[id].frame_y = 0;
+        }
         break;
     case 484:
         rc = place_2x2(sim, i, j, 484, 0);
