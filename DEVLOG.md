@@ -1305,3 +1305,43 @@ Anvil in tmux (11 from-scratch hunts launched at once, one clone each;
 9 exact on the first attempt, 102 and 104 exact on a second attempt fed the
 first attempt's first-divergence evidence). Next: P2 world matrix captures
 and gates, and the type B timing defect.
+
+## 2026-09-04 evening: waves 13 to 15, tick budget fixed, P2 crimson exact
+
+Promoted in two steps, each cherry-picked onto canonical after an
+independent gate run from the candidate tree and a make test from canonical:
+wave 13 (18df661: tick-accept-fast speedup, crimson small world exact) and
+wave 15 (e47e47b: NPC AI styles 3 and 2, projectile AI style 1). Head is
+pushed to main; the Mac and gamer checkouts are synced.
+
+Tick (type B). The 2 s budget defect from GOAL.md section 7 is closed
+(e7a66d0). tick-accept-fast decoded and hashed collections.bin twice and
+scanned collection names quadratically for duplicates; it now hashes once
+through EVP SHA-256, interns names, and compares pack digests. The seven step
+fixtures run in 0.13 to 1.5 s wall. Ported for type B replay: NPC AI style 3
+fighters (06f4336), NPC AI style 2 floating eyes (317d21f), projectile AI
+style 1 arrows (e47e47b), each with its own scenario fixture under
+out/cs/tick/ and a lane target (tick-accept-npc-style3, npc-style2,
+proj-style1). The oracle harness grew strip patch 0044 (spawn.projectile
+takes a velocity in the scenario conf, Lighting.Initialize runs in
+BootEngine and the step oracle); the fixture identity now records tick
+source sha 0748745c. The cs/strip series is 0001 to 0044 on all three hosts;
+the private archive path named in docs/BOOTSTRAP.md does not exist on any
+of them, so cs/strip (gitignored) is the only copy.
+
+Worldgen (type A), P2 crimson. The crimson small world (same standard conf,
+world.evil = crimson) is exact for the serial prefix [0,107) and every
+isolated pass; the 108 crimson accept confs live next to the standard ones
+under out/hellstone/accept/. Three fixes: CrimVein needed WorldGen.heartPos
+bound (3fad24a); the WorldGen.merge* statics survive an inactive TileFrame,
+so the tile core seeds them from the sim instead of clearing (959a6f3,
+WorldGen.cs 821 and 61529); WaterCheck kills lanterns in lava because
+TileObjectData.CheckLavaDeath goes through GetTileData and a type 42 tile
+with StyleMultiplier 1 resolves the addAlternate(0) LavaDeath=true template
+(18df661, ObjectData.cs 5005-5059).
+
+In flight: medium world 6400x1800 (six commits, exact [0,107) in its lane,
+integrator resolving a WaterCheck conflict with 18df661), tenth anniversary
+secret seed (isolated fails left at passes 50, 98, 102), type E tape runner
+(native runner plus idle-64 ported, tape-e1 chasing the world phase through
+the worldgen tile core).
