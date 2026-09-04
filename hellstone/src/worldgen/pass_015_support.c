@@ -575,8 +575,16 @@ static int tile_solid(const tr_worldgen_sim_t *sim, int32_t type)
     return in_tbl(k_tile_solid, type);
 }
 
-static int tile_solid_top(int32_t type)
+static int tile_solid_top(const tr_worldgen_sim_t *sim, int32_t type)
 {
+    /* Liquid.AddWater / KillTile read Main.tileSolidTop, not a snapshot. */
+    if (type < 0)
+        return 0;
+    if (sim != NULL && sim->tile_solid_top != NULL && sim->tile_solid_top_len > 0) {
+        if (type >= sim->tile_solid_top_len)
+            return -1;
+        return sim->tile_solid_top[type] != 0;
+    }
     return in_tbl(k_tile_solid_top, type);
 }
 
@@ -1170,17 +1178,30 @@ int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     id = tr_tile_id(w, x, y);
     if ((w->liquid[id].flags & TR_LIQUID_CHECKING) != 0)
         return TR_WG15_OK;
-    if (x >= w->width - 5 || y >= w->height - 5 || x < 5 || y < 5)
-        return TR_WG15_OK;
+    /* Liquid.cs 911: x >= Main.maxTilesX - 5 / y >= Main.maxTilesY - 5. */
+    {
+        int32_t mx = (sim->identity.max_tiles_x > 0) ? sim->identity.max_tiles_x
+                                                     : w->width;
+        int32_t my = (sim->identity.max_tiles_y > 0) ? sim->identity.max_tiles_y
+                                                     : w->height;
+
+        if (x >= mx - 5 || y >= my - 5 || x < 5 || y < 5)
+            return TR_WG15_OK;
+    }
     if (w->liquid[id].amount == 0)
         return TR_WG15_OK;
 
     type = (int32_t)w->tile_type[id];
     if (nactive_at(w, id) && type != TR_TILE_POOP) {
+        int stop;
+
         solid = tile_solid(sim, type);
         if (solid < 0)
             return TR_WG15_CS_EXCEPTION;
-        if (solid && !tile_solid_top(type))
+        stop = tile_solid_top(sim, type);
+        if (stop < 0)
+            return TR_WG15_CS_EXCEPTION;
+        if (solid && !stop)
             return TR_WG15_OK;
     }
 
@@ -2084,9 +2105,15 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     solid = tile_solid(sim, type);
     if (solid < 0)
         return TR_WG_CS_EXCEPTION;
-    if (!solid && !tile_solid_top(type)) {
-        *src = 0;
-        return TR_WG15_OK;
+    {
+        int stop = tile_solid_top(sim, type);
+
+        if (stop < 0)
+            return TR_WG_CS_EXCEPTION;
+        if (!solid && !stop) {
+            *src = 0;
+            return TR_WG15_OK;
+        }
     }
     if (active_at(w, above)) {
         above_type = (int32_t)w->tile_type[above];

@@ -15,7 +15,6 @@
 #include "terraria/worldgen_pass_050_settle_liquids.h"
 
 #include <math.h>
-#include <stdio.h>
 #include <stdint.h>
 
 #include "terraria/numeric.h"
@@ -279,9 +278,9 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
         /* ObjectData.cs 2330-2344: Style1x2Top LavaDeath true, addSubTile(32, 48)
          * LavaDeath false, plus addAlternate(0) platform hang. CheckLavaDeath(Tile)
          * uses GetTileData (ObjectData.cs 5005-5059): StyleMultiplier 1 makes
-         * num6 always 0, so it returns the Style=0 alternate (LavaDeath true)
-         * after the subtile lookup. addSubTile(32, 48) is not visible to
-         * WaterCheck. WaterDeath stays false. */
+         * num6 always 0, so it returns the Style=0 alternate (LavaDeath true,
+         * CopyFrom shares _alternates) after the subtile lookup. addSubTile(32, 48)
+         * is not visible to WaterCheck. WaterDeath stays false. */
         return lava ? 1 : 0;
     case 87:
     case 88:
@@ -302,11 +301,15 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
         /* Style2xX LavaDeath stays false (ObjectData.cs 1566, 2672, 2831). */
         return 0;
     case 3:
+    case 5:
     case 24:
     case 61:
+    case 62:
     case 71:
+    case 72:
     case 73:
     case 74:
+    case 80:
     case 110:
     case 113:
     case 184:
@@ -314,8 +317,13 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
     case 233:
     case 236:
     case 238:
+    case 323:
     case 637:
-        /* No TOD: ObjectData CheckLavaDeath falls back to Main.tileLavaDeath. */
+        /* No TOD: ObjectData CheckLavaDeath falls back to Main.tileLavaDeath.
+         * Trees 5 (Main.cs 7355), jungle vines 62 (7389), mushroom stem 72
+         * (7393), cactus 80 (7397), palm 323 (7508). WaterCheck on medium
+         * pass 98 KillTile-traces type 5; the default arm treated unknown
+         * frame-important tiles as lava-immune. */
         if (lava)
             return tr_tile_sets_main_tile_lava_death(type);
         return tr_tile_sets_main_tile_water_death(type);
@@ -335,6 +343,17 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
     case 484:
         return 1;
     case 485:
+        return lava ? 1 : 0;
+    case 12:
+    case 639:
+    case 665:
+        /* ObjectData.cs 3938-3943 CopyFrom Style2x2; Style2x2 LavaDeath true
+         * at 3388. WaterCheck CheckLavaDeath(Tile) therefore kills life
+         * crystals in lava. The default arm treated unknown TOD as immune. */
+        return lava ? 1 : 0;
+    case 246:
+        /* ObjectData.cs 4653-4662 CopyFrom Style3x3Wall; LavaDeath true at
+         * 4617. 3x2 wall paintings die in lava. */
         return lava ? 1 : 0;
     default:
         /* Frame-important TOD types not listed: hell/obsidian furniture is
