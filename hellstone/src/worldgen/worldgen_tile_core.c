@@ -5251,148 +5251,6 @@ static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     return TR_WG_OK;
 }
 
-/* WorldGen.cs 33200-33326 CheckJunglePlant. Types 233/236/238. */
-static int check_jungle_plant(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
-                              int32_t type)
-{
-    tr_world_t *w = sim->world;
-    size_t id;
-    int32_t fy;
-    int rc;
-
-    if (sim->destroy_object)
-        return TR_WG_OK;
-    if (!in_array(w, i, j))
-        return TR_WG_CS_EXCEPTION;
-    id = tr_tile_id(w, i, j);
-    fy = (int32_t)w->state[id].frame_y;
-    if (fy >= 36 || type == 236 || type == 238) {
-        int flag = 0;
-        int32_t num = (int32_t)w->state[id].frame_x / 18;
-        int32_t num2 = 0;
-        int32_t num3;
-        int32_t num4;
-        int32_t num5;
-        int32_t k;
-        int32_t l;
-        int32_t n;
-        int32_t num10;
-
-        while (num > 1) {
-            num -= 2;
-            num2++;
-        }
-        num = i - num;
-        num3 = 36;
-        if (type == 236 || type == 238)
-            num3 = 0;
-        for (num4 = fy / 18; num4 > 1; num4 -= 2) {
-        }
-        num4 = j - num4;
-        num5 = num2 * 36;
-        for (k = num; k < num + 2; k++) {
-            for (l = num4; l < num4 + 2; l++) {
-                if (!in_array(w, k, l))
-                    return TR_WG_CS_EXCEPTION;
-                id = tr_tile_id(w, k, l);
-                if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
-                    || (int32_t)w->state[id].frame_x != (k - num) * 18 + num5
-                    || (int32_t)w->state[id].frame_y != (l - num4) * 18 + num3)
-                    flag = 1;
-            }
-            if (!in_array(w, k, num4 + 2))
-                return TR_WG_CS_EXCEPTION;
-            {
-                int solid = tr_worldgen_solid_tile(sim, k, num4 + 2, 0);
-
-                if (solid < 0)
-                    return solid;
-                if (!solid
-                    || (int32_t)w->tile_type[tr_tile_id(w, k, num4 + 2)] != 60)
-                    flag = 1;
-            }
-        }
-        if (!flag)
-            return TR_WG_OK;
-        if (type == 238)
-            return TR_WG_ERR_UNIMPLEMENTED;
-        sim->destroy_object = true;
-        for (n = num; n < num + 2; n++) {
-            for (num10 = num4; num10 < num4 + 2; num10++) {
-                if (!in_array(w, n, num10))
-                    return restore_destroy_object(sim, TR_WG_CS_EXCEPTION);
-                id = tr_tile_id(w, n, num10);
-                if ((int32_t)w->tile_type[id] == type && active_at(w, id)) {
-                    rc = tr_worldgen_kill_tile_basic(sim, n, num10);
-                    if (rc < 0)
-                        return restore_destroy_object(sim, rc);
-                }
-            }
-        }
-        sim->destroy_object = false;
-        return TR_WG_OK;
-    }
-
-    {
-        int flag2 = 0;
-        int32_t num11 = j + (int32_t)w->state[id].frame_y / 18 * -1;
-        int32_t num12 = (int32_t)w->state[id].frame_x / 18;
-        int32_t num13 = 0;
-        int32_t num14;
-        int32_t num15;
-        int32_t num16;
-        int32_t num17;
-        int32_t num18;
-
-        while (num12 > 2) {
-            num12 -= 3;
-            num13++;
-        }
-        num12 = i - num12;
-        num14 = num13 * 54;
-        for (num15 = num12; num15 < num12 + 3; num15++) {
-            for (num16 = num11; num16 < num11 + 2; num16++) {
-                if (!in_array(w, num15, num16))
-                    return TR_WG_CS_EXCEPTION;
-                id = tr_tile_id(w, num15, num16);
-                if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
-                    || (int32_t)w->state[id].frame_x
-                       != (num15 - num12) * 18 + num14
-                    || (int32_t)w->state[id].frame_y != (num16 - num11) * 18)
-                    flag2 = 1;
-            }
-            if (!in_array(w, num15, num11 + 2))
-                return TR_WG_CS_EXCEPTION;
-            {
-                int solid = tr_worldgen_solid_tile(sim, num15, num11 + 2, 0);
-
-                if (solid < 0)
-                    return solid;
-                if (!solid
-                    || (int32_t)w->tile_type[tr_tile_id(w, num15,
-                                                       num11 + 2)] != 60)
-                    flag2 = 1;
-            }
-        }
-        if (!flag2)
-            return TR_WG_OK;
-        sim->destroy_object = true;
-        for (num17 = num12; num17 < num12 + 3; num17++) {
-            for (num18 = num11; num18 < num11 + 3; num18++) {
-                if (!in_array(w, num17, num18))
-                    return restore_destroy_object(sim, TR_WG_CS_EXCEPTION);
-                id = tr_tile_id(w, num17, num18);
-                if ((int32_t)w->tile_type[id] == type && active_at(w, id)) {
-                    rc = tr_worldgen_kill_tile_basic(sim, num17, num18);
-                    if (rc < 0)
-                        return restore_destroy_object(sim, rc);
-                }
-            }
-        }
-        sim->destroy_object = false;
-        return TR_WG_OK;
-    }
-}
 
 /* WorldGen.cs 38102-38270 Check3x3. Floor-anchored types only; hanging
  * 3x3 is not this owner. Item drops are skipped (dedicated-server
@@ -6426,7 +6284,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return frame_platform(sim, i, j);
         switch (num) {
         case 5:
-            return check_tree(sim, ctx, i, j);
+            return check_tree(sim, ctx, i, j, 0);
         case 583:
         case 584:
         case 585:
@@ -6645,10 +6503,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_alch(sim, i, j);
         case 227:
             return check_dye(sim, i, j);
-        case 233:
-        case 236:
-        case 238:
-            return check_jungle_plant(sim, i, j, num);
         default:
             /* WorldGen.cs 61096-61098: Main.tileAlch types CheckAlch. */
             if (tr_tile_sets_main_tile_alch(num))
