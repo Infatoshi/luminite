@@ -463,6 +463,11 @@ static int is_supported_frame_center(int32_t type)
         || type == 232
         || (type >= 255 && type <= 268)
         || type == 30 || type == 124 || type == 158 || type == 190
+        /* Jungle hut bricks that are not tileMergeDirt: red brick 45 and
+         * chlorophyte brick 175. Iridescent 119 / mudstone 120 merge dirt
+         * already. Pass 49 PlaceTile torch SquareTileFrames the hut shell
+         * (WorldGen.cs 9628 / 43254). */
+        || type == 45 || type == 119 || type == 120 || type == 175
         || type == 321 || type == 357 || type == 369
         || type == 561 || type == 574 || type == 575 || type == 576
         || type == 577 || type == 578
@@ -8594,6 +8599,7 @@ static int place_tile_type_supported(int32_t num)
     case 138:
     case 141:
     case 162:
+    case 664:
     case 215:
     case 314:
     case 332:
@@ -9591,6 +9597,8 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 138:
     case 411:
     case 484:
+    case 664:
+        /* WorldGen.cs 43191 Place2x2. 664 is the tenth boulder. */
         rc = place_2x2(sim, i, j, (uint16_t)num, 0);
         if (rc < 0)
             return rc;
