@@ -7788,6 +7788,36 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         n = frame_number_at(w, id);
     }
 
+    /* WorldGen.cs 61542-61566. tileLargeFrames==1 overwrites the local
+     * num27 from (j%4, i%3); the Next(0,3) draw and stored frameNumber
+     * stay. Smooth marble 357 uses this table. */
+    if (tr_tile_sets_main_tile_large_frames(num) == 1) {
+        static const int32_t k_large1[4][3] = {
+            {2, 4, 2},
+            {1, 3, 1},
+            {2, 2, 4},
+            {1, 1, 3}
+        };
+
+        n = k_large1[(uint32_t)j % 4u][(uint32_t)i % 3u] - 1;
+    }
+    /* WorldGen.cs 61569-61572. */
+    if (tr_tile_sets_main_tile_large_frames(num) == 2)
+        n = (int32_t)((uint32_t)i % 2u) + (int32_t)((uint32_t)j % 2u) * 2;
+
+    /* WorldGen.cs 61575-61579 BlendAll <-> BlockMergesWithMergeAllBlock.
+     * 357 is BlendAll; 367 is a solid merge-all neighbor. Without this,
+     * a marble cave house frames 357 against leftover 367. */
+    if (!tr_tile_sets_main_tile_rope(num)
+        && tr_tile_sets_block_merges_with_merge_all_block(num))
+        merge_eight_set(num, tr_tile_sets_main_tile_blend_all, &up, &down,
+                        &left, &right, &up_left, &up_right, &down_left,
+                        &down_right);
+    if (tr_tile_sets_main_tile_blend_all(num))
+        merge_eight_set(num, tr_tile_sets_block_merges_with_merge_all_block,
+                        &up, &down, &left, &right, &up_left, &up_right,
+                        &down_left, &down_right);
+
     /* WorldGen.cs 61581 ForcedDirtMerging TileMergeAttempt(num, Dirt). */
     if (tr_tile_sets_forced_dirt_merging(num))
         merge_eight_dirt(num, &up, &down, &left, &right, &up_left, &up_right,
@@ -8185,6 +8215,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             ry = 18;
         }
     }
+
+    /* WorldGen.cs 64289-64293. */
+    if ((tr_tile_sets_main_tile_large_frames(num) == 1
+         || tr_tile_sets_main_tile_large_frames(num) == 2)
+        && n == 3)
+        ry += 90;
 
     w->state[id].frame_x = (int16_t)rx;
     w->state[id].frame_y = (int16_t)ry;
@@ -9581,11 +9617,18 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 215:
     case 377:
     case 469:
-    case 488:
         rc = place_3x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
         rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 488:
+        /* WorldGen.cs 43291-43292: Place3x2 only. The outer
+         * SquareTileFrame at 43621 still runs. The switch cases that
+         * SquareTileFrame inside the Place3x2 arm do not include 488. */
+        rc = place_3x2(sim, i, j, (uint16_t)num, style);
         if (rc < 0)
             return rc;
         break;
