@@ -1267,3 +1267,41 @@ Piles and 88 Glowing Mushrooms and Jungle Plants, exact in their hunts),
 wave 10 (passes 95, 97, 98, 99, 100, 101, 103, 105, 106, exact in their
 hunts), pass 104 Stalac (first divergence at draw 1742874, the tight versus
 tree branch of the same Next(5) guard), and pass 102 Micro Biomes.
+
+## 2026-09-04 midday: worldgen waves 9 to 12, P1 closed
+
+Promoted in four steps, each cherry-picked onto canonical after an
+independent gate run from the candidate tree and a make test from canonical:
+wave 9 (04ac244: passes 78 Piles, 88 Glowing Mushrooms and Jungle Plants),
+wave 10 (2867ac9: passes 95 Moss Grass, 97 Larva, 98 Settle Liquids Again,
+99 Cactus Palm Trees and Coral, 100 Tile Cleanup, 101 Lihzahrd Altars, 103
+Water Plants, 105 Remove Broken Traps, 106 Final Cleanup), wave 11 (6392ec4:
+pass 102 Micro Biomes), wave 12 (3b9c198: pass 104 Stalac). Head is pushed
+to main; the Mac and gamer checkouts are synced.
+
+Worldgen (type A). All 107 registered passes are supported (driver test
+`supported_count == 107`) and the exact serial prefix is [0,107): the
+accept-exact run of pass 106 replays passes 0 to 105 from boundary 0 and
+matches boundary 107, the final standard small world. That closes P1
+(SPEC.md: every isolated pass and every native prefix boundary match for
+one standard fixture). Fixes worth keeping: pass 78 needed Check4x2 to test
+the origin cell's frameX for beds and sofas (WorldGen.cs 32139) instead of
+the floor tile's; pass 102's last divergence was the vine KillTile reframe,
+because KillTile sets frameX and frameY to -1 (WorldGen.cs 46538-46539) so
+the cardinal reframe at 64381 always runs after a vine kill and the native
+side was comparing the pre-kill frames; pass 104 has to re-read the host
+tile types after each surface PlaceTight because PlaceTight can write type
+165 onto y+1 and line 13826 re-reads it before the floor roll. The Makefile's
+patched accept unit test now probes the out-of-range pass id 107 since no
+registered pass is unsupported.
+
+Tick (type B). No change. All seven step fixtures and seven lane targets
+pass from the promoted tree; world, npc, projectile, and player fixtures
+take 8.1 to 9.1 s wall against the 2 s budget, which GOAL.md section 7
+treats as a harness defect to fix before more type B lanes launch.
+
+Delegation. Every hunt and integrator in this series ran on grok 4.6 from
+Anvil in tmux (11 from-scratch hunts launched at once, one clone each;
+9 exact on the first attempt, 102 and 104 exact on a second attempt fed the
+first attempt's first-divergence evidence). Next: P2 world matrix captures
+and gates, and the type B timing defect.
