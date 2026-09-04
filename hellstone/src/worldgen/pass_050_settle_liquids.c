@@ -276,11 +276,13 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
         break;
     }
     case 42:
-        style = (int)fy / 36;
-        immune = imm_chand;
-        nimm = 2;
-        base_die = lava ? 1 : 0;
-        break;
+        /* ObjectData.cs 2330-2344: Style1x2Top LavaDeath true, addSubTile(32, 48)
+         * LavaDeath false, plus addAlternate(0) platform hang. CheckLavaDeath(Tile)
+         * uses GetTileData (ObjectData.cs 5005-5059): StyleMultiplier 1 makes
+         * num6 always 0, so it returns the Style=0 alternate (LavaDeath true)
+         * after the subtile lookup. addSubTile(32, 48) is not visible to
+         * WaterCheck. WaterDeath stays false. */
+        return lava ? 1 : 0;
     case 87:
     case 88:
     case 89:
