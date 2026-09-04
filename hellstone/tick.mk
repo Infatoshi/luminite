@@ -15,7 +15,8 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
 NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_003.c src/npc/ai_style_007.c src/npc/npc_collision.c
-PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c
+PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c \
+	src/projectile/ai_style_001.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
 	src/tables/item_defaults.c src/tables/item_sets.c src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
@@ -51,6 +52,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/item-update.mk
 -include tick/world-update.mk
 -include tick/projectile-update.mk
+-include tick/proj-style1.mk
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))
 

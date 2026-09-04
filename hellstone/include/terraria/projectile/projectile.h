@@ -14,4 +14,6 @@
 
 int tr_tick_phase_projectile(tr_tick_sim_t *sim, int32_t slot);
 
+int tr_projectile_style1_supported_type(int32_t type);
+
 #endif

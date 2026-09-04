@@ -203,6 +203,7 @@ cases=(
     "item_update|hellstone|item_update_test"
     "update_world|hellstone|update_world_test"
     "projectile_update|hellstone|projectile_update_test"
+    "proj_style1|hellstone|proj_style1_test"
 )
 
 run_case() {
