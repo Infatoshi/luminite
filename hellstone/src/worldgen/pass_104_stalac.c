@@ -247,10 +247,9 @@ int tr_worldgen_pass_104_stalac(tr_worldgen_sim_t *sim)
             rc = tile_id_at(w, num24, cs_add(num27, 1), &id_dn);
             if (rc != TR_WG_OK)
                 return rc;
-            host_up = (int32_t)w->tile_type[id_up];
-            host_dn = (int32_t)w->tile_type[id_dn];
 
             /* WorldGen.cs 13812-13817 ice ceiling. */
+            host_up = (int32_t)w->tile_type[id_up];
             if ((host_up == 147 || host_up == 161)
                 && tr_rng_next_max(&sim->gen_rand, 5, SITE_P104_ICE_CHANCE)
                     == 0) {
@@ -261,7 +260,8 @@ int tr_worldgen_pass_104_stalac(tr_worldgen_sim_t *sim)
                     return rc;
             }
 
-            /* WorldGen.cs 13819-13823 ebonstone/crimstone ceiling. */
+            /* WorldGen.cs 13819-13823. Re-read y-1 after ice PlaceTight. */
+            host_up = (int32_t)w->tile_type[id_up];
             if ((host_up == 25 || host_up == 203)
                 && tr_rng_next_max(&sim->gen_rand, 5, SITE_P104_EBON_CEIL)
                     == 0) {
@@ -272,7 +272,8 @@ int tr_worldgen_pass_104_stalac(tr_worldgen_sim_t *sim)
                     return rc;
             }
 
-            /* WorldGen.cs 13826-13830 ebonstone/crimstone floor. */
+            /* WorldGen.cs 13826-13830. Re-read y+1 after ceiling PlaceTight. */
+            host_dn = (int32_t)w->tile_type[id_dn];
             if ((host_dn == 25 || host_dn == 203)
                 && tr_rng_next_max(&sim->gen_rand, 5, SITE_P104_EBON_FLOOR)
                     == 0) {
