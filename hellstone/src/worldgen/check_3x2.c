@@ -81,6 +81,72 @@ static int kill_rc_fail(int rc)
     return rc < 0 || rc == TR_WG_CS_EXCEPTION;
 }
 
+enum { SITE_CHECK3X2_186_DROP = 0 };
+
+/* WorldGen.cs 34470-34550 type-186 Check3x2 coin drops. Stack Next only. */
+static void check_3x2_drop_186(tr_worldgen_sim_t *sim, int32_t frame_x)
+{
+    tr_rng_stream_t *rng = &sim->gen_rand;
+
+    if (frame_x < 864)
+        return;
+    if (frame_x <= 954) {
+        (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) != 0)
+            (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) != 0)
+            (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) != 0)
+            (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 2, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 2, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 2, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 4, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 4, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 4, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 5, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 5, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 5, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+    } else if (frame_x <= 1062) {
+        (void)tr_rng_next_range(rng, 10, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 2, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 20, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 30, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 4, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 40, 100, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 5, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 50, 100, SITE_CHECK3X2_186_DROP);
+    } else if (frame_x <= 1170) {
+        (void)tr_rng_next_range(rng, 1, 7, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 2, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 2, 7, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 3, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 3, 7, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 4, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 4, 7, SITE_CHECK3X2_186_DROP);
+        if (tr_rng_next_max(rng, 5, SITE_CHECK3X2_186_DROP) == 0)
+            (void)tr_rng_next_range(rng, 5, 7, SITE_CHECK3X2_186_DROP);
+    }
+}
+
 __attribute__((weak))
 int tr_worldgen_can_pound_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
@@ -310,18 +376,16 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (type == 77 || type == 488)
         return TR_WG_ERR_UNIMPLEMENTED;
 
-    if (type == TR_CHECK3X2_TYPE_186) {
+    /* WorldGen.cs 34035: capture frameX before KillTile. Type 186 coin
+     * drops at 34470 run after the kill; they use genRand even during gen. */
+    frame_x = 0;
+    if (type == TR_CHECK3X2_TYPE_186 || type == TR_TILE_LARGE_PILE2) {
         if (!in_array(w, i, j))
             return TR_WG_CS_EXCEPTION;
         frame_x = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
-        if (frame_x >= 864)
-            return TR_WG_ERR_UNIMPLEMENTED;
     }
 
     if (type == TR_TILE_LARGE_PILE2) {
-        if (!in_array(w, i, j))
-            return TR_WG_CS_EXCEPTION;
-        frame_x = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
         if (frame_x >= 918 && frame_x <= 970)
             return TR_WG_ERR_UNIMPLEMENTED;
     }
@@ -341,6 +405,9 @@ int tr_worldgen_check_3x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             }
         }
     }
+
+    if (type == TR_CHECK3X2_TYPE_186)
+        check_3x2_drop_186(sim, frame_x);
 
     sim->destroy_object = false;
     for (k = num5 - 1; k < num5 + 4; k++) {
