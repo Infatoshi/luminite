@@ -150,6 +150,10 @@ int tr_worldgen_grow_palm_tree(tr_worldgen_sim_t *sim, int32_t checked_x,
 /* WorldGen.CheckTree */
 int tr_worldgen_check_tree(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 
+/* WorldGen.CheckTreeWithSettings. ground_kind is TR_WG_TREE_GROUND_*. */
+int tr_worldgen_check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
+                                         int32_t y, int32_t ground_kind);
+
 /* WorldGen.CheckPalmTree */
 int tr_worldgen_check_palm_tree(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 

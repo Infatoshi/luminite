@@ -1072,8 +1072,8 @@ static void set_tree_frame_num(tr_world_t *w, size_t id, int32_t fn, int16_t x0,
         w->state[id].frame_y = y2;
 }
 
-static int check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
-                                    int32_t y, int32_t ground_kind);
+int tr_worldgen_check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
+                                         int32_t y, int32_t ground_kind);
 
 static int is_settings_tree(int32_t type)
 {
@@ -1219,7 +1219,8 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_OK;
     type = (int32_t)w->tile_type[id];
     if (is_settings_tree(type))
-        return check_tree_with_settings(sim, i, j, ground_kind_for_tree(type));
+        return tr_worldgen_check_tree_with_settings(sim, i, j,
+                                                    ground_kind_for_tree(type));
     if (type == 5)
         return tr_worldgen_check_tree(sim, i, j);
     if (type == 323)
@@ -1255,8 +1256,8 @@ int tr_worldgen_tile_frame_obsidian_ash(tr_worldgen_sim_t *sim, int32_t i,
     return frame_obsidian_ash_inner(sim, &ctx, i, j, reset_frame);
 }
 
-static int check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
-                                    int32_t y, int32_t ground_kind)
+int tr_worldgen_check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
+                                         int32_t y, int32_t ground_kind)
 {
     /* WorldGen.cs 39165-39472. */
     tr_wg_rng_scope("CheckTreeWithSettings");
