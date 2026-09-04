@@ -2196,6 +2196,32 @@ static void test_place_304_and_small_pile(void)
     teardown(&w);
 }
 
+static void test_place_231(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    int32_t rc;
+    int32_t dx;
+    int32_t dy;
+
+    check(setup(&sim, &w, &store) == 0, "231 setup");
+    for (dx = -1; dx <= 1; dx++) {
+        for (dy = -2; dy <= 0; dy++)
+            w.state[tid(&w, CX + dx, CY + dy)].bits = 0;
+        place(&w, CX + dx, CY + 1, 225);
+    }
+    rc = tr_worldgen_place_tile(&sim, CX, CY, 231, true, false, -1, 0);
+    check_i32(rc, 1, "231 placed");
+    check_i32((int32_t)ttype(&w, CX, CY), 231, "231 origin type");
+    check_i32((int32_t)fx(&w, CX, CY), 18, "231 origin frameX");
+    check_i32((int32_t)fy(&w, CX, CY), 36, "231 origin frameY");
+    check_i32((int32_t)ttype(&w, CX - 1, CY - 2), 231, "231 top-left type");
+    check_i32((int32_t)fx(&w, CX - 1, CY - 2), 0, "231 top-left frameX");
+    check_i32((int32_t)fy(&w, CX - 1, CY - 2), 0, "231 top-left frameY");
+    teardown(&w);
+}
+
 static void test_frame_new_centers(void)
 {
     tr_worldgen_sim_t sim;
@@ -2337,6 +2363,7 @@ int main(void)
     test_place_162_resets_frames();
     test_place_19_resets_frames();
     test_place_304_and_small_pile();
+    test_place_231();
     test_frame_new_centers();
     test_mud_merges_tungsten();
     test_frame_wooden_beam_solid_neighbors();

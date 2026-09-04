@@ -97,6 +97,7 @@
 #include "terraria/worldgen_pass_083_planting_trees.h"
 #include "terraria/worldgen_pass_084_herbs.h"
 #include "terraria/worldgen_pass_093_gems_in_ice_biome.h"
+#include "terraria/worldgen_pass_097_larva.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -683,6 +684,7 @@ static void ensure_table(void)
     g_table[92].fn = tr_worldgen_pass_mushrooms;
     g_table[93].fn = tr_worldgen_pass_093_gems_in_ice_biome;
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
+    g_table[97].fn = tr_worldgen_pass_097_larva;
     g_table_ready = 1;
     if (!tr_worldgen_loader_present())
         tr_worldgen_attach_b3_loader();
