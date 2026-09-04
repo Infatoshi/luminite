@@ -1178,3 +1178,46 @@ driven prompts against promotion clones. The wave 5 tile core fix and pass
 Gem Caves, and 59 Statues are still being hunted. One supervisor pitfall
 recorded: overwriting `lib/supervisor.sh` in place while a supervisor runs
 makes bash re-read the file mid-loop and relaunch every lane.
+
+## 2026-09-04 early: worldgen wave 6 (a to d), tick step fixtures
+
+Promoted in four fast-forwards, each gated from the candidate tree and again
+from canonical: wave 6 (4e140f1: passes 32 Dungeon, 43 Living Trees, 48
+Hives, 64 Spider Caves, and the tick npc[0], projectile[0], and player step
+phases), 6b (0a1b472: pass 65 Gem Caves), 6c (2b0da9b: passes 59 Statues,
+62 Jungle Chests Placement, 72 Pots), and 6d (d2b25dc: passes 61 Surface
+Chests, 63 Water Chests, 66 Moss, 68 Cave Walls). Head is pushed to main and
+gamer is synced.
+
+Worldgen (type A). The driver test now expects 69 supported passes. Pass 32
+bound WorldGen.trapDiag and Main.npc (201 slots, the NPC.NewNPC writes plus
+the MakeDungeon home stores) through the schema, so the serial exact prefix
+moved from boundary 32 to boundary 50: every accept-exact run of a late pass
+now replays [0,50) exactly before its isolated pass, and pass 50 Settle
+Liquids is the first hole. Passes 43 and 48 were frame-only gaps (living
+wood frames through the tile core; the honey-patch TileFrame draw order).
+Pass 64 needed the bound Main.chest state instead of the lane's private
+snapshot. Passes 59, 61, 62, 63, 65, 66, 68, and 72 were ported to exact in
+one hunt each from the current base. Integration notes: hunts 32 and 64 both
+took schema bind kind 12, resolved as 12 for the counted-tiles dictionary and
+13 for the NPC array with the includes regenerated; hunt 66 had re-sorted
+schema_map.json alphabetically (about 1,000 lines of churn) and only its four
+moss fields were kept; the Makefile's patched accept unit test now probes
+unsupported pass 50 instead of 43.
+
+Tick (type B). All seven step-v1 fixtures pass: time, item[0], world,
+invasion, npc[0] (Old Man, NPC type 37, AI_007 town entity path), projectile
+[0] (restored Blue Dungeon Debris, type 736, which the oracle replaces with
+a default projectile after the enchantment-visuals getter throws under
+Main.ignoreErrors; the port follows that path and fails closed on AI_010),
+and player (Player.Update through UpdateBiomes). New lane targets
+tick-accept-npc-style7, tick-accept-player, and tick-accept-projectile-update
+join the four from wave 1. Wall time per world, npc, projectile, or player
+fixture is still 9 to 10 s against the 2 s budget.
+
+Delegation. Every hunt and integrator in this series ran on Gemini 3.8 Flash
+through the Antigravity CLI from the Mac with ssh-driven prompts, except the
+first seven hunts (32, 43, 48, 64, npc7, proj0, player), which hit the Gemini
+per-user quota at launch and ran on grok from Anvil instead, together with
+the wave 6 integrator. Still in flight on Gemini: passes 50, 54, 60, 67, 69,
+70, 71, 74, 75, 76, 77.
