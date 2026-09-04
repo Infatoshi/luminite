@@ -220,6 +220,7 @@ static const sb_writable_t k_schema_writable[] = {
     {"WorldGen.growGrassUnderground", 0},
     {"WorldGen.hallowBG", 0},
     {"WorldGen.heartCount", 0},
+    {"WorldGen.heartPos", 0},
     {"WorldGen.jungleBG", 0},
     {"WorldGen.mergeDown", 0},
     {"WorldGen.mergeLeft", 0},

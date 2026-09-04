@@ -112,6 +112,28 @@
         }
       ]
     },
+    "WorldGen.heartPos": {
+      "decl": {
+        "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+        "line": 936,
+        "code": "private static Point[] heartPos = new Point[100];",
+        "capacity": 100
+      },
+      "store_kind": "array_element_store",
+      "census_path": "WorldGen.heartPos",
+      "census_read": true,
+      "census_written": false,
+      "census_method_count": 2,
+      "note": "census written=false misses array-element stores; class is explicit writable",
+      "stores": [
+        {
+          "file": "cs/tModLoader/src/tModLoader/Terraria/WorldGen.cs",
+          "pass": "Corruption",
+          "line": 56001,
+          "code": "heartPos[heartCount] = position.ToPoint();"
+        }
+      ]
+    },
     "GenVars.LakeX": {
       "decl": {
         "file": "cs/tModLoader/src/tModLoader/Terraria/WorldBuilding/GenVars.cs",
@@ -606,6 +628,13 @@
       "kind": "SB_I32",
       "count": "0",
       "field": "heart_count"
+    },
+    {
+      "name": "WorldGen.heartPos",
+      "section": 0,
+      "kind": "SB_POINT_ARR",
+      "count": "100",
+      "field": "heart_pos_x"
     },
     {
       "name": "WorldGen.jungleBG",
@@ -2679,6 +2708,10 @@
       "section": 0
     },
     {
+      "name": "WorldGen.heartPos",
+      "section": 0
+    },
+    {
       "name": "WorldGen.jungleBG",
       "section": 0
     },
@@ -3988,10 +4021,6 @@
     },
     {
       "name": "WorldGen.grassSpread",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.heartPos",
       "section": 0
     },
     {

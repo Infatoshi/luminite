@@ -17,7 +17,8 @@ enum {
     SB_CHEST_ARR = 10,
     SB_I32_2D = 11,
     SB_DICT_POINT_BOOL = 12,
-    SB_NPC_ARR = 13
+    SB_NPC_ARR = 13,
+    SB_POINT_ARR = 14
 };
 
 typedef struct {
@@ -92,6 +93,7 @@ static const sb_row_t k_schema_bind[] = {
     {"WorldGen.growGrassUnderground", 0, SB_BOOL, 0, SB_OFF(grow_grass_underground)},
     {"WorldGen.hallowBG", 0, SB_I32, 0, SB_OFF(hallow_bg)},
     {"WorldGen.heartCount", 0, SB_I32, 0, SB_OFF(heart_count)},
+    {"WorldGen.heartPos", 0, SB_POINT_ARR, 100, SB_OFF(heart_pos_x)},
     {"WorldGen.jungleBG", 0, SB_I32, 0, SB_OFF(jungle_bg)},
     {"WorldGen.mergeDown", 0, SB_BOOL, 0, SB_OFF(merge_down)},
     {"WorldGen.mergeLeft", 0, SB_BOOL, 0, SB_OFF(merge_left)},

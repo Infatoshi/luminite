@@ -63,6 +63,7 @@ BIND_KINDS = {
     "SB_NPC_ARR",
     "SB_I32_2D",
     "SB_DICT_POINT_BOOL",
+    "SB_POINT_ARR",
 }
 
 COUNTED_TILES_CLR = (
@@ -86,6 +87,7 @@ BIND_SCHEMA_TYPES = {
     "SB_NPC_ARR": (14, "Terraria.NPC[]"),
     "SB_I32_2D": (14, "System.Int32[,]"),
     "SB_DICT_POINT_BOOL": (18, COUNTED_TILES_CLR),
+    "SB_POINT_ARR": (14, "Microsoft.Xna.Framework.Point[]"),
 }
 
 
@@ -476,7 +478,8 @@ enum {
     SB_CHEST_ARR = 10,
     SB_I32_2D = 11,
     SB_DICT_POINT_BOOL = 12,
-    SB_NPC_ARR = 13
+    SB_NPC_ARR = 13,
+    SB_POINT_ARR = 14
 };
 
 typedef struct {
@@ -711,6 +714,13 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
         fail("WorldGen.CountedTiles bind kind must be SB_DICT_POINT_BOOL")
     if BIND_SCHEMA_TYPES[counted_bind[0]["kind"]][1] != COUNTED_TILES_CLR:
         fail("WorldGen.CountedTiles bind kind must validate Dictionary<Point,bool>")
+    heart_bind = [r for r in mapping["bind"] if r["name"] == "WorldGen.heartPos"]
+    if not heart_bind:
+        fail("WorldGen.heartPos must be bound")
+    if heart_bind[0]["kind"] != "SB_POINT_ARR":
+        fail("WorldGen.heartPos bind kind must be SB_POINT_ARR")
+    if BIND_SCHEMA_TYPES[heart_bind[0]["kind"]][1] != "Microsoft.Xna.Framework.Point[]":
+        fail("WorldGen.heartPos bind kind must validate Microsoft.Xna.Framework.Point[]")
 
     bad = json.loads(json.dumps(mapping))
     for row in bad["bind"]:
@@ -745,6 +755,18 @@ def selftest(map_path: Path, schema_bin: Path, packed_dir: Path) -> None:
         fail("Main.chest invariant fallback did not fail closed")
     except SystemExit as e:
         if "must not be invariant" not in str(e) and "must be writable and bound" not in str(e):
+            raise
+
+    bad = json.loads(json.dumps(mapping))
+    for row in bad["bind"]:
+        if row["name"] == "WorldGen.heartPos":
+            row["kind"] = "SB_I32_ARR"
+            break
+    try:
+        validate(bad, fields, digest, packed)
+        fail("WorldGen.heartPos Int32[] kind did not fail closed")
+    except SystemExit as e:
+        if "does not match schema" not in str(e) and "bind kind must be SB_POINT_ARR" not in str(e):
             raise
 
     bad = json.loads(json.dumps(mapping))

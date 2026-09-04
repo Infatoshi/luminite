@@ -656,6 +656,10 @@ _Static_assert(sizeof(((tr_worldgen_sim_t){0}).heart_pos_x)
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).heart_pos_y)
                    == 100u * sizeof(int32_t),
                "WorldGen.heartPos Y is Point[100]");
+_Static_assert(offsetof(tr_worldgen_sim_t, heart_pos_y)
+                   == offsetof(tr_worldgen_sim_t, heart_pos_x)
+                          + 100u * sizeof(int32_t),
+               "WorldGen.heartPos X then Y are adjacent");
 _Static_assert(TR_WG_ORE_PATCH_CAP == 50, "GenVars.maxOrePatch is 50");
 _Static_assert(sizeof(((tr_worldgen_sim_t){0}).ore_patch_x)
                    == (size_t)TR_WG_ORE_PATCH_CAP * sizeof(int32_t),

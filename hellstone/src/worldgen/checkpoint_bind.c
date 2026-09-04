@@ -16,6 +16,11 @@
 #include "schema_invariant.inc"
 
 static int report(FILE *diff, const char *fmt, ...);
+static int apply_fixed_point_xy_arrays(int32_t *dst_x, int32_t *dst_y, int32_t cap,
+                                       const tr_ck_value_t *v);
+static int match_fixed_point_xy_arrays(const int32_t *got_x, const int32_t *got_y,
+                                       int32_t cap, const tr_ck_value_t *v,
+                                       const char *name, FILE *diff);
 
 static const tr_ck_json_t *json_get(const tr_ck_json_t *o, const char *key)
 {
@@ -1289,6 +1294,11 @@ static int apply_row(tr_worldgen_sim_t *sim, const tr_ck_value_t *v, const sb_ro
     if (row->kind == SB_DICT_POINT_BOOL) {
         return apply_dict_point_bool((tr_worldgen_counted_tiles_t *)p, v, row);
     }
+    if (row->kind == SB_POINT_ARR) {
+        int32_t *xs = (int32_t *)p;
+        int32_t *ys = xs + row->count;
+        return apply_fixed_point_xy_arrays(xs, ys, (int32_t)row->count, v);
+    }
     return TR_WG_ERR_INVAL;
 }
 
@@ -1404,6 +1414,12 @@ static int match_row(const tr_worldgen_sim_t *sim, const tr_ck_value_t *v,
     if (row->kind == SB_DICT_POINT_BOOL) {
         return match_dict_point_bool((const tr_worldgen_counted_tiles_t *)p, v,
                                      row, diff);
+    }
+    if (row->kind == SB_POINT_ARR) {
+        const int32_t *xs = (const int32_t *)p;
+        const int32_t *ys = xs + row->count;
+        return match_fixed_point_xy_arrays(xs, ys, (int32_t)row->count, v,
+                                           row->name, diff);
     }
     return report(diff, "mismatch %s unsupported bind kind", row->name);
 }
@@ -2793,6 +2809,19 @@ static int selftest_rows(FILE *out)
             }
             ((int32_t *)p)[0] = 1;
             field_bytes = (size_t)row->count * sizeof(int32_t);
+        } else if (row->kind == SB_POINT_ARR) {
+            if (row->count > (int32_t)(sizeof(items) / sizeof(items[0])))
+                continue;
+            value.kind = TR_CK_KIND_ARRAY;
+            value.n = (int32_t)row->count;
+            value.u.seq.items = items;
+            value.u.seq.type_name = "Microsoft.Xna.Framework.Point[]";
+            for (j = 0; j < value.n; j++) {
+                memset(&items[j], 0, sizeof(items[j]));
+                items[j].kind = TR_CK_KIND_POINT;
+            }
+            ((int32_t *)p)[0] = 1;
+            field_bytes = (size_t)row->count * 2u * sizeof(int32_t);
         } else if (row->kind == SB_I32_PTR_ARR) {
             if (row->count > TR_WG_TUNNEL_CAP)
                 return TR_WG_ERR_INVAL;
