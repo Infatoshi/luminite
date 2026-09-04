@@ -61,6 +61,7 @@
 #include "terraria/worldgen_pass_063_water_chests.h"
 #include "terraria/worldgen_pass_064_spider_caves.h"
 #include "terraria/worldgen_pass_066_moss.h"
+#include "terraria/worldgen_pass_071_quick_cleanup.h"
 #include "terraria/worldgen_pass_072_pots.h"
 #include "terraria/worldgen_pass_073_hellforge.h"
 #include "terraria/worldgen_pass_059_statues.h"
@@ -612,6 +613,7 @@ static void ensure_table(void)
     g_table[64].fn = pass_064_spider_caves;
     g_table[66].fn = pass_066_moss;
     g_table[68].fn = pass_068_cave_walls;
+    g_table[71].fn = tr_worldgen_pass_071_quick_cleanup;
     g_table[72].fn = tr_worldgen_pass_072_pots;
     g_table[73].fn = tr_worldgen_pass_073_hellforge;
     g_table[70].fn = tr_worldgen_pass_070_floating_island_houses;
