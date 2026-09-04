@@ -32,7 +32,8 @@
  * 233/236/238, TileFrame of vines (IsVine at WorldGen.cs 64300), and
  * Conversion.Thorn 32/69/352/655. Pass 91 adds PlaceTile
  * types 3/24/110/201/637 (WorldGen.cs 43014-43073) and IsFitToPlaceFlowerIn
- * (41945-41963). Pass 43 adds PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
+ * (41945-41963). Pass 95 adds PlaceTile type 184 (WorldGen.cs 43162-43177)
+ * so moss plants attach to moss and moss-brick faces. Pass 43 adds PlaceTile 10/15/19/304, PlaceSmallPile 185, Check3x3 of living loom 304,
  * and CheckPile of 185 so SquareTileFrame of living-tree furniture can
  * TileFrame living wood 191 / leaves 192 neighbors. Pass 48 adds
  * TileFrame of hive 225 / lihzard 226 (TileMergeAttempt -2 Mud at

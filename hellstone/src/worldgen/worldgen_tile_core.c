@@ -51,6 +51,7 @@ enum {
     SITE_PT_CATTAIL_GROW_FX = 5754,
     SITE_PT_CATTAIL_GROW_3 = 5755,
     SITE_PT_CHECK_CATTAIL = 5756,
+    SITE_PT_MOSS_PLANT_FRAME_Y = 5757,
     TR_TILE_CLOSED_DOOR = 10,
     /* WorldGen.cs 924: private static int catTailDistance = 8. Invariant. */
     TR_WG_CAT_TAIL_DISTANCE = 8,
@@ -7876,6 +7877,7 @@ static int place_tile_type_supported(int32_t num)
     case 138:
     case 162:
     case 178:
+    case 184:
     case 219:
     case 227:
     case 240:
@@ -8411,6 +8413,72 @@ static int grow_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 43163 / 43171: Main.tileMoss or tileMossBrick plus SolidTile. */
+static int moss_plant_neighbor(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                               int brick)
+{
+    const tr_world_t *w = sim->world;
+    int32_t t;
+    int solid;
+
+    if (!in_array(w, x, y))
+        return 0;
+    t = (int32_t)w->tile_type[tr_tile_id(w, x, y)];
+    if (brick) {
+        if (!tr_tile_sets_tile_moss_brick(t))
+            return 0;
+    } else if (!tr_tile_sets_main_tile_moss(t)) {
+        return 0;
+    }
+    solid = tr_worldgen_solid_tile(sim, x, y, 0);
+    return solid > 0;
+}
+
+/* WorldGen.cs 43162-43177 PlaceTile type 184. Both moss and moss-brick
+ * branches can fire independently; each draws Next(3) and SquareTileFrame. */
+static int place_moss_plant_184(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                int32_t style)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int rc;
+    int hit;
+
+    id = tr_tile_id(w, i, j);
+    hit = moss_plant_neighbor(sim, i - 1, j, 0)
+        || moss_plant_neighbor(sim, i + 1, j, 0)
+        || moss_plant_neighbor(sim, i, j - 1, 0)
+        || moss_plant_neighbor(sim, i, j + 1, 0);
+    if (hit) {
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = 184;
+        w->state[id].frame_x = (int16_t)(style * 18);
+        w->state[id].frame_y = (int16_t)(tr_rng_next_max(&sim->gen_rand, 3,
+                                                         SITE_PT_MOSS_PLANT_FRAME_Y)
+                                         * 18);
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+    }
+
+    hit = moss_plant_neighbor(sim, i - 1, j, 1)
+        || moss_plant_neighbor(sim, i + 1, j, 1)
+        || moss_plant_neighbor(sim, i, j - 1, 1)
+        || moss_plant_neighbor(sim, i, j + 1, 1);
+    if (hit) {
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = 184;
+        w->state[id].frame_x = (int16_t)(style * 18);
+        w->state[id].frame_y = (int16_t)(tr_rng_next_max(&sim->gen_rand, 3,
+                                                         SITE_PT_MOSS_PLANT_FRAME_Y)
+                                         * 18);
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
 int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int32_t type, bool mute, bool forced, int32_t plr,
                            int32_t style)
@@ -8604,6 +8672,12 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             if (rc < 0)
                 return rc;
         }
+        break;
+    case 184:
+        /* WorldGen.cs 43162-43177. */
+        rc = place_moss_plant_184(sim, i, j, style);
+        if (rc < 0)
+            return rc;
         break;
     case 485:
         placed = place_object_485(sim, i, j, style);
