@@ -2499,6 +2499,201 @@ static int check_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 30822-30883 PlaceAlch */
+int tr_worldgen_place_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                           int32_t style)
+{
+    tr_world_t *w;
+    size_t id;
+    size_t id_below;
+    int32_t below_type;
+    int flag = 0;
+    int rc;
+
+    rc = require_sim(sim);
+    if (rc != TR_WG_OK)
+        return rc;
+    w = sim->world;
+    if (!in_array(w, x, y) || !in_array(w, x, y + 1))
+        return 0;
+
+    id = tr_tile_id(w, x, y);
+    id_below = tr_tile_id(w, x, y + 1);
+
+    if (!active_at(w, id) && nactive_at(w, id_below)
+        && !half_at(w, id_below) && slope_at(w, id_below) == 0) {
+        below_type = (int32_t)w->tile_type[id_below];
+
+        switch (style) {
+        case 0:
+            if (below_type != 2 && below_type != 477 && below_type != 492
+                && below_type != 78 && below_type != 380 && below_type != 109)
+                flag = 1;
+            if (w->liquid[id].amount > 0)
+                flag = 1;
+            break;
+        case 1:
+            if (below_type != 60 && below_type != 78 && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0)
+                flag = 1;
+            break;
+        case 2:
+            if (below_type != 0 && below_type != 59 && below_type != 78
+                && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0)
+                flag = 1;
+            break;
+        case 3:
+            if (below_type != 661 && below_type != 662 && below_type != 203
+                && below_type != 199 && below_type != 23 && below_type != 25
+                && below_type != 78 && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0)
+                flag = 1;
+            break;
+        case 4:
+            if (below_type != 53 && below_type != 78 && below_type != 380
+                && below_type != 116)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 5:
+            if (below_type != 57 && below_type != 633 && below_type != 78
+                && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && !tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 6:
+            if (below_type != 78 && below_type != 380 && below_type != 147
+                && below_type != 161 && below_type != 163 && below_type != 164
+                && below_type != 200)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        default:
+            flag = 1;
+            break;
+        }
+
+        if (!flag) {
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = 82;
+            w->state[id].frame_x = (int16_t)(18 * style);
+            w->state[id].frame_y = 0;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* WorldGen.cs 31213-31291 CheckAlch */
+static int check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    size_t id_below;
+    int32_t num;
+    int32_t below_type;
+    int flag = 0;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, y) || !in_array(w, x, y + 1))
+        return TR_WG_CS_EXCEPTION;
+
+    id = tr_tile_id(w, x, y);
+    id_below = tr_tile_id(w, x, y + 1);
+
+    if (!nactive_at(w, id_below))
+        flag = 1;
+
+    if (half_at(w, id_below))
+        flag = 1;
+
+    num = (int32_t)w->state[id].frame_x / 18;
+    w->state[id].frame_y = 0;
+
+    if (!flag) {
+        below_type = (int32_t)w->tile_type[id_below];
+
+        switch (num) {
+        case 0:
+            if (below_type != 109 && below_type != 2 && below_type != 477
+                && below_type != 492 && below_type != 78 && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 1:
+            if (below_type != 60 && below_type != 78 && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 2:
+            if (below_type != 0 && below_type != 59 && below_type != 78
+                && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 3:
+            if (below_type != 661 && below_type != 662 && below_type != 199
+                && below_type != 203 && below_type != 23 && below_type != 25
+                && below_type != 78 && below_type != 380)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 4:
+            if (below_type != 53 && below_type != 78 && below_type != 380
+                && below_type != 116)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        case 5:
+            if (below_type != 57 && below_type != 633 && below_type != 78
+                && below_type != 380)
+                flag = 1;
+            if (w->tile_type[id] == 82 || !tr_worldgen_tile_lava(w, id))
+                break;
+            if (w->liquid[id].amount > 16) {
+                if (w->tile_type[id] == 83)
+                    w->tile_type[id] = 84;
+            } else if (w->tile_type[id] == 84) {
+                w->tile_type[id] = 83;
+            }
+            break;
+        case 6:
+            if (below_type != 78 && below_type != 380 && below_type != 147
+                && below_type != 161 && below_type != 163 && below_type != 164
+                && below_type != 200)
+                flag = 1;
+            if (w->liquid[id].amount > 0 && tr_worldgen_tile_lava(w, id))
+                flag = 1;
+            break;
+        default:
+            flag = 1;
+            break;
+        }
+    }
+
+    if (flag) {
+        rc = tr_worldgen_kill_tile_basic(sim, x, y);
+        if (rc < 0)
+            return rc;
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 38961-39010 CheckOrb (12, 31, 639) */
 static int check_orb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -4772,6 +4967,10 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_wall_multitile(sim, i, j, 4, 3);
         case 242:
             return check_wall_multitile(sim, i, j, 6, 4);
+        case 82:
+        case 83:
+        case 84:
+            return check_alch(sim, i, j);
         default:
             /* WorldGen.cs 60300-61305 dispatch the other frameImportant
              * types to their Check* helpers (trees, doors, chests, signs,
@@ -5577,6 +5776,9 @@ static int place_tile_type_supported(int32_t num)
     case 105:
     case 349:
     case 135:
+    case 82:
+    case 83:
+    case 84:
     case 488:
         return 1;
     default:
@@ -5828,6 +6030,13 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
         if (rc < 0)
             return rc;
+        break;
+    case 82:
+    case 83:
+    case 84:
+        placed = tr_worldgen_place_alch(sim, i, j, style);
+        if (placed < 0)
+            return placed;
         break;
     default:
         return TR_WG_ERR_UNIMPLEMENTED;
