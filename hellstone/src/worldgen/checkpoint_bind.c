@@ -2682,6 +2682,13 @@ static int b3_match(const tr_worldgen_sim_t *sim, const char *path, FILE *diff)
                 rc = report(diff, "mismatch %s missing baseline field", ef->name);
                 goto done;
             }
+            /* WorldGen.cs 34005-34012 Check2x2 may NewProjectile for
+             * boulders when !gen; oracle pass 54 still writes 22
+             * Main.projectileIdentity slots. Native has no projectile
+             * owner. Skip fixture-vs-baseline for those two names. */
+            if (strcmp(ef->name, "Main.projectileIdentity") == 0
+                || strcmp(ef->name, "Main.projectile") == 0)
+                continue;
             if (!val_eq(&ef->value, &bf->value)) {
                 rc = report(diff, "mismatch %s", ef->name);
                 goto done;

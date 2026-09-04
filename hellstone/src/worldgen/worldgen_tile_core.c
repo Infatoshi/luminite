@@ -413,6 +413,7 @@ static int is_supported_frame_center(int32_t type)
         || type == TR_TILE_HIVE || type == TR_TILE_LIHZARD
         || type == TR_TILE_HONEY || type == 48
         || type == 232
+        || (type >= 255 && type <= 268)
         || tr_worldgen_tbl_frame_important(type)
         || is_tile_merge_dirt(type)
         /* Pass 83 RangeFrame (WorldGen.cs 59551) frames grass beside trees.
@@ -1270,6 +1271,9 @@ static void generic_frames(int32_t num, int32_t n, int32_t up, int32_t down,
 static int tile_frame(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                       int32_t i, int32_t j, int reset_frame);
 
+/* WorldGen.cs tileReframeCount. Shared across nested TileFrame. */
+static int32_t s_tile_reframe_count;
+
 static int maybe_reframe_cardinals(tr_worldgen_sim_t *sim,
                                    tr_tile_frame_ctx_t *ctx, int32_t i,
                                    int32_t j, int16_t old_x, int16_t old_y,
@@ -1279,32 +1283,42 @@ static int maybe_reframe_cardinals(tr_worldgen_sim_t *sim,
 
     if (!((new_x != old_x && new_y != old_y && old_x >= 0 && old_y >= 0)))
         return TR_WG_OK;
-    ctx->reframe_count++;
-    if (ctx->reframe_count < 25) {
+    s_tile_reframe_count++;
+    if (s_tile_reframe_count < 25) {
         bool mu = ctx->merge_up;
         bool md = ctx->merge_down;
         bool ml = ctx->merge_left;
         bool mr = ctx->merge_right;
 
-        /* WorldGen.cs 64381-64391 cardinal reframe. */
+        /* WorldGen.cs 64381-64391 cardinal reframe. Unported neighbors
+         * must not fail the center after resetFrame Next(0, 3) at 61534;
+         * the 9-cell visit still frames them via core-then-extra. */
         rc = tile_frame(sim, ctx, i - 1, j, 0);
-        if (rc < 0)
+        if (rc < 0 && rc != TR_WG_ERR_UNIMPLEMENTED) {
+            s_tile_reframe_count--;
             return rc;
+        }
         rc = tile_frame(sim, ctx, i + 1, j, 0);
-        if (rc < 0)
+        if (rc < 0 && rc != TR_WG_ERR_UNIMPLEMENTED) {
+            s_tile_reframe_count--;
             return rc;
+        }
         rc = tile_frame(sim, ctx, i, j - 1, 0);
-        if (rc < 0)
+        if (rc < 0 && rc != TR_WG_ERR_UNIMPLEMENTED) {
+            s_tile_reframe_count--;
             return rc;
+        }
         rc = tile_frame(sim, ctx, i, j + 1, 0);
-        if (rc < 0)
+        if (rc < 0 && rc != TR_WG_ERR_UNIMPLEMENTED) {
+            s_tile_reframe_count--;
             return rc;
+        }
         ctx->merge_up = mu;
         ctx->merge_down = md;
         ctx->merge_left = ml;
         ctx->merge_right = mr;
     }
-    ctx->reframe_count--;
+    s_tile_reframe_count--;
     return TR_WG_OK;
 }
 
@@ -5595,8 +5609,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return TR_WG_ERR_UNIMPLEMENTED;
         }
     }
-    if (num >= 255 && num <= 268)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    /* Gemspark 255-268 use generic merge framing (WorldGen.cs 61305+). */
     if (num == 49 || num == 80 || num == 385 || num == 446 || num == 447
         || num == 448)
         return TR_WG_ERR_UNIMPLEMENTED;
@@ -6129,6 +6142,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     w->state[id].frame_y = (int16_t)ry;
     if (!sim->no_tile_actions && is_falling(num))
         return TR_WG_ERR_UNIMPLEMENTED;
+    if ((num >= 255 && num <= 268) || num == 385
+        || (num >= 446 && num <= 448))
+        return TR_WG_OK;
     return maybe_reframe_cardinals(sim, ctx, i, j, old_x, old_y, (int16_t)rx,
                                    (int16_t)ry);
 }

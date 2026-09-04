@@ -499,9 +499,12 @@ static int square_tile_frame_p54(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     int32_t reframe = 0;
     int rc;
 
-    rc = tr_worldgen_square_tile_frame(sim, i, j, reset_frame);
-    if (rc != TR_WG_ERR_UNIMPLEMENTED)
-        return rc;
+    /*
+     * WorldGen.cs 59379-59390 visits all 9 cells. Do not call the batched
+     * tr_worldgen_square_tile_frame first: it fail-closes after the center
+     * already spent resetFrame Next(0, 3) (WorldGen.cs 61534) when a later
+     * neighbor is unimplemented, and retrying the 3x3 double-draws.
+     */
     rc = tile_frame_p54(sim, i - 1, j - 1, 0, &reframe);
     if (rc < 0)
         return rc;
