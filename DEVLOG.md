@@ -1221,3 +1221,49 @@ first seven hunts (32, 43, 48, 64, npc7, proj0, player), which hit the Gemini
 per-user quota at launch and ran on grok from Anvil instead, together with
 the wave 6 integrator. Still in flight on Gemini: passes 50, 54, 60, 67, 69,
 70, 71, 74, 75, 76, 77.
+
+## 2026-09-04 morning: worldgen waves 7 to 8b
+
+Promoted in one fast-forward, 6b299fa to d2844c0 (13 integration commits
+carrying waves 7, 7b, 7c, 8, and 8b), gated from the candidate tree on Anvil
+(fast for every supported pass, exact for the new ones, prefix [0,33) and
+[0,51), make test, tables-check, the seven tick step fixtures, the seven
+tick lane targets, tick-rewrite-check) and again with make test from
+canonical. Head is pushed to main; the Mac and gamer checkouts are synced.
+
+Worldgen (type A). The driver test now expects 94 supported passes (was 69).
+The exact serial prefix moved from [0,50) to [0,78): every accept-exact run
+of a late pass replays passes 0 to 77 exactly before its isolated pass. New
+exact passes: 50 Settle Liquids, 54 Smooth World, 60 Buried Chests, 67
+Temple, 69 Jungle Trees, 70 Floating Island Houses, 71 Quick Cleanup, 74
+Spreading Grass, 75 Surface Ore and Stone, 76 Place Fallen Log, 77 Traps, 79
+Spawn Point, 80 Grass Wall, 81 Guide, 82 Sunflowers, 83 Planting Trees, 84
+Herbs, 85 Dye Plants, 86 Webs And Honey, 87 Weeds, 89 Jungle Plants, 90
+Vines, 91 Flowers, 93 Gems In Ice Biome, 94 Random Gems. Notes worth keeping:
+pass 50 ports WaterCheck plus Liquid.Update, UpdateLiquid, and DelWater, and
+the headless oracle runs with Main.netMode 2, so the DelWater kill threshold
+is 10 rather than 8; pass 54 was first landed with a stale PlaceTile that
+retried SquareTileFrame after a fail-closed neighbor and double-drew the
+TileFrame resetFrame Next(0, 3) (WorldGen.cs 61534), and the wave 7 integrator
+reported it green anyway, which the independent gate run caught before
+promotion (fixed in 7c: Check2x2 destroys invalid 2x2s per WorldGen.cs
+33698-33707, gemspark 255 to 268 use generic frames, cardinal reframe shares
+tileReframeCount); pass 60 needed the Check3x2 type 186 coin-drop draws so
+large piles can be destroyed; pass 77 makes KillTile consume the MakeTileDust
+draws and PlaceSandTrap use the runtime tileSolid table. The shared tile core
+grew by about 3,300 lines and cave_house.c (1,895 lines) is the shared house
+generator. The Makefile's patched accept unit test now probes unsupported
+pass 78.
+
+Tick (type B). No change. The seven step fixtures and lane targets pass from
+the promoted tree; the world, npc, projectile, and player fixtures still take
+8.4 to 8.8 s wall against the 2 s budget.
+
+Delegation. Gemini hit its per-user quota twice (about 25 to 30 agent hours
+per 3 h window), so everything from wave 7 on ran on grok 4.6 from Anvil in
+tmux, one clone per hunt, with a serial integrator per wave and an
+independent gate run before each fast-forward. In flight: wave 9 (passes 78
+Piles and 88 Glowing Mushrooms and Jungle Plants, exact in their hunts),
+wave 10 (passes 95, 97, 98, 99, 100, 101, 103, 105, 106, exact in their
+hunts), pass 104 Stalac (first divergence at draw 1742874, the tight versus
+tree branch of the same Next(5) guard), and pass 102 Micro Biomes.
