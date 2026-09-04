@@ -704,8 +704,7 @@ static void test_breakability_and_fail(void)
 static void test_special_unimp_and_lava(void)
 {
     static const uint16_t unimp[] = {
-        21, 88, 128, 235, 269, 334, 395, 404, 419, 423, 470, 471, 475,
-        520, 54
+        21, 88, 128, 235, 269, 334, 395, 419, 423, 470, 471, 475, 520, 54
     };
     tr_worldgen_sim_t sim;
     tr_world_t w;
@@ -746,6 +745,16 @@ static void test_special_unimp_and_lava(void)
               "kill cobweb wall 62");
     check(!active(&w, CX, CY), "cobweb killed");
     check(sim.gen_rand.draw_count == 1, "cobweb Next(4) draw");
+    teardown(&sim, &w);
+
+    /* WorldGen.cs 46171-46194 AttemptFossilShattering then 46536-46560.
+     * Type 404 is no longer a special-unimp KillTile. */
+    check(setup(&sim, &w) == 0, "fossil 404");
+    place(&w, CX, CY, 404);
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY), TR_WG15_OK,
+              "kill desert fossil");
+    check(!active(&w, CX, CY), "fossil killed");
+    check_i32((int32_t)ttype(&w, CX, CY), 0, "fossil type cleared");
     teardown(&sim, &w);
 
     check(setup(&sim, &w) == 0, "ftw 57");

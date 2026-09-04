@@ -8178,7 +8178,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return rc;
         if (converted)
             return rc;
-    }    if (!sim->no_tile_actions && is_falling(num)) {
+        /* WorldGen.cs 64381 reads tile.frameX/Y after vine KillTile.
+         * KillTile (46538-46539) sets both to -1, which trips the
+         * cardinal reframe even when merge frames matched the old
+         * pair. */
+        rx = (int32_t)w->state[id].frame_x;
+        ry = (int32_t)w->state[id].frame_y;
+    }
+    if (!sim->no_tile_actions && is_falling(num)) {
         fprintf(stderr, "UNIMP falling type=%d nta=%d x=%d y=%d\n", (int)num,
                 (int)sim->no_tile_actions, (int)i, (int)j);
         fflush(stderr);
