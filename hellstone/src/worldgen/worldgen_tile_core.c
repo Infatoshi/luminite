@@ -86,6 +86,10 @@ typedef struct tr_tile_frame_ctx {
     bool merge_down;
     bool merge_left;
     bool merge_right;
+    /* WorldGen.cs 61529: generic centers assign the statics. Inactive and
+     * frameImportant returns leave them untouched, including leftover from
+     * nested Check* KillTile SquareTileFrame. */
+    int merge_assigned;
     int32_t reframe_count;
 } tr_tile_frame_ctx_t;
 
@@ -7781,6 +7785,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     ctx->merge_down = false;
     ctx->merge_left = false;
     ctx->merge_right = false;
+    ctx->merge_assigned = 1;
     if (reset_frame) {
         n = tr_rng_next_range(&sim->gen_rand, 0, 3, SITE_TF_FRAME_NUMBER);
         set_frame_number(w, id, n);
@@ -8280,7 +8285,7 @@ int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 (int)((sim->world->state[id].bits & TR_STATE_ACTIVE) != 0));
         fflush(stderr);
     }
-    if (rc == TR_WG_OK) {
+    if (rc == TR_WG_OK && ctx.merge_assigned) {
         sim->merge_up = ctx.merge_up;
         sim->merge_down = ctx.merge_down;
         sim->merge_left = ctx.merge_left;
@@ -8343,14 +8348,17 @@ int tr_worldgen_reset_to_type_preserve_ore(tr_worldgen_sim_t *sim, int32_t x,
     return TR_WG_OK;
 }
 
-/* WorldGen.cs 59379-59390. Every cell of the 9-neighborhood stays
- * fail-closed: an unsupported frame center is an error, not a skip. */
-static int square_cell(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
-                       int32_t x, int32_t y, int reset_frame)
+/* WorldGen.cs 59379-59390. Nine TileFrame calls on the same static
+ * mergeUp/Down/Left/Right. Nested Check* KillTile SquareTileFrame must
+ * see those statics; a local ctx snapshot would clobber nested leftover.
+ * Every cell of the 9-neighborhood stays fail-closed: an unsupported
+ * frame center is an error, not a skip. */
+static int square_cell(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                       int reset_frame)
 {
     int rc;
 
-    rc = tile_frame(sim, ctx, x, y, reset_frame);
+    rc = tr_worldgen_tile_frame(sim, x, y, reset_frame);
     if (rc == TR_WG_ERR_UNIMPLEMENTED && sim->world != NULL
         && tr_worldgen_tile_in_array(sim->world, x, y)) {
         size_t id = tr_tile_id(sim->world, x, y);
@@ -8365,49 +8373,36 @@ static int square_cell(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
 int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                   int reset_frame)
 {
-    tr_tile_frame_ctx_t ctx;
     int rc;
 
     rc = require_sim(sim);
     if (rc != TR_WG_OK)
         return rc;
-    memset(&ctx, 0, sizeof(ctx));
-    ctx.merge_up = sim->merge_up;
-    ctx.merge_down = sim->merge_down;
-    ctx.merge_left = sim->merge_left;
-    ctx.merge_right = sim->merge_right;
-    rc = square_cell(sim, &ctx, i - 1, j - 1, 0);
+    rc = square_cell(sim, i - 1, j - 1, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i - 1, j, 0);
+    rc = square_cell(sim, i - 1, j, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i - 1, j + 1, 0);
+    rc = square_cell(sim, i - 1, j + 1, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i, j - 1, 0);
+    rc = square_cell(sim, i, j - 1, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i, j, reset_frame);
+    rc = square_cell(sim, i, j, reset_frame);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i, j + 1, 0);
+    rc = square_cell(sim, i, j + 1, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i + 1, j - 1, 0);
+    rc = square_cell(sim, i + 1, j - 1, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i + 1, j, 0);
+    rc = square_cell(sim, i + 1, j, 0);
     if (rc < 0)
         return rc;
-    rc = square_cell(sim, &ctx, i + 1, j + 1, 0);
-    if (rc < 0)
-        return rc;
-    sim->merge_up = ctx.merge_up;
-    sim->merge_down = ctx.merge_down;
-    sim->merge_left = ctx.merge_left;
-    sim->merge_right = ctx.merge_right;
-    return TR_WG_OK;
+    return square_cell(sim, i + 1, j + 1, 0);
 }
 
 /* WorldGen.cs 59551-59561 RangeFrame */
