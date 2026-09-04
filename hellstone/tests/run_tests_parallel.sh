@@ -135,6 +135,7 @@ cases=(
     "worldgen_pass_087_weeds|root|worldgen_pass_087_weeds_test"
     "worldgen_pass_089_jungle_plants|root|worldgen_pass_089_jungle_plants_test"
     "worldgen_pass_090_vines|root|worldgen_pass_090_vines_test"
+    "worldgen_pass_091_flowers|root|worldgen_pass_091_flowers_test"
     "worldgen_pass_057_wall_variety|root|worldgen_pass_057_wall_variety_test"
     "worldgen_pass_058_life_crystals|root|worldgen_pass_058_life_crystals_test"
     "worldgen_pass_059_statues|root|worldgen_pass_059_statues_test"

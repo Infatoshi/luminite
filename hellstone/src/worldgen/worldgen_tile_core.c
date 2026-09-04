@@ -36,8 +36,7 @@ enum {
     SITE_PT_FLOWER_MED_LIST = 5739,
     SITE_PT_FLOWER_MED_201 = 5740,
     SITE_PT_FLOWER_MED_637 = 5741,
-    SITE_PT_CHECK2X1_DROP = 5742,
-    TR_TILE_CLOSED_DOOR = 10,
+    SITE_PT_CHECK2X1_DROP = 5742,    TR_TILE_CLOSED_DOOR = 10,
     TR_TILE_CLAY = 40,
     TR_TILE_MUD = 59,
     TR_TILE_JUNGLE_GRASS = 60,
@@ -4097,8 +4096,7 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     rc = tr_worldgen_square_tile_frame(sim, num, y, 1);
     if (rc < 0)
         return rc;
-    return tr_worldgen_square_tile_frame(sim, num + 1, y, 1);
-}
+    return tr_worldgen_square_tile_frame(sim, num + 1, y, 1);}
 
 /* WorldGen.cs 29344-29375 CheckOnTable1x1 */
 static int check_on_table_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
@@ -4486,12 +4484,14 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     num += i;
 
     if (!in_array(w, num, num2) || !in_array(w, num + 1, num2 + 4))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_ERR_RANGE;
 
     for (k = num; k < num + 2; k++) {
         for (l = num2; l < num2 + 4; l++) {
             int32_t num3;
 
+            if (!in_array(w, k, l))
+                return TR_WG_ERR_RANGE;
             id = tr_tile_id(w, k, l);
             for (num3 = (int32_t)w->state[id].frame_x / 18; num3 > 1; num3 -= 2) {
             }
@@ -4501,6 +4501,8 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 flag = 1;
         }
 
+        if (!in_array(w, k, num2 + 4))
+            return TR_WG_ERR_RANGE;
         id = tr_tile_id(w, k, num2 + 4);
         if (!nactive_at(w, id)) {
             flag = 1;
@@ -4513,13 +4515,38 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 flag = 1;
         }
 
-        if (tr_worldgen_solid_tile(sim, k, num2 + 4, 0) <= 0)
-            flag = 1;
+        {
+            int st = tr_worldgen_solid_tile(sim, k, num2 + 4, 0);
+
+            if (st < 0)
+                return st;
+            if (st == 0)
+                flag = 1;
+        }
     }
 
     if (!flag)
         return TR_WG_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+
+    /* WorldGen.cs 38692-38706: destroy the 2x4 sunflower. Item.NewItem is
+     * skipped during gen (Dust/NewItem do not mutate committed worldgen). */
+    sim->destroy_object = true;
+    for (k = num; k < num + 2; k++) {
+        for (l = num2; l < num2 + 4; l++) {
+            int rc;
+
+            if (!in_array(w, k, l))
+                return restore_destroy_object(sim, TR_WG_ERR_RANGE);
+            id = tr_tile_id(w, k, l);
+            if ((int32_t)w->tile_type[id] == type && active_at(w, id)) {
+                rc = tr_worldgen_kill_tile_basic(sim, k, l);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    }
+    sim->destroy_object = false;
+    return TR_WG_OK;
 }
 
 /* WorldGen.cs 27519-27635 Check2xX validity for statues (105), clocks (104), etc. */
@@ -6077,9 +6104,10 @@ static void set_tree_frame_num(tr_world_t *w, size_t id, int32_t fn, int16_t x0,
 }
 
 static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
-                      int32_t x, int32_t y)
+                      int32_t x, int32_t y, int vanity)
 {
-    /* WorldGen.cs 39474-39816 CheckTree */
+    /* WorldGen.cs 39474-39816 CheckTree, or 39165-39472 CheckTreeWithSettings
+     * when vanity is set (VanityTreeGroundTest). */
     tr_world_t *w = sim->world;
     size_t id;
     int32_t type;
@@ -6111,11 +6139,16 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (in_array(w, x, y + 1) && active_at(w, tr_tile_id(w, x, y + 1)))
         num4 = (int32_t)w->tile_type[tr_tile_id(w, x, y + 1)];
 
-    if (num4 == 23 || num4 == 661 || num4 == 477 || num4 == 60 || num4 == 70
-        || num4 == 109 || num4 == 147 || num4 == 199 || num4 == 662 || num4 == 492)
-        num4 = 2;
-
-    flag = (num4 == 2);
+    if (!vanity) {
+        if (num4 == 23 || num4 == 661 || num4 == 477 || num4 == 60 || num4 == 70
+            || num4 == 109 || num4 == 147 || num4 == 199 || num4 == 662
+            || num4 == 492)
+            num4 = 2;
+        flag = (num4 == 2);
+    } else {
+        /* WorldGen.cs 18525-18533 VanityTreeGroundTest. */
+        flag = (num4 >= 0 && tr_tile_sets_conversion_grass(num4));
+    }
     flag2 = (num3 == type);
     flag3 = (num2 == type);
 
@@ -6190,7 +6223,7 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                 if (rc < 0)
                     return rc;
             }
-        } else if (num4 == -1 || num4 == 23) {
+        } else if (num4 == -1 || (!vanity && num4 == 23)) {
             rc = tr_worldgen_kill_tile_basic(sim, x, y);
             if (rc < 0)
                 return rc;
@@ -7682,7 +7715,6 @@ static int is_fit_to_place_flower_in(tr_worldgen_sim_t *sim, int32_t x,
     int32_t my = max_y(sim);
     size_t down;
     uint16_t t;
-
     if (y < 1 || y > my - 1)
         return 0;
     if (!in_array(w, x, y + 1))
@@ -7719,7 +7751,6 @@ static int place_flower_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     int32_t num3;
     int32_t below_type;
     int tall;
-
     fit = is_fit_to_place_flower_in(sim, i, j, num);
     if (fit < 0)
         return fit;
@@ -8034,6 +8065,15 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         break;
+    case 3:
+    case 24:
+    case 110:
+    case 201:
+    case 637:
+        rc = place_flower_tile(sim, i, j, num);
+        if (rc < 0)
+            return rc;
+        break;
     case 656:
         if ((!active_at(w, id) || tr_tile_sets_main_tile_cut((int32_t)w->tile_type[id])
              || tr_tile_sets_breakable_when_placing((int32_t)w->tile_type[id]))
@@ -8045,15 +8085,6 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             w->state[id].frame_x = 0;
             w->state[id].frame_y = 0;
         }
-        break;
-    case 3:
-    case 24:
-    case 110:
-    case 201:
-    case 637:
-        rc = place_flower_tile(sim, i, j, num);
-        if (rc < 0)
-            return rc;
         break;
     case 138:
     case 484:

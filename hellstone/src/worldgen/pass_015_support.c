@@ -2271,19 +2271,9 @@ static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t fr
     if (type == 171)
         num = (tr_rng_next_max(rng, 2, 0) != 0) ? -1 : 196;
 
-    if (type == 5) {
-        if (frame_x >= 22) {
-            num = 7;
-            if (tr_rng_next_max(rng, 3, 0) == 0)
-                num = 3;
-            if (tr_rng_next_max(rng, 2, 0) == 0)
-                num = 189;
-        } else {
-            num = 3;
-            if (tr_rng_next_max(rng, 4, 0) != 0)
-                num = 189;
-        }
-    }
+    /* WorldGen.cs 50289-50347: type 5 dust color from ground, no genRand. */
+    if (type == 5)
+        num = 7;
 
     if (type == 2 || type == 477)
         num = (tr_rng_next_max(rng, 2, 0) != 0) ? 2 : 0;
