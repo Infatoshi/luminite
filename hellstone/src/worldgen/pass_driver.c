@@ -69,6 +69,7 @@
 #include "terraria/worldgen_pass_075_surface_ore_and_stone.h"
 #include "terraria/worldgen_pass_076_place_fallen_log.h"
 #include "terraria/worldgen_pass_079_spawn_point.h"
+#include "terraria/worldgen_pass_082_sunflowers.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -641,6 +642,7 @@ static void ensure_table(void)
     g_table[79].fn = tr_worldgen_pass_079_spawn_point;
     g_table[80].fn = pass_080_grass_wall;
     g_table[81].fn = tr_worldgen_pass_081_guide;
+    g_table[82].fn = tr_worldgen_pass_082_sunflowers;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;

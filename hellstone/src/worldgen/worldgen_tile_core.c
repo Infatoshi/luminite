@@ -19,6 +19,8 @@ enum {
     SITE_PT_EXPOSED_GEM_FRAME_Y = 5725,
     SITE_TF_EXPOSED_GEM_VAR = 5726,
     SITE_PT_POT_FRAME = 5727,
+    SITE_PT_SUNFLOWER_STYLE = 5728,
+    SITE_PT_SUNFLOWER_RAND = 5729,
     TR_TILE_CLOSED_DOOR = 10,
     TR_TILE_CLAY = 40,
     TR_TILE_MUD = 59,
@@ -2740,6 +2742,55 @@ static int place_3x3_wall(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 38573-38612 PlaceSunflower. */
+static int place_sunflower(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                           uint16_t type)
+{
+    tr_world_t *w = sim->world;
+    int flag = 1;
+    int32_t i, j, k, l;
+    int32_t num;
+
+    if ((double)y > sim->main_world_surface - 1.0 && !sim->identity.remix)
+        return TR_WG_OK;
+
+    if (x < 0 || x + 1 >= max_x(sim) || y - 3 < 0 || y + 1 >= max_y(sim))
+        return TR_WG_OK;
+
+    for (i = x; i < x + 2; i++) {
+        for (j = y - 3; j < y + 1; j++) {
+            size_t id = tr_tile_id(w, i, j);
+            if (active_at(w, id) || w->wall_type[id] > 0)
+                flag = 0;
+        }
+
+        size_t ground_id = tr_tile_id(w, i, y + 1);
+        if (!nactive_at(w, ground_id) || half_at(w, ground_id)
+            || slope_at(w, ground_id) != 0
+            || (w->tile_type[ground_id] != 2 && w->tile_type[ground_id] != 109))
+            flag = 0;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+
+    num = tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_SUNFLOWER_STYLE);
+    for (k = 0; k < 2; k++) {
+        for (l = -3; l < 1; l++) {
+            int32_t rand_val = tr_rng_next_max(&sim->gen_rand, 3,
+                                               SITE_PT_SUNFLOWER_RAND);
+            int32_t num2 = k * 18 + rand_val * 36;
+            if (l <= -2)
+                num2 = k * 18 + num * 36;
+
+            int32_t num3 = (l + 3) * 18;
+            write_tile_frame(w, x + k, y + l, type, (int16_t)num2,
+                             (int16_t)num3);
+        }
+    }
+    return TR_WG_OK;
+}
+
 static int runtime_tile_solid(const tr_worldgen_sim_t *sim, int32_t type)
 {
     int s;
@@ -3435,6 +3486,67 @@ static int check_3x4(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
                 flag = 1;
         }
         if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 4))
+            flag = 1;
+    }
+
+    if (!flag)
+        return TR_WG_OK;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.cs 38650-38714 CheckSunflower validity for sunflowers (27). */
+static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                           int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = 0;
+    int32_t num2 = j;
+    int32_t k, l;
+    int flag = 0;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+
+    id = tr_tile_id(w, i, j);
+    num += (int32_t)w->state[id].frame_x / 18;
+    num2 += ((int32_t)w->state[id].frame_y / 18) * -1;
+    while (num > 1)
+        num -= 2;
+    num *= -1;
+    num += i;
+
+    if (!in_array(w, num, num2) || !in_array(w, num + 1, num2 + 4))
+        return TR_WG_ERR_UNIMPLEMENTED;
+
+    for (k = num; k < num + 2; k++) {
+        for (l = num2; l < num2 + 4; l++) {
+            int32_t num3;
+
+            id = tr_tile_id(w, k, l);
+            for (num3 = (int32_t)w->state[id].frame_x / 18; num3 > 1; num3 -= 2) {
+            }
+            if (!nactive_at(w, id) || (int32_t)w->tile_type[id] != type
+                || num3 != k - num
+                || (int32_t)w->state[id].frame_y != (l - num2) * 18)
+                flag = 1;
+        }
+
+        id = tr_tile_id(w, k, num2 + 4);
+        if (!nactive_at(w, id)) {
+            flag = 1;
+        } else {
+            int32_t anchor_type = (int32_t)w->tile_type[id];
+            /* TileObjectData.AnchorValidTiles for 27: 2, 477, 109, 60, 492, 633 */
+            if (anchor_type != 2 && anchor_type != 477 && anchor_type != 109
+                && anchor_type != 60 && anchor_type != 492
+                && anchor_type != 633)
+                flag = 1;
+        }
+
+        if (tr_worldgen_solid_tile(sim, k, num2 + 4, 0) <= 0)
             flag = 1;
     }
 
@@ -4534,6 +4646,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 21:
         case 467:
             return check_chest(sim, i, j, num);
+        case 27:
+            return check_sunflower(sim, i, j, num);
         case 28:
         case 653:
             return check_pot(sim, i, j, num);
@@ -5446,6 +5560,7 @@ static int place_tile_type_supported(int32_t num)
     case 15:
     case 18:
     case 19:
+    case 27:
     case 77:
     case 91:
     case 137:
@@ -5585,6 +5700,14 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         w->state[id].frame_y = (int16_t)(18 * style);
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
+        break;
+    case 27:
+        rc = place_sunflower(sim, i, j, (uint16_t)num);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
         break;
     case 59:
         w->state[id].bits |= TR_STATE_ACTIVE;
