@@ -30,7 +30,14 @@ enum {
     TR_GEN_ACTION_PLACE_TILE,
     TR_GEN_ACTION_SET_SLOPE,
     TR_GEN_ACTION_STALAGTITE,
-    TR_GEN_ACTION_VINES
+    TR_GEN_ACTION_VINES,
+    TR_GEN_ACTION_SET_LIQUID,
+    TR_GEN_ACTION_REMOVE_WALL,
+    TR_GEN_ACTION_HAS_LIQUID,
+    TR_GEN_ACTION_RECTANGLE_MASK,
+    TR_GEN_ACTION_SCANNER,
+    TR_GEN_ACTION_TILE_SCANNER,
+    TR_GEN_ACTION_GRASS
 };
 
 enum {
@@ -54,6 +61,8 @@ typedef struct {
     uint16_t types[TR_GEN_ACTION_TYPE_CAP];
     int32_t ntypes;
     int32_t shape_slot;
+    int32_t *counter;
+    int32_t *scan_counts;
 } tr_gen_action_node_t;
 
 typedef struct {
@@ -105,6 +114,16 @@ int tr_gen_action_set_slope(tr_gen_action_t *a, int32_t slope);
 int tr_gen_action_stalagtite(tr_gen_action_t *a);
 int tr_gen_action_vines(tr_gen_action_t *a, int32_t min_length,
                         int32_t max_length, uint16_t vine_id);
+int tr_gen_action_set_liquid(tr_gen_action_t *a, int32_t type, uint8_t value);
+int tr_gen_action_remove_wall(tr_gen_action_t *a);
+int tr_gen_action_has_liquid(tr_gen_action_t *a, int32_t liquid_level,
+                             int32_t liquid_type);
+int tr_gen_action_rectangle_mask(tr_gen_action_t *a, int32_t x_min, int32_t x_max,
+                                 int32_t y_min, int32_t y_max);
+int tr_gen_action_scanner(tr_gen_action_t *a, int32_t *count);
+int tr_gen_action_tile_scanner(tr_gen_action_t *a, const uint16_t *types,
+                               int32_t n, int32_t *counts);
+int tr_gen_action_grass(tr_gen_action_t *a);
 int tr_gen_action_output_last(tr_gen_action_t *a, int32_t slot);
 
 /* 1 oracle true, 0 oracle false, negative native error. */

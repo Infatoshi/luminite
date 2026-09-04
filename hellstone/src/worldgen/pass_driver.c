@@ -86,6 +86,7 @@
 #include "terraria/worldgen_pass_098_settle_liquids_again.h"
 #include "terraria/worldgen_pass_100_tile_cleanup.h"
 #include "terraria/worldgen_pass_101_lihzahrd_altars.h"
+#include "terraria/worldgen_pass_102_micro_biomes.h"
 #include "terraria/worldgen_pass_103_water_plants.h"
 #include "terraria/worldgen_pass_105_remove_broken_traps.h"
 #include "terraria/worldgen_pass_106_final_cleanup.h"
@@ -211,6 +212,16 @@ static int pass_064_spider_caves(tr_worldgen_sim_t *sim)
     if (sim == NULL)
         return TR_WG_ERR_INVAL;
     return tr_worldgen_pass_064_spider_caves(sim, &ws);
+}
+
+static int pass_102_micro_biomes(tr_worldgen_sim_t *sim)
+{
+    static tr_worldgen_pass_102_workspace_t ws;
+
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    memset(&ws, 0, sizeof(ws));
+    return tr_worldgen_pass_102_micro_biomes(sim, &ws);
 }
 
 static int pass_066_moss(tr_worldgen_sim_t *sim)
@@ -694,6 +705,8 @@ static void ensure_table(void)
     g_table[95].fn = tr_worldgen_pass_095_moss_grass;
     g_table[99].fn = pass_099_cactus_palm_coral;
     g_table[100].fn = tr_worldgen_pass_100_tile_cleanup;
+    g_table[101].fn = tr_worldgen_pass_101_lihzahrd_altars;
+    g_table[102].fn = pass_102_micro_biomes;
     g_table[103].fn = tr_worldgen_pass_103_water_plants;
     g_table[105].fn = tr_worldgen_pass_105_remove_broken_traps;
     g_table[106].fn = tr_worldgen_pass_106_final_cleanup;
@@ -708,7 +721,6 @@ static void ensure_table(void)
     g_table[96].fn = tr_worldgen_muds_walls_in_jungle;
     g_table[97].fn = tr_worldgen_pass_097_larva;
     g_table[98].fn = tr_worldgen_pass_098_settle_liquids_again;
-    g_table[101].fn = tr_worldgen_pass_101_lihzahrd_altars;
     g_table_ready = 1;
     if (!tr_worldgen_loader_present())
         tr_worldgen_attach_b3_loader();

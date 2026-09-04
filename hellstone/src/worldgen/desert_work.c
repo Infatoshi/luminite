@@ -358,3 +358,33 @@ int tr_worldgen_desert_shape_view(const tr_worldgen_sim_t *sim, int32_t slot,
     *count = sim->desert_shape_count[slot];
     return TR_WG_OK;
 }
+
+int tr_worldgen_desert_shape_remove(tr_worldgen_sim_t *sim, int32_t slot,
+                                    int16_t x, int16_t y)
+{
+    int32_t base;
+    int32_t n;
+    int32_t i;
+    int32_t j;
+    tr_point16_t *pts;
+    int rc = require_scratch(sim);
+
+    if (rc != TR_WG_OK)
+        return rc;
+    rc = shape_slot(sim, slot, &base);
+    if (rc != TR_WG_OK)
+        return rc;
+    n = sim->desert_shape_count[slot];
+    if (n < 0)
+        return TR_WG_ERR_INVAL;
+    pts = sim->desert_shape_points + base;
+    for (i = 0; i < n; i++) {
+        if (pts[i].x == x && pts[i].y == y) {
+            for (j = i; j < n - 1; j++)
+                pts[j] = pts[j + 1];
+            sim->desert_shape_count[slot] = n - 1;
+            return TR_WG_OK;
+        }
+    }
+    return TR_WG_OK;
+}

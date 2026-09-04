@@ -2,9 +2,11 @@
 #include "terraria/worldgen_check_3x2.h"
 #include "terraria/worldgen_tile_core.h"
 
+#include <stdio.h>
 #include <stdint.h>
 
 #include "terraria/rng_stream.h"
+#include "terraria/tile_query.h"
 
 /*
  * WorldGen.KillTile / SquareTileFrame / TileFrame / Liquid.AddWater
@@ -548,7 +550,6 @@ static int is_kill_special_unimp(int32_t type)
     case 269:
     case 334:
     case 395:
-    case 404:
     case 419:
     case 423:
     case 470:
@@ -2369,6 +2370,57 @@ static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t fr
     (void)num;
 }
 
+int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.cs 46171-46194 AttemptFossilShattering. fossilBreak is a
+ * reentrancy guard, not checkpoint leftover. */
+static int g_fossil_break;
+
+static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
+                                    int32_t j, int fail)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t k;
+    int32_t l;
+    int32_t max_value;
+    int st;
+    int krc;
+
+    if (!in_world(w, i, j))
+        return TR_WG15_OK;
+    id = tr_tile_id(w, i, j);
+    if ((int32_t)w->tile_type[id] != 404 || g_fossil_break)
+        return TR_WG15_OK;
+    g_fossil_break = 1;
+    for (k = i - 1; k <= i + 1; k++) {
+        for (l = j - 1; l <= j + 1; l++) {
+            max_value = 15;
+            st = tr_worldgen_solid_tile(sim, k, l + 1, 0);
+            if (st < 0) {
+                g_fossil_break = 0;
+                return st;
+            }
+            if (!st)
+                max_value = 4;
+            else if (k == i && l == j - 1 && !fail)
+                max_value = 4;
+            if ((k != i || l != j) && in_world(w, k, l)
+                && active_at(w, tr_tile_id(w, k, l))
+                && w->tile_type[tr_tile_id(w, k, l)] == (uint16_t)404
+                && tr_rng_next_max(&sim->gen_rand, max_value, 0) == 0) {
+                krc = tr_worldgen_kill_tile_basic(sim, k, l);
+                if (krc < 0) {
+                    g_fossil_break = 0;
+                    return krc;
+                }
+            }
+        }
+    }
+    g_fossil_break = 0;
+    return TR_WG15_OK;
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
@@ -2407,8 +2459,12 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
      * furniture Check* also kill while destroyObject is set. */
     if (is_kill_special_unimp(type) && !fail
         && !(sim->gen && is_boulder(type))
-        && !sim->destroy_object)
+        && !sim->destroy_object) {
+        fprintf(stderr, "UNIMP KillTile type=%d x=%d y=%d\n", (int)type, (int)x,
+                (int)y);
+        fflush(stderr);
         return TR_WG_ERR_UNIMPLEMENTED;
+    }
     if (sim->identity.for_the_worthy && type == 57 && !fail)
         return TR_WG_ERR_UNIMPLEMENTED;
 
@@ -2420,6 +2476,11 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
             kill_tile_make_dust(sim, type, w->state[id].frame_x,
                                 w->state[id].frame_y);
     }
+
+    /* WorldGen.cs 46386 AttemptFossilShattering after effectOnly. */
+    rc = attempt_fossil_shattering(sim, x, y, fail);
+    if (rc < 0)
+        return rc;
 
     /* WorldGen.cs 46467-46505: cracked brick cascade. */
     if (type >= 481 && type <= 483) {

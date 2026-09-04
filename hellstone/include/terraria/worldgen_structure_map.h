@@ -18,5 +18,8 @@ int tr_worldgen_structure_can_place(const tr_worldgen_sim_t *sim,
                                     int32_t padding,
                                     int *can_place);
 
+int tr_worldgen_add_structure(tr_worldgen_sim_t *sim, tr_rect_i32_t area,
+                              int32_t padding);
+
 #endif
 

@@ -103,3 +103,24 @@ int tr_worldgen_structure_can_place(const tr_worldgen_sim_t *sim,
     *can_place = 1;
     return TR_WG_OK;
 }
+
+/* StructureMap.cs 68-74 AddStructure. Inflate then append to _structures only. */
+int tr_worldgen_add_structure(tr_worldgen_sim_t *sim, tr_rect_i32_t area,
+                              int32_t padding)
+{
+    if (sim == NULL)
+        return TR_WG_ERR_INVAL;
+    if (sim->structures == NULL || sim->structure_cap <= 0)
+        return TR_WG_ERR_INVAL;
+    if (sim->structure_count < 0)
+        return TR_WG_ERR_INVAL;
+    if (sim->structure_count >= sim->structure_cap)
+        return TR_WG_ERR_OVERFLOW;
+    area.x = cs_sub(area.x, padding);
+    area.y = cs_sub(area.y, padding);
+    area.width = cs_add(area.width, cs_mul(padding, 2));
+    area.height = cs_add(area.height, cs_mul(padding, 2));
+    sim->structures[sim->structure_count] = area;
+    sim->structure_count = cs_add(sim->structure_count, 1);
+    return TR_WG_OK;
+}

@@ -41,5 +41,7 @@ int tr_worldgen_desert_shape_contains(const tr_worldgen_sim_t *sim, int32_t slot
                                       int16_t x, int16_t y, int *out);
 int tr_worldgen_desert_shape_view(const tr_worldgen_sim_t *sim, int32_t slot,
                                   const tr_point16_t **points, int32_t *count);
+int tr_worldgen_desert_shape_remove(tr_worldgen_sim_t *sim, int32_t slot,
+                                    int16_t x, int16_t y);
 
 #endif

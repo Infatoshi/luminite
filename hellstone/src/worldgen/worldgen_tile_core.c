@@ -1,5 +1,6 @@
 #include "terraria/worldgen_tile_core.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "terraria/rng_stream.h"
@@ -10,6 +11,7 @@
 #include "terraria/worldgen_buried_chest.h"
 #include "terraria/worldgen_check_3x2.h"
 #include "terraria/worldgen_grow_tree.h"
+#include "terraria/worldgen_minecart.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_rules.h"
 
@@ -480,7 +482,12 @@ static int is_supported_frame_center(int32_t type)
         || type == 69 || type == 655
         /* Pass 99 SquareTileFrame of GrowCactus visits cactus 80
          * (WorldGen.cs 61523-61525 CactusFrame). */
-        || type == 80;
+        || type == 80
+        || type == 314
+        /* WorldGen.cs 64378 TileID.Sets.Falling coin piles and shell pile.
+         * CampsiteBiome PlaceTile 332 (GoldCoinPile) SquareTileFrames them. */
+        || type == 330 || type == 331 || type == 332 || type == 333
+        || type == 495;
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)
@@ -7195,8 +7202,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         return TR_WG_OK;
 
     num = (int32_t)w->tile_type[id];
-    if (!is_supported_frame_center(num))
+    if (!is_supported_frame_center(num)) {
+        fprintf(stderr, "UNIMP frame-center type=%d x=%d y=%d\n", (int)num,
+                (int)i, (int)j);
+        fflush(stderr);
         return TR_WG_ERR_UNIMPLEMENTED;
+    }
 
     if (tr_tile_is_stone(num))
         num = TR_TILE_CORE_STONE;
@@ -7516,6 +7527,32 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return tr_worldgen_check_bamboo(sim, i, j);
         case 227:
             return check_dye(sim, i, j);
+        case 314: {
+            int frc;
+            size_t nid;
+
+            /* WorldGen.cs 60560-60570 Minecart.FrameTrack then rope neighbors. */
+            frc = tr_worldgen_minecart_frame_track(sim, i, j, 0, 0);
+            if (frc < 0)
+                return frc;
+            if (in_array(w, i, j - 1)) {
+                nid = tr_tile_id(w, i, j - 1);
+                if (tr_tile_sets_main_tile_rope((int32_t)w->tile_type[nid])) {
+                    frc = tr_worldgen_tile_frame(sim, i, j - 1, 0);
+                    if (frc < 0)
+                        return frc;
+                }
+            }
+            if (in_array(w, i, j + 1)) {
+                nid = tr_tile_id(w, i, j + 1);
+                if (tr_tile_sets_main_tile_rope((int32_t)w->tile_type[nid])) {
+                    frc = tr_worldgen_tile_frame(sim, i, j + 1, 0);
+                    if (frc < 0)
+                        return frc;
+                }
+            }
+            return TR_WG_OK;
+        }
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:
@@ -7531,6 +7568,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             /* WorldGen.cs 60300-61305 dispatch the other frameImportant
              * types to their Check* helpers (trees, doors, chests, signs,
              * 3x3, 6x3, ...). Those are not ported yet: fail closed. */
+            fprintf(stderr, "UNIMP TileFrame type=%d x=%d y=%d\n", (int)num,
+                    (int)i, (int)j);
+            fflush(stderr);
             return TR_WG_ERR_UNIMPLEMENTED;
         }
     }
@@ -7648,15 +7688,23 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
 
         if (up > -1 && !is_platform(up)) {
             solid = tr_worldgen_tile_solid(sim, up);
-            if (solid < 0)
+            if (solid < 0) {
+                fprintf(stderr, "UNIMP solid-up type=%d up=%d x=%d y=%d\n",
+                        (int)num, (int)up, (int)i, (int)j);
+                fflush(stderr);
                 return TR_WG_ERR_UNIMPLEMENTED;
+            }
             if (solid)
                 up = num;
         }
         if (down > -1 && !is_platform(down)) {
             solid = tr_worldgen_tile_solid(sim, down);
-            if (solid < 0)
+            if (solid < 0) {
+                fprintf(stderr, "UNIMP solid-down type=%d down=%d x=%d y=%d\n",
+                        (int)num, (int)down, (int)i, (int)j);
+                fflush(stderr);
                 return TR_WG_ERR_UNIMPLEMENTED;
+            }
             if (solid)
                 down = num;
         }    }
@@ -7687,8 +7735,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
 
     if (num == TR_TILE_CORE_CLOUD) {
         if (up == TR_TILE_SNOW_CLOUD || down == TR_TILE_SNOW_CLOUD
-            || left == TR_TILE_SNOW_CLOUD || right == TR_TILE_SNOW_CLOUD)
+            || left == TR_TILE_SNOW_CLOUD || right == TR_TILE_SNOW_CLOUD) {
+            fprintf(stderr, "UNIMP snow-cloud type=%d x=%d y=%d\n", (int)num,
+                    (int)i, (int)j);
+            fflush(stderr);
             return TR_WG_ERR_UNIMPLEMENTED;
+        }
     }
     if (is_dirt_set(num)) {
         if ((dirt_cardinal_needs_frame(up) && !is_supported_frame_center(up))
@@ -7697,8 +7749,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             || (dirt_cardinal_needs_frame(left)
                 && !is_supported_frame_center(left))
             || (dirt_cardinal_needs_frame(right)
-                && !is_supported_frame_center(right)))
+                && !is_supported_frame_center(right))) {
+            fprintf(stderr,
+                    "UNIMP dirt-cardinal type=%d u=%d d=%d l=%d r=%d x=%d y=%d\n",
+                    (int)num, (int)up, (int)down, (int)left, (int)right,
+                    (int)i, (int)j);
+            fflush(stderr);
             return TR_WG_ERR_UNIMPLEMENTED;
+        }
     }
 
     ctx->merge_up = false;
@@ -8120,8 +8178,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return rc;
         if (converted)
             return rc;
-    }    if (!sim->no_tile_actions && is_falling(num))
+    }    if (!sim->no_tile_actions && is_falling(num)) {
+        fprintf(stderr, "UNIMP falling type=%d nta=%d x=%d y=%d\n", (int)num,
+                (int)sim->no_tile_actions, (int)i, (int)j);
+        fflush(stderr);
         return TR_WG_ERR_UNIMPLEMENTED;
+    }
     if ((num >= 255 && num <= 268) || num == 385
         || (num >= 446 && num <= 448))
         return TR_WG_OK;
@@ -8141,6 +8203,14 @@ int tr_worldgen_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return rc;
     memset(&ctx, 0, sizeof(ctx));
     rc = tile_frame(sim, &ctx, i, j, reset_frame);
+    if (rc == TR_WG_ERR_UNIMPLEMENTED && sim->world != NULL
+        && tr_worldgen_tile_in_array(sim->world, i, j)) {
+        size_t id = tr_tile_id(sim->world, i, j);
+        fprintf(stderr, "UNIMP TileFrame type=%d x=%d y=%d active=%d\n",
+                (int)sim->world->tile_type[id], (int)i, (int)j,
+                (int)((sim->world->state[id].bits & TR_STATE_ACTIVE) != 0));
+        fflush(stderr);
+    }
     if (rc == TR_WG_OK) {
         sim->merge_up = ctx.merge_up;
         sim->merge_down = ctx.merge_down;
@@ -8209,7 +8279,18 @@ int tr_worldgen_reset_to_type_preserve_ore(tr_worldgen_sim_t *sim, int32_t x,
 static int square_cell(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                        int32_t x, int32_t y, int reset_frame)
 {
-    return tile_frame(sim, ctx, x, y, reset_frame);
+    int rc;
+
+    rc = tile_frame(sim, ctx, x, y, reset_frame);
+    if (rc == TR_WG_ERR_UNIMPLEMENTED && sim->world != NULL
+        && tr_worldgen_tile_in_array(sim->world, x, y)) {
+        size_t id = tr_tile_id(sim->world, x, y);
+        fprintf(stderr, "UNIMP sqFrame type=%d x=%d y=%d active=%d\n",
+                (int)sim->world->tile_type[id], (int)x, (int)y,
+                (int)((sim->world->state[id].bits & TR_STATE_ACTIVE) != 0));
+        fflush(stderr);
+    }
+    return rc;
 }
 
 int tr_worldgen_square_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
@@ -8447,7 +8528,12 @@ static int place_tile_type_supported(int32_t num)
     case 135:
     case 137:
     case 138:
+    case 141:
     case 162:
+    case 215:
+    case 314:
+    case 332:
+    case 411:
     case 178:
     case 184:
     case 219:
@@ -8472,6 +8558,7 @@ static int place_tile_type_supported(int32_t num)
     case 24:
     case 61:
     case 71:
+    case 73:
     case 110:
     case 201:
     case 637:
@@ -9139,8 +9226,12 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         }
     }
 
-    if (!place_tile_type_supported(num))
+    if (!place_tile_type_supported(num)) {
+        fprintf(stderr, "UNIMP PlaceTile type=%d x=%d y=%d\n", (int)num, (int)i,
+                (int)j);
+        fflush(stderr);
         return TR_WG_ERR_UNIMPLEMENTED;
+    }
 
     reset_half_brick_placement_attempt(w, id, num);
 
@@ -9434,6 +9525,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     }
     case 138:
+    case 411:
     case 484:
         rc = place_2x2(sim, i, j, (uint16_t)num, 0);
         if (rc < 0)
@@ -9453,6 +9545,7 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 87:
     case 186:
     case 187:
+    case 215:
     case 377:
     case 469:
     case 488:
@@ -9506,10 +9599,23 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return rc;
         break;
     case 135:
+    case 141:
         rc = place_1x1(sim, i, j, num, style);
         if (rc < 0)
             return rc;
         rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 73:
+    case 332:
+        /* WorldGen.cs 43604-43609 default branch. */
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
+        break;
+    case 314:
+        /* WorldGen.cs 43597-43598 Minecart.PlaceTrack. */
+        rc = tr_worldgen_minecart_place_track(sim, i, j, style);
         if (rc < 0)
             return rc;
         break;

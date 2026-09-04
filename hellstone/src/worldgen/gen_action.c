@@ -1,5 +1,6 @@
 #include "terraria/gen_action.h"
 
+#include <stdio.h>
 #include <string.h>
 
 #include "terraria/rng_stream.h"
@@ -18,7 +19,9 @@ enum {
     SITE_BLOTCH_Y0 = 2014,
     SITE_BLOTCH_Y1 = 2015,
     SITE_DITHER = 2016,
-    SITE_VINES = 2017
+    SITE_VINES = 2017,
+    SITE_GRASS = 2018,
+    SITE_RUNNER = 2019
 };
 
 #define TR_STATE_WALL_COLOR_MASK UINT32_C(0x00001f00)
@@ -505,6 +508,113 @@ int tr_gen_action_output_last(tr_gen_action_t *a, int32_t slot)
         return TR_WG_ERR_INVAL;
     a->nodes[a->count - 1].output_slot = slot;
     return TR_WG_OK;
+}
+
+int tr_gen_action_set_liquid(tr_gen_action_t *a, int32_t type, uint8_t value)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_SET_LIQUID;
+    n->a = type;
+    n->b = (int32_t)value;
+    return idx;
+}
+
+int tr_gen_action_remove_wall(tr_gen_action_t *a)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_REMOVE_WALL;
+    return idx;
+}
+
+int tr_gen_action_has_liquid(tr_gen_action_t *a, int32_t liquid_level,
+                             int32_t liquid_type)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_HAS_LIQUID;
+    n->a = liquid_level;
+    n->b = liquid_type;
+    return idx;
+}
+
+int tr_gen_action_rectangle_mask(tr_gen_action_t *a, int32_t x_min, int32_t x_max,
+                                 int32_t y_min, int32_t y_max)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_RECTANGLE_MASK;
+    n->a = x_min;
+    n->b = x_max;
+    n->c = y_min;
+    n->d = y_max;
+    return idx;
+}
+
+int tr_gen_action_scanner(tr_gen_action_t *a, int32_t *count)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    if (count == NULL)
+        return TR_WG_ERR_INVAL;
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_SCANNER;
+    n->counter = count;
+    return idx;
+}
+
+int tr_gen_action_tile_scanner(tr_gen_action_t *a, const uint16_t *types,
+                               int32_t n, int32_t *counts)
+{
+    tr_gen_action_node_t *node;
+    int idx;
+    int32_t i;
+
+    if (types == NULL || counts == NULL || n <= 0)
+        return TR_WG_ERR_INVAL;
+    if (n > TR_GEN_ACTION_TYPE_CAP)
+        return TR_WG_ERR_OVERFLOW;
+    idx = append_node(a, &node);
+    if (idx < 0)
+        return idx;
+    node->kind = (uint8_t)TR_GEN_ACTION_TILE_SCANNER;
+    node->ntypes = n;
+    node->scan_counts = counts;
+    for (i = 0; i < n; i++)
+        node->types[i] = types[i];
+    return idx;
+}
+
+int tr_gen_action_grass(tr_gen_action_t *a)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_GRASS;
+    return idx;
 }
 
 static int output_rel(tr_worldgen_sim_t *sim, int32_t slot, int32_t origin_x,
@@ -1060,6 +1170,135 @@ static int apply_vines(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
     return fail_node(n);
 }
 
+static int apply_set_liquid(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    size_t id;
+    uint8_t type_bits;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, x, y);
+    type_bits = (uint8_t)(n->a & (int32_t)TR_LIQUID_TYPE_MASK);
+    w->liquid[id].flags = (uint8_t)((w->liquid[id].flags & ~TR_LIQUID_TYPE_MASK)
+                                    | type_bits);
+    w->liquid[id].amount = (uint8_t)n->b;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_remove_wall(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                             const tr_gen_action_node_t *n, int32_t ox,
+                             int32_t oy, int32_t x, int32_t y)
+{
+    tr_world_t *w;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    w->wall_type[tr_tile_id(w, x, y)] = 0;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_has_liquid(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    int32_t ltype;
+    int32_t level;
+    int32_t have_type;
+    int32_t have_amt;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, x, y);
+    have_type = (int32_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+    have_amt = (int32_t)w->liquid[id].amount;
+    ltype = n->b;
+    level = n->a;
+    if ((ltype == -1 || ltype == have_type)
+        && ((level == -1 && have_amt != 0) || level == have_amt))
+        return unit_apply(sim, a, n, ox, oy, x, y);
+    return fail_node(n);
+}
+
+static int apply_rectangle_mask(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                                const tr_gen_action_node_t *n, int32_t ox,
+                                int32_t oy, int32_t x, int32_t y)
+{
+    if (x >= i32_add(n->a, ox) && x <= i32_add(n->b, ox)
+        && y >= i32_add(n->c, oy) && y <= i32_add(n->d, oy))
+        return unit_apply(sim, a, n, ox, oy, x, y);
+    return fail_node(n);
+}
+
+static int apply_scanner(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                         const tr_gen_action_node_t *n, int32_t ox, int32_t oy,
+                         int32_t x, int32_t y)
+{
+    if (n->counter == NULL)
+        return TR_WG_ERR_INVAL;
+    *n->counter = i32_add(*n->counter, 1);
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_tile_scanner(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                              const tr_gen_action_node_t *n, int32_t ox,
+                              int32_t oy, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    int32_t i;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    if (n->scan_counts == NULL)
+        return TR_WG_ERR_INVAL;
+    id = tr_tile_id(w, x, y);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) != 0) {
+        for (i = 0; i < n->ntypes; i++) {
+            if (w->tile_type[id] == n->types[i]) {
+                n->scan_counts[i] = i32_add(n->scan_counts[i], 1);
+                break;
+            }
+        }
+    }
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_grass(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                       const tr_gen_action_node_t *n, int32_t ox, int32_t oy,
+                       int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    int32_t pick;
+    int placed;
+    static const uint16_t k_grass[2] = { 3, 73 };
+
+    w = sim->world;
+    if (!in_array(w, x, y) || !in_array(w, x, y - 1))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) != 0)
+        return 0;
+    id = tr_tile_id(w, x, y - 1);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) != 0)
+        return 0;
+    pick = tr_rng_next_max(&sim->gen_rand, 2, SITE_GRASS);
+    placed = tr_worldgen_place_tile(sim, x, y, (int32_t)k_grass[pick], true,
+                                    false, -1, 0);
+    if (placed < 0)
+        return placed;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
 static int apply_node(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
                       int32_t idx, int32_t ox, int32_t oy, int32_t x, int32_t y)
 {
@@ -1117,7 +1356,24 @@ static int apply_node(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
         return apply_stalagtite(sim, a, n, ox, oy, x, y);
     case TR_GEN_ACTION_VINES:
         return apply_vines(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_SET_LIQUID:
+        return apply_set_liquid(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_REMOVE_WALL:
+        return apply_remove_wall(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_HAS_LIQUID:
+        return apply_has_liquid(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_RECTANGLE_MASK:
+        return apply_rectangle_mask(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_SCANNER:
+        return apply_scanner(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_TILE_SCANNER:
+        return apply_tile_scanner(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_GRASS:
+        return apply_grass(sim, a, n, ox, oy, x, y);
     default:
+        fprintf(stderr, "UNIMP gen_action kind=%d x=%d y=%d\n", (int)n->kind,
+                (int)x, (int)y);
+        fflush(stderr);
         return TR_WG_ERR_UNIMPLEMENTED;
     }
 }
