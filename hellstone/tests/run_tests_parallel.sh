@@ -107,6 +107,7 @@ cases=(
     "worldgen_pass_054_smooth_world|root|worldgen_pass_054_smooth_world_test"
     "worldgen_pass_055_waterfalls|root|worldgen_pass_055_waterfalls_test"
     "worldgen_pass_056_ice|root|worldgen_pass_056_ice_test"
+    "worldgen_pass_060_buried_chests|root|worldgen_pass_060_buried_chests_test"
     "worldgen_pass_052_oasis|root|worldgen_pass_052_oasis_test"
     "worldgen_pass_053_shell_piles|root|worldgen_pass_053_shell_piles_test"
     "worldgen_pass_061_surface_chests|root|worldgen_pass_061_surface_chests_test"

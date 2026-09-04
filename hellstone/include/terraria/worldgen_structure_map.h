@@ -11,4 +11,12 @@
 int tr_worldgen_add_protected_structure(tr_worldgen_sim_t *sim,
                                         tr_rect_i32_t area, int32_t padding);
 
+int tr_worldgen_structure_can_place(const tr_worldgen_sim_t *sim,
+                                    tr_rect_i32_t area,
+                                    const uint8_t *valid_tiles,
+                                    size_t valid_tiles_len,
+                                    int32_t padding,
+                                    int *can_place);
+
 #endif
+

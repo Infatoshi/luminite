@@ -2413,9 +2413,11 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 
     type = (int32_t)w->tile_type[id];
     /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
-     * Check2x2 destroy therefore uses the common clear path. */
+     * Check2x2 destroy therefore uses the common clear path. Pass 60
+     * furniture Check* also kill while destroyObject is set. */
     if (is_kill_special_unimp(type) && !fail
-        && !(sim->gen && is_boulder(type)))
+        && !(sim->gen && is_boulder(type))
+        && !sim->destroy_object)
         return TR_WG_ERR_UNIMPLEMENTED;
     if (sim->identity.for_the_worthy && type == 57 && !fail)
         return TR_WG_ERR_UNIMPLEMENTED;

@@ -18,7 +18,19 @@ enum {
     TR_GEN_ACTION_EXPAND,
     TR_GEN_ACTION_OFFSET,
     TR_GEN_ACTION_ONLY_TILES,
-    TR_GEN_ACTION_NOT_IN_SHAPE
+    TR_GEN_ACTION_NOT_IN_SHAPE,
+    TR_GEN_ACTION_DITHER,
+    TR_GEN_ACTION_SET_TILE_KEEP_WALL,
+    TR_GEN_ACTION_SET_FRAMES,
+    TR_GEN_ACTION_CLEAR_WALL,
+    TR_GEN_ACTION_CLEAR_METADATA,
+    TR_GEN_ACTION_ONLY_WALLS,
+    TR_GEN_ACTION_SKIP_TILES,
+    TR_GEN_ACTION_IS_EMPTY,
+    TR_GEN_ACTION_PLACE_TILE,
+    TR_GEN_ACTION_SET_SLOPE,
+    TR_GEN_ACTION_STALAGTITE,
+    TR_GEN_ACTION_VINES
 };
 
 enum {
@@ -74,6 +86,25 @@ int tr_gen_action_offset(tr_gen_action_t *a, int32_t x, int32_t y);
 int tr_gen_action_only_tiles(tr_gen_action_t *a, const uint16_t *types, int32_t n);
 int tr_gen_action_only_tile(tr_gen_action_t *a, uint16_t type);
 int tr_gen_action_not_in_shape(tr_gen_action_t *a, int32_t shape_slot);
+int tr_gen_action_dither(tr_gen_action_t *a, double failure_chance);
+int tr_gen_action_dither_default(tr_gen_action_t *a);
+int tr_gen_action_set_tile_keep_wall(tr_gen_action_t *a, uint16_t type,
+                                     int set_self_frames,
+                                     int set_neighbor_frames);
+int tr_gen_action_set_frames(tr_gen_action_t *a, int frame_neighbors);
+int tr_gen_action_clear_wall(tr_gen_action_t *a, int frame_neighbors);
+int tr_gen_action_clear_metadata(tr_gen_action_t *a);
+int tr_gen_action_only_walls(tr_gen_action_t *a, const uint16_t *types,
+                             int32_t n);
+int tr_gen_action_only_wall(tr_gen_action_t *a, uint16_t type);
+int tr_gen_action_skip_tiles(tr_gen_action_t *a, const uint16_t *types,
+                             int32_t n);
+int tr_gen_action_is_empty(tr_gen_action_t *a);
+int tr_gen_action_place_tile(tr_gen_action_t *a, uint16_t type, int32_t style);
+int tr_gen_action_set_slope(tr_gen_action_t *a, int32_t slope);
+int tr_gen_action_stalagtite(tr_gen_action_t *a);
+int tr_gen_action_vines(tr_gen_action_t *a, int32_t min_length,
+                        int32_t max_length, uint16_t vine_id);
 int tr_gen_action_output_last(tr_gen_action_t *a, int32_t slot);
 
 /* 1 oracle true, 0 oracle false, negative native error. */

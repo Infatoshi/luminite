@@ -16,7 +16,9 @@ enum {
     SITE_BLOTCH_X0 = 2012,
     SITE_BLOTCH_X1 = 2013,
     SITE_BLOTCH_Y0 = 2014,
-    SITE_BLOTCH_Y1 = 2015
+    SITE_BLOTCH_Y1 = 2015,
+    SITE_DITHER = 2016,
+    SITE_VINES = 2017
 };
 
 #define TR_STATE_WALL_COLOR_MASK UINT32_C(0x00001f00)
@@ -307,6 +309,193 @@ int tr_gen_action_not_in_shape(tr_gen_action_t *a, int32_t shape_slot)
         return idx;
     n->kind = (uint8_t)TR_GEN_ACTION_NOT_IN_SHAPE;
     n->shape_slot = shape_slot;
+    return idx;
+}
+
+int tr_gen_action_dither(tr_gen_action_t *a, double failure_chance)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_DITHER;
+    n->chance = failure_chance;
+    return idx;
+}
+
+int tr_gen_action_dither_default(tr_gen_action_t *a)
+{
+    return tr_gen_action_dither(a, 0.5);
+}
+
+int tr_gen_action_set_tile_keep_wall(tr_gen_action_t *a, uint16_t type,
+                                     int set_self_frames,
+                                     int set_neighbor_frames)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_SET_TILE_KEEP_WALL;
+    n->type = type;
+    n->flag_a = set_self_frames ? 1u : 0u;
+    n->flag_b = set_neighbor_frames ? 1u : 0u;
+    return idx;
+}
+
+int tr_gen_action_set_frames(tr_gen_action_t *a, int frame_neighbors)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_SET_FRAMES;
+    n->flag_a = frame_neighbors ? 1u : 0u;
+    return idx;
+}
+
+int tr_gen_action_clear_wall(tr_gen_action_t *a, int frame_neighbors)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_CLEAR_WALL;
+    n->flag_a = frame_neighbors ? 1u : 0u;
+    return idx;
+}
+
+int tr_gen_action_clear_metadata(tr_gen_action_t *a)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_CLEAR_METADATA;
+    return idx;
+}
+
+int tr_gen_action_only_walls(tr_gen_action_t *a, const uint16_t *types, int32_t n)
+{
+    tr_gen_action_node_t *node;
+    int idx;
+    int32_t i;
+
+    if (types == NULL || n <= 0)
+        return TR_WG_ERR_INVAL;
+    if (n > TR_GEN_ACTION_TYPE_CAP)
+        return TR_WG_ERR_OVERFLOW;
+    idx = append_node(a, &node);
+    if (idx < 0)
+        return idx;
+    node->kind = (uint8_t)TR_GEN_ACTION_ONLY_WALLS;
+    node->ntypes = n;
+    for (i = 0; i < n; i++)
+        node->types[i] = types[i];
+    return idx;
+}
+
+int tr_gen_action_only_wall(tr_gen_action_t *a, uint16_t type)
+{
+    uint16_t t = type;
+
+    return tr_gen_action_only_walls(a, &t, 1);
+}
+
+int tr_gen_action_skip_tiles(tr_gen_action_t *a, const uint16_t *types, int32_t n)
+{
+    tr_gen_action_node_t *node;
+    int idx;
+    int32_t i;
+
+    if (types == NULL || n <= 0)
+        return TR_WG_ERR_INVAL;
+    if (n > TR_GEN_ACTION_TYPE_CAP)
+        return TR_WG_ERR_OVERFLOW;
+    idx = append_node(a, &node);
+    if (idx < 0)
+        return idx;
+    node->kind = (uint8_t)TR_GEN_ACTION_SKIP_TILES;
+    node->ntypes = n;
+    for (i = 0; i < n; i++)
+        node->types[i] = types[i];
+    return idx;
+}
+
+int tr_gen_action_is_empty(tr_gen_action_t *a)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_IS_EMPTY;
+    return idx;
+}
+
+int tr_gen_action_place_tile(tr_gen_action_t *a, uint16_t type, int32_t style)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_PLACE_TILE;
+    n->type = type;
+    n->a = style;
+    return idx;
+}
+
+int tr_gen_action_set_slope(tr_gen_action_t *a, int32_t slope)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_SET_SLOPE;
+    n->a = slope;
+    return idx;
+}
+
+int tr_gen_action_stalagtite(tr_gen_action_t *a)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_STALAGTITE;
+    return idx;
+}
+
+int tr_gen_action_vines(tr_gen_action_t *a, int32_t min_length,
+                        int32_t max_length, uint16_t vine_id)
+{
+    tr_gen_action_node_t *n;
+    int idx;
+
+    idx = append_node(a, &n);
+    if (idx < 0)
+        return idx;
+    n->kind = (uint8_t)TR_GEN_ACTION_VINES;
+    n->a = min_length;
+    n->b = max_length;
+    n->type = vine_id;
     return idx;
 }
 
@@ -632,6 +821,245 @@ static int apply_offset(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
     return unit_apply(sim, a, n, ox, oy, i32_add(x, n->a), i32_add(y, n->b));
 }
 
+static int apply_dither(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                        const tr_gen_action_node_t *n, int32_t ox, int32_t oy,
+                        int32_t x, int32_t y)
+{
+    /* Modifiers.Dither. Apply when NextDouble() >= failureChance. */
+    if (tr_rng_next_double(&sim->gen_rand, SITE_DITHER) >= n->chance)
+        return unit_apply(sim, a, n, ox, oy, x, y);
+    return fail_node(n);
+}
+
+static int apply_set_tile_keep_wall(tr_worldgen_sim_t *sim,
+                                    const tr_gen_action_t *a,
+                                    const tr_gen_action_node_t *n, int32_t ox,
+                                    int32_t oy, int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    size_t id;
+    uint16_t wall;
+    uint32_t wall_frames;
+    int rc;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, x, y);
+    wall = w->wall_type[id];
+    wall_frames = w->state[id].bits
+        & (TR_STATE_WALL_FRAME_X_MASK | TR_STATE_WALL_FRAME_Y_MASK);
+    rc = tile_clear_keep_wiring_actuator(w, id);
+    if (rc != TR_WG_OK)
+        return rc;
+    w->tile_type[id] = n->type;
+    w->state[id].bits |= TR_STATE_ACTIVE;
+    if (wall > 0) {
+        w->wall_type[id] = wall;
+        w->state[id].bits |= wall_frames;
+    }
+    if (n->flag_a) {
+        rc = tr_world_utils_tile_frame(sim, x, y, n->flag_b ? 1 : 0);
+        if (rc < 0)
+            return rc;
+    }
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_set_frames(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    int rc;
+
+    rc = tr_world_utils_tile_frame(sim, x, y, n->flag_a ? 1 : 0);
+    if (rc < 0)
+        return rc;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_clear_wall(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    int rc;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    w->wall_type[tr_tile_id(w, x, y)] = 0;
+    if (n->flag_a) {
+        rc = tr_worldgen_square_wall_frame(sim, i32_add(x, 1), y, true);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_wall_frame(sim, i32_add(x, -1), y, true);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_wall_frame(sim, x, i32_add(y, 1), true);
+        if (rc < 0)
+            return rc;
+        rc = tr_worldgen_square_wall_frame(sim, x, i32_add(y, -1), true);
+        if (rc < 0)
+            return rc;
+    }
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_clear_metadata(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                                const tr_gen_action_node_t *n, int32_t ox,
+                                int32_t oy, int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    size_t id;
+    uint16_t type;
+    uint16_t wall;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, x, y);
+    type = w->tile_type[id];
+    wall = w->wall_type[id];
+    w->liquid[id].amount = 0;
+    w->liquid[id].flags = 0;
+    w->visibility[id] = 0;
+    w->state[id].frame_x = 0;
+    w->state[id].frame_y = 0;
+    w->state[id].bits = 0;
+    w->tile_type[id] = type;
+    w->wall_type[id] = wall;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_only_walls(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    int32_t i;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, x, y);
+    for (i = 0; i < n->ntypes; i++) {
+        if (w->wall_type[id] == n->types[i])
+            return unit_apply(sim, a, n, ox, oy, x, y);
+    }
+    return fail_node(n);
+}
+
+static int apply_skip_tiles(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+    int32_t i;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    id = tr_tile_id(w, x, y);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) == 0)
+        return unit_apply(sim, a, n, ox, oy, x, y);
+    for (i = 0; i < n->ntypes; i++) {
+        if (w->tile_type[id] == n->types[i])
+            return fail_node(n);
+    }
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_is_empty(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                          const tr_gen_action_node_t *n, int32_t ox, int32_t oy,
+                          int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    if ((w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) == 0)
+        return unit_apply(sim, a, n, ox, oy, x, y);
+    return fail_node(n);
+}
+
+static int apply_place_tile_action(tr_worldgen_sim_t *sim,
+                                   const tr_gen_action_t *a,
+                                   const tr_gen_action_node_t *n, int32_t ox,
+                                   int32_t oy, int32_t x, int32_t y)
+{
+    int rc;
+
+    rc = tr_worldgen_place_tile(sim, x, y, (int32_t)n->type, true, false, -1,
+                                n->a);
+    if (rc < 0)
+        return rc;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_set_slope(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                           const tr_gen_action_node_t *n, int32_t ox, int32_t oy,
+                           int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    size_t id;
+    int pound;
+
+    w = sim->world;
+    if (!in_array(w, x, y))
+        return TR_WG_ERR_RANGE;
+    pound = tr_worldgen_can_pound_tile(sim, x, y);
+    if (pound < 0)
+        return pound;
+    if (pound) {
+        id = tr_tile_id(w, x, y);
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+        w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
+        w->state[id].bits |= ((uint32_t)n->a & 7u) << TR_STATE_SLOPE_SHIFT;
+    }
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_stalagtite(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                            const tr_gen_action_node_t *n, int32_t ox,
+                            int32_t oy, int32_t x, int32_t y)
+{
+    int rc;
+
+    rc = tr_worldgen_place_tight(sim, x, y);
+    if (rc < 0)
+        return rc;
+    return unit_apply(sim, a, n, ox, oy, x, y);
+}
+
+static int apply_vines(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
+                       const tr_gen_action_node_t *n, int32_t ox, int32_t oy,
+                       int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    int32_t num;
+    int32_t i;
+    size_t id;
+
+    w = sim->world;
+    num = tr_rng_next_range(&sim->gen_rand, n->a, n->b + 1, SITE_VINES);
+    for (i = 0; i < num; i++) {
+        if (!in_array(w, x, y + i))
+            break;
+        id = tr_tile_id(w, x, y + i);
+        if ((w->state[id].bits & TR_STATE_ACTIVE) != 0)
+            break;
+        w->tile_type[id] = n->type;
+        w->state[id].bits |= TR_STATE_ACTIVE;
+    }
+    if (i > 0)
+        return unit_apply(sim, a, n, ox, oy, x, y);
+    return fail_node(n);
+}
+
 static int apply_node(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
                       int32_t idx, int32_t ox, int32_t oy, int32_t x, int32_t y)
 {
@@ -665,6 +1093,30 @@ static int apply_node(tr_worldgen_sim_t *sim, const tr_gen_action_t *a,
         return apply_only_tiles(sim, a, n, ox, oy, x, y);
     case TR_GEN_ACTION_NOT_IN_SHAPE:
         return apply_not_in_shape(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_DITHER:
+        return apply_dither(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_SET_TILE_KEEP_WALL:
+        return apply_set_tile_keep_wall(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_SET_FRAMES:
+        return apply_set_frames(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_CLEAR_WALL:
+        return apply_clear_wall(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_CLEAR_METADATA:
+        return apply_clear_metadata(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_ONLY_WALLS:
+        return apply_only_walls(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_SKIP_TILES:
+        return apply_skip_tiles(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_IS_EMPTY:
+        return apply_is_empty(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_PLACE_TILE:
+        return apply_place_tile_action(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_SET_SLOPE:
+        return apply_set_slope(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_STALAGTITE:
+        return apply_stalagtite(sim, a, n, ox, oy, x, y);
+    case TR_GEN_ACTION_VINES:
+        return apply_vines(sim, a, n, ox, oy, x, y);
     default:
         return TR_WG_ERR_UNIMPLEMENTED;
     }

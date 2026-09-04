@@ -111,6 +111,7 @@ WORLDGEN_PASS_051_TEST := $(OUT)/worldgen_pass_051_remove_water_from_sand_test
 WORLDGEN_PASS_054_TEST := $(OUT)/worldgen_pass_054_smooth_world_test
 WORLDGEN_PASS_055_TEST := $(OUT)/worldgen_pass_055_waterfalls_test
 WORLDGEN_PASS_056_TEST := $(OUT)/worldgen_pass_056_ice_test
+WORLDGEN_PASS_060_TEST := $(OUT)/worldgen_pass_060_buried_chests_test
 WORLDGEN_PASS_052_TEST := $(OUT)/worldgen_pass_052_oasis_test
 WORLDGEN_PASS_053_TEST := $(OUT)/worldgen_pass_053_shell_piles_test
 WORLDGEN_PASS_061_TEST := $(OUT)/worldgen_pass_061_surface_chests_test
@@ -564,7 +565,7 @@ test-build: all $(TILE_STORE_TEST) $(NUMERIC_TEST) $(COLLISION_TILE_TEST) $(COLL
 		$(WORLDGEN_PASS_047_TEST) $(WORLDGEN_PASS_048_TEST) $(WORLDGEN_PASS_049_TEST) \
 		$(WORLDGEN_PASS_050_TEST) $(WORLDGEN_PASS_051_TEST) $(WORLDGEN_PASS_054_TEST) $(WORLDGEN_PASS_055_TEST) \
 		$(WORLDGEN_PASS_056_TEST) $(WORLDGEN_PASS_057_TEST) $(WORLDGEN_PASS_058_TEST) \
-		$(WORLDGEN_PASS_059_TEST) \
+		$(WORLDGEN_PASS_059_TEST) $(WORLDGEN_PASS_060_TEST) \
 		$(WORLDGEN_PASS_052_TEST) $(WORLDGEN_PASS_053_TEST) $(WORLDGEN_PASS_061_TEST) $(WORLDGEN_PASS_062_TEST) $(WORLDGEN_PASS_063_TEST) $(WORLDGEN_PASS_064_TEST) \
 		$(WORLDGEN_PASS_065_TEST) $(WORLDGEN_PASS_066_TEST) $(WORLDGEN_PASS_067_TEST) $(WORLDGEN_PASS_068_TEST) $(WORLDGEN_PASS_069_TEST) $(WORLDGEN_PASS_070_TEST) $(WORLDGEN_PASS_071_TEST) $(WORLDGEN_PASS_072_TEST) $(WORLDGEN_PASS_073_TEST) $(WORLDGEN_PASS_074_TEST) $(WORLDGEN_PASS_075_TEST) $(WORLDGEN_PASS_076_TEST) $(WORLDGEN_PASS_077_TEST) $(WORLDGEN_PASS_079_TEST) $(WORLDGEN_PASS_080_TEST) $(WORLDGEN_PASS_081_TEST) $(WORLDGEN_PASS_082_TEST) $(WORLDGEN_PASS_083_TEST) $(WORLDGEN_PASS_084_TEST) $(WORLDGEN_PASS_085_TEST) \
 		$(WORLDGEN_AUDIT_REGISTERED_TEST) $(WORLDGEN_GROW_TREE_TEST) \
@@ -639,6 +640,7 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 		tests/worldgen_pass_054_smooth_world_test.c \
 		tests/worldgen_pass_055_waterfalls_test.c \
 		tests/worldgen_pass_056_ice_test.c \
+		tests/worldgen_pass_060_buried_chests_test.c \
 		tests/worldgen_pass_052_oasis_test.c \
 		tests/worldgen_pass_053_shell_piles_test.c \
 		tests/worldgen_pass_061_surface_chests_test.c \
@@ -898,6 +900,9 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_056_ice_test.asan \
 		tests/worldgen_pass_056_ice_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
+		-o $(OUT)/worldgen_pass_060_buried_chests_test.asan \
+		tests/worldgen_pass_060_buried_chests_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
 	$(CC) $(SAN_CFLAGS) -Werror -fsanitize=address,undefined \
 		-o $(OUT)/worldgen_pass_052_oasis_test.asan \
 		tests/worldgen_pass_052_oasis_test.c $(SAN_WHOLE_LIB) $(LDLIBS)
@@ -1223,6 +1228,9 @@ test-san: $(SAN_LIB) tests/worldgen_driver_test.c tests/worldgen_range.c tests/w
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_056_ice_test.asan'
+	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
+	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
+		sh -c 'cd .. && out/hellstone/worldgen_pass_060_buried_chests_test.asan'
 	ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
 	UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
 		sh -c 'cd .. && out/hellstone/worldgen_pass_052_oasis_test.asan'

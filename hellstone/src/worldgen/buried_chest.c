@@ -722,8 +722,9 @@ int tr_worldgen_place_chest(tr_worldgen_sim_t *sim,
                     && !tr_tile_sets_breakable_when_placing(t))
                     continue;
                 rc = tr_worldgen_kill_tile_basic(sim, tx, ty);
-                if (rc < 0)
+                if (rc < 0) {
                     return rc;
+                }
             }
         }
     }
@@ -745,8 +746,9 @@ static int item_set_defaults(tr_bc_item_t *it, int32_t type)
 {
     uint32_t kb;
 
-    if (type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
+    if (type < 0 || type >= TR_ITEM_DEFAULTS_COUNT) {
         return TR_WG_ERR_UNIMPLEMENTED;
+    }
     memset(it, 0, sizeof(*it));
     it->type = type;
     it->stack = 1;
@@ -2665,8 +2667,9 @@ int tr_worldgen_add_buried_chest(tr_worldgen_sim_t *sim,
         rc = tr_worldgen_place_chest(sim, ws, cs_sub(i, 1), cs_sub(cx.num7, 1),
                                      cx.chest_tile_type, not_near, cx.num9,
                                      &num8);
-        if (rc != TR_WG_OK)
+        if (rc != TR_WG_OK) {
             return rc;
+        }
         if (num8 >= 0) {
             if (cx.flag11) {
                 sim->hell_chest = cs_add(sim->hell_chest, 1);
@@ -2674,8 +2677,9 @@ int tr_worldgen_add_buried_chest(tr_worldgen_sim_t *sim,
                     sim->hell_chest = 0;
             }
             rc = fill_chest_loot(sim, w, i, k, &ws->chests[num8], &cx);
-            if (rc != TR_WG_OK)
+            if (rc != TR_WG_OK) {
                 return rc;
+            }
             *placed = 1;
             return TR_WG_OK;
         }
