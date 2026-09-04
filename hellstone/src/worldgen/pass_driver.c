@@ -75,6 +75,8 @@
 #include "terraria/worldgen_pass_082_sunflowers.h"
 #include "terraria/worldgen_pass_085_dye_plants.h"
 #include "terraria/worldgen_pass_086_webs_and_honey.h"
+#include "terraria/worldgen_pass_087_weeds.h"
+#include "terraria/worldgen_pass_089_jungle_plants.h"
 #include "terraria/worldgen_pass_059_statues.h"
 #include "terraria/worldgen_pass_058_life_crystals.h"
 #include "terraria/worldgen_pass_061_surface_chests.h"
@@ -88,7 +90,6 @@
 #include "terraria/worldgen_pass_081_guide.h"
 #include "terraria/worldgen_pass_083_planting_trees.h"
 #include "terraria/worldgen_pass_084_herbs.h"
-#include "terraria/worldgen_pass_087_weeds.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -659,6 +660,7 @@ static void ensure_table(void)
     g_table[85].fn = tr_worldgen_pass_085_dye_plants;
     g_table[86].fn = tr_worldgen_pass_086_webs_and_honey;
     g_table[87].fn = tr_worldgen_pass_087_weeds;
+    g_table[89].fn = tr_worldgen_pass_089_jungle_plants;
     g_table[57].fn = tr_worldgen_pass_057_wall_variety_entry;
     g_table[58].fn = tr_worldgen_pass_058_life_crystals;
     g_table[59].fn = tr_worldgen_pass_059_statues;
