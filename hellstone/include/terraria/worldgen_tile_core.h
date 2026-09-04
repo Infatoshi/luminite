@@ -36,7 +36,10 @@
  * and CheckPile of 185 so SquareTileFrame of living-tree furniture can
  * TileFrame living wood 191 / leaves 192 neighbors. Pass 48 adds
  * TileFrame of hive 225 / lihzard 226 (TileMergeAttempt -2 Mud at
- * WorldGen.cs 61784-61787) and honey 229. Pass 90 adds TileFrame of
+ * WorldGen.cs 61784-61787) and honey 229. Pass 88 adds PlaceTile 61
+ * (jungle plants / thorns 69) and 71 (glowing mushrooms), PlaceCatTail /
+ * GrowCatTail / CheckCatTail of 519, and TileFrame of thorns 69
+ * (WorldGen.cs 61829-61831). Pass 90 adds TileFrame of
  * vines (WorldGen.cs 64300-64374), CheckPot destroy under gen
  * (40989-41139), and CheckJunglePlant 233/236/238 (33200-33326).
  *

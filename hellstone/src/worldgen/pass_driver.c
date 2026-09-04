@@ -77,6 +77,7 @@
 #include "terraria/worldgen_pass_085_dye_plants.h"
 #include "terraria/worldgen_pass_086_webs_and_honey.h"
 #include "terraria/worldgen_pass_087_weeds.h"
+#include "terraria/worldgen_pass_088_glowing_mushrooms.h"
 #include "terraria/worldgen_pass_089_jungle_plants.h"
 #include "terraria/worldgen_pass_090_vines.h"
 #include "terraria/worldgen_pass_091_flowers.h"
@@ -666,6 +667,7 @@ static void ensure_table(void)
     g_table[85].fn = tr_worldgen_pass_085_dye_plants;
     g_table[86].fn = tr_worldgen_pass_086_webs_and_honey;
     g_table[87].fn = tr_worldgen_pass_087_weeds;
+    g_table[88].fn = tr_worldgen_pass_088_glowing_mushrooms;
     g_table[89].fn = tr_worldgen_pass_089_jungle_plants;
     g_table[90].fn = tr_worldgen_pass_090_vines;
     g_table[91].fn = tr_worldgen_pass_091_flowers;

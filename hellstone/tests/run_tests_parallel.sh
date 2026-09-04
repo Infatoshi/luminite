@@ -134,6 +134,7 @@ cases=(
     "worldgen_pass_085_dye_plants|root|worldgen_pass_085_dye_plants_test"
     "worldgen_pass_086_webs_and_honey|root|worldgen_pass_086_webs_and_honey_test"
     "worldgen_pass_087_weeds|root|worldgen_pass_087_weeds_test"
+    "worldgen_pass_088_glowing_mushrooms|root|worldgen_pass_088_glowing_mushrooms_test"
     "worldgen_pass_089_jungle_plants|root|worldgen_pass_089_jungle_plants_test"
     "worldgen_pass_090_vines|root|worldgen_pass_090_vines_test"
     "worldgen_pass_091_flowers|root|worldgen_pass_091_flowers_test"
