@@ -7327,6 +7327,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 100:
         case 125:
         case 126:
+        case 132:
         case 138:
         case 142:
         case 143:
@@ -7390,6 +7391,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_super_485(sim, i, j);
         case 135:
         case 141:
+        case 144:
         case 656:
             return check_1x1(sim, i, j, num);
         case 137:
