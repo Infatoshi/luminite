@@ -342,7 +342,10 @@ int tr_worldgen_pass_102_micro_biomes(tr_worldgen_sim_t *sim,
         num51++;
     }
 
-    /* WorldGen.cs 13656-13674 Long Minecart Tracks. */
+    /* WorldGen.cs 13656-13674 Long Minecart Tracks.
+     * TrackGenerator.cs 100: playerHeight = 6 at construction. The same
+     * TrackGenerator instance is reused for standard tracks below. */
+    ws->player_height = 6;
     random5 = tr_dunes_range_next(&sim->gen_rand, 1, 2, TR_WG_SCALE_WORLD_WIDTH,
                                   max_x, max_y, 0);
     track_min = tr_dunes_scale_value(400, TR_WG_SCALE_WORLD_WIDTH, max_x, max_y);

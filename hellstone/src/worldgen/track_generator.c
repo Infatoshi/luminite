@@ -467,7 +467,10 @@ int tr_p102_track_place(tr_worldgen_sim_t *sim,
         return TR_WG_OK;
     ws->track_xdir = (ox <= sim->identity.max_tiles_x / 2) ? 1 : -1;
     ws->track_len = 1;
-    ws->player_height = 6;
+    /* TrackGenerator.cs 100: playerHeight is an instance field initialized
+     * to 6 at `new TrackGenerator()` (WorldGen.cs 13656). Place() at 102-113
+     * does not reset it, so leftover height from one PlacePath carries into
+     * the next long/standard track. */
     for (i = 0; i < TR_P102_TRACK_HIST; i++) {
         ws->hist_x[i] = (int16_t)(ox + i * ws->track_xdir);
         ws->hist_y[i] = (int16_t)(oy + i);
