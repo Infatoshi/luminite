@@ -986,6 +986,7 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             || t == 389 || t == 471 || t == 482 || t == 508 || t == 524
             || t == 525 || t == 526 || t == 527 || t == 580 || t == 582
             || t == 494 || t == 468 || t == 391 || t == 520
+            || t == 62 || t == 156 || t == 226
             || (t >= 498 && t <= 506)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented IdleSounds RNG NPC.cs 73525");
@@ -1004,6 +1005,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_006(sim, npc);
     else if (npc->ai_style == 7)
         rc = tr_npc_ai_style_007(sim, npc);
+    else if (npc->ai_style == 14)
+        rc = tr_npc_ai_style_014(sim, npc);
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
@@ -1092,6 +1095,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style2(sim, npc);
     else if (npc->ai_style == 3)
         rc = tr_npc_find_frame_style3(sim, npc);
+    else if (npc->ai_style == 14)
+        rc = tr_npc_find_frame_style14(sim, npc);
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -1132,6 +1137,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style6_supported_type(npc->type) && npc->ai_style == 6)
         return update_inner(sim, npc, slot);
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style14_supported_type(npc->type) && npc->ai_style == 14)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",

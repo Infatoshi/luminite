@@ -189,6 +189,9 @@ static int decide_fall_through(const tr_tick_npc_t *npc)
         return 1;
     if (npc->ai_style == 3 && npc->direction_y == 1)
         return 1;
+    /* aiStyle 14 bats fall through platforms. NPC.cs 75823-75824. */
+    if (npc->ai_style == 14)
+        return 1;
     return 0;
 }
 
