@@ -1,0 +1,881 @@
+/* Exact port of NPC.AI_006_Worms for Giant Worm 7/8/9. Other census
+ * style-6 types are registered; unreached branches stay fail-closed.
+ * Oracle: NPC.cs 38311-39437. Census ai_styles.json style=6. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+#include "terraria/world.h"
+
+#include <math.h>
+#include <string.h>
+
+static const int32_t k_style6_types[] = {
+    7, 8, 9, 10, 11, 12, 13, 14, 15, 39, 40, 41, 87, 88, 89, 90, 91, 92,
+    95, 96, 97, 98, 99, 100, 117, 118, 119, 375, 402, 412, 413, 414, 454,
+    455, 456, 457, 458, 459, 510, 511, 512, 513, 514, 515, 621, 622, 623
+};
+
+int tr_npc_style6_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style6_types) / sizeof(k_style6_types[0]); i++) {
+        if (k_style6_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int fail_line(tr_tick_sim_t *sim, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented AI_006_Worms NPC.cs %d", line);
+}
+
+static tr_tick_npc_t *npc_at(tr_tick_sim_t *sim, int32_t i)
+{
+    if (!sim || i < 0 || i >= TR_TICK_SIM_NPC_CAP)
+        return NULL;
+    if (i >= sim->npc_count)
+        return NULL;
+    return &sim->npcs[i];
+}
+
+static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
+{
+    if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
+        return NULL;
+    return &sim->players[i];
+}
+
+static int zone_corrupt(const tr_tick_player_t *pl)
+{
+    /* Player.ZoneCorrupt. Player.cs 2356-2358. zone1 bit 1. */
+    return (pl->zone1.value & (uint8_t)(1u << 1)) != 0;
+}
+
+static int zone_crimson(const tr_tick_player_t *pl)
+{
+    /* Player.ZoneCrimson. Player.cs 2401-2403. zone1 bit 6. */
+    return (pl->zone1.value & (uint8_t)(1u << 6)) != 0;
+}
+
+static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->state || !w->liquid)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return 1;
+}
+
+static int tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint32_t bits;
+    if (!tile_in(w, x, y))
+        return 0;
+    bits = w->state[tr_tile_id(w, x, y)].bits;
+    return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
+}
+
+static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->tile_type[tr_tile_id(w, x, y)];
+}
+
+static uint8_t tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->liquid[tr_tile_id(w, x, y)].amount;
+}
+
+static int16_t tile_frame_y(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_y;
+}
+
+static int tile_solid(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return 0;
+    return sim->world.tile_solid[type] != 0;
+}
+
+static int tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return 0;
+    return sim->world.tile_solid_top[type] != 0;
+}
+
+static void copy_interactions(tr_tick_npc_t *dst, const tr_tick_npc_t *src)
+{
+    memcpy(dst->player_interaction, src->player_interaction, sizeof(dst->player_interaction));
+    dst->last_interaction = src->last_interaction;
+}
+
+static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
+{
+    /* NPC.EncourageDespawn. NPC.cs 1439-1445. */
+    if (npc->time_left > despawn_time)
+        npc->time_left = despawn_time;
+    npc->despawn_encouraged = 1;
+}
+
+static int is_head_spawn_type(int32_t type)
+{
+    return type == 7 || type == 10 || type == 13 || type == 39 || type == 95
+        || type == 98 || type == 117;
+}
+
+static int is_body_spawn_type(int32_t type)
+{
+    return type == 8 || type == 11 || type == 14 || type == 40 || type == 96
+        || type == 99 || type == 118;
+}
+
+static int is_chain_spawn_type(int32_t type)
+{
+    return type == 7 || type == 8 || type == 10 || type == 11 || type == 13
+        || type == 14 || type == 39 || type == 40 || type == 95 || type == 96
+        || type == 98 || type == 99 || type == 117 || type == 118;
+}
+
+static int parent_must_live(int32_t type)
+{
+    switch (type) {
+    case 8:
+    case 9:
+    case 11:
+    case 12:
+    case 40:
+    case 41:
+    case 88:
+    case 89:
+    case 90:
+    case 91:
+    case 92:
+    case 96:
+    case 97:
+    case 99:
+    case 100:
+    case 118:
+    case 119:
+    case 413:
+    case 414:
+    case 455:
+    case 456:
+    case 457:
+    case 458:
+    case 459:
+    case 511:
+    case 512:
+    case 514:
+    case 515:
+    case 622:
+    case 623:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int child_must_live(int32_t type)
+{
+    switch (type) {
+    case 7:
+    case 8:
+    case 10:
+    case 11:
+    case 39:
+    case 40:
+    case 87:
+    case 88:
+    case 89:
+    case 90:
+    case 91:
+    case 95:
+    case 96:
+    case 98:
+    case 99:
+    case 117:
+    case 118:
+    case 412:
+    case 413:
+    case 454:
+    case 455:
+    case 456:
+    case 457:
+    case 458:
+    case 510:
+    case 511:
+    case 513:
+    case 514:
+    case 621:
+    case 622:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int far_from_player_head(int32_t type)
+{
+    return type == 7 || type == 10 || type == 13 || type == 39 || type == 95
+        || type == 98 || type == 117 || type == 375 || type == 454
+        || type == 510 || type == 513 || type == 621;
+}
+
+static int netupdate_head(int32_t type)
+{
+    return type == 7 || type == 10 || type == 13 || type == 39 || type == 95
+        || type == 98 || type == 117 || type == 510 || type == 513
+        || type == 621;
+}
+
+static int worm_die(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t line)
+{
+    (void)sim;
+    (void)npc;
+    return fail_line(sim, line);
+}
+
+static int spawn_segment(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t spawn_type)
+{
+    int32_t nx;
+    int32_t ny;
+    int32_t slot;
+    int rc;
+    tr_tick_npc_t *child;
+
+    nx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2));
+    ny = tr_f32_to_i32(npc->position.y + (float)npc->height);
+    rc = tr_npc_new(sim, nx, ny, spawn_type, npc->who_am_i,
+                    0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->ai[0] = (float)slot;
+    child = npc_at(sim, slot);
+    if (!child)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "AI_006 NewNPC slot %d NPC.cs 38642", slot);
+    copy_interactions(child, npc);
+    return TR_TICK_OK;
+}
+
+static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t type = npc->type;
+    int rc;
+    tr_tick_npc_t *child;
+    int32_t child_i;
+
+    if (is_head_spawn_type(type)) {
+        if (type != 7)
+            return fail_line(sim, 38608);
+        if (type < 13 || type > 15) {
+            npc->ai[3] = (float)npc->who_am_i;
+            npc->real_life = npc->who_am_i;
+        }
+        npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 8, 13, 38614u);
+        if (type == 10)
+            return fail_line(sim, 38616);
+        if (type == 13)
+            return fail_line(sim, 38618);
+        if (type == 39)
+            return fail_line(sim, 38621);
+        if (type == 95)
+            return fail_line(sim, 38630);
+        if (type == 98)
+            return fail_line(sim, 38633);
+        if (type == 117)
+            return fail_line(sim, 38636);
+        if (type == 7 && sim->world.remix_world)
+            npc->ai[2] *= 2.0f;
+        rc = spawn_segment(sim, npc, type + 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
+        if (type != 8)
+            return fail_line(sim, 38645);
+        rc = spawn_segment(sim, npc, type);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        if (type != 8)
+            return fail_line(sim, 38649);
+        rc = spawn_segment(sim, npc, type + 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    child_i = tr_f32_to_i32(npc->ai[0]);
+    child = npc_at(sim, child_i);
+    if (!child)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "AI_006 child slot NPC.cs 38654");
+    if (type < 13 || type > 15) {
+        child->ai[3] = npc->ai[3];
+        child->real_life = npc->real_life;
+    }
+    child->ai[1] = (float)npc->who_am_i;
+    child->ai[2] = npc->ai[2] - 1.0f;
+    npc->net_update = 1;
+    return TR_TICK_OK;
+}
+
+int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t type;
+    int32_t ti;
+    tr_tick_player_t *pl;
+    int flag;
+    float num11;
+    int flag2;
+    int32_t num44;
+    int32_t num45;
+    int32_t num46;
+    int32_t num47;
+    int32_t tx;
+    int32_t ty;
+    float num52;
+    float num53;
+    float num55;
+    float num56;
+    float num68;
+    tr_tick_vec2_t vector5;
+    int rc;
+    const tr_world_t *w;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_006 has no sim");
+    type = npc->type;
+    if (!tr_npc_style6_supported_type(type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED npc type=%d aiStyle=6 NPC.cs 13781",
+                                (int)type);
+
+    /* NPC.cs 38313-38405. Unreached worm families stay fail-closed. */
+    if (type == 117)
+        return fail_line(sim, 38313);
+    if (type == 454)
+        return fail_line(sim, 38325);
+    if (type >= 454 && type <= 459)
+        return fail_line(sim, 38330);
+    if (type >= 621 && type <= 623)
+        return fail_line(sim, 38347);
+    if (type == 402)
+        return fail_line(sim, 38367);
+
+    if (sim->world.net_mode != 1
+        && (sim->world.get_good_world || sim->world.override_for_expert_mode)
+        && (type == 14 || type == 13))
+        return fail_line(sim, 38407);
+
+    flag = 0;
+    num11 = 0.2f;
+    switch (type) {
+    case 513:
+        return fail_line(sim, 38437);
+    case 10:
+    case 39:
+    case 95:
+    case 117:
+    case 510:
+        flag = 1;
+        break;
+    case 621:
+        flag = 0;
+        break;
+    default:
+        break;
+    }
+
+    if (type >= 13 && type <= 15)
+        npc->real_life = -1;
+    else if (npc->ai[3] > 0.0f)
+        npc->real_life = tr_f32_to_i32(npc->ai[3]);
+
+    ti = npc->target;
+    pl = player_at(sim, ti);
+    if (ti < 0 || ti == 255 || !pl || pl->dead
+        || (flag && (double)pl->position.y < sim->world.world_surface * 16.0)) {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        ti = npc->target;
+        pl = player_at(sim, ti);
+    }
+    if (!pl)
+        pl = player_at(sim, 0);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_006 missing player NPC.cs 38461");
+
+    if (pl->dead
+        || (flag && (double)pl->position.y < sim->world.world_surface * 16.0)) {
+        encourage_despawn(npc, 300);
+        if (flag)
+            npc->velocity.y += num11;
+    }
+    if (type == 621 && sim->world.day_time)
+        return fail_line(sim, 38467);
+
+    if (sim->world.net_mode != 1) {
+        if (type == 87 && npc->ai[0] == 0.0f)
+            return fail_line(sim, 38473);
+        if (type == 454 && npc->ai[0] == 0.0f)
+            return fail_line(sim, 38507);
+        if (type == 513 && npc->ai[0] == 0.0f)
+            return fail_line(sim, 38542);
+        if (type == 510 && npc->ai[0] == 0.0f)
+            return fail_line(sim, 38564);
+        if (type == 621 && npc->ai[0] == 0.0f)
+            return fail_line(sim, 38586);
+        if (is_chain_spawn_type(type) && npc->ai[0] == 0.0f) {
+            rc = spawn_chain(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (type == 412 && npc->ai[0] == 0.0f)
+            return fail_line(sim, 38664);
+
+        if (parent_must_live(type)) {
+            int32_t pi = tr_f32_to_i32(npc->ai[1]);
+            tr_tick_npc_t *parent = npc_at(sim, pi);
+            if (!parent || !parent->active || parent->ai_style != npc->ai_style)
+                return worm_die(sim, npc, 38717);
+        }
+        if (child_must_live(type)) {
+            int32_t ci = tr_f32_to_i32(npc->ai[0]);
+            tr_tick_npc_t *child = npc_at(sim, ci);
+            if (!child || !child->active || child->ai_style != npc->ai_style)
+                return worm_die(sim, npc, 38759);
+        }
+        if (type == 13 || type == 14 || type == 15)
+            return fail_line(sim, 38770);
+    }
+
+    w = sim->ck ? &sim->ck->world : NULL;
+    num44 = tr_f32_to_i32(npc->position.x / 16.0f) - 1;
+    num45 = tr_f32_to_i32((npc->position.x + (float)npc->width) / 16.0f) + 2;
+    num46 = tr_f32_to_i32(npc->position.y / 16.0f) - 1;
+    num47 = tr_f32_to_i32((npc->position.y + (float)npc->height) / 16.0f) + 2;
+    if (num44 < 0)
+        num44 = 0;
+    if (num45 > sim->world.max_tiles_x)
+        num45 = sim->world.max_tiles_x;
+    if (num46 < 0)
+        num46 = 0;
+    if (num47 > sim->world.max_tiles_y)
+        num47 = sim->world.max_tiles_y;
+
+    flag2 = 0;
+    if (type >= 87 && type <= 92)
+        flag2 = 1;
+    if (type >= 454 && type <= 459)
+        flag2 = 1;
+    if (type >= 621 && type <= 623)
+        flag2 = 1;
+    if (type >= 412 && type <= 414)
+        flag2 = 1;
+    if (type == 402)
+        flag2 = 1;
+
+    if (!flag2) {
+        for (tx = num44; tx < num45; tx++) {
+            for (ty = num46; ty < num47; ty++) {
+                int nact;
+                int32_t tt;
+                int solid;
+                int solid_top;
+                float vx;
+                float vy;
+
+                if (!tile_in(w, tx, ty))
+                    continue;
+                nact = tile_nactive(w, tx, ty);
+                tt = (int32_t)tile_type_at(w, tx, ty);
+                solid = tile_solid(sim, tt);
+                solid_top = tile_solid_top(sim, tt);
+                if ((!nact || (!solid && (!solid_top || tile_frame_y(w, tx, ty) != 0)))
+                    && tile_liquid(w, tx, ty) <= 64)
+                    continue;
+                vx = (float)(tx * 16);
+                vy = (float)(ty * 16);
+                if (npc->position.x + (float)npc->width > vx
+                    && npc->position.x < vx + 16.0f
+                    && npc->position.y + (float)npc->height > vy
+                    && npc->position.y < vy + 16.0f) {
+                    flag2 = 1;
+                    /* Next(100) always runs on overlap. KillTile(fail, effectOnly)
+                     * is presentation: dust/gore/sound are suppressed under
+                     * dedServ before RNG, and effectOnly returns before tile
+                     * mutation. NPC.cs 38874-38875. */
+                    if (tr_rng_next_max(&sim->main_rand, 100, 38874u) == 0
+                        && type != 117 && nact && solid) {
+                        /* no-op KillTile */
+                    }
+                }
+            }
+        }
+    }
+
+    if (!flag2 && far_from_player_head(type)) {
+        int32_t rx = tr_f32_to_i32(npc->position.x);
+        int32_t ry = tr_f32_to_i32(npc->position.y);
+        int32_t num50 = 1000;
+        int flag3 = 1;
+        int32_t pi;
+        int32_t npl;
+
+        npl = sim->player_count;
+        if (npl > TR_TICK_SIM_PLAYER_CAP)
+            npl = TR_TICK_SIM_PLAYER_CAP;
+        for (pi = 0; pi < npl && pi < 255; pi++) {
+            tr_tick_player_t *p2 = &sim->players[pi];
+            int32_t p2x;
+            int32_t p2y;
+            if (!p2->active)
+                continue;
+            p2x = tr_f32_to_i32(p2->position.x) - num50;
+            p2y = tr_f32_to_i32(p2->position.y) - num50;
+            if (rx < p2x + num50 * 2 && p2x < rx + npc->width
+                && ry < p2y + num50 * 2 && p2y < ry + npc->height) {
+                flag3 = 0;
+                break;
+            }
+        }
+        if (flag3)
+            flag2 = 1;
+    }
+
+    if ((type >= 87 && type <= 92) || (type >= 454 && type <= 459)
+        || (type >= 621 && type <= 623)) {
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = 1;
+        else if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = -1;
+    }
+    if (type == 414)
+        return fail_line(sim, 38906);
+    if (type == 412)
+        return fail_line(sim, 38924);
+
+    num52 = 8.0f;
+    num53 = 0.07f;
+    if (type == 95) {
+        num52 = 5.5f;
+        num53 = 0.045f;
+    }
+    if (type == 10) {
+        num52 = 6.0f;
+        num53 = 0.05f;
+    }
+    if (type == 513) {
+        num52 = 7.0f;
+        num53 = 0.1f;
+    }
+    if (type == 7) {
+        num52 = 9.0f;
+        num53 = 0.1f;
+    }
+    if (type == 13)
+        return fail_line(sim, 38965);
+    if (type == 510)
+        return fail_line(sim, 38979);
+    if (type == 87) {
+        num52 = 11.0f;
+        num53 = 0.25f;
+    }
+    if (type == 621) {
+        num52 = 15.0f;
+        num53 = 0.45f;
+    }
+    if (type == 375) {
+        num52 = 6.0f;
+        num53 = 0.15f;
+    }
+    if (type == 454) {
+        num52 = 20.0f;
+        num53 = 0.55f;
+    }
+    if (type == 402) {
+        num52 = 9.0f;
+        num53 = 0.3f;
+    }
+    if (type == 117 && sim->world.wof_npc_index >= 0)
+        return fail_line(sim, 39015);
+    if (type == 39) {
+        num52 = 9.0f;
+        num53 = 0.1f;
+        if (sim->world.get_good_world)
+            return fail_line(sim, 39036);
+    }
+
+    vector5.x = npc->position.x + (float)npc->width * 0.5f;
+    vector5.y = npc->position.y + (float)npc->height * 0.5f;
+    num55 = pl->position.x + (float)(pl->width / 2);
+    num56 = pl->position.y + (float)(pl->height / 2);
+    if (type == 412)
+        return fail_line(sim, 39045);
+
+    num55 = (float)(tr_f32_to_i32(num55 / 16.0f) * 16);
+    num56 = (float)(tr_f32_to_i32(num56 / 16.0f) * 16);
+    vector5.x = (float)(tr_f32_to_i32(vector5.x / 16.0f) * 16);
+    vector5.y = (float)(tr_f32_to_i32(vector5.y / 16.0f) * 16);
+    num55 -= vector5.x;
+    num56 -= vector5.y;
+    if (type == 375) {
+        num55 *= -1.0f;
+        num56 *= -1.0f;
+    }
+    num68 = (float)sqrt((double)(num55 * num55 + num56 * num56));
+
+    if (npc->ai[1] > 0.0f && npc->ai[1] < (float)TR_TICK_CS_MAX_NPCS + 1.0f) {
+        int32_t pi = tr_f32_to_i32(npc->ai[1]);
+        tr_tick_npc_t *parent = npc_at(sim, pi);
+        int32_t num69;
+        if (parent) {
+            vector5.x = npc->position.x + (float)npc->width * 0.5f;
+            vector5.y = npc->position.y + (float)npc->height * 0.5f;
+            num55 = parent->position.x + (float)(parent->width / 2) - vector5.x;
+            num56 = parent->position.y + (float)(parent->height / 2) - vector5.y;
+        }
+        npc->rotation = (float)atan2((double)num56, (double)num55) + 1.57f;
+        num68 = (float)sqrt((double)(num55 * num55 + num56 * num56));
+        num69 = npc->width;
+        if (type >= 87 && type <= 92)
+            num69 = 42;
+        if (type >= 454 && type <= 459)
+            num69 = 36;
+        if (type >= 13 && type <= 15)
+            num69 = (int32_t)((float)num69 * npc->scale);
+        if (type >= 513 && type <= 515)
+            num69 -= 6;
+        if (type >= 412 && type <= 414)
+            num69 += 6;
+        if (type >= 621 && type <= 623)
+            num69 = 24;
+        if (sim->world.get_good_world && type >= 13 && type <= 15)
+            num69 = 62;
+        num68 = (num68 - (float)num69) / num68;
+        num55 *= num68;
+        num56 *= num68;
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = 0.0f;
+        npc->position.x += num55;
+        npc->position.y += num56;
+        if (type >= 87 && type <= 92) {
+            if (num55 < 0.0f)
+                npc->sprite_direction = 1;
+            else if (num55 > 0.0f)
+                npc->sprite_direction = -1;
+        }
+        if (type >= 454 && type <= 459) {
+            if (num55 < 0.0f)
+                npc->sprite_direction = 1;
+            else if (num55 > 0.0f)
+                npc->sprite_direction = -1;
+        }
+        if (type >= 621 && type <= 623) {
+            if (num55 < 0.0f)
+                npc->sprite_direction = 1;
+            else if (num55 > 0.0f)
+                npc->sprite_direction = -1;
+        }
+    } else {
+        if (!flag2) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (type == 39 && npc->velocity.y < 0.0f)
+                npc->velocity.y += 0.08f;
+            else
+                npc->velocity.y += 0.11f;
+            if (npc->velocity.y > num52)
+                npc->velocity.y = num52;
+            if ((double)(fabsf(npc->velocity.x) + fabsf(npc->velocity.y))
+                < (double)num52 * 0.4) {
+                if (npc->velocity.x < 0.0f)
+                    npc->velocity.x -= num53 * 1.1f;
+                else
+                    npc->velocity.x += num53 * 1.1f;
+            } else if (npc->velocity.y == num52) {
+                if (npc->velocity.x < num55)
+                    npc->velocity.x += num53;
+                else if (npc->velocity.x > num55)
+                    npc->velocity.x -= num53;
+            } else if (npc->velocity.y > 4.0f) {
+                if (npc->velocity.x < 0.0f)
+                    npc->velocity.x += num53 * 0.9f;
+                else
+                    npc->velocity.x -= num53 * 0.9f;
+            }
+        } else {
+            if (type != 621 && type != 87 && type != 117 && type != 454
+                && type != 412 && npc->sound_delay == 0) {
+                float num70 = num68 / 40.0f;
+                if (num70 < 10.0f)
+                    num70 = 10.0f;
+                if (num70 > 20.0f)
+                    num70 = 20.0f;
+                npc->sound_delay = tr_f32_to_i32(num70);
+                /* SoundEngine.PlaySound skipped under dedServ. NPC.cs 39231. */
+            }
+            num68 = (float)sqrt((double)(num55 * num55 + num56 * num56));
+            {
+                float num71 = fabsf(num55);
+                float num72 = fabsf(num56);
+                float num73 = num52 / num68;
+                int flag4 = 0;
+                int flag6 = 0;
+
+                num55 *= num73;
+                num56 *= num73;
+                if ((type == 7 || type == 13)
+                    && ((!zone_corrupt(pl) && !zone_crimson(pl)) || pl->dead))
+                    flag4 = 1;
+                if ((type == 513 && (double)pl->position.y < sim->world.world_surface * 16.0
+                     && 0) || pl->dead)
+                    flag4 = 1;
+                if ((type == 510 && (double)pl->position.y < sim->world.world_surface * 16.0
+                     && 0) || pl->dead)
+                    flag4 = 1;
+                /* Type 513/510 sandstorm/desert checks are unreached here. */
+
+                if (flag4) {
+                    int flag5 = 1;
+                    int32_t pi;
+                    int32_t npl = sim->player_count;
+                    if (npl > TR_TICK_SIM_PLAYER_CAP)
+                        npl = TR_TICK_SIM_PLAYER_CAP;
+                    for (pi = 0; pi < npl && pi < 255; pi++) {
+                        tr_tick_player_t *p2 = &sim->players[pi];
+                        if (p2->active && !p2->dead && zone_corrupt(p2))
+                            flag5 = 0;
+                    }
+                    if (flag5) {
+                        if (sim->world.net_mode != 1
+                            && (double)(npc->position.y / 16.0f)
+                                > (sim->world.rock_layer
+                                   + (double)sim->world.max_tiles_y)
+                                    / 2.0) {
+                            int32_t num75;
+                            npc->active = 0;
+                            num75 = tr_f32_to_i32(npc->ai[0]);
+                            while (num75 > 0 && num75 < 200) {
+                                tr_tick_npc_t *seg = npc_at(sim, num75);
+                                int32_t num76;
+                                if (!seg || !seg->active || seg->ai_style != npc->ai_style)
+                                    break;
+                                num76 = tr_f32_to_i32(seg->ai[0]);
+                                seg->active = 0;
+                                npc->life = 0;
+                                num75 = num76;
+                            }
+                        }
+                        num55 = 0.0f;
+                        num56 = num52;
+                    }
+                }
+
+                if (type == 87)
+                    return fail_line(sim, 39281);
+                if (type == 454 || type == 621)
+                    return fail_line(sim, 39302);
+
+                if (!flag6) {
+                    if ((npc->velocity.x > 0.0f && num55 > 0.0f)
+                        || (npc->velocity.x < 0.0f && num55 < 0.0f)
+                        || (npc->velocity.y > 0.0f && num56 > 0.0f)
+                        || (npc->velocity.y < 0.0f && num56 < 0.0f)) {
+                        if (npc->velocity.x < num55)
+                            npc->velocity.x += num53;
+                        else if (npc->velocity.x > num55)
+                            npc->velocity.x -= num53;
+                        if (npc->velocity.y < num56)
+                            npc->velocity.y += num53;
+                        else if (npc->velocity.y > num56)
+                            npc->velocity.y -= num53;
+                        if ((double)fabsf(num56) < (double)num52 * 0.2
+                            && ((npc->velocity.x > 0.0f && num55 < 0.0f)
+                                || (npc->velocity.x < 0.0f && num55 > 0.0f))) {
+                            if (npc->velocity.y > 0.0f)
+                                npc->velocity.y += num53 * 2.0f;
+                            else
+                                npc->velocity.y -= num53 * 2.0f;
+                        }
+                        if ((double)fabsf(num55) < (double)num52 * 0.2
+                            && ((npc->velocity.y > 0.0f && num56 < 0.0f)
+                                || (npc->velocity.y < 0.0f && num56 > 0.0f))) {
+                            if (npc->velocity.x > 0.0f)
+                                npc->velocity.x += num53 * 2.0f;
+                            else
+                                npc->velocity.x -= num53 * 2.0f;
+                        }
+                    } else if (num71 > num72) {
+                        if (npc->velocity.x < num55)
+                            npc->velocity.x += num53 * 1.1f;
+                        else if (npc->velocity.x > num55)
+                            npc->velocity.x -= num53 * 1.1f;
+                        if ((double)(fabsf(npc->velocity.x) + fabsf(npc->velocity.y))
+                            < (double)num52 * 0.5) {
+                            if (npc->velocity.y > 0.0f)
+                                npc->velocity.y += num53;
+                            else
+                                npc->velocity.y -= num53;
+                        }
+                    } else {
+                        if (npc->velocity.y < num56)
+                            npc->velocity.y += num53 * 1.1f;
+                        else if (npc->velocity.y > num56)
+                            npc->velocity.y -= num53 * 1.1f;
+                        if ((double)(fabsf(npc->velocity.x) + fabsf(npc->velocity.y))
+                            < (double)num52 * 0.5) {
+                            if (npc->velocity.x > 0.0f)
+                                npc->velocity.x += num53;
+                            else
+                                npc->velocity.x -= num53;
+                        }
+                    }
+                }
+            }
+        }
+        npc->rotation = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x)
+            + 1.57f;
+        if (netupdate_head(type)) {
+            if (flag2) {
+                if (npc->local_ai[0] != 1.0f)
+                    npc->net_update = 1;
+                npc->local_ai[0] = 1.0f;
+            } else {
+                if (npc->local_ai[0] != 0.0f)
+                    npc->net_update = 1;
+                npc->local_ai[0] = 0.0f;
+            }
+            if (((npc->velocity.x > 0.0f && npc->old_velocity.x < 0.0f)
+                 || (npc->velocity.x < 0.0f && npc->old_velocity.x > 0.0f)
+                 || (npc->velocity.y > 0.0f && npc->old_velocity.y < 0.0f)
+                 || (npc->velocity.y < 0.0f && npc->old_velocity.y > 0.0f))
+                && !npc->just_hit)
+                npc->net_update = 1;
+        }
+        if (type == 454)
+            return fail_line(sim, 39401);
+    }
+
+    if (type < 13 || type > 15
+        || (type != 13
+            && (type == 13
+                || npc_at(sim, tr_f32_to_i32(npc->ai[1])) == NULL
+                || npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha >= 85)))
+        return TR_TICK_OK;
+    return fail_line(sim, 39424);
+}

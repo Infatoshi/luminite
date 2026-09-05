@@ -480,6 +480,29 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* VanillaFindFrame has no type 7/8/9 case; dedServ keeps frame height 1.
+     * NPC.cs 50535-50547 and the switch at 50557. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    if (npc->type != 7 && npc->type != 8 && npc->type != 9) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame worm type NPC.cs 50557");
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
+
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
@@ -530,6 +553,35 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int doesnt_despawn_to_inactivity(int32_t type)
+{
+    /* NPC.DoesntDespawnToInactivity. NPC.cs 59120-59184. Worm bodies/tails. */
+    switch (type) {
+    case 8:
+    case 9:
+    case 11:
+    case 12:
+    case 14:
+    case 15:
+    case 40:
+    case 41:
+    case 88:
+    case 89:
+    case 90:
+    case 91:
+    case 92:
+    case 96:
+    case 97:
+    case 99:
+    case 100:
+    case 118:
+    case 119:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int flag;
@@ -550,6 +602,8 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t sh = sim->world.npc_s_height;
     /* CheckActive. NPC.cs 59222-59326. Type 1 is not DoesntDespawnToInactivity. */
     if (!npc->active)
+        return TR_TICK_OK;
+    if (doesnt_despawn_to_inactivity(npc->type))
         return TR_TICK_OK;
     if (npc->town_npc) {
         /* AddIntoPlayersTownNPCSlots. NPC.cs 59353-59359. */
@@ -613,6 +667,9 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->despawn_encouraged = 0;
         }
         if (npc->boss)
+            flag2 = 1;
+        /* Worm heads stay active. NPC.cs 59271-59289. */
+        if (npc->type == 7)
             flag2 = 1;
     }
     if (flag)
@@ -943,6 +1000,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_003(sim, npc);
     else if (npc->ai_style == 5)
         rc = tr_npc_ai_style_005(sim, npc);
+    else if (npc->ai_style == 6)
+        rc = tr_npc_ai_style_006(sim, npc);
     else if (npc->ai_style == 7)
         rc = tr_npc_ai_style_007(sim, npc);
     else
@@ -1027,6 +1086,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style7(sim, npc);
     else if (npc->ai_style == 5)
         rc = tr_npc_find_frame_style5(sim, npc);
+    else if (npc->ai_style == 6)
+        rc = tr_npc_find_frame_style6(sim, npc);
     else if (npc->ai_style == 2)
         rc = tr_npc_find_frame_style2(sim, npc);
     else if (npc->ai_style == 3)
@@ -1067,6 +1128,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style3_supported_type(npc->type) && npc->ai_style == 3)
         return update_inner(sim, npc, slot);
     if (tr_npc_style5_supported_type(npc->type) && npc->ai_style == 5)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style6_supported_type(npc->type) && npc->ai_style == 6)
         return update_inner(sim, npc, slot);
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);

@@ -107,6 +107,11 @@ static int intern_str(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t 
     return 0;
 }
 
+int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out)
+{
+    return intern_str(sim, ptr, len, out);
+}
+
 static int scalar_in(void *dst, const tr_ck_value_t *v, uint8_t kind, tr_tick_sim_t *sim)
 {
     if (!dst || !v) return -1;

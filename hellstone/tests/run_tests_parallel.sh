@@ -199,6 +199,7 @@ cases=(
     "npc_style2|hellstone|npc_style2_test"
     "npc_style3|hellstone|npc_style3_test"
     "npc_style5|hellstone|npc_style5_test"
+    "npc_style6|hellstone|npc_style6_test"
     "npc_style7|hellstone|npc_style7_test"
     "player_movement|hellstone|player_movement_test"
     "item_update|hellstone|item_update_test"

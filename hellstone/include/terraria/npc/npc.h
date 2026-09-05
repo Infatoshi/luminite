@@ -10,7 +10,8 @@
  *
  * Lane npc_style1 owns aiStyle 1. Lane npc_style2 owns aiStyle 2.
  * Lane npc_style3 owns aiStyle 3 (AI_003_Fighters). Lane npc_style5 owns
- * aiStyle 5 (AI_005_EaterOfSouls). Lane npc_style7 owns type 37 / aiStyle 7.
+ * aiStyle 5 (AI_005_EaterOfSouls). Lane npc_style6 owns
+ * aiStyle 6 (AI_006_Worms). Lane npc_style7 owns type 37 / aiStyle 7.
  * Unknown type or aiStyle fail closed.
  */
 
@@ -24,7 +25,13 @@ int tr_npc_style3_supported_type(int32_t type);
 
 int tr_npc_style5_supported_type(int32_t type);
 
+int tr_npc_style6_supported_type(int32_t type);
+
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
+
+int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
+               float ai0, float ai1, float ai2, float ai3, int32_t target,
+               int32_t *out_slot);
 
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
 
@@ -35,6 +42,8 @@ int tr_npc_find_frame_style2(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
