@@ -11,13 +11,13 @@ $(NPC_STYLE1_TEST): tests/npc_style1_test.c $(NPC_STYLE1_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
 		$(TICK_DRIVER_LINK)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/npc_style1_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_style1_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(NPC_STYLE1_TEST_ASAN): tests/npc_style1_test.c $(NPC_STYLE1_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
 		$(TICK_DRIVER_LINK)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Isrc/tick -o $@ tests/npc_style1_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_style1_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 test-build: $(NPC_STYLE1_TEST)
 

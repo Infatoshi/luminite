@@ -5,6 +5,7 @@
 
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
@@ -169,6 +170,95 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     rc = tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
     if (rc != TR_TICK_OK)
         return rc;
+
+    /* Player.cs 21193-21208. Isolated player-step fixtures abort inside
+     * UpdateBiomes, so this assignment lives on the in-world path. */
+    {
+        int32_t slot = sim->world.my_player;
+        if (slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP) {
+            tr_tick_player_t *p = &sim->players[slot];
+            int32_t tx;
+            int32_t ty;
+            tx = tr_f32_to_i32(((float)sim->world.mouse_x
+                                + sim->world.screen_position.x) / 16.0f);
+            ty = tr_f32_to_i32(((float)sim->world.mouse_y
+                                + sim->world.screen_position.y) / 16.0f);
+            if (p->grav_dir == -1.0f)
+                ty = tr_f32_to_i32((sim->world.screen_position.y
+                                    + (float)sim->world.screen_height
+                                    - (float)sim->world.mouse_y) / 16.0f);
+            if (tx >= sim->world.max_tiles_x - 5)
+                tx = sim->world.max_tiles_x - 5;
+            if (ty >= sim->world.max_tiles_y - 5)
+                ty = sim->world.max_tiles_y - 5;
+            if (tx < 5)
+                tx = 5;
+            if (ty < 5)
+                ty = 5;
+            sim->world.player_tile_target_x = tx;
+            sim->world.player_tile_target_y = ty;
+            /* Player.cs 14245-14246. Filter/Sky calls are presentation;
+             * these two stores still run on the tape after they succeed. */
+            {
+                float v = p->shader_obstruction_internal_value;
+                float dir = p->behind_back_wall ? 1.0f : -1.0f;
+                v += dir * -0.005f;
+                if (v < -0.1f)
+                    v = -0.1f;
+                if (v > 1.1f)
+                    v = 1.1f;
+                p->shader_obstruction_internal_value = v;
+                if (v < 0.0f)
+                    v = 0.0f;
+                if (v > 1.0f)
+                    v = 1.0f;
+                p->storm_shader_obstruction = v;
+            }
+            /* Player.ResetEffects Player.cs:15517. extraAccessory is false. */
+            p->extra_accessory_slots = 0;
+            /* Player.UpdateImmunity Player.cs:16041. */
+            if (p->immune) {
+                p->immune_time--;
+                if (p->immune_time <= 0) {
+                    p->immune = 0;
+                    p->immune_no_blink = 0;
+                }
+                if (p->immune_no_blink)
+                    p->immune_alpha = 0;
+                else {
+                    p->immune_alpha += p->immune_alpha_direction * 50;
+                    if (p->immune_alpha <= 50)
+                        p->immune_alpha_direction = 1;
+                    else if (p->immune_alpha >= 205)
+                        p->immune_alpha_direction = -1;
+                }
+            } else {
+                p->immune_alpha = 0;
+            }
+            {
+                int32_t hi;
+                for (hi = 0; hi < 5; hi++) {
+                    if (p->hurt_cooldowns[hi] > 0)
+                        p->hurt_cooldowns[hi]--;
+                }
+            }
+            /* Player.cs 21244-21254. */
+            if (p->petal_timer > 0)
+                p->petal_timer--;
+            if (p->shadow_dodge_timer > 0)
+                p->shadow_dodge_timer--;
+            if (p->bone_glove_timer > 0)
+                p->bone_glove_timer--;
+            if (p->crystal_leaf_cooldown > 0)
+                p->crystal_leaf_cooldown--;
+            /* Player.cs 21262-21264. */
+            p->potion_delay_time = sim->world.item_potion_delay;
+            p->restoration_delay_time = sim->world.item_restoration_delay;
+            p->mushroom_delay_time = sim->world.item_mushroom_delay;
+            p->last_chest = p->chest;
+        }
+    }
 
     /* CurrentFrameFlags is unbound. creativeGodMode refill is netMode != 2
      * and only writes life/mana/breath when the flag is set. */

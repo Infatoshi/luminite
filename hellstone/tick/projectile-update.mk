@@ -16,7 +16,7 @@ $(PROJ_UPDATE_TEST_ASAN): tests/projectile_update_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/projectile/projectile.h include/terraria/projectile/projectile_ai.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Isrc/tick -o $@ tests/projectile_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/projectile_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 test-build: $(PROJ_UPDATE_TEST)
 

@@ -3,12 +3,134 @@
 
 #include "world_update_priv.h"
 
+#include "terraria/tick_worldgen.h"
+
 #include <math.h>
 #include <stdio.h>
 
 /* Borrowed dict slots for TELogicSensor.playerBox. No heap in the phase. */
 static tr_ck_value_t s_logic_pb_keys[TR_TICK_CS_MAX_PLAYERS];
 static tr_ck_value_t s_logic_pb_vals[TR_TICK_CS_MAX_PLAYERS];
+
+/* C# Math.Round(double) midpoint ToEven. */
+static uint8_t count_pct(int32_t part, int32_t solid)
+{
+    double r;
+    if (solid == 0)
+        return 0;
+    r = nearbyint((double)part / (double)solid * 100.0);
+    if (r < 0.0)
+        r = 0.0;
+    if (r > 255.0)
+        r = 255.0;
+    return (uint8_t)r;
+}
+
+/* WorldGen.AddUpAlignmentCounts WorldGen.cs:52771. CountCollection lists
+ * match the *BiomeSight bool sets. */
+static void add_up_alignment_counts(tr_tick_sim_t *sim)
+{
+    int32_t i;
+    int32_t *c = sim->world.world_gen_tile_counts;
+
+    for (i = 0; i < TR_TILE_SETS_COUNT; i++) {
+        if (tr_tile_sets_hallow_biome_sight(i))
+            sim->world.world_gen_total_good2 += c[i];
+        if (tr_tile_sets_corrupt_biome_sight(i))
+            sim->world.world_gen_total_evil2 += c[i];
+        if (tr_tile_sets_crimson_biome_sight(i))
+            sim->world.world_gen_total_blood2 += c[i];
+    }
+    sim->world.world_gen_total_solid2 += c[2] + c[477] + c[1] + c[60] + c[53]
+        + c[161];
+    sim->world.world_gen_total_solid2 += c[164] + c[109] + c[492] + c[117]
+        + c[116];
+    sim->world.world_gen_total_solid2 += c[23] + c[661] + c[163] + c[112]
+        + c[25];
+    sim->world.world_gen_total_solid2 += c[199] + c[662] + c[234] + c[203]
+        + c[200];
+    memset(c, 0, sizeof(sim->world.world_gen_tile_counts));
+}
+
+/* WorldGen.CountTiles WorldGen.cs:52698. One column per 30 ticks. */
+static int count_tiles(tr_tick_sim_t *sim, int32_t x)
+{
+    const tr_world_t *w = wu_wc(sim);
+    uint16_t num = 0;
+    uint16_t num2 = 0;
+    int32_t num3 = 0;
+    int32_t num4 = 0;
+    int32_t num5 = 0;
+    int32_t *counts = sim->world.world_gen_tile_counts;
+
+    if (x == 0) {
+        sim->world.world_gen_total_evil = sim->world.world_gen_total_evil2;
+        sim->world.world_gen_total_blood = sim->world.world_gen_total_blood2;
+        sim->world.world_gen_total_solid = sim->world.world_gen_total_solid2;
+        sim->world.world_gen_total_good = sim->world.world_gen_total_good2;
+        sim->world.world_gen_t_good = count_pct(sim->world.world_gen_total_good,
+                                                sim->world.world_gen_total_solid);
+        sim->world.world_gen_t_evil = count_pct(sim->world.world_gen_total_evil,
+                                                sim->world.world_gen_total_solid);
+        sim->world.world_gen_t_blood = count_pct(sim->world.world_gen_total_blood,
+                                                 sim->world.world_gen_total_solid);
+        if (sim->world.world_gen_t_good == 0 && sim->world.world_gen_total_good > 0)
+            sim->world.world_gen_t_good = 1;
+        if (sim->world.world_gen_t_evil == 0 && sim->world.world_gen_total_evil > 0)
+            sim->world.world_gen_t_evil = 1;
+        if (sim->world.world_gen_t_blood == 0 && sim->world.world_gen_total_blood > 0)
+            sim->world.world_gen_t_blood = 1;
+        sim->world.world_gen_total_evil2 = 0;
+        sim->world.world_gen_total_solid2 = 0;
+        sim->world.world_gen_total_good2 = 0;
+        sim->world.world_gen_total_blood2 = 0;
+    }
+
+    if (x < 0 || x >= w->width)
+        return WU_UNIMP(sim, 52698, "CountTiles X=%d out of world", (int)x);
+
+    do {
+        int32_t num6;
+        int32_t num7;
+        int32_t i;
+        if (num4 == 0) {
+            num6 = 0;
+            num5 = tr_f64_to_i32(sim->world.world_surface + 1.0);
+            num7 = 5;
+        } else {
+            num6 = num5;
+            num5 = sim->world.max_tiles_y;
+            num7 = 1;
+        }
+        if (num5 > w->height)
+            num5 = w->height;
+        for (i = num6; i < num5; i++) {
+            if (!wu_in_array(w, x, i))
+                continue;
+            num = wu_type(w, x, i);
+            if (num != 0 || wu_active(w, x, i)) {
+                if (num == num2) {
+                    num3 += num7;
+                    continue;
+                }
+                if (num2 >= (uint16_t)TR_TILE_SETS_COUNT)
+                    return WU_UNIMP(sim, 52757, "CountTiles type %u",
+                                    (unsigned)num2);
+                counts[num2] += num3;
+                num2 = num;
+                num3 = num7;
+            }
+        }
+        if (num2 >= (uint16_t)TR_TILE_SETS_COUNT)
+            return WU_UNIMP(sim, 52763, "CountTiles type %u", (unsigned)num2);
+        counts[num2] += num3;
+        num3 = 0;
+        num4++;
+    } while (num4 < 2);
+
+    add_up_alignment_counts(sim);
+    return TR_TICK_OK;
+}
 
 static int any_npc_type(const tr_tick_sim_t *sim, int32_t type)
 {
@@ -126,9 +248,14 @@ static int update_world_inner(tr_tick_sim_t *sim)
 
     if (sim->world.net_mode != 1) {
         sim->world.world_gen_total_d++;
-        if (sim->world.world_gen_total_d >= 30)
-            return WU_UNIMP(sim, 53010, "CountTiles totalX=%d",
-                            sim->world.world_gen_total_x);
+        if (sim->world.world_gen_total_d >= 30) {
+            sim->world.world_gen_total_d = 0;
+            rc = count_tiles(sim, sim->world.world_gen_total_x);
+            if (rc != TR_TICK_OK) return rc;
+            sim->world.world_gen_total_x++;
+            if (sim->world.world_gen_total_x >= sim->world.max_tiles_x)
+                sim->world.world_gen_total_x = 0;
+        }
     }
 
     skip = wu_work_i32(sim, TR_WU_FLD_SKIP_COUNT) + 1;
@@ -232,12 +359,19 @@ static int update_world_inner(tr_tick_sim_t *sim)
 
 int tr_world_update_world(tr_tick_sim_t *sim)
 {
+    int rc;
     if (!sim || !sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "world phase has no sim");
     /* TerraRL_Headless is not the tick identity (D2 is dedServ). */
     if (sim->world.world_gen_gen)
         return TR_TICK_OK;
-    return update_world_inner(sim);
+    /* Bind dirty chunks before Liquid.UpdateLiquid. Attach lazily on first
+     * SquareTileFrame so the checkpoint queue is copied after that settle. */
+    tr_tick_dirty_bind(sim);
+    rc = update_world_inner(sim);
+    tr_tick_wg_detach(sim);
+    tr_tick_dirty_unbind();
+    return rc;
 }
 
 int tr_tick_phase_world(tr_tick_sim_t *sim)
@@ -250,7 +384,8 @@ int tr_tick_phase_world(tr_tick_sim_t *sim)
 }
 
 /* libhellstone packs src/world sources without tick_sim. The strong
- * definition in tick_sim.c wins when the tick driver is linked. */
+ * definition in tick_sim.c / tick_worldgen.c wins when the tick driver
+ * is linked. */
 __attribute__((weak)) int tr_tick_sim_fail(tr_tick_sim_t *sim, int code,
                                            const char *fmt, ...)
 {
@@ -261,4 +396,163 @@ __attribute__((weak)) int tr_tick_sim_fail(tr_tick_sim_t *sim, int code,
         va_end(ap);
     }
     return code;
+}
+
+__attribute__((weak)) void tr_tick_dirty_bind(tr_tick_sim_t *sim)
+{
+    (void)sim;
+}
+
+__attribute__((weak)) void tr_tick_dirty_unbind(void)
+{
+}
+
+__attribute__((weak)) void tr_tick_dirty_xy(int32_t x, int32_t y)
+{
+    (void)x;
+    (void)y;
+}
+
+__attribute__((weak)) void tr_tick_wg_detach(tr_tick_sim_t *sim)
+{
+    (void)sim;
+}
+
+static int tick_wg_unlinked(tr_tick_sim_t *sim)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED tick worldgen adapter not linked");
+}
+
+__attribute__((weak)) int tr_tick_wg_attach(tr_tick_sim_t *sim)
+{
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_square_tile_frame(tr_tick_sim_t *sim,
+                                                    int32_t i, int32_t j)
+{
+    (void)i;
+    (void)j;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim,
+                                                   int32_t x, int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_place_jungle_plant(tr_tick_sim_t *sim,
+                                                     int32_t x2, int32_t y2,
+                                                     uint16_t type,
+                                                     int32_t style_x,
+                                                     int32_t style_y)
+{
+    (void)x2;
+    (void)y2;
+    (void)type;
+    (void)style_x;
+    (void)style_y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_plant_dye(tr_tick_sim_t *sim, int32_t i,
+                                            int32_t j, int exotic)
+{
+    (void)i;
+    (void)j;
+    (void)exotic;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i,
+                                             int32_t j, int32_t type,
+                                             int mute, int forced,
+                                             int32_t plr, int32_t style)
+{
+    (void)i;
+    (void)j;
+    (void)type;
+    (void)mute;
+    (void)forced;
+    (void)plr;
+    (void)style;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_place_oasis_plant(tr_tick_sim_t *sim,
+                                                    int32_t x, int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x,
+                                                int32_t y, int *planted)
+{
+    (void)x;
+    (void)y;
+    if (planted)
+        *planted = 0;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_place_tight(tr_tick_sim_t *sim, int32_t x,
+                                              int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_place_cat_tail(tr_tick_sim_t *sim, int32_t x,
+                                                 int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_check_cat_tail(tr_tick_sim_t *sim, int32_t x,
+                                                 int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_grow_cat_tail(tr_tick_sim_t *sim, int32_t x,
+                                                int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_grow_check_seaweed(tr_tick_sim_t *sim,
+                                                     int32_t x, int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_check_lily_pad(tr_tick_sim_t *sim, int32_t x,
+                                                 int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_check_alch(tr_tick_sim_t *sim, int32_t x,
+                                             int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
 }

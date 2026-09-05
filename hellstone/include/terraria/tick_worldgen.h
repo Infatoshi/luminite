@@ -1,0 +1,56 @@
+#ifndef TERRARIA_TICK_WORLDGEN_H
+#define TERRARIA_TICK_WORLDGEN_H
+
+#include "terraria/tick_sim.h"
+
+/*
+ * Bind tick sim state onto the worldgen tile core (WorldGen.TileFrame,
+ * SquareTileFrame, KillTile, PlaceJunglePlant). No second TileFrame.
+ */
+
+int tr_tick_wg_attach(tr_tick_sim_t *sim);
+void tr_tick_wg_detach(tr_tick_sim_t *sim);
+
+/* WorldGen.SquareTileFrame resetFrame true. WorldGen.cs:59379. */
+int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
+/* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
+int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
+int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
+                               uint16_t type, int32_t style_x, int32_t style_y);
+
+/* WorldGen.plantDye. WorldGen.cs:52799. */
+int tr_tick_plant_dye(tr_tick_sim_t *sim, int32_t i, int32_t j, int exotic);
+
+/* WorldGen.PlaceTile. WorldGen.cs:42916. mute/forced match the C# defaults. */
+int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
+                       int mute, int forced, int32_t plr, int32_t style);
+
+/* WorldGen.PlaceOasisPlant. WorldGen.cs:32883. */
+int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.PlantSeaOat. WorldGen.cs:42005. *planted is the oracle bool. */
+int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted);
+
+/* WorldGen.PlaceTight. WorldGen.cs:31513. */
+int tr_tick_place_tight(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.PlaceCatTail. WorldGen.cs:42273. */
+int tr_tick_place_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.CheckCatTail / GrowCatTail / GrowCheckSeaweed. */
+int tr_tick_check_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_tick_grow_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_tick_grow_check_seaweed(tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_tick_check_lily_pad(tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_tick_check_alch(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* Incremental tile digest: bind the live checkpoint so tile writers mark
+ * dirty chunks. No-op when unbound. */
+void tr_tick_dirty_bind(tr_tick_sim_t *sim);
+void tr_tick_dirty_unbind(void);
+void tr_tick_dirty_xy(int32_t x, int32_t y);
+
+#endif

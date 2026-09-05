@@ -168,6 +168,9 @@ typedef struct tr_tick_checkpoint {
     tr_tick_item_pool_t items;
     uint32_t loaded_mask;
     char source_dir[4096];
+    uint8_t *chunk_digest_cat;
+    uint8_t *chunk_dirty;
+    int32_t chunk_dirty_any;
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
@@ -240,6 +243,15 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
                                       tr_ck_arena_t *arena,
                                       char *err,
                                       size_t err_cap);
+
+/* Mark the 64x64 tile chunk that contains (x, y) dirty so the next
+ * recompute_root re-hashes only changed chunks. */
+void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y);
+
+/* Re-hash dirty 64x64 chunks into the cached concat. No-op when none are
+ * dirty. Call once per tick so digest_every does not walk a 12-tick dirty
+ * set that covers most of the world. */
+int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck);
 
 size_t tr_tick_entity_index(int32_t slot, int32_t count);
 

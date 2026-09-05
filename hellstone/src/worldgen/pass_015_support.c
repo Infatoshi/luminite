@@ -8,6 +8,14 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 
+/* Tick incremental digest. Strong definition is tick_worldgen.c. */
+__attribute__((weak))
+void tr_tick_dirty_xy(int32_t x, int32_t y)
+{
+    (void)x;
+    (void)y;
+}
+
 /*
  * WorldGen.KillTile / SquareTileFrame / TileFrame / Liquid.AddWater
  * specialization reachable while WorldGen.gen is true under empty mods.
@@ -1152,6 +1160,7 @@ static int add_buffer(tr_worldgen_sim_t *sim, int32_t x, int32_t y, size_t id)
         if (sim->num_liquid_buffer >= sim->liquid_buffer_cap)
             return TR_WG_ERR_OVERFLOW;
         w->liquid[id].flags |= TR_LIQUID_CHECKING;
+        tr_tick_dirty_xy(x, y);
         sim->liquid_buffer[sim->num_liquid_buffer].x = x;
         sim->liquid_buffer[sim->num_liquid_buffer].y = y;
         sim->num_liquid_buffer++;
@@ -1217,6 +1226,7 @@ int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 
     w->liquid[id].flags |= TR_LIQUID_CHECKING;
     w->liquid[id].flags = (uint8_t)(w->liquid[id].flags & (uint8_t)~TR_LIQUID_SKIP);
+    tr_tick_dirty_xy(x, y);
     q = &sim->liquids[sim->liquid.num_liquid];
     q->kill = 0;
     q->x = x;
@@ -1227,7 +1237,27 @@ int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     /* WorldGen.gen true: exact early return after enqueue. */
     if (!active_at(w, id) || sim->gen)
         return TR_WG15_OK;
-    return TR_WG_ERR_UNIMPLEMENTED;
+    /* Liquid.cs 932-945. Lava/water death KillTile after enqueue. */
+    {
+        int lava = ((w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == (uint8_t)1);
+        int32_t t = (int32_t)w->tile_type[id];
+        int death = 0;
+
+        if (lava) {
+            if (sim->tile_lava_death == NULL || t < 0
+                || t >= sim->tile_lava_death_len)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            death = sim->tile_lava_death[t] != 0;
+        } else {
+            if (sim->tile_water_death == NULL || t < 0
+                || t >= sim->tile_water_death_len)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            death = sim->tile_water_death[t] != 0;
+        }
+        if (death)
+            return tr_worldgen_kill_tile_basic(sim, x, y);
+    }
+    return TR_WG15_OK;
 }
 
 static void dirt_merge_frames(int32_t num, int32_t n, int32_t up, int32_t down,

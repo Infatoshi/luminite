@@ -6,6 +6,7 @@
 #include "terraria/numeric.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
 #include <stdarg.h>
@@ -178,12 +179,14 @@ static inline int wu_shimmer(const tr_world_t *w, int32_t x, int32_t y)
 static inline void wu_set_liq(tr_world_t *w, int32_t x, int32_t y, uint8_t amt)
 {
     w->liquid[wu_id(w, x, y)].amount = amt;
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_liq_type(tr_world_t *w, int32_t x, int32_t y, int t)
 {
     uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
     *f = (uint8_t)((*f & (uint8_t)~TR_LIQUID_TYPE_MASK) | (uint8_t)(t & (int)TR_LIQUID_TYPE_MASK));
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_skip(tr_world_t *w, int32_t x, int32_t y, int v)
@@ -191,6 +194,7 @@ static inline void wu_set_skip(tr_world_t *w, int32_t x, int32_t y, int v)
     uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
     if (v) *f = (uint8_t)(*f | TR_LIQUID_SKIP);
     else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_SKIP);
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_checking(tr_world_t *w, int32_t x, int32_t y, int v)
@@ -198,6 +202,7 @@ static inline void wu_set_checking(tr_world_t *w, int32_t x, int32_t y, int v)
     uint8_t *f = &w->liquid[wu_id(w, x, y)].flags;
     if (v) *f = (uint8_t)(*f | TR_LIQUID_CHECKING);
     else *f = (uint8_t)(*f & (uint8_t)~TR_LIQUID_CHECKING);
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_active(tr_world_t *w, int32_t x, int32_t y, int v)
@@ -205,16 +210,19 @@ static inline void wu_set_active(tr_world_t *w, int32_t x, int32_t y, int v)
     uint32_t *b = &w->state[wu_id(w, x, y)].bits;
     if (v) *b |= TR_STATE_ACTIVE;
     else *b &= ~TR_STATE_ACTIVE;
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_type(tr_world_t *w, int32_t x, int32_t y, uint16_t t)
 {
     w->tile_type[wu_id(w, x, y)] = t;
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_wall(tr_world_t *w, int32_t x, int32_t y, uint16_t t)
 {
     w->wall_type[wu_id(w, x, y)] = t;
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline int32_t wu_frame_x(const tr_world_t *w, int32_t x, int32_t y)
@@ -230,11 +238,13 @@ static inline int32_t wu_frame_y(const tr_world_t *w, int32_t x, int32_t y)
 static inline void wu_set_frame_x(tr_world_t *w, int32_t x, int32_t y, int16_t v)
 {
     w->state[wu_id(w, x, y)].frame_x = v;
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline void wu_set_frame_y(tr_world_t *w, int32_t x, int32_t y, int16_t v)
 {
     w->state[wu_id(w, x, y)].frame_y = v;
+    tr_tick_dirty_xy(x, y);
 }
 
 static inline int wu_slope(const tr_world_t *w, int32_t x, int32_t y)
@@ -315,6 +325,7 @@ static inline void wu_copy_paint(tr_world_t *w, int32_t dx, int32_t dy,
     w->state[di].bits = db;
     w->visibility[di] = (uint8_t)((w->visibility[di] & (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT))
         | (w->visibility[si] & (uint8_t)(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT)));
+    tr_tick_dirty_xy(dx, dy);
 }
 
 static inline tr_ck_value_t *wu_work(tr_tick_sim_t *sim, int idx)

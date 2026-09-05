@@ -116,6 +116,76 @@ size_t tr_tick_entity_index(int32_t slot, int32_t count)
     return (size_t)slot * (size_t)TR_TICK_ENV_CAPACITY;
 }
 
+void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
+{
+    int32_t cx;
+    int32_t cy;
+    int32_t idx;
+    int32_t cs;
+
+    if (!ck || !ck->chunk_dirty || ck->chunk_count <= 0)
+        return;
+    cs = ck->chunk_size;
+    if (cs <= 0)
+        cs = TR_CK_CHUNK_SIZE;
+    if (x < 0 || y < 0 || x >= ck->width || y >= ck->height)
+        return;
+    cx = x / cs;
+    cy = y / cs;
+    if (cx < 0 || cy < 0 || cx >= ck->chunk_count_x || cy >= ck->chunk_count_y)
+        return;
+    idx = cx * ck->chunk_count_y + cy;
+    if (idx < 0 || idx >= ck->chunk_count)
+        return;
+    if (!ck->chunk_dirty[idx]) {
+        ck->chunk_dirty[idx] = 1;
+        ck->chunk_dirty_any = 1;
+    }
+}
+
+int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
+{
+    static uint8_t chunk_buf[(size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE
+                             * (size_t)TR_CK_TILE_BYTES];
+    int32_t i;
+
+    if (!ck || !ck->world_owned || !ck->chunks || ck->chunk_count <= 0
+        || !ck->world.tile_type || !ck->chunk_digest_cat || !ck->chunk_dirty)
+        return TR_CK_OK;
+    if (!ck->chunk_dirty_any)
+        return TR_CK_OK;
+    for (i = 0; i < ck->chunk_count; i++) {
+        tr_ck_chunk_t *ch;
+        int32_t x;
+        int32_t y;
+        size_t o = 0;
+        size_t want;
+        if (!ck->chunk_dirty[i])
+            continue;
+        ch = &ck->chunks[i];
+        want = (size_t)ch->width * (size_t)ch->height
+            * (size_t)TR_CK_TILE_BYTES;
+        if (want > sizeof(chunk_buf))
+            return TR_CK_ERR_CHUNK;
+        for (x = 0; x < ch->width; x++) {
+            for (y = 0; y < ch->height; y++) {
+                size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
+                tr_tile_encode(&ck->world, id, chunk_buf + o);
+                o += (size_t)TR_TILE_RECORD_BYTES;
+            }
+        }
+        if (o != want)
+            return TR_CK_ERR_CHUNK;
+        tr_ck_sha256(chunk_buf, o, ch->digest);
+        tr_ck_hex32(ch->digest, ch->digest_hex);
+        memcpy(ck->chunk_digest_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN,
+               ch->digest, TR_CK_DIGEST_LEN);
+    }
+    memset(ck->chunk_dirty, 0, (size_t)ck->chunk_count);
+    ck->chunk_dirty_any = 0;
+    return TR_CK_OK;
+}
+
 static int fail(ck_ctx *ctx, int code, const char *fmt, ...)
 {
     if (ctx->err_code != TR_CK_OK) return ctx->err_code;
@@ -2141,6 +2211,12 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     tr_ck_sha256(cat, (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN, got);
     if (!digest_eq(got, ck->section_digest[1]))
         return fail(ctx, TR_CK_ERR_HASH, "tiles section digest mismatch");
+    ck->chunk_digest_cat = cat;
+    ck->chunk_dirty = (uint8_t *)arena_alloc(ctx, (size_t)ck->chunk_count, 1);
+    if (!ck->chunk_dirty)
+        return ctx->err_code;
+    memset(ck->chunk_dirty, 0, (size_t)ck->chunk_count);
+    ck->chunk_dirty_any = 0;
     return TR_CK_OK;
 }
 
@@ -2734,7 +2810,6 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
     uint8_t got[TR_CK_DIGEST_LEN];
     uint8_t root_cat[TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN];
     char local_err[256];
-    uint8_t *chunk_buf = NULL;
     uint8_t *cat = NULL;
 
     if (!ck || !arena)
@@ -2748,49 +2823,31 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
 
     if (ck->world_owned && ck->chunks && ck->chunk_count > 0
         && ck->world.tile_type) {
+        /* Re-hash dirty 64x64 chunks; clean slots keep the cached hash. */
         size_t cat_n = (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN;
-        chunk_buf = (uint8_t *)malloc((size_t)TR_CK_CHUNK_SIZE
-                                      * (size_t)TR_CK_CHUNK_SIZE
-                                      * (size_t)TR_CK_TILE_BYTES);
-        cat = (uint8_t *)malloc(cat_n);
-        if (!chunk_buf || !cat) {
-            free(chunk_buf);
-            free(cat);
-            if (err_cap)
-                snprintf(err, err_cap, "tile digest scratch alloc failed");
-            return TR_CK_ERR_ARENA;
-        }
-        for (i = 0; i < ck->chunk_count; i++) {
-            tr_ck_chunk_t *ch = &ck->chunks[i];
-            int32_t x;
-            int32_t y;
-            size_t o = 0;
-            size_t want = (size_t)ch->width * (size_t)ch->height
-                * (size_t)TR_CK_TILE_BYTES;
-            for (x = 0; x < ch->width; x++) {
-                for (y = 0; y < ch->height; y++) {
-                    size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
-                    tr_tile_encode(&ck->world, id, chunk_buf + o);
-                    o += (size_t)TR_TILE_RECORD_BYTES;
-                }
-            }
-            if (o != want) {
-                free(chunk_buf);
-                free(cat);
+        cat = ck->chunk_digest_cat;
+        if (!cat) {
+            cat = (uint8_t *)malloc(cat_n);
+            if (!cat) {
                 if (err_cap)
-                    snprintf(err, err_cap, "tile chunk size mismatch");
-                return TR_CK_ERR_CHUNK;
+                    snprintf(err, err_cap, "tile digest scratch alloc failed");
+                return TR_CK_ERR_ARENA;
             }
-            tr_ck_sha256(chunk_buf, o, ch->digest);
-            tr_ck_hex32(ch->digest, ch->digest_hex);
-            memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, ch->digest,
-                   TR_CK_DIGEST_LEN);
+            memset(cat, 0, cat_n);
+            ck->chunk_digest_cat = cat;
+            if (ck->chunk_dirty && ck->chunk_count > 0) {
+                memset(ck->chunk_dirty, 1, (size_t)ck->chunk_count);
+                ck->chunk_dirty_any = 1;
+            }
+        }
+        if (tr_tick_checkpoint_refresh_dirty_tiles(ck) != TR_CK_OK) {
+            if (err_cap)
+                snprintf(err, err_cap, "tile chunk size mismatch");
+            return TR_CK_ERR_CHUNK;
         }
         tr_ck_sha256(cat, cat_n, got);
         memcpy(ck->section_digest[TR_TICK_SEC_TILES], got, TR_CK_DIGEST_LEN);
         tr_ck_hex32(got, ck->section_hex[TR_TICK_SEC_TILES]);
-        free(chunk_buf);
-        free(cat);
     }
 
     for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {

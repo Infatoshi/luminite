@@ -9,13 +9,13 @@ $(ITEM_UPDATE_TEST): tests/item_update_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/item/item.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/item_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/item_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(ITEM_UPDATE_TEST_ASAN): tests/item_update_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/item/item.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-sign-conversion -Isrc/tick -o $@ tests/item_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-sign-conversion $(TICK_INC) -o $@ tests/item_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 test-build: $(ITEM_UPDATE_TEST)
 

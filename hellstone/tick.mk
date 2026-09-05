@@ -11,9 +11,15 @@ TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.i
 TICK_SIM_INC := src/tick/tick_sim_layout.inc src/tick/tick_sim_bind.inc
 TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
-	src/tick/tick_in_world.c \
+	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
 	src/item/item_update.c src/item/item_pickup.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
+TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
+	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
+	src/worldgen/pass_089_jungle_plants.c \
+	src/worldgen/wall_frame.c src/worldgen/worldgen_tile_rules.c \
+	src/worldgen/check_3x2.c src/worldgen/grow_tree.c \
+	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c
 NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/ai_style_014.c src/npc/ai_style_016.c \
@@ -51,7 +57,7 @@ TICK_BASE_SRCS := src/checkpoint/checkpoint.c src/world/world.c \
 TICK_LINK_SRCS := $(TICK_CODEC_SRCS) $(TICK_BASE_SRCS)
 TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 	$(NPC_TICK_SRCS) $(PROJ_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT) \
-	src/tables/proj_sets.c
+	src/tables/proj_sets.c $(TICK_TILE_CORE_SRCS)
 -include tick/player-movement.mk
 -include tick/player.mk
 -include tick/npc-style1.mk
@@ -73,6 +79,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style5.mk
 -include tick/proj-style14.mk
 -include tick/tape-e0.mk
+-include tick/tape-e1.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

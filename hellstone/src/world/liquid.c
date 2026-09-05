@@ -622,13 +622,32 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
     if (wu_liq(w, x, y) == 0)
         wu_set_liq_type(w, x, y, 0);
     else {
+        uint8_t here2 = wu_liq(w, x, y);
+        uint8_t right = wu_liq(w, x + 1, y);
+        uint8_t left = wu_liq(w, x - 1, y);
+        int rc;
+        /* Liquid.cs:1220-1224. Re-queue neighbors that still need to settle. */
+        if (right > 0 && right < 250
+            && (!wu_nactive(w, x + 1, y) || !wu_solid(sim, wu_type(w, x + 1, y))
+                || wu_solid_top(sim, wu_type(w, x + 1, y)))
+            && here2 != right) {
+            rc = tr_liquid_add_water(sim, x + 1, y);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (left > 0 && left < 250
+            && (!wu_nactive(w, x - 1, y) || !wu_solid(sim, wu_type(w, x - 1, y))
+                || wu_solid_top(sim, wu_type(w, x - 1, y)))
+            && here2 != left) {
+            rc = tr_liquid_add_water(sim, x - 1, y);
+            if (rc != TR_TICK_OK) return rc;
+        }
         if (wu_lava(w, x, y))
             return WU_UNIMP_LIQ(sim, 1226, "DelWater lava remainder at %d,%d", x, y);
         if (wu_honey(w, x, y)) {
-            int rc = tr_liquid_liquid_check(sim, x, y, 2);
+            rc = tr_liquid_liquid_check(sim, x, y, 2);
             if (rc != TR_TICK_OK) return rc;
         } else if (wu_shimmer(w, x, y)) {
-            int rc = tr_liquid_liquid_check(sim, x, y, 3);
+            rc = tr_liquid_liquid_check(sim, x, y, 3);
             if (rc != TR_TICK_OK) return rc;
         }
     }
@@ -644,9 +663,14 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
     if (wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID, num) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "DelWater numLiquid");
     if (wu_alch(sim, wu_type(w, x, y)))
-        return WU_UNIMP_LIQ(sim, 1265, "DelWater CheckAlch type %u", (unsigned)wu_type(w, x, y));
-    if (wu_type(w, x, y) == 518)
-        return WU_UNIMP_LIQ(sim, 1268, "DelWater lily pad");
+        return tr_tick_check_alch(sim, x, y);
+    if (wu_type(w, x, y) == 518) {
+        /* Liquid.cs:1268. CheckLilyPad or SquareTileFrame. */
+        if (wu_work_bool(sim, TR_WU_FLD_QUICK_FALL)
+            || !(wu_liq(w, x, y + 1) < 255 || wu_liq(w, x, y - 1) > 0))
+            return tr_tick_check_lily_pad(sim, x, y);
+        return tr_tick_square_tile_frame(sim, x, y);
+    }
     (void)round_u8;
     return TR_TICK_OK;
 }

@@ -574,6 +574,12 @@ typedef struct tr_worldgen_sim {
     /* Pass-32 Dungeon WallDungeon flood. Heap storage is filled in sim_init
      * and released in sim_free. Pass execution only uses these cells. */
     struct tr_worldgen_dungeon_workspace *dungeon;
+
+    /* Tick bind: Main.tileLavaDeath / tileWaterDeath. Worldgen leaves NULL. */
+    uint8_t *tile_lava_death;
+    int32_t tile_lava_death_len;
+    uint8_t *tile_water_death;
+    int32_t tile_water_death_len;
 } tr_worldgen_sim_t;
 
 _Static_assert(TR_WG_TILE_COUNTER_CAP == 20,

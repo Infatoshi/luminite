@@ -12,13 +12,13 @@ $(PLAYER_MOVEMENT_TEST): tests/player_movement_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) -Isrc/tick -o $@ tests/player_movement_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_movement_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 $(PLAYER_MOVEMENT_TEST_ASAN): tests/player_movement_test.c $(TICK_DRIVER_LINK) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Isrc/tick -o $@ tests/player_movement_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) $(TICK_INC) -o $@ tests/player_movement_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
 .PHONY: player_movement_test
 player_movement_test: $(PLAYER_MOVEMENT_TEST)
