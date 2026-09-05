@@ -131,6 +131,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_005(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
+    if (proj->ai_style == 14)
+        return tr_projectile_ai_style_014(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -733,7 +735,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_star_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type != 1 && !tr_projectile_style3_supported_type(proj->type)) {
+    } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
+               && !tr_projectile_style3_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -748,6 +751,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
+                   && proj->type != 24 && proj->type != 50
                    && !tr_projectile_style3_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -1047,6 +1051,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->type == 9 || proj->type == 12 || proj->type == 15
             || proj->type == 13)
             flag6 = 0;
+        if (proj->type == 24)
+            flag6 = 0;
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
 
@@ -1274,12 +1280,16 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     }
                 }
                 proj->net_update = 1;
+            } else if (proj->ai_style == 14) {
+                rc = tr_projectile_ai_style_014_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->ai_style == 99 || proj->ai_style == 54
                 || proj->ai_style == 33 || proj->ai_style == 8
-                || proj->ai_style == 61 || proj->ai_style == 14
-                || proj->ai_style == 16 || proj->ai_style == 68
-                || proj->ai_style == 13 || proj->ai_style == 69
-                || proj->ai_style == 109) {
+                || proj->ai_style == 61 || proj->ai_style == 16
+                || proj->ai_style == 68 || proj->ai_style == 13
+                || proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);

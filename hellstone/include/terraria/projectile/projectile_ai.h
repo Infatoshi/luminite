@@ -44,4 +44,15 @@ int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 14 (ProjAIStyleID.GroundProjectile).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=14
+ * method=inline. Projectile.cs 18420-18853 and OnTileCollide 15022-15089.
+ * This lane names Spiky Ball (24) and Glowstick (50).
+ */
+int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
 #endif
