@@ -6,6 +6,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
 
 #include <math.h>
@@ -648,6 +649,92 @@ int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t type;
+    int32_t count;
+
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    type = npc->type;
+    if (type == 611) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame owl NPC.cs 55957");
+    }
+    if (type == 74 || type == 297 || type == 298 || type == 442) {
+        /* VanillaFindFrame birds. NPC.cs 55908-55930. */
+        npc->sprite_direction = npc->direction;
+        npc->rotation = npc->velocity.x * 0.1f;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame.y = num * 4;
+            npc->frame_counter = 0.0;
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return TR_TICK_OK;
+        }
+        if (type < 0 || type >= 688) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FindFrame type NPC.cs 55920");
+        }
+        count = sim->world.npc_frame_count[type] - 1;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 4.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
+    if (type == 671 || type == 672 || type == 673 || type == 674 || type == 675) {
+        /* VanillaFindFrame seagulls. NPC.cs 55932-55955. */
+        npc->sprite_direction = npc->direction;
+        npc->rotation = npc->velocity.x * 0.1f;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return TR_TICK_OK;
+        }
+        if (type < 0 || type >= 688) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FindFrame type NPC.cs 55945");
+        }
+        count = sim->world.npc_frame_count[type];
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 4.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+        }
+        if (npc->frame.y >= num * count)
+            npc->frame.y = num;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented FindFrame style-24 type NPC.cs 55908");
+}
+
 static int doesnt_despawn_to_inactivity(int32_t type)
 {
     /* NPC.DoesntDespawnToInactivity. NPC.cs 59120-59184. Worm bodies/tails. */
@@ -966,6 +1053,36 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                             "unimplemented UpdateNPC_UpdateTrails NPC.cs 74022");
 }
 
+static int update_critter_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t type = npc->type;
+
+    /* UpdateNPC_CritterSounds. NPC.cs 75195-75271.
+     * PlaySound is presentation; Next still runs (GOAL.md D2). */
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    if (type == 611 && !sim->world.day_time) {
+        if (tr_rng_next_max(&sim->main_rand, 700, 75200u) == 0) {
+            /* SoundEngine.PlaySound skipped under dedServ. */
+        }
+    }
+    if (type == 74 || type == 297 || type == 298 || type == 442
+        || type == 671 || type == 672 || type == 673 || type == 674
+        || type == 675) {
+        if (!sim->world.day_time || !(sim->world.time < 18000.0))
+            return TR_TICK_OK;
+        if (tr_rng_next_max(&sim->main_rand, 400, 75219u) != 0)
+            return TR_TICK_OK;
+        if (type == 74)
+            (void)tr_rng_next_max(&sim->main_rand, 3, 75223u);
+        if (type == 298)
+            (void)tr_rng_next_max(&sim->main_rand, 3, 75233u);
+        if (type == 442)
+            (void)tr_rng_next_max(&sim->main_rand, 5, 75249u);
+    }
+    return TR_TICK_OK;
+}
+
 static int check_life_regen(tr_tick_npc_t *npc)
 {
     /* CheckLifeRegen. NPC.cs 75433-75446. */
@@ -1061,7 +1178,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdateNPC_TeleportVisuals NPC.cs 75153");
     }
-    /* CritterSounds: type 1 is a no-op. */
+    rc = update_critter_sounds(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
     if (npc->ai_style == 7 && npc->position.y > sim->world.bottom_world - 640.0f
         + (float)npc->height && sim->world.net_mode != 1 && !sim->world.x_mas) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1145,6 +1263,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_014(sim, npc);
     else if (npc->ai_style == 16)
         rc = tr_npc_ai_style_016(sim, npc);
+    else if (npc->ai_style == 24)
+        rc = tr_npc_ai_style_024(sim, npc);
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
@@ -1253,6 +1373,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style14(sim, npc);
     else if (npc->ai_style == 16)
         rc = tr_npc_find_frame_style16(sim, npc);
+    else if (npc->ai_style == 24)
+        rc = tr_npc_find_frame_style24(sim, npc);
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -1297,6 +1419,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style14_supported_type(npc->type) && npc->ai_style == 14)
         return update_inner(sim, npc, slot);
     if (tr_npc_style16_supported_type(npc->type) && npc->ai_style == 16)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style24_supported_type(npc->type) && npc->ai_style == 24)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
