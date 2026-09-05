@@ -282,6 +282,10 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
          * CopyFrom shares _alternates) after the subtile lookup. addSubTile(32, 48)
          * is not visible to WaterCheck. WaterDeath stays false. */
         return lava ? 1 : 0;
+    case 86:
+        /* Style3x2 LavaDeath true (TileObjectData.cs 2736, addTile(86) at 2811-2812).
+         * Piano has no lava-immune subtile; hell furniture 87-90 stay immune below. */
+        return lava ? 1 : 0;
     case 87:
     case 88:
     case 89:
