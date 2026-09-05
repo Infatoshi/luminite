@@ -121,6 +121,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.VanillaAI. Projectile.cs 16716. */
     if (proj->ai_style == 1)
         return tr_projectile_ai_style_001(sim, proj);
+    if (proj->ai_style == 2)
+        return tr_projectile_ai_style_002(sim, proj);
     if (proj->ai_style == 3)
         return tr_projectile_ai_style_003(sim, proj);
     if (proj->ai_style == 10)
@@ -296,6 +298,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 3 || proj->type == 48) {
+        /* Projectile.cs 54789-54793. Sound skipped under dedServ.
+         * Dust.NewDust is culled off-screen before RNG. */
     } else if (proj->type != 1 && !tr_projectile_style3_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
@@ -538,11 +543,15 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
 
-        /* Projectile.cs 13795-13836. Collision hitbox override. */
-        if (proj->type == 6 || proj->type == 19 || proj->type == 52
+        if (proj->type == 3) {
+            /* Projectile.cs 13770-13773. Shuriken uses a 6x6 collide box. */
+            override_width = 6;
+            override_height = 6;
+        } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
             || proj->type == 106 || proj->type == 113 || proj->type == 272
             || proj->type == 301 || proj->type == 320 || proj->type == 333
             || proj->type == 867 || proj->type == 1000) {
+            /* Projectile.cs 13795-13836. Collision hitbox override. */
             override_width = 10;
             override_height = 10;
         } else if (proj->type == 182 || proj->type == 33 || proj->type == 866) {
@@ -555,7 +564,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
         num2 = (override_width != -1) ? override_width : proj->width;
         num3 = (override_height != -1) ? override_height : proj->height;
-        /* hitboxCenterFrac default (0.5, 0.5) => vector2 == position. */
+        /* hitboxCenterFrac default (0.5, 0.5) => vector2 == position when
+         * override equals width/height. Type 3 uses a smaller box. */
         vector2.x = proj->position.x + (float)proj->width * 0.5f
             - (float)num2 * 0.5f;
         vector2.y = proj->position.y + (float)proj->height * 0.5f
@@ -794,12 +804,23 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         && !vec_eq(proj->position, proj->old_position)) {
         tr_vec2_t cur;
         tr_vec2_t oldp;
-        int32_t sw = proj->width;
-        int32_t sh = proj->height;
+        int32_t sw = (override_width != -1) ? override_width : proj->width;
+        int32_t sh = (override_height != -1) ? override_height : proj->height;
         cur.x = proj->position.x;
         cur.y = proj->position.y;
         oldp.x = proj->old_position.x;
         oldp.y = proj->old_position.y;
+        /* Projectile.cs 15136-15141. Integer half-width when overridden. */
+        if (override_width != -1 || override_height != -1) {
+            cur.x = proj->position.x + (float)(proj->width / 2)
+                - (float)(sw / 2);
+            cur.y = proj->position.y + (float)(proj->height / 2)
+                - (float)(sh / 2);
+            oldp.x = proj->old_position.x + (float)(proj->width / 2)
+                - (float)(sw / 2);
+            oldp.y = proj->old_position.y + (float)(proj->height / 2)
+                - (float)(sh / 2);
+        }
         rc = switch_tiles_proj(sim, cur, sw, sh, oldp, 4);
         if (rc != TR_TICK_OK)
             return rc;

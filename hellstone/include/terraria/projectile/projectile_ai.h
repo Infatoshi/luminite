@@ -20,6 +20,14 @@ int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 2 (ProjAIStyleID.ThrownProjectile).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=2
+ * method=inline. Projectile.cs 16721-17154.
+ * This lane names Shuriken (3) and Throwing Knife (48).
+ */
+int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 3 (ProjAIStyleID.Boomerang).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=3
  * method=inline. Projectile.cs 17154-17593.
@@ -27,5 +35,4 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * other census types that share the default outgoing timer and return.
  */
 int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
-
 #endif
