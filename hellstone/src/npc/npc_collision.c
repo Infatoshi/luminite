@@ -184,6 +184,9 @@ static int decide_fall_through(const tr_tick_npc_t *npc)
     if (type == 2 || type == -43 || type == 190 || type == 191 || type == 192
         || type == 193 || type == 194 || type == 317 || type == 318 || type == 133)
         return 1;
+    /* Collision_DecideFallThroughPlatforms. NPC.cs 75802. */
+    if (npc->ai_style == 5)
+        return 1;
     if (npc->ai_style == 3 && npc->direction_y == 1)
         return 1;
     return 0;

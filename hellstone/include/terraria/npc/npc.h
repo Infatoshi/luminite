@@ -9,8 +9,9 @@
  * body NPC.UpdateNPC / UpdateNPC_Inner at NPC.cs 73645-73879.
  *
  * Lane npc_style1 owns aiStyle 1. Lane npc_style2 owns aiStyle 2.
- * Lane npc_style3 owns aiStyle 3 (AI_003_Fighters). Lane npc_style7 owns
- * type 37 / aiStyle 7. Unknown type or aiStyle fail closed.
+ * Lane npc_style3 owns aiStyle 3 (AI_003_Fighters). Lane npc_style5 owns
+ * aiStyle 5 (AI_005_EaterOfSouls). Lane npc_style7 owns type 37 / aiStyle 7.
+ * Unknown type or aiStyle fail closed.
  */
 
 int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
@@ -21,6 +22,8 @@ int tr_npc_style2_supported_type(int32_t type);
 
 int tr_npc_style3_supported_type(int32_t type);
 
+int tr_npc_style5_supported_type(int32_t type);
+
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
@@ -30,6 +33,8 @@ int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style2(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

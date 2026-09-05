@@ -373,6 +373,113 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return rc;
 }
 
+static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+    if (!sec || !name) return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+/* Dust.NewDust off-screen / netMode cull returns 6000 without RNG.
+ * FindFrame still writes Main.dust[6000]. NPC.cs 56220-56224. Dust.cs 164. */
+static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scale,
+                               int no_gravity)
+{
+    tr_ck_value_t *dusts;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+    int sec;
+
+    if (!sim->ck) return TR_TICK_OK;
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
+    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+    if (!dusts)
+        return TR_TICK_OK;
+    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
+    if (dusts->n < 6001 || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
+    slot = &dusts->u.seq.items[6000];
+    if (no_gravity) {
+        f = ck_obj_field(slot, "noGravity");
+        if (f && f->kind == TR_CK_KIND_BOOL)
+            f->b = 1u;
+    }
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x *= vx_scale;
+        f->u.vec2.y *= vy_scale;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t type;
+    int32_t count;
+    int rc;
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1.
+     * Type 6 / 173: VanillaFindFrame NPC.cs 58423-58432.
+     * Type 23: VanillaFindFrame NPC.cs 56208-56266. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    type = npc->type;
+    if (type == 23) {
+        rc = dust_sentinel_write(sim, 0.3f, 0.3f, 1);
+        if (rc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return rc;
+        }
+    } else if (type != 6 && type != 173 && type != 5) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-5 type NPC.cs 58423");
+    }
+    npc->frame_counter += 1.0;
+    if (npc->frame_counter >= 8.0) {
+        npc->frame.y += num;
+        npc->frame_counter = 0.0;
+    }
+    if (type < 0 || type >= 688) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame type NPC.cs 58430");
+    }
+    count = sim->world.npc_frame_count[type];
+    if (npc->frame.y >= num * count)
+        npc->frame.y = 0;
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
+
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
@@ -814,8 +921,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                                         "unimplemented portal jump NPC.cs 77819");
         }
     }
-    /* IdleSounds. NPC.cs 73522. Type 1, 2, 3, and 37 are no-ops. Other
-     * style-3 types that roll Main.rand stay fail-closed. */
+    /* IdleSounds. NPC.cs 73522. Type 1, 2, 3, 6, 23, and 37 are no-ops.
+     * Other style-3 types that roll Main.rand stay fail-closed. */
     if (npc->shimmer_transparency <= 0.0f) {
         int32_t t = npc->type;
         if (t == 239 || t == 240 || t == 198 || t == 199 || t == 258
@@ -834,6 +941,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_002(sim, npc);
     else if (npc->ai_style == 3)
         rc = tr_npc_ai_style_003(sim, npc);
+    else if (npc->ai_style == 5)
+        rc = tr_npc_ai_style_005(sim, npc);
     else if (npc->ai_style == 7)
         rc = tr_npc_ai_style_007(sim, npc);
     else
@@ -916,6 +1025,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
 
     if (npc->ai_style == 7)
         rc = tr_npc_find_frame_style7(sim, npc);
+    else if (npc->ai_style == 5)
+        rc = tr_npc_find_frame_style5(sim, npc);
     else if (npc->ai_style == 2)
         rc = tr_npc_find_frame_style2(sim, npc);
     else if (npc->ai_style == 3)
@@ -954,6 +1065,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style2_supported_type(npc->type) && npc->ai_style == 2)
         return update_inner(sim, npc, slot);
     if (tr_npc_style3_supported_type(npc->type) && npc->ai_style == 3)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style5_supported_type(npc->type) && npc->ai_style == 5)
         return update_inner(sim, npc, slot);
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
