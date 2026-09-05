@@ -351,9 +351,14 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
          * at 3388. WaterCheck CheckLavaDeath(Tile) therefore kills life
          * crystals in lava. The default arm treated unknown TOD as immune. */
         return lava ? 1 : 0;
+    case 240:
+    case 241:
+    case 242:
+    case 245:
     case 246:
-        /* ObjectData.cs 4653-4662 CopyFrom Style3x3Wall; LavaDeath true at
-         * 4617. 3x2 wall paintings die in lava. */
+    case 440:
+        /* Style3x3Wall LavaDeath true (TileObjectData.cs 4305). 240/440/245/246/241/242
+         * CopyFrom without override (4310-4369). 334/471 set LavaDeath false. */
         return lava ? 1 : 0;
     default:
         /* Frame-important TOD types not listed: hell/obsidian furniture is
