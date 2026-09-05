@@ -501,10 +501,21 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;
-    /* FishTransformationDuringRain: type 1 is a no-op. NPC.cs 75747. */
-    if (npc->type == 230 || npc->type == 55 || npc->type == 593 || npc->type == 592) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FishTransformationDuringRain NPC.cs 75747");
+    /* FishTransformationDuringRain. NPC.cs 75747-75788. Transform stays
+     * fail-closed; the no-op paths (type 55 dry while not raining) continue. */
+    if (sim->world.net_mode != 1) {
+        if (npc->type == 230 && npc->wet)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FishTransformationDuringRain Transform 55 NPC.cs 75752");
+        if (npc->type == 55 && !npc->wet && sim->world.raining)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FishTransformationDuringRain Transform 230 NPC.cs 75762");
+        if (npc->type == 593 && npc->wet)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FishTransformationDuringRain Transform 592 NPC.cs 75770");
+        if (npc->type == 592 && !npc->wet && sim->world.raining)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FishTransformationDuringRain Transform 593 NPC.cs 75780");
     }
     cpos.x = npc->position.x;
     cpos.y = npc->position.y;

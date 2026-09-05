@@ -12,8 +12,8 @@
  * Lane npc_style3 owns aiStyle 3 (AI_003_Fighters). Lane npc_style5 owns
  * aiStyle 5 (AI_005_EaterOfSouls). Lane npc_style6 owns
  * aiStyle 6 (AI_006_Worms). Lane npc_style7 owns type 37 / aiStyle 7.
- * Lane npc_style14 owns aiStyle 14 (bats). Unknown type or aiStyle fail
- * closed.
+ * Lane npc_style14 owns aiStyle 14 (bats). Lane npc_style16 owns
+ * aiStyle 16 (swim). Unknown type or aiStyle fail closed.
  */
 
 int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
@@ -29,6 +29,8 @@ int tr_npc_style5_supported_type(int32_t type);
 int tr_npc_style6_supported_type(int32_t type);
 
 int tr_npc_style14_supported_type(int32_t type);
+
+int tr_npc_style16_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
@@ -51,6 +53,8 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

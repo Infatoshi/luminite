@@ -553,6 +553,101 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t type;
+    /* VanillaFindFrame swim cases. NPC.cs 56320-56391 and 56660-56675.
+     * dedServ keeps frame height 1. NPC.cs 50537-50544. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    type = npc->type;
+    if (type == 157) {
+        npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (!npc->wet)
+            npc->frame_counter += 1.0;
+        {
+            int num56 = 5;
+            if (npc->frame_counter < (double)num56)
+                npc->frame.y = 0;
+            else if (npc->frame_counter < (double)(num56 * 2))
+                npc->frame.y = num;
+            else if (npc->frame_counter < (double)(num56 * 3))
+                npc->frame.y = num * 2;
+            else if (npc->frame_counter < (double)(num56 * 4))
+                npc->frame.y = num;
+            else if (npc->frame_counter < (double)(num56 * 5))
+                npc->frame.y = num * 3;
+            else if (npc->frame_counter < (double)(num56 * 6))
+                npc->frame.y = num * 4;
+            else if (npc->frame_counter < (double)(num56 * 7))
+                npc->frame.y = num * 5;
+            else if (npc->frame_counter < (double)(num56 * 8))
+                npc->frame.y = num * 4;
+            else
+                npc->frame_counter = 0.0;
+        }
+    } else if (type == 55 || type == 57 || type == 58 || type == 102
+               || type == 241 || type == 465 || type == 592 || type == 607) {
+        npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (npc->wet) {
+            if (npc->frame_counter < 6.0)
+                npc->frame.y = 0;
+            else if (npc->frame_counter < 12.0)
+                npc->frame.y = num;
+            else if (npc->frame_counter < 18.0)
+                npc->frame.y = num * 2;
+            else if (npc->frame_counter < 24.0)
+                npc->frame.y = num * 3;
+            else
+                npc->frame_counter = 0.0;
+        } else if (npc->frame_counter < 6.0) {
+            npc->frame.y = num * 4;
+        } else if (npc->frame_counter < 12.0) {
+            npc->frame.y = num * 5;
+        } else {
+            npc->frame_counter = 0.0;
+        }
+    } else if (type == 65) {
+        npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (npc->wet && type == 65) {
+            if (npc->frame_counter < 6.0)
+                npc->frame.y = 0;
+            else if (npc->frame_counter < 12.0)
+                npc->frame.y = num;
+            else if (npc->frame_counter < 18.0)
+                npc->frame.y = num * 2;
+            else if (npc->frame_counter < 24.0)
+                npc->frame.y = num * 3;
+            else
+                npc->frame_counter = 0.0;
+        }
+    } else {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-16 type NPC.cs 56348");
+    }
+    if (type < 0 || type >= 688) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame type NPC.cs 56348");
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
+
 static int doesnt_despawn_to_inactivity(int32_t type)
 {
     /* NPC.DoesntDespawnToInactivity. NPC.cs 59120-59184. Worm bodies/tails. */
@@ -871,6 +966,47 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                             "unimplemented UpdateNPC_UpdateTrails NPC.cs 74022");
 }
 
+static int check_life_regen(tr_tick_npc_t *npc)
+{
+    /* CheckLifeRegen. NPC.cs 75433-75446. */
+    if (npc->life < npc->life_max) {
+        npc->friendly_regen++;
+        if (npc->dryad_ward)
+            npc->friendly_regen += 10;
+        if (npc->friendly_regen > 180) {
+            npc->friendly_regen = 0;
+            npc->life++;
+            npc->net_update = 1;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int get_hurt_by_other_npcs(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t i;
+    int32_t n;
+    /* GetHurtByOtherNPCs(AllNPCs). NPC.cs 75350-75375. */
+    if (npc->dont_take_damage || npc->dont_take_damage_from_hostiles || npc->immortal)
+        return TR_TICK_OK;
+    if (npc->immune[255] != 0)
+        return TR_TICK_OK;
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n && i < 200; i++) {
+        tr_tick_npc_t *other = &sim->npcs[i];
+        if (other->type < 0 || other->type >= 688)
+            continue;
+        if (!tr_npc_sets_all_npcs(other->type))
+            continue;
+        if (!other->active || other->friendly || other->damage <= 0)
+            continue;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented BeHurtByOtherNPC NPC.cs 75369");
+    }
+    return TR_TICK_OK;
+}
+
 static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
 {
     float gravity;
@@ -1007,15 +1143,27 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_007(sim, npc);
     else if (npc->ai_style == 14)
         rc = tr_npc_ai_style_014(sim, npc);
+    else if (npc->ai_style == 16)
+        rc = tr_npc_ai_style_016(sim, npc);
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
                                 (int)npc->type, (int)npc->ai_style);
     if (rc != TR_TICK_OK) return rc;
 
-    if (npc->catchable_npc_temp_immunity_counter > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented catchable immunity NPC.cs 73883");
+    /* SubAI_HandleTemporaryCatchableNPCPlayerInvulnerability. NPC.cs 73883-73901. */
+    if (npc->type >= 0 && npc->catchable_npc_temp_immunity_counter > 0) {
+        int num_friendly;
+        if (npc->release_owner != 255 || npc->spawned_from_statue)
+            npc->catchable_npc_temp_immunity_counter = 0;
+        num_friendly = npc->friendly ? 1 : 0;
+        npc->catchable_npc_temp_immunity_counter--;
+        if (npc->catchable_npc_temp_immunity_counter > 0)
+            npc->friendly = 1;
+        else
+            npc->friendly = npc->catchable_npc_originally_friendly;
+        if (num_friendly != (npc->friendly ? 1 : 0))
+            npc->net_update = 1;
     }
     if (sim->world.net_mode != 2 && npc->extra_value > 0) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1044,8 +1192,14 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     if (sim->world.net_mode != 1 && npc->type != 37
         && (npc->friendly
             || tr_npc_sets_takes_damage_from_hostiles_without_being_friendly(npc->type))) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented CheckLifeRegen/GetHurtByOtherNPCs NPC.cs 73842");
+        /* NPC.cs 73842-73848. */
+        if (npc->town_npc)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented CheckDrowning NPC.cs 73844");
+        rc = check_life_regen(npc);
+        if (rc != TR_TICK_OK) return rc;
+        rc = get_hurt_by_other_npcs(sim, npc);
+        if (rc != TR_TICK_OK) return rc;
     }
     if (sim->world.net_mode != 1
         && (sim->world.npc_npcs_found_for_check_active[210]
@@ -1097,6 +1251,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style3(sim, npc);
     else if (npc->ai_style == 14)
         rc = tr_npc_find_frame_style14(sim, npc);
+    else if (npc->ai_style == 16)
+        rc = tr_npc_find_frame_style16(sim, npc);
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -1139,6 +1295,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_style14_supported_type(npc->type) && npc->ai_style == 14)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style16_supported_type(npc->type) && npc->ai_style == 16)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
