@@ -121,6 +121,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.VanillaAI. Projectile.cs 16716. */
     if (proj->ai_style == 1)
         return tr_projectile_ai_style_001(sim, proj);
+    if (proj->ai_style == 3)
+        return tr_projectile_ai_style_003(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -264,7 +266,7 @@ static int hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static int projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
     int rc;
@@ -294,7 +296,7 @@ static int projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type != 1) {
+    } else if (proj->type != 1 && !tr_projectile_style3_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -536,6 +538,21 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
 
+        /* Projectile.cs 13795-13836. Collision hitbox override. */
+        if (proj->type == 6 || proj->type == 19 || proj->type == 52
+            || proj->type == 106 || proj->type == 113 || proj->type == 272
+            || proj->type == 301 || proj->type == 320 || proj->type == 333
+            || proj->type == 867 || proj->type == 1000) {
+            override_width = 10;
+            override_height = 10;
+        } else if (proj->type == 182 || proj->type == 33 || proj->type == 866) {
+            override_width = proj->width - 20;
+            override_height = proj->height - 20;
+        } else if (proj->type == 902) {
+            override_width = 8;
+            override_height = 8;
+        }
+
         num2 = (override_width != -1) ? override_width : proj->width;
         num3 = (override_height != -1) ? override_height : proj->height;
         /* hitboxCenterFrac default (0.5, 0.5) => vector2 == position. */
@@ -715,21 +732,46 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide projPet Projectile.cs 14427");
             }
-            if (proj->ai_style == 99 || proj->ai_style == 54 || proj->ai_style == 33
-                || proj->ai_style == 8 || proj->ai_style == 61 || proj->ai_style == 14
-                || proj->ai_style == 16 || proj->ai_style == 68 || proj->ai_style == 3
+            if (proj->ai_style == 3) {
+                /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
+                if (proj->type == 106) {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented LightDisc_Bounce Projectile.cs 14960");
+                }
+                rc = hit_tiles(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (proj->type == 33 || proj->type == 106 || proj->type == 866) {
+                    if (proj->velocity.x != last_velocity.x)
+                        proj->velocity.x = 0.0f - last_velocity.x;
+                    if (proj->velocity.y != last_velocity.y)
+                        proj->velocity.y = 0.0f - last_velocity.y;
+                } else {
+                    proj->ai[0] = 1.0f;
+                    if (proj->type != 383) {
+                        /* 0f - v, not unary minus: +0 stays +0. Projectile.cs 14977. */
+                        proj->velocity.x = 0.0f - last_velocity.x;
+                        proj->velocity.y = 0.0f - last_velocity.y;
+                    }
+                }
+                proj->net_update = 1;
+            } else if (proj->ai_style == 99 || proj->ai_style == 54
+                || proj->ai_style == 33 || proj->ai_style == 8
+                || proj->ai_style == 61 || proj->ai_style == 14
+                || proj->ai_style == 16 || proj->ai_style == 68
                 || proj->ai_style == 13 || proj->ai_style == 69
                 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);
+            } else {
+                /* Default: position += velocity; Kill(). Projectile.cs 15123-15126. */
+                proj->position.x += proj->velocity.x;
+                proj->position.y += proj->velocity.y;
+                rc = tr_projectile_kill(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            /* Default: position += velocity; Kill(). Projectile.cs 15123-15126. */
-            proj->position.x += proj->velocity.x;
-            proj->position.y += proj->velocity.y;
-            rc = projectile_kill(sim, proj);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
     }
 
@@ -842,7 +884,7 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->shimmer_wet = 1;
     if (proj->wet && !proj->lava_wet) {
         if (proj->type == 85 || proj->type == 15 || proj->type == 188) {
-            rc = projectile_kill(sim, proj);
+            rc = tr_projectile_kill(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -918,7 +960,7 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         int32_t owner = proj->owner;
         if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
             && !sim->players[owner].active) {
-            rc = projectile_kill(sim, proj);
+            rc = tr_projectile_kill(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1005,12 +1047,12 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
     proj->time_left--;
     if (proj->time_left <= 0) {
-        rc = projectile_kill(sim, proj);
+        rc = tr_projectile_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (proj->penetrate == 0) {
-        rc = projectile_kill(sim, proj);
+        rc = tr_projectile_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     }

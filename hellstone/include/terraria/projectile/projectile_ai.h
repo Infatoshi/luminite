@@ -19,4 +19,13 @@ int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 3 (ProjAIStyleID.Boomerang).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=3
+ * method=inline. Projectile.cs 17154-17593.
+ * This lane names Wooden Boomerang (6), Enchanted Boomerang (19), and the
+ * other census types that share the default outgoing timer and return.
+ */
+int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
