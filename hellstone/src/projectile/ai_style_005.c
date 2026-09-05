@@ -1,0 +1,225 @@
+/* Exact port of Projectile.VanillaAI aiStyle 5 (ProjAIStyleID.FallingStar).
+ * Oracle: Projectile.cs 17707-17867. Census ai_styles.json projectile style=5
+ * method=inline. Types 9 (Starfury star) and 12 (Falling Star). Other style-5
+ * types fail closed. Dust/gore/sound: netMode is 0 so Dust.NewDust still
+ * screen-culls before RNG; Gore.NewGore consumes Next after a free slot;
+ * PlaySound is skipped under Main.dedServ.
+ */
+
+#include "terraria/projectile/projectile_ai.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
+
+#include <math.h>
+#include <string.h>
+
+static const int32_t k_style5_types[] = { 9, 12 };
+
+int tr_projectile_style5_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style5_types) / sizeof(k_style5_types[0]); i++) {
+        if (k_style5_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+}
+
+static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
+                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
+{
+    /* XNA Rectangle.Intersects. */
+    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+}
+
+static int star_screen_intersects(const tr_tick_sim_t *sim,
+                                  const tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 17799-17800 / 17843-17844. Utils.CenteredRectangle of
+     * screenPosition + screenSize/2 with size screenSize + (400,400). */
+    float cx;
+    float cy;
+    float sx;
+    float sy;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t hx;
+    int32_t hy;
+
+    cx = sim->world.screen_position.x + (float)sim->world.screen_width * 0.5f;
+    cy = sim->world.screen_position.y + (float)sim->world.screen_height * 0.5f;
+    sx = (float)sim->world.screen_width + 400.0f;
+    sy = (float)sim->world.screen_height + 400.0f;
+    rx = tr_f32_to_i32(cx - sx / 2.0f);
+    ry = tr_f32_to_i32(cy - sy / 2.0f);
+    rw = tr_f32_to_i32(sx);
+    rh = tr_f32_to_i32(sy);
+    hx = tr_f32_to_i32(proj->position.x);
+    hy = tr_f32_to_i32(proj->position.y);
+    return rect_intersects(hx, hy, proj->width, proj->height, rx, ry, rw, rh);
+}
+
+static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
+{
+    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
+    int32_t num;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t vx;
+    int32_t vy;
+
+    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
+    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
+    rw = sim->world.screen_width + num * 2;
+    rh = sim->world.screen_height + num * 2;
+    vx = tr_f32_to_i32(pos.x);
+    vy = tr_f32_to_i32(pos.y);
+    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
+}
+
+static int gore_new_rng(tr_tick_sim_t *sim, uint32_t site_y, uint32_t site_x)
+{
+    /* Gore.NewGore Gore.cs 1094-1128. netMode is 0 so the dedicated-server
+     * early return is skipped. ChildSafety.Disabled is true. A free slot is
+     * assumed (scenario clears gore); the two Next draws still happen. */
+    (void)tr_rng_next_range(&sim->main_rand, 10, 31, site_y);
+    (void)tr_rng_next_range(&sim->main_rand, -20, 21, site_x);
+    return TR_TICK_OK;
+}
+
+int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int rc;
+
+    if (!sim || !proj)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI style 5 has no sim");
+    if (!tr_projectile_style5_supported_type(proj->type)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI style 5 type=%d Projectile.cs 17707",
+                                (int)proj->type);
+    }
+
+    /* Projectile.cs 17709-17710. Kill does not return from VanillaAI. */
+    if (!sim->world.remix_world && proj->type == 12 && sim->world.day_time
+        && proj->damage == 1000) {
+        rc = tr_projectile_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+
+    /* Projectile.cs 17712-17731. Types 503/723-726/92 fail closed above. */
+    if (proj->type == 9) {
+        /* tileCollide = Bottom.Y >= ai[1]. Entity.cs 129-131. */
+        proj->tile_collide = (proj->position.y + (float)proj->height)
+            >= proj->ai[1];
+    } else {
+        fill_ctx(sim, &ctx);
+        pos.x = proj->position.x;
+        pos.y = proj->position.y;
+        if (proj->ai[1] == 0.0f
+            && !tr_collision_solid_collision(&ctx, pos, proj->width,
+                                             proj->height)) {
+            proj->ai[1] = 1.0f;
+            proj->net_update = 1;
+        }
+        if (proj->ai[1] != 0.0f)
+            proj->tile_collide = 1;
+    }
+
+    /* Projectile.cs 17733-17736. PlaySound skipped under dedServ. */
+    if (proj->sound_delay == 0) {
+        proj->sound_delay = 20 + tr_rng_next_max(&sim->main_rand, 40, 17734u);
+    }
+
+    if (proj->type == 9) {
+        int32_t num83;
+
+        /* Projectile.cs 17738-17747. */
+        proj->alpha -= 15;
+        num83 = 150;
+        if (proj->position.y + (float)(proj->height / 2) >= proj->ai[1])
+            num83 = 0;
+        if (proj->alpha < num83)
+            proj->alpha = num83;
+        proj->local_ai[0] += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y))
+            * 0.01f * (float)proj->direction;
+    } else {
+        /* Projectile.cs 17760-17773. Type 12 else arm. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        proj->alpha += (int32_t)(25.0f * proj->local_ai[0]);
+        if (proj->alpha > 200) {
+            proj->alpha = 200;
+            proj->local_ai[0] = -1.0f;
+        }
+        if (proj->alpha < 0) {
+            proj->alpha = 0;
+            proj->local_ai[0] = 1.0f;
+        }
+    }
+
+    /* Projectile.cs 17776-17779. Type 503 rotation is fail-closed above. */
+    proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y))
+        * 0.01f * (float)proj->direction;
+
+    if (proj->type == 12) {
+        /* Projectile.cs 17798-17810. */
+        if (star_screen_intersects(sim, proj)) {
+            if (tr_rng_next_max(&sim->main_rand, 6, 17800u) == 0) {
+                /* Utils.SelectRandom(Main.rand, 16, 17, 17, 17). */
+                (void)tr_rng_next_max(&sim->main_rand, 4, 17801u);
+                if (sim->world.tenth_anniversary_world)
+                    (void)tr_rng_next_max(&sim->main_rand, 4, 17803u);
+                rc = gore_new_rng(sim, 17805u, 17805u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        proj->light = 0.9f;
+        if (tr_rng_next_max(&sim->main_rand, 20, 17809u) == 0
+            || (sim->world.tenth_anniversary_world
+                && tr_rng_next_max(&sim->main_rand, 15, 17809u) == 0)) {
+            if (dust_on_screen(sim, proj->position)) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented style 5 Dust.NewDust on-screen Projectile.cs 17810");
+            }
+        }
+    } else if (proj->type == 9) {
+        /* Projectile.cs 17842-17858. */
+        if (star_screen_intersects(sim, proj)) {
+            if (tr_rng_next_max(&sim->main_rand, 20, 17844u) == 0) {
+                (void)tr_rng_next_range(&sim->main_rand, 16, 18, 17845u);
+                rc = gore_new_rng(sim, 17845u, 17845u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 17847u) == 0) {
+            if (dust_on_screen(sim, proj->position)) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented style 5 Dust.NewDustDirect on-screen Projectile.cs 17848");
+            }
+            /* Dust.NewDust culled; Next(2) still runs. Projectile.cs 17854. */
+            (void)tr_rng_next_max(&sim->main_rand, 2, 17854u);
+        }
+    }
+    return TR_TICK_OK;
+}

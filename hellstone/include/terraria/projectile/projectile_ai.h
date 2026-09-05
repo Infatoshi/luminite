@@ -35,4 +35,13 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * other census types that share the default outgoing timer and return.
  */
 int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 5 (ProjAIStyleID.FallingStar).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=5
+ * method=inline. Projectile.cs 17707-17867.
+ * This lane names Falling Star (12) and Starfury star (9).
+ */
+int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
