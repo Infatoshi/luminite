@@ -1345,3 +1345,53 @@ integrator resolving a WaterCheck conflict with 18df661), tenth anniversary
 secret seed (isolated fails left at passes 50, 98, 102), type E tape runner
 (native runner plus idle-64 ported, tape-e1 chasing the world phase through
 the worldgen tile core).
+
+## 2026-09-08: waves 16 to 18w, five worlds exact
+
+Promoted in three steps, each after an independent gate run from the
+candidate tree and a make test from canonical: wave 16 (f21b686: medium
+world), wave 17 (d8a31a5: NPC AI styles 5, 6, 14 and projectile AI style 3),
+wave 18w (2c7b509: tenth-anniversary secret seed and large world). Head is
+pushed to main; the Mac and gamer checkouts are synced.
+
+Worldgen (type A), P2. Five worlds are now exact for the serial prefix
+[0,107) and every isolated pass: standard small, crimson small, medium
+(6400 by 1800), large (8400 by 2400), and the celebrationmk10 secret seed
+(effective seed 12345, tenth-anniversary flags). Accept confs for each row
+live under out/hellstone/accept/ as passNNN-<row>.conf and
+prefix000-107-<row>.conf. Medium fixes: dungeon Place3x2 dressers call
+Chest.CreateChest; the spider nextCount leftover stack is 4 * maxTileCount;
+TileFrame BlendAll and tileLargeFrames plus PlaceTile 488; SquareTileFrame
+shares the WorldGen.merge* statics with the nested Check* calls;
+TrackGenerator.playerHeight persists across Place calls (TrackGenerator.cs
+100, 115-165); WaterCheck falls back to Main.tileLavaDeath when there is no
+object data (trees) and kills life crystals and wall paintings through
+TileObjectData.CheckLavaDeath (WorldGen.cs 59576-59583). Secret seed fixes:
+lift the tenth-anniversary fail-closed gate for passes that already carried
+the branches, the jungle-hut TileFrame dirt-merge overlay, and Style3x2
+pianos (type 86) dying in lava (ObjectData.cs 3041, 3116-3117). Large
+needed only one fix, the Pyramid tunnel re-rolling Next(0,2) in the for
+condition every iteration (WorldGen.cs 16319), which the secret lane had
+already made because its world places a pyramid; the load arena is now
+1 GiB and the sidecar block cap 32768 for the large fixture.
+
+Tick (type B). New lane targets tick-accept-npc-style5 (Eater of Souls and
+Meteor Head, including the Dust.NewDust sentinel-slot write that FindFrame
+does even when the spawn is culled), npc-style6 (worms; the head's first
+tick creates its segments through NPC.NewNPC, now a shared slot helper in
+src/npc/npc_new.c), npc-style14 (bats), proj-style3 (boomerangs). Every
+type B conf runs in 0.13 to 1.8 s wall.
+
+Process. One lane lost its fixture object store after reporting green (the
+integrator's gate caught it: chunk_store pointed at a per-lane directory
+that no longer existed); lanes now capture into the shared store
+out/cs/tick/store. Anvil's luminite tree was 453 GB; removing the build
+outputs of finished lane clones, two failed captures and old run snapshots
+brought it to about 245 GB, of which type B fixtures are 94 GB and worldgen
+fixtures 36 GB.
+
+In flight: wave 19 (projectile styles 2, 5, 14; NPC styles 16, 24; the
+native type E tape runner with idle-64 exact at about 24 ticks/s; the
+NPC.SpawnNPC port as an `npc-spawn` phase, which is what the longer tapes
+stopped on at tick 109), lanes for NPC styles 8, 13, 22 and explosive
+projectiles, and the drunk-world and for-the-worthy secret seeds.
