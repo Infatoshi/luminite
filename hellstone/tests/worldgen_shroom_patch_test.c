@@ -325,22 +325,6 @@ static void test_rejection(void)
     check(memcmp(rec0, rec1, (size_t)TR_TILE_RECORD_BYTES) == 0,
           "remix sentinel");
     sim.identity.remix = false;
-
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_shroom_patch(&sim, CX, CY), TR_WG_ERR_UNIMPLEMENTED,
-              "getGood reject");
-    tr_world_hash(&w, hash1);
-    check(memcmp(hash0, hash1, 16) == 0, "getGood no mutation");
-    check_u64(sim.gen_rand.draw_count, gen0, "getGood no gen RNG");
-    check_u64(tr_rng_state_digest(&sim.gen_rand), state0, "getGood gen state");
-    check_u64(sim.main_rand.draw_count, main0, "getGood no main RNG");
-    sim.identity.for_the_worthy = false;
-
-    sim.identity.remix = true;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_shroom_patch(&sim, CX, CY), TR_WG_ERR_UNIMPLEMENTED,
-              "remix+getGood reject");
-    check_u64(sim.gen_rand.draw_count, gen0, "both no gen RNG");
     tr_world_free(&w);
 }
 

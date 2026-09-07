@@ -608,6 +608,9 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     num2 = 1;
     if (i > max_x / 2)
         num2 = -1;
+    /* WorldGen.cs 25404-25405: drunkWorldGen || getGoodWorldGen flips facing. */
+    if (sim->identity.drunk || sim->identity.for_the_worthy)
+        num2 *= -1;
     rc = tr_dungeon_next_range(&sim->gen_rand, 2, 5, 25407u, &draw);
     if (rc != TR_WG_OK)
         return rc;
@@ -2586,6 +2589,9 @@ int tr_worldgen_make_dungeon(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     if (rc != TR_WG_OK)
         return rc;
     num16 = sim->identity.max_tiles_x / 100;
+    /* WorldGen.cs 22530-22531: getGoodWorldGen triples spike count. */
+    if (sim->identity.for_the_worthy)
+        num16 *= 3;
     rc = make_dungeon_spikes(sim, num3, num16);
     if (rc != TR_WG_OK)
         return rc;

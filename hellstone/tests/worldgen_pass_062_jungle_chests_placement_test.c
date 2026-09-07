@@ -311,9 +311,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_062_jungle_chests_placement(&sim),
               TR_WG_ERR_UNIMPLEMENTED, "remix");
     sim.identity.remix = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_062_jungle_chests_placement(&sim),
-              TR_WG_ERR_UNIMPLEMENTED, "ftw");
     teardown(&sim, &world);
 }
 

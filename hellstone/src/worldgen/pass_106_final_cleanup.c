@@ -24,6 +24,11 @@
 #include "terraria/worldgen_queries.h"
 #include "terraria/worldgen_tile_core.h"
 
+#ifndef TR_STATE_WALL_COLOR_MASK
+#define TR_STATE_WALL_COLOR_MASK UINT32_C(0x00001f00)
+#define TR_STATE_WALL_COLOR_SHIFT 8
+#endif
+
 enum {
     TR_TILE_P106_DIRT = 0,
     TR_TILE_P106_STONE = 1,
@@ -79,7 +84,15 @@ enum {
     SITE_P106_MUSH_PAINT = 10607,
     SITE_P106_MUSH_STEP = 10608,
     SITE_P106_TREE_PAINT = 10609,
-    SITE_P106_BOULDER = 10610
+    SITE_P106_BOULDER = 10610,
+    SITE_P106_GOOD_B0 = 10611,
+    SITE_P106_GOOD_B44A = 10612,
+    SITE_P106_GOOD_B44B = 10613,
+    SITE_P106_GOOD_B44C = 10614,
+    SITE_P106_GOOD_B43 = 10615,
+    SITE_P106_GOOD_B41 = 10616,
+    SITE_P106_GOOD_ASH = 10617,
+    SITE_P106_GOOD_CHEST = 10618
 };
 
 #ifndef TR_STATE_WALL_COLOR_MASK
@@ -159,7 +172,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 14092-14110 secret-seed finishers. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -214,6 +227,18 @@ static void set_active(tr_world_t *w, size_t id, int on)
         w->state[id].bits |= TR_STATE_ACTIVE;
     else
         w->state[id].bits &= ~TR_STATE_ACTIVE;
+}
+
+static void set_tile_color(tr_world_t *w, size_t id, uint8_t color)
+{
+    w->state[id].bits &= ~TR_STATE_TILE_COLOR_MASK;
+    w->state[id].bits |= ((uint32_t)(color & 0x1f) << TR_STATE_TILE_COLOR_SHIFT);
+}
+
+static void set_wall_color(tr_world_t *w, size_t id, uint8_t color)
+{
+    w->state[id].bits &= ~TR_STATE_WALL_COLOR_MASK;
+    w->state[id].bits |= ((uint32_t)(color & 0x1f) << TR_STATE_WALL_COLOR_SHIFT);
 }
 
 static void set_liquid_type(tr_world_t *w, size_t id, uint8_t ltype)
@@ -1882,6 +1907,202 @@ static int p106_solid_top(const tr_worldgen_sim_t *sim, int32_t type)
     return sim->tile_solid_top[type] ? 1 : 0;
 }
 
+static int kill_if_type(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                        uint16_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    if (w->tile_type[id] != type)
+        return TR_WG_OK;
+    return tr_worldgen_kill_tile_basic(sim, x, y);
+}
+
+/* WorldGen.cs 14804-14930 FinishGetGoodWorld. */
+static int finish_get_good_world(tr_worldgen_sim_t *sim)
+{
+    tr_world_t *w = sim->world;
+    int32_t max_x = sim->identity.max_tiles_x;
+    int32_t max_y = sim->identity.max_tiles_y;
+    int32_t surf_i;
+    int32_t num;
+    int32_t i;
+    int32_t j;
+    int32_t k;
+    int32_t l;
+    int32_t m;
+    int32_t n;
+    int32_t num3;
+    int32_t num4;
+    uint8_t b;
+    int flag;
+    int rc;
+
+    rc = conv_i32(sim->main_world_surface, &surf_i);
+    if (rc != TR_WG_OK)
+        return rc;
+    num = 0;
+    /* WorldGen.cs 14807-14814: last cloud row in [20, worldSurface). */
+    for (i = 20; i < surf_i; i = cs_add(i, 1)) {
+        for (j = 20; j < cs_sub(max_x, 20); j = cs_add(j, 1)) {
+            size_t id;
+
+            if (!in_array(w, j, i))
+                continue;
+            id = tr_tile_id(w, j, i);
+            if (active_at(w, id)
+                && tr_tile_sets_clouds((int32_t)w->tile_type[id])) {
+                num = i;
+                break;
+            }
+        }
+    }
+    b = (uint8_t)tr_rng_next_range(&sim->gen_rand, 13, 25, SITE_P106_GOOD_B0);
+    /* WorldGen.cs 14817-14838: flag is never set; scan every column. */
+    for (k = 0; k < max_x; k = cs_add(k, 1)) {
+        flag = 0;
+        for (l = 0; l < max_y; l = cs_add(l, 1)) {
+            size_t id;
+            uint16_t t;
+
+            if (!in_array(w, k, l))
+                continue;
+            id = tr_tile_id(w, k, l);
+            t = w->tile_type[id];
+            if (!active_at(w, id)
+                || !tr_tile_sets_main_tile_dungeon((int32_t)t))
+                continue;
+            if (t == 44) {
+                b = (uint8_t)tr_rng_next_range(&sim->gen_rand, 13, 15,
+                                               SITE_P106_GOOD_B44A);
+                if (tr_rng_next_max(&sim->gen_rand, 2, SITE_P106_GOOD_B44B)
+                    == 0)
+                    b = (uint8_t)tr_rng_next_range(&sim->gen_rand, 23, 25,
+                                                   SITE_P106_GOOD_B44C);
+            }
+            if (t == 43)
+                b = (uint8_t)tr_rng_next_range(&sim->gen_rand, 15, 19,
+                                               SITE_P106_GOOD_B43);
+            if (t == 41)
+                b = (uint8_t)tr_rng_next_range(&sim->gen_rand, 19, 23,
+                                               SITE_P106_GOOD_B41);
+        }
+        if (flag)
+            break;
+    }
+    for (m = 0; m < max_x; m = cs_add(m, 1)) {
+        for (n = 5; n < cs_sub(max_y, 5); n = cs_add(n, 1)) {
+            size_t id;
+            size_t above;
+            uint16_t t;
+            int flag2;
+
+            if (!in_array(w, m, n))
+                continue;
+            id = tr_tile_id(w, m, n);
+            t = w->tile_type[id];
+            if (active_at(w, id)
+                && (tr_tile_sets_main_tile_dungeon((int32_t)t)
+                    || tr_tile_sets_cracked_bricks((int32_t)t)))
+                set_tile_color(w, id, b);
+            if (tr_wall_sets_main_wall_dungeon((int32_t)w->wall_type[id]))
+                set_wall_color(w, id, b);
+            if (active_at(w, id)) {
+                flag2 = 0;
+                if (t == 226)
+                    flag2 = 1;
+                if (t == 137) {
+                    int32_t num2 = (int32_t)w->state[id].frame_y / 18;
+
+                    if (num2 >= 1 && num2 <= 4)
+                        flag2 = 1;
+                }
+                if (flag2)
+                    set_tile_color(w, id, 17);
+            }
+            if (w->wall_type[id] == 87)
+                set_wall_color(w, id, 25);
+            if (!active_at(w, id))
+                continue;
+            t = w->tile_type[id];
+            if (!sim->identity.remix && t == 57
+                && tr_rng_next_max(&sim->gen_rand, 15, SITE_P106_GOOD_ASH)
+                    == 0) {
+                if (in_array(w, m, cs_sub(n, 1))) {
+                    above = tr_tile_id(w, m, cs_sub(n, 1));
+                    if (w->tile_type[above] == 57)
+                        set_active(w, id, 0);
+                }
+                w->liquid[id].amount = 255;
+                liquid_lava(w, id, 1);
+            }
+            if (n < num && w->tile_type[id] == 2) {
+                if (sim->crimson)
+                    w->tile_type[id] = 199;
+                else
+                    w->tile_type[id] = 23;
+                if (in_array(w, m, cs_sub(n, 1))) {
+                    above = tr_tile_id(w, m, cs_sub(n, 1));
+                    if (w->tile_type[above] == 3)
+                        set_active(w, above, 0);
+                    if (w->tile_type[above] == 73)
+                        set_active(w, above, 0);
+                }
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 27);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 596);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 616);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 82);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 83);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 186);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 187);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 185);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = kill_if_type(sim, m, cs_sub(n, 1), 227);
+                if (rc != TR_WG_OK)
+                    return rc;
+            }
+        }
+    }
+    if (sim->chests == NULL)
+        return TR_WG_ERR_INVAL;
+    for (num3 = 0; num3 < TR_WG_CHEST_CAP; num3 = cs_add(num3, 1)) {
+        tr_worldgen_chest_slot_t *ch = &sim->chests->chests[num3];
+
+        if (!ch->occupied)
+            break;
+        if (tr_rng_next_max(&sim->gen_rand, 10, SITE_P106_GOOD_CHEST) != 0
+            || ch->item[1].stack == 0)
+            continue;
+        for (num4 = 1; num4 < TR_WG_CHEST_ITEMS; num4 = cs_add(num4, 1)) {
+            if (ch->item[num4].stack == 0) {
+                ch->item[num4].type = 678;
+                ch->item[num4].stack = 1;
+                ch->item[num4].prefix = 0;
+                break;
+            }
+        }
+    }
+    return TR_WG_OK;
+}
+
 int tr_worldgen_pass_106_final_cleanup(tr_worldgen_sim_t *sim)
 {
     tr_world_t *w;
@@ -2276,10 +2497,15 @@ int tr_worldgen_pass_106_final_cleanup(tr_worldgen_sim_t *sim)
         }
     }
 
-    /* WorldGen.cs 14092-14110. remix/drunk/getGood/notTheBees fail-closed.
-     * tenth FinishTenthAnniversaryWorld is ported. */
+    /* WorldGen.cs 14092-14110. remix/drunk/notTheBees stay fail-closed.
+     * tenth FinishTenthAnniversaryWorld and getGood FinishGetGoodWorld. */
     if (sim->identity.tenth_anniversary) {
         rc = finish_tenth_anniversary_world(sim);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (sim->identity.for_the_worthy) {
+        rc = finish_get_good_world(sim);
         if (rc != TR_WG_OK)
             return rc;
     }
@@ -2290,6 +2516,7 @@ int tr_worldgen_pass_106_final_cleanup(tr_worldgen_sim_t *sim)
 
     /* WorldGen.cs 14113-14121. */
     sim->identity.not_the_bees = false;
+    sim->identity.for_the_worthy = false;
     sim->no_tile_actions = false;
     sim->tile_solid[TR_TILE_P106_AETHERIUM] = 1;
     sim->tile_solid_659 = true;

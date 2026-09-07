@@ -7454,7 +7454,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 306:
         case 307:
         case 308:
-            /* WorldGen.cs 61252-61270 TileFrame Check3x3. */
+        case 354:
+        case 355:
+            /* WorldGen.cs 60821, 61251-61270: 354/355 fall through to Check3x3. */
             return check_3x3(sim, i, j, num);
         case 373:
         case 374:

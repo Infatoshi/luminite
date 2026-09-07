@@ -545,10 +545,6 @@ sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_034_mountain_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "not_the_bees");
     sim.identity.not_the_bees = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_034_mountain_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "for_the_worthy");
-    sim.identity.for_the_worthy = false;
     sim.identity.no_traps = true;
     check_i32(tr_worldgen_pass_034_mountain_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "no_traps");

@@ -322,6 +322,9 @@ int tr_worldgen_pass_102_micro_biomes(tr_worldgen_sim_t *sim,
     /* WorldGen.cs 13614-13635 Explosive Traps. */
     num48 = tr_dunes_range_next(&sim->gen_rand, 14, 29, TR_WG_SCALE_WORLD_AREA,
                                 max_x, max_y, 0);
+    /* WorldGen.cs 13617-13618: getGoodWorldGen || noTrapsWorldGen scales 1.5x. */
+    if (sim->identity.for_the_worthy || sim->identity.no_traps)
+        num48 = (int32_t)((double)num48 * 1.5);
     num38 = 3000;
     num49 = 0;
     while (num49 < num48) {

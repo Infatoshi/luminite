@@ -360,9 +360,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_047_jungle_temple(&sim, &ws),
               TR_WG_ERR_UNIMPLEMENTED, "drunk");
     sim.identity.drunk = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_047_jungle_temple(&sim, &ws),
-              TR_WG_ERR_UNIMPLEMENTED, "getGood");
     teardown(&sim, &world);
 }
 

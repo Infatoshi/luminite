@@ -129,13 +129,10 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "dont_starve");
     sim.identity.dont_starve = false;
 
-sim.identity.not_the_bees = true;
+    sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "not_the_bees");
     sim.identity.not_the_bees = false;
 
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "for_the_worthy");
-    sim.identity.for_the_worthy = false;
 
     sim.identity.no_traps = true;
     check_i32(tr_worldgen_pass_081_guide(&sim), TR_WG_ERR_UNIMPLEMENTED, "no_traps");

@@ -13,6 +13,7 @@
 
 enum {
     TR_NPC_GUIDE = 22,
+    TR_NPC_DEMOLITIONIST = 38,
     TR_NPC_STEAMPUNKER = 178,
     TR_NPC_PARTY_GIRL = 208,
     TR_NPC_PRINCESS = 663,
@@ -22,6 +23,7 @@ enum {
     TR_PARTY_NAME_COUNT = 18,
     TR_PRINCESS_NAME_COUNT = 22,
     TR_BUNNY_WHITE_COUNT = 14,
+    TR_DEMOLITIONIST_NAME_COUNT = 22,
     TR_NPC_ACTIVE_TIME = 750,
     TR_NPC_DEFAULT_TARGET = 255,
     SITE_P81_GUIDE_NAME_1 = 8100,
@@ -34,7 +36,10 @@ enum {
     SITE_P81_PARTY_2 = 8107,
     SITE_P81_BUNNY_1 = 8108,
     SITE_P81_BUNNY_VAR = 8109,
-    SITE_P81_BUNNY_2 = 8110
+    SITE_P81_BUNNY_2 = 8110,
+    SITE_P81_GETGOOD_REMAP = 8111,
+    SITE_P81_DEMO_NAME_1 = 8112,
+    SITE_P81_DEMO_NAME_2 = 8113
 };
 
 static int32_t cs_add(int32_t a, int32_t b)
@@ -77,7 +82,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -279,8 +284,8 @@ int tr_worldgen_pass_081_guide(tr_worldgen_sim_t *sim)
     spawn_x = sim->spawn_tile_x;
     spawn_y = sim->spawn_tile_y;
 
-    /* WorldGen.cs:12090-12153 GenuineParty extras. Remix/getGood stay
-     * fail-closed above. GivenName overwrite after NewNPC does not draw. */
+    /* WorldGen.cs:12090-12153 GenuineParty extras. Remix/drunk/notTheBees
+     * stay fail-closed above. GivenName overwrite after NewNPC does not draw. */
     if (sim->identity.tenth_anniversary) {
         /* WorldGen.cs 12091-12092. PartyDaysOnCooldown is not in the schema. */
         sim->genuine_party = true;
@@ -320,7 +325,17 @@ int tr_worldgen_pass_081_guide(tr_worldgen_sim_t *sim)
         return TR_WG_OK;
     }
 
-    /* WorldGen.cs:12187 int num297 = NPC.NewNPC(..., spawnTileX * 16, spawnTileY * 16, 22); */
+    /* NPC.cs 65245: Main.getGoodWorld draws Main.rand.Next(3) even if Type
+     * is not remapped. */
+    if (sim->identity.for_the_worthy)
+        (void)tr_rng_next_max(&sim->main_rand, 3, SITE_P81_GETGOOD_REMAP);
+
+    /* WorldGen.cs 12178-12184: getGoodWorldGen spawns demolitionist (38).
+     * WorldGen.cs:12187 otherwise NPC.NewNPC(..., 22). */
+    if (sim->identity.for_the_worthy)
+        return spawn_town_npc(sim, spawn_x, spawn_y, TR_NPC_DEMOLITIONIST,
+                              SITE_P81_DEMO_NAME_1, SITE_P81_DEMO_NAME_2,
+                              TR_DEMOLITIONIST_NAME_COUNT, 0);
     return spawn_town_npc(sim, spawn_x, spawn_y, TR_NPC_GUIDE,
                           SITE_P81_GUIDE_NAME_1, SITE_P81_GUIDE_NAME_2,
                           TR_GUIDE_NAME_COUNT, 0);

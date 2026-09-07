@@ -298,9 +298,6 @@ static void test_secret(void)
     sim.identity.remix = true;
     check_i32(tr_worldgen_pass_067_temple(&sim), TR_WG_ERR_UNIMPLEMENTED, "remix");
     sim.identity.remix = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_067_temple(&sim), TR_WG_ERR_UNIMPLEMENTED, "worthy");
-    sim.identity.for_the_worthy = false;
     sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_067_temple(&sim), TR_WG_ERR_UNIMPLEMENTED, "bees");
     sim.identity.not_the_bees = false;

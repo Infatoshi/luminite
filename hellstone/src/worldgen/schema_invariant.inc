@@ -288,7 +288,6 @@ static const sb_invariant_t k_schema_invariant[] = {
     {"WorldGen.drunkWorldGen", 0},
     {"WorldGen.everythingWorldGen", 0},
     {"WorldGen.fossilBreak", 0},
-    {"WorldGen.getGoodWorldGen", 0},
     {"WorldGen.grassSpread", 0},
     {"WorldGen.lastMaxTilesX", 0},
     {"WorldGen.lastMaxTilesY", 0},

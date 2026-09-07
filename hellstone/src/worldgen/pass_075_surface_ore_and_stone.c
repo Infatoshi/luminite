@@ -426,7 +426,7 @@ int tr_worldgen_pass_075_surface_ore_and_stone(tr_worldgen_sim_t *sim)
 
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
 

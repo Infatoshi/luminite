@@ -47,7 +47,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
      * notTheBees toggles tileSolid[225], remixWorldGen changes Y range. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -113,6 +113,9 @@ int tr_worldgen_pass_064_spider_caves(
     rc = conv_i32((double)max_x * 0.005, &num514);
     if (rc != TR_WG_OK)
         return rc;
+    /* WorldGen.cs 10479-10480: getGoodWorldGen triples spider-cave count. */
+    if (sim->identity.for_the_worthy)
+        num514 *= 3;
 
     /* WorldGen.cs 10489: (int)(worldSurface + rockLayer) / 2. */
     rc = conv_i32(sim->main_world_surface + sim->main_rock_layer, &mix_i);

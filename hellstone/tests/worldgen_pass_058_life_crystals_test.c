@@ -360,10 +360,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_add_life_crystal(&sim, 10, 10, &placed),
               TR_WG_ERR_UNIMPLEMENTED, "helper remix");
     sim.identity.remix = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_058_life_crystals(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "worthy");
-    sim.identity.for_the_worthy = false;
     sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_058_life_crystals(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "bees");

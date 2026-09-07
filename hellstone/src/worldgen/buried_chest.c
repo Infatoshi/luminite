@@ -34,6 +34,7 @@ enum {
     SITE_BC_HELL_EXTRA = 32161,
     SITE_BC_TYPE21 = 32170,
     SITE_BC_TYPE467 = 32171,
+    SITE_BC_GOOD_HEART = 32180,
     TR_BC_PRE_CAP = 128,
     TR_BC_WALL_SANDSTONE = 187,
     TR_BC_WALL_HARDENED_SAND = 216,
@@ -280,7 +281,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -1281,6 +1282,17 @@ static int chest_add_prefixed(tr_worldgen_sim_t *sim,
 static int rng_eq0(tr_worldgen_sim_t *sim, int32_t maxv, uint32_t site)
 {
     return tr_rng_next_max(&sim->gen_rand, maxv, site) == 0;
+}
+
+/* WorldGen.cs 25977-25979, 26055+: getGoodWorldGen may replace contain with 52. */
+static void maybe_good_heart(tr_worldgen_sim_t *sim, int32_t *contain)
+{
+    int32_t num = 15;
+
+    if (sim->identity.tenth_anniversary)
+        num *= 3;
+    if (sim->identity.for_the_worthy && rng_eq0(sim, num, SITE_BC_GOOD_HEART))
+        *contain = 52;
 }
 
 static int fill_surface(tr_worldgen_sim_t *sim, tr_worldgen_chest_slot_t *ch,
@@ -2627,6 +2639,7 @@ int tr_worldgen_add_buried_chest(tr_worldgen_sim_t *sim,
                 cx.contain = lo[tr_rng_next_max(&sim->gen_rand, 3,
                                                 SITE_BC_DESERT)];
             }
+            maybe_good_heart(sim, &cx.contain);
         }
         if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS
             && (cx.num9 == 11
@@ -2642,12 +2655,14 @@ int tr_worldgen_add_buried_chest(tr_worldgen_sim_t *sim,
             rc = pick_ice_contain(sim, &cx.contain);
             if (rc != TR_WG_OK)
                 return rc;
+            maybe_good_heart(sim, &cx.contain);
         }
         if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS
             && (style == 10 || cx.contain == 211 || cx.contain == 212
                 || cx.contain == 213 || cx.contain == 753)) {
             cx.flag3 = 1;
             cx.num9 = 10;
+            maybe_good_heart(sim, &cx.contain);
         }
         if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS
             && cx.num7 > cs_sub(sim->identity.max_tiles_y, 205)
@@ -2660,13 +2675,20 @@ int tr_worldgen_add_buried_chest(tr_worldgen_sim_t *sim,
             cx.contain = sim->hell_chest_item[sim->hell_chest];
             cx.num9 = 4;
             cx.flag11 = 1;
+            maybe_good_heart(sim, &cx.contain);
         }
-        if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 == 17)
+        if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 == 17) {
             cx.flag4 = 1;
-        if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 == 12)
+            maybe_good_heart(sim, &cx.contain);
+        }
+        if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 == 12) {
             cx.flag5 = 1;
-        if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 == 32)
+            maybe_good_heart(sim, &cx.contain);
+        }
+        if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 == 32) {
             cx.flag6 = 1;
+            maybe_good_heart(sim, &cx.contain);
+        }
         if (cx.chest_tile_type == (uint16_t)TR_TILE_CONTAINERS && cx.num9 != 0
             && is_dungeon(sim, i, k))
             cx.flag8 = 1;

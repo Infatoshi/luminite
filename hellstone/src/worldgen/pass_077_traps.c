@@ -1125,7 +1125,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 11395/11402-11405 secret-seed branches fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -1160,8 +1160,10 @@ int tr_worldgen_pass_077_traps(tr_worldgen_sim_t *sim)
     if (max_tile_x > w->width || max_tile_y > w->height)
         return TR_WG_ERR_RANGE;
 
-    /* WorldGen.cs 11400: num377 = maxTilesX * 0.05. getGood/noTraps closed. */
+    /* WorldGen.cs 11400-11405: num377 = maxTilesX * 0.05; getGood * 1.5. */
     num377 = (double)max_tile_x * 0.05;
+    if (sim->identity.for_the_worthy)
+        num377 *= 1.5;
     x_lo = TR_P77_X_PAD;
     x_hi = cs_sub(max_tile_x, TR_P77_X_PAD);
     y_lo = (int32_t)sim->main_world_surface;
@@ -1207,8 +1209,10 @@ int tr_worldgen_pass_077_traps(tr_worldgen_sim_t *sim)
         }
     }
 
-    /* WorldGen.cs 11452: num377 = maxTilesX * 0.003. */
+    /* WorldGen.cs 11452-11456: num377 = maxTilesX * 0.003; getGood * 1.5. */
     num377 = (double)max_tile_x * 0.003;
+    if (sim->identity.for_the_worthy)
+        num377 *= 1.5;
     sand_x_lo = (int32_t)((double)max_tile_x * 0.15);
     sand_x_hi = (int32_t)((double)max_tile_x * 0.85);
     y_lo = cs_add((int32_t)sim->main_world_surface, 20);

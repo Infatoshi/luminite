@@ -8,6 +8,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tables/npc_defaults.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
@@ -47,6 +48,7 @@ enum {
     SITE_DF_PIC_Y = 23529,
     SITE_DF_PIC_KIND = 23609,
     SITE_DF_PIC_KIND2 = 23614,
+    SITE_DF_OLD_MAN_GOOD = 65245,
     SITE_DF_GF_X = 23772,
     SITE_DF_GF_Y = 23773,
     SITE_DF_GF_ROLL = 23868,
@@ -123,7 +125,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -3989,6 +3991,10 @@ int tr_worldgen_dungeon_place_old_man(
     /* NPC.NewNPC(EntitySource_WorldGen, Main.dungeonX * 16 + 8,
      * Main.dungeonY * 16, 37) then homeless=false, homeTileX/Y.
      * WorldGen.cs:25766-25769. NPC.cs:65240-65278. */
+    /* NPC.cs 65245: Main.getGoodWorld draws Main.rand.Next(3) even if Type
+     * is not remapped. */
+    if (sim->identity.for_the_worthy)
+        (void)tr_rng_next_max(&sim->main_rand, 3, SITE_DF_OLD_MAN_GOOD);
     w64 = tr_npc_defaults_width(TR_DF_NPC_OLD_MAN);
     h64 = tr_npc_defaults_height(TR_DF_NPC_OLD_MAN);
     if (w64 < 0 || w64 > 2147483647LL || h64 < 0 || h64 > 2147483647LL)

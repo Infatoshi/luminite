@@ -575,9 +575,6 @@ static void test_secret(void)
     sim.identity.drunk = true;
     check_i32(tr_worldgen_pass_036_gems(&sim), TR_WG_ERR_UNIMPLEMENTED, "drunk");
     sim.identity.drunk = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_036_gems(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "for_the_worthy");
     teardown(&sim, &world);
 }
 

@@ -760,9 +760,9 @@ static void test_special_unimp_and_lava(void)
     check(setup(&sim, &w) == 0, "ftw 57");
     sim.identity.for_the_worthy = true;
     place(&w, CX, CY, 57);
-    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY),
-              TR_WG_ERR_UNIMPLEMENTED, "getGood ash cascade");
-    check(active(&w, CX, CY), "ash remains");
+    check_i32(tr_worldgen_kill_tile_basic(&sim, CX, CY), TR_WG15_OK,
+              "getGood ash kill");
+    check(!active(&w, CX, CY), "ash killed");
     teardown(&sim, &w);
 
     check(setup(&sim, &w) == 0, "selfframe neighbor");

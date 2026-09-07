@@ -1,8 +1,8 @@
 /* Registered pass 66: WorldGen "Moss" lambda, WorldGen.cs 10554-10733.
  * Places moss variants through neonMossBiome, countTiles, Spread.Moss, and SpreadGrass.
- * Remix, drunk, notTheBees, getGoodWorldGen, and other secret seeds are
- * unsupported. Registered on g_table[66] through pass_driver.c. Caller
- * owns the workspace. */
+ * Remix, drunk, notTheBees, and other secret seeds except for_the_worthy
+ * are unsupported. getGoodWorldGen uses a tighter X reroll. Registered
+ * on g_table[66] through pass_driver.c. Caller owns the workspace. */
 
 #ifndef TERRARIA_WORLDGEN_PASS_066_MOSS_H
 #define TERRARIA_WORLDGEN_PASS_066_MOSS_H

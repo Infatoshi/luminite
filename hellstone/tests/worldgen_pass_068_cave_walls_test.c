@@ -307,10 +307,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_068_cave_walls(&sim, &g_ws),
               TR_WG_ERR_UNIMPLEMENTED, "dont_starve");
     sim.identity.dont_starve = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_068_cave_walls(&sim, &g_ws),
-              TR_WG_ERR_UNIMPLEMENTED, "worthy");
-    sim.identity.for_the_worthy = false;
     sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_068_cave_walls(&sim, &g_ws),
               TR_WG_ERR_UNIMPLEMENTED, "bees");

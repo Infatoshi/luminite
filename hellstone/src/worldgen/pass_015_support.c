@@ -2522,9 +2522,6 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         fflush(stderr);
         return TR_WG_ERR_UNIMPLEMENTED;
     }
-    if (sim->identity.for_the_worthy && type == 57 && !fail)
-        return TR_WG_ERR_UNIMPLEMENTED;
-
     {
         int dust_count = kill_tile_dust_amount(type, w->state[id].frame_x, fail);
         int d;
@@ -2538,6 +2535,67 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     rc = attempt_fossil_shattering(sim, x, y, fail);
     if (rc < 0)
         return rc;
+
+    /* WorldGen.cs 46410-46456: Main.getGoodWorld ash (57) neighbor cascade. */
+    if (sim->identity.for_the_worthy && type == 57 && !fail) {
+        int l;
+        int krc;
+
+        for (l = 0; l < 8; l++) {
+            int32_t num17 = x;
+            int32_t num18 = y;
+            size_t nid;
+            int st;
+
+            switch (l) {
+            case 0:
+                num17--;
+                break;
+            case 1:
+                num17++;
+                break;
+            case 2:
+                num18--;
+                break;
+            case 3:
+                num18++;
+                break;
+            case 4:
+                num17--;
+                num18--;
+                break;
+            case 5:
+                num17++;
+                num18--;
+                break;
+            case 6:
+                num17--;
+                num18++;
+                break;
+            default:
+                num17++;
+                num18++;
+                break;
+            }
+            if (!in_world(w, num17, num18))
+                continue;
+            nid = tr_tile_id(w, num17, num18);
+            if (!active_at(w, nid))
+                continue;
+            if (tr_rng_next_max(&sim->gen_rand, 2, 0) != 0)
+                continue;
+            if ((int32_t)w->tile_type[nid] != 57)
+                continue;
+            st = tr_worldgen_solid_tile(sim, num17, num18 + 1, 0);
+            if (st < 0)
+                return st;
+            if (st)
+                continue;
+            krc = tr_worldgen_kill_tile_basic(sim, num17, num18);
+            if (krc < 0)
+                return krc;
+        }
+    }
 
     /* WorldGen.cs 46467-46505: cracked brick cascade. */
     if (type >= 481 && type <= 483) {

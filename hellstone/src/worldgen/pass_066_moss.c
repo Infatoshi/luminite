@@ -50,7 +50,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -387,9 +387,19 @@ int tr_worldgen_pass_066_moss(tr_worldgen_sim_t *sim,
             /* WorldGen.cs 10571-10573: 50% chance to reroll neon moss. */
             if (tr_rng_next_max(&sim->gen_rand, 2, 10572) == 0)
                 rand_moss(sim, 1);
+        } else if (sim->identity.for_the_worthy) {
+            /* WorldGen.cs 10575-10579: getGoodWorldGen uses 0.42..0.48. */
+            while ((double)num482 > (double)sim->identity.max_tiles_x * 0.42
+                   && (double)num482 < (double)sim->identity.max_tiles_x * 0.48) {
+                num482 = tr_rng_next_range(&sim->gen_rand, 100,
+                                           sim->identity.max_tiles_x - 100, 10580);
+            }
         } else {
-            while ((double)num482 > (double)sim->identity.max_tiles_x * 0.38 && (double)num482 < (double)sim->identity.max_tiles_x * 0.62) {
-                num482 = tr_rng_next_range(&sim->gen_rand, 100, sim->identity.max_tiles_x - 100, 10580);
+            /* WorldGen.cs 10580-10583: default 0.38..0.62 hole. */
+            while ((double)num482 > (double)sim->identity.max_tiles_x * 0.38
+                   && (double)num482 < (double)sim->identity.max_tiles_x * 0.62) {
+                num482 = tr_rng_next_range(&sim->gen_rand, 100,
+                                           sim->identity.max_tiles_x - 100, 10580);
             }
         }
         int32_t y_min = tr_f64_to_i32(sim->main_rock_layer) + 40;

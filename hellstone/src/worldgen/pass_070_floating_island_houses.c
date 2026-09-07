@@ -105,7 +105,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
      * 58804 (remixWorldGen), 58729 (getGoodWorldGen). Secret seeds fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -349,10 +349,11 @@ static int island_house(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         break;
     }
 
-    /* WorldGen.cs 58731:
-     * AddBuriedChest(i, num10 - 3, contain, notNearOtherChests: false, 13, trySlope: false, 0); */
+    /* WorldGen.cs 58734-58737: getGoodWorldGen uses style 2, else 13. */
     rc = tr_worldgen_add_buried_chest(sim, sim->chests, i, cs_sub(num10, 3),
-                                      contain, 0, 13, 0, 0, &placed);
+                                      contain, 0,
+                                      sim->identity.for_the_worthy ? 2 : 13,
+                                      0, 0, &placed);
     if (rc != TR_WG_OK)
         return rc;
 

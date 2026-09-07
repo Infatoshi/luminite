@@ -3123,6 +3123,9 @@ int tr_worldgen_underworld_add_hell_houses(
                 num3 = 75;
             if (num3 == 75)
                 wall_type = 14;
+            /* WorldGen.cs 20030-20031: getGoodWorldGen forces hellstone brick. */
+            if (sim->identity.for_the_worthy)
+                num3 = 76;
             rc = hell_fort(sim, workspace, i, num2, num3, wall_type);
             if (rc != TR_WG_OK)
                 return rc;

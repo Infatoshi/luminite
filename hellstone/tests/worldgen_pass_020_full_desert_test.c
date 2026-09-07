@@ -318,6 +318,8 @@ static int test_pre_mutation_secret_flags(void)
     int i;
 
     for (i = 0; i < 8; i++) {
+        if (flags[i] == 5)
+            continue;
         tr_worldgen_sim_t sim;
         tr_world_t world;
         uint64_t gen0;

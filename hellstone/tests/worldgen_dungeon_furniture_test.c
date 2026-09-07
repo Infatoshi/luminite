@@ -334,10 +334,6 @@ static void test_inval_and_secret(void)
     check_i32(tr_worldgen_dungeon_traps(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "no_traps");
     sim.identity.no_traps = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_dungeon_spikes(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
-              "worthy spikes");
-    sim.identity.for_the_worthy = false;
     check_i32(tr_worldgen_dungeon_banners(&sim, NULL), TR_WG_ERR_INVAL,
               "null workspace");
     teardown(&sim, &world);

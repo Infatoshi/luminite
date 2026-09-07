@@ -52,7 +52,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -285,8 +285,10 @@ static int place_one(tr_worldgen_sim_t *sim, int32_t num948, int32_t num949,
             return rc;
     } else {
         sim->sky_lake[sim->num_island_houses] = false;
-        /* WorldGen.cs 7438-7439: Main.tenthAnniversaryWorld sets style 6. */
-        if (sim->identity.tenth_anniversary)
+        /* WorldGen.cs 7436-7439: getGood/remix style 4/5, else tenth style 6. */
+        if (sim->identity.for_the_worthy || sim->identity.remix)
+            num957 = sim->crimson ? 5 : 4;
+        else if (sim->identity.tenth_anniversary)
             num957 = 6;
         rc = tr_worldgen_cloud_island(sim, x, y);
         if (rc != TR_WG_OK)

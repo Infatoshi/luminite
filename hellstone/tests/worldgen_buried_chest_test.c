@@ -308,11 +308,6 @@ static void test_inval_and_secret(void)
                                            &placed),
               TR_WG_ERR_UNIMPLEMENTED, "remix add");
     sim.identity.remix = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_add_buried_chest(&sim, ws, CX, 10, 155, 0, 2, 0, 0,
-                                           &placed),
-              TR_WG_ERR_UNIMPLEMENTED, "ftw add");
-    sim.identity.for_the_worthy = false;
     sim.identity.no_traps = true;
     check_i32(tr_worldgen_dungeon_special_chest_count(&sim, &idx),
               TR_WG_ERR_UNIMPLEMENTED, "no traps special count");

@@ -350,9 +350,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_031_lakes(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "drunk");
     sim.identity.drunk = false;
-sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_pass_031_lakes(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
-              "worthy");
     teardown(&sim, &world);
 }
 

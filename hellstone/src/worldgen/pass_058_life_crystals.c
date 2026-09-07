@@ -7,6 +7,7 @@
 #include "terraria/world.h"
 
 enum {
+    TR_TILE_OBSIDIAN = 56,
     TR_TILE_HIVE = 225,
     TR_P58_OFF_LIMIT_BORDER = 40,
     TR_P58_Y_BOTTOM_PAD = 300,
@@ -54,7 +55,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
      * change count or placement. Fail closed. */
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -103,6 +104,10 @@ int tr_worldgen_pass_058_life_crystals(tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     if (sim->tile_solid_len <= TR_TILE_HIVE)
         return TR_WG_ERR_RANGE;
+
+    /* WorldGen.cs 10114-10115: getGoodWorldGen clears obsidian solidity. */
+    if (sim->identity.for_the_worthy)
+        sim->tile_solid[TR_TILE_OBSIDIAN] = 0;
 
     max_x = sim->identity.max_tiles_x;
     max_y = sim->identity.max_tiles_y;

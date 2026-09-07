@@ -106,7 +106,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
         || sim->identity.not_the_bees
-        || sim->identity.for_the_worthy || sim->identity.no_traps
+        || sim->identity.no_traps
         || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
@@ -1659,6 +1659,9 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         if (rc != TR_WG_OK)
             return rc;
     }
+    /* WorldGen.cs 21092-21095: drunk or getGoodWorldGen triples room count. */
+    if (sim->identity.drunk || sim->identity.for_the_worthy)
+        num2 *= 3;
     if (num2 < 0 || num2 > TR_TEMPLE_ROOM_CAP)
         return TR_WG_ERR_OVERFLOW;
     num3 = 1;

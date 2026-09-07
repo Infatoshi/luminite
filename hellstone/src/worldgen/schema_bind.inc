@@ -91,6 +91,7 @@ static const sb_row_t k_schema_bind[] = {
     {"WorldGen.destroyObject", 0, SB_BOOL, 0, SB_OFF(destroy_object)},
     {"WorldGen.gen", 0, SB_BOOL, 0, SB_OFF(gen)},
     {"WorldGen.generatingWorld", 0, SB_BOOL, 0, SB_OFF(generating_world)},
+    {"WorldGen.getGoodWorldGen", 0, SB_BOOL, 0, SB_OFF(identity.for_the_worthy)},
     {"WorldGen.growGrassUnderground", 0, SB_BOOL, 0, SB_OFF(grow_grass_underground)},
     {"WorldGen.hallowBG", 0, SB_I32, 0, SB_OFF(hallow_bg)},
     {"WorldGen.heartCount", 0, SB_I32, 0, SB_OFF(heart_count)},

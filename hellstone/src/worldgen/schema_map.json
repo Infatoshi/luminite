@@ -609,6 +609,13 @@
       "field": "generating_world"
     },
     {
+      "name": "WorldGen.getGoodWorldGen",
+      "section": 0,
+      "kind": "SB_BOOL",
+      "count": "0",
+      "field": "identity.for_the_worthy"
+    },
+    {
       "name": "WorldGen.growGrassUnderground",
       "section": 0,
       "kind": "SB_BOOL",
@@ -2718,6 +2725,10 @@
       "section": 0
     },
     {
+      "name": "WorldGen.getGoodWorldGen",
+      "section": 0
+    },
+    {
       "name": "WorldGen.growGrassUnderground",
       "section": 0
     },
@@ -4027,10 +4038,6 @@
     },
     {
       "name": "WorldGen.fossilBreak",
-      "section": 0
-    },
-    {
-      "name": "WorldGen.getGoodWorldGen",
       "section": 0
     },
     {

@@ -81,7 +81,7 @@ static int require_shroom(const tr_worldgen_sim_t *sim)
 
 static int require_standard_scope(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.for_the_worthy)
+    if (sim->identity.remix)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_OK;
 }
@@ -237,6 +237,9 @@ int tr_worldgen_shroom_patch(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         return rc;
     num2 = (double)draw;
     num3 = (double)sim->identity.max_tiles_x / 4200.0;
+    /* WorldGen.cs 59146-59147: getGoodWorldGen && !remixWorld scales the patch. */
+    if (sim->identity.for_the_worthy && !sim->identity.remix)
+        num3 *= 1.5;
     num *= num3;
     num2 *= num3;
     num4 = num2 - 1.0;

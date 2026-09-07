@@ -316,9 +316,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_make_dungeon(&sim, 40, 80, ws),
               TR_WG_ERR_UNIMPLEMENTED, "drunk");
     sim.identity.drunk = false;
-    sim.identity.for_the_worthy = true;
-    check_i32(tr_worldgen_dungeon_room(&sim, 40, 80, 41, 7),
-              TR_WG_ERR_UNIMPLEMENTED, "for_the_worthy");
     free(ws);
     teardown(&sim, &world);
 }

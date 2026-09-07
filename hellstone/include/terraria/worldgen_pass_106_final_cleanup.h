@@ -1,6 +1,6 @@
 /* Registered pass 106: WorldGen "Final Cleanup" lambda, WorldGen.cs 13852-14123.
- * Remix, drunk, notTheBees, tenth anniversary, for the worthy, no traps, and
- * other secret seeds are unsupported. */
+ * Remix, drunk, notTheBees, tenth anniversary, no traps, and other secret
+ * seeds are unsupported. getGoodWorldGen runs FinishGetGoodWorld (14804). */
 
 #ifndef TERRARIA_WORLDGEN_PASS_106_FINAL_CLEANUP_H
 #define TERRARIA_WORLDGEN_PASS_106_FINAL_CLEANUP_H
