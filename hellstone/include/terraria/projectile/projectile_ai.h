@@ -55,4 +55,12 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
 
+/*
+ * VanillaAI dispatch for aiStyle 16 (ProjAIStyleID.Explosive).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=16
+ * method=AI_016. Projectile.cs 18857-18859 and body 33572-34081.
+ * This lane names Bomb (28), Dynamite (29), Grenade (30), Sticky Bomb (37).
+ */
+int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif

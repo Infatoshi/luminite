@@ -7,6 +7,7 @@
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/item/item.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
@@ -14,6 +15,7 @@
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -133,6 +135,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_010(sim, proj);
     if (proj->ai_style == 14)
         return tr_projectile_ai_style_014(sim, proj);
+    if (proj->ai_style == 16)
+        return tr_projectile_ai_style_016(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -359,6 +363,157 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     }
     return NULL;
 }
+
+static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+    if (!sec || !name)
+        return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i];
+    }
+    return NULL;
+}
+
+static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_BOOL)
+        return -1;
+    f->b = v ? 1u : 0u;
+    return 0;
+}
+
+static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_I32)
+        return -1;
+    f->u.i32 = v;
+    return 0;
+}
+
+static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
+        return -1;
+    if (f->kind == TR_CK_KIND_U8)
+        f->u8v = v;
+    else
+        f->i8v = (int8_t)v;
+    return 0;
+}
+
+static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_F32)
+        return -1;
+    f->u.f32 = v;
+    return 0;
+}
+
+static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_VEC2)
+        return -1;
+    f->u.vec2.x = x;
+    f->u.vec2.y = y;
+    return 0;
+}
+
+static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy, int no_gravity)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *vel;
+    tr_ck_value_t *ng;
+
+    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
+    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
+        return TR_TICK_OK;
+    if (f->value.n < 6001)
+        return TR_TICK_OK;
+    obj = &f->value.u.seq.items[6000];
+    if (no_gravity) {
+        ng = ck_obj_field(obj, "noGravity");
+        if (ng && ng->kind == TR_CK_KIND_BOOL)
+            ng->b = 1u;
+    }
+    vel = ck_obj_field(obj, "velocity");
+    if (vel && vel->kind == TR_CK_KIND_VEC2) {
+        vel->u.vec2.x *= sx;
+        vel->u.vec2.y *= sy;
+    }
+    return TR_TICK_OK;
+}
+
+static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *frame;
+    int32_t i;
+    int32_t num;
+    int32_t dy;
+    int32_t dx;
+
+    /* Gore.NewGore. Gore.cs 1092-1151. netMode 2 returns 600 before RNG;
+     * identity netMode is 0, so the body runs. ChildSafety.Disabled is true. */
+    if (type <= 0)
+        return TR_TICK_OK;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore missing Projectile.cs 56772");
+    arr = &f->value;
+    num = 600;
+    for (i = 0; i < arr->n && i < 600; i++) {
+        tr_ck_value_t *active;
+        obj = &arr->u.seq.items[i];
+        active = ck_obj_field(obj, "active");
+        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+            num = i;
+            break;
+        }
+    }
+    if (num == 600)
+        return TR_TICK_OK;
+    obj = &arr->u.seq.items[num];
+    frame = ck_obj_field(obj, "Frame");
+    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+        ck_set_i32(frame, "PaddingX", 2);
+        ck_set_i32(frame, "PaddingY", 2);
+        ck_set_u8(frame, "ColumnCount", 1);
+        ck_set_u8(frame, "RowCount", 1);
+        ck_set_u8(frame, "_currentColumn", 0);
+        ck_set_u8(frame, "_currentRow", 0);
+    }
+    ck_set_u8(obj, "frameCounter", 0);
+    ck_set_bool(obj, "behindTiles", 0);
+    ck_set_f32(obj, "light", 0.0f);
+    ck_set_vec2(obj, "position", x, y);
+    dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
+    dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
+    vy -= (float)dy * 0.1f;
+    vx += (float)dx * 0.1f;
+    ck_set_vec2(obj, "velocity", vx, vy);
+    ck_set_i32(obj, "type", type);
+    ck_set_bool(obj, "active", 1);
+    ck_set_i32(obj, "alpha", 0);
+    ck_set_f32(obj, "rotation", 0.0f);
+    ck_set_f32(obj, "scale", scale);
+    if (type == 61 || type == 62 || type == 63)
+        ck_set_bool(obj, "sticky", 0);
+    return TR_TICK_OK;
+}
+
 
 static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t vel)
@@ -698,6 +853,483 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static void construct_new_item(tr_tick_item_t *it)
+{
+    /* `new Item()` field initializers. Entity.cs 16-68, Item.cs 156-705.
+     * Not SetDefaults(0): ResetStats is not run. */
+    memset(it, 0, sizeof(*it));
+    it->direction = 1;
+    it->own_ignore = -1;
+    it->hair_dye = -1;
+    it->tile_wand = -1;
+    it->tooltip_context = -1;
+    it->mount_type = -1;
+    it->shop_special_currency = -1;
+    it->player_index_the_item_is_reserved_for = 255;
+    it->bestiary_notes = -1;
+    it->name_override = -1;
+    it->create_tile = -1;
+    it->create_wall = -1;
+    it->head_slot = -1;
+    it->body_slot = -1;
+    it->leg_slot = -1;
+    it->hand_on_slot = -1;
+    it->hand_off_slot = -1;
+    it->back_slot = -1;
+    it->front_slot = -1;
+    it->shoe_slot = -1;
+    it->waist_slot = -1;
+    it->wing_slot = -1;
+    it->shield_slot = -1;
+    it->neck_slot = -1;
+    it->face_slot = -1;
+    it->balloon_slot = -1;
+    it->beard_slot = -1;
+    it->fishing_pole = 1;
+    it->scale = 1.0f;
+    /* sellPrice(plat, gold, silver, copper) * 5. Item.cs 36-42, 48948. */
+    it->shadow_orb_price = 75000;
+    it->dungeon_price = 87500;
+    it->queen_bee_price = 100000;
+    it->hell_price = 125000;
+    it->eclipse_price = 375000;
+    it->eclipse_post_plantera_price = 500000;
+    it->eclipse_mothron_price = 625000;
+}
+
+static int item_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h,
+                    int32_t type, int32_t stack)
+{
+    tr_tick_item_t *it;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int32_t slot;
+    int32_t i;
+    int rc;
+    int32_t n;
+    int32_t rx;
+    int32_t ry;
+
+    /* Item.NewItem. Item.cs 50480-50572. Prefix(-1) returns false for
+     * stackable items before any RNG. Item.cs 1028-1029. */
+    if (type <= 0)
+        return TR_TICK_OK;
+    /* Item.cs 50525. Dummy slot is replaced with `new Item()` first. */
+    if (sim->item_count > 400)
+        construct_new_item(&sim->items[400]);
+    n = sim->item_count;
+    if (n > 400)
+        n = 400;
+    slot = 400;
+    for (i = 0; i < n; i++) {
+        if (!sim->items[i].active && sim->world.time_item_slot_cannot_be_reused_for[i] == 0) {
+            slot = i;
+            break;
+        }
+    }
+    if (slot >= 400 || slot >= n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.NewItem full Projectile.cs 46593");
+    it = &sim->items[slot];
+    rc = item_apply_defaults(it, (uint32_t)type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it->stack = stack;
+    it->who_am_i = 0;
+    it->position.x = (float)(x + w / 2 - it->width / 2);
+    it->position.y = (float)(y + h / 2 - it->height / 2);
+    fill_ctx(sim, &ctx);
+    pos.x = it->position.x;
+    pos.y = it->position.y;
+    it->wet = tr_collision_wet_collision(&ctx, pos, it->width, it->height) ? 1u : 0u;
+    rx = tr_rng_next_range(&sim->main_rand, -30, 31, 50549u);
+    ry = tr_rng_next_range(&sim->main_rand, -40, -15, 50550u);
+    it->velocity.x = (float)rx * 0.1f;
+    it->velocity.y = (float)ry * 0.1f;
+    it->active = 1;
+    it->time_since_item_spawned = tr_item_sets_overflow_protection_time_offset(type);
+    sim->world.item_number_of_new_items += 1;
+    if (!tr_item_sets_never_appears_as_new_in_inventory(type))
+        it->new_and_shiny = 1;
+    it->player_index_the_item_is_reserved_for = sim->world.my_player;
+    /* TryCombiningIntoNearbyItems. Item.cs 49524. Dirt is not a coin. */
+    if (it->player_index_the_item_is_reserved_for == sim->world.my_player
+        && !tr_item_is_a_coin(it->type)
+        && !tr_item_sets_nebula_pickup(it->type)) {
+        int32_t j;
+        for (j = slot + 1; j < n; j++) {
+            tr_tick_item_t *other = &sim->items[j];
+            float dist;
+            int32_t num2;
+            int32_t transfer;
+            if (!other->active || other->type != it->type
+                || other->shimmered != it->shimmered || other->stack <= 0
+                || other->player_index_the_item_is_reserved_for
+                   != it->player_index_the_item_is_reserved_for)
+                continue;
+            if (!tr_item_can_combine_stack_in_world(it)
+                || it->stack >= it->max_stack)
+                break;
+            dist = fabsf(it->position.x + (float)(it->width / 2)
+                         - (other->position.x + (float)(other->width / 2)))
+                + fabsf(it->position.y + (float)(it->height / 2)
+                        - (other->position.y + (float)(other->height / 2)));
+            num2 = 30;
+            if ((double)sim->world.item_number_of_new_items > 40.0)
+                num2 *= 2;
+            if ((double)sim->world.item_number_of_new_items > 80.0)
+                num2 *= 2;
+            if ((double)sim->world.item_number_of_new_items > 120.0)
+                num2 *= 2;
+            if ((double)sim->world.item_number_of_new_items > 160.0)
+                num2 *= 2;
+            if ((double)sim->world.item_number_of_new_items > 200.0)
+                num2 *= 2;
+            if ((double)sim->world.item_number_of_new_items > 240.0)
+                num2 *= 2;
+            if (!(dist < (float)num2))
+                continue;
+            if (it->prefix != other->prefix)
+                continue;
+            it->position.x = (it->position.x + other->position.x) / 2.0f;
+            it->position.y = (it->position.y + other->position.y) / 2.0f;
+            it->velocity.x = (it->velocity.x + other->velocity.x) / 2.0f;
+            it->velocity.y = (it->velocity.y + other->velocity.y) / 2.0f;
+            transfer = other->stack;
+            if (transfer > it->max_stack - it->stack)
+                transfer = it->max_stack - it->stack;
+            it->stack += transfer;
+            other->stack -= transfer;
+            if (other->stack <= 0)
+                other->active = 0;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int drop_for_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int32_t drop = 0;
+
+    /* KillTile_GetItemDrops. WorldGen.cs 46605-46672. Dirt and stone only. */
+    if (type == 0 || type == 2 || type == 109 || type == 199 || type == 477
+        || type == 492)
+        drop = 2;
+    else if (type == 1)
+        drop = 3;
+    else if (type >= 63 && type <= 68)
+        drop = type - 63 + 177;
+    else
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented KillTile drop type=%d WorldGen.cs 46629",
+                                (int)type);
+    if (drop <= 0)
+        return TR_TICK_OK;
+    return item_new(sim, x * 16, y * 16, 16, 16, drop, 1);
+}
+
+static int can_explode_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t t;
+
+    /* Projectile.CanExplodeTile. Projectile.cs 57513-57560. */
+    if (!tile_in_world(w, x, y) || !tile_active_at(w, x, y))
+        return 1;
+    t = tile_type_at(w, x, y);
+    if (t < 699 && sim->world.tile_dungeon[t])
+        return 0;
+    if (t < 699 && sim->world.tile_container[t])
+        return 0;
+    switch (t) {
+    case 26:
+    case 88:
+    case 107:
+    case 108:
+    case 111:
+    case 211:
+    case 221:
+    case 222:
+    case 223:
+    case 226:
+    case 237:
+    case 470:
+    case 475:
+        return 0;
+    case 37:
+    case 58:
+        if (!sim->world.hard_mode)
+            return 0;
+        break;
+    case 77:
+        if (!sim->world.hard_mode
+            && y >= sim->world.max_tiles_y - 200)
+            return 0;
+        break;
+    case 48:
+    case 232:
+        if (sim->world.get_good_world)
+            return 0;
+        break;
+    case 137:
+        if (!sim->world.npc_downed_golem_boss) {
+            int32_t num = tile_frame_x_at(w, x, y) / 18;
+            if ((uint32_t)(num - 1) <= 3u)
+                return 0;
+        }
+        break;
+    default:
+        break;
+    }
+    return 1;
+}
+
+static int should_wall_explode(tr_tick_sim_t *sim, float cx, float cy, int32_t radius,
+                               int32_t min_i, int32_t max_i, int32_t min_j, int32_t max_j)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t i, j;
+
+    /* Projectile.ShouldWallExplode. Projectile.cs 57490-57505. */
+    for (i = min_i; i <= max_i; i++) {
+        for (j = min_j; j <= max_j; j++) {
+            float num = fabsf((float)i - cx / 16.0f);
+            float num2 = fabsf((float)j - cy / 16.0f);
+            if (sqrt((double)(num * num + num2 * num2)) < (double)radius
+                && tile_in_world(w, i, j) && tile_wall_at(w, i, j) == 0)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+static int explode_tiles(tr_tick_sim_t *sim, float cx, float cy, int32_t radius,
+                         int32_t min_i, int32_t max_i, int32_t min_j, int32_t max_j,
+                         int wall_splode)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t i, j;
+    int rc;
+
+    /* Projectile.ExplodeTiles. Projectile.cs 57566-57606. */
+    for (i = min_i; i <= max_i; i++) {
+        for (j = min_j; j <= max_j; j++) {
+            float num = fabsf((float)i - cx / 16.0f);
+            float num2 = fabsf((float)j - cy / 16.0f);
+            int flag = 1;
+            uint16_t t;
+            if (sqrt((double)(num * num + num2 * num2)) >= (double)radius)
+                continue;
+            if (tile_in_world(w, i, j) && tile_active_at(w, i, j)) {
+                flag = can_explode_tile(sim, i, j);
+                if (flag) {
+                    t = tile_type_at(w, i, j);
+                    /* Dirt and stone: drop then KillTile noItem. Dust for
+                     * these types has no genRand; NewDust is culled. */
+                    if (t != 0 && t != 1 && !(t >= 63 && t <= 68)) {
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "unimplemented ExplodeTiles KillTile type=%d Projectile.cs 57580",
+                                                (int)t);
+                    }
+                    rc = drop_for_tile(sim, i, j, (int32_t)t);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_tick_kill_tile_noitem(sim, i, j);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+            if (!flag)
+                continue;
+            if (wall_splode) {
+                int32_t k, l;
+                for (k = i - 1; k <= i + 1; k++) {
+                    for (l = j - 1; l <= j + 1; l++) {
+                        if (tile_in_world(w, k, l) && tile_wall_at(w, k, l) > 0) {
+                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                    "unimplemented ExplodeTiles KillWall Projectile.cs 57596");
+                        }
+                    }
+                }
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int explode_cracked_tiles(tr_tick_sim_t *sim, float cx, float cy,
+                                 int32_t radius, int32_t min_i, int32_t max_i,
+                                 int32_t min_j, int32_t max_j)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t i, j;
+
+    /* Projectile.ExplodeCrackedTiles. Projectile.cs 57608-57623. */
+    for (i = min_i; i <= max_i; i++) {
+        for (j = min_j; j <= max_j; j++) {
+            float num = fabsf((float)i - cx / 16.0f);
+            float num2 = fabsf((float)j - cy / 16.0f);
+            if (sqrt((double)(num * num + num2 * num2)) >= (double)radius)
+                continue;
+            if (!tile_in_world(w, i, j) || !tile_active_at(w, i, j))
+                continue;
+            if (tile_type_at(w, i, j) < 699 && sim->world.tile_cracked[tile_type_at(w, i, j)]) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented ExplodeCrackedTiles KillTile Projectile.cs 57616");
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int rc;
+    int n;
+    int32_t gt;
+
+    /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
+     * culled. Gore.NewGore runs at netMode 0. */
+    if (proj->type == 28 || proj->type == 30 || proj->type == 37) {
+        tr_projectile_resize(proj, 22, 22);
+        /* Projectile.cs 56756-56770. NewDust is culled; velocity/noGravity
+         * writes still land on dust[6000]. */
+        for (n = 0; n < 20; n++) {
+            rc = dust_sentinel_mul_vel(sim, 1.4f, 1.4f, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 10; n++) {
+            rc = dust_sentinel_mul_vel(sim, 5.0f, 5.0f, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (n = 0; n < 4; n++) {
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56772u);
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
+                          gt, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* Velocity *= 0.4 then +/- 1 on X/Y is presentation on the gore
+         * object already written; gore_new stored the post-Next velocity.
+         * C# applies *0.4 and +/-1 after NewGore. Patch those fields. */
+        {
+            tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+            int32_t gi;
+            int32_t found = 0;
+            if (f && f->value.kind == TR_CK_KIND_ARRAY) {
+                for (gi = 0; gi < f->value.n && found < 4; gi++) {
+                    tr_ck_value_t *obj = &f->value.u.seq.items[gi];
+                    tr_ck_value_t *active = ck_obj_field(obj, "active");
+                    tr_ck_value_t *vel;
+                    if (!active || active->kind != TR_CK_KIND_BOOL || !active->b)
+                        continue;
+                    vel = ck_obj_field(obj, "velocity");
+                    if (!vel || vel->kind != TR_CK_KIND_VEC2)
+                        continue;
+                    vel->u.vec2.x *= 0.4f;
+                    vel->u.vec2.y *= 0.4f;
+                    if (found == 0) {
+                        vel->u.vec2.x += 1.0f;
+                        vel->u.vec2.y += 1.0f;
+                    } else if (found == 1) {
+                        vel->u.vec2.x -= 1.0f;
+                        vel->u.vec2.y += 1.0f;
+                    } else if (found == 2) {
+                        vel->u.vec2.x += 1.0f;
+                        vel->u.vec2.y -= 1.0f;
+                    } else {
+                        vel->u.vec2.x -= 1.0f;
+                        vel->u.vec2.y -= 1.0f;
+                    }
+                    found++;
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (proj->type == 29) {
+        tr_projectile_resize(proj, 200, 200);
+        for (n = 0; n < 8; n++) {
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56843u);
+            rc = gore_new(sim, proj->position.x + (float)(proj->width / 2) - 24.0f,
+                          proj->position.y + (float)(proj->height / 2) - 24.0f,
+                          0.0f, 0.0f, gt, 1.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        tr_projectile_resize(proj, 10, 10);
+        return TR_TICK_OK;
+    }
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Kill visual type=%d Projectile.cs 56744",
+                            (int)proj->type);
+}
+
+static int kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int rc;
+    int32_t radius;
+    int32_t min_i, max_i, min_j, max_j;
+    float cx, cy;
+    int wall;
+
+    if (proj->owner != sim->world.my_player)
+        return TR_TICK_OK;
+    if (proj->type == 30 || proj->type == 517 || proj->type == 397
+        || proj->type == 588) {
+        /* Projectile.cs 57067-57086. */
+        radius = 4;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
+        max_i = tr_f32_to_i32(cx / 16.0f + (float)radius);
+        min_j = tr_f32_to_i32(cy / 16.0f - (float)radius);
+        max_j = tr_f32_to_i32(cy / 16.0f + (float)radius);
+        if (min_i < 0)
+            min_i = 0;
+        if (max_i > sim->world.max_tiles_x)
+            max_i = sim->world.max_tiles_x;
+        if (min_j < 0)
+            min_j = 0;
+        if (max_j > sim->world.max_tiles_y)
+            max_j = sim->world.max_tiles_y;
+        return explode_cracked_tiles(sim, cx, cy, radius, min_i, max_i, min_j, max_j);
+    }
+    if (proj->type == 28 || proj->type == 29 || proj->type == 37) {
+        /* Projectile.cs 57089-57138. */
+        radius = 3;
+        if (proj->type == 28 || proj->type == 37)
+            radius = 4;
+        if (proj->type == 29)
+            radius = 7;
+        cx = proj->position.x;
+        cy = proj->position.y;
+        min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
+        max_i = tr_f32_to_i32(cx / 16.0f + (float)radius);
+        min_j = tr_f32_to_i32(cy / 16.0f - (float)radius);
+        max_j = tr_f32_to_i32(cy / 16.0f + (float)radius);
+        if (min_i < 0)
+            min_i = 0;
+        if (max_i > sim->world.max_tiles_x)
+            max_i = sim->world.max_tiles_x;
+        if (min_j < 0)
+            min_j = 0;
+        if (max_j > sim->world.max_tiles_y)
+            max_j = sim->world.max_tiles_y;
+        wall = should_wall_explode(sim, cx, cy, radius, min_i, max_i, min_j, max_j);
+        rc = explode_tiles(sim, cx, cy, radius, min_i, max_i, min_j, max_j, wall);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
@@ -728,6 +1360,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style16_supported_type(proj->type)) {
+        rc = kill_style16_visual(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = kill_explode_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 3 || proj->type == 48) {
         /* Projectile.cs 54789-54793. Sound skipped under dedServ.
          * Dust.NewDust is culled off-screen before RNG. */
@@ -752,7 +1391,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50
-                   && !tr_projectile_style3_supported_type(proj->type)) {
+                   && !tr_projectile_style3_supported_type(proj->type)
+                   && !tr_projectile_style16_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -930,6 +1570,42 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return cut_tiles_at(sim, proj, box, proj->width, proj->height);
 }
 
+static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    tr_tick_player_t *pl;
+    int32_t j;
+    int32_t px, py;
+
+    /* Projectile.BombsHurtPlayers. Projectile.cs 11901-11937.
+     * Damage() always calls this for friendly owner projectiles; the
+     * aiStyle/timeLeft guard is inside the body. */
+    if (!(proj->ai_style == 16
+          || (proj_type_ok(proj->type) && tr_proj_sets_explosive(proj->type))))
+        return TR_TICK_OK;
+    if (proj_type_ok(proj->type) && tr_proj_sets_rockets_skip_damage_for_players(proj->type))
+        return TR_TICK_OK;
+    if (proj->time_left > 1 && proj->type != 108 && proj->type != 164
+        && proj->type != 1002)
+        return TR_TICK_OK;
+    j = proj->owner;
+    if (j < 0 || j >= TR_TICK_SIM_PLAYER_CAP)
+        return TR_TICK_OK;
+    pl = &sim->players[j];
+    if (!pl->active || pl->dead || pl->immune)
+        return TR_TICK_OK;
+    if (proj->owner_hit_check) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented BombsHurtPlayers ownerHitCheck Projectile.cs 11903");
+    }
+    px = tr_f32_to_i32(pl->position.x);
+    py = tr_f32_to_i32(pl->position.y);
+    if (!rect_intersects(tr_f32_to_i32(proj->position.x), tr_f32_to_i32(proj->position.y),
+                  proj->width, proj->height, px, py, pl->width, pl->height))
+        return TR_TICK_OK;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented BombsHurtPlayers Hurt Projectile.cs 11929");
+}
+
 static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
@@ -937,12 +1613,9 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.Damage. Projectile.cs 10185-11720. Types 1 and 14 are not
      * in the vanillaCanDamage=false list. */
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
-        /* BombsHurtPlayers: aiStyle 16 / Explosive only. Projectile.cs 11903. */
-        if (proj->ai_style == 16 || (proj_type_ok(proj->type)
-                                     && tr_proj_sets_explosive(proj->type))) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BombsHurtPlayers Projectile.cs 11901");
-        }
+        rc = bombs_hurt_players(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (!proj->minion) {
             rc = cut_tiles(sim, proj);
             if (rc != TR_TICK_OK)
@@ -950,8 +1623,17 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     if (proj->owner == sim->world.my_player && proj->damage > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage NPC loop Projectile.cs 10313");
+        int32_t i;
+        /* Projectile.cs 10313-10324. Inactive slots skip. A live NPC is
+         * fail-closed until StrikeNPC is ported. */
+        for (i = 0; i < 200; i++) {
+            if (i >= sim->npc_count)
+                break;
+            if (!sim->npcs[i].active)
+                continue;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Damage NPC loop Projectile.cs 10313");
+        }
     }
     return TR_TICK_OK;
 }
@@ -1056,7 +1738,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
 
-        if (proj->type == 3) {
+        /* Projectile.cs 13766-13836. Collision hitbox override. */
+        if (proj->ai_style == 29 || proj->type == 28 || proj->ai_style == 49
+            || proj->type == 906 || proj->type == 903 || proj->type == 904
+            || proj->type == 910) {
+            override_width = proj->width - 8;
+            override_height = proj->height - 8;
+        } else if (proj->type == 3) {
             /* Projectile.cs 13770-13773. Shuriken uses a 6x6 collide box. */
             override_width = 6;
             override_height = 6;
@@ -1285,9 +1973,41 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->ai_style == 16
+                       || (proj_type_ok(proj->type)
+                           && tr_proj_sets_explosive(proj->type))) {
+                /* Projectile.cs 15091-15108. */
+                if (proj->velocity.x != last_velocity.x) {
+                    proj->velocity.x = last_velocity.x * -0.4f;
+                    if (proj->type == 29)
+                        proj->velocity.x *= 0.8f;
+                }
+                if (proj->velocity.y != last_velocity.y
+                    && (double)last_velocity.y > 0.7 && proj->type != 102) {
+                    proj->velocity.y = last_velocity.y * -0.4f;
+                    if (proj->type == 29)
+                        proj->velocity.y *= 0.8f;
+                }
+                if (proj->type == 134 || proj->type == 137 || proj->type == 140
+                    || proj->type == 143 || proj->type == 303
+                    || (proj->type >= 338 && proj->type <= 341)
+                    || proj->type == 776 || proj->type == 780
+                    || proj->type == 793 || proj->type == 796
+                    || proj->type == 799 || proj->type == 784
+                    || proj->type == 787 || proj->type == 790
+                    || proj->type == 803 || proj->type == 804
+                    || proj->type == 808 || proj->type == 809
+                    || proj->type == 810 || proj->type == 805
+                    || proj->type == 806 || proj->type == 807
+                    || proj->type == 930) {
+                    proj->velocity.x *= 0.0f;
+                    proj->velocity.y *= 0.0f;
+                    proj->alpha = 255;
+                    proj->time_left = 3;
+                }
             } else if (proj->ai_style == 99 || proj->ai_style == 54
                 || proj->ai_style == 33 || proj->ai_style == 8
-                || proj->ai_style == 61 || proj->ai_style == 16
+                || proj->ai_style == 61
                 || proj->ai_style == 68 || proj->ai_style == 13
                 || proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

@@ -26,11 +26,17 @@ int tr_projectile_style5_supported_type(int32_t type);
 
 int tr_projectile_style14_supported_type(int32_t type);
 
+int tr_projectile_style16_supported_type(int32_t type);
+
 int tr_projectile_new_supported_type(int32_t type);
 
 int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                       int32_t type, int32_t damage, float knock_back,
                       int32_t owner, float ai0, float ai1, float ai2,
                       int32_t *out_slot);
+
+void tr_projectile_resize(tr_tick_projectile_t *proj, int32_t nw, int32_t nh);
+
+int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
