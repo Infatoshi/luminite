@@ -482,7 +482,10 @@ int tr_worldgen_pass_069_jungle_trees(tr_worldgen_sim_t *sim)
 
     for (num461 = 0; num461 < max_x; num461 = cs_add(num461, 1)) {
         for (num462 = y_lo; num462 < y_hi; num462 = cs_add(num462, 1)) {
-            if (tr_rng_next_max(&sim->gen_rand, 10, 0) == 0) {
+            /* WorldGen.cs 10856: Next(10)==0 || drunkWorldGen. Next(10) is
+             * always drawn. */
+            if (tr_rng_next_max(&sim->gen_rand, 10, 0) == 0
+                || sim->identity.drunk) {
                 rc = tr_worldgen_grow_underground_tree(sim, num461, num462);
                 if (rc != TR_WG_OK)
                     return rc;
