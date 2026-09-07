@@ -1,7 +1,8 @@
 /* Registered pass 32: WorldGen "Dungeon" lambda, WorldGen.cs 8771-8794,
- * composing MakeDungeon 22348-23282. Remix, drunk, and other secret seeds
- * are unsupported. Tests pass an explicit geometry workspace. The
- * integrator wires sim->dungeon and registers the driver wrapper. */
+ * composing MakeDungeon 22348-23282. Remix and other secret seeds except
+ * drunk and tenth anniversary are unsupported. Tests pass an explicit
+ * geometry workspace. The integrator wires sim->dungeon and registers the
+ * driver wrapper. */
 
 #ifndef TERRARIA_WORLDGEN_PASS_032_DUNGEON_H
 #define TERRARIA_WORLDGEN_PASS_032_DUNGEON_H

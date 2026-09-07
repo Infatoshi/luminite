@@ -9,6 +9,7 @@
 #include "terraria/world.h"
 #include "terraria/worldgen_dungeon.h"
 #include "terraria/worldgen_dungeon_rooms.h"
+#include "terraria/worldgen_dungeon_tree.h"
 #include "terraria/worldgen_sim.h"
 
 #define B032 \
@@ -269,6 +270,31 @@ static void test_allocators(void)
           "dungeon_rooms.c closed tokens");
     check(scan_tokens("hellstone/src/worldgen/dungeon_halls.c") == 0,
           "dungeon_halls.c closed tokens");
+    check(scan_tokens("hellstone/include/terraria/worldgen_dungeon_tree.h")
+              == 0,
+          "dungeon_tree header closed tokens");
+    check(scan_tokens("hellstone/src/worldgen/dungeon_tree.c") == 0,
+          "dungeon_tree.c closed tokens");
+    {
+        char *body;
+
+        body = read_all("hellstone/src/worldgen/dungeon_tree.c");
+        check(body != NULL, "read dungeon_tree body");
+        if (body != NULL) {
+            check(strstr(body, "16756") != NULL, "cites GrowDungeonTree");
+            check(strstr(body, "17271") != NULL,
+                  "cites GrowDungeonTree_MakePassage");
+            free(body);
+        }
+        body = read_all("hellstone/src/worldgen/dungeon.c");
+        check(body != NULL, "read dungeon body");
+        if (body != NULL) {
+            check(strstr(body, "25770") != NULL, "cites drunk tree call");
+            check(strstr(body, "tr_worldgen_dungeon_tree") != NULL,
+                  "calls dungeon tree");
+            free(body);
+        }
+    }
 }
 
 static void test_inval(void)

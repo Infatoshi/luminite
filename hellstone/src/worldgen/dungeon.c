@@ -10,6 +10,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 #include "terraria/worldgen_dungeon_rooms.h"
+#include "terraria/worldgen_dungeon_tree.h"
 #include "terraria/worldgen_pass_032_dungeon.h"
 #include "terraria/worldgen_place_wall.h"
 
@@ -1157,11 +1158,45 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     sim->main_dungeon_y = num6;
     /* INTEGRATE: NPC.NewNPC Old Man (type 37) at Main.dungeonX/Y. */
     /* WorldGen.cs 25770-25779: drunk grows a dungeon tree instead of the
-     * side brick ramps. GrowDungeonTree is not ported yet. */
-    if (sim->identity.drunk)
-        return TR_WG_ERR_UNIMPLEMENTED;
+     * side brick ramps. */
+    if (sim->identity.drunk) {
+        int32_t num46;
+        int32_t look;
+
+        rc = tr_dungeon_conv_i32(sim->main_world_surface, &num46);
+        if (rc != TR_WG_OK)
+            return rc;
+        while (1) {
+            int blocked = 0;
+
+            for (look = 0; look <= 4; look = tr_dungeon_cs_add(look, 1)) {
+                size_t id;
+                int32_t y;
+
+                y = tr_dungeon_cs_sub(num46, look);
+                rc = tr_dungeon_tile_id(w, sim->dungeon_x, y, &id);
+                if (rc != TR_WG_OK)
+                    return rc;
+                if (tr_dungeon_active(w, id) || w->wall_type[id] > 0)
+                    blocked = 1;
+            }
+            if (!blocked)
+                break;
+            num46 = tr_dungeon_cs_sub(num46, 1);
+            if (num46 < 50)
+                break;
+        }
+        if (num46 > 50) {
+            tr_worldgen_living_tree_workspace_t tree_ws;
+
+            rc = tr_worldgen_dungeon_tree(sim, &tree_ws, sim->dungeon_x, num46,
+                                          0);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
+    }
     /* WorldGen.cs 25782: standard side ramps. */
-    {
+    if (!sim->identity.drunk) {
         int32_t num47 = 100;
 
         if (num2 == 1) {
@@ -1419,15 +1454,16 @@ static int make_dungeon_spikes(tr_worldgen_sim_t *sim, int32_t wall_type,
                                    22535u, &num17);
         if (rc != TR_WG_OK)
             return rc;
-        /* WorldGen.cs 22537: drunk samples from dungeonY+25. */
+        /* WorldGen.cs 22537-22538: always draw surface+25, drunk overwrites
+         * with a second Next(dungeonY+25, dMaxY). */
+        rc = tr_dungeon_next_range(&sim->gen_rand, tr_dungeon_cs_add(surf, 25),
+                                   sim->d_max_y, 22536u, &num18);
+        if (rc != TR_WG_OK)
+            return rc;
         if (sim->identity.drunk)
             rc = tr_dungeon_next_range(&sim->gen_rand,
                                        tr_dungeon_cs_add(sim->dungeon_y, 25),
-                                       sim->d_max_y, 22536u, &num18);
-        else
-            rc = tr_dungeon_next_range(&sim->gen_rand,
-                                       tr_dungeon_cs_add(surf, 25),
-                                       sim->d_max_y, 22536u, &num18);
+                                       sim->d_max_y, 22537u, &num18);
         if (rc != TR_WG_OK)
             return rc;
         num19 = num17;
