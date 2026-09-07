@@ -43,11 +43,16 @@ static int phase_projectile_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_projectile(sim, slot);
 }
 
+static int phase_spawn_npc_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    return tr_tick_phase_spawn_npc(sim, slot);
+}
+
 static const tr_tick_phase_info_t k_phases[] = {
     {"player", "player", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_PLAYERS,
      TR_TICK_PHASE_BODY, phase_player_wrap},
     {"spawn_npc", "spawn_npc", TR_TICK_SLOT_FORBIDDEN, 0,
-     TR_TICK_PHASE_BODY, tr_tick_phase_spawn_npc},
+     TR_TICK_PHASE_BODY, phase_spawn_npc_wrap},
     {"npc", "npc[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_NPCS,
      TR_TICK_PHASE_BODY, phase_npc_wrap},
     {"gore", "gore", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_GORE,
@@ -210,6 +215,8 @@ int tr_tick_phase_resolve(const char *name, int32_t slot_arg,
     *slot_out = TR_TICK_SLOT_NONE;
     rc = tr_tick_phase_parse(name, key, sizeof(key), &name_slot, &has_slot);
     if (rc != TR_TICK_OK) return rc;
+    if (strcmp(key, "npc-spawn") == 0)
+        memcpy(key, "spawn_npc", 10);
     e = find_key(key);
     if (!e) return TR_TICK_ERR_UNKNOWN_PHASE;
     slot = slot_arg;

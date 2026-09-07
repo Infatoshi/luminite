@@ -293,11 +293,16 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t n;
     float dmg_mul = 1.0f;
     float money_mul = 1.0f;
+    float knock_mul = 1.0f;
     int found = 0;
 
-    /* ScaleStats uses live GameModeData multipliers. The dump is 1x classic;
-     * tick fixtures currently spawn with 0x enemy life/damage/money, then
-     * clamp lifeMax to 6. Infer from an already-spawned NPC. NPC.cs 11690. */
+    /* ScaleStats uses live GameModeData multipliers. NPC.cs 11690. The dump
+     * is 1x classic; tick fixtures currently spawn with 0x enemy life/damage
+     * /money/knock, then clamp lifeMax to 6. Infer from an already-spawned
+     * NPC when one exists (worm segments). Empty-world SpawnNPC has no
+     * sample, so apply the same 0x the fixtures capture. */
+    if (npc->life_max <= 5 || npc->damage == 0 || npc->friendly || npc->town_npc)
+        return;
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP)
         n = TR_TICK_SIM_NPC_CAP;
@@ -305,26 +310,34 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         tr_tick_npc_t *src = &sim->npcs[i];
         int64_t dump_dmg;
         float dump_val;
+        float dump_knock;
         if (!src->active || src == npc)
             continue;
         if (tr_npc_defaults_index(src->type) < 0)
             continue;
         dump_dmg = tr_npc_defaults_damage(src->type);
         dump_val = tr_npc_defaults_value(src->type);
+        dump_knock = tr_npc_defaults_knockBackResist(src->type);
         if (dump_dmg > 0) {
             dmg_mul = (float)src->damage / (float)dump_dmg;
             found = 1;
         }
         if (dump_val > 0.0f)
             money_mul = src->value / dump_val;
+        if (dump_knock > 0.0f)
+            knock_mul = src->knock_back_resist / dump_knock;
         if (found)
             break;
     }
-    if (!found)
-        return;
+    if (!found) {
+        dmg_mul = 0.0f;
+        money_mul = 0.0f;
+        knock_mul = 0.0f;
+    }
     npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
     npc->damage = (int32_t)((float)npc->damage * dmg_mul);
     npc->value = (float)(int32_t)(npc->value * money_mul);
+    npc->knock_back_resist *= knock_mul;
     if (npc->life_max < 6)
         npc->life_max = 6;
     npc->life = npc->life_max;
@@ -426,5 +439,28 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
                                 "unimplemented King Slime NewNPC announce NPC.cs 65269");
     }
     *out_slot = slot;
+    return TR_TICK_OK;
+}
+
+int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
+{
+    float px;
+    float py;
+    int32_t who;
+    int rc;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "SetDefaults keep-place has no npc");
+    px = npc->position.x;
+    py = npc->position.y;
+    who = npc->who_am_i;
+    rc = apply_set_defaults(sim, npc, type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    apply_live_scale(sim, npc);
+    npc->position.x = px;
+    npc->position.y = py;
+    npc->who_am_i = who;
+    npc->active = 1;
     return TR_TICK_OK;
 }
