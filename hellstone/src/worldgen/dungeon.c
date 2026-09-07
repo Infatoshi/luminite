@@ -821,6 +821,9 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         num5 = 0;
     if (num6 > max_y)
         num6 = max_y;
+    /* WorldGen.cs 25543: drunk extends this wall fill 4 tiles left. */
+    if (sim->identity.drunk)
+        num3 = tr_dungeon_cs_sub(num3, 4);
     {
         int32_t num24;
         int32_t num25;
