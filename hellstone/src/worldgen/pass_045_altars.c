@@ -275,8 +275,12 @@ int tr_worldgen_pass_045_altars(tr_worldgen_sim_t *sim)
                     return rc;
             }
 
-            /* WorldGen.cs 9418 style2 = crimson ? 1 : 0. Drunk is fail-closed. */
+            /* WorldGen.cs 9418-9420. Drunk splits crimson/corruption by half. */
             style2 = sim->crimson ? 1 : 0;
+            if (sim->identity.drunk)
+                style2 = sim->crimson_left
+                    ? ((num663 < max_x / 2) ? 1 : 0)
+                    : ((num663 >= max_x / 2) ? 1 : 0);
             rc = is_tile_nearby(sim, num663, num664, (int32_t)TR_TILE_ALTAR_3X2,
                                 TR_P45_NEAR_DIST, &nearby);
             if (rc != TR_WG_OK)
