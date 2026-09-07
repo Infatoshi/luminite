@@ -673,6 +673,14 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_player_update_player_position(sim, slot);
     if (strcmp(name, "player.UpdateSitting") == 0)
         return tr_player_update_sitting(sim, slot);
+    if (strcmp(name, "player.UpdateBuffs") == 0)
+        return tr_tick_player_update_buffs(sim, slot);
+    if (strcmp(name, "player.UpdateLifeRegen") == 0)
+        return tr_tick_player_update_life_regen(sim, slot);
+    if (strcmp(name, "player.UpdateManaRegen") == 0)
+        return tr_tick_player_update_mana_regen(sim, slot);
+    if (strcmp(name, "player.UpdateImmunity") == 0)
+        return tr_tick_player_update_immunity(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
