@@ -1,0 +1,655 @@
+/* Exact port of the inline aiStyle 22 body (hovering fighters).
+ * Oracle: NPC.cs 16821-17254. Census ai_styles.json style=22.
+ * Fixtures reach type 82 (Wraith) and type 122 (Gastropod collide).
+ * Other registered types fail closed at the first unreached branch. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/checkpoint.h"
+#include "terraria/collision_query.h"
+#include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tile_query.h"
+
+#include <math.h>
+#include <string.h>
+
+static const int32_t k_style22_types[] = {
+    75, 82, 122, 169, 182, 253, 268, 316, 330, 490
+};
+
+int tr_npc_style22_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style22_types) / sizeof(k_style22_types[0]); i++) {
+        if (k_style22_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
+{
+    /* NPC.EncourageDespawn. NPC.cs 1439-1445. */
+    if (npc->time_left > despawn_time)
+        npc->time_left = despawn_time;
+    npc->despawn_encouraged = 1;
+}
+
+static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->state) return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) return 0;
+    return 1;
+}
+
+static size_t tid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tr_tile_id(w, x, y);
+}
+
+static int tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint32_t bits;
+    if (!tile_in(w, x, y)) return 0;
+    bits = w->state[tid(w, x, y)].bits;
+    return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
+}
+
+static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return w->tile_type[tid(w, x, y)];
+}
+
+static uint8_t tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y) || !w->liquid) return 0;
+    return w->liquid[tid(w, x, y)].amount;
+}
+
+static int main_tile_solid(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return -1;
+    return sim->world.tile_solid[type] != 0;
+}
+
+static int hover_blocked(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int *out)
+{
+    int sol;
+    const tr_world_t *w = &sim->ck->world;
+
+    /* Empty new Tile: not nactive, liquid 0. NPC.cs 17068-17071. */
+    if (!tile_in(w, tx, ty)) {
+        *out = 0;
+        return TR_TICK_OK;
+    }
+    sol = main_tile_solid(sim, (int32_t)tile_type_at(w, tx, ty));
+    if (sol < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_022 tileSolid OOB NPC.cs 17071");
+    *out = (tile_nactive(w, tx, ty) && sol) || tile_liquid(w, tx, ty) > 0;
+    return TR_TICK_OK;
+}
+
+static const tr_tick_player_t *player_at(const tr_tick_sim_t *sim, int32_t i)
+{
+    if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
+        return &sim->players[0];
+    return &sim->players[i];
+}
+
+static int style22_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    tr_collision_query_t cq;
+    const tr_tick_player_t *pl;
+    int32_t ti;
+
+    ti = npc->target;
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        ti = 0;
+    pl = &sim->players[ti];
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    return tr_collision_can_hit(&cq,
+                                npc->position.x, npc->position.y,
+                                npc->width, npc->height,
+                                pl->position.x, pl->position.y,
+                                pl->width, pl->height);
+}
+
+static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+    if (!sec || !name) return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scale)
+{
+    tr_ck_value_t *dusts;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+    int sec;
+
+    /* Dust.NewDust off-screen cull returns 6000 without RNG. Dust.cs 164. */
+    if (!sim->ck) return TR_TICK_OK;
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
+    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+    if (!dusts)
+        return TR_TICK_OK;
+    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
+    if (dusts->n < 6001 || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
+    slot = &dusts->u.seq.items[6000];
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x *= vx_scale;
+        f->u.vec2.y *= vy_scale;
+    }
+    return TR_TICK_OK;
+}
+
+static int dust_offscreen(const tr_tick_sim_t *sim, float px, float py)
+{
+    int32_t num;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t vx;
+    int32_t vy;
+
+    /* Dust.NewDust screen cull. Dust.cs 160-165. */
+    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
+    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
+    rw = sim->world.screen_width + num * 2;
+    rh = sim->world.screen_height + num * 2;
+    vx = tr_f32_to_i32(px);
+    vy = tr_f32_to_i32(py);
+    return !(vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10);
+}
+
+int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t type;
+    int rc;
+    int flag16;
+    int flag17;
+    int flag18;
+    int flag19;
+    int flag20;
+    int flag21;
+    int32_t num298;
+    int32_t num299;
+    int32_t num300;
+    int32_t num301;
+    int32_t num331;
+    int blocked;
+    float num334;
+    const tr_tick_player_t *pl;
+    int32_t ti;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_022 has no sim");
+
+    type = npc->type;
+    if (!tr_npc_style22_supported_type(type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED npc type=%d aiStyle=22 NPC.cs 16822",
+                                (int)type);
+
+    flag16 = 0;
+    /* NPC.cs 16824-16829. */
+    flag17 = (type == 330 && !sim->world.pumpkin_moon) ? 1 : 0;
+    if (type == 253 && !sim->world.eclipse)
+        flag17 = 1;
+    if (type == 490 && sim->world.day_time)
+        flag17 = 1;
+
+    if (npc->just_hit)
+        npc->ai[2] = 0.0f;
+
+    if (type == 316) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_022 type 316 distance NPC.cs 16834");
+    }
+
+    if (flag17) {
+        /* NPC.cs 16843-16847. Next(-1, 2) when velocity.X == 0. */
+        if (npc->velocity.x == 0.0f) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_022 flag17 Next(-1,2) NPC.cs 16845");
+        }
+    } else if (npc->ai[2] >= 0.0f) {
+        num298 = 16;
+        flag18 = 0;
+        flag19 = 0;
+        if (npc->position.x > npc->ai[0] - (float)num298
+            && npc->position.x < npc->ai[0] + (float)num298)
+            flag18 = 1;
+        else if ((npc->velocity.x < 0.0f && npc->direction > 0)
+                 || (npc->velocity.x > 0.0f && npc->direction < 0))
+            flag18 = 1;
+
+        num298 += 24;
+        if (npc->position.y > npc->ai[1] - (float)num298
+            && npc->position.y < npc->ai[1] + (float)num298)
+            flag19 = 1;
+
+        if (flag18 && flag19) {
+            npc->ai[2] += 1.0f;
+            if (npc->ai[2] >= 30.0f && num298 == 16)
+                flag16 = 1;
+            if (npc->ai[2] >= 60.0f) {
+                npc->ai[2] = -200.0f;
+                npc->direction *= -1;
+                npc->velocity.x *= -1.0f;
+                npc->collide_x = 0;
+            }
+        } else {
+            npc->ai[0] = npc->position.x;
+            npc->ai[1] = npc->position.y;
+            npc->ai[2] = 0.0f;
+        }
+
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+    } else if (type == 253) {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        npc->ai[2] += 2.0f;
+    } else {
+        if (type == 330)
+            npc->ai[2] += 0.1f;
+        else
+            npc->ai[2] += 1.0f;
+
+        ti = npc->target;
+        pl = player_at(sim, ti);
+        if (pl->position.x + (float)(pl->width / 2)
+            > npc->position.x + (float)(npc->width / 2))
+            npc->direction = -1;
+        else
+            npc->direction = 1;
+    }
+
+    num299 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)) / 16.0f)
+        + npc->direction * 2;
+    num300 = tr_f32_to_i32((npc->position.y + (float)npc->height) / 16.0f);
+    flag20 = 1;
+    flag21 = 0;
+    num301 = 3;
+
+    if (type == 122) {
+        /* NPC.cs 16903-16942. */
+        if (npc->just_hit) {
+            npc->ai[3] = 0.0f;
+            npc->local_ai[1] = 0.0f;
+        }
+        ti = npc->target;
+        pl = player_at(sim, ti);
+        if (sim->world.net_mode != 1 && npc->ai[3] == 32.0f
+            && !(npc->type >= 0 && npc->type < 688
+                 && pl->npc_type_no_aggro[npc->type])) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_022 type 122 projectile NPC.cs 16909");
+        }
+        num301 = 8;
+        if (npc->ai[3] > 0.0f) {
+            npc->ai[3] += 1.0f;
+            if (npc->ai[3] >= 64.0f)
+                npc->ai[3] = 0.0f;
+        }
+        if (sim->world.net_mode != 1 && npc->ai[3] == 0.0f) {
+            npc->local_ai[1] += 1.0f;
+            if (npc->local_ai[1] > 120.0f
+                && style22_can_hit_player(sim, npc)
+                && !(npc->type >= 0 && npc->type < 688
+                     && pl->npc_type_no_aggro[npc->type])) {
+                npc->local_ai[1] = 0.0f;
+                npc->ai[3] = 1.0f;
+                npc->net_update = 1;
+            }
+        }
+    } else if (type == 75) {
+        /* NPC.cs 16944-16956. Next(6) and Next(40) always. Dust is
+         * presentation; off-screen NewDust returns 6000 with no extra RNG. */
+        num301 = 4;
+        npc->position.x += npc->net_offset.x;
+        npc->position.y += npc->net_offset.y;
+        if (tr_rng_next_max(&sim->main_rand, 6, 16947u) == 0) {
+            if (!dust_offscreen(sim, npc->position.x, npc->position.y)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_022 type 75 Dust.NewDust NPC.cs 16948");
+            }
+            rc = dust_sentinel_write(sim, 0.3f, 0.3f);
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+        }
+        (void)tr_rng_next_max(&sim->main_rand, 40, 16953u);
+        /* PlaySound is presentation. */
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+    } else if (type == 169) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_022 type 169 NPC.cs 16958");
+    } else if (type == 268) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_022 type 268 NPC.cs 17017");
+    }
+
+    if (type == 490) {
+        num301 = 4;
+        if (npc->target >= 0) {
+            float num330;
+            ti = npc->target;
+            pl = player_at(sim, ti);
+            num330 = (pl->position.x + (float)(pl->width / 2)
+                      - (npc->position.x + (float)(npc->width / 2)));
+            {
+                float dy = (pl->position.y + (float)(pl->height / 2)
+                            - (npc->position.y + (float)(npc->height / 2)));
+                num330 = sqrtf(num330 * num330 + dy * dy);
+            }
+            num330 /= 70.0f;
+            if (num330 > 8.0f)
+                num330 = 8.0f;
+            num301 += tr_f32_to_i32(num330);
+        }
+    }
+
+    ti = npc->target;
+    pl = player_at(sim, ti);
+    if (npc->position.y + (float)npc->height > pl->position.y) {
+        if (type == 330) {
+            flag20 = 0;
+        } else {
+            for (num331 = num300; num331 < num300 + num301; num331++) {
+                rc = hover_blocked(sim, num299, num331, &blocked);
+                if (rc != TR_TICK_OK) return rc;
+                if (blocked) {
+                    if (num331 <= num300 + 1)
+                        flag21 = 1;
+                    flag20 = 0;
+                    break;
+                }
+            }
+        }
+    }
+
+    if (npc->type >= 0 && npc->type < 688 && pl->npc_type_no_aggro[npc->type]) {
+        int flag22 = 0;
+        for (num331 = num300; num331 < num300 + num301 - 2; num331++) {
+            rc = hover_blocked(sim, num299, num331, &blocked);
+            if (rc != TR_TICK_OK) return rc;
+            if (blocked) {
+                flag22 = 1;
+                break;
+            }
+        }
+        /* (!flag22).ToDirectionInt. NPC.cs 17094. */
+        npc->direction_y = flag22 ? -1 : 1;
+    }
+
+    if (type == 169 || type == 268) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_022 type 169/268 ceiling NPC.cs 17097");
+    }
+
+    if (flag16) {
+        flag21 = 0;
+        flag20 = 1;
+        if (type == 268)
+            npc->velocity.y += 2.0f;
+    }
+
+    if (flag20) {
+        if (type == 75 || type == 169) {
+            npc->velocity.y += 0.2f;
+            if (npc->velocity.y > 2.0f)
+                npc->velocity.y = 2.0f;
+        } else if (type == 490) {
+            npc->velocity.y += 0.03f;
+            if ((double)npc->velocity.y > 0.75)
+                npc->velocity.y = 0.75f;
+        } else {
+            npc->velocity.y += 0.1f;
+            if (type == 316 && flag17) {
+                npc->velocity.y -= 0.05f;
+                if (npc->velocity.y > 6.0f)
+                    npc->velocity.y = 6.0f;
+            } else if (npc->velocity.y > 3.0f) {
+                npc->velocity.y = 3.0f;
+            }
+        }
+    } else {
+        if (type == 75 || type == 169) {
+            if ((npc->direction_y < 0 && npc->velocity.y > 0.0f) || flag21)
+                npc->velocity.y -= 0.2f;
+        } else if (type == 490) {
+            if ((npc->direction_y < 0 && npc->velocity.y > 0.0f) || flag21)
+                npc->velocity.y -= 0.075f;
+            if (npc->velocity.y < -0.75f)
+                npc->velocity.y = -0.75f;
+        } else if (npc->direction_y < 0 && npc->velocity.y > 0.0f) {
+            npc->velocity.y -= 0.1f;
+        }
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
+    }
+
+    if (type == 75 && npc->wet) {
+        npc->velocity.y -= 0.2f;
+        if (npc->velocity.y < -2.0f)
+            npc->velocity.y = -2.0f;
+    }
+
+    if (npc->collide_x) {
+        npc->velocity.x = npc->old_velocity.x * -0.4f;
+        if (npc->direction == -1 && npc->velocity.x > 0.0f && npc->velocity.x < 1.0f)
+            npc->velocity.x = 1.0f;
+        if (npc->direction == 1 && npc->velocity.x < 0.0f && npc->velocity.x > -1.0f)
+            npc->velocity.x = -1.0f;
+    }
+
+    if (npc->collide_y) {
+        npc->velocity.y = npc->old_velocity.y * -0.25f;
+        if (npc->velocity.y > 0.0f && npc->velocity.y < 1.0f)
+            npc->velocity.y = 1.0f;
+        if (npc->velocity.y < 0.0f && npc->velocity.y > -1.0f)
+            npc->velocity.y = -1.0f;
+    }
+
+    num334 = 2.0f;
+    if (type == 75)
+        num334 = 3.0f;
+    if (type == 253)
+        num334 = 4.0f;
+    if (type == 490)
+        num334 = 1.5f;
+    if (type == 330) {
+        npc->alpha = 0;
+        num334 = 4.0f;
+        if (!flag17) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK) return rc;
+        } else {
+            encourage_despawn(npc, 10);
+        }
+        if (npc->direction < 0 && npc->velocity.x > 0.0f)
+            npc->velocity.x *= 0.9f;
+        if (npc->direction > 0 && npc->velocity.x < 0.0f)
+            npc->velocity.x *= 0.9f;
+    }
+
+    if (npc->direction == -1 && npc->velocity.x > 0.0f - num334) {
+        npc->velocity.x -= 0.1f;
+        if (npc->velocity.x > num334)
+            npc->velocity.x -= 0.1f;
+        else if (npc->velocity.x > 0.0f)
+            npc->velocity.x += 0.05f;
+        if (npc->velocity.x < 0.0f - num334)
+            npc->velocity.x = 0.0f - num334;
+    } else if (npc->direction == 1 && npc->velocity.x < num334) {
+        npc->velocity.x += 0.1f;
+        if (npc->velocity.x < 0.0f - num334)
+            npc->velocity.x += 0.1f;
+        else if (npc->velocity.x < 0.0f)
+            npc->velocity.x -= 0.05f;
+        if (npc->velocity.x > num334)
+            npc->velocity.x = num334;
+    }
+
+    num334 = (type != 490) ? 1.5f : 1.0f;
+    if (npc->direction_y == -1 && npc->velocity.y > 0.0f - num334) {
+        npc->velocity.y -= 0.04f;
+        if (npc->velocity.y > num334)
+            npc->velocity.y -= 0.05f;
+        else if (npc->velocity.y > 0.0f)
+            npc->velocity.y += 0.03f;
+        if (npc->velocity.y < 0.0f - num334)
+            npc->velocity.y = 0.0f - num334;
+    } else if (npc->direction_y == 1 && npc->velocity.y < num334) {
+        npc->velocity.y += 0.04f;
+        if (npc->velocity.y < 0.0f - num334)
+            npc->velocity.y += 0.05f;
+        else if (npc->velocity.y < 0.0f)
+            npc->velocity.y -= 0.03f;
+        if (npc->velocity.y > num334)
+            npc->velocity.y = num334;
+    }
+
+    /* Lighting.AddLight is presentation. NPC.cs 17252-17253. */
+    return TR_TICK_OK;
+}
+
+int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t type;
+    int32_t count;
+    int32_t num292;
+    int32_t num293;
+
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    type = npc->type;
+    switch (type) {
+    case 75:
+        /* VanillaFindFrame pixie. NPC.cs 56306-56319. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        else
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 4.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (type < 0 || type >= 688) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FindFrame type NPC.cs 56317");
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    case 122:
+        /* VanillaFindFrame gastropod. NPC.cs 55891-55907. */
+        npc->sprite_direction = npc->direction;
+        npc->rotation = npc->velocity.x * 0.05f;
+        if (npc->ai[3] > 0.0f) {
+            int32_t num143 = tr_f32_to_i32(npc->ai[3] / 8.0f);
+            npc->frame_counter = 0.0;
+            npc->frame.y = (num143 + 3) * num;
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * 3)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    case 82:
+    case 182:
+    case 253:
+    case 316: {
+        /* VanillaFindFrame bat/wraith group. NPC.cs 56733-56789. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        num292 = 6;
+        if (type < 0 || type >= 688) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FindFrame type NPC.cs 56774");
+        }
+        count = sim->world.npc_frame_count[type];
+        num293 = count;
+        if (npc->frame_counter >= (double)num292) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * num293)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
+    default:
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-22 type NPC.cs 56737");
+    }
+}

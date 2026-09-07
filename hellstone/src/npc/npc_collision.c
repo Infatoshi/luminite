@@ -192,6 +192,9 @@ static int decide_fall_through(const tr_tick_npc_t *npc)
     /* aiStyle 14 bats fall through platforms. NPC.cs 75823-75824. */
     if (npc->ai_style == 14)
         return 1;
+    /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
+    if (npc->ai_style == 22)
+        return 1;
     return 0;
 }
 
