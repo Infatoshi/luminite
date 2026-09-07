@@ -173,9 +173,11 @@ static void walk_down_slope(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     }
 }
 
-static int decide_fall_through(const tr_tick_npc_t *npc)
+static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     int32_t type;
+    int32_t ti;
+    const tr_tick_player_t *pl;
     /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893.
      * Type 1 / aiStyle 1 is false. Style 2 demon eyes fall through at
      * NPC.cs 75796-75798. aiStyle 3 falls through when directionY == 1 at
@@ -195,6 +197,16 @@ static int decide_fall_through(const tr_tick_npc_t *npc)
     /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
     if (npc->ai_style == 22)
         return 1;
+    /* aiStyle 26 falls through when the target is below. NPC.cs 75844. */
+    if (npc->ai_style == 26 && npc->target >= 0) {
+        ti = npc->target;
+        if (ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        pl = &sim->players[ti];
+        if (pl->position.y + (float)pl->height - npc->velocity.y
+            > npc->position.y + (float)npc->height)
+            return 1;
+    }
     return 0;
 }
 
@@ -500,7 +512,7 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     if (npc->wet_count > 0)
         npc->wet_count = (uint8_t)(npc->wet_count - 1u);
 
-    fall = decide_fall_through(npc);
+    fall = decide_fall_through(sim, npc);
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;

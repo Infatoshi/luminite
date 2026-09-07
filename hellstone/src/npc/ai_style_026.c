@@ -1,0 +1,584 @@
+/* Exact port of NPC.AI_026_Unicorns for types 86 (Unicorn) and 155 (Wolf).
+ * Other census style-26 types are registered and fail-closed on unreached
+ * branches. Oracle: NPC.cs 17554-17556 / 46910-47345. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/tile_query.h"
+
+#include <math.h>
+#include <string.h>
+
+static const int32_t k_style26_types[] = {
+    86, 155, 315, 329, 410, 423, 546
+};
+
+int tr_npc_style26_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style26_types) / sizeof(k_style26_types[0]); i++) {
+        if (k_style26_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int fail_line(tr_tick_sim_t *sim, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented AI_026_Unicorns NPC.cs %d", line);
+}
+
+static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
+{
+    if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
+        return NULL;
+    if (i >= sim->player_count)
+        return NULL;
+    return &sim->players[i];
+}
+
+static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->state) return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) return 0;
+    return 1;
+}
+
+static size_t tid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tr_tile_id(w, x, y);
+}
+
+static int tile_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static int tile_actuated(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_ACTUATED) != 0;
+}
+
+static int tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tile_active(w, x, y) && !tile_actuated(w, x, y);
+}
+
+static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return w->tile_type[tid(w, x, y)];
+}
+
+static int tile_half(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static int tile_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (int)((w->state[tid(w, x, y)].bits & TR_STATE_SLOPE_MASK)
+                 >> TR_STATE_SLOPE_SHIFT);
+}
+
+static int tile_top_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int s = tile_slope(w, x, y);
+    return s == 1 || s == 2;
+}
+
+static int main_tile_solid(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return -1;
+    return sim->world.tile_solid[type] != 0;
+}
+
+static int main_tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return -1;
+    return sim->world.tile_solid_top[type] != 0;
+}
+
+static int nactive_solid(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int sol;
+    const tr_world_t *w = &sim->ck->world;
+    if (!tile_in(w, x, y) || !tile_nactive(w, x, y))
+        return 0;
+    sol = main_tile_solid(sim, (int32_t)tile_type_at(w, x, y));
+    if (sol < 0)
+        return -1;
+    return sol;
+}
+
+static int find_frame_wolf(tr_tick_npc_t *npc, int32_t num)
+{
+    int32_t num224;
+    /* VanillaFindFrame type 155. NPC.cs 56407-56456. dedServ num=1. */
+    num224 = npc->frame.y / num;
+    if (npc->is_a_bestiary_icon_dummy && num224 < 3)
+        num224 = 3;
+    if (npc->velocity.y < 0.0f) {
+        num224 = 10;
+    } else if (npc->velocity.y > 0.0f) {
+        num224 = 11;
+    } else if (npc->velocity.x == 0.0f) {
+        num224 = 0;
+        npc->frame_counter = 0.0;
+    } else if (((npc->direction > 0 && npc->velocity.x < 0.0f)
+                || (npc->direction < 0 && npc->velocity.x > 0.0f))
+               && fabsf(npc->velocity.x) < 4.0f) {
+        npc->sprite_direction = npc->direction;
+        if (num224 > 2) {
+            num224 = 0;
+            npc->frame_counter = 0.0;
+        }
+        if (num224 < 2) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 5.0) {
+                npc->frame_counter = 0.0;
+                num224++;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+        }
+    } else {
+        npc->sprite_direction = (!(npc->velocity.x < 0.0f)) ? 1 : -1;
+        npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.4f);
+        if (num224 == 10 || num224 == 11) {
+            num224 = 12;
+            npc->frame_counter = 0.0;
+        } else if (npc->frame_counter > 8.0) {
+            npc->frame_counter -= 8.0;
+            num224++;
+            if (num224 > 9)
+                num224 = 3;
+        }
+    }
+    npc->frame.y = num224 * num;
+    return TR_TICK_OK;
+}
+
+static int find_frame_unicorn(tr_tick_npc_t *npc, int32_t num)
+{
+    /* VanillaFindFrame type 86. NPC.cs 56481-56523. dedServ num=1. */
+    if (npc->velocity.y == 0.0f || npc->wet) {
+        if (npc->velocity.x < -2.0f)
+            npc->sprite_direction = -1;
+        else if (npc->velocity.x > 2.0f)
+            npc->sprite_direction = 1;
+        else
+            npc->sprite_direction = npc->direction;
+    }
+    if (npc->velocity.y != 0.0f) {
+        npc->frame.y = num * 15;
+        npc->frame_counter = 0.0;
+        return TR_TICK_OK;
+    }
+    if (npc->velocity.x == 0.0f) {
+        npc->frame_counter = 0.0;
+        npc->frame.y = 0;
+        return TR_TICK_OK;
+    }
+    if (fabsf(npc->velocity.x) < 3.0f) {
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        if (npc->frame_counter >= 6.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= 9)
+                npc->frame.y = num;
+            if (npc->frame.y / num <= 0)
+                npc->frame.y = num;
+        }
+        return TR_TICK_OK;
+    }
+    npc->frame_counter += (double)fabsf(npc->velocity.x);
+    if (npc->frame_counter >= 10.0) {
+        npc->frame_counter = 0.0;
+        npc->frame.y += num;
+        if (npc->frame.y / num >= 15)
+            npc->frame.y = num * 9;
+        if (npc->frame.y / num <= 8)
+            npc->frame.y = num * 9;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int rc;
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    switch (npc->type) {
+    case 155:
+        rc = find_frame_wolf(npc, num);
+        break;
+    case 86:
+        rc = find_frame_unicorn(npc, num);
+        break;
+    default:
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-26 type NPC.cs 56407");
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return rc;
+}
+
+static int step_up(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num14;
+    tr_tick_vec2_t vector8;
+    int32_t num15;
+    int32_t num16;
+    int a0, a1, a2, a3, a4, aside;
+    int s0, s1, s2, s3, s4, sside;
+    int st0, st1, st2, st3, st4;
+    int ts0, ts1;
+    int hb0, hb1;
+
+    /* NPC.cs 47204-47250. */
+    if (npc->velocity.y < 0.0f)
+        return TR_TICK_OK;
+
+    num14 = 0;
+    if (npc->velocity.x < 0.0f)
+        num14 = -1;
+    if (npc->velocity.x > 0.0f)
+        num14 = 1;
+    vector8 = npc->position;
+    vector8.x += npc->velocity.x;
+    num15 = tr_f32_to_i32((vector8.x + (float)(npc->width / 2)
+                           + (float)((npc->width / 2 + 1) * num14)) / 16.0f);
+    num16 = tr_f32_to_i32((vector8.y + (float)npc->height - 1.0f) / 16.0f);
+    if (!tile_in(w, num15, num16) || !tile_in(w, num15, num16 - 1)
+        || !tile_in(w, num15, num16 - 2) || !tile_in(w, num15, num16 - 3)
+        || !tile_in(w, num15, num16 + 1)
+        || !tile_in(w, num15 - num14, num16 - 3)
+        || !tile_in(w, num15, num16 - 4)) {
+        return fail_line(sim, 47216);
+    }
+    a0 = tile_nactive(w, num15, num16);
+    a1 = tile_nactive(w, num15, num16 - 1);
+    a2 = tile_nactive(w, num15, num16 - 2);
+    a3 = tile_nactive(w, num15, num16 - 3);
+    a4 = tile_nactive(w, num15, num16 - 4);
+    aside = tile_nactive(w, num15 - num14, num16 - 3);
+    s0 = main_tile_solid(sim, (int32_t)tile_type_at(w, num15, num16));
+    s1 = main_tile_solid(sim, (int32_t)tile_type_at(w, num15, num16 - 1));
+    s2 = main_tile_solid(sim, (int32_t)tile_type_at(w, num15, num16 - 2));
+    s3 = main_tile_solid(sim, (int32_t)tile_type_at(w, num15, num16 - 3));
+    s4 = main_tile_solid(sim, (int32_t)tile_type_at(w, num15, num16 - 4));
+    sside = main_tile_solid(sim, (int32_t)tile_type_at(w, num15 - num14, num16 - 3));
+    st0 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num15, num16));
+    st1 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num15, num16 - 1));
+    st2 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num15, num16 - 2));
+    st3 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num15, num16 - 3));
+    st4 = main_tile_solid_top(sim, (int32_t)tile_type_at(w, num15, num16 - 4));
+    ts0 = tile_top_slope(w, num15, num16);
+    ts1 = tile_top_slope(w, num15, num16 - 1);
+    hb0 = tile_half(w, num15, num16);
+    hb1 = tile_half(w, num15, num16 - 1);
+    if (s0 < 0 || s1 < 0 || s2 < 0 || s3 < 0 || s4 < 0 || sside < 0
+        || st0 < 0 || st1 < 0 || st2 < 0 || st3 < 0 || st4 < 0)
+        return fail_line(sim, 47231);
+    if ((float)(num15 * 16) < vector8.x + (float)npc->width
+        && (float)(num15 * 16 + 16) > vector8.x
+        && ((a0 && !ts0 && !ts1 && s0 && !st0) || (hb1 && a1))
+        && (!a1 || !s1 || st1 || (hb1 && (!a4 || !s4 || st4)))
+        && (!a2 || !s2 || st2)
+        && (!a3 || !s3 || st3)
+        && (!aside || !sside)) {
+        float num17 = (float)(num16 * 16);
+        if (hb0)
+            num17 += 8.0f;
+        if (hb1)
+            num17 -= 8.0f;
+        if (num17 < vector8.y + (float)npc->height) {
+            float num18 = vector8.y + (float)npc->height - num17;
+            if ((double)num18 <= 16.1) {
+                npc->gfx_off_y += npc->position.y + (float)npc->height - num17;
+                npc->position.y = num17 - (float)npc->height;
+                if (num18 < 9.0f)
+                    npc->step_speed = 1.0f;
+                else
+                    npc->step_speed = 2.0f;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int jump_walls(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int flag6;
+    int32_t num19;
+    int32_t num20;
+    int32_t num21;
+    int32_t m;
+    int32_t num22;
+    int32_t num23;
+    int32_t num24;
+    int flag7;
+    float num25;
+    int s_m2, s_m3, s_m1, s0, s_p1, s_p2, s_dir_p3;
+
+    /* NPC.cs 47253-47326. */
+    if (npc->velocity.y != 0.0f)
+        return TR_TICK_OK;
+
+    flag6 = 1;
+    num19 = tr_f32_to_i32(npc->position.y - 7.0f) / 16;
+    num20 = tr_f32_to_i32(npc->position.x - 7.0f) / 16;
+    num21 = tr_f32_to_i32(npc->position.x + (float)npc->width + 7.0f) / 16;
+    for (m = num20; m <= num21; m++) {
+        int sol;
+        if (!tile_in(w, m, num19))
+            continue;
+        if (!tile_nactive(w, m, num19))
+            continue;
+        sol = main_tile_solid(sim, (int32_t)tile_type_at(w, m, num19));
+        if (sol < 0)
+            return fail_line(sim, 47259);
+        if (sol) {
+            flag6 = 0;
+            break;
+        }
+    }
+    if (!flag6)
+        return TR_TICK_OK;
+
+    num22 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)
+                           + (float)((npc->width / 2 + 2) * npc->direction)
+                           + npc->velocity.x * 5.0f) / 16.0f);
+    num23 = tr_f32_to_i32((npc->position.y + (float)npc->height - 15.0f) / 16.0f);
+    if (!tile_in(w, num22, num23) || !tile_in(w, num22, num23 - 1)
+        || !tile_in(w, num22, num23 - 2) || !tile_in(w, num22, num23 - 3)
+        || !tile_in(w, num22, num23 + 1)
+        || !tile_in(w, num22 + npc->direction, num23 - 1)
+        || !tile_in(w, num22 + npc->direction, num23 + 1)
+        || !tile_in(w, num22 - npc->direction, num23 + 1)
+        || !tile_in(w, num22 + npc->direction, num23 + 3)) {
+        return fail_line(sim, 47268);
+    }
+
+    num24 = npc->sprite_direction;
+    if (npc->type == 423 || npc->type == 410 || npc->type == 546)
+        num24 *= -1;
+
+    if (!((npc->velocity.x < 0.0f && num24 == -1)
+          || (npc->velocity.x > 0.0f && num24 == 1)))
+        return TR_TICK_OK;
+
+    flag7 = (npc->type == 410 || npc->type == 423) ? 1 : 0;
+    num25 = 3.0f;
+    s_m2 = nactive_solid(sim, num22, num23 - 2);
+    s_m3 = nactive_solid(sim, num22, num23 - 3);
+    s_m1 = nactive_solid(sim, num22, num23 - 1);
+    s0 = nactive_solid(sim, num22, num23);
+    s_p1 = nactive_solid(sim, num22, num23 + 1);
+    s_p2 = nactive_solid(sim, num22, num23 + 2);
+    s_dir_p3 = nactive_solid(sim, num22 + npc->direction, num23 + 3);
+    if (s_m2 < 0 || s_m3 < 0 || s_m1 < 0 || s0 < 0 || s_p1 < 0 || s_p2 < 0
+        || s_dir_p3 < 0)
+        return fail_line(sim, 47302);
+
+    if (s_m2) {
+        if (s_m3) {
+            npc->velocity.y = -8.5f;
+            npc->net_update = 1;
+        } else {
+            npc->velocity.y = -7.5f;
+            npc->net_update = 1;
+        }
+    } else if (s_m1 && !tile_top_slope(w, num22, num23 - 1)) {
+        npc->velocity.y = -7.0f;
+        npc->net_update = 1;
+    } else if (npc->position.y + (float)npc->height - (float)(num23 * 16) > 20.0f
+               && s0 && !tile_top_slope(w, num22, num23)) {
+        npc->velocity.y = -6.0f;
+        npc->net_update = 1;
+    } else if ((npc->direction_y < 0 || fabsf(npc->velocity.x) > num25)
+               && (!flag7 || !s_p1)
+               && !s_p2
+               && !s_dir_p3) {
+        npc->velocity.y = -8.0f;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 30;
+    int32_t num2 = 10;
+    int flag = 0;
+    int flag2 = 0;
+    int flag3 = 0;
+    int32_t type;
+    tr_tick_player_t *pl;
+    float num7;
+    float num8;
+    float num9;
+    float num11;
+    float num12;
+    int rc;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_026 has no sim");
+
+    type = npc->type;
+
+    /* NPC.cs 46917-46920. */
+    if (npc->velocity.y == 0.0f
+        && ((npc->velocity.x > 0.0f && npc->direction < 0)
+            || (npc->velocity.x < 0.0f && npc->direction > 0))) {
+        flag2 = 1;
+        npc->ai[3] += 1.0f;
+    }
+
+    if (type == 546)
+        return fail_line(sim, 46922);
+    if (type == 315)
+        return fail_line(sim, 46943);
+
+    /* NPC.cs 46973-46985. */
+    if (npc->position.x == npc->old_position.x
+        || npc->ai[3] >= (float)num || flag2) {
+        npc->ai[3] += 1.0f;
+        flag3 = 1;
+    } else if (npc->ai[3] > 0.0f) {
+        npc->ai[3] -= 1.0f;
+    }
+    if (npc->ai[3] > (float)(num * num2))
+        npc->ai[3] = 0.0f;
+    if (npc->just_hit)
+        npc->ai[3] = 0.0f;
+    if (npc->ai[3] == (float)num)
+        npc->net_update = 1;
+
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return fail_line(sim, 46991);
+    num7 = pl->position.x + (float)pl->width * 0.5f
+        - (npc->position.x + (float)npc->width * 0.5f);
+    num8 = pl->position.y
+        - (npc->position.y + (float)npc->height * 0.5f);
+    num9 = (float)sqrt((double)(num7 * num7 + num8 * num8));
+    if (num9 < 200.0f && !flag3)
+        npc->ai[3] = 0.0f;
+
+    if (type == 410)
+        return fail_line(sim, 46997);
+    if (type == 423)
+        return fail_line(sim, 47019);
+
+    /* NPC.cs 47072-47074. Type 329 shares the wolf leap. */
+    if (type == 155 || type == 329) {
+        if (npc->velocity.y == 0.0f && num9 < 100.0f
+            && fabsf(npc->velocity.x) > 3.0f
+            && ((npc->position.x + (float)(npc->width / 2)
+                 < pl->position.x + (float)(pl->width / 2)
+                 && npc->velocity.x > 0.0f)
+                || (npc->position.x + (float)(npc->width / 2)
+                    > pl->position.x + (float)(pl->width / 2)
+                    && npc->velocity.x < 0.0f)))
+            npc->velocity.y -= 4.0f;
+    }
+
+    /* NPC.cs 47091-47115. */
+    if (npc->ai[3] < (float)num) {
+        if ((type == 329 || type == 315) && !sim->world.pumpkin_moon)
+            return fail_line(sim, 47092);
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+    } else {
+        if (npc->velocity.x == 0.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->ai[0] += 1.0f;
+                if (npc->ai[0] >= 2.0f) {
+                    npc->direction *= -1;
+                    npc->sprite_direction = npc->direction;
+                    npc->ai[0] = 0.0f;
+                }
+            }
+        } else {
+            npc->ai[0] = 0.0f;
+        }
+        npc->direction_y = -1;
+        if (npc->direction == 0)
+            npc->direction = 1;
+    }
+
+    num11 = 6.0f;
+    num12 = 0.07f;
+    /* NPC.cs 47118-47201. */
+    if (!flag && (npc->velocity.y == 0.0f || npc->wet
+                  || (npc->velocity.x <= 0.0f && npc->direction < 0)
+                  || (npc->velocity.x >= 0.0f && npc->direction > 0))) {
+        if (type == 155) {
+            if (npc->velocity.x > 0.0f && npc->direction < 0)
+                npc->velocity.x *= 0.95f;
+            if (npc->velocity.x < 0.0f && npc->direction > 0)
+                npc->velocity.x *= 0.95f;
+        } else if (type == 329) {
+            return fail_line(sim, 47127);
+        } else if (type == 315) {
+            return fail_line(sim, 47140);
+        } else if (type == 410) {
+            return fail_line(sim, 47162);
+        } else if (type == 423) {
+            return fail_line(sim, 47169);
+        } else if (type == 546) {
+            return fail_line(sim, 47176);
+        }
+
+        if (npc->velocity.x < 0.0f - num11 || npc->velocity.x > num11) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < num11 && npc->direction == 1) {
+            npc->velocity.x += num12;
+            if (npc->velocity.x > num11)
+                npc->velocity.x = num11;
+        } else if (npc->velocity.x > 0.0f - num11 && npc->direction == -1) {
+            npc->velocity.x -= num12;
+            if (npc->velocity.x < 0.0f - num11)
+                npc->velocity.x = 0.0f - num11;
+        }
+    }
+
+    rc = step_up(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    rc = jump_walls(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+
+    if (type == 423 && fabsf(npc->velocity.x) >= num11 * 0.95f)
+        return fail_line(sim, 47328);
+    if (type == 546)
+        return fail_line(sim, 47341);
+    (void)flag;
+    return TR_TICK_OK;
+}
