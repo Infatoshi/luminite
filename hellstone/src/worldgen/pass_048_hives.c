@@ -610,6 +610,9 @@ int tr_worldgen_pass_048_hives(tr_worldgen_sim_t *sim,
             return rc;
         num640 = (double)(1 + n);
     }
+    /* WorldGen.cs 9527-9528. */
+    if (sim->identity.drunk)
+        num640 *= 0.667;
     num641 = TR_P48_RETRY;
     while (num640 > 0.0 && num641 > 0) {
         int32_t origin_x;
@@ -627,6 +630,20 @@ int tr_worldgen_pass_048_hives(tr_worldgen_sim_t *sim,
         rc = random_world_point(sim, top, 20, 300, 20, &origin_x, &origin_y);
         if (rc != TR_WG_OK)
             return rc;
+        /* WorldGen.cs 9536-9537: drunk draws a discarded surface point. */
+        if (sim->identity.drunk) {
+            int32_t discard_x;
+            int32_t discard_y;
+            int32_t surf;
+
+            rc = conv_i32(sim->main_world_surface, &surf);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = random_world_point(sim, surf, 20, 300, 20, &discard_x,
+                                    &discard_y);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
         rc = tr_worldgen_hive_biome_place(sim, origin_x, origin_y, workspace,
                                           &placed);
         if (rc != TR_WG_OK)

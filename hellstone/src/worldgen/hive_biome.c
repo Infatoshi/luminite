@@ -35,7 +35,13 @@ enum {
     SITE_HIVE_WALK_Y = 4820,
     SITE_HIVE_WALK_X = 4821,
     SITE_HIVE_DIR = 4822,
-    SITE_HIVE_COUNT = 4823
+    SITE_HIVE_COUNT = 4823,
+    SITE_HIVE_DRUNK_N = 4824,
+    SITE_HIVE_DRUNK_A = 4825,
+    SITE_HIVE_DRUNK_B = 4826,
+    SITE_HIVE_DRUNK_HONEY = 4827,
+    SITE_HIVE_DRUNK_LX = 4828,
+    SITE_HIVE_DRUNK_LY = 4829
 };
 
 typedef struct {
@@ -1329,8 +1335,26 @@ static int create_hive_tunnel(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc != TR_WG_OK)
         return rc;
     num2 = (double)t;
-    if (sim->identity.drunk || sim->identity.remix)
+    if (sim->identity.remix)
         return TR_WG_ERR_UNIMPLEMENTED;
+    /* HiveBiome.cs 114-121: drunk redraws a larger tunnel then scales by
+     * world width. */
+    if (sim->identity.drunk) {
+        double scale;
+
+        rc = next_range_or_throw(&sim->gen_rand, 8, 26, SITE_HIVE_DRUNK_A, &t);
+        if (rc != TR_WG_OK)
+            return rc;
+        num = (double)t;
+        rc = next_range_or_throw(&sim->gen_rand, 10, 41, SITE_HIVE_DRUNK_B, &t);
+        if (rc != TR_WG_OK)
+            return rc;
+        num2 = (double)t;
+        scale = (double)max_x(sim) / 4200.0;
+        scale = (scale + 1.0) / 2.0;
+        num *= scale;
+        num2 *= scale;
+    }
     num4 = num;
     result.x = (double)i;
     result.y = (double)j;
@@ -1432,6 +1456,9 @@ static int create_hive_tunnel(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                         return rc;
                     if (t == 0)
                         w->liquid[id].amount = 255;
+                    /* HiveBiome.cs 184-185: drunk always fills honey. */
+                    if (sim->identity.drunk)
+                        w->liquid[id].amount = 255;
                     set_honey(w, id);
                     w->wall_type[id] = (uint16_t)TR_HIVE_WALL;
                     set_active(w, id, 0);
@@ -1464,6 +1491,17 @@ static int create_hive_tunnel(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                     if (rc != TR_WG_OK)
                         return rc;
                     w->wall_type[id] = (uint16_t)TR_HIVE_WALL;
+                    /* HiveBiome.cs 205-207. */
+                    if (sim->identity.drunk) {
+                        rc = next_max_or_throw(&sim->gen_rand, 2,
+                                               SITE_HIVE_DRUNK_HONEY, &t);
+                        if (rc != TR_WG_OK)
+                            return rc;
+                        if (t == 0) {
+                            w->liquid[id].amount = 255;
+                            set_honey(w, id);
+                        }
+                    }
                 }
             }
         }
@@ -1798,6 +1836,16 @@ int tr_worldgen_hive_biome_place(tr_worldgen_sim_t *sim, int32_t origin_x,
     rc = next_range_or_throw(&sim->gen_rand, 2, 5, SITE_HIVE_COUNT, &num2);
     if (rc != TR_WG_OK)
         return rc;
+    /* HiveBiome.cs 31-32: drunk adds Next(7, 10) extra tunnels. */
+    if (sim->identity.drunk) {
+        int32_t extra;
+
+        rc = next_range_or_throw(&sim->gen_rand, 7, 10, SITE_HIVE_DRUNK_N,
+                                 &extra);
+        if (rc != TR_WG_OK)
+            return rc;
+        num2 = cs_add(num2, extra);
+    }
     for (i = 0; i < num2; i = cs_add(i, 1)) {
         tr_vec2d_t vector2d2;
         int32_t num3;
@@ -1883,6 +1931,52 @@ int tr_worldgen_hive_biome_place(tr_worldgen_sim_t *sim, int32_t origin_x,
     rc = create_stand_for_larva(sim, vector2d, workspace);
     if (rc != TR_WG_OK)
         return rc;
+    /* HiveBiome.cs 76-86: drunk tries one extra larva stand on hive wall. */
+    if (sim->identity.drunk) {
+        int32_t l;
+
+        for (l = 0; l < 1000; l = cs_add(l, 1)) {
+            tr_vec2d_t vector2d3;
+            int32_t lx;
+            int32_t ly;
+            int32_t dx;
+            int32_t dy;
+            size_t id;
+            double dist;
+
+            vector2d3 = vector2d;
+            rc = next_range_or_throw(&sim->gen_rand, -50, 51, SITE_HIVE_DRUNK_LX,
+                                     &dx);
+            if (rc != TR_WG_OK)
+                return rc;
+            vector2d3.x += (double)dx;
+            rc = next_range_or_throw(&sim->gen_rand, -50, 51, SITE_HIVE_DRUNK_LY,
+                                     &dy);
+            if (rc != TR_WG_OK)
+                return rc;
+            vector2d3.y += (double)dy;
+            rc = conv_i32(vector2d3.x, &lx);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = conv_i32(vector2d3.y, &ly);
+            if (rc != TR_WG_OK)
+                return rc;
+            dist = sqrt((vector2d.x - vector2d3.x) * (vector2d.x - vector2d3.x)
+                        + (vector2d.y - vector2d3.y) * (vector2d.y - vector2d3.y));
+            if (!tr_worldgen_in_world_sim(sim, lx, ly, 0) || dist <= 10.0)
+                continue;
+            rc = tile_id_at(sim->world, lx, ly, &id);
+            if (rc != TR_WG_OK)
+                return rc;
+            if (!active_at(sim->world, id)
+                && sim->world->wall_type[id] == (uint16_t)TR_HIVE_WALL) {
+                rc = create_stand_for_larva(sim, vector2d3, workspace);
+                if (rc != TR_WG_OK)
+                    return rc;
+                break;
+            }
+        }
+    }
     protect.x = cs_sub(origin_x, 50);
     protect.y = cs_sub(origin_y, 50);
     protect.width = 100;
