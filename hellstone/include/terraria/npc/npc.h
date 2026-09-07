@@ -12,7 +12,8 @@
  * Lane npc_style3 owns aiStyle 3 (AI_003_Fighters). Lane npc_style5 owns
  * aiStyle 5 (AI_005_EaterOfSouls). Lane npc_style6 owns
  * aiStyle 6 (AI_006_Worms). Lane npc_style7 owns type 37 / aiStyle 7.
- * Lane npc_style8 owns aiStyle 8 (casters). Lane npc_style13 owns
+ * Lane npc_style8 owns aiStyle 8 (casters). Lane npc_style9 owns
+ * aiStyle 9 (spell projectiles as NPCs). Lane npc_style13 owns
  * aiStyle 13 (anchored plants). Lane npc_style14 owns
  * aiStyle 14 (bats). Lane npc_style16 owns
  * aiStyle 16 (swim). Lane npc_style22 owns
@@ -35,6 +36,8 @@ int tr_npc_style5_supported_type(int32_t type);
 int tr_npc_style6_supported_type(int32_t type);
 
 int tr_npc_style8_supported_type(int32_t type);
+
+int tr_npc_style9_supported_type(int32_t type);
 
 int tr_npc_style13_supported_type(int32_t type);
 
@@ -69,6 +72,8 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style8(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style9(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style13(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

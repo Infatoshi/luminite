@@ -4,7 +4,7 @@
 #include "terraria/tick_sim.h"
 
 /*
- * VanillaAI_Inner dispatch for aiStyle 1, 2, 3, 5, 6, 7, 8, 13, 14, 16, 22, and 24.
+ * VanillaAI_Inner dispatch for aiStyle 1, 2, 3, 5, 6, 7, 8, 9, 13, 14, 16, 22, and 24.
  * Census: out/cs/tick/census-v1/ai_styles.json
  * style=1 method=AI_001_Slimes NPC.cs 13050-13052 / 45835-46424
  * style=2 method=AI_002_FloatingEye NPC.cs 13054-13057 / 39439-39758
@@ -13,6 +13,7 @@
  * style=6 method=AI_006_Worms NPC.cs 13781-13784 / 38311-39437
  * style=7 method=AI_007_TownEntities NPC.cs 13787-13789 / 39955-42169
  * style=8 method=inline NPC.cs 13791-14188
+ * style=9 method=inline NPC.cs 14190-14354
  * style=13 method=inline NPC.cs 14973-15203
  * style=14 method=inline NPC.cs 15205-15672
  * style=16 method=inline swim NPC.cs 15981-16306
@@ -38,6 +39,10 @@ int tr_npc_style8_supported_type(int32_t type);
 
 int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+int tr_npc_style9_supported_type(int32_t type);
+
+int tr_npc_ai_style_009(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
 int tr_npc_style13_supported_type(int32_t type);
 
 int tr_npc_ai_style_013(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
@@ -58,4 +63,3 @@ int tr_npc_style24_supported_type(int32_t type);
 
 int tr_npc_ai_style_024(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 #endif
-
