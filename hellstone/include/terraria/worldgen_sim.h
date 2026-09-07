@@ -87,7 +87,7 @@ enum {
     /* BirthdayParty.CelebratingNPCs. Guide tenth adds 4 whoAmI values. */
     TR_WG_CELEBRATING_NPCS_CAP = 16,
     /* Fixed preallocation covers hardened worlds through 8400 by 2400. */
-    TR_WG_LOAD_ARENA_BYTES = 512 * 1024 * 1024,
+    TR_WG_LOAD_ARENA_BYTES = 1024 * 1024 * 1024,
     TR_WG_HARDENED_MAX_TILES_X = 8400,
     TR_WG_HARDENED_MAX_TILES_Y = 2400,
     /* SurfaceMap.FromArea width = hiveWidth + 10, hiveWidth = 4 * BlockColumnCount,

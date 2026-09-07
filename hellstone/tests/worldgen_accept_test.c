@@ -980,7 +980,7 @@ static int test_block_calls_and_overflow_parse(void)
         "\"main\":{\"calls\":0,\"draws\":0,\"digest\":\"cbf29ce484222325\","
         "\"state\":\"26de7dd5e150edda\",\"blocks\":[]}}";
     char *many;
-    size_t cap = 2u * 1024u * 1024u;
+    size_t cap = 4u * 1024u * 1024u;
     size_t used = 0;
     int i;
     int w;
@@ -1016,7 +1016,7 @@ static int test_block_calls_and_overflow_parse(void)
 
     w = snprintf(many, cap,
                  "{\"schema_version\":1,\"pass_id\":0,\"pass_name\":\"X\","
-                 "\"block_calls\":4096,\"gen\":{\"calls\":67108864,\"draws\":67108864,"
+                 "\"block_calls\":4096,\"gen\":{\"calls\":134217728,\"draws\":134217728,"
                  "\"digest\":\"cbf29ce484222325\",\"state\":\"26de7dd5e150edda\","
                  "\"blocks\":[");
     CHECK(w > 0);
@@ -1041,14 +1041,14 @@ static int test_block_calls_and_overflow_parse(void)
     rc = tr_wg_accept_parse_sidecar_bytes(many, strlen(many), side, err);
     fclose(err);
     if (rc != TR_WG_ACCEPT_OK) {
-        fprintf(stderr, "FAIL 16384-block sidecar parse rc=%d err=%s\n", rc, buf);
+        fprintf(stderr, "FAIL cap-block sidecar parse rc=%d err=%s\n", rc, buf);
         free(side);
         free(many);
         return 1;
     }
     CHECK(side->gen.block_count == (size_t)TR_WG_ACCEPT_SIDECAR_BLOCK_CAP);
-    CHECK(side->gen.calls == 67108864ull);
-    CHECK(side->gen.blocks[16383].calls == 4096);
+    CHECK(side->gen.calls == 134217728ull);
+    CHECK(side->gen.blocks[TR_WG_ACCEPT_SIDECAR_BLOCK_CAP - 1].calls == 4096);
     free(side);
 
     w = snprintf(many, cap,

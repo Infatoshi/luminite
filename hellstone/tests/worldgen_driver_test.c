@@ -185,7 +185,7 @@ static int test_stream_split(void)
     tr_rng_stream_t main_s;
     tr_unified_random_t fresh;
     int32_t i;
-    CHECK((size_t)TR_WG_LOAD_ARENA_BYTES == (size_t)512 * 1024u * 1024u);
+    CHECK((size_t)TR_WG_LOAD_ARENA_BYTES == (size_t)1024 * 1024u * 1024u);
     tr_rng_stream_init(&gen, TR_RNG_STREAM_GEN);
     tr_rng_stream_init(&main_s, TR_RNG_STREAM_MAIN);
     tr_rng_stream_seed(&gen, 12345);

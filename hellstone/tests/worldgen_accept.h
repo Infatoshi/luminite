@@ -17,15 +17,16 @@ enum {
     TR_WG_ACCEPT_HEX64_LEN = 16,
     /* Schema version 1 independently fixes calls per block at this literal. */
     TR_WG_ACCEPT_BLOCK_CALLS = 4096,
-    /* Validated fixed sidecar block capacity. Larger sidecars are overflow. */
-    TR_WG_ACCEPT_SIDECAR_BLOCK_CAP = 16384,
+    /* Validated fixed sidecar block capacity. Larger sidecars are overflow.
+     * Large-world Jungle / Mushroom Patches exceed 16384 blocks. */
+    TR_WG_ACCEPT_SIDECAR_BLOCK_CAP = 32768,
     TR_WG_ACCEPT_PASS_NAME_CAP = 128
 };
 
 _Static_assert(TR_WG_ACCEPT_BLOCK_CALLS == 4096,
                "schema version 1 block_calls stays 4096");
-_Static_assert(TR_WG_ACCEPT_SIDECAR_BLOCK_CAP == 16384,
-               "validated sidecar block capacity is 16384");
+_Static_assert(TR_WG_ACCEPT_SIDECAR_BLOCK_CAP == 32768,
+               "validated sidecar block capacity is 32768");
 
 typedef struct {
     uint64_t calls;
