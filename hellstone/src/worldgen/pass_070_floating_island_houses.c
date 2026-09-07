@@ -10,6 +10,8 @@
 #include "terraria/rng_stream.h"
 #include "terraria/world.h"
 #include "terraria/worldgen_buried_chest.h"
+#include "terraria/worldgen_grow_tree.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/tile_query.h"
 
@@ -494,12 +496,39 @@ static int island_house(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc < 0)
         return rc;
 
-    /* WorldGen.cs 58818-58830:
-     * if (islandStyle != 1) return;
-     * GrowPalmTree is not yet ported. Fail closed on desert island style. */
-    if (island_style == 1)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs 58815-58830. */
+    if (island_style != 1)
+        return TR_WG_OK;
+    {
+        int32_t num26;
+        int32_t num27;
+        int grown;
 
+        num26 = tr_rng_next_range(&sim->gen_rand, 3, 6, SITE_P70_PALM_COUNT);
+        for (num27 = 0; num27 < 100000; num27 = cs_add(num27, 1)) {
+            int32_t num28;
+            int32_t num29;
+            size_t id;
+
+            num28 = cs_add(i, tr_rng_next_range(&sim->gen_rand, -50, 51,
+                                                SITE_P70_PALM_X));
+            num29 = cs_add(num10, tr_rng_next_range(&sim->gen_rand, -10, 21,
+                                                    SITE_P70_PALM_Y));
+            if (!in_array(w, num28, num29))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, num28, num29);
+            if (!active_at(w, id)) {
+                rc = tr_worldgen_grow_palm_tree(sim, num28, cs_add(num29, 1),
+                                                &grown);
+                if (rc != TR_WG_OK)
+                    return rc;
+                if (active_at(w, id))
+                    num26 = cs_sub(num26, 1);
+            }
+            if (num26 <= 0)
+                break;
+        }
+    }
     return TR_WG_OK;
 }
 
