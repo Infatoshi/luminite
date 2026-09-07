@@ -1395,3 +1395,49 @@ native type E tape runner with idle-64 exact at about 24 ticks/s; the
 NPC.SpawnNPC port as an `npc-spawn` phase, which is what the longer tapes
 stopped on at tick 109), lanes for NPC styles 8, 13, 22 and explosive
 projectiles, and the drunk-world and for-the-worthy secret seeds.
+
+## 2026-09-08 (later): waves 19 and 20, tape runner and NPC spawning
+
+Promoted 69184ac (wave 19) and ffb4d59 (wave 20). Each went through an
+independent gate run in the integrator tree before the cherry-pick onto
+canonical: every tick-accept lane target, the seven step confs,
+tick-rewrite-check, both tape targets, the full test suite, and the serial
+prefix [0,107) on all five worlds (standard, crimson, medium, large,
+celebrationmk10).
+
+Tick (type B). Wave 19 added NPC AI styles 16 (swimming) and 24 (birds) and
+projectile AI styles 2 (thrown), 5 (falling stars) and 14 (ground
+projectiles). Wave 20 added NPC AI styles 8 (casters; the caster shot goes
+through a shared Projectile.NewProjectile slot helper in
+src/projectile/projectile_new.c, and NPC.ScaleStats now skips the damage
+scaling for ProjectileNPC types whose lifeMax is at most 5, which the
+integrator gate caught on the Dark Caster cast fixture), 13 (anchored
+plants) and 22 (hovering fighters). Twenty-three tick lane targets now pass
+under the 2 s budget, the slowest conf at 1.4 s wall.
+
+Tick (type E). The native tape runner (src/tick/tick_in_world.c,
+tests/tick_tape.c) replays a captured input tape against the shared tick
+world and compares the per-tick digests. tick-tape-e1 (idle-64) is exact at
+about 26 ticks per second; the longer tapes in tick-tape-e0 (idle-4096,
+walk-right-256, jump-256) match through tick 108 and stop at tick 109 where
+NPC.SpawnNPC picks from the day surface spawn table (NPC.cs 63862), which
+is still fail-closed on canonical. NPC.SpawnNPC itself is ported as the
+`npc-spawn` phase (src/npc/spawn_npc.c) with its own lane target; the tape
+lane that ports the spawn table is in flight.
+
+Harness. Three strip patches were added to the private series: 0045 (the
+npc-spawn phase and the scenario spawn keys), 0046 (Step pre_repeat) and
+0047 (`buff = type:time` for the player buff lane). Two of the three came
+from lanes editing the C# harness in place without saying so in their
+report; the tick_source_sha256 in fixture manifests moved 0748745c to
+615874eb to 8ebb7185 to 66495517 as a result, so a fixture manifest whose
+sha does not match the current harness is the sign to look for. The strip
+series is kept on the Mac, Anvil and gamer, not in git.
+
+In flight: wave 21 (NPC styles 9, 18, 26; projectile style 16 explosives;
+the Player.UpdateBuffs, life regen, mana regen and immunity sub-phases),
+projectile style 29 (gem staff bolts, green in its lane), lanes for NPC
+styles 39, 40, 66, 114 and projectile styles 8, 17, 18, the day-surface
+spawn table for the long tapes, and the drunk-world and for-the-worthy
+secret seeds (drunk has 32, 43, 45, 47, 48, 66, 69, 70 exact in isolation
+and is chasing a pass 32 frame mismatch on the serial prefix).
