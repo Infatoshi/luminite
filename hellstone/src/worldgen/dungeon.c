@@ -6,6 +6,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 #include "terraria/worldgen_dungeon_rooms.h"
@@ -257,6 +258,19 @@ static int dungeon_place_tile_door(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return TR_WG_ERR_RANGE;
     if (!(empty || !solid_num))
         return TR_WG_OK;
+    /* WorldGen.PlaceTile 42988-42991: ResetsHalfBrickPlacementAttempt[10]
+     * zeros frames on the call cell before PlaceDoor, even if both
+     * hanging/standing door slots then fail. getGoodWorldGen flips
+     * DungeonEnt facing (25404), so the door cell can be a leftover
+     * inactive brick. */
+    if (tr_tile_sets_resets_half_brick_placement_attempt(TR_DUNGEON_DOOR)
+        && (!tr_dungeon_active(w, id)
+            || !tr_tile_sets_main_tile_frame_important(
+                   (int32_t)w->tile_type[id]))) {
+        w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+        w->state[id].frame_y = 0;
+        w->state[id].frame_x = 0;
+    }
     {
         size_t up1;
         size_t up2;
