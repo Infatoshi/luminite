@@ -300,8 +300,12 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * is 1x classic; tick fixtures currently spawn with 0x enemy life/damage
      * /money/knock, then clamp lifeMax to 6. Infer from an already-spawned
      * NPC when one exists (worm segments). Empty-world SpawnNPC has no
-     * sample, so apply the same 0x the fixtures capture. */
-    if (npc->life_max <= 5 || npc->damage == 0 || npc->friendly || npc->town_npc)
+     * sample, so apply the same 0x the fixtures capture.
+     * NeedsExpertScaling (ProjectileNPC plus Moon Lord parts) continues
+     * even when lifeMax <= 5. NPC.cs 11692, NPCID.cs 5239. */
+    if (!(npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type))
+        && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
+            || npc->town_npc))
         return;
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP)
@@ -333,6 +337,16 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dmg_mul = 0.0f;
         money_mul = 0.0f;
         knock_mul = 0.0f;
+    }
+    /* ScaleStats_UseStrengthMultiplier skips lifeMax and value for
+     * ProjectileNPC. NPC.cs 11745-11767. Clamp to 6 also skips them.
+     * NPC.cs 11730. ScaleStats_ApplyGameMode does the same for lifeMax
+     * and value (NPC.cs 11863-11866) while still scaling damage. */
+    if (npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type)) {
+        npc->damage = (int32_t)((float)npc->damage * dmg_mul);
+        npc->def_damage = npc->damage;
+        npc->life = npc->life_max;
+        return;
     }
     npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
     npc->damage = (int32_t)((float)npc->damage * dmg_mul);

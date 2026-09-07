@@ -1,0 +1,332 @@
+/* Projectile.NewProjectile slot choice and SetDefaults via the generated table.
+ * Oracle: Projectile.cs 9159-9378. Register only types a fixture reaches. */
+
+#include "terraria/projectile/projectile.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/tables/proj_sets.h"
+#include "terraria/tables/projectile_defaults.h"
+
+#include <string.h>
+
+int tr_projectile_new_supported_type(int32_t type)
+{
+    /* AI_008 casters 24/32 spawn spell NPCs, not projectiles. */
+    (void)type;
+    return 0;
+}
+
+static int32_t i32_sat(int64_t v)
+{
+    if (v > 2147483647LL)
+        return 2147483647;
+    if (v < (-2147483647LL - 1))
+        return (int32_t)(-2147483647LL - 1);
+    return (int32_t)v;
+}
+
+static uint8_t u8_from_i64(int64_t v)
+{
+    if (v < 0)
+        return 0;
+    if (v > 255)
+        return 255;
+    return (uint8_t)v;
+}
+
+static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                              int32_t type)
+{
+    uint32_t i;
+    uint32_t n;
+
+    if (!tr_projectile_defaults_contains(type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented SetDefaults type=%d Projectile.cs 9159",
+                                (int)type);
+
+    memset(proj, 0, sizeof(*proj));
+    proj->active = tr_projectile_defaults_active(type) ? 1u : 0u;
+    proj->direction = i32_sat(tr_projectile_defaults_direction(type));
+    proj->entity_id = tr_projectile_defaults_entityId(type);
+    proj->height = i32_sat(tr_projectile_defaults_height(type));
+    proj->honey_wet = tr_projectile_defaults_honeyWet(type) ? 1u : 0u;
+    proj->lava_wet = tr_projectile_defaults_lavaWet(type) ? 1u : 0u;
+    proj->old_direction = i32_sat(tr_projectile_defaults_oldDirection(type));
+    proj->old_position.x = tr_projectile_defaults_oldPosition_x(type);
+    proj->old_position.y = tr_projectile_defaults_oldPosition_y(type);
+    proj->old_velocity.x = tr_projectile_defaults_oldVelocity_x(type);
+    proj->old_velocity.y = tr_projectile_defaults_oldVelocity_y(type);
+    proj->position.x = tr_projectile_defaults_position_x(type);
+    proj->position.y = tr_projectile_defaults_position_y(type);
+    proj->shimmer_wet = tr_projectile_defaults_shimmerWet(type) ? 1u : 0u;
+    proj->velocity.x = tr_projectile_defaults_velocity_x(type);
+    proj->velocity.y = tr_projectile_defaults_velocity_y(type);
+    proj->wet = tr_projectile_defaults_wet(type) ? 1u : 0u;
+    proj->wet_count = u8_from_i64(tr_projectile_defaults_wetCount(type));
+    proj->who_am_i = i32_sat(tr_projectile_defaults_whoAmI(type));
+    proj->width = i32_sat(tr_projectile_defaults_width(type));
+    proj->whip_points_for_collision =
+        i32_sat(tr_projectile_defaults_WhipPointsForCollision_count(type));
+    proj->whip_settings.range_multiplier =
+        tr_projectile_defaults_WhipSettings_RangeMultiplier(type);
+    proj->whip_settings.segments =
+        i32_sat(tr_projectile_defaults_WhipSettings_Segments(type));
+    proj->armor_penetration = i32_sat(tr_projectile_defaults__armorPenetration(type));
+    proj->crit = i32_sat(tr_projectile_defaults__crit(type));
+    proj->ai_style = i32_sat(tr_projectile_defaults_aiStyle(type));
+    proj->alpha = i32_sat(tr_projectile_defaults_alpha(type));
+    proj->applies_immunity_time_on_single_hits =
+        tr_projectile_defaults_appliesImmunityTimeOnSingleHits(type) ? 1u : 0u;
+    proj->arrow = tr_projectile_defaults_arrow(type) ? 1u : 0u;
+    proj->banner_id_to_respond_to =
+        i32_sat(tr_projectile_defaults_bannerIdToRespondTo(type));
+    proj->bobber = tr_projectile_defaults_bobber(type) ? 1u : 0u;
+    proj->cold_damage = tr_projectile_defaults_coldDamage(type) ? 1u : 0u;
+    proj->counterweight = tr_projectile_defaults_counterweight(type) ? 1u : 0u;
+    proj->damage = i32_sat(tr_projectile_defaults_damage(type));
+    proj->decides_manual_fall_through =
+        tr_projectile_defaults_decidesManualFallThrough(type) ? 1u : 0u;
+    proj->extra_updates = i32_sat(tr_projectile_defaults_extraUpdates(type));
+    proj->frame = i32_sat(tr_projectile_defaults_frame(type));
+    proj->frame_counter = i32_sat(tr_projectile_defaults_frameCounter(type));
+    proj->friendly = tr_projectile_defaults_friendly(type) ? 1u : 0u;
+    proj->gfx_off_y = tr_projectile_defaults_gfxOffY(type);
+    proj->glow_mask = (int16_t)i32_sat(tr_projectile_defaults_glowMask(type));
+    proj->hide = tr_projectile_defaults_hide(type) ? 1u : 0u;
+    proj->hostile = tr_projectile_defaults_hostile(type) ? 1u : 0u;
+    proj->id_static_npc_hit_cooldown =
+        i32_sat(tr_projectile_defaults_idStaticNPCHitCooldown(type));
+    proj->identity = i32_sat(tr_projectile_defaults_identity(type));
+    proj->ignore_water = tr_projectile_defaults_ignoreWater(type) ? 1u : 0u;
+    proj->is_a_preview_dummy = tr_projectile_defaults_isAPreviewDummy(type) ? 1u : 0u;
+    proj->knock_back = tr_projectile_defaults_knockBack(type);
+    proj->light = tr_projectile_defaults_light(type);
+    proj->local_npc_hit_cooldown =
+        i32_sat(tr_projectile_defaults_localNPCHitCooldown(type));
+    proj->manual_direction_change =
+        tr_projectile_defaults_manualDirectionChange(type) ? 1u : 0u;
+    proj->max_penetrate = i32_sat(tr_projectile_defaults_maxPenetrate(type));
+    proj->minion = tr_projectile_defaults_minion(type) ? 1u : 0u;
+    proj->minion_pos = i32_sat(tr_projectile_defaults_minionPos(type));
+    proj->minion_slots = tr_projectile_defaults_minionSlots(type);
+    proj->net_important = tr_projectile_defaults_netImportant(type) ? 1u : 0u;
+    proj->net_spam = i32_sat(tr_projectile_defaults_netSpam(type));
+    proj->net_update = tr_projectile_defaults_netUpdate(type) ? 1u : 0u;
+    proj->net_update2 = tr_projectile_defaults_netUpdate2(type) ? 1u : 0u;
+    proj->no_drop_item = tr_projectile_defaults_noDropItem(type) ? 1u : 0u;
+    proj->no_enchantment_visuals =
+        tr_projectile_defaults_noEnchantmentVisuals(type) ? 1u : 0u;
+    proj->no_enchantments = tr_projectile_defaults_noEnchantments(type) ? 1u : 0u;
+    proj->npc_proj = tr_projectile_defaults_npcProj(type) ? 1u : 0u;
+    proj->num_hits = i32_sat(tr_projectile_defaults_numHits(type));
+    proj->num_updates = i32_sat(tr_projectile_defaults_numUpdates(type));
+    proj->original_damage = i32_sat(tr_projectile_defaults_originalDamage(type));
+    proj->originated_from_activable_tile =
+        tr_projectile_defaults_originatedFromActivableTile(type) ? 1u : 0u;
+    proj->owner = i32_sat(tr_projectile_defaults_owner(type));
+    proj->owner_hit_check = tr_projectile_defaults_ownerHitCheck(type) ? 1u : 0u;
+    proj->owner_hit_check_distance =
+        tr_projectile_defaults_ownerHitCheckDistance(type);
+    proj->penetrate = i32_sat(tr_projectile_defaults_penetrate(type));
+    proj->proj_u_uid = i32_sat(tr_projectile_defaults_projUUID(type));
+    proj->reflected = tr_projectile_defaults_reflected(type) ? 1u : 0u;
+    proj->restrike_delay = i32_sat(tr_projectile_defaults_restrikeDelay(type));
+    proj->rotation = tr_projectile_defaults_rotation(type);
+    proj->scale = tr_projectile_defaults_scale(type);
+    proj->sentry = tr_projectile_defaults_sentry(type) ? 1u : 0u;
+    proj->should_fall_through =
+        tr_projectile_defaults_shouldFallThrough(type) ? 1u : 0u;
+    proj->sound_delay = i32_sat(tr_projectile_defaults_soundDelay(type));
+    proj->sprite_direction = i32_sat(tr_projectile_defaults_spriteDirection(type));
+    proj->step_speed = tr_projectile_defaults_stepSpeed(type);
+    proj->stops_dealing_damage_after_penetrate_hits =
+        tr_projectile_defaults_stopsDealingDamageAfterPenetrateHits(type) ? 1u : 0u;
+    proj->tile_collide = tr_projectile_defaults_tileCollide(type) ? 1u : 0u;
+    proj->time_left = i32_sat(tr_projectile_defaults_timeLeft(type));
+    proj->trap = tr_projectile_defaults_trap(type) ? 1u : 0u;
+    proj->type = i32_sat(tr_projectile_defaults_type(type));
+    proj->uses_id_static_npc_immunity =
+        tr_projectile_defaults_usesIDStaticNPCImmunity(type) ? 1u : 0u;
+    proj->uses_local_npc_immunity =
+        tr_projectile_defaults_usesLocalNPCImmunity(type) ? 1u : 0u;
+    proj->uses_owner_melee_hit_cd =
+        tr_projectile_defaults_usesOwnerMeleeHitCD(type) ? 1u : 0u;
+
+    n = (uint32_t)tr_projectile_defaults_ai_count(type);
+    if (n > 3)
+        n = 3;
+    for (i = 0; i < n; i++)
+        proj->ai[i] = tr_projectile_defaults_ai_at(type, (int32_t)i);
+    n = (uint32_t)tr_projectile_defaults_localAI_count(type);
+    if (n > 3)
+        n = 3;
+    for (i = 0; i < n; i++)
+        proj->local_ai[i] = tr_projectile_defaults_localAI_at(type, (int32_t)i);
+    n = (uint32_t)tr_projectile_defaults_localNPCImmunity_count(type);
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++)
+        proj->local_npc_immunity[i] =
+            i32_sat(tr_projectile_defaults_localNPCImmunity_at(type, (int32_t)i));
+    n = (uint32_t)tr_projectile_defaults_oldPos_count(type);
+    if (n > 10)
+        n = 10;
+    for (i = 0; i < n; i++) {
+        proj->old_pos[i].x = tr_projectile_defaults_oldPos_x(type, (int32_t)i);
+        proj->old_pos[i].y = tr_projectile_defaults_oldPos_y(type, (int32_t)i);
+    }
+    n = (uint32_t)tr_projectile_defaults_oldRot_count(type);
+    if (n > 10)
+        n = 10;
+    for (i = 0; i < n; i++)
+        proj->old_rot[i] = tr_projectile_defaults_oldRot_at(type, (int32_t)i);
+    n = (uint32_t)tr_projectile_defaults_oldSpriteDirection_count(type);
+    if (n > 10)
+        n = 10;
+    for (i = 0; i < n; i++)
+        proj->old_sprite_direction[i] =
+            i32_sat(tr_projectile_defaults_oldSpriteDirection_at(type, (int32_t)i));
+    n = (uint32_t)tr_projectile_defaults_playerImmune_count(type);
+    if (n > 255)
+        n = 255;
+    for (i = 0; i < n; i++)
+        proj->player_immune[i] =
+            i32_sat(tr_projectile_defaults_playerImmune_at(type, (int32_t)i));
+
+    if (tr_tick_sim_intern(sim, "", 0, &proj->misc_text) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "SetDefaults miscText intern Projectile.cs 9159");
+    if (tr_tick_sim_intern(sim, "", 0, &proj->name_override) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "SetDefaults nameOverride intern Projectile.cs 9159");
+    return TR_TICK_OK;
+}
+
+int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                      int32_t type, int32_t damage, float knock_back,
+                      int32_t owner, float ai0, float ai1, float ai2,
+                      int32_t *out_slot)
+{
+    int32_t i;
+    int32_t num;
+    int32_t n;
+    tr_tick_projectile_t *proj;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int wet;
+    int rc;
+
+    if (!sim || !out_slot)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "NewProjectile has no sim");
+    if (owner == -1)
+        owner = sim->world.my_player;
+    if (!tr_projectile_new_supported_type(type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NewProjectile type=%d Projectile.cs 9159",
+                                (int)type);
+
+    n = sim->projectile_count;
+    if (n > 1000)
+        n = 1000;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP)
+        n = TR_TICK_SIM_PROJECTILE_CAP;
+    num = 1000;
+    for (i = 0; i < 1000 && i < n; i++) {
+        if (!sim->projectiles[i].active) {
+            num = i;
+            break;
+        }
+    }
+    if (num == 1000)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindOldestProjectile Projectile.cs 9173");
+    if (num >= TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "NewProjectile slot %d", num);
+    if (num >= sim->projectile_count)
+        sim->projectile_count = num + 1;
+
+    proj = &sim->projectiles[num];
+    rc = apply_set_defaults(sim, proj, type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    proj->position.x = x - (float)proj->width * 0.5f;
+    proj->position.y = y - (float)proj->height * 0.5f;
+    proj->owner = owner;
+    proj->velocity.x = vx;
+    proj->velocity.y = vy;
+    proj->damage = damage;
+    proj->knock_back = knock_back;
+    proj->identity = num;
+    proj->gfx_off_y = 0.0f;
+    proj->step_speed = 1.0f;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = &sim->ck->world;
+    ctx.max_tiles_x = sim->world.max_tiles_x;
+    ctx.max_tiles_y = sim->world.max_tiles_y;
+    pos.x = proj->position.x;
+    pos.y = proj->position.y;
+    wet = tr_collision_wet_collision(&ctx, pos, proj->width, proj->height);
+    if (wet < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "NewProjectile WetCollision Projectile.cs 9187");
+    proj->wet = wet ? 1u : 0u;
+    if (proj->ignore_water)
+        proj->wet = 0;
+    proj->honey_wet = ctx.honey ? 1u : 0u;
+    proj->shimmer_wet = ctx.shimmer ? 1u : 0u;
+    if (owner < 0 || owner >= 256)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "NewProjectile owner %d Projectile.cs 9193", owner);
+    sim->world.projectile_identity[owner][num] = num;
+
+    if (proj->ai_style == 1) {
+        while (proj->velocity.x >= 16.0f || proj->velocity.x <= -16.0f
+               || proj->velocity.y >= 16.0f || proj->velocity.y < -16.0f) {
+            proj->velocity.x *= 0.97f;
+            proj->velocity.y *= 0.97f;
+        }
+    }
+    if (owner == sim->world.my_player) {
+        switch (type) {
+        case 206:
+        case 335:
+        case 358:
+        case 406:
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented NewProjectile ai roll Projectile.cs 9206");
+        default:
+            proj->ai[0] = ai0;
+            proj->ai[1] = ai1;
+            proj->ai[2] = ai2;
+            break;
+        }
+    }
+    if (type == 434)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NewProjectile type 434 Projectile.cs 9227");
+    if (type > 0 && type < TR_PROJ_SETS_COUNT) {
+        if (tr_proj_sets_needs_uuid(type))
+            proj->proj_u_uid = proj->identity;
+        if (tr_proj_sets_stardust_dragon(type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented StardustDragon NewProjectile Projectile.cs 9236");
+        if (owner == sim->world.my_player && tr_proj_sets_is_agolf_ball(type)
+            && damage <= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented golf ball cap Projectile.cs 9250");
+    }
+    if (owner == sim->world.my_player) {
+        if (type == 28 || type == 516 || type == 519 || type == 29 || type == 470
+            || type == 637 || type == 30 || type == 517 || type == 37
+            || type == 773 || type == 75 || type == 133 || type == 136
+            || type == 139)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented NewProjectile timeLeft Projectile.cs 9268");
+    }
+    if (type == 249)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NewProjectile type 249 frame Projectile.cs 9367");
+    *out_slot = num;
+    return TR_TICK_OK;
+}

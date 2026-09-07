@@ -22,18 +22,18 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c
 NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
-	src/npc/ai_style_007.c src/npc/ai_style_014.c src/npc/ai_style_016.c \
+	src/npc/ai_style_007.c src/npc/ai_style_008.c src/npc/ai_style_014.c src/npc/ai_style_016.c \
 	src/npc/ai_style_024.c src/npc/npc_collision.c src/npc/npc_new.c \
 	src/npc/spawn_npc.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_005.c \
-	src/projectile/ai_style_014.c
+	src/projectile/ai_style_014.c src/projectile/projectile_new.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
 	src/tables/item_defaults.c src/tables/item_sets.c src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
 TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c \
-	src/tables/npc_defaults.c
+	src/tables/npc_defaults.c src/tables/projectile_defaults.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
 TICK_INC := -Isrc/tick -Isrc/collision -Isrc/world
 # Lane asan recipes compile generated table bit helpers in one cc command.
@@ -66,6 +66,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style5.mk
 -include tick/npc-style6.mk
 -include tick/npc-style7.mk
+-include tick/npc-style8.mk
 -include tick/npc-style14.mk
 -include tick/npc-style16.mk
 -include tick/npc-style24.mk
