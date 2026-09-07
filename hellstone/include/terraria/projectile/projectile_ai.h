@@ -64,6 +64,18 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 17 (ProjAIStyleID.GraveMarker).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=17
+ * method=inline. Projectile.cs 18859-18901 and OnTileCollide 14912-14917.
+ * This lane names Tombstone (43) and the other grave markers 201-205,
+ * 527-531.
+ */
+int tr_projectile_ai_style_017(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_017_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 29 (ProjAIStyleID.GemStaffBolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=29
  * method=inline. Projectile.cs 19631-19812 and Kill 54648-54658.

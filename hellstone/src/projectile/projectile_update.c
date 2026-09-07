@@ -137,6 +137,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_014(sim, proj);
     if (proj->ai_style == 16)
         return tr_projectile_ai_style_016(sim, proj);
+    if (proj->ai_style == 17)
+        return tr_projectile_ai_style_017(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1381,7 +1383,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
-               && !tr_projectile_style3_supported_type(proj->type)) {
+               && !tr_projectile_style3_supported_type(proj->type)
+               && !tr_projectile_style17_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -1399,6 +1402,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 24 && proj->type != 50
                    && !tr_projectile_style3_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
+                   && !tr_projectile_style17_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -2012,6 +2016,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->alpha = 255;
                     proj->time_left = 3;
                 }
+            } else if (proj->ai_style == 17) {
+                rc = tr_projectile_ai_style_017_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+
             } else if (proj->ai_style == 99 || proj->ai_style == 54
                 || proj->ai_style == 33 || proj->ai_style == 8
                 || proj->ai_style == 61
