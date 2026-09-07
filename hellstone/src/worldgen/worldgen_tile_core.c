@@ -4391,6 +4391,28 @@ static int check_on_table_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int3
     return tr_worldgen_kill_tile_basic(sim, x, y);
 }
 
+/* Chest.CanDestroyChest: true if no chest or the slot has no items. */
+static int chest_slot_empty(const tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t ci;
+    int32_t it;
+
+    if (sim->chests == NULL)
+        return 1;
+    for (ci = 0; ci < TR_WG_CHEST_CAP; ci++) {
+        const tr_worldgen_chest_slot_t *ch = &sim->chests->chests[ci];
+
+        if (!ch->occupied || ch->x != x || ch->y != y)
+            continue;
+        for (it = 0; it < TR_WG_CHEST_ITEMS; it++) {
+            if (ch->item[it].type > 0 && ch->item[it].stack > 0)
+                return 0;
+        }
+        return 1;
+    }
+    return 1;
+}
+
 /* WorldGen.cs 41735-41775 CheckChest */
 static int check_chest(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -4432,43 +4454,44 @@ static int check_chest(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
         if (!in_array(w, k, num2 + 2))
             return TR_WG_ERR_UNIMPLEMENTED;
         id = tr_tile_id(w, k, num2 + 2);
-        if (!active_at(w, id) || !tr_worldgen_tbl_solid((int32_t)w->tile_type[id]))
+        /* WorldGen.cs 41767: floor failure is gated on Chest.CanDestroyChest. */
+        if ((!active_at(w, id)
+             || !tr_worldgen_tbl_solid((int32_t)w->tile_type[id]))
+            && chest_slot_empty(sim, num, num2))
             flag = 1;
     }
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 41775-41788. DestroyChest only clears an empty slot. */
+    /* WorldGen.cs 41775-41788 plus KillTile 46516-46518
+     * CheckTileBreakability2_ShouldTileSurvive: a filled chest keeps its
+     * tiles. DestroyChest only clears an empty slot. */
     sim->destroy_object = true;
-    if (sim->chests != NULL) {
-        int32_t ci;
+    {
+        int empty = chest_slot_empty(sim, num, num2);
 
-        for (ci = 0; ci < TR_WG_CHEST_CAP; ci++) {
-            tr_worldgen_chest_slot_t *ch = &sim->chests->chests[ci];
-            int empty = 1;
-            int32_t it;
+        if (sim->chests != NULL && empty) {
+            int32_t ci;
 
-            if (!ch->occupied || ch->x != num || ch->y != num2)
-                continue;
-            for (it = 0; it < TR_WG_CHEST_ITEMS; it++) {
-                if (ch->item[it].type > 0 && ch->item[it].stack > 0) {
-                    empty = 0;
-                    break;
-                }
-            }
-            if (empty) {
+            for (ci = 0; ci < TR_WG_CHEST_CAP; ci++) {
+                tr_worldgen_chest_slot_t *ch = &sim->chests->chests[ci];
+
+                if (!ch->occupied || ch->x != num || ch->y != num2)
+                    continue;
                 memset(ch, 0, sizeof(*ch));
                 ch->occupied = 0;
+                break;
             }
-            break;
         }
-    }
-    for (k = num; k < num + 2; k++) {
-        for (l = num2; l < num2 + 3; l++) {
-            int krc = kill_type_cell(sim, k, l, type);
+        if (empty) {
+            for (k = num; k < num + 2; k++) {
+                for (l = num2; l < num2 + 3; l++) {
+                    int krc = kill_type_cell(sim, k, l, type);
 
-            if (krc < 0)
-                return restore_destroy_object(sim, krc);
+                    if (krc < 0)
+                        return restore_destroy_object(sim, krc);
+                }
+            }
         }
     }
     sim->destroy_object = false;
