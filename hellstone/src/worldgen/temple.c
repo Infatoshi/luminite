@@ -1659,9 +1659,9 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         if (rc != TR_WG_OK)
             return rc;
     }
-    /* WorldGen.cs 21092-21095: drunk or getGoodWorldGen triples room count. */
+    /* WorldGen.cs 21092-21097: drunkWorldGen else if getGoodWorldGen, both *3. */
     if (sim->identity.drunk || sim->identity.for_the_worthy)
-        num2 *= 3;
+        num2 = cs_mul(num2, 3);
     if (num2 < 0 || num2 > TR_TEMPLE_ROOM_CAP)
         return TR_WG_ERR_OVERFLOW;
     num3 = 1;
@@ -2606,6 +2606,9 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     if (rc != TR_WG_OK)
         return rc;
     num99 *= 1.0 + (double)scaled * 0.01;
+    /* WorldGen.cs 21650-21651. */
+    if (sim->identity.drunk)
+        num99 *= 1.5;
     num100 = 0;
     while (num99 > 0.0) {
         int32_t num101;
@@ -2728,6 +2731,15 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                     return rc;
                                 w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
                                 set_active(w, aid, 1);
+                                /* WorldGen.cs 21693-21696. */
+                                if (sim->identity.drunk) {
+                                    rc = tile_id_ok(sim, num107,
+                                                    cs_sub(num108, 2), &aid);
+                                    if (rc != TR_WG_OK)
+                                        return rc;
+                                    w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
+                                    set_active(w, aid, 1);
+                                }
                             } else {
                                 rc = tile_id_ok(sim, num107, cs_add(num108, 1),
                                                 &aid);
@@ -2735,6 +2747,15 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                     return rc;
                                 w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
                                 set_active(w, aid, 1);
+                                /* WorldGen.cs 21701-21704. */
+                                if (sim->identity.drunk) {
+                                    rc = tile_id_ok(sim, num107,
+                                                    cs_add(num108, 2), &aid);
+                                    if (rc != TR_WG_OK)
+                                        return rc;
+                                    w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
+                                    set_active(w, aid, 1);
+                                }
                             }
                             num105 = cs_add(num105, 1);
                             if (num105 > 1)
@@ -2833,6 +2854,15 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                     return rc;
                                 w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
                                 set_active(w, aid, 1);
+                                /* WorldGen.cs 21751-21754. */
+                                if (sim->identity.drunk) {
+                                    rc = tile_id_ok(sim, cs_sub(num114, 2),
+                                                    num115, &aid);
+                                    if (rc != TR_WG_OK)
+                                        return rc;
+                                    w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
+                                    set_active(w, aid, 1);
+                                }
                             } else {
                                 rc = tile_id_ok(sim, cs_add(num114, 1), num115,
                                                 &aid);
@@ -2840,6 +2870,16 @@ int tr_worldgen_make_temple(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                     return rc;
                                 w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
                                 set_active(w, aid, 1);
+                                /* WorldGen.cs 21759-21762: oracle writes
+                                 * num116-2 on both drunk extras. */
+                                if (sim->identity.drunk) {
+                                    rc = tile_id_ok(sim, cs_sub(num114, 2),
+                                                    num115, &aid);
+                                    if (rc != TR_WG_OK)
+                                        return rc;
+                                    w->tile_type[aid] = (uint16_t)TR_TILE_WOODEN_SPIKE;
+                                    set_active(w, aid, 1);
+                                }
                             }
                             num112 = cs_add(num112, 1);
                             if (num112 > 1)
