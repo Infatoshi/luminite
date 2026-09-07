@@ -349,9 +349,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_024_granite(&sim, ws), TR_WG_ERR_UNIMPLEMENTED,
               "remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_024_granite(&sim, ws), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk");
     free(ws);
     teardown(&sim, &world);
 }

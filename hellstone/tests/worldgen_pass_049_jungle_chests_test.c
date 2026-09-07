@@ -623,10 +623,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_049_jungle_chests(&sim, &ws),
               TR_WG_ERR_UNIMPLEMENTED, "remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_049_jungle_chests(&sim, &ws),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk");
-    sim.identity.drunk = false;
     sim.identity.not_the_bees = true;
     check_i32(tr_worldgen_pass_049_jungle_chests(&sim, &ws),
               TR_WG_ERR_UNIMPLEMENTED, "not_the_bees");

@@ -325,7 +325,7 @@ static int test_pre_mutation_secret_flags(void)
         uint64_t gen0;
         int rc;
 
-        if (flags[i] == 3)
+        if (flags[i] == 3 || flags[i] == 1)
             continue;
         CHECK(setup(&sim, &world) == 0);
         fill_ground_split(&world, SURF_Y, WORLD_W, TR_TILE_STONE, TR_TILE_STONE);

@@ -131,7 +131,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)
@@ -297,7 +297,43 @@ static int scan_jungle_snow(tr_worldgen_sim_t *sim, int32_t *jung_lo,
     return TR_WG_OK;
 }
 
-/* WorldGen.cs 8282-8348 / 8483-8537 standard (non-drunk, non-remix). */
+static int pick_evil_center(tr_worldgen_sim_t *sim, int32_t num785,
+                            int crimson_branch, int32_t *center)
+{
+    int32_t max_x;
+    int32_t half;
+    int32_t lo;
+    int32_t hi;
+    int rc;
+
+    max_x = sim->identity.max_tiles_x;
+    if (!sim->identity.drunk)
+        return next_range_or_throw(&sim->gen_rand, num785,
+                                   cs_sub(max_x, num785), SITE_P30_X, center);
+    rc = conv_i32((double)max_x * 0.5, &half);
+    if (rc != TR_WG_OK)
+        return rc;
+    /* WorldGen.cs 8286-8288 crimson, 8487 corruption: crimsonLeft half. */
+    if (crimson_branch) {
+        if (sim->crimson_left) {
+            lo = num785;
+            hi = half;
+        } else {
+            lo = half;
+            hi = cs_sub(max_x, num785);
+        }
+    } else if (sim->crimson_left) {
+        lo = half;
+        hi = cs_sub(max_x, num785);
+    } else {
+        lo = num785;
+        hi = half;
+    }
+    return next_range_or_throw(&sim->gen_rand, lo, hi, SITE_P30_X, center);
+}
+
+/* WorldGen.cs 8282-8348 / 8483-8537. Drunk uses half-world x and a 100
+ * spawn pad on the crimson branch. Tenth skips the spawn-half reject. */
 static int pick_evil_span(tr_worldgen_sim_t *sim, int32_t num785, int32_t num786,
                           int32_t *snow_lo, int32_t *snow_hi, int32_t *jung_lo,
                           int32_t *jung_hi, int crimson_branch, int32_t *out_x,
@@ -306,11 +342,15 @@ static int pick_evil_span(tr_worldgen_sim_t *sim, int32_t num785, int32_t num786
     int32_t max_x;
     int32_t beach;
     int32_t mid;
+    int32_t spawn_half;
     int flag;
 
     max_x = sim->identity.max_tiles_x;
     beach = sim->evil_biome_beach_avoidance;
     mid = sim->evil_biome_avoidance_mid_fixer;
+    spawn_half = TR_P30_SPAWN_HALF;
+    if (sim->identity.drunk && crimson_branch)
+        spawn_half = 100;
     flag = 0;
     while (!flag) {
         int32_t center;
@@ -324,8 +364,7 @@ static int pick_evil_span(tr_worldgen_sim_t *sim, int32_t num785, int32_t num786
 
         flag = 1;
         spawn = max_x / 2;
-        rc = next_range_or_throw(&sim->gen_rand, num785, cs_sub(max_x, num785),
-                                 SITE_P30_X, &center);
+        rc = pick_evil_center(sim, num785, crimson_branch, &center);
         if (rc != TR_WG_OK)
             return rc;
         rc = next_max_or_throw(&sim->gen_rand, TR_P30_SPAN, SITE_P30_LEFT, &draw);
@@ -354,16 +393,17 @@ static int pick_evil_span(tr_worldgen_sim_t *sim, int32_t num785, int32_t num786
         if (left < cs_add(sim->dungeon_location, num786)
             && right > cs_sub(sim->dungeon_location, num786))
             flag = 0;
-        /* WorldGen.cs 8317-8326 / 8506-8515: tenth skips spawn-half reject. */
+        /* WorldGen.cs 8316-8326 / 8506-8515: tenth skips spawn-half reject.
+         * Drunk crimson uses num797=100. */
         if (!sim->identity.tenth_anniversary) {
-            if (center > cs_sub(spawn, TR_P30_SPAWN_HALF)
-                && center < cs_add(spawn, TR_P30_SPAWN_HALF))
+            if (center > cs_sub(spawn, spawn_half)
+                && center < cs_add(spawn, spawn_half))
                 flag = 0;
-            if (left > cs_sub(spawn, TR_P30_SPAWN_HALF)
-                && left < cs_add(spawn, TR_P30_SPAWN_HALF))
+            if (left > cs_sub(spawn, spawn_half)
+                && left < cs_add(spawn, spawn_half))
                 flag = 0;
-            if (right > cs_sub(spawn, TR_P30_SPAWN_HALF)
-                && right < cs_add(spawn, TR_P30_SPAWN_HALF))
+            if (right > cs_sub(spawn, spawn_half)
+                && right < cs_add(spawn, spawn_half))
                 flag = 0;
         }
         desert_x = sim->underground_desert_location.x;
@@ -994,6 +1034,12 @@ int tr_worldgen_pass_030_corruption(tr_worldgen_sim_t *sim)
     }
     flag49 = sim->crimson ? 1 : 0;
     num787 = (double)max_x * 0.00045;
+    /* WorldGen.cs 8264-8267: drunk always plants crimson then corruption,
+     * each at half the standard biome count. */
+    if (sim->identity.drunk) {
+        flag49 = 1;
+        num787 /= 2.0;
+    }
     rc = conv_i32(sim->gen_world_surface_low, &y0);
     if (rc != TR_WG_OK)
         return rc;

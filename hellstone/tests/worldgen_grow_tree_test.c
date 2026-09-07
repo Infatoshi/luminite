@@ -318,11 +318,6 @@ static void test_inval_and_secret(void)
                                                    &grown),
               TR_WG_ERR_UNIMPLEMENTED, "remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_try_growing_tree_by_type(&sim, 634, TREE_X, GROUND_Y,
-                                                   &grown),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk");
-    sim.identity.drunk = false;
     check_i32(tr_worldgen_try_growing_tree_by_type(&sim, 5, TREE_X, GROUND_Y,
                                                    &grown),
               TR_WG_ERR_UNIMPLEMENTED, "growtree type 5");

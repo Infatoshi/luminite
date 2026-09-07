@@ -82,7 +82,7 @@ static inline int tr_dungeon_require_sim(const tr_worldgen_sim_t *sim)
 
 static inline int tr_dungeon_require_standard(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

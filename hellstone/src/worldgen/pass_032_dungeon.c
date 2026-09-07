@@ -1501,8 +1501,13 @@ static int pass_032_body(tr_worldgen_sim_t *sim,
             num757 = cs_add(num757, 1);
         }
     }
-    /* WorldGen.cs:8790 drunkWorldGen y override is rejected by
-     * tr_dungeon_require_standard. */
+    /* WorldGen.cs 8790: drunk pins the entrance y to worldSurface+70. */
+    if (sim->identity.drunk) {
+        rc = conv_i32(sim->main_world_surface, &num757);
+        if (rc != TR_WG_OK)
+            return rc;
+        num757 = cs_add(num757, 70);
+    }
     rc = tr_worldgen_make_dungeon(sim, dungeon_location, num757, workspace);
     if (rc != TR_WG_OK)
         return rc;

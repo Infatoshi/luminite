@@ -298,11 +298,6 @@ static void test_inval_and_secret(void)
     floor_strip(&world, FLOOR_Y);
     ws = make_ws();
     check(ws != NULL, "secret ws");
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_add_buried_chest(&sim, ws, CX, 10, 155, 0, 2, 0, 0,
-                                           &placed),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk add");
-    sim.identity.drunk = false;
     sim.identity.remix = true;
     check_i32(tr_worldgen_add_buried_chest(&sim, ws, CX, 10, 155, 0, 2, 0, 0,
                                            &placed),

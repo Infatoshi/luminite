@@ -533,10 +533,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_034_mountain_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_034_mountain_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk");
-    sim.identity.drunk = false;
     sim.identity.dont_starve = true;
     check_i32(tr_worldgen_pass_034_mountain_caves(&sim), TR_WG_ERR_UNIMPLEMENTED,
               "dont_starve");

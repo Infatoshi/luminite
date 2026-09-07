@@ -1123,7 +1123,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     /* WorldGen.cs 11395/11402-11405 secret-seed branches fail closed. */
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

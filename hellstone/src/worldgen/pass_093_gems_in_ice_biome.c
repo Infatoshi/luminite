@@ -57,7 +57,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     /* WorldGen.cs 12775 remixWorldGen y-range is unsupported. Other secret
      * seeds fail closed with the rest of the standard prefix. */
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

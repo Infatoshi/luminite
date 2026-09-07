@@ -33,6 +33,7 @@ enum {
     TR_P23_TILE_SANDSTONE = 396,
     TR_P23_TILE_HARDENED_SAND = 397,
     TR_P23_WALL_MARBLE = 178,
+    TR_P23_WALL_GRANITE = 180,
     TR_P23_WALL_SANDSTONE = 187,
     TR_P23_WALL_HARDENED_SAND = 216,
     TR_P23_RETRY_MUL = 10,
@@ -113,7 +114,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)
@@ -839,10 +840,13 @@ static int place_slab(tr_worldgen_sim_t *sim, tr_p23_slab_t slab, int32_t origin
     int rc;
 
     w = sim->world;
-    if (sim->identity.drunk)
-        return TR_WG_ERR_UNIMPLEMENTED;
     num = (uint16_t)TR_P23_TILE_MARBLE;
     wall = (uint16_t)TR_P23_WALL_MARBLE;
+    /* WorldGen.cs MarbleBiome.PlaceSlab 78-80: drunk swaps marble for granite. */
+    if (sim->identity.drunk) {
+        num = (uint16_t)TR_P23_TILE_GRANITE;
+        wall = (uint16_t)TR_P23_WALL_GRANITE;
+    }
     num2 = -1;
     num3 = cs_add(scale, 1);
     num4 = 0;

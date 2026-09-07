@@ -570,7 +570,7 @@ int tr_worldgen_pass_067_temple(tr_worldgen_sim_t *sim)
     if (sim->identity.max_tiles_x <= 0 || sim->identity.max_tiles_y <= 0)
         return TR_WG_ERR_INVAL;
 
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

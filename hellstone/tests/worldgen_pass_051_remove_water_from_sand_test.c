@@ -360,10 +360,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_051_remove_water_from_sand(&sim),
               TR_WG_ERR_UNIMPLEMENTED, "remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_051_remove_water_from_sand(&sim),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk");
-    sim.identity.drunk = false;
     sim.identity.zenith = true;
     check_i32(tr_worldgen_pass_051_remove_water_from_sand(&sim),
               TR_WG_ERR_UNIMPLEMENTED, "zenith");

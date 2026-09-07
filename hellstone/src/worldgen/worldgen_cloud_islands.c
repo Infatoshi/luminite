@@ -10,6 +10,12 @@
 #include "terraria/worldgen_tile_core.h"
 
 enum {
+    TR_CLOUD_KIND_NORMAL = 0,
+    TR_CLOUD_KIND_SNOW = 1,
+    TR_CLOUD_KIND_DESERT = 2,
+    TR_TILE_SNOW = 147,
+    TR_TILE_SAND = 53,
+    TR_TILE_SNOW_CLOUD = 460,
     TR_WALL_CLOUD = 73,
     TR_LIQUID_HONEY = 2,
     TR_LIQUID_FULL = 255,
@@ -119,7 +125,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* Drunk without remix is SnowCloudIsland / DesertCloudIsland. Remix,
      * celebration, worthy, and the other secret flags are out of standard
      * scope. Reject before any gen draw or tile write. */
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)
@@ -443,8 +449,26 @@ static int place_primary_cloud(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     return TR_WG_OK;
 }
 
+static uint16_t cloud_rain_tile(int kind)
+{
+    /* WorldGen.cs 57234 snow uses 460; 57550 desert and 57866 cloud use 196. */
+    if (kind == TR_CLOUD_KIND_SNOW)
+        return (uint16_t)TR_TILE_SNOW_CLOUD;
+    return (uint16_t)TR_TILE_CORE_RAIN_CLOUD;
+}
+
+static uint16_t cloud_fill_tile(int kind)
+{
+    /* WorldGen.cs 57297 snow 147, 57613 desert 53, 57929 cloud 0. */
+    if (kind == TR_CLOUD_KIND_SNOW)
+        return (uint16_t)TR_TILE_SNOW;
+    if (kind == TR_CLOUD_KIND_DESERT)
+        return (uint16_t)TR_TILE_SAND;
+    return (uint16_t)TR_TILE_CORE_DIRT;
+}
+
 static int rain_bumps(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
-                      int32_t num6, int32_t num7)
+                      int32_t num6, int32_t num7, uint16_t rain)
 {
     tr_rng_stream_t *rng;
     tr_world_t *w;
@@ -491,7 +515,7 @@ static int rain_bumps(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
         if (rc != TR_WG_OK)
             return rc;
         if (draw == 0)
-            num18 = TR_TILE_CORE_RAIN_CLOUD;
+            num18 = (int32_t)rain;
         for (m = cs_sub(num15, num17); m <= cs_add(num15, num17);
              m = cs_add(m, 1)) {
             int32_t n;
@@ -543,7 +567,7 @@ static int rain_bumps(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
 }
 
 static int hollow_or_dirt(tr_worldgen_sim_t *sim, int32_t i, int32_t num6,
-                          int lake)
+                          int lake, uint16_t fill)
 {
     tr_rng_stream_t *rng;
     tr_world_t *w;
@@ -657,7 +681,7 @@ static int hollow_or_dirt(tr_worldgen_sim_t *sim, int32_t i, int32_t num6,
                                            (uint8_t)TR_LIQUID_LAVA, 0);
                     }
                 } else {
-                    w->tile_type[id] = (uint16_t)TR_TILE_CORE_DIRT;
+                    w->tile_type[id] = fill;
                     rc = square_tile(sim, num22, num23);
                     if (rc != TR_WG_OK)
                         return rc;
@@ -709,6 +733,9 @@ static int dirt_fill(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
             rc = tile_id_at(w, num26, num27, &id);
             if (rc != TR_WG_OK)
                 return rc;
+            /* WorldGen.cs 57324 / 57640 / 57956: all three island
+             * variants hunt type 0, even when hollow_or_dirt wrote
+             * snow 147 or sand 53. */ 
             keep_scan = (!tile_is_active(w, id)
                          || w->tile_type[id] != (uint16_t)TR_TILE_CORE_DIRT)
                 && num26 < num5;
@@ -969,7 +996,7 @@ static int surface_water(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
 }
 
 static int extra_puffs(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
-                       int32_t num6, int lake)
+                       int32_t num6, int lake, uint16_t rain)
 {
     tr_rng_stream_t *rng;
     tr_world_t *w;
@@ -1012,9 +1039,9 @@ static int extra_puffs(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
             return rc;
         if (lake) {
             if (draw != 0)
-                num47 = TR_TILE_CORE_RAIN_CLOUD;
+                num47 = (int32_t)rain;
         } else if (draw == 0) {
-            num47 = TR_TILE_CORE_RAIN_CLOUD;
+            num47 = (int32_t)rain;
         }
         for (num48 = cs_sub(num44, num46); num48 <= cs_add(num44, num46);
              num48 = cs_add(num48, 1)) {
@@ -1085,12 +1112,15 @@ static int extra_puffs(tr_worldgen_sim_t *sim, int32_t num4, int32_t num5,
     return TR_WG_OK;
 }
 
-static int run_cloud(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int lake)
+static int run_cloud(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int lake,
+                     int kind)
 {
     int32_t num4;
     int32_t num5;
     int32_t num6;
     int32_t num7;
+    uint16_t rain;
+    uint16_t fill;
     int rc;
 
     rc = require_cloud(sim);
@@ -1099,13 +1129,15 @@ static int run_cloud(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int lake)
     rc = require_standard_secret_flags(sim);
     if (rc != TR_WG_OK)
         return rc;
+    rain = cloud_rain_tile(kind);
+    fill = cloud_fill_tile(kind);
     rc = place_primary_cloud(sim, i, j, &num4, &num5, &num6, &num7);
     if (rc != TR_WG_OK)
         return rc;
-    rc = rain_bumps(sim, num4, num5, num6, num7);
+    rc = rain_bumps(sim, num4, num5, num6, num7, rain);
     if (rc != TR_WG_OK)
         return rc;
-    rc = hollow_or_dirt(sim, i, num6, lake);
+    rc = hollow_or_dirt(sim, i, num6, lake, fill);
     if (rc != TR_WG_OK)
         return rc;
     if (!lake) {
@@ -1119,15 +1151,25 @@ static int run_cloud(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int lake)
     rc = surface_water(sim, num4, num5, num6, num7);
     if (rc != TR_WG_OK)
         return rc;
-    return extra_puffs(sim, num4, num5, num6, lake);
+    return extra_puffs(sim, num4, num5, num6, lake, rain);
 }
 
 int tr_worldgen_cloud_island(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
-    return run_cloud(sim, i, j, 0);
+    return run_cloud(sim, i, j, 0, TR_CLOUD_KIND_NORMAL);
+}
+
+int tr_worldgen_snow_cloud_island(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    return run_cloud(sim, i, j, 0, TR_CLOUD_KIND_SNOW);
+}
+
+int tr_worldgen_desert_cloud_island(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    return run_cloud(sim, i, j, 0, TR_CLOUD_KIND_DESERT);
 }
 
 int tr_worldgen_cloud_lake(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
-    return run_cloud(sim, i, j, 1);
+    return run_cloud(sim, i, j, 1, TR_CLOUD_KIND_NORMAL);
 }

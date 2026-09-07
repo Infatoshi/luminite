@@ -31,7 +31,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 12928-12929: notTheBees calls NotTheBees(). Remix / drunk
      * and the other secret seeds are not in this delegate but stay fail-closed
      * with the rest of the standard-world gate. getGoodWorldGen is handled. */
-    if (sim->identity.drunk || sim->identity.remix
+    if (sim->identity.remix
         || sim->identity.dont_starve || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

@@ -278,9 +278,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_080_grass_wall(&sim, &g_ws),
               TR_WG_ERR_UNIMPLEMENTED, "dont_starve");
     sim.identity.dont_starve = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_080_grass_wall(&sim, &g_ws),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk");
     teardown(&sim, &world);
 }
 

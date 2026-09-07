@@ -322,10 +322,6 @@ static void test_inval_and_secret(void)
     check_i32(tr_worldgen_dungeon_place_old_man(NULL, &ws), TR_WG_ERR_INVAL,
               "old man null sim");
     check(setup_dim(&sim, &world, 80, 80) == 0, "secret setup");
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_dungeon_lights(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk lights");
-    sim.identity.drunk = false;
     sim.identity.remix = true;
     check_i32(tr_worldgen_dungeon_traps(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "remix traps");

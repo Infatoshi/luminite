@@ -334,12 +334,6 @@ static void test_inval_and_secret(void)
     check(ws != NULL, "ws");
     check_i32(tr_worldgen_crim_start(&sim, CX, 8, NULL), TR_WG_ERR_INVAL,
               "start null ws");
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_crim_start(&sim, CX, 8, ws), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk start");
-    check_i32(tr_worldgen_crim_ent(&sim, pos, 1), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk ent");
-    sim.identity.drunk = false;
     sim.identity.remix = true;
     check_i32(tr_worldgen_crim_vein(&sim, pos, vel, ws),
               TR_WG_ERR_UNIMPLEMENTED, "remix vein");

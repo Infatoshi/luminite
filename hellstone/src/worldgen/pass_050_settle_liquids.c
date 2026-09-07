@@ -64,7 +64,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
         return TR_WG_ERR_INVAL;
     if (sim->liquids == NULL || sim->liquid_buffer == NULL)
         return TR_WG_ERR_INVAL;
-    if (sim->identity.drunk || sim->identity.remix
+    if (sim->identity.remix
         || sim->identity.dont_starve || sim->identity.not_the_bees
         || sim->identity.no_traps || sim->identity.zenith)
         return TR_WG_ERR_UNIMPLEMENTED;

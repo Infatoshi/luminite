@@ -279,7 +279,7 @@ static int require_sim(const tr_worldgen_sim_t *sim)
 
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)
@@ -2759,7 +2759,8 @@ int tr_worldgen_dungeon_special_chest_count(const tr_worldgen_sim_t *sim,
     rc = require_standard_secret_flags(sim);
     if (rc != TR_WG_OK)
         return rc;
-    *count = TR_DUNGEON_SPECIAL_CHESTS;
+    /* WorldGen.cs 23017-23019: drunk places six special chests. */
+    *count = sim->identity.drunk ? 6 : TR_DUNGEON_SPECIAL_CHESTS;
     return TR_WG_OK;
 }
 
@@ -2777,7 +2778,9 @@ int tr_worldgen_dungeon_special_chest_spec(
     rc = require_standard_secret_flags(sim);
     if (rc != TR_WG_OK)
         return rc;
-    if (index < 0 || index >= TR_DUNGEON_SPECIAL_CHESTS)
+    if (index < 0)
+        return TR_WG_ERR_RANGE;
+    if (index >= TR_DUNGEON_SPECIAL_CHESTS && !(sim->identity.drunk && index == 5))
         return TR_WG_ERR_RANGE;
     out->chest_tile_type = (uint16_t)TR_TILE_CONTAINERS;
     out->style = 0;
@@ -2789,6 +2792,16 @@ int tr_worldgen_dungeon_special_chest_spec(
         break;
     case 1:
         if (!sim->crimson) {
+            out->style = 24;
+            out->contain = 1571;
+        } else {
+            out->style = 25;
+            out->contain = 1569;
+        }
+        break;
+    case 5:
+        /* WorldGen.cs 23047-23055: drunk extra chest is the other unique. */
+        if (sim->crimson) {
             out->style = 24;
             out->contain = 1571;
         } else {

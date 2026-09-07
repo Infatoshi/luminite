@@ -312,10 +312,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_032_dungeon(&sim, ws), TR_WG_ERR_UNIMPLEMENTED,
               "remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_make_dungeon(&sim, 40, 80, ws),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk");
-    sim.identity.drunk = false;
     free(ws);
     teardown(&sim, &world);
 }

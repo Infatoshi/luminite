@@ -449,6 +449,7 @@ static int is_desert_frame_type(int32_t type)
     case 187:
     case 189:
     case 196:
+    case 460:
     case 396:
     case 397:
     case 404:
@@ -1541,8 +1542,7 @@ static int merge_frametest_set(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
 
 /*
  * TileID.Sets.MergesWithClouds is {196, 460}. Type 189 frametests those
- * neighbors. Standard pass-21 framing supports 196. Type 460 is snow-cloud
- * and is fail-closed before the recursive TileFrame.
+ * neighbors. WorldGen.cs 61792.
  */
 static int merge_frametest_clouds(tr_worldgen_sim_t *sim,
                                   tr_tile_frame_ctx_t *ctx, int32_t i,
@@ -1553,23 +1553,14 @@ static int merge_frametest_clouds(tr_worldgen_sim_t *sim,
 {
     int rc;
 
-    if (*up == TR_TILE_SNOW_CLOUD || *down == TR_TILE_SNOW_CLOUD
-        || *left == TR_TILE_SNOW_CLOUD || *right == TR_TILE_SNOW_CLOUD)
-        return TR_WG_ERR_UNIMPLEMENTED;
     rc = merge_frametest(sim, ctx, i, j, my, TR_TILE_CORE_RAIN_CLOUD, up, down,
                          left, right, up_left, up_right, down_left,
                          down_right);
     if (rc < 0)
         return rc;
-    if (*up_left == TR_TILE_SNOW_CLOUD)
-        *up_left = my;
-    if (*up_right == TR_TILE_SNOW_CLOUD)
-        *up_right = my;
-    if (*down_left == TR_TILE_SNOW_CLOUD)
-        *down_left = my;
-    if (*down_right == TR_TILE_SNOW_CLOUD)
-        *down_right = my;
-    return TR_WG_OK;
+    return merge_frametest(sim, ctx, i, j, my, TR_TILE_SNOW_CLOUD, up, down,
+                           left, right, up_left, up_right, down_left,
+                           down_right);
 }
 
 /*
@@ -7830,15 +7821,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (half_xy(w, i, j + 1))
         down = -1;
 
-    if (num == TR_TILE_CORE_CLOUD) {
-        if (up == TR_TILE_SNOW_CLOUD || down == TR_TILE_SNOW_CLOUD
-            || left == TR_TILE_SNOW_CLOUD || right == TR_TILE_SNOW_CLOUD) {
-            fprintf(stderr, "UNIMP snow-cloud type=%d x=%d y=%d\n", (int)num,
-                    (int)i, (int)j);
-            fflush(stderr);
-            return TR_WG_ERR_UNIMPLEMENTED;
-        }
-    }
     if (is_dirt_set(num)) {
         if ((dirt_cardinal_needs_frame(up) && !is_supported_frame_center(up))
             || (dirt_cardinal_needs_frame(down)
@@ -8048,6 +8030,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                         &up_left, &up_right, &down_left, &down_right);
         merge_eight_val(num, TR_TILE_SNOW_CLOUD, &up, &down, &left, &right,
                         &up_left, &up_right, &down_left, &down_right);
+    } else if (num == TR_TILE_SNOW_CLOUD) {
+        /* WorldGen.cs 61799-61800. */
+        merge_eight_val(-2, TR_TILE_CORE_CLOUD, &up, &down, &left, &right,
+                        &up_left, &up_right, &down_left, &down_right);
+        merge_eight_val(num, TR_TILE_CORE_RAIN_CLOUD, &up, &down, &left,
+                        &right, &up_left, &up_right, &down_left, &down_right);
     } else if (num == 56 || num == 57) {
         /* WorldGen.cs 61743-61766. 56 is tileMergeDirt and uses the block
          * above. 57 is ash: stone/-2, ash-grass 633, HellSpecial frametest. */

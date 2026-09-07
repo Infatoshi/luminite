@@ -336,9 +336,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_place_tile_77(&sim, 20, 20), TR_WG_ERR_UNIMPLEMENTED,
               "helper remix");
     sim.identity.remix = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_073_hellforge(&sim), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk");
     teardown(&sim, &world);
 }
 

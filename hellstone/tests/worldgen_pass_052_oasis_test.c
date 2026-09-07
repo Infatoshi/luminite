@@ -374,10 +374,6 @@ static void test_secret(void)
     check_i32(tr_worldgen_pass_052_oasis(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "not_the_bees");
     sim.identity.not_the_bees = false;
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_052_oasis(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk");
-    sim.identity.drunk = false;
     sim.identity.zenith = true;
     check_i32(tr_worldgen_pass_052_oasis(&sim, &ws), TR_WG_ERR_UNIMPLEMENTED,
               "zenith");

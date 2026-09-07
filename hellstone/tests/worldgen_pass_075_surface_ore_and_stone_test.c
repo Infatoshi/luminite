@@ -255,8 +255,6 @@ static void test_secret(void)
         sim.identity.remix = 1;
         check_i32(tr_worldgen_pass_075_surface_ore_and_stone(&sim), TR_WG_ERR_UNIMPLEMENTED, "remix closed");
         sim.identity.remix = 0;
-        sim.identity.drunk = 1;
-        check_i32(tr_worldgen_pass_075_surface_ore_and_stone(&sim), TR_WG_ERR_UNIMPLEMENTED, "drunk closed");
         teardown(&sim, &world);
     }
 }

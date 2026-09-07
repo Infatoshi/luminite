@@ -424,7 +424,7 @@ int tr_worldgen_pass_075_surface_ore_and_stone(tr_worldgen_sim_t *sim)
     if (rc != TR_WG_OK)
         return rc;
 
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

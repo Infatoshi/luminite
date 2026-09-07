@@ -47,7 +47,9 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    /* WorldGen.cs 7339-7373 has no drunkWorldGen branch. Remix tail 7364-7374
+     * remains fail-closed. */
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

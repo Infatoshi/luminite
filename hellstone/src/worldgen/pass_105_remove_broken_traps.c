@@ -76,7 +76,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
     /* WorldGen.cs 13837: !noTrapsWorldGen || tenthAnniversaryWorldGen
      * || notTheBees. Other secret seeds still change earlier trap placement. */
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

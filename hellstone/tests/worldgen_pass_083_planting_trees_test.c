@@ -107,9 +107,6 @@ static void test_secret(void)
     rc = setup_small(&sim, &world);
     check(rc == TR_WG_OK, "setup secret");
 
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_pass_083_planting_trees(&sim), TR_WG_ERR_UNIMPLEMENTED, "drunk");
-    sim.identity.drunk = false;
 
     sim.identity.remix = true;
     check_i32(tr_worldgen_pass_083_planting_trees(&sim), TR_WG_ERR_UNIMPLEMENTED, "remix");

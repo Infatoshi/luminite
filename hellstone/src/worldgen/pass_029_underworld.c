@@ -58,7 +58,13 @@ enum {
     SITE_P29_ORE_STR = 29038,
     SITE_P29_ORE_STEPS = 29039,
     SITE_P29_GRASS_Y = 29040,
-    SITE_P29_TREE = 29041
+    SITE_P29_TREE = 29041,
+    SITE_P29_PLAT_SKIP = 29042,
+    SITE_P29_PLAT_SKIP2 = 29043,
+    SITE_P29_DRUNK_HOLE_X = 29044,
+    SITE_P29_DRUNK_HOLE_Y = 29045,
+    SITE_P29_DRUNK_HOLE_STR = 29046,
+    SITE_P29_DRUNK_HOLE_STEPS = 29047
 };
 
 static int32_t cs_add(int32_t a, int32_t b)
@@ -95,7 +101,7 @@ static int require_pass(const tr_worldgen_sim_t *sim)
 
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)
@@ -193,6 +199,130 @@ static int call_tile_runner(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                                    no_y_change ? true : false, true, -1);
 }
 
+/* WorldGen.cs 8064 / 8071: drunk or remix draws Next(3) and skips the
+ * platform TileRunner in the open (0.4, 0.6) band unless that roll is 0.
+ * Non-drunk never draws. Remix is fail-closed before generation. */
+static int drunk_platform_allowed(tr_worldgen_sim_t *sim, int32_t x,
+                                  uint32_t site, int *allow)
+{
+    int32_t roll;
+    int32_t max_x;
+    int rc;
+
+    *allow = 1;
+    if (!sim->identity.drunk && !sim->identity.remix)
+        return TR_WG_OK;
+    rc = next_max_or_throw(&sim->gen_rand, 3, site, &roll);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (roll == 0)
+        return TR_WG_OK;
+    max_x = sim->identity.max_tiles_x;
+    if ((double)x > (double)max_x * 0.4
+        && (double)x < (double)max_x * 0.6)
+        *allow = 0;
+    return TR_WG_OK;
+}
+
+/* WorldGen.cs 8184-8190 / 8205-8209. edges_only is the 0.17/0.83 band. */
+static int convert_ash_grass(tr_worldgen_sim_t *sim, int edges_only)
+{
+    tr_world_t *w;
+    tr_rng_stream_t *rng;
+    int32_t max_x;
+    int32_t max_y;
+    int32_t num866;
+    int32_t draw;
+    int rc;
+
+    w = sim->world;
+    rng = &sim->gen_rand;
+    max_x = sim->identity.max_tiles_x;
+    max_y = sim->identity.max_tiles_y;
+    for (num866 = 25; num866 < cs_sub(max_x, 25); num866 = cs_add(num866, 1)) {
+        int32_t num867;
+
+        if (edges_only
+            && !((double)num866 < (double)max_x * 0.17
+                 || (double)num866 > (double)max_x * 0.83))
+            continue;
+        for (num867 = cs_sub(max_y, 300);; num867 = cs_add(num867, 1)) {
+            int32_t y_hi;
+            int open;
+            size_t id;
+
+            rc = next_range_or_throw(rng, -1, 2, SITE_P29_GRASS_Y, &draw);
+            if (rc != TR_WG_OK)
+                return rc;
+            y_hi = cs_add(cs_sub(max_y, 100), draw);
+            if (num867 >= y_hi)
+                break;
+            if (!in_world(w, num866, num867))
+                return TR_WG_ERR_RANGE;
+            id = tr_tile_id(w, num866, num867);
+            if (w->tile_type[id] != (uint16_t)TR_TILE_ASH)
+                continue;
+            if (!tile_active(w, num866, num867))
+                continue;
+            open = neighbor_ash_open(w, num866, num867);
+            if (open < 0)
+                return TR_WG_ERR_RANGE;
+            if (open)
+                w->tile_type[id] = (uint16_t)TR_TILE_ASH_GRASS;
+        }
+    }
+    return TR_WG_OK;
+}
+
+/* WorldGen.cs 8193-8199 / 8212-8217. */
+static int grow_ash_trees(tr_worldgen_sim_t *sim, int edges_only)
+{
+    tr_world_t *w;
+    tr_rng_stream_t *rng;
+    int32_t max_x;
+    int32_t max_y;
+    int32_t num868;
+    int rc;
+
+    w = sim->world;
+    rng = &sim->gen_rand;
+    max_x = sim->identity.max_tiles_x;
+    max_y = sim->identity.max_tiles_y;
+    for (num868 = 25; num868 < cs_sub(max_x, 25); num868 = cs_add(num868, 1)) {
+        int32_t num869;
+
+        if (edges_only
+            && !((double)num868 < (double)max_x * 0.17
+                 || (double)num868 > (double)max_x * 0.83))
+            continue;
+        for (num869 = cs_sub(max_y, 200); num869 < cs_sub(max_y, 50);
+             num869 = cs_add(num869, 1)) {
+            size_t id;
+            int32_t roll;
+
+            if (!in_world(w, num868, num869)
+                || !in_world(w, num868, cs_sub(num869, 1)))
+                return TR_WG_ERR_RANGE;
+            id = tr_tile_id(w, num868, num869);
+            if (w->tile_type[id] != (uint16_t)TR_TILE_ASH_GRASS)
+                continue;
+            if (!tile_active(w, num868, num869))
+                continue;
+            if (tile_active(w, num868, cs_sub(num869, 1)))
+                continue;
+            rc = next_max_or_throw(rng, 3, SITE_P29_TREE, &roll);
+            if (rc != TR_WG_OK)
+                return rc;
+            if (roll != 0)
+                continue;
+            rc = tr_worldgen_underworld_try_ash_tree(sim, num868, num869);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
+    }
+    return TR_WG_OK;
+}
+
 int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
                                     tr_worldgen_underworld_workspace_t *workspace)
 {
@@ -211,9 +341,6 @@ int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
     int32_t num852;
     int32_t num853;
     int32_t ore_count;
-    int32_t num866;
-    int32_t num867;
-    int32_t num868;
     int rc;
     int32_t draw;
 
@@ -364,6 +491,7 @@ int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
         int32_t steps;
         int32_t vx;
         int32_t vy;
+        int allow;
 
         rc = next_max_or_throw(rng, 13, SITE_P29_PLAT, &roll);
         if (rc != TR_WG_OK)
@@ -383,20 +511,24 @@ int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
                 break;
             num848 = cs_sub(num848, 1);
         }
-        /* Standard seed: drunk/remix false, so the platform TileRunners run. */
-        rc = next_range_or_throw(rng, 2, 5, SITE_P29_PLAT_Y, &draw);
+        rc = drunk_platform_allowed(sim, num846, SITE_P29_PLAT_SKIP, &allow);
         if (rc != TR_WG_OK)
             return rc;
-        rc = next_range_or_throw(rng, 5, 30, SITE_P29_PLAT_STR, &str);
-        if (rc != TR_WG_OK)
-            return rc;
-        rc = next_range_or_throw(rng, 1, 3, SITE_P29_PLAT_VY, &vy);
-        if (rc != TR_WG_OK)
-            return rc;
-        rc = call_tile_runner(sim, num846, cs_sub(num848, draw), (double)str,
-                              1000, TR_TILE_ASH, 1, 0.0, (double)vy, 1);
-        if (rc != TR_WG_OK)
-            return rc;
+        if (allow) {
+            rc = next_range_or_throw(rng, 2, 5, SITE_P29_PLAT_Y, &draw);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = next_range_or_throw(rng, 5, 30, SITE_P29_PLAT_STR, &str);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = next_range_or_throw(rng, 1, 3, SITE_P29_PLAT_VY, &vy);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = call_tile_runner(sim, num846, cs_sub(num848, draw), (double)str,
+                                  1000, TR_TILE_ASH, 1, 0.0, (double)vy, 1);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
 
         rc = next_range_or_throw(rng, 1, 3, SITE_P29_PLAT_SCALE, &draw);
         if (rc != TR_WG_OK)
@@ -408,57 +540,62 @@ int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
         if (roll == 0)
             num849 *= 0.5;
 
-        rc = next_max_or_throw(rng, 2, SITE_P29_PLAT_DIR, &roll);
+        rc = drunk_platform_allowed(sim, num846, SITE_P29_PLAT_SKIP2, &allow);
         if (rc != TR_WG_OK)
             return rc;
-        if (roll == 0) {
-            int32_t yoff;
-            int32_t s0;
-            int32_t st0;
+        if (allow) {
+            rc = next_max_or_throw(rng, 2, SITE_P29_PLAT_DIR, &roll);
+            if (rc != TR_WG_OK)
+                return rc;
+            if (roll == 0) {
+                int32_t yoff;
+                int32_t s0;
+                int32_t st0;
 
-            rc = next_range_or_throw(rng, 2, 5, SITE_P29_PLAT_Y2, &yoff);
+                rc = next_range_or_throw(rng, 2, 5, SITE_P29_PLAT_Y2, &yoff);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = next_range_or_throw(rng, 5, 15, SITE_P29_PLAT_STR2, &s0);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = next_range_or_throw(rng, 10, 15, SITE_P29_PLAT_STEPS2, &st0);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = call_tile_runner(sim, num846, cs_sub(num848, yoff),
+                                      (double)tr_f64_to_i32((double)s0 * num849),
+                                      tr_f64_to_i32((double)st0 * num849),
+                                      TR_TILE_ASH, 1, 1.0, 0.3, 0);
+                if (rc != TR_WG_OK)
+                    return rc;
+            }
+            rc = next_max_or_throw(rng, 2, SITE_P29_PLAT_DIR, &roll);
             if (rc != TR_WG_OK)
                 return rc;
-            rc = next_range_or_throw(rng, 5, 15, SITE_P29_PLAT_STR2, &s0);
-            if (rc != TR_WG_OK)
-                return rc;
-            rc = next_range_or_throw(rng, 10, 15, SITE_P29_PLAT_STEPS2, &st0);
-            if (rc != TR_WG_OK)
-                return rc;
-            rc = call_tile_runner(sim, num846, cs_sub(num848, yoff),
-                                  (double)tr_f64_to_i32((double)s0 * num849),
-                                  tr_f64_to_i32((double)st0 * num849),
-                                  TR_TILE_ASH, 1, 1.0, 0.3, 0);
-            if (rc != TR_WG_OK)
-                return rc;
-        }
-        rc = next_max_or_throw(rng, 2, SITE_P29_PLAT_DIR, &roll);
-        if (rc != TR_WG_OK)
-            return rc;
-        if (roll == 0) {
-            int32_t yoff;
-            int32_t s0;
-            int32_t st0;
+            if (roll == 0) {
+                int32_t yoff;
+                int32_t s0;
+                int32_t st0;
 
-            rc = next_range_or_throw(rng, 1, 3, SITE_P29_PLAT_SCALE, &draw);
-            if (rc != TR_WG_OK)
-                return rc;
-            num849 = (double)draw;
-            rc = next_range_or_throw(rng, 2, 5, SITE_P29_PLAT_Y3, &yoff);
-            if (rc != TR_WG_OK)
-                return rc;
-            rc = next_range_or_throw(rng, 5, 15, SITE_P29_PLAT_STR3, &s0);
-            if (rc != TR_WG_OK)
-                return rc;
-            rc = next_range_or_throw(rng, 10, 15, SITE_P29_PLAT_STEPS3, &st0);
-            if (rc != TR_WG_OK)
-                return rc;
-            rc = call_tile_runner(sim, num846, cs_sub(num848, yoff),
-                                  (double)tr_f64_to_i32((double)s0 * num849),
-                                  tr_f64_to_i32((double)st0 * num849),
-                                  TR_TILE_ASH, 1, -1.0, 0.3, 0);
-            if (rc != TR_WG_OK)
-                return rc;
+                rc = next_range_or_throw(rng, 1, 3, SITE_P29_PLAT_SCALE, &draw);
+                if (rc != TR_WG_OK)
+                    return rc;
+                num849 = (double)draw;
+                rc = next_range_or_throw(rng, 2, 5, SITE_P29_PLAT_Y3, &yoff);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = next_range_or_throw(rng, 5, 15, SITE_P29_PLAT_STR3, &s0);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = next_range_or_throw(rng, 10, 15, SITE_P29_PLAT_STEPS3, &st0);
+                if (rc != TR_WG_OK)
+                    return rc;
+                rc = call_tile_runner(sim, num846, cs_sub(num848, yoff),
+                                      (double)tr_f64_to_i32((double)s0 * num849),
+                                      tr_f64_to_i32((double)st0 * num849),
+                                      TR_TILE_ASH, 1, -1.0, 0.3, 0);
+                if (rc != TR_WG_OK)
+                    return rc;
+            }
         }
 
         rc = next_range_or_throw(rng, -10, 10, SITE_P29_HOLE_X, &hx);
@@ -570,6 +707,47 @@ int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
             return rc;
     }
 
+    /* WorldGen.cs 8094-8098: drunk/remix extra hell holes. */
+    if (sim->identity.drunk || sim->identity.remix) {
+        int32_t num851;
+        int32_t hole_lo;
+        int32_t hole_hi;
+        int32_t hole_n;
+
+        hole_lo = tr_f64_to_i32((double)max_x * 0.35);
+        hole_hi = tr_f64_to_i32((double)max_x * 0.65);
+        if (hole_lo > hole_hi)
+            return TR_WG_ERR_RANGE;
+        hole_n = cs_mul(max_x, 2);
+        for (num851 = 0; num851 < hole_n; num851 = cs_add(num851, 1)) {
+            int32_t x;
+            int32_t y;
+            int32_t str;
+            int32_t steps;
+
+            rc = next_range_or_throw(rng, hole_lo, hole_hi,
+                                     SITE_P29_DRUNK_HOLE_X, &x);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = next_range_or_throw(rng, cs_sub(max_y, 180),
+                                     cs_sub(max_y, 10), SITE_P29_DRUNK_HOLE_Y,
+                                     &y);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = next_range_or_throw(rng, 5, 20, SITE_P29_DRUNK_HOLE_STR, &str);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = next_range_or_throw(rng, 5, 10, SITE_P29_DRUNK_HOLE_STEPS,
+                                     &steps);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = call_tile_runner(sim, x, y, (double)str, steps, -2, 0, 0.0,
+                                  0.0, 0);
+            if (rc != TR_WG_OK)
+                return rc;
+        }
+    }
+
     /* WorldGen.cs 8100-8110: lava rows. */
     for (num852 = 0; num852 < max_x; num852 = cs_add(num852, 1)) {
         int32_t y0 = cs_sub(max_y, 145);
@@ -617,73 +795,30 @@ int tr_worldgen_pass_029_underworld(tr_worldgen_sim_t *sim,
             return rc;
     }
 
-    /* WorldGen.cs 8183-8200: standard ash grass and trees. */
-    for (num866 = 25; num866 < cs_sub(max_x, 25); num866 = cs_add(num866, 1)) {
-        if (!((double)num866 < (double)max_x * 0.17
-              || (double)num866 > (double)max_x * 0.83))
-            continue;
-        for (num867 = cs_sub(max_y, 300);; num867 = cs_add(num867, 1)) {
-            int32_t y_hi;
-            int open;
-            size_t id;
-
-            rc = next_range_or_throw(rng, -1, 2, SITE_P29_GRASS_Y, &draw);
-            if (rc != TR_WG_OK)
-                return rc;
-            y_hi = cs_add(cs_sub(max_y, 100), draw);
-            if (num867 >= y_hi)
-                break;
-            if (!in_world(w, num866, num867))
-                return TR_WG_ERR_RANGE;
-            id = tr_tile_id(w, num866, num867);
-            if (w->tile_type[id] != (uint16_t)TR_TILE_ASH)
-                continue;
-            if (!tile_active(w, num866, num867))
-                continue;
-            open = neighbor_ash_open(w, num866, num867);
-            if (open < 0)
-                return TR_WG_ERR_RANGE;
-            if (open)
-                w->tile_type[id] = (uint16_t)TR_TILE_ASH_GRASS;
-        }
-    }
-
-    for (num868 = 25; num868 < cs_sub(max_x, 25); num868 = cs_add(num868, 1)) {
-        int32_t num869;
-
-        if (!((double)num868 < (double)max_x * 0.17
-              || (double)num868 > (double)max_x * 0.83))
-            continue;
-        for (num869 = cs_sub(max_y, 200); num869 < cs_sub(max_y, 50);
-             num869 = cs_add(num869, 1)) {
-            size_t id;
-            int32_t roll;
-
-            if (!in_world(w, num868, num869) || !in_world(w, num868, cs_sub(num869, 1)))
-                return TR_WG_ERR_RANGE;
-            id = tr_tile_id(w, num868, num869);
-            if (w->tile_type[id] != (uint16_t)TR_TILE_ASH_GRASS)
-                continue;
-            if (!tile_active(w, num868, num869))
-                continue;
-            if (tile_active(w, num868, cs_sub(num869, 1)))
-                continue;
-            rc = next_max_or_throw(rng, 3, SITE_P29_TREE, &roll);
-            if (rc != TR_WG_OK)
-                return rc;
-            if (roll != 0)
-                continue;
-            /* WorldGen.cs 18547 TryGrowingTreeByType(634) then
-             * GrowTreeWithSettings 18589. */
-            rc = tr_worldgen_underworld_try_ash_tree(sim, num868, num869);
-            if (rc != TR_WG_OK)
-                return rc;
-        }
+    /* WorldGen.cs 8183-8200: standard ash grass and trees. Drunk skips
+     * this edge-band pass and runs the full-width copy after houses. */
+    if (!sim->identity.drunk) {
+        rc = convert_ash_grass(sim, 1);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = grow_ash_trees(sim, 1);
+        if (rc != TR_WG_OK)
+            return rc;
     }
 
     /* WorldGen.cs 8203: AddHellHouses(). */
     rc = tr_worldgen_underworld_add_hell_houses(sim, workspace);
     if (rc != TR_WG_OK)
         return rc;
+
+    /* WorldGen.cs 8204-8218: drunk full-width ash grass and trees. */
+    if (sim->identity.drunk) {
+        rc = convert_ash_grass(sim, 0);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = grow_ash_trees(sim, 0);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
     return TR_WG_OK;
 }

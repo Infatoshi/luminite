@@ -53,6 +53,8 @@ enum {
     SITE_UW_BAN_Y = 29134,
     SITE_UW_BAN_KIND = 29135,
     SITE_UW_BAN_STYLE = 29136,
+    SITE_UW_DRUNK_SIDE = 29137,
+    SITE_UW_DRUNK_X = 29138,
     SITE_UW_HF_W = 29140,
     SITE_UW_HF_ROOM = 29141,
     SITE_UW_HF_Y = 29142,
@@ -262,6 +264,32 @@ static int next_max_or_throw(tr_rng_stream_t *rng, int32_t max_exclusive,
         return TR_WG_ERR_RANGE;
     *out = tr_rng_next_max(rng, max_exclusive, site);
     return TR_WG_OK;
+}
+
+/* WorldGen.cs 20086 / 20315 / 20420: after the center Next, drunk/remix
+ * replace x with an edge roll. Next(2)==0 is left [50, num). */
+static int maybe_drunk_hell_x(tr_worldgen_sim_t *sim, int32_t num, int32_t *x)
+{
+    int32_t roll;
+    int32_t lo;
+    int32_t hi;
+    int rc;
+
+    if (!sim->identity.drunk && !sim->identity.remix)
+        return TR_WG_OK;
+    rc = next_max_or_throw(&sim->gen_rand, 2, SITE_UW_DRUNK_SIDE, &roll);
+    if (rc != TR_WG_OK)
+        return rc;
+    if (roll == 0) {
+        lo = 50;
+        hi = num;
+    } else {
+        lo = cs_sub(max_x(sim), num);
+        hi = cs_sub(max_x(sim), 50);
+    }
+    if (lo > hi)
+        return TR_WG_ERR_RANGE;
+    return next_range_or_throw(&sim->gen_rand, lo, hi, SITE_UW_DRUNK_X, x);
 }
 
 static int is_tree_trunk(int32_t type)
@@ -2342,6 +2370,11 @@ static int hell_fort(tr_worldgen_sim_t *sim,
     int underworld = cs_sub(max_y(sim), 200);
 
     memset(array5, 0, sizeof(array5));
+    /* WorldGen.cs 20501-20504: drunk halves the min span and doubles max. */
+    if (sim->identity.drunk) {
+        num /= 2;
+        num2 *= 2;
+    }
     rc = next_range_or_throw(&sim->gen_rand, num / 2, num2 / 2, SITE_UW_HF_W,
                              &draw);
     if (rc != TR_WG_OK)
@@ -2397,7 +2430,7 @@ static int hell_fort(tr_worldgen_sim_t *sim,
         rc = next_max_or_throw(&sim->gen_rand, 3, SITE_UW_HF_FLAG, &draw);
         if (rc != TR_WG_OK)
             return rc;
-        if (draw == 0) {
+        if (draw == 0 || sim->identity.drunk) {
             int32_t num6;
             int32_t num7 = 1;
             int32_t num8;
@@ -2414,7 +2447,7 @@ static int hell_fort(tr_worldgen_sim_t *sim,
             rc = next_max_or_throw(&sim->gen_rand, 2, SITE_UW_HF_FLAG, &draw);
             if (rc != TR_WG_OK)
                 return rc;
-            if (draw == 0) {
+            if (draw == 0 || sim->identity.drunk) {
                 array5[0][num6] = 1;
                 array5[1][num6] = 1;
                 num7 = 0;
@@ -2437,7 +2470,7 @@ static int hell_fort(tr_worldgen_sim_t *sim,
         rc = next_max_or_throw(&sim->gen_rand, 3, SITE_UW_HF_FLAG, &draw);
         if (rc != TR_WG_OK)
             return rc;
-        if (draw == 0) {
+        if (draw == 0 || sim->identity.drunk) {
             int32_t num10;
             int32_t num11 = 3;
             int32_t num12;
@@ -2454,7 +2487,7 @@ static int hell_fort(tr_worldgen_sim_t *sim,
             rc = next_max_or_throw(&sim->gen_rand, 2, SITE_UW_HF_FLAG, &draw);
             if (rc != TR_WG_OK)
                 return rc;
-            if (draw == 0) {
+            if (draw == 0 || sim->identity.drunk) {
                 array5[3][num10] = 1;
                 array5[4][num10] = 1;
                 num11 = 4;
@@ -3117,8 +3150,14 @@ int tr_worldgen_underworld_add_hell_houses(
         uint16_t num3;
         uint8_t wall_type = 13;
 
-        if (i < num || i > cs_sub(max_x(sim), num))
+        /* WorldGen.cs 20013: drunk/remix place on the edges; standard in
+         * the center band. */
+        if (sim->identity.drunk || sim->identity.remix) {
+            if (i > num && i < cs_sub(max_x(sim), num))
+                continue;
+        } else if (i < num || i > cs_sub(max_x(sim), num)) {
             continue;
+        }
         num2 = cs_sub(max_y(sim), 40);
         while (1) {
             if (!in_array(w, i, num2))
@@ -3272,6 +3311,9 @@ int tr_worldgen_underworld_add_hell_houses(
                 return rc;
             rc = next_range_or_throw(rng, cs_sub(max_y(sim), 250),
                                      cs_sub(max_y(sim), 20), SITE_UW_FURN_Y, &n);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = maybe_drunk_hell_x(sim, num, &num11);
             if (rc != TR_WG_OK)
                 return rc;
             num10 = cs_add(num10, 1);
@@ -3557,6 +3599,9 @@ int tr_worldgen_underworld_add_hell_houses(
                                      &num26);
             if (rc != TR_WG_OK)
                 return rc;
+            rc = maybe_drunk_hell_x(sim, num, &num25);
+            if (rc != TR_WG_OK)
+                return rc;
             num24 = cs_add(num24, 1);
             if (num24 > 100000)
                 break;
@@ -3681,6 +3726,9 @@ int tr_worldgen_underworld_add_hell_houses(
             rc = next_range_or_throw(rng, cs_sub(max_y(sim), 250),
                                      cs_sub(max_y(sim), 20), SITE_UW_BAN_Y,
                                      &num38);
+            if (rc != TR_WG_OK)
+                return rc;
+            rc = maybe_drunk_hell_x(sim, num, &num37);
             if (rc != TR_WG_OK)
                 return rc;
             num36 = cs_add(num36, 1);

@@ -392,7 +392,8 @@ static void test_secret_reject(void)
     main0 = sim.main_rand.draw_count;
     for (i = 0; i < 8; i++) {
         if (flags[i] == &sim.identity.tenth_anniversary
-            || flags[i] == &sim.identity.for_the_worthy)
+            || flags[i] == &sim.identity.for_the_worthy
+            || flags[i] == &sim.identity.drunk)
             continue;
         *flags[i] = true;
         check_i32(tr_worldgen_pass_021_floating_islands(&sim),

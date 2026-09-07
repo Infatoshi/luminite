@@ -57,7 +57,7 @@ static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
     /* WorldGen.cs 12270-12271: dontStarveWorldGen sets the y start to 50.
      * Other secret seeds do not change this body. Fail closed with the
      * neighboring late-pass convention. */
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)

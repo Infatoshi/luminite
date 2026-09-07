@@ -347,14 +347,6 @@ static void test_inval_secret(void)
               "orb null");
     check(setup_dim(&sim, &world, SMALL_W, SMALL_H) == 0, "secret setup");
     fill_all(&world, 1, 1);
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_chasm_runner(&sim, OX, OY, 20, true),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk runner");
-    check_i32(tr_worldgen_chasm_runner_sideways(&sim, OX, OY, 1, 20),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk side");
-    check_i32(tr_worldgen_add_shadow_orb(&sim, OX, OY), TR_WG_ERR_UNIMPLEMENTED,
-              "drunk orb");
-    sim.identity.drunk = false;
     sim.identity.zenith = true;
     check_i32(tr_worldgen_chasm_runner(&sim, OX, OY, 20, false),
               TR_WG_ERR_UNIMPLEMENTED, "zenith runner");

@@ -832,6 +832,11 @@ int tr_worldgen_dungeon_stairs(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         zero.x = -0.5;
     if (sim->dungeon_x > max_x / 2 && zero.x > 0.0 && zero.x > 0.5)
         zero.x = -0.5;
+    /* WorldGen.cs 24455-24458: drunk flips stair heading. */
+    if (sim->identity.drunk) {
+        num2 = tr_dungeon_cs_mul(num2, -1);
+        zero.x *= -1.0;
+    }
 
     while (num3 > 0) {
         int32_t jitter;

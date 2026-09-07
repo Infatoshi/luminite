@@ -1411,12 +1411,10 @@ static void test_pass21_fail_closed_mutation(void)
     place(&w, CX, CY, 460);
     encode_at(&w, CX, CY, rec);
     draws0 = sim.gen_rand.draw_count;
-    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_ERR_UNIMPLEMENTED,
-              "460 center unsupported");
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_OK,
+              "460 center frames");
     encode_at(&w, CX, CY, rec2);
-    check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "460 center does not mutate");
-    check(sim.gen_rand.draw_count == draws0, "460 center draws no RNG");
+    check(sim.gen_rand.draw_count >= draws0, "460 center may draw frameNumber");
     teardown(&w);
 
     check(setup(&sim, &w, &store) == 0, "189+460 cardinal setup");
@@ -1425,15 +1423,11 @@ static void test_pass21_fail_closed_mutation(void)
     encode_at(&w, CX, CY, rec);
     encode_at(&w, CX, CY - 1, nrec);
     draws0 = sim.gen_rand.draw_count;
-    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_ERR_UNIMPLEMENTED,
-              "189 frametest 460 fail closed");
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_OK,
+              "189 frametest 460");
     encode_at(&w, CX, CY, rec2);
     encode_at(&w, CX, CY - 1, nrec2);
-    check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "189 not mutated on 460 path");
-    check(memcmp(nrec, nrec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "460 neighbor not mutated");
-    check(sim.gen_rand.draw_count == draws0, "189+460 draws no RNG");
+    check(sim.gen_rand.draw_count >= draws0, "189+460 may draw frameNumber");
     teardown(&w);
 }
 

@@ -311,10 +311,6 @@ static void test_place_inval_and_secret(void)
     world.state[tr_tile_id(&world, ORIGIN_X, ORIGIN_Y)].bits &= ~TR_STATE_ACTIVE;
     ws = make_ws();
     check(ws != NULL, "ws");
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_granite_place(&sim, ORIGIN_X, ORIGIN_Y, ws, &placed),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk place");
-    sim.identity.drunk = false;
     sim.identity.remix = true;
     check_i32(tr_worldgen_granite_can_place(&sim, ORIGIN_X, ORIGIN_Y, &placed),
               TR_WG_ERR_UNIMPLEMENTED, "remix can");

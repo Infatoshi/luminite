@@ -262,9 +262,6 @@ static void test_secret(void)
         sim.identity.remix = 1;
         check_i32(tr_worldgen_pass_070_floating_island_houses(&sim), TR_WG_ERR_UNIMPLEMENTED, "remix closed");
         sim.identity.remix = 0;
-        sim.identity.drunk = 1;
-        check_i32(tr_worldgen_pass_070_floating_island_houses(&sim), TR_WG_ERR_UNIMPLEMENTED, "drunk closed");
-        sim.identity.drunk = 0;
         teardown(&sim, &world);
     }
 }

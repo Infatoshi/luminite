@@ -290,10 +290,6 @@ static void test_inval_secret_unknown(void)
               TR_WG_ERR_UNIMPLEMENTED, "type 187 fail closed");
     check_i32(tr_worldgen_place_3x2(&sim, OX, OY, 1, 0),
               TR_WG_ERR_UNIMPLEMENTED, "type 1 fail closed");
-    sim.identity.drunk = true;
-    check_i32(tr_worldgen_place_3x2(&sim, OX, OY, 26, 0),
-              TR_WG_ERR_UNIMPLEMENTED, "drunk");
-    sim.identity.drunk = false;
     sim.identity.remix = true;
     check_i32(tr_worldgen_place_3x2(&sim, OX, OY, 26, 0),
               TR_WG_ERR_UNIMPLEMENTED, "remix");

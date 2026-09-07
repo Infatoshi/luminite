@@ -73,7 +73,7 @@ static int require_sim(const tr_worldgen_sim_t *sim)
 
 static int require_standard_secret_flags(const tr_worldgen_sim_t *sim)
 {
-    if (sim->identity.remix || sim->identity.drunk || sim->identity.dont_starve
+    if (sim->identity.remix || sim->identity.dont_starve
         || sim->identity.not_the_bees
         || sim->identity.no_traps
         || sim->identity.zenith)
@@ -394,8 +394,12 @@ static int place_granite(tr_worldgen_sim_t *sim, int32_t tile_origin_x,
         return rc;
     type = (uint16_t)TR_P24_TILE_GRANITE;
     wall = (uint16_t)TR_P24_WALL_GRANITE;
-    if (sim->identity.drunk)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs GraniteBiome.PlaceGranite 177-179: drunk swaps granite for
+     * marble. */
+    if (sim->identity.drunk) {
+        type = (uint16_t)TR_P24_TILE_MARBLE;
+        wall = (uint16_t)TR_P24_WALL_MARBLE;
+    }
     for (i = magma_map_area.x; i < cs_add(magma_map_area.x, magma_map_area.width);
          i = cs_add(i, 1)) {
         int32_t j;
@@ -475,8 +479,9 @@ static int cleanup_tiles(tr_worldgen_sim_t *sim, int32_t tile_origin_x,
 
     w = sim->world;
     wall = (uint16_t)TR_P24_WALL_GRANITE;
+    /* WorldGen.cs GraniteBiome.CleanupTiles 213-214. */
     if (sim->identity.drunk)
-        return TR_WG_ERR_UNIMPLEMENTED;
+        wall = (uint16_t)TR_P24_WALL_MARBLE;
     nlist = 0;
     for (i = magma_map_area.x; i < cs_add(magma_map_area.x, magma_map_area.width);
          i = cs_add(i, 1)) {

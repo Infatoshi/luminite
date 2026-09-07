@@ -630,7 +630,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         num2 = -1;
     /* WorldGen.cs 25404-25405: drunkWorldGen || getGoodWorldGen flips facing. */
     if (sim->identity.drunk || sim->identity.for_the_worthy)
-        num2 *= -1;
+        num2 = tr_dungeon_cs_mul(num2, -1);
     rc = tr_dungeon_next_range(&sim->gen_rand, 2, 5, 25407u, &draw);
     if (rc != TR_WG_OK)
         return rc;
@@ -1073,40 +1073,43 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             }
         }
     }
-    rc = tr_dungeon_conv_i32(vector2d.x - dx * 0.6, &num3);
-    if (rc != TR_WG_OK)
-        return rc;
-    rc = tr_dungeon_conv_i32(vector2d.x + dx * 0.6, &num4);
-    if (rc != TR_WG_OK)
-        return rc;
-    rc = tr_dungeon_conv_i32(vector2d.y - dy * 0.6, &num5);
-    if (rc != TR_WG_OK)
-        return rc;
-    rc = tr_dungeon_conv_i32(vector2d.y + dy * 0.6, &num6);
-    if (rc != TR_WG_OK)
-        return rc;
-    if (num3 < 0)
-        num3 = 0;
-    if (num4 > max_x)
-        num4 = max_x;
-    if (num5 < 0)
-        num5 = 0;
-    if (num6 > max_y)
-        num6 = max_y;
-    {
-        int32_t num41;
-        int32_t num42;
+    /* WorldGen.cs 25715: drunk skips this inner-wall wipe. */
+    if (!sim->identity.drunk) {
+        rc = tr_dungeon_conv_i32(vector2d.x - dx * 0.6, &num3);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_dungeon_conv_i32(vector2d.x + dx * 0.6, &num4);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_dungeon_conv_i32(vector2d.y - dy * 0.6, &num5);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_dungeon_conv_i32(vector2d.y + dy * 0.6, &num6);
+        if (rc != TR_WG_OK)
+            return rc;
+        if (num3 < 0)
+            num3 = 0;
+        if (num4 > max_x)
+            num4 = max_x;
+        if (num5 < 0)
+            num5 = 0;
+        if (num6 > max_y)
+            num6 = max_y;
+        {
+            int32_t num41;
+            int32_t num42;
 
-        for (num41 = num3; num41 < num4; num41 = tr_dungeon_cs_add(num41, 1)) {
-            for (num42 = num5; num42 < num6;
-                 num42 = tr_dungeon_cs_add(num42, 1)) {
-                size_t id;
+            for (num41 = num3; num41 < num4; num41 = tr_dungeon_cs_add(num41, 1)) {
+                for (num42 = num5; num42 < num6;
+                     num42 = tr_dungeon_cs_add(num42, 1)) {
+                    size_t id;
 
-                rc = tr_dungeon_tile_id(w, num41, num42, &id);
-                if (rc != TR_WG_OK)
-                    return rc;
-                w->liquid[id].amount = 0;
-                w->wall_type[id] = 0;
+                    rc = tr_dungeon_tile_id(w, num41, num42, &id);
+                    if (rc != TR_WG_OK)
+                        return rc;
+                    w->liquid[id].amount = 0;
+                    w->wall_type[id] = 0;
+                }
             }
         }
     }
@@ -1153,6 +1156,11 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return rc;
     sim->main_dungeon_y = num6;
     /* INTEGRATE: NPC.NewNPC Old Man (type 37) at Main.dungeonX/Y. */
+    /* WorldGen.cs 25770-25779: drunk grows a dungeon tree instead of the
+     * side brick ramps. GrowDungeonTree is not ported yet. */
+    if (sim->identity.drunk)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    /* WorldGen.cs 25782: standard side ramps. */
     {
         int32_t num47 = 100;
 
@@ -1257,8 +1265,19 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     rc = tr_dungeon_conv_i32(vector2d.x + dx * 0.5, &num4);
     if (rc != TR_WG_OK)
         return rc;
-    num3 = tr_dungeon_cs_add(num3, 2);
-    num4 = tr_dungeon_cs_sub(num4, 2);
+    /* WorldGen.cs 25825-25838. */
+    if (sim->identity.drunk) {
+        if (num2 == 1) {
+            num4 = tr_dungeon_cs_sub(num4, 1);
+            num3 = tr_dungeon_cs_sub(num3, 1);
+        } else {
+            num3 = tr_dungeon_cs_add(num3, 1);
+            num4 = tr_dungeon_cs_add(num4, 1);
+        }
+    } else {
+        num3 = tr_dungeon_cs_add(num3, 2);
+        num4 = tr_dungeon_cs_sub(num4, 2);
+    }
     {
         int32_t num54;
 
@@ -1271,10 +1290,43 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 if (rc != TR_WG_OK)
                     return rc;
             }
-            num17++;
-            if (num17 >= num16) {
-                num54 = tr_dungeon_cs_add(num54, tr_dungeon_cs_mul(num16, 2));
-                num17 = 0;
+            /* WorldGen.cs 25845: drunk does not skip columns. */
+            if (!sim->identity.drunk) {
+                num17++;
+                if (num17 >= num16) {
+                    num54 = tr_dungeon_cs_add(num54,
+                                              tr_dungeon_cs_mul(num16, 2));
+                    num17 = 0;
+                }
+            }
+        }
+    }
+    /* WorldGen.cs 25854-25868: drunk extra brick plug. */
+    if (sim->identity.drunk) {
+        int32_t num56;
+        int32_t num57;
+
+        rc = tr_dungeon_conv_i32(vector2d.x - dx * 0.5, &num3);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_dungeon_conv_i32(vector2d.x + dx * 0.5, &num4);
+        if (rc != TR_WG_OK)
+            return rc;
+        if (num2 == 1)
+            num3 = tr_dungeon_cs_sub(num4, 3);
+        else
+            num4 = tr_dungeon_cs_add(num3, 3);
+        for (num56 = num3; num56 < num4; num56 = tr_dungeon_cs_add(num56, 1)) {
+            for (num57 = num5; num57 < tr_dungeon_cs_add(num6, 1);
+                 num57 = tr_dungeon_cs_add(num57, 1)) {
+                size_t id;
+
+                rc = tr_dungeon_tile_id(w, num56, num57, &id);
+                if (rc != TR_WG_OK)
+                    return rc;
+                tr_dungeon_set_active(w, id, 1);
+                w->tile_type[id] = tile_type;
+                tr_dungeon_clear_slope(w, id);
             }
         }
     }
@@ -1367,8 +1419,15 @@ static int make_dungeon_spikes(tr_worldgen_sim_t *sim, int32_t wall_type,
                                    22535u, &num17);
         if (rc != TR_WG_OK)
             return rc;
-        rc = tr_dungeon_next_range(&sim->gen_rand, tr_dungeon_cs_add(surf, 25),
-                                   sim->d_max_y, 22536u, &num18);
+        /* WorldGen.cs 22537: drunk samples from dungeonY+25. */
+        if (sim->identity.drunk)
+            rc = tr_dungeon_next_range(&sim->gen_rand,
+                                       tr_dungeon_cs_add(sim->dungeon_y, 25),
+                                       sim->d_max_y, 22536u, &num18);
+        else
+            rc = tr_dungeon_next_range(&sim->gen_rand,
+                                       tr_dungeon_cs_add(surf, 25),
+                                       sim->d_max_y, 22536u, &num18);
         if (rc != TR_WG_OK)
             return rc;
         num19 = num17;
@@ -2524,6 +2583,10 @@ int tr_worldgen_make_dungeon(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     sim->d_enterance_x = num7;
     sim->d_surface = false;
     num6 = 5;
+    /* WorldGen.cs 22451: drunk starts already on the surface, so the
+     * DungeonStairs climb never runs. */
+    if (sim->identity.drunk)
+        sim->d_surface = true;
     while (!sim->d_surface) {
         if (num6 > 0)
             num6--;
