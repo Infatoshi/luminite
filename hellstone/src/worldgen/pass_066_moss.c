@@ -394,8 +394,9 @@ int tr_worldgen_pass_066_moss(tr_worldgen_sim_t *sim,
                 num482 = tr_rng_next_range(&sim->gen_rand, 100,
                                            sim->identity.max_tiles_x - 100, 10580);
             }
-        } else {
-            /* WorldGen.cs 10580-10583: default 0.38..0.62 hole. */
+        } else if (!sim->identity.drunk) {
+            /* WorldGen.cs 10580-10584: drunk keeps the first x, including the
+             * world center; else 0.38..0.62 hole. */
             while ((double)num482 > (double)sim->identity.max_tiles_x * 0.38
                    && (double)num482 < (double)sim->identity.max_tiles_x * 0.62) {
                 num482 = tr_rng_next_range(&sim->gen_rand, 100,
