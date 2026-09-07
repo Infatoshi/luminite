@@ -187,8 +187,15 @@ int tr_worldgen_pass_043_living_trees(
     if (num671 == 0
         && tr_rng_next_max(&sim->gen_rand, 2, SITE_P43_ZERO_GATE) == 0)
         num671 = cs_add(num671, 1);
-    /* WorldGen.cs 9250-9251: tenth adds (int)(3.0 * num670). */
-    if (sim->identity.tenth_anniversary) {
+    /* WorldGen.cs 9248-9253: drunk/tenth/remix add extra trees. */
+    if (sim->identity.drunk) {
+        int32_t extra;
+
+        rc = conv_i32(2.0 * num670, &extra);
+        if (rc != TR_WG_OK)
+            return rc;
+        num671 = cs_add(num671, extra);
+    } else if (sim->identity.tenth_anniversary) {
         int32_t extra;
 
         rc = conv_i32(3.0 * num670, &extra);
@@ -287,7 +294,8 @@ int tr_worldgen_pass_043_living_trees(
                                     num681 = tr_rng_next_max(&sim->gen_rand, 4,
                                                              SITE_P43_PATCH_COUNT);
                                     /* WorldGen.cs 9310-9311. */
-                                    if (sim->identity.tenth_anniversary) {
+                                    if (sim->identity.drunk
+                                        || sim->identity.tenth_anniversary) {
                                         int32_t extra_p;
 
                                         rc = next_range_or_throw(
