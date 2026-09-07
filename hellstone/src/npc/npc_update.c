@@ -1286,6 +1286,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_024(sim, npc);
     else if (npc->ai_style == 26)
         rc = tr_npc_ai_style_026(sim, npc);
+    else if (npc->ai_style == 66)
+        rc = tr_npc_ai_style_066(sim, npc);
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
@@ -1408,6 +1410,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style24(sim, npc);
     else if (npc->ai_style == 26)
         rc = tr_npc_find_frame_style26(sim, npc);
+    else if (npc->ai_style == 66)
+        rc = tr_npc_find_frame_style66(sim, npc);
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -1466,6 +1470,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style24_supported_type(npc->type) && npc->ai_style == 24)
         return update_inner(sim, npc, slot);
     if (tr_npc_style26_supported_type(npc->type) && npc->ai_style == 26)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style66_supported_type(npc->type) && npc->ai_style == 66)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
