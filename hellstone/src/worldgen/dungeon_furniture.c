@@ -303,9 +303,15 @@ static int can_hit(tr_worldgen_sim_t *sim, int32_t x1, int32_t y1, int32_t x2,
 {
     tr_collision_query_t cq;
 
+    /* Collision.CanHit reads Main.tileSolid. MakeDungeon 22379 clears
+     * crackedType solidity, so the live table must be bound. */
     tr_collision_query_init(&cq, sim->world);
     cq.max_tiles_x = max_x(sim);
     cq.max_tiles_y = max_y(sim);
+    cq.tile_solid = sim->tile_solid;
+    cq.tile_solid_len = sim->tile_solid_len;
+    cq.tile_solid_top = sim->tile_solid_top;
+    cq.tile_solid_top_len = sim->tile_solid_top_len;
     return tr_collision_can_hit(&cq, (float)x1, (float)y1, 16, 16, (float)x2,
                                 (float)y2, 16, 16);
 }
@@ -1389,6 +1395,8 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     size_t id;
     int rc;
     int nearby = 0;
+    int flag = 0;
+    int flag2 = 0;
     double dx;
     double dy;
     double dist2;
@@ -1414,8 +1422,9 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     dist2 = dx * dx + dy * dy;
     if (dist2 < 100.0 * 100.0)
         return TR_WG_OK;
-    /* WorldGen.cs 4536-4543. flag2 is set if the solid search reaches
-     * maxTilesY-300; type 0 then returns before Next(3) at 4582-4583. */
+    /* WorldGen.cs 4536-4546, 4576-4583: lava (flag) and underworld-depth
+     * (flag2 at maxTilesY-300) dart traps are rejected when type is 0.
+     * MakeDungeon_Traps always type 0, so it returns before Next(3). */
     while (!solid_tile(sim, x2, num)) {
         num = cs_add(num, 1);
         if (num > cs_sub(max_y(sim), 10))

@@ -247,6 +247,10 @@ static int dungeon_place_tile_door(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     tr_collision_query_init(&cq, w);
     cq.max_tiles_x = max_x;
     cq.max_tiles_y = max_y;
+    cq.tile_solid = sim->tile_solid;
+    cq.tile_solid_len = sim->tile_solid_len;
+    cq.tile_solid_top = sim->tile_solid_top;
+    cq.tile_solid_top_len = sim->tile_solid_top_len;
     empty = 0;
     rc = tr_collision_empty_tile(&cq, i, j, 0, &empty);
     if (rc != TR_CQ_OK)
@@ -304,6 +308,13 @@ static int dungeon_place_tile_door(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     return TR_WG_OK;
 }
 
+static void place_brick(tr_world_t *w, size_t id, uint16_t tile_type)
+{
+    tr_dungeon_set_active(w, id, 1);
+    w->tile_type[id] = tile_type;
+    tr_dungeon_clear_slope(w, id);
+}
+
 static int fill_brick_rect(tr_worldgen_sim_t *sim, int32_t x0, int32_t x1,
                            int32_t y0, int32_t y1, uint16_t tile_type,
                            int32_t wall_type, int only_if_not_wall)
@@ -321,11 +332,8 @@ static int fill_brick_rect(tr_worldgen_sim_t *sim, int32_t x0, int32_t x1,
             if (rc != TR_WG_OK)
                 return rc;
             w->liquid[id].amount = 0;
-            if (!only_if_not_wall || w->wall_type[id] != (uint16_t)wall_type) {
-                tr_dungeon_set_active(w, id, 1);
-                w->tile_type[id] = tile_type;
-                tr_dungeon_clear_slope(w, id);
-            }
+            if (!only_if_not_wall || w->wall_type[id] != (uint16_t)wall_type)
+                place_brick(w, id, tile_type);
         }
     }
     return TR_WG_OK;
@@ -488,9 +496,7 @@ int tr_worldgen_dungeon_pit_trap(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             w->liquid[id].amount = 0;
             if (!tr_dungeon_wall_dungeon((int32_t)w->wall_type[id])
                 && w->tile_type[id] != sim->cracked_type) {
-                tr_dungeon_clear_slope(w, id);
-                w->tile_type[id] = tile_type;
-                tr_dungeon_set_active(w, id, 1);
+                place_brick(w, id, tile_type);
                 if (n > tr_dungeon_cs_sub(i, num6)
                     && n < tr_dungeon_cs_add(i, num6)
                     && num12 < tr_dungeon_cs_add(num2, num7))
@@ -662,9 +668,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                         && n > tr_dungeon_cs_add(num5, 1)
                         && n < tr_dungeon_cs_sub(num6, 2))
                         w->wall_type[id] = (uint16_t)wall_type;
-                    tr_dungeon_set_active(w, id, 1);
-                    w->tile_type[id] = tile_type;
-                    tr_dungeon_clear_slope(w, id);
+                    place_brick(w, id, tile_type);
                 }
             }
         }
@@ -716,9 +720,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 return rc;
             w->liquid[id].amount = 0;
             if (w->wall_type[id] != (uint16_t)wall_type) {
-                tr_dungeon_set_active(w, id, 1);
-                w->tile_type[id] = tile_type;
-                tr_dungeon_clear_slope(w, id);
+                place_brick(w, id, tile_type);
             }
         }
         num17++;
@@ -739,8 +741,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 return rc;
             w->liquid[id].amount = 0;
             if (!tr_dungeon_wall_dungeon((int32_t)w->wall_type[id])) {
-                tr_dungeon_set_active(w, id, 1);
-                w->tile_type[id] = tile_type;
+                place_brick(w, id, tile_type);
             }
             if (num20 > num3 && num20 < tr_dungeon_cs_sub(num4, 1))
                 w->wall_type[id] = (uint16_t)wall_type;
@@ -960,9 +961,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                 }
                 if (flag) {
                     w->wall_type[id] = 0;
-                    tr_dungeon_set_active(w, id, 1);
-                    w->tile_type[id] = tile_type;
-                    tr_dungeon_clear_slope(w, id);
+                    place_brick(w, id, tile_type);
                 }
             }
         }
@@ -981,8 +980,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                     return rc;
                 w->liquid[id].amount = 0;
                 if (!tr_dungeon_wall_dungeon((int32_t)w->wall_type[id])) {
-                    tr_dungeon_set_active(w, id, 1);
-                    w->tile_type[id] = tile_type;
+                    place_brick(w, id, tile_type);
                 }
                 w->wall_type[id] = (uint16_t)wall_type;
                 tr_dungeon_clear_slope(w, id);
@@ -1051,9 +1049,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                     return rc;
                 w->liquid[id].amount = 0;
                 if (w->wall_type[id] != (uint16_t)wall_type) {
-                    tr_dungeon_set_active(w, id, 1);
-                    w->tile_type[id] = tile_type;
-                    tr_dungeon_clear_slope(w, id);
+                    place_brick(w, id, tile_type);
                 }
             }
             num17++;
@@ -1184,9 +1180,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                     w->liquid[id3].amount = 0;
                     if (!tr_dungeon_wall_dungeon((int32_t)w->wall_type[id])
                         && w->wall_type[id] != 3 && w->wall_type[id] != 83) {
-                        tr_dungeon_set_active(w, id, 1);
-                        w->tile_type[id] = tile_type;
-                        tr_dungeon_clear_slope(w, id);
+                        place_brick(w, id, tile_type);
                     }
                 }
             }
@@ -1228,9 +1222,7 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                     w->liquid[id3].amount = 0;
                     if (!tr_dungeon_wall_dungeon((int32_t)w->wall_type[id])
                         && w->wall_type[id] != 3 && w->wall_type[id] != 83) {
-                        tr_dungeon_set_active(w, id, 1);
-                        w->tile_type[id] = tile_type;
-                        tr_dungeon_clear_slope(w, id);
+                        place_brick(w, id, tile_type);
                     }
                 }
             }
@@ -2253,15 +2245,11 @@ static int make_dungeon_doors(tr_worldgen_sim_t *sim, uint16_t tile_type,
             rc = tr_dungeon_tile_id(w, tr_dungeon_cs_sub(num44, 1), num45, &id);
             if (rc != TR_WG_OK)
                 return rc;
-            tr_dungeon_set_active(w, id, 1);
-            w->tile_type[id] = tile_type;
-            tr_dungeon_clear_slope(w, id);
+            place_brick(w, id, tile_type);
             rc = tr_dungeon_tile_id(w, tr_dungeon_cs_add(num44, 1), num45, &id);
             if (rc != TR_WG_OK)
                 return rc;
-            tr_dungeon_set_active(w, id, 1);
-            w->tile_type[id] = tile_type;
-            tr_dungeon_clear_slope(w, id);
+            place_brick(w, id, tile_type);
         }
     }
     return TR_WG_OK;
