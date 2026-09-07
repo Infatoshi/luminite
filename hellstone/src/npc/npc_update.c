@@ -1261,6 +1261,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_007(sim, npc);
     else if (npc->ai_style == 8)
         rc = tr_npc_ai_style_008(sim, npc);
+    else if (npc->ai_style == 13)
+        rc = tr_npc_ai_style_013(sim, npc);
     else if (npc->ai_style == 14)
         rc = tr_npc_ai_style_014(sim, npc);
     else if (npc->ai_style == 16)
@@ -1373,6 +1375,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style3(sim, npc);
     else if (npc->ai_style == 8)
         rc = tr_npc_find_frame_style8(sim, npc);
+    else if (npc->ai_style == 13)
+        rc = tr_npc_find_frame_style13(sim, npc);
     else if (npc->ai_style == 14)
         rc = tr_npc_find_frame_style14(sim, npc);
     else if (npc->ai_style == 16)
@@ -1421,6 +1425,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_style8_supported_type(npc->type) && npc->ai_style == 8)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style13_supported_type(npc->type) && npc->ai_style == 13)
         return update_inner(sim, npc, slot);
     if (tr_npc_style14_supported_type(npc->type) && npc->ai_style == 14)
         return update_inner(sim, npc, slot);
