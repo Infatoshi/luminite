@@ -1233,11 +1233,15 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
     /* IdleSounds. NPC.cs 73522. Type 1, 2, 3, 6, 23, and 37 are no-ops.
+     * Jellyfish 63/64/103 roll Next(1000) while wet. NPC.cs 73535.
      * Type 82 / 253 draw Next(700); PlaySound is presentation.
      * Other listed types that roll Main.rand stay fail-closed. */
     if (npc->shimmer_transparency <= 0.0f) {
         int32_t t = npc->type;
-        if (t == 82 || t == 253) {
+        if (npc->wet && (t == 63 || t == 64 || t == 103)) {
+            if (tr_rng_next_max(&sim->main_rand, 1000, 73535u) == 0)
+                (void)tr_rng_next_range(&sim->main_rand, 34, 36, 73536u);
+        } else if (t == 82 || t == 253) {
             /* IdleSounds. NPC.cs 73583-73584. */
             if (tr_rng_next_max(&sim->main_rand, 700, 73583u) == 0)
                 (void)tr_rng_next_range(&sim->main_rand, 81, 84, 73584u);
@@ -1274,6 +1278,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_014(sim, npc);
     else if (npc->ai_style == 16)
         rc = tr_npc_ai_style_016(sim, npc);
+    else if (npc->ai_style == 18)
+        rc = tr_npc_ai_style_018(sim, npc);
     else if (npc->ai_style == 22)
         rc = tr_npc_ai_style_022(sim, npc);
     else if (npc->ai_style == 24)
@@ -1392,6 +1398,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style14(sim, npc);
     else if (npc->ai_style == 16)
         rc = tr_npc_find_frame_style16(sim, npc);
+    else if (npc->ai_style == 18)
+        rc = tr_npc_find_frame_style18(sim, npc);
     else if (npc->ai_style == 22)
         rc = tr_npc_find_frame_style22(sim, npc);
     else if (npc->ai_style == 24)
@@ -1446,6 +1454,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style14_supported_type(npc->type) && npc->ai_style == 14)
         return update_inner(sim, npc, slot);
     if (tr_npc_style16_supported_type(npc->type) && npc->ai_style == 16)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style18_supported_type(npc->type) && npc->ai_style == 18)
         return update_inner(sim, npc, slot);
     if (tr_npc_style22_supported_type(npc->type) && npc->ai_style == 22)
         return update_inner(sim, npc, slot);
