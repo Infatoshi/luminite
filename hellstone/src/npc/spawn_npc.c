@@ -270,12 +270,494 @@ static int lucky_slime(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
     return TR_TICK_OK;
 }
 
+static int32_t i32_abs(int32_t v)
+{
+    return v < 0 ? -v : v;
+}
+
+static int tile_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static int16_t tile_frame_x(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_x;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode is unbound GameModeData. Classic fixtures are mode 0. */
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    return 0;
+}
+
+static int party_is_up(const tr_tick_sim_t *sim)
+{
+    /* BirthdayParty.PartyIsUp BirthdayParty.cs:19. */
+    return sim->world.birthday_party_genuine_party
+        || sim->world.birthday_party_manual_party;
+}
+
+static int find_cattail_top(tr_tick_sim_t *sim, const tr_world_t *w,
+                            int32_t land_x, int32_t land_y,
+                            int32_t *cattail_x, int32_t *cattail_y)
+{
+    int32_t i;
+    int32_t j;
+    int32_t num = 1;
+
+    /* NPC.FindCattailTop NPC.cs:64650. */
+    *cattail_x = land_x;
+    *cattail_y = land_y;
+    if (!tr_worldgen_in_world(land_x, land_y, 31, sim->world.max_tiles_x,
+                              sim->world.max_tiles_y))
+        return 0;
+    for (i = land_x - 30; i <= land_x + 30; i++) {
+        for (j = land_y - 20; j <= land_y + 20; j++) {
+            if (tile_active(w, i, j) && tile_type_at(w, i, j) == 519
+                && tile_frame_x(w, i, j) >= 180
+                && tr_rng_next_max(&sim->main_rand, num, 64661u) == 0) {
+                *cattail_x = i;
+                *cattail_y = j;
+                num++;
+            }
+        }
+    }
+    return (*cattail_x != land_x || *cattail_y != land_y);
+}
+
+static int32_t roll_dragonfly(tr_tick_sim_t *sim, int32_t tile_type)
+{
+    int32_t i;
+
+    /* NPC.RollDragonflyType NPC.cs:61309. NextFromList is Next(Length). */
+    i = tr_rng_next_max(&sim->main_rand, 3, 61312u);
+    if (i < 0)
+        i = 0;
+    if (i > 2)
+        i = 2;
+    if (tile_type == 53) {
+        if (i == 0)
+            return 595;
+        if (i == 1)
+            return 598;
+        return 600;
+    }
+    if (i == 0)
+        return 596;
+    if (i == 1)
+        return 597;
+    return 599;
+}
+
+static int sandstone_check(tr_tick_sim_t *sim, const tr_world_t *w,
+                           int32_t x, int32_t y)
+{
+    int32_t num = 0;
+    int32_t i;
+    int32_t j;
+
+    /* NPC.Spawning_SandstoneCheck NPC.cs:61257. */
+    if (!tr_worldgen_in_world(x, y, 10, sim->world.max_tiles_x,
+                              sim->world.max_tiles_y))
+        return 0;
+    for (i = 0; i < 8; i++) {
+        if (!tile_active(w, x, y + i)
+            || !tr_tile_sets_conversion_sand((int32_t)tile_type_at(w, x, y + i)))
+            break;
+        num++;
+        for (j = 1; j <= 4; j++) {
+            if (!tile_active(w, x + j, y + i)
+                || !tr_tile_sets_conversion_sand(
+                    (int32_t)tile_type_at(w, x + j, y + i)))
+                break;
+            num++;
+        }
+        for (j = 1; j <= 4; j++) {
+            if (!tile_active(w, x - j, y + i)
+                || !tr_tile_sets_conversion_sand(
+                    (int32_t)tile_type_at(w, x - j, y + i)))
+                break;
+            num++;
+        }
+    }
+    if (sim->world.remix_world)
+        return num >= 10;
+    return num >= 40;
+}
+
+static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             int32_t num, int32_t num2, int32_t num3,
+                             int32_t num49, int32_t num50, int32_t k,
+                             int flag7, int flag15, int flag19, int flag20,
+                             int too_windy, int happy_windy, int32_t *new_npc)
+{
+    int32_t num100;
+    int32_t slot;
+    int32_t extra;
+    int32_t cattail_x;
+    int32_t cattail_y;
+    int32_t beach = 380;
+    int rc;
+    int rl;
+    const tr_world_t *w = tiles(sim);
+
+    (void)k;
+    (void)num3;
+    /* NPC.cs:63862 day surface table. */
+    num100 = i32_abs(num - sim->world.spawn_tile_x);
+    if (!flag7 && num100 < sim->world.max_tiles_x / 2
+        && tr_rng_next_max(&sim->main_rand, 15, 63864u) == 0
+        && (num49 == 2 || num49 == 477 || num49 == 109 || num49 == 492
+            || num49 == 147 || num49 == 161)) {
+        if (num49 == 147 || num49 == 161) {
+            rc = spawn_new(sim, num, num2,
+                           tr_rng_next_max(&sim->main_rand, 2, 63866u) == 0
+                           ? 148 : 149, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        if (!too_windy && !sim->world.raining && sim->world.day_time
+            && flag20) {
+            if (sim->world.npc_stink_bug_chance <= 0)
+                return UNIMP(sim, 63871, "stinkBugChance<=0");
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_stink_bug_chance,
+                                63871u) == 0) {
+                rc = spawn_new(sim, num, num2, 669, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 4, 63873u) == 0) {
+                    rc = spawn_new(sim, num - 1, num2, 669, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 4, 63876u) == 0) {
+                    rc = spawn_new(sim, num + 1, num2, 669, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                return TR_TICK_OK;
+            }
+        }
+        if (!too_windy && !sim->world.raining && sim->world.day_time
+            && flag20) {
+            if (sim->world.npc_butterfly_chance <= 0)
+                return UNIMP(sim, 63879, "butterflyChance<=0");
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_butterfly_chance,
+                                63879u) == 0) {
+                rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63880u);
+                if (rl < 0)
+                    return UNIMP(sim, 63880, "RollLuck luck!=0");
+                rc = spawn_new(sim, num, num2, rl == 0 ? 444 : 356, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 4, 63885u) == 0) {
+                    rc = spawn_new(sim, num - 1, num2, 356, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 4, 63888u) == 0) {
+                    rc = spawn_new(sim, num + 1, num2, 356, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                return TR_TICK_OK;
+            }
+        }
+        if (too_windy && !sim->world.raining && sim->world.day_time && flag20) {
+            if (sim->world.npc_butterfly_chance / 2 <= 0)
+                return UNIMP(sim, 63891, "butterflyChance/2<=0");
+            if (tr_rng_next_max(&sim->main_rand,
+                                sim->world.npc_butterfly_chance / 2,
+                                63891u) == 0) {
+                rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63892u);
+                if (rl < 0)
+                    return UNIMP(sim, 63892, "RollLuck luck!=0");
+                rc = spawn_new(sim, num, num2, rl == 0 ? 605 : 604, 0, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (tr_rng_next_max(&sim->main_rand, 3, 63897u) != 0) {
+                    rc = spawn_new(sim, num, num2, 604, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 2, 63900u) == 0) {
+                    rc = spawn_new(sim, num, num2, 604, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 3, 63903u) == 0) {
+                    rc = spawn_new(sim, num, num2, 604, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 4, 63906u) == 0) {
+                    rc = spawn_new(sim, num, num2, 604, 0, &extra);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                return TR_TICK_OK;
+            }
+        }
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63909u);
+        if (rl < 0)
+            return UNIMP(sim, 63909, "RollLuck luck!=0");
+        if (rl == 0) {
+            rc = spawn_new(sim, num, num2, 443, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63912u);
+        if (rl < 0)
+            return UNIMP(sim, 63912, "RollLuck luck!=0");
+        if (rl == 0 && (double)num2 <= sim->world.world_surface) {
+            rc = spawn_new(sim, num, num2, 539, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        if (sim->world.halloween
+            && tr_rng_next_max(&sim->main_rand, 3, 63915u) != 0) {
+            rc = spawn_new(sim, num, num2, 303, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        if (sim->world.x_mas
+            && tr_rng_next_max(&sim->main_rand, 3, 63918u) != 0) {
+            rc = spawn_new(sim, num, num2, 337, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        if (party_is_up(sim)
+            && tr_rng_next_max(&sim->main_rand, 3, 63921u) != 0) {
+            rc = spawn_new(sim, num, num2, 540, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 63924u) == 0
+            && (double)num2 <= sim->world.world_surface) {
+            /* Utils.SelectRandom short[2] {299, 538}. Utils.cs:1441. */
+            rc = spawn_new(sim, num, num2,
+                           tr_rng_next_max(&sim->main_rand, 2, 63925u) == 0
+                           ? 299 : 538, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        rc = spawn_new(sim, num, num2, 46, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num > beach && num < sim->world.max_tiles_x - beach
+        && tr_rng_next_max(&sim->main_rand, 12, 63934u) == 0 && num49 == 53) {
+        rc = spawn_new(sim, num, num2,
+                       tr_rng_next_range(&sim->main_rand, 366, 368, 63935u),
+                       0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return TR_TICK_OK;
+    }
+    if ((num49 == 2 || num49 == 477 || num49 == 53) && !too_windy
+        && !sim->world.raining && sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, 3, 63937u) != 0
+        && ((double)num2 <= sim->world.world_surface || sim->world.remix_world)
+        && find_cattail_top(sim, w, num, num2, &cattail_x, &cattail_y)) {
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63938u);
+        if (rl < 0)
+            return UNIMP(sim, 63938, "RollLuck luck!=0");
+        rc = spawn_new(sim, cattail_x, cattail_y,
+                       rl == 0 ? 601 : roll_dragonfly(sim, num49), 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 63943u) == 0) {
+            rc = spawn_new(sim, cattail_x - 1, cattail_y,
+                           roll_dragonfly(sim, num49), 0, &extra);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 63946u) == 0) {
+            rc = spawn_new(sim, cattail_x + 1, cattail_y,
+                           roll_dragonfly(sim, num49), 0, &extra);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num100 < sim->world.max_tiles_x / 3 && sim->world.day_time
+        && sim->world.time < 18000.0
+        && (num49 == 2 || num49 == 477 || num49 == 109 || num49 == 492)
+        && tr_rng_next_max(&sim->main_rand, 4, 63949u) == 0
+        && (double)num2 <= sim->world.world_surface
+        && count_npcs(sim, 74) + count_npcs(sim, 297) + count_npcs(sim, 298) < 6) {
+        int32_t num101 = tr_rng_next_max(&sim->main_rand, 4, 63950u);
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63951u);
+        if (rl < 0)
+            return UNIMP(sim, 63951, "RollLuck luck!=0");
+        if (rl == 0)
+            rc = spawn_new(sim, num, num2, 442, 0, &slot);
+        else if (num101 == 0)
+            rc = spawn_new(sim, num, num2, 297, 0, &slot);
+        else if (num101 == 1)
+            rc = spawn_new(sim, num, num2, 298, 0, &slot);
+        else
+            rc = spawn_new(sim, num, num2, 74, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num100 < sim->world.max_tiles_x / 3
+        && tr_rng_next_max(&sim->main_rand, 15, 63968u) == 0
+        && (num49 == 2 || num49 == 477 || num49 == 109 || num49 == 492
+            || num49 == 147)) {
+        int32_t num102 = tr_rng_next_max(&sim->main_rand, 4, 63969u);
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63970u);
+        if (rl < 0)
+            return UNIMP(sim, 63970, "RollLuck luck!=0");
+        if (rl == 0)
+            rc = spawn_new(sim, num, num2, 442, 0, &slot);
+        else if (num102 == 0)
+            rc = spawn_new(sim, num, num2, 297, 0, &slot);
+        else if (num102 == 1)
+            rc = spawn_new(sim, num, num2, 298, 0, &slot);
+        else
+            rc = spawn_new(sim, num, num2, 74, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num100 > sim->world.max_tiles_x / 3 && num49 == 2
+        && tr_rng_next_max(&sim->main_rand, 300, 63987u) == 0
+        && !any_npcs(sim, 50))
+        return UNIMP(sim, 63988, "King Slime SpawnOnPlayer");
+    if (!flag15 && num49 == 53
+        && (num < beach || num > sim->world.max_tiles_x - beach)) {
+        if (!flag7 && tr_rng_next_max(&sim->main_rand, 10, 63991u) == 0) {
+            rc = spawn_new(sim, num, num2, 602, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return TR_TICK_OK;
+        }
+        if (flag7)
+            return UNIMP(sim, 63994, "beach water critter");
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num49 == 53
+        && tr_rng_next_max(&sim->main_rand, 5, 64036u) == 0
+        && sandstone_check(sim, w, num, num2) && !flag7) {
+        rc = spawn_new(sim, num, num2, 69, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (num49 == 53 && !flag7) {
+        rc = spawn_new(sim, num, num2, 61, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && (num100 > sim->world.max_tiles_x / 3 || sim->world.remix_world)
+        && (tr_rng_next_max(&sim->main_rand, 15, 64042u) == 0
+            || (!sim->world.npc_downed_goblins
+                && sim->world.world_gen_shadow_orb_smashed
+                && tr_rng_next_max(&sim->main_rand, 7, 64042u) == 0))) {
+        rc = spawn_new(sim, num, num2, 73, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (sim->world.raining && tr_rng_next_max(&sim->main_rand, 4, 64045u) == 0) {
+        rc = spawn_new(sim, num, num2, 224, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && sim->world.raining
+        && tr_rng_next_max(&sim->main_rand, 2, 64048u) == 0) {
+        rc = spawn_new(sim, num, num2, 225, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num50 == 0 && happy_windy && flag19
+        && tr_rng_next_max(&sim->main_rand, 3, 64051u) != 0) {
+        rc = spawn_new(sim, num, num2, 594, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (!flag7 && num50 == 0 && (num3 == 2 || num3 == 477) && happy_windy
+        && flag19 && tr_rng_next_max(&sim->main_rand, 10, 64054u) != 0) {
+        rc = spawn_new(sim, num, num2, 628, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
+    if (!flag7) {
+        rc = spawn_new(sim, num, num2, 1, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        switch (num49) {
+        case 60:
+            rc = apply_variant(sim, slot, -10);
+            break;
+        case 147:
+        case 161:
+            rc = apply_variant(sim, slot, 147);
+            break;
+        default:
+            if (sim->world.halloween
+                && tr_rng_next_max(&sim->main_rand, 3, 64068u) != 0) {
+                rc = apply_variant(sim, slot, 302);
+            } else if (sim->world.x_mas
+                       && tr_rng_next_max(&sim->main_rand, 3, 64070u) != 0) {
+                rc = apply_variant(sim, slot,
+                                   tr_rng_next_range(&sim->main_rand, 333, 337,
+                                                     64071u));
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 64072u) == 0
+                       || (num100 < 200 && !expert_mode(sim))) {
+                rc = apply_variant(sim, slot, -3);
+            } else if (tr_rng_next_max(&sim->main_rand, 10, 64074u) == 0
+                       && (num100 > 400 || expert_mode(sim))) {
+                rc = apply_variant(sim, slot, -7);
+            }
+            break;
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
                             int flag3, int flag5, int flag6, int flag7,
                             int flag9, int flag10, int flag11, int flag12, int flag13,
-                            int flag15, int too_windy, int flag17, int flag20, int flag21)
+                            int flag15, int too_windy, int flag17, int flag20, int flag21,
+                            int flag19, int happy_windy, int flag24)
 {
     int32_t new_npc = 200;
     int32_t slot;
@@ -283,9 +765,8 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     int rl;
     const tr_world_t *w = tiles(sim);
 
-    (void)k;
-    (void)flag15;
     (void)flag21;
+    (void)flag24;
 
     /* NPCLoader.ChooseSpawn NPCLoader.cs:1044. No mods: pool[0]=1, one NextDouble. */
     (void)tr_rng_next_double(&sim->main_rand, 62194u);
@@ -422,12 +903,16 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         if (zone_bit(p->zone4, 6) && !flag7 && (num3 == 2 || num3 == 477)
             && tr_rng_next_max(&sim->main_rand, 10, 63847u) == 0)
             return UNIMP(sim, 63847, "graveyard maggot");
-        if (zone_bit(p->zone1, 5) && sim->world.hard_mode)
-            return UNIMP(sim, 63853, "ice golem");
-        if (!zone_bit(p->zone1, 5) && sim->world.hard_mode)
-            return UNIMP(sim, 63856, "angry nimbus");
-        if (!zone_bit(p->zone4, 6) && sim->world.day_time)
-            return UNIMP(sim, 63862, "day surface spawn table");
+        if (sim->world.hard_mode)
+            return UNIMP(sim, 63853, "hardMode surface extras");
+        if (!zone_bit(p->zone4, 6) && sim->world.day_time) {
+            rc = spawn_day_surface(sim, p, num, num2, num3, num49, num50, k,
+                                   flag7, flag15, flag19, flag20, too_windy,
+                                   happy_windy, &new_npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            goto done;
+        }
         /* Night surface table NPC.cs:64080. */
         if (!zone_bit(p->zone4, 6) && !too_windy
             && (num49 == 2 || num49 == 477 || num49 == 109 || num49 == 492)
@@ -1162,7 +1647,8 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         int32_t spawn_space_x = sim->world.npc_spawn_space_x;
         int32_t spawn_space_y = sim->world.npc_spawn_space_y;
         int too_windy;
-        int flag17, flag18, flag20, flag21;
+        int flag17, flag18, flag19, flag20, flag21, flag24;
+        int happy_windy;
         int32_t num49, num50;
         int32_t num8b;
         int32_t num9b;
@@ -1449,17 +1935,25 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         flag20 = (double)num2 <= sim->world.world_surface;
         flag21 = (double)num2 >= sim->world.rock_layer;
         too_windy = fabsf(sim->world.wind_speed_target) >= 0.4f;
+        /* NPC.cs:62127-62132. */
+        flag19 = ((float)(num8 - num) * sim->world.wind_speed_target) > 0.0f;
+        happy_windy = sim->world.should_use_windy_day_music ? 1 : 0;
+        flag24 = sim->world.cloud_alpha > 0.0f;
+        if (sim->world.remix_world)
+            flag24 = sim->world.raining ? 1 : 0;
         num49 = proper_ground_type(sim, tw, num49, num, num2);
         num8b = num8;
         num9b = num9;
         (void)num8b;
         (void)num9b;
+        (void)flag18;
 
         return select_and_spawn(sim, p, k, num, num2, num3, num49, num50,
                                 num8, num9,
                                 flag3, flag5, flag6, flag7, flag9, flag10,
                                 flag11, flag12, flag13, flag15, too_windy,
-                                flag17, flag20, flag21);
+                                flag17, flag20, flag21, flag19, happy_windy,
+                                flag24);
     }
     (void)flag5;
     (void)num4;

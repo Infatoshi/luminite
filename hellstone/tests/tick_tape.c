@@ -620,10 +620,59 @@ static int dir_exists(const char *path)
     return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
 }
 
+static int tile_differs(const tr_tick_checkpoint_t *got,
+                        const tr_tick_checkpoint_t *want, size_t id)
+{
+    return got->world.tile_type[id] != want->world.tile_type[id]
+        || got->world.wall_type[id] != want->world.wall_type[id]
+        || got->world.liquid[id].amount != want->world.liquid[id].amount
+        || got->world.liquid[id].flags != want->world.liquid[id].flags
+        || got->world.visibility[id] != want->world.visibility[id]
+        || got->world.state[id].frame_x != want->world.state[id].frame_x
+        || got->world.state[id].frame_y != want->world.state[id].frame_y
+        || got->world.state[id].bits != want->world.state[id].bits;
+}
+
+static void print_tile_pair(const char *tag, int32_t x, int32_t y,
+                            const tr_tick_checkpoint_t *got,
+                            const tr_tick_checkpoint_t *want)
+{
+    size_t id;
+    if (x < 0 || y < 0 || x >= got->width || y >= got->height)
+        return;
+    id = tr_tile_id(&got->world, x, y);
+    fprintf(stderr,
+            "%s %d,%d native t=%u w=%u liq=%u lf=%u vis=%u fx=%d fy=%d bits=%08x  oracle t=%u w=%u liq=%u lf=%u vis=%u fx=%d fy=%d bits=%08x%s\n",
+            tag, x, y,
+            (unsigned)got->world.tile_type[id],
+            (unsigned)got->world.wall_type[id],
+            (unsigned)got->world.liquid[id].amount,
+            (unsigned)got->world.liquid[id].flags,
+            (unsigned)got->world.visibility[id],
+            (int)got->world.state[id].frame_x,
+            (int)got->world.state[id].frame_y,
+            (unsigned)got->world.state[id].bits,
+            (unsigned)want->world.tile_type[id],
+            (unsigned)want->world.wall_type[id],
+            (unsigned)want->world.liquid[id].amount,
+            (unsigned)want->world.liquid[id].flags,
+            (unsigned)want->world.visibility[id],
+            (int)want->world.state[id].frame_x,
+            (int)want->world.state[id].frame_y,
+            (unsigned)want->world.state[id].bits,
+            tile_differs(got, want, id) ? " DIFF" : "");
+}
+
 static void print_first_tile(const tr_tick_checkpoint_t *got,
                              const tr_tick_checkpoint_t *want)
 {
     int32_t x, y;
+    int32_t first_x = -1, first_y = -1;
+    int printed = 0;
+    int total = 0;
+    int type_change = 0;
+    int frame_only = 0;
+    int dx, dy;
     if (!got->world_owned || !want->world_owned
         || !got->world.tile_type || !want->world.tile_type)
         return;
@@ -632,36 +681,35 @@ static void print_first_tile(const tr_tick_checkpoint_t *got,
     for (x = 0; x < got->width; x++) {
         for (y = 0; y < got->height; y++) {
             size_t id = tr_tile_id(&got->world, x, y);
+            if (!tile_differs(got, want, id))
+                continue;
+            total++;
             if (got->world.tile_type[id] != want->world.tile_type[id]
                 || got->world.wall_type[id] != want->world.wall_type[id]
                 || got->world.liquid[id].amount != want->world.liquid[id].amount
                 || got->world.liquid[id].flags != want->world.liquid[id].flags
                 || got->world.visibility[id] != want->world.visibility[id]
-                || got->world.state[id].frame_x != want->world.state[id].frame_x
-                || got->world.state[id].frame_y != want->world.state[id].frame_y
-                || got->world.state[id].bits != want->world.state[id].bits) {
-                fprintf(stderr,
-                        "tile %d,%d native t=%u w=%u liq=%u lf=%u vis=%u fx=%d fy=%d bits=%08x  oracle t=%u w=%u liq=%u lf=%u vis=%u fx=%d fy=%d bits=%08x\n",
-                        x, y,
-                        (unsigned)got->world.tile_type[id],
-                        (unsigned)got->world.wall_type[id],
-                        (unsigned)got->world.liquid[id].amount,
-                        (unsigned)got->world.liquid[id].flags,
-                        (unsigned)got->world.visibility[id],
-                        (int)got->world.state[id].frame_x,
-                        (int)got->world.state[id].frame_y,
-                        (unsigned)got->world.state[id].bits,
-                        (unsigned)want->world.tile_type[id],
-                        (unsigned)want->world.wall_type[id],
-                        (unsigned)want->world.liquid[id].amount,
-                        (unsigned)want->world.liquid[id].flags,
-                        (unsigned)want->world.visibility[id],
-                        (int)want->world.state[id].frame_x,
-                        (int)want->world.state[id].frame_y,
-                        (unsigned)want->world.state[id].bits);
-                return;
+                || got->world.state[id].bits != want->world.state[id].bits)
+                type_change++;
+            else
+                frame_only++;
+            if (first_x < 0) {
+                first_x = x;
+                first_y = y;
+            }
+            if (printed < 40) {
+                print_tile_pair("tile", x, y, got, want);
+                printed++;
             }
         }
+    }
+    fprintf(stderr, "tile diffs total=%d frame_only=%d other=%d first=%d,%d\n",
+            total, frame_only, type_change, first_x, first_y);
+    if (first_x < 0)
+        return;
+    for (dy = -2; dy <= 2; dy++) {
+        for (dx = -2; dx <= 2; dx++)
+            print_tile_pair("nb", first_x + dx, first_y + dy, got, want);
     }
 }
 

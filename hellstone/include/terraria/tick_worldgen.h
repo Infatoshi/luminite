@@ -14,6 +14,9 @@ void tr_tick_wg_detach(tr_tick_sim_t *sim);
 /* WorldGen.SquareTileFrame resetFrame true. WorldGen.cs:59379. */
 int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
+/* WorldGen.TileFrame resetFrame true. WorldGen.cs:60252. */
+int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
 /* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
@@ -36,6 +39,13 @@ int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted
 
 /* WorldGen.PlaceTight. WorldGen.cs:31513. */
 int tr_tick_place_tight(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.PlaceBamboo. WorldGen.cs:42081. */
+int tr_tick_place_bamboo(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.GrowTree. WorldGen.cs:18059. PlayerLOS / TreeGrowFXCheck are
+ * presentation after a successful grow; netMode 0 FX is skipped. */
+int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 /* WorldGen.PlaceCatTail. WorldGen.cs:42273. */
 int tr_tick_place_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y);

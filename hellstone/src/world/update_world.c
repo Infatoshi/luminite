@@ -212,6 +212,162 @@ static double get_world_update_rate(const tr_tick_sim_t *sim)
     return result;
 }
 
+static int32_t wu_clamp_i32(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo) return lo;
+    if (v > hi) return hi;
+    return v;
+}
+
+/* WorldGen.PlaceAlch WorldGen.cs:30822. No RNG. */
+static int place_alch(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t style)
+{
+    tr_world_t *w = wu_w(sim);
+    int flag = 0;
+    int32_t below_type;
+
+    if (!wu_in_array(w, x, y) || !wu_in_array(w, x, y + 1))
+        return 0;
+    if (wu_active(w, x, y) || !wu_nactive(w, x, y + 1)
+        || wu_half(w, x, y + 1) || wu_slope(w, x, y + 1) != 0)
+        return 0;
+    below_type = (int32_t)wu_type(w, x, y + 1);
+    switch (style) {
+    case 0:
+        if (below_type != 2 && below_type != 477 && below_type != 492
+            && below_type != 78 && below_type != 380 && below_type != 109)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0)
+            flag = 1;
+        break;
+    case 1:
+        if (below_type != 60 && below_type != 78 && below_type != 380)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0)
+            flag = 1;
+        break;
+    case 2:
+        if (below_type != 0 && below_type != 59 && below_type != 78
+            && below_type != 380)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0)
+            flag = 1;
+        break;
+    case 3:
+        if (below_type != 661 && below_type != 662 && below_type != 203
+            && below_type != 199 && below_type != 23 && below_type != 25
+            && below_type != 78 && below_type != 380)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0)
+            flag = 1;
+        break;
+    case 4:
+        if (below_type != 53 && below_type != 78 && below_type != 380
+            && below_type != 116)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0 && wu_lava(w, x, y))
+            flag = 1;
+        break;
+    case 5:
+        if (below_type != 57 && below_type != 633 && below_type != 78
+            && below_type != 380)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0 && !wu_lava(w, x, y))
+            flag = 1;
+        break;
+    case 6:
+        if (below_type != 78 && below_type != 380 && below_type != 147
+            && below_type != 161 && below_type != 163 && below_type != 164
+            && below_type != 200)
+            flag = 1;
+        if (wu_liq(w, x, y) > 0 && wu_lava(w, x, y))
+            flag = 1;
+        break;
+    default:
+        flag = 1;
+        break;
+    }
+    if (flag)
+        return 0;
+    wu_set_active(w, x, y, 1);
+    wu_set_type(w, x, y, 82);
+    wu_set_frame_x(w, x, y, (int16_t)(18 * style));
+    wu_set_frame_y(w, x, y, 0);
+    return 1;
+}
+
+/* WorldGen.PlantAlch WorldGen.cs:31161. Uses genRand. */
+static int plant_alch(tr_tick_sim_t *sim)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t max_x = sim->world.max_tiles_x;
+    int32_t max_y = sim->world.max_tiles_y;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4 = 5;
+    int32_t num5 = 0;
+    int32_t num6, num7, num8, num9;
+    int32_t i, j;
+    int32_t y_limit;
+    uint16_t landing;
+
+    num = wu_gen_range(sim, 20, max_x - 20, 31163u);
+    if (sim->world.remix_world) {
+        num2 = wu_gen_range(sim, 20, max_y - 20, 31165u);
+    } else if (wu_gen(sim, 40, 31165u) == 0) {
+        int32_t y_start = tr_f64_to_i32(sim->world.rock_layer
+                                        + (double)max_y) / 2;
+        num2 = wu_gen_range(sim, y_start, max_y - 20, 31165u);
+    } else if (wu_gen(sim, 10, 31165u) != 0) {
+        num2 = wu_gen_range(sim, tr_f64_to_i32(sim->world.world_surface),
+                            max_y - 20, 31165u);
+    } else {
+        num2 = wu_gen_range(sim, 20, max_y - 20, 31165u);
+    }
+    y_limit = max_y - 20;
+    for (; num2 < y_limit && !wu_active(w, num, num2); num2++)
+        ;
+    if (!wu_nactive(w, num, num2) || wu_active(w, num, num2 - 1)
+        || wu_liq(w, num, num2 - 1) != 0)
+        return TR_TICK_OK;
+    num3 = 15;
+    num3 = tr_f64_to_i32((double)num3 * ((double)max_x / 4200.0));
+    num6 = wu_clamp_i32(num - num3, 4, max_x - 4);
+    num7 = wu_clamp_i32(num + num3, 4, max_x - 4);
+    num8 = wu_clamp_i32(num2 - num3, 4, max_y - 4);
+    num9 = wu_clamp_i32(num2 + num3, 4, max_y - 4);
+    for (i = num6; i <= num7; i++) {
+        for (j = num8; j <= num9; j++) {
+            if (tr_tile_sets_main_tile_alch((int32_t)wu_type(w, i, j)))
+                num5++;
+        }
+    }
+    if (num5 < num4) {
+        landing = wu_type(w, num, num2);
+        if (landing == 2 || landing == 109)
+            place_alch(sim, num, num2 - 1, 0);
+        if (landing == 60)
+            place_alch(sim, num, num2 - 1, 1);
+        if (landing == 0 || landing == 59)
+            place_alch(sim, num, num2 - 1, 2);
+        if (landing == 23 || landing == 661 || landing == 25
+            || landing == 203 || landing == 199 || landing == 662)
+            place_alch(sim, num, num2 - 1, 3);
+        if ((landing == 53 || landing == 116)
+            && num >= TR_WU_BEACH_DISTANCE
+            && num <= max_x - TR_WU_BEACH_DISTANCE)
+            place_alch(sim, num, num2 - 1, 4);
+        if (landing == 57 || landing == 633)
+            place_alch(sim, num, num2 - 1, 5);
+        if (landing == 147 || landing == 163 || landing == 164
+            || landing == 161 || landing == 200)
+            place_alch(sim, num, num2 - 1, 6);
+        /* netMode == 2 SendTileSquare skipped. */
+    }
+    return TR_TICK_OK;
+}
+
 static int update_world_inner(tr_tick_sim_t *sim)
 {
     int wall_dist = 3;
@@ -306,8 +462,10 @@ static int update_world_inner(tr_tick_sim_t *sim)
         num6 = tr_f64_to_i32(lerp);
     }
     for (j = 0; (double)j < num4; j++) {
-        if (wu_main(sim, num6 * 100, 53055u) == 0)
-            return WU_UNIMP(sim, 53056, "PlantAlch");
+        if (wu_main(sim, num6 * 100, 53055u) == 0) {
+            rc = plant_alch(sim);
+            if (rc != TR_TICK_OK) return rc;
+        }
         {
             int32_t i2 = wu_gen_range(sim, 10, sim->world.max_tiles_x - 10, 53058u);
             int32_t j2 = wu_gen_range(sim, 10,
@@ -437,6 +595,14 @@ __attribute__((weak)) int tr_tick_square_tile_frame(tr_tick_sim_t *sim,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i,
+                                             int32_t j)
+{
+    (void)i;
+    (void)j;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim,
                                                    int32_t x, int32_t y)
 {
@@ -503,6 +669,22 @@ __attribute__((weak)) int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x,
 
 __attribute__((weak)) int tr_tick_place_tight(tr_tick_sim_t *sim, int32_t x,
                                               int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_place_bamboo(tr_tick_sim_t *sim, int32_t x,
+                                               int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x,
+                                            int32_t y)
 {
     (void)x;
     (void)y;

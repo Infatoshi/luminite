@@ -93,12 +93,17 @@ int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (!wu_active(w, x, y) || sim->world.world_gen_gen)
         return TR_TICK_OK;
     if (wu_lava(w, x, y)) {
-        if (sim->world.tile_lava_death[wu_type(w, x, y)])
-            return WU_UNIMP_LIQ(sim, 934, "AddWater lava death KillTile type %u",
-                                (unsigned)wu_type(w, x, y));
+        /* Liquid.cs:933-942. TileObjectData.CheckLavaDeath uses
+         * Main.tileLavaDeath when no object data; moss 184 has none. */
+        if (sim->world.tile_lava_death[wu_type(w, x, y)]) {
+            int rc = tr_tick_kill_tile_noitem(sim, x, y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (sim->world.tile_water_death[wu_type(w, x, y)]) {
-        return WU_UNIMP_LIQ(sim, 938, "AddWater water death KillTile type %u",
-                            (unsigned)wu_type(w, x, y));
+        int rc = tr_tick_kill_tile_noitem(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -641,9 +646,30 @@ int tr_liquid_del_water(tr_tick_sim_t *sim, int32_t l)
             rc = tr_liquid_add_water(sim, x - 1, y);
             if (rc != TR_TICK_OK) return rc;
         }
-        if (wu_lava(w, x, y))
-            return WU_UNIMP_LIQ(sim, 1226, "DelWater lava remainder at %d,%d", x, y);
-        if (wu_honey(w, x, y)) {
+        if (wu_lava(w, x, y)) {
+            int32_t ii, jj;
+            /* Liquid.LavaCheck Liquid.cs:1160. generatingWorld is false. */
+            rc = tr_liquid_liquid_check(sim, x, y, 1);
+            if (rc != TR_TICK_OK) return rc;
+            for (ii = x - 1; ii <= x + 1; ii++) {
+                for (jj = y - 1; jj <= y + 1; jj++) {
+                    uint16_t t5;
+                    if (!wu_active(w, ii, jj))
+                        continue;
+                    t5 = wu_type(w, ii, jj);
+                    if (t5 == 2 || t5 == 23 || t5 == 109 || t5 == 199
+                        || t5 == 477 || t5 == 492) {
+                        wu_set_type(w, ii, jj, 0);
+                        rc = tr_tick_square_tile_frame(sim, ii, jj);
+                        if (rc != TR_TICK_OK) return rc;
+                    } else if (t5 == 60 || t5 == 70 || t5 == 661 || t5 == 662) {
+                        wu_set_type(w, ii, jj, 59);
+                        rc = tr_tick_square_tile_frame(sim, ii, jj);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
+                }
+            }
+        } else if (wu_honey(w, x, y)) {
             rc = tr_liquid_liquid_check(sim, x, y, 2);
             if (rc != TR_TICK_OK) return rc;
         } else if (wu_shimmer(w, x, y)) {

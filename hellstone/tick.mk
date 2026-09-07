@@ -96,6 +96,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style29.mk
 -include tick/tape-e0.mk
 -include tick/tape-e1.mk
+-include tick/tape-e2.mk
 -include tick/npc-spawn.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.

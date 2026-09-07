@@ -11,6 +11,7 @@
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_pass_085_dye_plants.h"
 #include "terraria/worldgen_pass_089_jungle_plants.h"
+#include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
 
 #include <string.h>
@@ -252,6 +253,28 @@ int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 59379, "SquareTileFrame", i, j);
+}
+
+int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 2);
+    rc = tr_worldgen_tile_frame(&s_wg, i, j, 1);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 60252, "TileFrame", i, j);
 }
 
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y)
@@ -622,6 +645,54 @@ int tr_tick_place_tight(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 31513, "PlaceTight", x, y);
+}
+
+int tr_tick_place_bamboo(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, x, y, 4);
+    rc = tr_worldgen_place_bamboo(&s_wg, x, y);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc == 0 || rc == 1)
+        return TR_TICK_OK;
+    return map_rc(sim, rc, 42081, "PlaceBamboo", x, y);
+}
+
+int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+    int attached_here = 0;
+    int grown = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, x, y, 24);
+    rc = tr_worldgen_grow_tree(&s_wg, x, y, &grown);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    (void)grown;
+    return map_rc(sim, rc, 18059, "GrowTree", x, y);
 }
 
 int tr_tick_place_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y)

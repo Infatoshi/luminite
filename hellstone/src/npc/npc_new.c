@@ -461,6 +461,8 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
     float px;
     float py;
     int32_t who;
+    int32_t old_w;
+    int32_t old_h;
     int rc;
 
     if (!sim || !npc)
@@ -468,12 +470,22 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
     px = npc->position.x;
     py = npc->position.y;
     who = npc->who_am_i;
+    old_w = npc->width;
+    old_h = npc->height;
     rc = apply_set_defaults(sim, npc, type);
     if (rc != TR_TICK_OK)
         return rc;
     apply_live_scale(sim, npc);
-    npc->position.x = px;
-    npc->position.y = py;
+    /* Net-id SetDefaults_ForNetId passes sizeScaleOverride, which recenters
+     * from the pre-scale hitbox. NPC.cs 11405-11417. Positive Type SetDefaults
+     * does not. */
+    if (type < 0) {
+        npc->position.x = px + (float)(old_w / 2) - (float)(npc->width / 2);
+        npc->position.y = py + (float)old_h - (float)npc->height;
+    } else {
+        npc->position.x = px;
+        npc->position.y = py;
+    }
     npc->who_am_i = who;
     npc->active = 1;
     return TR_TICK_OK;
