@@ -232,6 +232,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style7.mk
 -include tick/proj-style8.mk
 -include tick/proj-style9.mk
+-include tick/proj-style10.mk
 -include tick/proj-style11.mk
 -include tick/proj-style12.mk
 -include tick/proj-style13.mk

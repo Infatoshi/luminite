@@ -10,6 +10,8 @@
  */
 
 int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_010_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 13 (ProjAIStyleID.Harpoon).

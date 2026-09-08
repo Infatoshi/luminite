@@ -100,6 +100,30 @@ static int16_t tile_frame_x_at(const tr_world_t *w, int32_t x, int32_t y)
     return w->state[tr_tile_id(w, x, y)].frame_x;
 }
 
+static int tile_nactive_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint32_t bits;
+    if (!tile_in_world(w, x, y))
+        return 0;
+    bits = w->state[tr_tile_id(w, x, y)].bits;
+    return (bits & TR_STATE_ACTIVE) != 0 && (bits & TR_STATE_ACTUATED) == 0;
+}
+
+static int tile_half_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in_world(w, x, y))
+        return 0;
+    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static uint32_t tile_slope_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in_world(w, x, y))
+        return 0;
+    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_SLOPE_MASK)
+        >> TR_STATE_SLOPE_SHIFT;
+}
+
 /* Match C# `new Projectile()` field initializers. Projectile.cs 67-418,
  * Entity.cs 21-68. LuminiteTickPhases.cs 289-290 ignoreErrors catch. */
 static void construct_new(tr_tick_projectile_t *p)
@@ -2005,6 +2029,133 @@ static int kill_style28_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
 static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+static int block_below_makes_sand_fall(const tr_tick_sim_t *sim, int32_t i,
+                                       int32_t j)
+{
+    const tr_world_t *w;
+    uint16_t t;
+    int nactive2;
+    int solid;
+
+    /* WorldGen.BlockBelowMakesSandFall. WorldGen.cs 64893-64911. */
+    if (j >= sim->world.max_tiles_y - 1)
+        return 0;
+    w = &sim->ck->world;
+    if (!tile_in_world(w, i, j + 1))
+        return 0;
+    if (!tile_nactive_at(w, i, j + 1))
+        return 1;
+    if (tile_in_world(w, i, j + 2))
+        nactive2 = tile_nactive_at(w, i, j + 2);
+    else
+        nactive2 = 0;
+    t = tile_type_at(w, i, j + 1);
+    solid = 0;
+    if (t < 699)
+        solid = sim->world.tile_solid[t] ? 1 : 0;
+    if (!nactive2 && (!tile_active_at(w, i, j + 1) || !solid))
+        return 1;
+    if (tile_active_at(w, i, j + 1) && t == 165)
+        return 1;
+    return 0;
+}
+
+static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    const tr_world_t *w;
+    int32_t num1022;
+    int32_t num1023;
+    int32_t num1024;
+    int32_t num1025;
+    int flag5;
+    int flag6;
+    int placed;
+    int rc;
+
+    /* Projectile.Kill aiStyle 10. Projectile.cs 57160-57312. */
+    if (proj->type >= 736 && proj->type <= 738) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill dungeon debris Projectile.cs 57146");
+    }
+    if (proj->type == 109) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill type 109 FindClosest Projectile.cs 57268");
+    }
+    w = &sim->ck->world;
+    num1022 = tr_f32_to_i32(proj->position.x + (float)(proj->width / 2)) / 16;
+    num1023 = tr_f32_to_i32(proj->position.y + (float)(proj->height / 2)) / 16;
+    num1024 = 0;
+    num1025 = 2;
+    if (proj_type_ok(proj->type)
+        && !tr_proj_sets_falling_block_tile_item_is_null(proj->type)) {
+        num1024 = tr_proj_sets_falling_block_tile_item_tile_type(proj->type);
+        num1025 = tr_proj_sets_falling_block_tile_item_item_type(proj->type);
+    }
+    if (proj->type == 31 && proj->ai[0] == 2.0f)
+        num1025 = 0;
+    if (!tile_in_world(w, num1022, num1023)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
+    }
+    if (tile_nactive_at(w, num1022, num1023) && tile_half_at(w, num1022, num1023)
+        && proj->velocity.y > 0.0f
+        && fabsf(proj->velocity.y) > fabsf(proj->velocity.x))
+        num1023--;
+    if (!tile_in_world(w, num1022, num1023)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill aiStyle 10 OOB Projectile.cs 57276");
+    }
+    if (!tile_active_at(w, num1022, num1023) && num1024 >= 0) {
+        flag5 = 0;
+        flag6 = 0;
+        if (num1023 < sim->world.max_tiles_y - 2) {
+            if (tile_in_world(w, num1022, num1023 + 1)
+                && tile_active_at(w, num1022, num1023 + 1)) {
+                if (tile_type_at(w, num1022, num1023 + 1) == 314)
+                    flag6 = 1;
+                if (block_below_makes_sand_fall(sim, num1022, num1023))
+                    flag6 = 1;
+            }
+        }
+        if (sim->world.tenth_anniversary_world && !sim->world.remix_world
+            && (num1024 == 53 || num1024 == 396 || num1024 == 397)) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented PlaceTile sand color Projectile.cs 43607");
+        }
+        if (!flag6) {
+            tr_tick_dirty_bind(sim);
+            rc = tr_tick_place_tile_result(sim, num1022, num1023, num1024, 0, 1,
+                                           -1, 0, &placed);
+            tr_tick_dirty_unbind();
+            if (rc != TR_TICK_OK)
+                return rc;
+            flag5 = placed;
+        }
+        if (!flag6 && tile_active_at(w, num1022, num1023)
+            && (int32_t)tile_type_at(w, num1022, num1023) == num1024) {
+            if (tile_in_world(w, num1022, num1023 + 1)
+                && (tile_half_at(w, num1022, num1023 + 1)
+                    || tile_slope_at(w, num1022, num1023 + 1) != 0)) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Kill SlopeTile Projectile.cs 57298");
+            }
+        } else if (!flag5 && num1025 > 0) {
+            rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                               tr_f32_to_i32(proj->position.y),
+                               proj->width, proj->height, num1025);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (num1025 > 0) {
+        rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                           tr_f32_to_i32(proj->position.y),
+                           proj->width, proj->height, num1025);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
@@ -2223,6 +2374,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
+    } else if (tr_projectile_style10_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_010_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
     } else if (tr_projectile_style49_supported_type(proj->type)) {
@@ -2320,6 +2475,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                proj->width, proj->height, 859, 1, 0);
             if (rc != TR_TICK_OK)
                 return rc;
+        } else if (tr_projectile_style10_supported_type(proj->type)) {
+            /* Projectile.cs 57144-57312. noDropItem false. */
+            if (!proj->no_drop_item) {
+                rc = kill_style10_place(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
@@ -2390,9 +2552,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
+                   && !tr_projectile_style10_supported_type(proj->type)
                    && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)
-                   && !tr_projectile_style58_supported_type(proj->type)) {
+                   && !tr_projectile_style58_supported_type(proj->type)
                    && !tr_projectile_style91_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -2998,6 +3161,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->type == 9 || proj->type == 12 || proj->type == 15
             || proj->type == 13)
             flag6 = 0;
+        if (proj->ai_style == 10 && proj_type_ok(proj->type)
+            && tr_proj_sets_falling_block_does_not_fall_through_platforms(
+                proj->type))
+            flag6 = 0;
         if (proj->type == 24)
             flag6 = 0;
         if (proj->decides_manual_fall_through)
@@ -3076,11 +3243,23 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                     "unimplemented HandleMovement type 440 Projectile.cs 13860");
         }
         if (proj->ai_style == 10) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HandleMovement aiStyle 10 Projectile.cs 13866");
-        }
-
-        if (proj->wet) {
+            /* Projectile.cs 13865-13869. Style 10 uses TileCollision only;
+             * no SlopeCollision and no wet/stepped path. */
+            fill_ctx(sim, &ctx);
+            vel.x = proj->velocity.x;
+            vel.y = proj->velocity.y;
+            clipped = tr_collision_tile_collision(&ctx, vector2, vel, num2,
+                                                  num3, flag6, flag6, 1);
+            proj->velocity.x = clipped.x;
+            proj->velocity.y = clipped.y;
+            /* Collision.TileCollision writes static down/up. Collision.cs 1512. */
+            sim->world.collision_down = ctx.down ? 1 : 0;
+            sim->world.collision_up = ctx.up ? 1 : 0;
+            if (proj->type >= 411 && proj->type <= 414) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AnyCollisionWithSpecificTiles Projectile.cs 13868");
+            }
+        } else if (proj->wet) {
             tr_tick_vec2_t before = proj->velocity;
             fill_ctx(sim, &ctx);
             vel.x = proj->velocity.x;

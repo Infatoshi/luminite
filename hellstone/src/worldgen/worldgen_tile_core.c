@@ -8740,6 +8740,7 @@ static int place_tile_type_supported(int32_t num)
     case TR_TILE_CORE_ROLLING_CACTUS:
     case TR_TILE_CORE_ANTLION_EGGS:
     case 51:
+    case 53:
     case 127:
     case 10:
     case 14:
@@ -9582,6 +9583,13 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
         if (rc < 0)
             return rc;
+        break;
+    case 53:
+        /* WorldGen.cs 43604-43609 PlaceTile default branch. Sand from
+         * Projectile.Kill aiStyle 10. tenthAnniversaryWorld color(7) is
+         * skipped; that world flag is fail-closed at the caller. */
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
         break;
     case 59:
         w->state[id].bits |= TR_STATE_ACTIVE;
