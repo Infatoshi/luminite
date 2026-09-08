@@ -213,6 +213,9 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* aiStyle 40 wall-crawling spiders fall through platforms. NPC.cs 75805-75806. */
     if (npc->ai_style == 40)
         return 1;
+    /* Sand sharks fall through platforms. NPC.cs 75853-75854. */
+    if (type >= 542 && type <= 545)
+        return 1;
     return 0;
 }
 
@@ -577,10 +580,18 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     cheight = npc->height;
     old_dry.x = npc->velocity.x;
     old_dry.y = npc->velocity.y;
-    /* Collision_MoveNormal. NPC.cs 75609-75612. */
     vel.x = npc->velocity.x;
     vel.y = npc->velocity.y;
-    vel = tr_collision_tile_collision(&ctx, cpos, vel, cwidth, cheight, fall, fall, 1);
+    if (npc->type >= 542 && npc->type <= 545) {
+        /* Collision_MoveSandshark. NPC.cs 75614-75618. */
+        if (!sim->world.remix_world)
+            vel = tr_collision_advanced_tile_collision(&ctx, cpos, vel, cwidth,
+                                                       cheight, fall, fall, 1,
+                tr_tile_sets_for_advanced_collision_for_sandshark);
+    } else {
+        /* Collision_MoveNormal. NPC.cs 75609-75612. */
+        vel = tr_collision_tile_collision(&ctx, cpos, vel, cwidth, cheight, fall, fall, 1);
+    }
     npc->velocity.x = vel.x;
     npc->velocity.y = vel.y;
     if (npc->wet) {

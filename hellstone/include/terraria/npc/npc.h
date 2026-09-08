@@ -35,7 +35,8 @@
  * owns aiStyle 65 (AI_065_Butterflies). Lane
  * npc_style66 owns aiStyle 66 critter worms. Lane npc_style67 owns
  * aiStyle 67 snails (types 359, 360, 655). Lane npc_style68 owns
- * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style114 owns
+ * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style103 owns
+ * aiStyle 103 sand sharks (types 542-545). Lane npc_style114 owns
  * aiStyle 114 dragonflies (types 595-601). Lane npc_style115 owns
  * aiStyle 115 ladybugs (types 604, 605, 669).
  * Unknown type or aiStyle fail closed.
@@ -104,6 +105,8 @@ int tr_npc_style66_supported_type(int32_t type);
 int tr_npc_style67_supported_type(int32_t type);
 
 int tr_npc_style68_supported_type(int32_t type);
+
+int tr_npc_style103_supported_type(int32_t type);
 
 int tr_npc_style114_supported_type(int32_t type);
 
@@ -180,6 +183,8 @@ int tr_npc_find_frame_style66(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style67(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style68(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style103(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style114(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
