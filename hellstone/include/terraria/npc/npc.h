@@ -42,7 +42,8 @@
  * aiStyle 103 sand sharks (types 542-545). Lane npc_style112 owns
  * aiStyle 112 fairy critters (types 583-585). Lane npc_style114 owns
  * aiStyle 114 dragonflies (types 595-601). Lane npc_style115 owns
- * aiStyle 115 ladybugs (types 604, 605, 669).
+ * aiStyle 115 ladybugs (types 604, 605, 669). Lane npc_style116 owns
+ * aiStyle 116 water striders (types 612, 613).
  * Unknown type or aiStyle fail closed.
  */
 
@@ -123,6 +124,8 @@ int tr_npc_style112_supported_type(int32_t type);
 int tr_npc_style114_supported_type(int32_t type);
 
 int tr_npc_style115_supported_type(int32_t type);
+
+int tr_npc_style116_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
@@ -210,6 +213,7 @@ int tr_npc_find_frame_style114(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style115(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+int tr_npc_find_frame_style116(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
