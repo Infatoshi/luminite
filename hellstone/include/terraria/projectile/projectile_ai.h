@@ -238,6 +238,16 @@ int tr_projectile_ai_style_048_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 84 (ProjAIStyleID.ThickLaser).
+ * Census ai_styles.json projectile style=84 method=inline.
+ * Projectile.cs 23963-24321. This lane names Charged Blaster laser (461),
+ * Stardust Cell laser (537), Last Prism laser (632), and Lunar Portal
+ * laser (642). Moon Lord death ray (455) is supported when NPC 396/400
+ * is the ai[1] parent.
+ */
+int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 113 (ProjAIStyleID.StickProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=113
  * method=inline. Projectile.cs 26543-26685 and Kill 53626-53662 / 51855-51862.

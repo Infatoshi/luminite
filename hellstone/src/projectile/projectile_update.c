@@ -171,6 +171,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_045(sim, proj);
     if (proj->ai_style == 48)
         return tr_projectile_ai_style_048(sim, proj);
+    if (proj->ai_style == 84)
+        return tr_projectile_ai_style_084(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1814,6 +1816,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_style45_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style84_supported_type(proj->type)) {
+        /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style113_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_113_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1858,6 +1862,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style45_supported_type(proj->type)
                    && !tr_projectile_style48_supported_type(proj->type)
+                   && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -2025,13 +2030,241 @@ static int can_cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return proj->type != 1020;
 }
 
+static void swap_i32(int32_t *a, int32_t *b)
+{
+    int32_t t = *a;
+    *a = *b;
+    *b = t;
+}
+
+static int32_t abs_i32(int32_t x)
+{
+    if (x >= 0)
+        return x;
+    return (int32_t)(0u - (uint32_t)x);
+}
+
+static int to_tile_coord_d(double v)
+{
+    /* Vector2D.ToTileCoordinates. Utils.cs 1036. */
+    return tr_f64_to_i32(v) >> 4;
+}
+
+static int plot_cut_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                        int32_t x, int32_t y)
+{
+    /* DelegateMethods.CutTiles. DelegateMethods.cs 630-650.
+     * Returns 1 continue, 0 stop PlotLine, -1 would KillTile. */
+    const tr_world_t *w;
+    uint16_t t;
+
+    if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1
+        || y >= sim->world.max_tiles_y - 1)
+        return 0;
+    w = &sim->ck->world;
+    if (!tile_in_world(w, x, y))
+        return 0;
+    t = tile_type_at(w, x, y);
+    if (t >= 699 || !sim->world.tile_cut[t])
+        return 1;
+    if (cut_ignore(sim, proj, (int32_t)t))
+        return 1;
+    if (!can_cut_tile(sim, x, y))
+        return 1;
+    return -1;
+}
+
+static int plot_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                         int32_t x0, int32_t y0, int32_t x1, int32_t y1,
+                         int jump)
+{
+    /* Utils.PlotLine. Utils.cs 1260-1304. */
+    int flag;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num6;
+    int32_t i;
+    int pr;
+
+    if (x0 == x1 && y0 == y1)
+        return plot_cut_one(sim, proj, x0, y0);
+
+    flag = abs_i32(y1 - y0) > abs_i32(x1 - x0);
+    if (flag) {
+        swap_i32(&x0, &y0);
+        swap_i32(&x1, &y1);
+    }
+    num = abs_i32(x1 - x0);
+    num2 = abs_i32(y1 - y0);
+    num3 = num / 2;
+    num4 = y0;
+    num5 = (x0 < x1) ? 1 : -1;
+    num6 = (y0 < y1) ? 1 : -1;
+    for (i = x0; i != x1; i += num5) {
+        if (flag)
+            pr = plot_cut_one(sim, proj, num4, i);
+        else
+            pr = plot_cut_one(sim, proj, i, num4);
+        if (pr <= 0)
+            return pr;
+        num3 -= num2;
+        if (num3 >= 0)
+            continue;
+        num4 += num6;
+        if (!jump) {
+            if (flag)
+                pr = plot_cut_one(sim, proj, num4, i);
+            else
+                pr = plot_cut_one(sim, proj, i, num4);
+            if (pr <= 0)
+                return pr;
+        }
+        num3 += num;
+    }
+    return 1;
+}
+
+static int plot_tile_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Utils.PlotTileLine along Center -> Center + velocity * localAI[1].
+     * Projectile.cs 12057. Width is (float)width * scale. */
+    double sx;
+    double sy;
+    double ex;
+    double ey;
+    double width;
+    double num;
+    double dx;
+    double dy;
+    double len;
+    double ux;
+    double uy;
+    double px;
+    double py;
+    int32_t p0x;
+    int32_t p0y;
+    int32_t p1x;
+    int32_t p1y;
+    int32_t p2x;
+    int32_t p2y;
+    int32_t p3x;
+    int32_t p3y;
+    int32_t minx;
+    int32_t miny;
+    int32_t maxx;
+    int32_t maxy;
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    int flag;
+    int32_t n;
+    int32_t n2;
+    int32_t n3;
+    int32_t n4;
+    int32_t n5;
+    int32_t n6;
+    int32_t i;
+    int pr;
+
+    sx = (double)(proj->position.x + (float)proj->width * 0.5f);
+    sy = (double)(proj->position.y + (float)proj->height * 0.5f);
+    ex = sx + (double)(proj->velocity.x * proj->local_ai[1]);
+    ey = sy + (double)(proj->velocity.y * proj->local_ai[1]);
+    width = (double)((float)proj->width * proj->scale);
+    num = width / 2.0;
+    dx = ex - sx;
+    dy = ey - sy;
+    len = sqrt(dx * dx + dy * dy);
+    if (!(len > 0.0) || len != len) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented PlotTileLine zero length Projectile.cs 12057");
+    }
+    ux = dx / len;
+    uy = dy / len;
+    px = (0.0 - uy) * num;
+    py = ux * num;
+    p0x = to_tile_coord_d(sx - px);
+    p0y = to_tile_coord_d(sy - py);
+    p1x = to_tile_coord_d(sx + px);
+    p1y = to_tile_coord_d(sy + py);
+    p2x = to_tile_coord_d(sx);
+    p2y = to_tile_coord_d(sy);
+    p3x = to_tile_coord_d(ex);
+    p3y = to_tile_coord_d(ey);
+    minx = p0x - p2x;
+    miny = p0y - p2y;
+    maxx = p1x - p2x;
+    maxy = p1y - p2y;
+
+    /* Outer PlotLine; each point runs an inner PlotLine with jump=false. */
+    x0 = p2x;
+    y0 = p2y;
+    x1 = p3x;
+    y1 = p3y;
+    if (x0 == x1 && y0 == y1) {
+        pr = plot_line_cut(sim, proj, x0 + minx, y0 + miny, x0 + maxx,
+                           y0 + maxy, 0);
+        if (pr < 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented CutTiles KillTile Projectile.cs 12057");
+        }
+        return TR_TICK_OK;
+    }
+    flag = abs_i32(y1 - y0) > abs_i32(x1 - x0);
+    if (flag) {
+        swap_i32(&x0, &y0);
+        swap_i32(&x1, &y1);
+    }
+    n = abs_i32(x1 - x0);
+    n2 = abs_i32(y1 - y0);
+    n3 = n / 2;
+    n4 = y0;
+    n5 = (x0 < x1) ? 1 : -1;
+    n6 = (y0 < y1) ? 1 : -1;
+    for (i = x0; i != x1; i += n5) {
+        int32_t px0;
+        int32_t py0;
+        if (flag) {
+            px0 = n4;
+            py0 = i;
+        } else {
+            px0 = i;
+            py0 = n4;
+        }
+        pr = plot_line_cut(sim, proj, px0 + minx, py0 + miny, px0 + maxx,
+                           py0 + maxy, 0);
+        if (pr < 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented CutTiles KillTile Projectile.cs 12057");
+        }
+        if (pr == 0)
+            return TR_TICK_OK;
+        n3 -= n2;
+        if (n3 >= 0)
+            continue;
+        n4 += n6;
+        n3 += n;
+    }
+    return TR_TICK_OK;
+}
+
 static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_vec2_t box;
+    int rc;
 
     /* Projectile.CutTiles. Projectile.cs 12046-12105. */
     if (!can_cut_tiles(sim, proj))
         return TR_TICK_OK;
+    if (proj->type == 461 || proj->type == 632 || proj->type == 642) {
+        rc = plot_tile_line_cut(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     box = proj->position;
     return cut_tiles_at(sim, proj, box, proj->width, proj->height);
 }
@@ -2549,11 +2782,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
     }
 
-    /* UpdatePosition. Projectile.cs 15236-15269. */
-    if (proj->ai_style == 4) {
-        /* Style 4 does not add velocity. Projectile.cs 15238. */
-    } else if (proj->ai_style == 38 || proj->ai_style == 84
-               || proj->ai_style == 148) {
+    /* UpdatePosition. Projectile.cs 15236-15269. aiStyle 4 and 84
+     * return without adding velocity. Style 84 is re-anchored in VanillaAI. */
+    if (proj->ai_style == 4 || proj->ai_style == 84) {
+        /* Style 4 and 84 do not add velocity. Projectile.cs 15238. */
+    } else if (proj->ai_style == 38 || proj->ai_style == 148) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdatePosition aiStyle Projectile.cs 15238");
     } else if (proj->wet) {
