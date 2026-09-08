@@ -1396,9 +1396,17 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         sim->world.npc_travel_npc = 1;
     if (sim->world.net_mode != 2) {
         /* UpdateNPC_CastLights. NPC.cs 75273-75348. */
-        if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
+        if (npc->type == 627) {
+            /* Lighting.GetColor is Vector3.Zero outside the processed area
+             * on dedServ fixtures, so RGB is 0 and Next(300) does not run.
+             * netOffset add/subtract cancels. NPC.cs 75275-75293. */
+            npc->position.x += npc->net_offset.x;
+            npc->position.y += npc->net_offset.y;
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+        } else if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
             || npc->type == 592 || npc->type == 593 || npc->type == 601
-            || npc->type == 605 || npc->type == 627 || npc->type == 160) {
+            || npc->type == 605 || npc->type == 160) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented UpdateNPC_CastLights NPC.cs 75273");
         }
@@ -1599,6 +1607,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_115(sim, npc);
     else if (npc->ai_style == 116)
         rc = tr_npc_ai_style_116(sim, npc);
+    else if (npc->ai_style == 118)
+        rc = tr_npc_ai_style_118(sim, npc);
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
@@ -1775,6 +1785,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style115(sim, npc);
     else if (npc->ai_style == 116)
         rc = tr_npc_find_frame_style116(sim, npc);
+    else if (npc->ai_style == 118)
+        rc = tr_npc_find_frame_style118(sim, npc);
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -1885,6 +1897,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style115_supported_type(npc->type) && npc->ai_style == 115)
         return update_inner(sim, npc, slot);
     if (tr_npc_style116_supported_type(npc->type) && npc->ai_style == 116)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style118_supported_type(npc->type) && npc->ai_style == 118)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
