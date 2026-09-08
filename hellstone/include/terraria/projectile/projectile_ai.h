@@ -834,4 +834,17 @@ int tr_projectile_ai_style_161(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_137(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 138 (explosive trap sentries).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=138
+ * method=AI_138_ExplosiveTrap. Projectile.cs 28647-28649 and body
+ * 49720-49766. OnTileCollide 14190-14193.
+ * This lane names Explosive Trap 691, 692, and 693. Explosions 694/695/696
+ * are spawned through NewProjectile. Unknown types fail closed.
+ */
+int tr_projectile_ai_style_138(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_138_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
 #endif

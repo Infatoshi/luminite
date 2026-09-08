@@ -319,6 +319,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_137(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
+    if (proj->ai_style == 138)
+        return tr_projectile_ai_style_138(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2471,6 +2473,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (tr_projectile_style137_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
+    } else if (tr_projectile_style138_supported_type(proj->type)) {
+        /* No type-specific Kill visuals. Sound skipped under Main.dedServ. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2602,6 +2606,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
+                   && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -3069,7 +3074,10 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 10188. Stuck nail (ai[0] != 0 and != 2) cannot damage. */
     if (proj->ai_style == 137 && proj->ai[0] != 0.0f)
         return TR_TICK_OK;
+    if (proj->ai_style == 138)
+        return TR_TICK_OK;
     /* vanillaCanDamage=false when ai[0] != 0. Projectile.cs 10188. */
+    /* vanillaCanDamage=false. Projectile.cs 10188. */
     /* vanillaCanDamage=false. Projectile.cs 10188. Type 460 is on that list;
      * type 615 is not and still runs CutTiles. */
     if (proj->type == 460)
@@ -3241,6 +3249,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->type == 24)
             flag6 = 0;
         if (proj->type == 688 || proj->type == 689 || proj->type == 690)
+        if (proj->type == 691 || proj->type == 692 || proj->type == 693)
             flag6 = 0;
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
@@ -3264,8 +3273,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13774-13777. Frost Hydra uses a 26-wide collide box. */
             override_width = 26;
             override_height = proj->height;
-        } else if (proj->type == 688 || proj->type == 689 || proj->type == 690) {
-            /* Projectile.cs 13782-13785. 16-wide box, hitboxCenterFrac (0.5, 1). */
+        } else if (proj->type == 691 || proj->type == 692 || proj->type == 693) {
+            /* Projectile.cs 13778-13781. Explosive trap uses a 16-wide collide box. */
             override_width = 16;
             override_height = proj->height;
         } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
@@ -3494,12 +3503,18 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (proj->type == 677 || proj->type == 678 || proj->type == 679) {
-                /* Projectile.cs 14190-14193. Seat on the collided tile. */
+                rc = tr_projectile_ai_style_138_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
                 proj->position.x += proj->velocity.x;
                 proj->position.y += proj->velocity.y;
                 proj->velocity.x = 0.0f;
                 proj->velocity.y = 0.0f;
+            if (proj->type == 677 || proj->type == 678 || proj->type == 679) {
+                /* Projectile.cs 14190-14193. Seat on the collided tile. */
+            if (proj->type == 691 || proj->type == 692 || proj->type == 693) {
+                /* Projectile.cs 14190-14193. Seat; do not Kill. */
             } else if (proj->type == 663 || proj->type == 665 || proj->type == 667
                 || proj->type == 434 || proj->type == 1020 || proj->type == 601
                 || proj->type == 985 || proj->type == 451 || proj->type == 645
