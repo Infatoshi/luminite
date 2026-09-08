@@ -931,5 +931,12 @@ int tr_projectile_ai_style_153(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Volcano eruption (978).
  */
 int tr_projectile_ai_style_189(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 194 (HorsemanPumpkin).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=194
+ * method=AI_194_HorsemanPumpkin. Projectile.cs 28816-28818 and body
+ * 29145-29181. This lane names Horseman's Blade pumpkin (1001).
+ */
+int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
