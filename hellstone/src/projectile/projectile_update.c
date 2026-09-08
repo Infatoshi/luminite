@@ -311,6 +311,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_121(sim, proj);
     if (proj->ai_style == 124)
         return tr_projectile_ai_style_124(sim, proj);
+    if (proj->ai_style == 130)
+        return tr_projectile_ai_style_130(sim, proj);
     if (proj->ai_style == 131)
         return tr_projectile_ai_style_131(sim, proj);
     if (proj->ai_style == 134)
@@ -2403,6 +2405,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_010_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style130_supported_type(proj->type)) {
+        /* Projectile.cs 50708. Flameburst towers have no Kill dust arm.
+         * SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
     } else if (tr_projectile_style49_supported_type(proj->type)) {
@@ -2609,6 +2614,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style111_supported_type(proj->type)
                    && !tr_projectile_style121_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
+                   && !tr_projectile_style130_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
@@ -3255,6 +3261,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             flag6 = 0;
         if (proj->type == 24)
             flag6 = 0;
+        if (proj->type == 663 || proj->type == 665 || proj->type == 667)
         if (proj->type == 688 || proj->type == 689 || proj->type == 690)
         if (proj->type == 691 || proj->type == 692 || proj->type == 693)
             flag6 = 0;
@@ -3514,6 +3521,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            if (proj->type == 663 || proj->type == 665 || proj->type == 667) {
+                /* Projectile.cs 14190-14192. Seat on the tile; do not Kill. */
                 proj->position.x += proj->velocity.x;
                 proj->position.y += proj->velocity.y;
                 proj->velocity.x = 0.0f;
@@ -3522,8 +3531,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 /* Projectile.cs 14190-14193. Seat on the collided tile. */
             if (proj->type == 691 || proj->type == 692 || proj->type == 693) {
                 /* Projectile.cs 14190-14193. Seat; do not Kill. */
-            } else if (proj->type == 663 || proj->type == 665 || proj->type == 667
-                || proj->type == 434 || proj->type == 1020 || proj->type == 601
                 || proj->type == 985 || proj->type == 451 || proj->type == 645
                 || proj->type == 584 || proj->type == 532 || proj->type == 533
                 || proj->type == 502 || proj->type == 617

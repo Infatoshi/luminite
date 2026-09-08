@@ -798,6 +798,15 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 130 (ProjAIStyleID.DD2FlameBurst).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=130
+ * method=AI_130_FlameBurstTower. Projectile.cs 28477-28478 and body
+ * 48999-49201. FindTarget at 49203-49237.
+ * This lane names Flameburst Rod (663), Cane (665), and Staff (667).
+ */
+int tr_projectile_ai_style_130(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 131 (DD2 FlameBurst shot).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=131
  * method=AI_131_FlameBurstShot. Projectile.cs 28480-28482 and body

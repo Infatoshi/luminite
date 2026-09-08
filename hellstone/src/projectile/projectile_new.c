@@ -35,6 +35,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
+     * AI_130 Flameburst tower shots 664/666/668. Projectile.cs 49189.
      * AI_134 Ballista fires bolt 680. Projectile.cs 49399.
      * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
@@ -50,6 +51,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 593
         || type == 606
         || type == 614
+        || type == 664 || type == 666 || type == 668
         || type == 675 || type == 680 || type == 682 || type == 694
         || type == 695 || type == 696 || type == 836 || type == 967)
         return 1;
