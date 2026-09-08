@@ -176,6 +176,15 @@ int tr_projectile_ai_style_029_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=34
+ * method=inline. Projectile.cs 20179-20233 and Kill 55522-55904.
+ * This lane names RocketFirework 167-170 and RocketFireworksBox 415-418.
+ */
+int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_034_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 36 (ProjAIStyleID.SmallFlying).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=36
  * method=inline. Projectile.cs 20320-20467 and Kill 53881 / 54087.
