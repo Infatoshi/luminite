@@ -12,6 +12,15 @@
 int tr_projectile_ai_style_010(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 13 (ProjAIStyleID.Harpoon).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=13
+ * method=inline. Projectile.cs 18312-18419 and OnTileCollide 14959-14983.
+ * This lane names Harpoon (23), Golem Fist (262), Boxing Glove (271),
+ * Chain Knife (273), and Chain Guillotines (481).
+ */
+int tr_projectile_ai_style_013(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 1 (ProjAIStyleID.Arrow).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=1
  * method=AI_001. Projectile.cs 16718-16719 and body 38211-41241.

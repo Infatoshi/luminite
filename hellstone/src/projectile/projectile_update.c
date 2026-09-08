@@ -141,6 +141,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_009(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
+    if (proj->ai_style == 13)
+        return tr_projectile_ai_style_013(sim, proj);
     if (proj->ai_style == 14)
         return tr_projectile_ai_style_014(sim, proj);
     if (proj->ai_style == 15)
@@ -1867,6 +1869,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style7_supported_type(proj->type)
+               && !tr_projectile_style13_supported_type(proj->type)
                && !tr_projectile_style15_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
                && !tr_projectile_style23_supported_type(proj->type)
@@ -1894,6 +1897,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style7_supported_type(proj->type)
                    && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style9_supported_type(proj->type)
+                   && !tr_projectile_style13_supported_type(proj->type)
                    && !tr_projectile_style15_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
                    && !tr_projectile_style17_supported_type(proj->type)
@@ -2523,10 +2527,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             override_width = 6;
             override_height = 6;
         } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
-            || proj->type == 106 || proj->type == 113 || proj->type == 272
+            || proj->type == 106 || proj->type == 113 || proj->type == 262
+            || proj->type == 271 || proj->type == 272 || proj->type == 273
             || proj->type == 301 || proj->type == 320 || proj->type == 333
-            || proj->type == 598 || proj->type == 636 || proj->type == 867
-            || proj->type == 971 || proj->type == 975 || proj->type == 1000) {
+            || proj->type == 481 || proj->type == 598 || proj->type == 636
+            || proj->type == 867 || proj->type == 971 || proj->type == 975
+            || proj->type == 1000) {
             /* Projectile.cs 13795-13836. Collision hitbox override. */
             override_width = 10;
             override_height = 10;
@@ -2749,6 +2755,14 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     }
                 }
                 proj->net_update = 1;
+            } else if (proj->ai_style == 13) {
+                /* Projectile.cs 14959-14983. Sound skipped under dedServ.
+                 * Style 13 does not reverse velocity. */
+                rc = tr_projectile_hit_tiles(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                proj->ai[0] = 1.0f;
+                proj->net_update = 1;
             } else if (proj->ai_style == 8) {
                 rc = tr_projectile_ai_style_008_on_tile_collide(sim, proj,
                                                                 last_velocity);
@@ -2844,7 +2858,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.y = 0.0f - last_velocity.y;
             } else if (proj->ai_style == 99 || proj->ai_style == 54
                 || proj->ai_style == 61
-                || proj->ai_style == 68 || proj->ai_style == 13
+                || proj->ai_style == 68
                 || proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
