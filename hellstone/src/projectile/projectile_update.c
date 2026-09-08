@@ -319,6 +319,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_134(sim, proj);
     if (proj->ai_style == 137)
         return tr_projectile_ai_style_137(sim, proj);
+    if (proj->ai_style == 139)
+        return tr_projectile_ai_style_139(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
     if (proj->ai_style == 138)
@@ -2408,6 +2410,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style130_supported_type(proj->type)) {
         /* Projectile.cs 50708. Flameburst towers have no Kill dust arm.
          * SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style139_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. No type-139 Kill visual body.
+         * Sound skipped under dedServ. */
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
     } else if (tr_projectile_style49_supported_type(proj->type)) {
@@ -2609,6 +2614,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style10_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)
+                   && !tr_projectile_style124_supported_type(proj->type)
+                   && !tr_projectile_style139_supported_type(proj->type)
                    && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style91_supported_type(proj->type)
                    && !tr_projectile_style111_supported_type(proj->type)

@@ -827,6 +827,15 @@ int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 139 (ProjAIStyleID.DD2ExplosiveTrapExplosion).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=139
+ * method=AI_139_ExplosiveTrapExplosion. Projectile.cs 28650-28653 and
+ * body 49780-49801. This lane names Explosive Trap explosions 694, 695,
+ * and 696.
+ */
+int tr_projectile_ai_style_139(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=161
  * method=AI_161_RapierStabs. Projectile.cs 28716-28718 and body 34144-34157.
