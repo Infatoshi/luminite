@@ -169,6 +169,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_022(sim, proj);
     if (proj->ai_style == 23)
         return tr_projectile_ai_style_023(sim, proj);
+    if (proj->ai_style == 24)
+        return tr_projectile_ai_style_024(sim, proj);
     if (proj->ai_style == 25)
         return tr_projectile_ai_style_025(sim, proj);
     if (proj->ai_style == 26)
@@ -1970,6 +1972,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
+    } else if (tr_projectile_style24_supported_type(proj->type)) {
+        /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -1979,6 +1983,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style15_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
                && !tr_projectile_style23_supported_type(proj->type)
+               && !tr_projectile_style24_supported_type(proj->type)
                && !tr_projectile_style26_supported_type(proj->type)
                && !tr_projectile_style33_supported_type(proj->type)
                && !tr_projectile_style48_supported_type(proj->type)
@@ -2019,6 +2024,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style20_supported_type(proj->type)
                    && !tr_projectile_style21_supported_type(proj->type)
                    && !tr_projectile_style23_supported_type(proj->type)
+                   && !tr_projectile_style24_supported_type(proj->type)
                    && !tr_projectile_style25_supported_type(proj->type)
                    && !tr_projectile_style26_supported_type(proj->type)
                    && !tr_projectile_style27_supported_type(proj->type)
@@ -2965,6 +2971,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->ai_style == 48) {
                 rc = tr_projectile_ai_style_048_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 24) {
+                rc = tr_projectile_ai_style_024_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;

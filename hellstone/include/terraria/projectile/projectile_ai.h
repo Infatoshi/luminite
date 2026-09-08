@@ -225,6 +225,17 @@ int tr_projectile_ai_style_022(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_023(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 24 (ProjAIStyleID.CrystalShard).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=24
+ * method=inline. Projectile.cs 19305-19340 and OnTileCollide 14638-14643.
+ * This lane names Crystal Shard (90) and Crystal Storm (94).
+ */
+int tr_projectile_ai_style_024(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_024_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 25 (ProjAIStyleID.Boulder).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=25
  * method=inline. Projectile.cs 19340-19441 and OnTileCollide 14766-14888.
