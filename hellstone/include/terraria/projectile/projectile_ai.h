@@ -773,6 +773,15 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 120 (ProjAIStyleID.StardustGuardian).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=120
+ * method=AI_120_StardustGuardian. Projectile.cs 27138-27140 and body
+ * 31711-31983, FindTarget 31985-31999.
+ * This lane names Stardust Guardian (623). Unknown types fail closed.
+ */
+int tr_projectile_ai_style_120(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 121 (ProjAIStyleID.StardustDragon).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=121
  * method=AI_121_StardustDragon. Projectile.cs 27142-27143 and body
