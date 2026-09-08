@@ -549,6 +549,14 @@ int tr_projectile_ai_style_063_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 64 (ProjAIStyleID.Nado).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=64
+ * method=inline. Projectile.cs 22310-22409.
+ * This lane names Sharknado (384) and Cthulhunado (386).
+ */
+int tr_projectile_ai_style_064(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 65 (ProjAIStyleID.SharknadoBolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=65
  * method=inline. Projectile.cs 22410-22472 and Kill 53466-53516.

@@ -23,6 +23,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
      * Stardust Cell 614.
      * AI_057 North Pole spear drops snowflake shards (type 344). Projectile.cs 22007.
+     * AI_064 Sharknado / Cthulhunado children. Projectile.cs 22378.
      * AI_065 Sharknado bolt Kill spawns Sharknado (type 384). Projectile.cs 53482.
      * AI_068 molotov Kill fire fragments 400-402. Projectile.cs 53593.
      * AI_073 Tesla Turret fires type 435. NPC.cs 25534.
@@ -43,6 +44,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 675 || type == 682 || type == 836 || type == 967)
         return 1;
     if (tr_projectile_style50_supported_type(type))
+        return 1;
+    if (tr_projectile_style64_supported_type(type))
         return 1;
     return tr_projectile_style4_supported_type(type);
 }
