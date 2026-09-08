@@ -297,6 +297,7 @@ cases=(
     "proj_style99|hellstone|proj_style99_test"
     "proj_style113|hellstone|proj_style113_test"
     "proj_style124|hellstone|proj_style124_test"
+    "proj_style161|hellstone|proj_style161_test"
 )
 
 run_case() {

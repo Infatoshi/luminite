@@ -454,4 +454,13 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
  */
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=161
+ * method=AI_161_RapierStabs. Projectile.cs 28716-28718 and body 34144-34157.
+ * This lane names Copper Shortsword (802), Terragrim (842), and ore
+ * shortswords 938-945.
+ */
+int tr_projectile_ai_style_161(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif

@@ -106,6 +106,8 @@ int tr_projectile_style113_supported_type(int32_t type);
 
 int tr_projectile_style124_supported_type(int32_t type);
 
+int tr_projectile_style161_supported_type(int32_t type);
+
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim);
 
 int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
