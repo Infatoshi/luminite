@@ -219,6 +219,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_062(sim, proj);
     if (proj->ai_style == 67)
         return tr_projectile_ai_style_067(sim, proj);
+    if (proj->ai_style == 68)
+        return tr_projectile_ai_style_068(sim, proj);
     if (proj->ai_style == 75)
         return tr_projectile_ai_style_075(sim, proj);
     if (proj->ai_style == 84)
@@ -2008,6 +2010,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
     } else if (tr_projectile_style52_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-52 Kill visual body. */
+    } else if (tr_projectile_style68_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_068_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style75_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-specific Kill visuals for 460/615. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
@@ -2095,6 +2101,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style53_supported_type(proj->type)
                    && !tr_projectile_style62_supported_type(proj->type)
                    && !tr_projectile_style67_supported_type(proj->type)
+                   && !tr_projectile_style68_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
@@ -2742,6 +2749,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         } else if (proj->type == 902) {
             override_width = 8;
             override_height = 8;
+        } else if (proj->type == 669) {
+            /* Projectile.cs 13787-13789. Type 706 shares this 10x10 box. */
+            override_width = 10;
+            override_height = 10;
         } else if (proj->ai_style == 18) {
             /* Projectile.cs 13807-13809. Type 274 is tileCollide=false. */
             override_width = proj->width - 36;
@@ -3064,14 +3075,21 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.x = 0.0f - last_velocity.x;
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = 0.0f - last_velocity.y;
+            } else if (proj->ai_style == 68) {
+                /* Projectile.cs 15110-15115. */
+                proj->velocity.x = 0.0f;
+                proj->velocity.y = 0.0f;
+                proj->alpha = 255;
+                proj->time_left = 3;
+                proj->net_update = 1;
             } else if (proj->ai_style == 99) {
                 rc = tr_projectile_ai_style_099_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (proj->ai_style == 54
+
                 || proj->ai_style == 61
-                || proj->ai_style == 68
                 || proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
