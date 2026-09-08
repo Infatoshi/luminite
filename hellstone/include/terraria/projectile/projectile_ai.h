@@ -989,5 +989,12 @@ int tr_projectile_ai_style_175(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * 32246-32293. This lane names Firecracker whip explosion (918).
  */
 int tr_projectile_ai_style_178(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 179 (ProjAIStyleID.EtherealLance).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=179
+ * method=AI_179_FairyQueenLance. Projectile.cs 28770-28772 and body
+ * 32043-32066. This lane names Fairy Queen lance (919).
+ */
+int tr_projectile_ai_style_179(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
