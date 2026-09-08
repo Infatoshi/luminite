@@ -1939,6 +1939,27 @@ static const tr_tick_sim_bind_row_t k_tick_sim_player_bind[] = {
     {8, TSB_BOOL, 0, 1, 590, TSB_OFF_PLAYER(moon_leech), "moonLeech", NULL},
     {8, TSB_BOOL, 0, 1, 591, TSB_OFF_PLAYER(moon_lord_legs), "moonLordLegs", NULL},
     {8, TSB_BOOL, 0, 1, 592, TSB_OFF_PLAYER(moon_lord_monolith_shader), "moonLordMonolithShader", NULL},
+    {8, TSB_BOOL, 0, 1, 593, TSB_OFF_PLAYER(mount.ability_active), "mount", "_abilityActive"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.ability_charge), "mount", "_abilityCharge"},
+    {8, TSB_BOOL, 0, 1, 593, TSB_OFF_PLAYER(mount.ability_charging), "mount", "_abilityCharging"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.ability_cooldown), "mount", "_abilityCooldown"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.ability_duration), "mount", "_abilityDuration"},
+    {8, TSB_BOOL, 0, 1, 593, TSB_OFF_PLAYER(mount.active), "mount", "_active"},
+    {8, TSB_BOOL, 0, 1, 593, TSB_OFF_PLAYER(mount.aiming), "mount", "_aiming"},
+    {8, TSB_SEQ_COUNT, 15, 1, 593, TSB_OFF_PLAYER(mount.debug_draw), "mount", "_debugDraw"},
+    {8, TSB_F32, 0, 1, 593, TSB_OFF_PLAYER(mount.fatigue), "mount", "_fatigue"},
+    {8, TSB_F32, 0, 1, 593, TSB_OFF_PLAYER(mount.fatigue_max), "mount", "_fatigueMax"},
+    {8, TSB_BOOL, 0, 1, 593, TSB_OFF_PLAYER(mount.flip_draw), "mount", "_flipDraw"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.fly_time), "mount", "_flyTime"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.frame), "mount", "_frame"},
+    {8, TSB_F32, 0, 1, 593, TSB_OFF_PLAYER(mount.frame_counter), "mount", "_frameCounter"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.frame_extra), "mount", "_frameExtra"},
+    {8, TSB_F32, 0, 1, 593, TSB_OFF_PLAYER(mount.frame_extra_counter), "mount", "_frameExtraCounter"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.frame_state), "mount", "_frameState"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.idle_time), "mount", "_idleTime"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.idle_time_next), "mount", "_idleTimeNext"},
+    {8, TSB_BOOL, 0, 1, 593, TSB_OFF_PLAYER(mount.should_super_cart), "mount", "_shouldSuperCart"},
+    {8, TSB_I32, 0, 1, 593, TSB_OFF_PLAYER(mount.type), "mount", "_type"},
     {8, TSB_BOOL, 0, 1, 594, TSB_OFF_PLAYER(mouse_interface), "mouseInterface", NULL},
     {8, TSB_F32, 0, 1, 595, TSB_OFF_PLAYER(move_speed), "moveSpeed", NULL},
     {8, TSB_BOOL, 0, 1, 596, TSB_OFF_PLAYER(movement_abilities_cache.mount_prevented_extra_jumps), "movementAbilitiesCache", "_mountPreventedExtraJumps"},
@@ -2875,7 +2896,9 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "lastVisualizedSelectedItem", "entity reference"},
     {"Terraria.Player", "miscDyes", "array of Terraria.Item not flattened"},
     {"Terraria.Player", "miscEquips", "array of Terraria.Item not flattened"},
-    {"Terraria.Player", "mount", "class reference not flattened"},
+    {"Terraria.Player", "mount._data", "class reference not flattened"},
+    {"Terraria.Player", "mount._debugDraw", "collection elements remain in checkpoint tree"},
+    {"Terraria.Player", "mount._defaultDelegatesData", "empty object layout"},
     {"Terraria.Player", "movementAbilitiesCache.canJumpAgain", "array length not in packed schema evidence"},
     {"Terraria.Player", "piggyBankProjTracker", "empty object layout"},
     {"Terraria.Player", "savedPerPlayerFieldsThatArentInThePlayerClass", "class reference not flattened"},
@@ -2889,7 +2912,7 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "voidLensChest", "empty object layout"},
     {"Terraria.Projectile", "WhipPointsForCollision", "collection elements remain in checkpoint tree"},
 };
-enum { k_tick_sim_unbound_count = 131 };
+enum { k_tick_sim_unbound_count = 133 };
 
 #undef TSB_OFF_WORLD
 #undef TSB_OFF_PLAYER

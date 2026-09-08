@@ -4,8 +4,8 @@
  */
 #define TR_TICK_SIM_WORLD_BOUND 1290
 #define TR_TICK_SIM_WORLD_UNBOUND 93
-#define TR_TICK_SIM_PLAYER_BOUND 989
-#define TR_TICK_SIM_PLAYER_UNBOUND 37
+#define TR_TICK_SIM_PLAYER_BOUND 1010
+#define TR_TICK_SIM_PLAYER_UNBOUND 39
 #define TR_TICK_SIM_NPC_BOUND 165
 #define TR_TICK_SIM_NPC_UNBOUND 0
 #define TR_TICK_SIM_PROJECTILE_BOUND 94
@@ -139,6 +139,30 @@ typedef struct {
     int32_t pylons; /* Terraria.GameContent.TeleportPylonsSystem._pylons collection count */
     int32_t pylons_old; /* Terraria.GameContent.TeleportPylonsSystem._pylonsOld collection count */
 } tr_tick_teleport_pylons_system_t;
+
+typedef struct {
+    uint8_t ability_active; /* Terraria.Mount._abilityActive */
+    int32_t ability_charge; /* Terraria.Mount._abilityCharge */
+    uint8_t ability_charging; /* Terraria.Mount._abilityCharging */
+    int32_t ability_cooldown; /* Terraria.Mount._abilityCooldown */
+    int32_t ability_duration; /* Terraria.Mount._abilityDuration */
+    uint8_t active; /* Terraria.Mount._active */
+    uint8_t aiming; /* Terraria.Mount._aiming */
+    int32_t debug_draw; /* Terraria.Mount._debugDraw collection count */
+    float fatigue; /* Terraria.Mount._fatigue */
+    float fatigue_max; /* Terraria.Mount._fatigueMax */
+    uint8_t flip_draw; /* Terraria.Mount._flipDraw */
+    int32_t fly_time; /* Terraria.Mount._flyTime */
+    int32_t frame; /* Terraria.Mount._frame */
+    float frame_counter; /* Terraria.Mount._frameCounter */
+    int32_t frame_extra; /* Terraria.Mount._frameExtra */
+    float frame_extra_counter; /* Terraria.Mount._frameExtraCounter */
+    int32_t frame_state; /* Terraria.Mount._frameState */
+    int32_t idle_time; /* Terraria.Mount._idleTime */
+    int32_t idle_time_next; /* Terraria.Mount._idleTimeNext */
+    uint8_t should_super_cart; /* Terraria.Mount._shouldSuperCart */
+    int32_t type; /* Terraria.Mount._type */
+} tr_tick_mount_t;
 
 typedef struct {
     int32_t projectile_index_expected; /* Terraria.Player+ChannelCancelKey.ProjectileIndexExpected */
@@ -2000,6 +2024,7 @@ typedef struct {
     uint8_t moon_leech; /* Terraria.Player.moonLeech */
     uint8_t moon_lord_legs; /* Terraria.Player.moonLordLegs */
     uint8_t moon_lord_monolith_shader; /* Terraria.Player.moonLordMonolithShader */
+    tr_tick_mount_t mount; /* Terraria.Player.mount */
     uint8_t mouse_interface; /* Terraria.Player.mouseInterface */
     float move_speed; /* Terraria.Player.moveSpeed */
     tr_tick_player_movement_accs_cache_t movement_abilities_cache; /* Terraria.Player.movementAbilitiesCache */

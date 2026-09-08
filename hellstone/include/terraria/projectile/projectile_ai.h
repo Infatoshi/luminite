@@ -624,6 +624,14 @@ int tr_projectile_ai_style_072_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 76 (Scutlix / Drill crosshair).
+ * Census ai_styles.json projectile style=76 method=inline.
+ * Projectile.cs 23367-23410. This lane names Crosshair (441) and
+ * DrillCrosshair (453).
+ */
+int tr_projectile_ai_style_076(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 77 (Electrosphere).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=77
  * method=inline. Projectile.cs 23410-23493.

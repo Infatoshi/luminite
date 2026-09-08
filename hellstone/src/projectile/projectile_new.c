@@ -28,6 +28,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_068 molotov Kill fire fragments 400-402. Projectile.cs 53593.
      * AI_073 Tesla Turret fires type 435. NPC.cs 25534.
      * AI_075 Charged Blaster Orb 459 from held type 460. Projectile.cs 47768.
+     * AI_076 Scutlix UseAbility fires laser 606. Mount.cs 2539.
      * AI_096 Flow Invader fires Stardust Javelin (type 539). NPC.cs 30655.
      * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
@@ -40,6 +41,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 459 || type == 539
         || type == 593
+        || type == 606
         || type == 614
         || type == 675 || type == 682 || type == 836 || type == 967)
         return 1;

@@ -47,6 +47,12 @@ WORLD_FLATTEN_CLR = {
     "Terraria.DataStructures.TileObjectPreviewData",
 }
 
+# Player.mount is a class, but aiStyle 76 (and mount abilities) read and write
+# the scalar Mount fields. Nested MountData / delegates stay unbound.
+PLAYER_FLATTEN_CLR = {
+    "Terraria.Mount",
+}
+
 SCALAR_KINDS = {
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 20, 21, 22, 23, 24, 25, 28, 29
 }
@@ -632,6 +638,8 @@ def flattenable_object(clr: str, layouts: dict[str, dict], allow_world: bool) ->
     if is_value_layout(lay):
         return True, ""
     if allow_world and clr in WORLD_FLATTEN_CLR:
+        return True, ""
+    if clr in PLAYER_FLATTEN_CLR:
         return True, ""
     return False, "class reference not flattened"
 

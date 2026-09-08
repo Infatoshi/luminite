@@ -251,6 +251,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_072(sim, proj);
     if (proj->ai_style == 75)
         return tr_projectile_ai_style_075(sim, proj);
+    if (proj->ai_style == 76)
+        return tr_projectile_ai_style_076(sim, proj);
     if (proj->ai_style == 77)
         return tr_projectile_ai_style_077(sim, proj);
     if (proj->ai_style == 80)
@@ -2241,6 +2243,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style75_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-specific Kill visuals for 460/615. */
+    } else if (tr_projectile_style76_supported_type(proj->type)) {
+        /* Projectile.cs 53100-53104. No type-local dust. Sound skipped. */
+        rc = tr_projectile_style76_kill_mount(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style93_supported_type(proj->type)) {
         /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
         rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
@@ -2278,6 +2285,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style67_supported_type(proj->type)
                && !tr_projectile_style71_supported_type(proj->type)
                && !tr_projectile_style96_supported_type(proj->type)
+               && !tr_projectile_style76_supported_type(proj->type)
                && !tr_projectile_style99_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
@@ -2361,6 +2369,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style72_supported_type(proj->type)
                    && !tr_projectile_style77_supported_type(proj->type)
                    && !tr_projectile_style80_supported_type(proj->type)
+                   && !tr_projectile_style76_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style86_supported_type(proj->type)
                    && !tr_projectile_style87_supported_type(proj->type)
