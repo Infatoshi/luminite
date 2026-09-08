@@ -1171,6 +1171,12 @@ static int update_critter_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             /* SoundEngine.PlaySound skipped under dedServ. */
         }
     }
+    /* Gold duck. NPC.cs 75203. PlaySound is presentation. */
+    if (type >= 602 && type <= 603 && sim->world.day_time)
+        (void)tr_rng_next_max(&sim->main_rand, 1200, 75203u);
+    /* Duck / mallard. NPC.cs 75206-75208. PlaySound is presentation. */
+    if (type >= 362 && type <= 365 && sim->world.day_time)
+        (void)tr_rng_next_max(&sim->main_rand, 200, 75207u);
     if (type == 74 || type == 297 || type == 298 || type == 442
         || type == 671 || type == 672 || type == 673 || type == 674
         || type == 675) {
@@ -1424,6 +1430,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_065(sim, npc);
     else if (npc->ai_style == 66)
         rc = tr_npc_ai_style_066(sim, npc);
+    else if (npc->ai_style == 68)
+        rc = tr_npc_ai_style_068(sim, npc);
     else if (npc->ai_style == 114)
         rc = tr_npc_ai_style_114(sim, npc);
     else
@@ -1566,6 +1574,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style65(sim, npc);
     else if (npc->ai_style == 66)
         rc = tr_npc_find_frame_style66(sim, npc);
+    else if (npc->ai_style == 68)
+        rc = tr_npc_find_frame_style68(sim, npc);
     else if (npc->ai_style == 114)
         rc = tr_npc_find_frame_style114(sim, npc);
     else
@@ -1644,6 +1654,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style65_supported_type(npc->type) && npc->ai_style == 65)
         return update_inner(sim, npc, slot);
     if (tr_npc_style66_supported_type(npc->type) && npc->ai_style == 66)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style68_supported_type(npc->type) && npc->ai_style == 68)
         return update_inner(sim, npc, slot);
     if (tr_npc_style114_supported_type(npc->type) && npc->ai_style == 114)
         return update_inner(sim, npc, slot);
