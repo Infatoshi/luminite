@@ -794,6 +794,52 @@ int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                             "unimplemented FindFrame style-24 type NPC.cs 55908");
 }
 
+int tr_npc_find_frame_style65(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t type;
+    int32_t num183;
+
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    type = npc->type;
+    if (type != 356 && type != 444 && type != 653 && type != 661) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-65 type NPC.cs 55268");
+    }
+    /* VanillaFindFrame butterflies. NPC.cs 55268-55294. */
+    num183 = 7;
+    npc->rotation = npc->velocity.x * 0.3f;
+    npc->sprite_direction = npc->direction;
+    npc->frame_counter = npc->frame_counter + 1.0
+        + (double)((fabsf(npc->velocity.x) + fabsf(npc->velocity.y)) / 2.0f);
+    if (npc->frame_counter < (double)num183) {
+        npc->frame.y = 0;
+    } else if (npc->frame_counter < (double)(num183 * 2)) {
+        npc->frame.y = num;
+    } else if (npc->frame_counter < (double)(num183 * 3)) {
+        npc->frame.y = num * 2;
+    } else {
+        npc->frame.y = num;
+        if (npc->frame_counter >= (double)(num183 * 4 - 1))
+            npc->frame_counter = 0.0;
+    }
+    if (type != 444 && type != 653 && type != 661)
+        npc->frame.y += tr_f32_to_i32((float)(num * 3) * (npc->ai[2] - 1.0f));
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
+
 static int doesnt_despawn_to_inactivity(int32_t type)
 {
     /* NPC.DoesntDespawnToInactivity. NPC.cs 59120-59184. Worm bodies/tails. */
@@ -1374,6 +1420,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_040(sim, npc);
     else if (npc->ai_style == 44)
         rc = tr_npc_ai_style_044(sim, npc);
+    else if (npc->ai_style == 65)
+        rc = tr_npc_ai_style_065(sim, npc);
     else if (npc->ai_style == 66)
         rc = tr_npc_ai_style_066(sim, npc);
     else if (npc->ai_style == 114)
@@ -1514,6 +1562,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style40(sim, npc);
     else if (npc->ai_style == 44)
         rc = tr_npc_find_frame_style44(sim, npc);
+    else if (npc->ai_style == 65)
+        rc = tr_npc_find_frame_style65(sim, npc);
     else if (npc->ai_style == 66)
         rc = tr_npc_find_frame_style66(sim, npc);
     else if (npc->ai_style == 114)
@@ -1590,6 +1640,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style40_supported_type(npc->type) && npc->ai_style == 40)
         return update_inner(sim, npc, slot);
     if (tr_npc_style44_supported_type(npc->type) && npc->ai_style == 44)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style65_supported_type(npc->type) && npc->ai_style == 65)
         return update_inner(sim, npc, slot);
     if (tr_npc_style66_supported_type(npc->type) && npc->ai_style == 66)
         return update_inner(sim, npc, slot);

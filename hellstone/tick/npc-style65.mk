@@ -1,0 +1,34 @@
+# Butterfly aiStyle 65 Type B gate. Included from tick.mk.
+# Does not edit hellstone/Makefile.
+
+NPC_STYLE65_TEST := $(OUT)/npc_style65_test
+NPC_STYLE65_TEST_ASAN := $(OUT)/npc_style65_test.asan
+NPC_STYLE65_CONF_DIR := tick/confs/npc-style65
+NPC_STYLE65_CONFS := $(sort $(wildcard $(NPC_STYLE65_CONF_DIR)/*.conf))
+
+$(NPC_STYLE65_TEST): tests/npc_style65_test.c $(NPC_TICK_SRCS) \
+		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
+		$(TICK_DRIVER_LINK)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_style65_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(NPC_STYLE65_TEST_ASAN): tests/npc_style65_test.c $(NPC_TICK_SRCS) \
+		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
+		$(TICK_DRIVER_LINK)
+	@mkdir -p $(OUT)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_style65_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+test-build: $(NPC_STYLE65_TEST)
+
+.PHONY: tick-accept-npc-style65
+
+tick-accept-npc-style65: $(TICK_ACCEPT) $(NPC_STYLE65_TEST)
+	$(NPC_STYLE65_TEST)
+	@if [ -z "$(NPC_STYLE65_CONFS)" ]; then echo "FAIL no npc-style65 confs"; exit 2; fi
+	@here=`pwd`; \
+	for c in $(NPC_STYLE65_CONFS); do \
+		case "$$c" in /*) abs="$$c" ;; *) abs="$$here/$$c" ;; esac; \
+		echo "tick-accept-fast $$abs"; \
+		$(TICK_ACCEPT) --conf "$$abs" || exit 1; \
+	done
+	@echo "PASS tick-accept-npc-style65"
