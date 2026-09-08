@@ -1087,5 +1087,12 @@ int tr_projectile_ai_style_172(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * body 32394-32404. This lane names Everlasting Rainbow (872).
  */
 int tr_projectile_ai_style_173(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 188 (LightsBane).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=188
+ * method=AI_188_LightsBane. Projectile.cs 28797-28799 and body 29724-29753.
+ * This lane names Light's Bane swing (974).
+ */
+int tr_projectile_ai_style_188(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
