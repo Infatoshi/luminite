@@ -37,6 +37,15 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_003(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 4 (ProjAIStyleID.Vilethorn).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=4
+ * method=inline. Projectile.cs 17594-17707.
+ * This lane names Vilethorn (7, 8), Nettle Burst (150, 151, 152), and
+ * Crystal Vile Shard (493, 494).
+ */
+int tr_projectile_ai_style_004(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 5 (ProjAIStyleID.FallingStar).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=5
  * method=inline. Projectile.cs 17707-17867.

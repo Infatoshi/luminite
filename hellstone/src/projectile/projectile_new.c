@@ -12,13 +12,11 @@
 int tr_projectile_new_supported_type(int32_t type)
 {
     /* AI_008 casters 24/32 spawn spell NPCs, not projectiles.
-     * AI_019 Antlion fires Sand Ball (type 31). Projectile.cs 979. */
-    switch (type) {
-    case 31:
+     * AI_019 Antlion fires Sand Ball (type 31). Projectile.cs 979.
+     * AI_004 Vilethorn grows segments through NewProjectile. */
+    if (type == 31)
         return 1;
-    default:
-        return 0;
-    }
+    return tr_projectile_style4_supported_type(type);
 }
 
 static int32_t i32_sat(int64_t v)
@@ -263,6 +261,7 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     proj->damage = damage;
     proj->knock_back = knock_back;
     proj->identity = num;
+    proj->who_am_i = num;
     proj->gfx_off_y = 0.0f;
     proj->step_speed = 1.0f;
     memset(&ctx, 0, sizeof(ctx));

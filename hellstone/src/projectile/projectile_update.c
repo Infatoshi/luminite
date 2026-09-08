@@ -129,6 +129,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_002(sim, proj);
     if (proj->ai_style == 3)
         return tr_projectile_ai_style_003(sim, proj);
+    if (proj->ai_style == 4)
+        return tr_projectile_ai_style_004(sim, proj);
     if (proj->ai_style == 5)
         return tr_projectile_ai_style_005(sim, proj);
     if (proj->ai_style == 8)
@@ -1781,6 +1783,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
+               && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
                && !tr_projectile_style23_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1799,6 +1802,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
                    && !tr_projectile_style3_supported_type(proj->type)
+                   && !tr_projectile_style4_supported_type(proj->type)
                    && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
                    && !tr_projectile_style17_supported_type(proj->type)
@@ -2472,12 +2476,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
 
     /* UpdatePosition. Projectile.cs 15236-15269. */
-    if (proj->ai_style == 4 || proj->ai_style == 38 || proj->ai_style == 84
-        || proj->ai_style == 148) {
+    if (proj->ai_style == 4) {
+        /* Style 4 does not add velocity. Projectile.cs 15238. */
+    } else if (proj->ai_style == 38 || proj->ai_style == 84
+               || proj->ai_style == 148) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdatePosition aiStyle Projectile.cs 15238");
-    }
-    if (proj->wet) {
+    } else if (proj->wet) {
         proj->position.x += wet_velocity.x;
         proj->position.y += wet_velocity.y;
     } else {
