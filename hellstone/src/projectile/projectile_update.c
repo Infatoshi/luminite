@@ -153,6 +153,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_023(sim, proj);
     if (proj->ai_style == 25)
         return tr_projectile_ai_style_025(sim, proj);
+    if (proj->ai_style == 26)
+        return tr_projectile_ai_style_026(sim, proj);
     if (proj->ai_style == 27)
         return tr_projectile_ai_style_027(sim, proj);
     if (proj->ai_style == 28)
@@ -1827,6 +1829,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
                && !tr_projectile_style23_supported_type(proj->type)
+               && !tr_projectile_style26_supported_type(proj->type)
                && !tr_projectile_style33_supported_type(proj->type)
                && !tr_projectile_style48_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1853,6 +1856,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style21_supported_type(proj->type)
                    && !tr_projectile_style23_supported_type(proj->type)
                    && !tr_projectile_style25_supported_type(proj->type)
+                   && !tr_projectile_style26_supported_type(proj->type)
                    && !tr_projectile_style27_supported_type(proj->type)
                    && !tr_projectile_style28_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)
@@ -2423,8 +2427,20 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->tile_collide) {
         last_velocity = proj->velocity;
         if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HandleMovement projPet Projectile.cs 13667");
+            /* Projectile.cs 13667-13671. Pets fall through platforms only
+             * when the owner is below the pet. */
+            tr_tick_player_t *pl;
+            int32_t owner;
+            flag6 = 0;
+            owner = proj->owner;
+            if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented HandleMovement projPet owner Projectile.cs 13669");
+            }
+            pl = &sim->players[owner];
+            if (pl->position.y + (float)pl->height - 12.0f
+                > proj->position.y + (float)proj->height)
+                flag6 = 1;
         }
         if (proj->type == 500 || proj->type == 653 || proj->type == 668) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2518,13 +2534,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 wet_velocity.x = proj->velocity.x;
             if (proj->velocity.y != before.y)
                 wet_velocity.y = proj->velocity.y;
-            if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented wet projPet Projectile.cs 13930");
+            if (!(proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))) {
+                rc = apply_slope_sized(sim, proj, &vector2, num2, num3, &flag);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            rc = apply_slope_sized(sim, proj, &vector2, num2, num3, &flag);
-            if (rc != TR_TICK_OK)
-                return rc;
         } else {
             int32_t num4 = num2 < num3 ? num2 : num3;
             if (num4 < 3)
@@ -2655,10 +2669,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                         (int)proj->type);
             }
             if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented OnTileCollide projPet Projectile.cs 14427");
-            }
-            if (proj->ai_style == 3) {
+                /* Projectile.cs 14427: pets skip default OnTileCollide (no Kill). */
+            } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2795,6 +2807,31 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else {
         proj->position.x += proj->velocity.x;
         proj->position.y += proj->velocity.y;
+    }
+
+    if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)
+        && proj->tile_collide) {
+        /* Projectile.UpdatePosition. Projectile.cs 15249-15268. */
+        int fall = 0;
+        tr_vec2_t ppos;
+        tr_vec2_t pvel;
+        tr_vec4_t slope;
+        if (proj->ai_style == 62)
+            fall = 1;
+        if (proj->type == 317 || proj->type == 387 || proj->type == 388
+            || proj->type == 533 || proj->type == 759)
+            fall = 1;
+        fill_ctx(sim, &ctx);
+        ppos.x = proj->position.x;
+        ppos.y = proj->position.y;
+        pvel.x = proj->velocity.x;
+        pvel.y = proj->velocity.y;
+        slope = tr_collision_slope_collision(&ctx, ppos, pvel, proj->width,
+                                             proj->height, 0.0f, fall);
+        proj->position.x = slope.x;
+        proj->position.y = slope.y;
+        proj->velocity.x = slope.z;
+        proj->velocity.y = slope.w;
     }
 
     if (!flag2 && !flag4 && proj->owner == sim->world.my_player

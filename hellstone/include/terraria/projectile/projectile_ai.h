@@ -147,6 +147,14 @@ int tr_projectile_ai_style_025_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 26 (ProjAIStyleID.Pet).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=26
+ * method=AI_026. Projectile.cs 19442-19443 and body 41436-46524.
+ * This lane names Bunny (111), Penguin (112), Turtle (127), Baby Eater (175).
+ */
+int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 27 (ProjAIStyleID.Beam).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=27
  * method=inline. Projectile.cs 19444-19549 and Kill 56910-56996.
