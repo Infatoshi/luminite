@@ -201,6 +201,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_041(sim, proj);
     if (proj->ai_style == 42)
         return tr_projectile_ai_style_042(sim, proj);
+    if (proj->ai_style == 43)
+        return tr_projectile_ai_style_043(sim, proj);
     if (proj->ai_style == 44)
         return tr_projectile_ai_style_044(sim, proj);
     if (proj->ai_style == 45)
@@ -1982,6 +1984,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style42_supported_type(proj->type)) {
         /* Projectile.cs 50708. Type 226 has no Kill visual arm. Sound
          * skipped under Main.dedServ. */
+    } else if (tr_projectile_style43_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_043_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style44_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_044_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2097,6 +2103,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style40_supported_type(proj->type)
                    && !tr_projectile_style41_supported_type(proj->type)
                    && !tr_projectile_style42_supported_type(proj->type)
+                   && !tr_projectile_style43_supported_type(proj->type)
                    && !tr_projectile_style44_supported_type(proj->type)
                    && !tr_projectile_style45_supported_type(proj->type)
                    && !tr_projectile_style46_supported_type(proj->type)
@@ -3234,6 +3241,61 @@ static int automatically_changes_direction(const tr_tick_projectile_t *proj)
     return proj->ai_style != 150;
 }
 
+static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                               int lava, int honey, uint32_t site)
+{
+    /* Culled NewDust plus dummy writes. Projectile.cs 13149-13211 / 13221-13285.
+     * SoundEngine is skipped under Main.dedServ. */
+    tr_tick_vec2_t splash_pos;
+    int n;
+    float dy;
+
+    splash_pos.x = proj->position.x - 6.0f;
+    splash_pos.y = proj->position.y + (float)(proj->height / 2) - 8.0f;
+    if (site == 13263u)
+        splash_pos.y = proj->position.y + (float)(proj->height / 2);
+    if (dust_on_screen(sim, splash_pos)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented splash Dust.NewDust on-screen Projectile.cs %u",
+                                (unsigned)site);
+    }
+    if (lava)
+        dy = 1.5f;
+    else if (honey)
+        dy = 1.0f;
+    else
+        dy = 4.0f;
+    for (n = 0; n < 10; n++) {
+        tr_ck_field_t *f;
+        tr_ck_value_t *obj;
+        tr_ck_value_t *vel;
+        tr_ck_value_t *sc;
+        tr_ck_value_t *al;
+        tr_ck_value_t *ng;
+        f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
+        if (!f || (f->value.kind != TR_CK_KIND_ARRAY
+                   && f->value.kind != TR_CK_KIND_LIST)
+            || f->value.n < 6001)
+            continue;
+        obj = &f->value.u.seq.items[6000];
+        vel = ck_obj_field(obj, "velocity");
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.y -= dy;
+            vel->u.vec2.x *= 2.5f;
+        }
+        sc = ck_obj_field(obj, "scale");
+        if (sc && sc->kind == TR_CK_KIND_F32)
+            sc->u.f32 = 1.3f;
+        al = ck_obj_field(obj, "alpha");
+        if (al && al->kind == TR_CK_KIND_I32)
+            al->u.i32 = 100;
+        ng = ck_obj_field(obj, "noGravity");
+        if (ng && ng->kind == TR_CK_KIND_BOOL)
+            ng->b = 1u;
+    }
+    return TR_TICK_OK;
+}
+
 static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_collision_ctx_t ctx;
@@ -3293,7 +3355,13 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (flag2) {
         if (proj->type != 155 && proj->wet_count == 0 && !proj->wet) {
-            /* Splash dust/sound. Dust culled off-screen; sound skipped. */
+            if (proj->shimmer_wet) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented shimmer splash Projectile.cs 13150");
+            }
+            rc = splash_dummy_writes(sim, proj, flag, proj->honey_wet, 13188u);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         proj->wet = 1;
     } else if (proj->wet) {
@@ -3302,7 +3370,14 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y *= 0.5f;
         } else if (proj->wet_count == 0) {
             proj->wet_count = 10;
-            /* Leave splash: presentation. */
+            if (proj->shimmer_wet) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented shimmer leave splash Projectile.cs 13224");
+            }
+            rc = splash_dummy_writes(sim, proj, proj->lava_wet, proj->honey_wet,
+                                     proj->lava_wet ? 13276u : 13263u);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     if (!proj->wet) {
