@@ -650,6 +650,14 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_086(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 87 (ProjAIStyleID.CursedFlameWall).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=87
+ * method=inline. Projectile.cs 24438-24467.
+ * This lane names Clinger Staff wall (482).
+ */
+int tr_projectile_ai_style_087(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 93 (Nail).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=93
  * method=inline. Projectile.cs 25103-25156, OnTileCollide 14700-14710,
@@ -661,6 +669,8 @@ int tr_projectile_ai_style_093_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 int tr_projectile_ai_style_093_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 96 (ProjAIStyleID.IchorSplash).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=96
  * method=inline. Projectile.cs 25256-25280 and OnTileCollide 14692-14699.
