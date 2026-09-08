@@ -317,6 +317,27 @@ $(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_LINK) \
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_LINK) $(LDLIBS)
 
+TICK_TAPE_PROFILE := $(OUT)/tick_tape_profile
+TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
+
+$(TICK_TAPE_PROFILE): tests/tick_tape.c src/tick/tick_profile.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -DTICK_PROFILE $(TICK_INC) -o $@ tests/tick_tape.c \
+		src/tick/tick_profile.c $(TICK_DRIVER_LINK) $(LDLIBS)
+
+$(TICK_TAPE_GPROF): tests/tick_tape.c $(TICK_DRIVER_LINK) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) -pg -fno-omit-frame-pointer $(TICK_INC) -o $@ tests/tick_tape.c \
+		$(TICK_DRIVER_LINK) $(LDLIBS)
+
+.PHONY: tick-tape-profile tick-tape-gprof
+tick-tape-profile: $(TICK_TAPE_PROFILE)
+tick-tape-gprof: $(TICK_TAPE_GPROF)
+
 $(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_LINK) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)

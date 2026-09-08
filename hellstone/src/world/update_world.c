@@ -5,6 +5,8 @@
 
 #include "terraria/tick_worldgen.h"
 
+#include "tick_profile.h"
+
 #include <math.h>
 #include <stdio.h>
 
@@ -406,7 +408,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
         sim->world.world_gen_total_d++;
         if (sim->world.world_gen_total_d >= 30) {
             sim->world.world_gen_total_d = 0;
+            tprof_begin(TPROF_COUNT_TILES);
             rc = count_tiles(sim, sim->world.world_gen_total_x);
+            tprof_end(TPROF_COUNT_TILES);
             if (rc != TR_TICK_OK) return rc;
             sim->world.world_gen_total_x++;
             if (sim->world.world_gen_total_x >= sim->world.max_tiles_x)
@@ -418,7 +422,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
     if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, skip) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount");
     if (skip > 1) {
+        tprof_begin(TPROF_LIQUID);
         rc = tr_liquid_update_liquid(sim);
+        tprof_end(TPROF_LIQUID);
         if (rc != TR_TICK_OK) return rc;
         if (wu_set_work_i32(sim, TR_WU_FLD_SKIP_COUNT, 0) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "skipCount reset");
@@ -463,7 +469,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
     }
     for (j = 0; (double)j < num4; j++) {
         if (wu_main(sim, num6 * 100, 53055u) == 0) {
+            tprof_begin(TPROF_PLANT_ALCH);
             rc = plant_alch(sim);
+            tprof_end(TPROF_PLANT_ALCH);
             if (rc != TR_TICK_OK) return rc;
         }
         {
@@ -471,7 +479,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
             int32_t j2 = wu_gen_range(sim, 10,
                                       tr_f64_to_i32(sim->world.world_surface) - 1,
                                       53059u);
+            tprof_begin(TPROF_OVERGROUND);
             rc = tr_world_update_overground_tile(sim, i2, j2, check_npc_spawns, wall_dist);
+            tprof_end(TPROF_OVERGROUND);
             if (rc != TR_TICK_OK) return rc;
         }
     }
@@ -483,9 +493,13 @@ static int update_world_inner(tr_tick_sim_t *sim)
                                      tr_f64_to_i32(sim->world.world_surface) - 1,
                                      sim->world.max_tiles_y - 20, 53066u);
             sim->world.world_gen_grow_grass_underground = 1;
+            tprof_begin(TPROF_UNDERGROUND);
             rc = tr_world_update_underground_tile(sim, i3, j3, check_npc_spawns, wall_dist);
+            tprof_end(TPROF_UNDERGROUND);
             if (rc != TR_TICK_OK) return rc;
+            tprof_begin(TPROF_OVERGROUND);
             rc = tr_world_update_overground_tile(sim, i3, j3, check_npc_spawns, wall_dist);
+            tprof_end(TPROF_OVERGROUND);
             if (rc != TR_TICK_OK) return rc;
             sim->world.world_gen_grow_grass_underground = 0;
         }
@@ -496,7 +510,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
             int32_t j4 = wu_gen_range(sim,
                                      tr_f64_to_i32(sim->world.world_surface) - 1,
                                      sim->world.max_tiles_y - 20, 53076u);
+            tprof_begin(TPROF_UNDERGROUND);
             rc = tr_world_update_underground_tile(sim, i4, j4, check_npc_spawns, wall_dist);
+            tprof_end(TPROF_UNDERGROUND);
             if (rc != TR_TICK_OK) return rc;
         }
     }

@@ -2500,6 +2500,8 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (!in_world(w, x, y))
         return TR_WG15_OK;
 
+    /* Nested KillTile is not wrapped by tr_tick_kill_tile*. Mark here. */
+    tr_tick_dirty_xy(x, y);
     id = tr_tile_id(w, x, y);
     if (!active_at(w, id))
         return TR_WG15_OK;

@@ -10,6 +10,8 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
 
+#include "tick_profile.h"
+
 #include <string.h>
 
 void tr_tick_action_idle(tr_tick_action_t *a)
@@ -167,7 +169,9 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
 
     /* sittingManager / sleepingManager anchors are unbound presentation. */
 
+    tprof_begin(TPROF_PLAYER);
     rc = tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
+    tprof_end(TPROF_PLAYER);
     if (rc != TR_TICK_OK)
         return rc;
 
@@ -295,7 +299,9 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
         if (sim->world.remix_world)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED remixWorld SetRemixHax Main.cs:15272");
+        tprof_begin(TPROF_SPAWN);
         rc = tr_tick_phase_run(sim, "spawn_npc", TR_TICK_SLOT_NONE);
+        tprof_end(TPROF_SPAWN);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -329,41 +335,59 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
         && !npc_active_type(sim, sim->world.npc_brain_of_gravity, 266))
         sim->world.npc_brain_of_gravity = -1;
 
+    tprof_begin(TPROF_NPC);
     rc = run_slots(sim, "npc", 200);
+    tprof_end(TPROF_NPC);
     if (rc != TR_TICK_OK)
         return rc;
 
+    tprof_begin(TPROF_GORE);
     rc = tr_tick_phase_run(sim, "gore", TR_TICK_SLOT_NONE);
+    tprof_end(TPROF_GORE);
     if (rc != TR_TICK_OK)
         return rc;
 
+    tprof_begin(TPROF_PROJ);
     rc = run_slots(sim, "projectile", 1000);
+    tprof_end(TPROF_PROJ);
     if (rc != TR_TICK_OK)
         return rc;
 
     sim->world.item_number_of_new_items = 0;
+    tprof_begin(TPROF_ITEM);
     rc = run_slots(sim, "item", 400);
+    tprof_end(TPROF_ITEM);
     if (rc != TR_TICK_OK)
         return rc;
 
+    tprof_begin(TPROF_DUST);
     rc = tr_tick_phase_run(sim, "dust", TR_TICK_SLOT_NONE);
+    tprof_end(TPROF_DUST);
     if (rc != TR_TICK_OK)
         return rc;
 
+    tprof_begin(TPROF_POPUP);
     rc = tr_tick_phase_run(sim, "popup", TR_TICK_SLOT_NONE);
+    tprof_end(TPROF_POPUP);
     if (rc != TR_TICK_OK)
         return rc;
 
+    tprof_begin(TPROF_TIME);
     rc = tr_tick_phase_run(sim, "time", TR_TICK_SLOT_NONE);
+    tprof_end(TPROF_TIME);
     if (rc != TR_TICK_OK)
         return rc;
 
     /* tileSolid[379] restored true. gameMenu is false on the tape. */
     if (sim->world.net_mode != 1) {
+        tprof_begin(TPROF_WORLD);
         rc = tr_tick_phase_run(sim, "world", TR_TICK_SLOT_NONE);
+        tprof_end(TPROF_WORLD);
         if (rc != TR_TICK_OK)
             return rc;
+        tprof_begin(TPROF_INVASION);
         rc = tr_tick_phase_run(sim, "invasion", TR_TICK_SLOT_NONE);
+        tprof_end(TPROF_INVASION);
         if (rc != TR_TICK_OK)
             return rc;
     }

@@ -1,6 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "terraria/tick_checkpoint.h"
+#include "tick_profile.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -162,6 +163,7 @@ int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck)
         size_t want;
         if (!ck->chunk_dirty[i])
             continue;
+        tprof_count(TPROF_DIRTY_CHUNKS, 1);
         ch = &ck->chunks[i];
         want = (size_t)ch->width * (size_t)ch->height
             * (size_t)TR_CK_TILE_BYTES;
@@ -2840,7 +2842,9 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
                 ck->chunk_dirty_any = 1;
             }
         }
+        tprof_begin(TPROF_DIGEST_TILES);
         if (tr_tick_checkpoint_refresh_dirty_tiles(ck) != TR_CK_OK) {
+            tprof_end(TPROF_DIGEST_TILES);
             if (err_cap)
                 snprintf(err, err_cap, "tile chunk size mismatch");
             return TR_CK_ERR_CHUNK;
@@ -2848,20 +2852,25 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
         tr_ck_sha256(cat, cat_n, got);
         memcpy(ck->section_digest[TR_TICK_SEC_TILES], got, TR_CK_DIGEST_LEN);
         tr_ck_hex32(got, ck->section_hex[TR_TICK_SEC_TILES]);
+        tprof_end(TPROF_DIGEST_TILES);
     }
 
+    tprof_begin(TPROF_DIGEST_SECTIONS);
     for (i = 0; i < TR_TICK_BIN_SECTION_COUNT; i++) {
         int sec_id = i + 2;
         if ((ck->loaded_mask & TR_TICK_MASK_BIT(sec_id)) == 0)
             continue;
         if (tr_tick_section_sha256(&ck->bin_section[i], arena, got, err,
-                                   err_cap) != TR_CK_OK)
+                                   err_cap) != TR_CK_OK) {
+            tprof_end(TPROF_DIGEST_SECTIONS);
             return TR_CK_ERR_HASH;
+        }
         memcpy(ck->section_digest[sec_id], got, TR_CK_DIGEST_LEN);
         tr_ck_hex32(got, ck->section_hex[sec_id]);
         memcpy(ck->bin_section[i].digest, got, TR_CK_DIGEST_LEN);
         tr_ck_hex32(got, ck->bin_section[i].digest_hex);
     }
+    tprof_end(TPROF_DIGEST_SECTIONS);
 
     for (i = 0; i < TR_CK_SECTION_COUNT; i++)
         memcpy(root_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN,

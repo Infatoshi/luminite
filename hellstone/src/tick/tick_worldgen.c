@@ -4,6 +4,7 @@
 #include "terraria/tick_worldgen.h"
 
 #include "world_update_priv.h"
+#include "tick_profile.h"
 
 #include "terraria/item/item.h"
 #include "terraria/rng_stream.h"
@@ -250,7 +251,9 @@ int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     /* SquareTileFrame is a 3x3 of TileFrame. Radius 2 covers the 5x5
      * neighborhood TileFrame can write for merge/large frames. */
     mark_radius(sim, i, j, 2);
+    tprof_begin(TPROF_SQFRAME);
     rc = tr_worldgen_square_tile_frame(&s_wg, i, j, 1);
+    tprof_end(TPROF_SQFRAME);
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
@@ -272,7 +275,9 @@ int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     }
     sync_rng_in(sim);
     mark_radius(sim, i, j, 2);
+    tprof_begin(TPROF_TILEFRAME);
     rc = tr_worldgen_tile_frame(&s_wg, i, j, 1);
+    tprof_end(TPROF_TILEFRAME);
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);

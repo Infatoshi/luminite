@@ -9,6 +9,7 @@
 #include <time.h>
 
 #include "terraria/tick_driver.h"
+#include "tick_profile.h"
 
 enum {
     TR_TICK_TAPE_OK = 0,
@@ -1082,7 +1083,9 @@ int main(int argc, char **argv)
     tr_tick_sim_init(sim);
     err[0] = 0;
     t0 = wall_seconds();
+    tprof_begin(TPROF_LOAD);
     rc = tr_tick_checkpoint_load(meta.input, &arena, &ck, err, sizeof(err));
+    tprof_end(TPROF_LOAD);
     if (rc != TR_CK_OK) {
         fprintf(stderr, "load input failed rc=%d %s\n", rc, err);
         free(mem);
@@ -1142,7 +1145,9 @@ int main(int argc, char **argv)
         int32_t tick_number = t + 1;
 
         draws_before = sim->main_rand.draw_count;
+        tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &actions[t]);
+        tprof_end(TPROF_APPLY);
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,
                     sim->err);
@@ -1209,17 +1214,13 @@ int main(int argc, char **argv)
                     (int)tick_number, rec->rand_state, state_hex);
             goto fail;
         }
-        /* Digest and dump ticks rehash every chunk. Skipping the per-tick
-         * dirty refresh does not change sim state or those hashes. */
+        /* Digest ticks rehash dirty 64x64 chunks only. TileFrame/KillTile
+         * mark their written tiles; clean catalog slots stay cached. */
         if (cfg.dump_dir[0] && cfg.dump_tick == tick_number
             && !(rec->digest[0]
                  && (meta.digest_every <= 0
                      || tick_number % meta.digest_every == 0
                      || tick_number == meta.ticks))) {
-            if (ck.chunk_dirty && ck.chunk_count > 0) {
-                memset(ck.chunk_dirty, 1, (size_t)ck.chunk_count);
-                ck.chunk_dirty_any = 1;
-            }
             rc = tr_tick_sim_store(sim, &ck);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d dump-store rc=%d %s\n",
@@ -1264,22 +1265,19 @@ int main(int argc, char **argv)
             && (meta.digest_every <= 0
                 || tick_number % meta.digest_every == 0
                 || tick_number == meta.ticks)) {
-            /* TileFrame can write outside the marked SquareTileFrame radius.
-             * Rehash every chunk at digest ticks so the catalog matches live
-             * tiles. */
-            if (ck.chunk_dirty && ck.chunk_count > 0) {
-                memset(ck.chunk_dirty, 1, (size_t)ck.chunk_count);
-                ck.chunk_dirty_any = 1;
-            }
+            tprof_begin(TPROF_STORE);
             rc = tr_tick_sim_store(sim, &ck);
+            tprof_end(TPROF_STORE);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d store rc=%d %s\n",
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
             err[0] = 0;
+            tprof_begin(TPROF_DIGEST);
             rc = tr_tick_checkpoint_recompute_root(&ck, &arena, err,
                                                    sizeof(err));
+            tprof_end(TPROF_DIGEST);
             if (rc != TR_CK_OK) {
                 fprintf(stderr, "FAIL tick=%d digest rc=%d %s\n",
                         (int)tick_number, rc, err);
@@ -1345,6 +1343,7 @@ int main(int argc, char **argv)
     }
 
     elapsed = wall_seconds() - t0;
+    tprof_dump(stderr);
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);

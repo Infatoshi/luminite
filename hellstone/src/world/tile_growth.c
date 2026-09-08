@@ -6,6 +6,8 @@
 #include "terraria/collision_query.h"
 #include "terraria/tick_worldgen.h"
 
+#include "tick_profile.h"
+
 #include <math.h>
 #include <stdio.h>
 
@@ -150,12 +152,14 @@ static int grow_cactus(tr_tick_sim_t *sim, int32_t i, int32_t j)
         || (!sim->world.world_gen_gen && wu_slope(w, i, j) != 0)
         || wu_liq(w, i, j - 1) > 0 || !cactus_host(wu_type(w, i, j)))
         return TR_TICK_OK;
+    tprof_begin(TPROF_GROW_CACTUS);
     for (k = i - 50; k < i + 50; k++) {
         for (l = j - 25; l < j + 25; l++) {
             if (wu_in_array(w, k, l))
                 num3 += (int32_t)wu_liq(w, k, l);
         }
     }
+    tprof_end(TPROF_GROW_CACTUS);
     if ((!sim->world.remix_world || !((double)j > sim->world.world_surface))
         && num3 / 255 > 25)
         return TR_TICK_OK;
@@ -495,7 +499,11 @@ static int grow_more_vines(tr_tick_sim_t *sim, int32_t x, int32_t y)
     int32_t num = 4, num2 = 6, num3 = 10, num4 = 60, num5 = 0;
     int32_t i, j;
     tr_collision_query_t cq;
-    if (!wu_in_world(w, x, y, 30)) return 0;
+    tprof_begin(TPROF_GROW_VINES);
+    if (!wu_in_world(w, x, y, 30)) {
+        tprof_end(TPROF_GROW_VINES);
+        return 0;
+    }
     if (wu_type(w, x, y) == 528) num4 /= 5;
     tr_collision_query_init(&cq, w);
     for (i = x - num; i <= x + num; i++) {
@@ -515,9 +523,13 @@ static int grow_more_vines(tr_tick_sim_t *sim, int32_t x, int32_t y)
                         num5 += (j - y) * 20;
                 }
             }
-            if (num5 > num4) return 0;
+            if (num5 > num4) {
+                tprof_end(TPROF_GROW_VINES);
+                return 0;
+            }
         }
     }
+    tprof_end(TPROF_GROW_VINES);
     return 1;
 }
 
@@ -1247,7 +1259,9 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             if (tr_tile_sets_slowly_dies_in_water((int32_t)type))
                 return WU_UNIMP(sim, 53246, "SlowlyDiesInWater KillTile %u", (unsigned)type);
             if (type == 60) {
+                tprof_begin(TPROF_GRASS_GROWTH);
                 rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);
+                tprof_end(TPROF_GRASS_GROWTH);
                 if (rc != TR_TICK_OK) return rc;
             }
         } else if (wu_gen(sim, 600, 53254u) == 0) {
@@ -1365,7 +1379,9 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             if (!wu_active(w, i, num3) && wu_gen(sim, 2, 53353u) == 0)
                 return WU_UNIMP(sim, 53354, "planter PlaceTile 3");
         } else if (tr_tile_sets_spread_overground((int32_t)type)) {
+            tprof_begin(TPROF_GRASS_GROWTH);
             rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);
+            tprof_end(TPROF_GRASS_GROWTH);
             if (rc != TR_TICK_OK) return rc;
             type = wu_type(w, i, j);
             if ((type == 32 || type == 352) && wu_gen(sim, 3, 53362u) == 0) {
@@ -1421,7 +1437,9 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             if (rc_npc != TR_TICK_OK) return rc_npc;
         }
     }
+    tprof_begin(TPROF_INFECTION);
     rc = infection_wall(sim, i, j, wall_dist);
+    tprof_end(TPROF_INFECTION);
     if (rc != TR_TICK_OK) return rc;
     if (wu_nactive(w, i, j)) {
         type = wu_type(w, i, j);
@@ -1547,7 +1565,9 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             rc = tr_tick_grow_check_seaweed(sim, i, j);
             if (rc != TR_TICK_OK) return rc;
         } else if (tr_tile_sets_spread_underground((int32_t)type)) {
+            tprof_begin(TPROF_GRASS_GROWTH);
             rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 1);
+            tprof_end(TPROF_GRASS_GROWTH);
             if (rc != TR_TICK_OK) return rc;
             type = wu_type(w, i, j);
             if ((type == 32 || type == 352) && wu_gen(sim, 3, 54125u) == 0) {
@@ -1786,7 +1806,9 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             if (rc_npc != TR_TICK_OK) return rc_npc;
         }
     }
+    tprof_begin(TPROF_INFECTION);
     rc = infection_wall(sim, i, j, wall_dist);
+    tprof_end(TPROF_INFECTION);
     if (rc != TR_TICK_OK) return rc;
     if (!wu_nactive(w, i, j))
         return TR_TICK_OK;

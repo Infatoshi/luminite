@@ -16,6 +16,22 @@
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_rules.h"
 
+/* Strong definition is tick_worldgen.c. Worldgen-only links use the weak
+ * stub in pass_015_support.c. */
+void tr_tick_dirty_xy(int32_t x, int32_t y);
+
+static void dirty_id(const tr_world_t *w, size_t id)
+{
+    int32_t h;
+
+    if (!w)
+        return;
+    h = w->height;
+    if (h <= 0)
+        return;
+    tr_tick_dirty_xy((int32_t)(id / (size_t)h), (int32_t)(id % (size_t)h));
+}
+
 enum {
     SITE_TF_FRAME_NUMBER = 5720,
     SITE_PT_TIGHT_SMALL = 5721,
@@ -174,6 +190,7 @@ static void set_frame_number(tr_world_t *w, size_t id, int32_t n)
 {
     w->state[id].bits &= ~TR_STATE_FRAME_NUMBER_MASK;
     w->state[id].bits |= ((uint32_t)n & 3u) << TR_STATE_FRAME_NUMBER_SHIFT;
+    dirty_id(w, id);
 }
 
 static void set_half(tr_world_t *w, size_t id, int on)
@@ -182,6 +199,7 @@ static void set_half(tr_world_t *w, size_t id, int on)
         w->state[id].bits |= TR_STATE_HALF_BLOCK;
     else
         w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+    dirty_id(w, id);
 }
 
 static void set_slope(tr_world_t *w, size_t id, uint32_t slope)
@@ -192,6 +210,7 @@ static void set_slope(tr_world_t *w, size_t id, uint32_t slope)
     bits &= ~TR_STATE_SLOPE_MASK;
     bits |= (slope & 7u) << TR_STATE_SLOPE_SHIFT;
     w->state[id].bits = bits;
+    dirty_id(w, id);
 }
 
 static int block_type_at(const tr_world_t *w, size_t id)
@@ -2030,6 +2049,7 @@ static int update_stalagtite_style(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
             if (!in_array(w, x, i))
                 return TR_WG_ERR_RANGE;
             w->state[tr_tile_id(w, x, i)].frame_x = (int16_t)num;
+            tr_tick_dirty_xy(x, i);
         }
     }
     return 1;
@@ -7313,6 +7333,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     id = tr_tile_id(w, i, j);
     /* WorldGen.cs 60259 SkipFramingBecauseOfGen. Frame-important plants
      * and moss 184 still enter their Check* while generatingWorld. */
+    /* Nested TileFrame/KillTile write through this body, not the tick
+     * wrapper, so mark the center here for incremental tile digests. */
+    tr_tick_dirty_xy(i, j);
     if (tr_worldgen_skip_framing_because_of_gen(sim)
         && !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))
         return TR_WG_OK;
