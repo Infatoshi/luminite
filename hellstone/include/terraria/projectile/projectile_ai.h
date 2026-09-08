@@ -175,4 +175,15 @@ int tr_projectile_ai_style_029(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_029_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 36 (ProjAIStyleID.SmallFlying).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=36
+ * method=inline. Projectile.cs 20320-20467 and Kill 53881 / 54087.
+ * This lane names Bee (181), Wasp (189), Tiny Eater (307), Bat (316),
+ * Giant Bee (566).
+ */
+int tr_projectile_ai_style_036(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif

@@ -159,6 +159,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_028(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
+    if (proj->ai_style == 36)
+        return tr_projectile_ai_style_036(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -1781,6 +1783,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_029_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style36_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_036_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -1812,7 +1818,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style25_supported_type(proj->type)
                    && !tr_projectile_style27_supported_type(proj->type)
                    && !tr_projectile_style28_supported_type(proj->type)
-                   && !tr_projectile_style29_supported_type(proj->type)) {
+                   && !tr_projectile_style29_supported_type(proj->type)
+                   && !tr_projectile_style36_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -2456,6 +2463,22 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if ((proj->type == 181 || proj->type == 189
+                        || proj->type == 566) && proj->penetrate > 0) {
+                /* Projectile.cs 14747-14756. Type 357 damage scale is not
+                 * in this lane. */
+                proj->penetrate--;
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = 0.0f - last_velocity.y;
+            } else if (proj->type == 307 && proj->ai[1] < 5.0f) {
+                /* Projectile.cs 14758-14764. */
+                proj->ai[1] += 1.0f;
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = 0.0f - last_velocity.x;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = 0.0f - last_velocity.y;
             } else if (proj->ai_style == 99 || proj->ai_style == 54
                 || proj->ai_style == 33
                 || proj->ai_style == 61
