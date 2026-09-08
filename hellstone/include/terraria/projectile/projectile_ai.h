@@ -847,4 +847,15 @@ int tr_projectile_ai_style_138_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
 
+/*
+ * VanillaAI dispatch for aiStyle 157 (ProjAIStyleID.SharpTears).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=157
+ * method=AI_157_SharpTears. Projectile.cs 28704-28706 and body 36040-36118.
+ * Kill dust 50859-50877. This lane names Blood Thorn (756) and Deerclops
+ * ice spike (961).
+ */
+int tr_projectile_ai_style_157(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_157_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif

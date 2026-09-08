@@ -321,6 +321,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_161(sim, proj);
     if (proj->ai_style == 138)
         return tr_projectile_ai_style_138(sim, proj);
+    if (proj->ai_style == 157)
+        return tr_projectile_ai_style_157(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2475,6 +2477,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style138_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under Main.dedServ. */
+    } else if (tr_projectile_style157_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_157_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2607,6 +2613,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style134_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
+                   && !tr_projectile_style157_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -3752,9 +3759,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
 
     /* UpdatePosition. Projectile.cs 15236-15269. aiStyle 4 and 84
-     * return without adding velocity. Style 84 is re-anchored in VanillaAI. */
+     * return without adding velocity. Style 84 is re-anchored in VanillaAI.
+     * Types 756 and 961 (Sharp Tears) also skip. Projectile.cs 15238. */
     if (proj->ai_style == 4 || proj->ai_style == 84) {
         /* Style 4 and 84 do not add velocity. Projectile.cs 15238. */
+    } else if (proj->type == 756 || proj->type == 961) {
+        /* Sharp tears stay tile-anchored. Projectile.cs 15238. */
     } else if (proj->ai_style == 38 || proj->ai_style == 148) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdatePosition aiStyle Projectile.cs 15238");
