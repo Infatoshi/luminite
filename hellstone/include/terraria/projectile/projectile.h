@@ -34,6 +34,8 @@ int tr_projectile_style17_supported_type(int32_t type);
 
 int tr_projectile_style18_supported_type(int32_t type);
 
+int tr_projectile_style21_supported_type(int32_t type);
+
 int tr_projectile_style29_supported_type(int32_t type);
 
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim);

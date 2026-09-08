@@ -97,6 +97,20 @@ int tr_projectile_ai_style_017_on_tile_collide(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_018(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 21 (ProjAIStyleID.MusicNote).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=21
+ * method=inline. Projectile.cs 19022-19036, OnTileCollide 14905-14910,
+ * Kill 54717-54721.
+ * This lane names Magical Harp notes 76, 77, and 78.
+ */
+int tr_projectile_ai_style_021(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_021_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_style21_kill_visual(tr_tick_sim_t *sim,
+                                      tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 29 (ProjAIStyleID.GemStaffBolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=29
  * method=inline. Projectile.cs 19631-19812 and Kill 54648-54658.
