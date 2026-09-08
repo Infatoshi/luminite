@@ -17,10 +17,12 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_038 snowmen fire 109 (SnowBallHostile) and 110 (BulletDeadeye).
      * AI_045 rain-cloud children. Projectile.cs 20969, 20977, 54071, 54074.
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
-     * Stardust Cell 614. */
+     * Stardust Cell 614.
+     * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
     if (type == 31 || type == 109 || type == 110
         || type == 238 || type == 239 || type == 244 || type == 245 || type == 264
-        || type == 374 || type == 376 || type == 408 || type == 433 || type == 614)
+        || type == 374 || type == 376 || type == 408 || type == 433 || type == 614
+        || type == 836)
         return 1;
     return tr_projectile_style4_supported_type(type);
 }

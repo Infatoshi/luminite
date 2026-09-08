@@ -48,7 +48,8 @@
  * aiStyle 114 dragonflies (types 595-601). Lane npc_style115 owns
  * aiStyle 115 ladybugs (types 604, 605, 669). Lane npc_style116 owns
  * aiStyle 116 water striders (types 612, 613). Lane npc_style118 owns
- * aiStyle 118 seahorses (types 626, 627).
+ * aiStyle 118 seahorses (types 626, 627). Lane npc_style119 owns
+ * aiStyle 119 angry dandelion (type 628).
  * Unknown type or aiStyle fail closed.
  */
 
@@ -135,6 +136,8 @@ int tr_npc_style115_supported_type(int32_t type);
 int tr_npc_style116_supported_type(int32_t type);
 
 int tr_npc_style118_supported_type(int32_t type);
+
+int tr_npc_style119_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
@@ -229,6 +232,8 @@ int tr_npc_find_frame_style115(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style116(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style118(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style119(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
