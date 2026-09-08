@@ -1519,3 +1519,83 @@ In flight: wave 27 (NPC styles 10, 41, 50, 115; projectile styles 45, 48,
 113) under its gate run; wave 28 (NPC styles 74, 85, 103, 112; projectile
 styles 26, 62, 84, 124) integrating; lanes for NPC styles 0 and 116 and
 projectile styles 9 and 19; tape-e2 on idle-4096; worthy pass 98.
+
+## 2026-09-08 (morning): waves 27 to 30, secret seeds exact, tape budget met
+
+Promotions overnight, each through an independent gate run (every lane
+target, the seven step confs, rewrite check, tapes, standard prefixes and
+the four prefix000-107 seed confs; wg1 adds worthy and drunk):
+
+- wave 27, 580c7d0 (65 lane targets): NPC AI styles 10, 41, 50, 115;
+  projectile AI styles 45, 48, 113.
+- wave 28, c42cdcb (73): NPC 74, 85, 103, 112; projectile 26, 62, 84, 124.
+- wave 29, c0ca11c (82): NPC 0, 108, 116; projectile 7, 9, 13, 15, 19, 20.
+- wg1, 6d4323b (65 plus worthy and drunk prefix107): for-the-worthy and
+  drunk worldgen exact on [0,107) in isolation, see below.
+- wave 30, 22ce3bf4 (92): NPC 107, 113, 118, 119; projectile 6, 11, 12,
+  30, 50, 99.
+
+Canonical now carries 44 NPC AI styles and 41 projectile AI styles.
+Standard worldgen is exact serial through pass 107 (the wave 31 gate ran
+std exact 030, 060, 098, 106 with PASS prefix [0,107)); crimson, medium,
+large, secret, worthy and drunk are exact on prefix [0,107) in isolation.
+
+Worldgen secret seeds. The worthy pass 98 miss was Main.liquid[] append
+order, found by a private instrumented oracle copy under the lane's out/
+logging every append: the first split was at draw 907 in WaterCheck. Fixes
+in the p2-worthy tree: tr_worldgen_solid_tile reads runtime tileSolidTop
+(WorldGen.SolidTile); WaterCheck lava-kills Style3x3Wall paintings 240,
+241, 242, 245, 246, 440 (ObjectData.cs 4617-4681); CheckTree rereads
+frameNumber after KillTile (WorldGen.cs 39610-39677). drunk took the same
+three plus WaterCheck lava-kills Style2x1 anvils 16, 29, 103, 462
+(ObjectData.cs 2600-2626). The integrator merged both onto 580c7d0 (one
+compile fix for duplicate trap flags, one duplicate hanging-moss unit test
+dropped). The promoter's plain cherry-pick range stopped on a commit that
+was already in canonical in another form (jungle hut bricks through
+tileMergeDirt -2 frames); promote-wg1b skips picks that come out empty and
+aborts on real conflicts.
+
+Tapes. tape-e2 traced the idle-4096 miss at tick 3144 to the C# tape
+harness itself: without Lighting.Initialize() the oracle threw a
+NullReferenceException inside Lighting.AddLight on the item update, which
+the native side could only match by emulating the exception. Decision:
+harness consistency over emulation. LuminiteTickTape.BootAndFreeze now
+calls Lighting.Initialize() (in strip 0048), the four tapes were recaptured
+as out/cs/tick/tape-e0-v2 (digest every 12 ticks), the emulation was
+removed and all four v2 tapes are exact (idle-4096 at 35.9 ticks/s). Ocean
+coral (WorldGen.cs:53290) was ported at tick 3922 on the way.
+
+tape-perf profiled the v2 run: the simulation is about 0.14 ms per tick
+(about 9000 ticks/s, above the C# ceiling GOAL.md section 7 cites); 94% of
+wall was packing and SHA256 hashing 264 MiB of collections on every digest
+tick. Dirty-chunk tile hashing and splicing only the dirty collection slots
+into the cached pack took dense idle-4096 from 115.4 s to 45.4 s (the
+Main.dust sentinel slot 6000 had to be re-encoded whole because NewDust
+writes it without a fingerprint). A sparse recapture, tape-e0-v3 with a
+digest every 256 ticks, runs idle-4096 exact in 3.40 s (1204.8 ticks/s),
+inside the 10 s budget. Decision, mine, for review: digest cadence is a
+gate parameter. tick-tape-e0 is the budgeted v3 set (10 s on idle-4096),
+tick-tape-e0-dense is the v2 parity set, tick-tape-e1 is v2 idle-64. Every
+digest byte still matches the oracle on both sets.
+
+Wave 31 (projectile 24, 35, 44, 46, 53; NPC 109; the seven-commit tape
+stack) passed its 98-lane gate run with the new tape targets green, but
+the promoter's cherry-pick onto 22ce3bf4 conflicts in
+hellstone/src/worldgen/worldgen_tile_core.c: the dirty-chunk marks meet
+the wg1 worldgen edits in the same file. integ-w31r re-stacks waves 31
+and 32 onto canonical and reruns every gate including worthy and drunk.
+Wave 32 (NPC 20, 21, 111, 122, 125; projectile 32, 40, 75, 161) was green
+on 92 of its 107 lane targets when that started; wave 33 (projectile 41,
+42, 67; NPC 62, 63) is integrating.
+
+Harness. strip 0048 (pets, minions, held projectiles, talk_npc, channel,
+and Lighting.Initialize in the tape boot; 12762 bytes) and 0049 (light-pet
+flags from buffs 19, 27, 101, 102, 155, the pirate minion flag and
+windSpeedTarget; 1137 bytes) capture live minus series; both are on Anvil,
+the Mac and gamer. Live HashTickSources is 6018a3b7. Post-0049 drift:
+proj-style52 put InitPresentationStubs on the shared step path so heal
+bolts can boot without the dummy font; a 0050 lane is owed once the
+current batch stops touching the harness.
+
+Finished lanes waiting for wave 34: NPC 49, 91; projectile 43, 49, 51, 52,
+59, 63, 65, 68. Running: NPC 73, 80, 92, 99, 100; projectile 55, 57, 58.
