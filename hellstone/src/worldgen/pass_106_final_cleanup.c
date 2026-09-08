@@ -92,7 +92,19 @@ enum {
     SITE_P106_GOOD_B43 = 10615,
     SITE_P106_GOOD_B41 = 10616,
     SITE_P106_GOOD_ASH = 10617,
-    SITE_P106_GOOD_CHEST = 10618
+    SITE_P106_GOOD_CHEST = 10618,
+    SITE_P106_DRUNK_COLOR = 10619,
+    SITE_P106_DRUNK_PINK = 10620,
+    SITE_P106_DRUNK_PINK_ALT = 10621,
+    SITE_P106_DRUNK_PINK_HI = 10622,
+    SITE_P106_DRUNK_GREEN = 10623,
+    SITE_P106_DRUNK_BLUE = 10624,
+    SITE_P106_DRUNK_CHEST_A = 10625,
+    SITE_P106_DRUNK_CHEST_B = 10626,
+    TR_P106_DRUNK_WALL_PAINT = 25,
+    TR_P106_DRUNK_LIHZARD_PAINT = 16,
+    TR_ITEM_JOJA_COLA = 5001,
+    TR_ITEM_ALE = 678
 };
 
 #ifndef TR_STATE_WALL_COLOR_MASK
@@ -798,18 +810,6 @@ static int convert_purity(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         }
     }
     return TR_WG_OK;
-}
-
-static void set_tile_color(tr_world_t *w, size_t id, uint8_t color)
-{
-    w->state[id].bits &= ~TR_STATE_TILE_COLOR_MASK;
-    w->state[id].bits |= ((uint32_t)(color & 0x1f) << TR_STATE_TILE_COLOR_SHIFT);
-}
-
-static void set_wall_color(tr_world_t *w, size_t id, uint8_t color)
-{
-    w->state[id].bits &= ~TR_STATE_WALL_COLOR_MASK;
-    w->state[id].bits |= ((uint32_t)(color & 0x1f) << TR_STATE_WALL_COLOR_SHIFT);
 }
 
 static int convert_hallow(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
@@ -1921,6 +1921,134 @@ static int kill_if_type(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return tr_worldgen_kill_tile_basic(sim, x, y);
 }
 
+/* WorldGen.cs 15108-15193 FinishDrunkGen. */
+static int finish_drunk_gen(tr_worldgen_sim_t *sim)
+{
+    tr_world_t *w = sim->world;
+    int32_t max_x = sim->identity.max_tiles_x;
+    int32_t max_y = sim->identity.max_tiles_y;
+    int32_t color;
+    int32_t i;
+    int32_t j;
+    int32_t num3;
+    uint8_t b = (uint8_t)TR_P106_DRUNK_LIHZARD_PAINT;
+
+    color = tr_rng_next_range(&sim->gen_rand, 13, 25, SITE_P106_DRUNK_COLOR);
+    for (i = 0; i < max_x; i = cs_add(i, 1)) {
+        for (j = 0; j < max_y; j = cs_add(j, 1)) {
+            size_t id;
+            uint16_t type;
+
+            if (!in_array(w, i, j))
+                return TR_WG_ERR_RANGE;
+            id = tr_tile_id(w, i, j);
+            if (!active_at(w, id)
+                || !tr_tile_sets_main_tile_dungeon((int32_t)w->tile_type[id]))
+                continue;
+            type = w->tile_type[id];
+            if (type == 44u) {
+                color = tr_rng_next_range(&sim->gen_rand, 13, 15,
+                                          SITE_P106_DRUNK_PINK);
+                if (tr_rng_next_max(&sim->gen_rand, 2, SITE_P106_DRUNK_PINK_ALT)
+                    == 0)
+                    color = tr_rng_next_range(&sim->gen_rand, 23, 25,
+                                              SITE_P106_DRUNK_PINK_HI);
+            }
+            if (type == 43u)
+                color = tr_rng_next_range(&sim->gen_rand, 15, 19,
+                                          SITE_P106_DRUNK_GREEN);
+            if (type == 41u)
+                color = tr_rng_next_range(&sim->gen_rand, 19, 23,
+                                          SITE_P106_DRUNK_BLUE);
+        }
+    }
+    for (i = 10; i < cs_sub(max_x, 10); i = cs_add(i, 1)) {
+        for (j = 10; j < cs_sub(max_y, 10); j = cs_add(j, 1)) {
+            size_t id;
+            uint16_t type;
+            int flag2 = 0;
+            int32_t m;
+            int32_t n;
+
+            if (!in_array(w, i, j))
+                return TR_WG_ERR_RANGE;
+            id = tr_tile_id(w, i, j);
+            type = w->tile_type[id];
+            if (active_at(w, id)
+                && (tr_tile_sets_main_tile_dungeon((int32_t)type)
+                    || tr_tile_sets_cracked_bricks((int32_t)type)))
+                set_tile_color(w, id, (uint32_t)color);
+            if (tr_wall_sets_main_wall_dungeon((int32_t)w->wall_type[id]))
+                set_wall_color(w, id, (uint32_t)TR_P106_DRUNK_WALL_PAINT);
+            /* WorldGen.cs 15143-15166: type 60 / 226 / 137 only when active.
+             * 15168 wall 87 paint is outside that block, including empty cells. */
+            if (active_at(w, id)) {
+                if (type == 60u) {
+                    for (m = cs_sub(i, 1); m <= cs_add(i, 1); m = cs_add(m, 1)) {
+                        for (n = cs_sub(j, 1); n <= cs_add(j, 1);
+                             n = cs_add(n, 1)) {
+                            size_t nid;
+                            uint16_t nt;
+
+                            if (!in_array(w, m, n))
+                                return TR_WG_ERR_RANGE;
+                            nid = tr_tile_id(w, m, n);
+                            nt = w->tile_type[nid];
+                            if (nt == 147u || nt == 161u)
+                                w->tile_type[nid] = 59;
+                        }
+                    }
+                }
+                if (type == 226u)
+                    flag2 = 1;
+                if (type == 137u) {
+                    int32_t num2 = (int32_t)w->state[id].frame_y / 18;
+
+                    if (num2 >= 1 && num2 <= 4)
+                        flag2 = 1;
+                }
+                if (flag2)
+                    set_tile_color(w, id, (uint32_t)b);
+            }
+            if (w->wall_type[id] == 87u)
+                set_wall_color(w, id, (uint32_t)b);
+        }
+    }
+    if (sim->chests == NULL)
+        return TR_WG_ERR_INVAL;
+    for (num3 = 0; num3 < TR_WG_CHEST_CAP; num3 = cs_add(num3, 1)) {
+        tr_worldgen_chest_slot_t *ch;
+        int32_t num4;
+
+        ch = &sim->chests->chests[num3];
+        if (!ch->occupied)
+            break;
+        if (tr_rng_next_max(&sim->gen_rand, 15, SITE_P106_DRUNK_CHEST_A) == 0
+            && ch->item[1].stack != 0) {
+            for (num4 = 1; num4 < TR_WG_CHEST_ITEMS; num4 = cs_add(num4, 1)) {
+                if (ch->item[num4].stack == 0) {
+                    ch->item[num4].type = TR_ITEM_JOJA_COLA;
+                    ch->item[num4].stack = 1;
+                    ch->item[num4].prefix = 0;
+                    break;
+                }
+            }
+        }
+        if (tr_rng_next_max(&sim->gen_rand, 30, SITE_P106_DRUNK_CHEST_B) != 0
+            || ch->item[1].stack == 0)
+            continue;
+        for (num4 = 1; num4 < TR_WG_CHEST_ITEMS; num4 = cs_add(num4, 1)) {
+            if (ch->item[num4].stack == 0) {
+                ch->item[num4].type = TR_ITEM_ALE;
+                ch->item[num4].stack = 1;
+                ch->item[num4].prefix = 0;
+                break;
+            }
+        }
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 14804-14930 FinishGetGoodWorld. */
 static int finish_get_good_world(tr_worldgen_sim_t *sim)
 {
@@ -2501,6 +2629,11 @@ int tr_worldgen_pass_106_final_cleanup(tr_worldgen_sim_t *sim)
      * tenth FinishTenthAnniversaryWorld and getGood FinishGetGoodWorld. */
     if (sim->identity.tenth_anniversary) {
         rc = finish_tenth_anniversary_world(sim);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
+    if (sim->identity.drunk) {
+        rc = finish_drunk_gen(sim);
         if (rc != TR_WG_OK)
             return rc;
     }
