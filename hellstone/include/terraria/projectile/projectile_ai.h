@@ -366,6 +366,14 @@ int tr_projectile_ai_style_040_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 41 (ProjAIStyleID.FlowerPetal).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=41
+ * method=inline. Projectile.cs 20745-20753.
+ * This lane names Flower Petal (221).
+ */
+int tr_projectile_ai_style_041(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 44 (short movers).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=44
  * method=inline. Projectile.cs 20860-20900, Kill 53187-53197 / 54007-54014.
