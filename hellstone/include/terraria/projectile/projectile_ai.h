@@ -367,6 +367,15 @@ int tr_projectile_style50_kill_visuals(tr_tick_sim_t *sim,
                                        tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 53 (frost hydra sentries).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=53
+ * method=inline. Projectile.cs 21513-21725.
+ * This lane names Frost Hydra (308), Houndius Shootius (377), and type 966.
+ */
+int tr_projectile_ai_style_053(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 62 (ProjAIStyleID.Hornet).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=62
  * method=AI_062. Projectile.cs 22232-22233 and body 46537-47432.
