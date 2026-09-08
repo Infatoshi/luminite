@@ -798,7 +798,6 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
-/*
  * VanillaAI dispatch for aiStyle 130 (ProjAIStyleID.DD2FlameBurst).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=130
  * method=AI_130_FlameBurstTower. Projectile.cs 28477-28478 and body
@@ -875,7 +874,6 @@ int tr_projectile_ai_style_155(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_161(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
-/*
 /*
  * VanillaAI dispatch for aiStyle 137 (Lightning Aura).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=137

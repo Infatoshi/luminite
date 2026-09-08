@@ -2313,6 +2313,78 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int kill_style195_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int rc;
+    int n;
+    int l;
+    int m;
+    int32_t gt;
+    int32_t slot;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *fade;
+
+    /* Projectile.cs 50739-50783. Sound skipped under dedServ. Achievements
+     * only when Y is at or above 16*offScreenRange; that branch stays
+     * fail-closed. NewDust is culled off-screen before RNG. Gore.NewGore
+     * runs at netMode 0. */
+    if (proj->position.y - (float)proj->height
+        <= (float)(16 * sim->world.off_screen_range)
+        && proj->owner == sim->world.my_player) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill Achievements TO_INFINITY_AND_BEYOND Projectile.cs 50740");
+    }
+    if (dust_on_screen(sim, proj->position)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 50747");
+    }
+    for (n = 0; n < 15; n++) {
+        /* fadeIn = 0; velocity *= 0.5. Projectile.cs 50747-50750. */
+        fade = NULL;
+        {
+            tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
+            if (f && (f->value.kind == TR_CK_KIND_ARRAY || f->value.kind == TR_CK_KIND_LIST)
+                && f->value.n >= 6001) {
+                fade = ck_obj_field(&f->value.u.seq.items[6000], "fadeIn");
+                if (fade && fade->kind == TR_CK_KIND_F32)
+                    fade->u.f32 = 0.0f;
+            }
+        }
+        rc = dust_sentinel_mul_vel(sim, 0.5f, 0.5f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 5; n++) {
+        rc = dust_sentinel_mul_vel(sim, 2.5f, 2.5f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = dust_sentinel_mul_vel(sim, 2.0f, 2.0f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 3; n++) {
+        rc = dust_sentinel_mul_vel(sim, 2.0f, 2.0f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (l = -1; l <= 1; l += 2) {
+        for (m = -1; m <= 1; m += 2) {
+            if (tr_rng_next_max(&sim->main_rand, 5, 50773u) != 0)
+                continue;
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 50774u);
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
+                          gt, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            obj = gore_slot_obj(sim, slot);
+            gore_mul_vel(obj, 0.2f);
+            gore_mul_scale(obj, 0.65f);
+            gore_add_vel(obj, (float)l * 0.5f, (float)m * 0.5f);
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
@@ -3410,6 +3482,10 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     if (proj->type == 188 && proj->local_ai[0] < 5.0f)
         return TR_TICK_OK;
+    if (proj->type == 919 && proj->local_ai[0] <= 60.0f)
+        return TR_TICK_OK;
+    if (proj->type == 85 && proj->local_ai[0] >= 54.0f)
+        return TR_TICK_OK;
     if (tr_projectile_style124_supported_type(proj->type))
         return TR_TICK_OK;
     if (proj->ai_style == 32)
@@ -3595,6 +3671,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             flag6 = 0;
         if (proj->type == 24)
             flag6 = 0;
+        if (proj->type == 1020) {
+            /* Projectile.cs 13727-13730. WrapAngle then fall through when
+             * the drone is inverted past +/- PI/2. */
+            flag6 = tr_projectile_style195_fall_through_platforms(proj->rotation);
+        }
         if (proj->type == 663 || proj->type == 665 || proj->type == 667)
             flag6 = 0;
         if (proj->type == 688 || proj->type == 689 || proj->type == 690)
@@ -3676,6 +3757,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13778-13781. Ballista uses a 16-wide collide box. */
             override_width = 16;
             override_height = proj->height;
+        } else if (proj->type == 931) {
+            /* Projectile.cs 13850-13852. Nightglow uses a 4x4 collide box. */
+            override_width = 4;
+            override_height = 4;
         }
 
         num2 = (override_width != -1) ? override_width : proj->width;
@@ -3888,7 +3973,21 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->position.y += proj->velocity.y;
                 proj->velocity.x = 0.0f;
                 proj->velocity.y = 0.0f;
-            } else if (proj->type == 434 || proj->type == 1020
+            } else if (proj->type == 85) {
+                /* Projectile.cs 14373-14376. */
+                proj->velocity.x = last_velocity.x * 0.95f;
+                proj->velocity.y = last_velocity.y * 0.95f;
+                proj->position.x -= proj->velocity.x;
+                proj->position.y -= proj->velocity.y;
+            } else if (proj->type == 1020) {
+                /* Projectile.cs 14198-14203. Bounce 0.25 on the hit axis. */
+                if (proj->velocity.x != last_velocity.x
+                    && fabsf(last_velocity.x) > 1.0f)
+                    proj->velocity.x = (0.0f - last_velocity.x) * 0.25f;
+                if (proj->velocity.y != last_velocity.y
+                    && fabsf(last_velocity.y) > 1.0f)
+                    proj->velocity.y = (0.0f - last_velocity.y) * 0.25f;
+            } else if (proj->type == 434
                        || proj->type == 601
                        || proj->type == 985 || proj->type == 451
                        || proj->type == 645
@@ -3897,7 +3996,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                        || proj->type == 502 || proj->type == 617
                        || proj->type == 440 || proj->type == 449
                        || proj->type == 606
-                       || proj->type == 85 || proj->type == 466
+                       || proj->type == 466
                        || proj->type == 580
                        || proj->type == 640 || proj->type == 851
                        || proj->type == 855) {
@@ -4116,6 +4215,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);
+            } else if (proj->type == 931) {
+                /* Projectile.cs 14562-14567. */
+                if (proj->velocity.x != last_velocity.x)
+                    proj->velocity.x = last_velocity.x * -1.0f;
+                if (proj->velocity.y != last_velocity.y)
+                    proj->velocity.y = last_velocity.y * -1.0f;
             } else {
                 /* Default: position += velocity; Kill(). Projectile.cs 15123-15126. */
                 proj->position.x += proj->velocity.x;
@@ -4141,6 +4246,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Latched grappling hook skips velocity add. Projectile.cs 15238. */
     } else if (proj_type_ok(proj->type) && tr_proj_sets_is_agolf_ball(proj->type)) {
         /* Golf balls skip UpdatePosition. Projectile.cs 15238. */
+    } else if (proj->type == 856) {
+        /* Stellar Tune note skips velocity add. Projectile.cs 15238. */
     } else if (proj->ai_style == 93 && proj->ai[0] < 0.0f) {
         /* Stuck nail follows the NPC; skip velocity add. Projectile.cs 15238. */
     } else if (proj->wet) {
@@ -4552,12 +4659,18 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             rc = shift_extra_trail(sim, slot, saved_pos9, saved_rot9, saved_dir9);
             if (rc != TR_TICK_OK)
                 return rc;
-                } else if (mode == 3) {
+        } else if (mode == 3) {
             int32_t ti;
             int32_t n32;
             float amount;
+            tr_tick_vec2_t saved_p9;
+            float saved_r9;
+            int32_t saved_d9;
             /* Projectile.cs 13416-13437. Bind cap is 10; extra TrailCacheLength
              * slots stay zero in the checkpoint prefix-truncated copy. */
+            saved_p9 = proj->old_pos[9];
+            saved_r9 = proj->old_rot[9];
+            saved_d9 = proj->old_sprite_direction[9];
             for (ti = 9; ti > 0; ti--) {
                 proj->old_pos[ti] = proj->old_pos[ti - 1];
                 proj->old_rot[ti] = proj->old_rot[ti - 1];
@@ -4566,6 +4679,12 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->old_pos[0] = proj->position;
             proj->old_rot[0] = proj->rotation;
             proj->old_sprite_direction[0] = proj->sprite_direction;
+            if (tr_projectile_style193_supported_type(proj->type)) {
+                rc = tr_projectile_style193_trail_tail(sim, proj, saved_p9,
+                                                       saved_r9, saved_d9);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             amount = 0.65f;
             for (n32 = 9; n32 > 0; n32--) {
                 tr_tick_vec2_t a;

@@ -37,16 +37,15 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
      * AI_130 Flameburst tower shots 664/666/668. Projectile.cs 49189.
      * AI_134 Ballista fires bolt 680. Projectile.cs 49399.
-     * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760. */
+     * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760.
+     * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
      * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14. */
     if (type == 0 || type == 14)
         return 1;
-    if (type == 31 || type == 109 || type == 110 || type == 180 || type == 227
-     * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443. */
     if (type == 12)
         return 1;
-    if (type == 31 || type == 109 || type == 110
+    if (type == 31 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 344 || type == 374 || type == 376
         || type == 378
