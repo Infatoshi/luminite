@@ -141,6 +141,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_009(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
+    if (proj->ai_style == 12)
+        return tr_projectile_ai_style_012(sim, proj);
     if (proj->ai_style == 13)
         return tr_projectile_ai_style_013(sim, proj);
     if (proj->ai_style == 14)
@@ -1871,6 +1873,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style7_supported_type(proj->type)
+               && !tr_projectile_style12_supported_type(proj->type)
                && !tr_projectile_style13_supported_type(proj->type)
                && !tr_projectile_style15_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
@@ -1900,6 +1903,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style7_supported_type(proj->type)
                    && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style9_supported_type(proj->type)
+                   && !tr_projectile_style12_supported_type(proj->type)
                    && !tr_projectile_style13_supported_type(proj->type)
                    && !tr_projectile_style15_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
@@ -2533,6 +2537,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
             || proj->type == 106 || proj->type == 113 || proj->type == 262
             || proj->type == 271 || proj->type == 272 || proj->type == 273
+            || proj->type == 280 || proj->type == 288
             || proj->type == 301 || proj->type == 320 || proj->type == 333
             || proj->type == 481 || proj->type == 598 || proj->type == 636
             || proj->type == 867 || proj->type == 971 || proj->type == 975

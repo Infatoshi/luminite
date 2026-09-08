@@ -72,6 +72,14 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 12 (ProjAIStyleID.WaterStream).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=12
+ * method=inline. Projectile.cs 18223-18311.
+ * This lane names Water Stream (22), Golden Shower (280), Venom Stream (288).
+ */
+int tr_projectile_ai_style_012(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 14 (ProjAIStyleID.GroundProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=14
  * method=inline. Projectile.cs 18420-18853 and OnTileCollide 15022-15089.
