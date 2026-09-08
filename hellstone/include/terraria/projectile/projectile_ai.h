@@ -56,6 +56,19 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 8 (ProjAIStyleID.Bounce).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=8
+ * method=inline. Projectile.cs 18031-18116 and OnTileCollide 14985-15014.
+ * This lane names Ball of Fire (15) and Water Bolt (27).
+ */
+int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_008_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 16 (ProjAIStyleID.Explosive).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=16
  * method=AI_016. Projectile.cs 18857-18859 and body 33572-34081.

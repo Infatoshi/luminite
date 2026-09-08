@@ -131,6 +131,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_003(sim, proj);
     if (proj->ai_style == 5)
         return tr_projectile_ai_style_005(sim, proj);
+    if (proj->ai_style == 8)
+        return tr_projectile_ai_style_008(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
     if (proj->ai_style == 14)
@@ -1378,6 +1380,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_star_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style8_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_008_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style29_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_029_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1401,6 +1407,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50
                    && !tr_projectile_style3_supported_type(proj->type)
+                   && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
                    && !tr_projectile_style17_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)) {
@@ -1979,6 +1986,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     }
                 }
                 proj->net_update = 1;
+            } else if (proj->ai_style == 8) {
+                rc = tr_projectile_ai_style_008_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->ai_style == 14) {
                 rc = tr_projectile_ai_style_014_on_tile_collide(sim, proj,
                                                                 last_velocity);
@@ -2021,9 +2033,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-
             } else if (proj->ai_style == 99 || proj->ai_style == 54
-                || proj->ai_style == 33 || proj->ai_style == 8
+                || proj->ai_style == 33
                 || proj->ai_style == 61
                 || proj->ai_style == 68 || proj->ai_style == 13
                 || proj->ai_style == 69 || proj->ai_style == 109) {
