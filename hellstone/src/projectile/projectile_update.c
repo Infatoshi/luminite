@@ -191,6 +191,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_045(sim, proj);
     if (proj->ai_style == 48)
         return tr_projectile_ai_style_048(sim, proj);
+    if (proj->ai_style == 50)
+        return tr_projectile_ai_style_050(sim, proj);
     if (proj->ai_style == 62)
         return tr_projectile_ai_style_062(sim, proj);
     if (proj->ai_style == 84)
@@ -1869,6 +1871,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_style45_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style50_supported_type(proj->type)) {
+        rc = tr_projectile_style50_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style84_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style113_supported_type(proj->type)) {
@@ -1934,6 +1940,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style45_supported_type(proj->type)
                    && !tr_projectile_style48_supported_type(proj->type)
+                   && !tr_projectile_style50_supported_type(proj->type)
                    && !tr_projectile_style62_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)

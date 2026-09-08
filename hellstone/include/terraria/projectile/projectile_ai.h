@@ -335,6 +335,17 @@ int tr_projectile_ai_style_048_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 50 (inferno).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=50
+ * method=inline. Projectile.cs 21284-21372 and Kill 53902-53908.
+ * This lane names Inferno Fork bolt (291), Inferno Fork blast (292),
+ * Inferno Bolt (295), and Inferno Blast (296).
+ */
+int tr_projectile_ai_style_050(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style50_kill_visuals(tr_tick_sim_t *sim,
+                                       tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 62 (ProjAIStyleID.Hornet).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=62
  * method=AI_062. Projectile.cs 22232-22233 and body 46537-47432.

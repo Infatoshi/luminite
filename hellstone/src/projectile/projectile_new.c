@@ -24,6 +24,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 374 || type == 376 || type == 408 || type == 433 || type == 614
         || type == 836)
         return 1;
+    if (tr_projectile_style50_supported_type(type))
+        return 1;
     return tr_projectile_style4_supported_type(type);
 }
 
