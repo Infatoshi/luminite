@@ -1298,8 +1298,32 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 if (!planted) {
                     if (i < TR_WU_OCEAN_DISTANCE
                         || i > sim->world.max_tiles_x - TR_WU_OCEAN_DISTANCE) {
-                        if (wu_gen(sim, 500, 53290u) == 0)
-                            return WU_UNIMP(sim, 53290, "ocean coral");
+                        /* WorldGen.cs:53290 PlaceTile 81 coral. */
+                        if (wu_gen(sim, 500, 53290u) == 0) {
+                            int32_t num9 = 7;
+                            int32_t num10 = 6;
+                            int32_t num11 = 0;
+                            int32_t n, num12;
+                            for (n = i - num9; n <= i + num9; n++) {
+                                for (num12 = num3 - num9; num12 <= num3 + num9;
+                                     num12++) {
+                                    if (wu_active(w, n, num12)
+                                        && wu_type(w, n, num12) == 81)
+                                        num11++;
+                                }
+                            }
+                            if (num11 < num10
+                                && wu_liq(w, i, num3) == 255
+                                && wu_liq(w, i, num3 - 1) == 255
+                                && wu_liq(w, i, num3 - 2) == 255
+                                && wu_liq(w, i, num3 - 3) == 255
+                                && wu_liq(w, i, num3 - 4) == 255) {
+                                rc = tr_tick_place_tile(sim, i, num3, 81, 1, 0,
+                                                        -1, 0);
+                                if (rc != TR_TICK_OK)
+                                    return rc;
+                            }
+                        }
                     } else if (i > TR_WU_BEACH_DISTANCE + 20
                                && i < sim->world.max_tiles_x - TR_WU_BEACH_DISTANCE - 20
                                && wu_gen(sim, 300, 53308u) == 0) {

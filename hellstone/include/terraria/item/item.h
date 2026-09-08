@@ -24,6 +24,9 @@ int tr_item_player_item_space(tr_tick_sim_t *sim, int32_t player_slot,
 int tr_item_player_pickup(tr_tick_sim_t *sim, int32_t player_slot,
                           int32_t item_slot);
 
+/* Item() field initializers. Item.cs 36-694. */
+void tr_item_construct_new(tr_tick_item_t *it);
+
 /* Item.NewItem_Inner Item.cs 50475. pfix 0 is a no-op; pfix -1 skips
  * Prefix RNG when maxStack > 1. *out_slot is the spawned index, or 400
  * for the cached-spawn dummy. */

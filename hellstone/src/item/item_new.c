@@ -29,7 +29,7 @@ static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
 }
 
 /* Item field initializers plus Entity.direction = 1. Item.cs 36-694. */
-static void item_construct_new(tr_tick_item_t *it)
+void tr_item_construct_new(tr_tick_item_t *it)
 {
     memset(it, 0, sizeof(*it));
     it->direction = 1;
@@ -270,7 +270,7 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
         return TR_TICK_OK;
     }
     /* Item.cs 50525: Main.item[400] = new Item(). */
-    item_construct_new(&sim->items[TR_ITEM_WORLD_MAX]);
+    tr_item_construct_new(&sim->items[TR_ITEM_WORLD_MAX]);
     found = 0;
     for (slot = 0; slot < TR_ITEM_WORLD_MAX; slot++) {
         if (!sim->items[slot].active

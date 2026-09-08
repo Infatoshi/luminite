@@ -1133,6 +1133,9 @@ int main(int argc, char **argv)
     sim->world.wave_quality = 0;
     sim->world.use_heat_distortion = 0;
     sim->world.use_storm_effects = 0;
+    /* LuminiteTickTape.BootAndFreeze does not call Lighting.Initialize.
+     * Main.cs 5917 also skips it when dedServ. */
+    sim->lighting_engine_null = 1;
 
     for (t = 0; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];
@@ -1209,12 +1212,8 @@ int main(int argc, char **argv)
                     (int)tick_number, rec->rand_state, state_hex);
             goto fail;
         }
-        /* Hash dirty tile chunks every tick so digest_every is a cat SHA
-         * plus bin sections, not a 12-tick full-world walk. */
-        if (tr_tick_checkpoint_refresh_dirty_tiles(&ck) != TR_CK_OK) {
-            fprintf(stderr, "FAIL tick=%d tile-refresh\n", (int)tick_number);
-            goto fail;
-        }
+        /* Digest and dump ticks rehash every chunk. Skipping the per-tick
+         * dirty refresh does not change sim state or those hashes. */
         if (cfg.dump_dir[0] && cfg.dump_tick == tick_number
             && !(rec->digest[0]
                  && (meta.digest_every <= 0
