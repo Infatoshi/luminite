@@ -21,6 +21,7 @@
  * aiStyle 22 (hovering fighters). Lane npc_style24 owns aiStyle 24 birds.
  * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
+ * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane
  * npc_style66 owns aiStyle 66 critter worms. Lane npc_style114 owns
  * aiStyle 114 dragonflies (types 595-601).
  * Unknown type or aiStyle fail closed.
@@ -59,6 +60,8 @@ int tr_npc_style24_supported_type(int32_t type);
 int tr_npc_style26_supported_type(int32_t type);
 
 int tr_npc_style39_supported_type(int32_t type);
+
+int tr_npc_style40_supported_type(int32_t type);
 
 int tr_npc_style66_supported_type(int32_t type);
 
@@ -105,6 +108,8 @@ int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style39(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style40(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style66(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

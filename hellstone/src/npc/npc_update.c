@@ -323,6 +323,56 @@ static int zombie_find_frame(tr_tick_npc_t *npc, int32_t num)
     return TR_TICK_OK;
 }
 
+static int spider_ground_find_frame(tr_tick_npc_t *npc, int32_t num)
+{
+    /* VanillaFindFrame types 164/236/239/530. NPC.cs 55523-55544. */
+    if (npc->velocity.y != 0.0f) {
+        npc->frame_counter = 0.0;
+        if (npc->velocity.y < 0.0f)
+            npc->frame.y = num * 4;
+        else
+            npc->frame.y = 0;
+        return TR_TICK_OK;
+    }
+    npc->sprite_direction = npc->direction;
+    npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.1f);
+    while (npc->frame_counter >= 6.0) {
+        npc->frame_counter -= 6.0;
+        npc->frame.y += num;
+        if (npc->frame.y > num * 3)
+            npc->frame.y = 0;
+    }
+    return TR_TICK_OK;
+}
+
+static int wall_creeper_ground_find_frame(tr_tick_npc_t *npc, int32_t num)
+{
+    /* VanillaFindFrame type 163. NPC.cs 55625-55648. */
+    if (npc->velocity.y != 0.0f) {
+        npc->frame_counter = -12.0;
+        if (npc->velocity.y < 0.0f)
+            npc->frame.y = num * 5;
+        else
+            npc->frame.y = num * 6;
+        return TR_TICK_OK;
+    }
+    npc->sprite_direction = npc->direction;
+    npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.1f);
+    if (npc->frame_counter < -6.0)
+        npc->frame.y = num * 6;
+    else if (npc->frame_counter < 0.0)
+        npc->frame.y = num * 7;
+    else if (npc->frame_counter < 6.0)
+        npc->frame.y = num;
+    else if (npc->frame_counter < 12.0)
+        npc->frame.y = num * 2;
+    else if (npc->frame_counter < 18.0)
+        npc->frame.y = num * 3;
+    else
+        npc->frame_counter = 0.0;
+    return TR_TICK_OK;
+}
+
 int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
@@ -362,6 +412,15 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 536:
     case 590:
         rc = zombie_find_frame(npc, num);
+        break;
+    case 163:
+        rc = wall_creeper_ground_find_frame(npc, num);
+        break;
+    case 164:
+    case 236:
+    case 239:
+    case 530:
+        rc = spider_ground_find_frame(npc, num);
         break;
     default:
         npc->position.x -= npc->net_offset.x;
@@ -1295,6 +1354,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_026(sim, npc);
     else if (npc->ai_style == 39)
         rc = tr_npc_ai_style_039(sim, npc);
+    else if (npc->ai_style == 40)
+        rc = tr_npc_ai_style_040(sim, npc);
     else if (npc->ai_style == 66)
         rc = tr_npc_ai_style_066(sim, npc);
     else if (npc->ai_style == 114)
@@ -1423,6 +1484,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style26(sim, npc);
     else if (npc->ai_style == 39)
         rc = tr_npc_find_frame_style39(sim, npc);
+    else if (npc->ai_style == 40)
+        rc = tr_npc_find_frame_style40(sim, npc);
     else if (npc->ai_style == 66)
         rc = tr_npc_find_frame_style66(sim, npc);
     else if (npc->ai_style == 114)
@@ -1487,6 +1550,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style26_supported_type(npc->type) && npc->ai_style == 26)
         return update_inner(sim, npc, slot);
     if (tr_npc_style39_supported_type(npc->type) && npc->ai_style == 39)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style40_supported_type(npc->type) && npc->ai_style == 40)
         return update_inner(sim, npc, slot);
     if (tr_npc_style66_supported_type(npc->type) && npc->ai_style == 66)
         return update_inner(sim, npc, slot);

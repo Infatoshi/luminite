@@ -207,6 +207,9 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
             > npc->position.y + (float)npc->height)
             return 1;
     }
+    /* aiStyle 40 wall-crawling spiders fall through platforms. NPC.cs 75805-75806. */
+    if (npc->ai_style == 40)
+        return 1;
     return 0;
 }
 
