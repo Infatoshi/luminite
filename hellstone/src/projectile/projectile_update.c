@@ -315,6 +315,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_131(sim, proj);
     if (proj->ai_style == 134)
         return tr_projectile_ai_style_134(sim, proj);
+    if (proj->ai_style == 137)
+        return tr_projectile_ai_style_137(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2467,6 +2469,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
+    } else if (tr_projectile_style137_supported_type(proj->type)) {
+        /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2597,6 +2601,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)
+                   && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -3062,6 +3067,9 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->ai_style == 93 && proj->ai[0] != 0.0f && proj->ai[0] != 2.0f)
     if (tr_projectile_style100_supported_type(proj->type))
     /* Projectile.cs 10188. Stuck nail (ai[0] != 0 and != 2) cannot damage. */
+    if (proj->ai_style == 137 && proj->ai[0] != 0.0f)
+        return TR_TICK_OK;
+    /* vanillaCanDamage=false when ai[0] != 0. Projectile.cs 10188. */
     /* vanillaCanDamage=false. Projectile.cs 10188. Type 460 is on that list;
      * type 615 is not and still runs CutTiles. */
     if (proj->type == 460)
@@ -3102,10 +3110,6 @@ static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     tr_vec4_t slope;
     tr_tick_vec2_t vector7;
 
-    if (proj->ai_style == 137) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HandleMovement aiStyle 137 Projectile.cs 13933");
-    }
     fill_ctx(sim, &ctx);
     vel.x = proj->velocity.x;
     vel.y = proj->velocity.y;
@@ -3113,6 +3117,17 @@ static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                          0.0f, 1);
     vector7.x = proj->position.x - vector2->x;
     vector7.y = proj->position.y - vector2->y;
+    if (proj->ai_style == 137) {
+        /* Projectile.cs 13933-13942. Y-only slope apply. */
+        if (vector2->y != slope.y)
+            *flag = 1;
+        if (proj->velocity.y != slope.w)
+            *flag = 1;
+        vector2->y = slope.y;
+        proj->position.y = vector2->y + vector7.y;
+        proj->velocity.y = slope.w;
+        return TR_TICK_OK;
+    }
     if (vector2->x != slope.x)
         *flag = 1;
     if (vector2->y != slope.y)
@@ -3225,6 +3240,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             flag6 = 0;
         if (proj->type == 24)
             flag6 = 0;
+        if (proj->type == 688 || proj->type == 689 || proj->type == 690)
+            flag6 = 0;
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
 
@@ -3246,6 +3263,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         } else if (proj->type == 308) {
             /* Projectile.cs 13774-13777. Frost Hydra uses a 26-wide collide box. */
             override_width = 26;
+            override_height = proj->height;
+        } else if (proj->type == 688 || proj->type == 689 || proj->type == 690) {
+            /* Projectile.cs 13782-13785. 16-wide box, hitboxCenterFrac (0.5, 1). */
+            override_width = 16;
             override_height = proj->height;
         } else if (proj->type == 6 || proj->type == 19 || proj->type == 52
             || proj->type == 106 || proj->type == 113 || proj->type == 262
@@ -3298,6 +3319,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             - (float)num2 * 0.5f;
         vector2.y = proj->position.y + (float)proj->height * 0.5f
             - (float)num3 * 0.5f;
+        if (proj->type == 688 || proj->type == 689 || proj->type == 690) {
+            /* Center - (num2, num3) * (0.5, 1). Projectile.cs 13785 / 13895. */
+            vector2.x = proj->position.x + (float)(proj->width / 2)
+                - (float)num2 * 0.5f;
+            vector2.y = proj->position.y + (float)(proj->height / 2)
+                - (float)num3;
+        }
 
         if ((proj->type == 440 || proj->type == 449 || proj->type == 606)
             && proj->ai[1] == 1.0f) {

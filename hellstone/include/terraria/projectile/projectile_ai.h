@@ -826,4 +826,12 @@ int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_161(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 137 (Lightning Aura).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=137
+ * method=AI_137_LightningAura. Projectile.cs 28644-28646 and body
+ * 49591-49718. This lane names types 688, 689, and 690.
+ */
+int tr_projectile_ai_style_137(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
