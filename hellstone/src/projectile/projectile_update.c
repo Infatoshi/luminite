@@ -305,6 +305,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_113(sim, proj);
     if (proj->ai_style == 124)
         return tr_projectile_ai_style_124(sim, proj);
+    if (proj->ai_style == 131)
+        return tr_projectile_ai_style_131(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2435,6 +2437,20 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_095_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style131_supported_type(proj->type)) {
+        /* Projectile.cs 51541-51623. Resize, Damage, then dust/gore. */
+        int32_t num102 = 6;
+        int32_t owner = proj->owner;
+        if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[owner].set_apprentice_t3)
+            num102 += 7;
+        tr_projectile_resize(proj, 16 * num102, 16 * num102);
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_projectile_ai_style_131_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
@@ -2560,10 +2576,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style10_supported_type(proj->type)
-                   && !tr_projectile_style75_supported_type(proj->type)
-                   && !tr_projectile_style161_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)
-                   && !tr_projectile_style91_supported_type(proj->type)) {
+                   && !tr_projectile_style75_supported_type(proj->type)
+                   && !tr_projectile_style91_supported_type(proj->type)
+                   && !tr_projectile_style131_supported_type(proj->type)
+                   && !tr_projectile_style161_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -3158,9 +3175,25 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 > proj->position.y + (float)proj->height)
                 flag6 = 1;
         }
-        if (proj->type == 500 || proj->type == 653 || proj->type == 668) {
+        if (proj->type == 500 || proj->type == 653) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented HandleMovement type Projectile.cs 13673");
+        }
+        if (proj->type == 668) {
+            /* Projectile.cs 13679-13683. Platforms only when the owner is
+             * below the shot. */
+            tr_tick_player_t *pl;
+            int32_t owner;
+            flag6 = 0;
+            owner = proj->owner;
+            if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented HandleMovement type 668 owner Projectile.cs 13681");
+            }
+            pl = &sim->players[owner];
+            if (pl->position.y + (float)pl->height
+                > proj->position.y + (float)proj->height + 4.0f)
+                flag6 = 1;
         }
         if (proj->ai_style == 62 || proj->ai_style == 66 || proj->ai_style == 53)
             flag6 = (proj->ai_style != 53);

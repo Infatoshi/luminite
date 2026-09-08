@@ -773,6 +773,17 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 131 (DD2 FlameBurst shot).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=131
+ * method=AI_131_FlameBurstShot. Projectile.cs 28480-28482 and body
+ * 49277-49313. Kill explosion 51541-51623.
+ * This lane names Flameburst T1/T2/T3 shots 664, 666, and 668.
+ */
+int tr_projectile_ai_style_131(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=161
  * method=AI_161_RapierStabs. Projectile.cs 28716-28718 and body 34144-34157.
