@@ -138,6 +138,17 @@ int tr_projectile_ai_style_025_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 27 (ProjAIStyleID.Beam).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=27
+ * method=inline. Projectile.cs 19444-19549 and Kill 56910-56996.
+ * This lane names Crystal Storm (114, 115), Light Beam (116, 132, 156),
+ * Night Beam (157), and Chlorophyte Saber (173).
+ */
+int tr_projectile_ai_style_027(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_027_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 28 (cold bolts).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=28
  * method=inline. Projectile.cs 19549-19631.

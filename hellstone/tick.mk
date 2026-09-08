@@ -37,7 +37,8 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010
 	src/projectile/ai_style_016.c src/projectile/ai_style_017.c \
 	src/projectile/ai_style_018.c src/projectile/ai_style_021.c \
 	src/projectile/ai_style_022.c src/projectile/ai_style_023.c \
-	src/projectile/ai_style_025.c src/projectile/ai_style_028.c \
+	src/projectile/ai_style_025.c src/projectile/ai_style_027.c \
+	src/projectile/ai_style_028.c \
 	src/projectile/ai_style_029.c \
 	src/projectile/projectile_new.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
@@ -115,6 +116,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style22.mk
 -include tick/proj-style23.mk
 -include tick/proj-style25.mk
+-include tick/proj-style27.mk
 -include tick/proj-style28.mk
 -include tick/proj-style29.mk
 -include tick/tape-e0.mk

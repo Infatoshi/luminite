@@ -151,6 +151,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_023(sim, proj);
     if (proj->ai_style == 25)
         return tr_projectile_ai_style_025(sim, proj);
+    if (proj->ai_style == 27)
+        return tr_projectile_ai_style_027(sim, proj);
     if (proj->ai_style == 28)
         return tr_projectile_ai_style_028(sim, proj);
     if (proj->ai_style == 29)
@@ -1765,6 +1767,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_style25_visual(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style27_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_027_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style28_supported_type(proj->type)) {
         rc = kill_style28_visual(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1800,6 +1806,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style21_supported_type(proj->type)
                    && !tr_projectile_style23_supported_type(proj->type)
                    && !tr_projectile_style25_supported_type(proj->type)
+                   && !tr_projectile_style27_supported_type(proj->type)
                    && !tr_projectile_style28_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2156,6 +2163,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || proj->type == 910) {
             override_width = proj->width - 8;
             override_height = proj->height - 8;
+        } else if (proj->ai_style == 27) {
+            /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
+            override_width = proj->width - 12;
+            override_height = proj->height - 12;
         } else if (proj->type == 3) {
             /* Projectile.cs 13770-13773. Shuriken uses a 6x6 collide box. */
             override_width = 6;
