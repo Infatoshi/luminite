@@ -47,7 +47,8 @@
  * aiStyle 80 Martian Probe (type 399). Lane npc_style85 owns
  * aiStyle 85 star cells (types 405, 421, 467). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
- * aiStyle 92 target dummy (type 488). Lane npc_style100 owns
+ * aiStyle 92 target dummy (type 488). Lane npc_style99 owns
+ * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
  * aiStyle 100 ancient light (type 522). Lane npc_style103 owns
  * aiStyle 103 sand sharks (types 542-545). Lane npc_style107 owns
  * aiStyle 107 Old One's Army walkers (types 552-557, 561-563, 566-573,
@@ -155,6 +156,8 @@ int tr_npc_style85_supported_type(int32_t type);
 int tr_npc_style91_supported_type(int32_t type);
 
 int tr_npc_style92_supported_type(int32_t type);
+
+int tr_npc_style99_supported_type(int32_t type);
 
 int tr_npc_style100_supported_type(int32_t type);
 
@@ -279,6 +282,8 @@ int tr_npc_find_frame_style85(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style91(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style92(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style99(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style100(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
