@@ -1073,5 +1073,12 @@ int tr_projectile_ai_style_184_kill_visuals(tr_tick_sim_t *sim,
  * This lane names Enchanted Dagger / Smolstar (864).
  */
 int tr_projectile_ai_style_169(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 172 (ProjAIStyleID.SplitShotCore).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=172
+ * method=AI_172_HallowBossRainbowPelletStorm. Projectile.cs 28749-28751
+ * and body 32516-32547. This lane names HallowBossSplitShotCore (871).
+ */
+int tr_projectile_ai_style_172(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
