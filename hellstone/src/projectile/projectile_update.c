@@ -327,6 +327,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_138(sim, proj);
     if (proj->ai_style == 157)
         return tr_projectile_ai_style_157(sim, proj);
+    if (proj->ai_style == 163)
+        return tr_projectile_ai_style_163(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2491,6 +2493,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_157_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style163_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. No type-820 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2627,7 +2631,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
-                   && !tr_projectile_style161_supported_type(proj->type)) {
+                   && !tr_projectile_style161_supported_type(proj->type)
+                   && !tr_projectile_style163_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -3583,8 +3588,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
-                /* Projectile.cs 14427: pets skip default OnTileCollide (no Kill). */
+            } else if ((proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))
+                       || proj->type == 820) {
+                /* Projectile.cs 14427: pets and type 820 (Chum) skip default
+                 * OnTileCollide Kill. Velocity is already clipped. */
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {

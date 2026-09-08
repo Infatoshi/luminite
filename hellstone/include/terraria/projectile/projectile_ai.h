@@ -876,4 +876,12 @@ int tr_projectile_ai_style_157(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_157_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 163 (ProjAIStyleID.Chum).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=163
+ * method=AI_163_Chum. Projectile.cs 28722-28724 and body 37767-37867.
+ * This lane names Chum Bucket (820).
+ */
+int tr_projectile_ai_style_163(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
