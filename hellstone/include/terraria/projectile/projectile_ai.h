@@ -273,6 +273,16 @@ int tr_projectile_ai_style_029_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 30 (mushroom spores).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=30
+ * method=inline. Projectile.cs 19812-19906 and Kill 53846-53854.
+ * This lane names Mushroom Spore (131) and Flower Petal (335).
+ */
+int tr_projectile_ai_style_030(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_030_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 31 (ProjAIStyleID.ColorSpray).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=31
  * method=inline. Projectile.cs 19907-19996.

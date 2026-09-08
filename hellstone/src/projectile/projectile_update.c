@@ -179,6 +179,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_028(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
+    if (proj->ai_style == 30)
+        return tr_projectile_ai_style_030(sim, proj);
     if (proj->ai_style == 31)
         return tr_projectile_ai_style_031(sim, proj);
     if (proj->ai_style == 33)
@@ -1854,6 +1856,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style6_supported_type(proj->type)) {
         /* No Kill visuals for powders. Projectile.cs 50708. */
+    } else if (tr_projectile_style30_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_030_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style31_supported_type(proj->type)) {
         /* No Kill visuals for Clentaminator sprays. Projectile.cs 50708. */
     } else if (tr_projectile_style34_supported_type(proj->type)) {
@@ -1934,6 +1940,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style28_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)
                    && !tr_projectile_style6_supported_type(proj->type)
+                   && !tr_projectile_style30_supported_type(proj->type)
                    && !tr_projectile_style31_supported_type(proj->type)
                    && !tr_projectile_style33_supported_type(proj->type)
                    && !tr_projectile_style34_supported_type(proj->type)
@@ -2559,6 +2566,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || proj->type == 271 || proj->type == 272 || proj->type == 273
             || proj->type == 280 || proj->type == 288
             || proj->type == 301 || proj->type == 320 || proj->type == 333
+            || proj->type == 335
             || proj->type == 481 || proj->type == 598 || proj->type == 636
             || proj->type == 867 || proj->type == 971 || proj->type == 975
             || proj->type == 1000) {
