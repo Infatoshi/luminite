@@ -746,6 +746,14 @@ int tr_projectile_ai_style_099_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 100 (ProjAIStyleID.MedusaRay).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=100
+ * method=AI_100_Medusa. Projectile.cs 25386-25387 and body 31583-31709.
+ * This lane names Medusa Head (535). Child ray 536 is aiStyle 101.
+ */
+int tr_projectile_ai_style_100(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 113 (ProjAIStyleID.StickProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=113
  * method=inline. Projectile.cs 26543-26685 and Kill 53626-53662 / 51855-51862.

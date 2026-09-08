@@ -299,6 +299,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_096(sim, proj);
     if (proj->ai_style == 99)
         return tr_projectile_ai_style_099(sim, proj);
+    if (proj->ai_style == 100)
+        return tr_projectile_ai_style_100(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
     if (proj->ai_style == 124)
@@ -2368,6 +2370,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style87_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708-57042. */
+    } else if (tr_projectile_style100_supported_type(proj->type)) {
+        /* Projectile.cs 50708. Type 535 has no Kill visual arm.
+         * Sound skipped under Main.dedServ. */
     } else if (tr_projectile_style113_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_113_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2446,12 +2451,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style33_supported_type(proj->type)
                && !tr_projectile_style48_supported_type(proj->type)
                && !tr_projectile_style62_supported_type(proj->type)
-               && !tr_projectile_style63_supported_type(proj->type)
-               && !tr_projectile_style67_supported_type(proj->type)
-               && !tr_projectile_style71_supported_type(proj->type)
-               && !tr_projectile_style96_supported_type(proj->type)
-               && !tr_projectile_style76_supported_type(proj->type)
-               && !tr_projectile_style99_supported_type(proj->type)) {
+                   && !tr_projectile_style63_supported_type(proj->type)
+                   && !tr_projectile_style67_supported_type(proj->type)
+                   && !tr_projectile_style71_supported_type(proj->type)
+                   && !tr_projectile_style76_supported_type(proj->type)
+                   && !tr_projectile_style96_supported_type(proj->type)
+                   && !tr_projectile_style99_supported_type(proj->type)
+                   && !tr_projectile_style100_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -2550,6 +2556,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style95_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
+                   && !tr_projectile_style100_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style10_supported_type(proj->type)
@@ -3018,12 +3025,13 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     if (tr_projectile_style42_supported_type(proj->type))
         return TR_TICK_OK;
+    if (proj->ai_style == 93 && proj->ai[0] != 0.0f && proj->ai[0] != 2.0f)
+    if (tr_projectile_style100_supported_type(proj->type))
+    /* Projectile.cs 10188. Stuck nail (ai[0] != 0 and != 2) cannot damage. */
     /* vanillaCanDamage=false. Projectile.cs 10188. Type 460 is on that list;
      * type 615 is not and still runs CutTiles. */
     if (proj->type == 460)
         return TR_TICK_OK;
-    /* Projectile.cs 10188. Stuck nail (ai[0] != 0 and != 2) cannot damage. */
-    if (proj->ai_style == 93 && proj->ai[0] != 0.0f && proj->ai[0] != 2.0f)
         return TR_TICK_OK;
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
         rc = bombs_hurt_players(sim, proj);
