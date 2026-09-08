@@ -360,8 +360,10 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
     case 245:
     case 246:
     case 440:
-        /* Style3x3Wall LavaDeath true (TileObjectData.cs 4305). 240/440/245/246/241/242
-         * CopyFrom without override (4310-4369). 334/471 set LavaDeath false. */
+        /* ObjectData.cs 4617-4681: Style3x3Wall LavaDeath true, inherited by
+         * wall paintings 240 (3x3), 241 (4x3), 242 (6x4), 245 (2x3), 246
+         * (3x2), and 440. WaterDeath stays false. 334/471 set LavaDeath
+         * false after CopyFrom and stay in the default immune arm. */
         return lava ? 1 : 0;
     default:
         /* Frame-important TOD types not listed: hell/obsidian furniture is
