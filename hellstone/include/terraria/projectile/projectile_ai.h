@@ -1041,5 +1041,12 @@ int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
  * This lane names Life Drain beam (476).
  */
 int tr_projectile_ai_style_185(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 186 (PrincessWeapon).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=186
+ * method=AI_186_PrincessWeapon. Projectile.cs 28791-28793 and body
+ * 30055-30163. This lane names Resonance Scepter bolt (950).
+ */
+int tr_projectile_ai_style_186(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
