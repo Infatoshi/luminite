@@ -996,5 +996,12 @@ int tr_projectile_ai_style_178(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * 32043-32066. This lane names Fairy Queen lance (919).
  */
 int tr_projectile_ai_style_179(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 180 (FairyQueenSunDance).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=180
+ * method=AI_180_FairyQueenSunDance. Projectile.cs 28773-28776 and body
+ * 32001-32041. This lane names Sun Dance beam (923).
+ */
+int tr_projectile_ai_style_180(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
