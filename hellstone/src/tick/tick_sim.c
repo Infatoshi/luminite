@@ -275,8 +275,12 @@ static int array_in(void *dst, const tr_ck_value_t *v, uint8_t elem_kind, uint32
     if (v->kind == TR_CK_KIND_NULL) return 0;
     if (v->kind != TR_CK_KIND_ARRAY) return -1;
     if (v->n < 0) return -1;
-    if ((uint32_t)v->n > cap) return -1;
+    /* TrailCacheLength can exceed the harvested bind cap (oldPos 10). Copy
+     * the prefix; extra elements stay in the checkpoint tree. array_out
+     * already truncates the same way. */
     n = (uint32_t)v->n;
+    if (n > cap)
+        n = cap;
     stride = elem_stride(elem_kind);
     if (stride == 0) return -1;
     for (i = 0; i < n; i++) {

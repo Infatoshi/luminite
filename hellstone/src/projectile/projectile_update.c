@@ -135,6 +135,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_005(sim, proj);
     if (proj->ai_style == 8)
         return tr_projectile_ai_style_008(sim, proj);
+    if (proj->ai_style == 9)
+        return tr_projectile_ai_style_009(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
     if (proj->ai_style == 14)
@@ -1762,6 +1764,23 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_008_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style9_supported_type(proj->type)) {
+        /* Projectile.cs 50966-51203. Resize, Damage, Resize, then dust. */
+        {
+            int32_t ow = proj->width;
+            int32_t oh = proj->height;
+            int32_t nw = (proj->type == 34) ? 96 : 128;
+            tr_projectile_resize(proj, nw, nw);
+            proj->max_penetrate = -1;
+            proj->penetrate = -1;
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_projectile_resize(proj, ow, oh);
+        }
+        rc = tr_projectile_ai_style_009_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style18_supported_type(proj->type)) {
         rc = kill_style18_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1857,6 +1876,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style3_supported_type(proj->type)
                    && !tr_projectile_style4_supported_type(proj->type)
                    && !tr_projectile_style8_supported_type(proj->type)
+                   && !tr_projectile_style9_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
                    && !tr_projectile_style17_supported_type(proj->type)
                    && !tr_projectile_style18_supported_type(proj->type)
@@ -2502,6 +2522,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13807-13809. Type 274 is tileCollide=false. */
             override_width = proj->width - 36;
             override_height = proj->height - 36;
+        } else if (proj->ai_style == 9) {
+            /* Projectile.cs 13846-13848. Magic missiles use a 4x4 collide box. */
+            override_width = 4;
+            override_height = 4;
         }
 
         num2 = (override_width != -1) ? override_width : proj->width;
@@ -2707,6 +2731,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->net_update = 1;
             } else if (proj->ai_style == 8) {
                 rc = tr_projectile_ai_style_008_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 9) {
+                rc = tr_projectile_ai_style_009_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -2962,8 +2991,17 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     if (proj->type == 34) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented wet type Projectile.cs 13132");
+        /* Projectile.cs 13132-13137. Flamelash dies in water, not lava. */
+        if (proj->wet && !proj->lava_wet) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->lava_wet) {
+            proj->lava_wet = 0;
+            proj->wet = 0;
+            flag2 = 0;
+        }
     }
     if (proj->type == 80) {
         /* Projectile.cs 13140-13145. */
@@ -3124,7 +3162,51 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             for (ti = 9; ti > 0; ti--)
                 proj->old_pos[ti] = proj->old_pos[ti - 1];
             proj->old_pos[0] = proj->position;
-        } else if (mode == 1 || mode == 2 || mode == 3 || mode == 4
+        } else if (mode == 3) {
+            int32_t ti;
+            int32_t n32;
+            float amount;
+            /* Projectile.cs 13416-13437. Bind cap is 10; extra TrailCacheLength
+             * slots stay zero in the checkpoint prefix-truncated copy. */
+            for (ti = 9; ti > 0; ti--) {
+                proj->old_pos[ti] = proj->old_pos[ti - 1];
+                proj->old_rot[ti] = proj->old_rot[ti - 1];
+                proj->old_sprite_direction[ti] = proj->old_sprite_direction[ti - 1];
+            }
+            proj->old_pos[0] = proj->position;
+            proj->old_rot[0] = proj->rotation;
+            proj->old_sprite_direction[0] = proj->sprite_direction;
+            amount = 0.65f;
+            for (n32 = 9; n32 > 0; n32--) {
+                tr_tick_vec2_t a;
+                tr_tick_vec2_t b;
+                tr_tick_vec2_t d;
+                float len;
+                if (proj->old_pos[n32].x == 0.0f && proj->old_pos[n32].y == 0.0f)
+                    continue;
+                a = proj->old_pos[n32];
+                b = proj->old_pos[n32 - 1];
+                d.x = a.x - b.x;
+                d.y = a.y - b.y;
+                len = vec_len(d);
+                if (len > 2.0f) {
+                    proj->old_pos[n32].x = a.x + (b.x - a.x) * amount;
+                    proj->old_pos[n32].y = a.y + (b.y - a.y) * amount;
+                }
+                d.x = b.x - proj->old_pos[n32].x;
+                d.y = b.y - proj->old_pos[n32].y;
+                if (d.x == 0.0f && d.y == 0.0f) {
+                    proj->old_rot[n32] = 0.0f;
+                } else {
+                    len = vec_len(d);
+                    if (len == 0.0f || len != len)
+                        proj->old_rot[n32] = 0.0f;
+                    else
+                        proj->old_rot[n32] = (float)atan2((double)(d.y / len),
+                                                          (double)(d.x / len));
+                }
+            }
+        } else if (mode == 1 || mode == 2 || mode == 4
                    || mode == 5) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented TrailingMode=%d Projectile.cs 13372",

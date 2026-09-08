@@ -78,6 +78,21 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 9 (ProjAIStyleID.MagicMissile).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=9
+ * method=AI_009_MagicMissiles. Projectile.cs 18116-18118 and body
+ * 30525-30721. OnTileCollide 14922-14937. Kill 50966-51203.
+ * This lane names Magic Missile (16), Flamelash (34), and Rainbow Rod (79).
+ * Type 491 (Flying Knife) stays fail-closed on the old AI.
+ */
+int tr_projectile_ai_style_009(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_009_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_ai_style_009_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 16 (ProjAIStyleID.Explosive).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=16
  * method=AI_016. Projectile.cs 18857-18859 and body 33572-34081.
