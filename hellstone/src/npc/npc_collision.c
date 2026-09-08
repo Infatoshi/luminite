@@ -489,6 +489,39 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+/* Collision_MoveSnailOnSlopes. NPC.cs 75591-75607. */
+static int move_snail_on_slopes(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                tr_collision_ctx_t *ctx, float gravity)
+{
+    tr_vec2_t pos;
+    tr_vec2_t vel;
+    tr_vec4_t vector;
+
+    pos.x = npc->position.x;
+    pos.y = npc->position.y;
+    vel.x = npc->velocity.x;
+    vel.y = npc->velocity.y;
+    vector = tr_collision_slope_collision(ctx, pos, vel, npc->width, npc->height,
+                                          gravity, 0);
+    if (npc->position.x != vector.x || npc->position.y != vector.y) {
+        if (npc->ai[2] == 0.0f && npc->velocity.y > 0.0f
+            && ((npc->direction < 0 && npc->rotation == 1.57f
+                 && npc->sprite_direction == 1)
+                || (npc->direction > 0 && npc->rotation == 4.71f
+                    && npc->sprite_direction == -1)))
+            npc->direction *= -npc->direction;
+        npc->ai[2] = 2.0f;
+        npc->direction_y = 1;
+        npc->rotation = 0.0f;
+    }
+    npc->position.x = vector.x;
+    npc->position.y = vector.y;
+    npc->velocity.x = vector.z;
+    npc->velocity.y = vector.w;
+    (void)sim;
+    return TR_TICK_OK;
+}
+
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity)
 {
     tr_collision_ctx_t ctx;
@@ -565,8 +598,9 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
         move_while_dry(npc, &ctx);
     }
     if (npc->ai_style == 67) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Collision_MoveSnailOnSlopes NPC.cs 75596");
+        rc = move_snail_on_slopes(sim, npc, &ctx, gravity);
+        if (rc != TR_TICK_OK) return rc;
+        return TR_TICK_OK;
     }
     if (npc->type == 72 || npc->type == 247 || npc->type == 248
         || (npc->type >= 542 && npc->type <= 545)
