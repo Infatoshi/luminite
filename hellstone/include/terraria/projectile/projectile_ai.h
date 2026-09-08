@@ -1048,5 +1048,13 @@ int tr_projectile_ai_style_185(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * 30055-30163. This lane names Resonance Scepter bolt (950).
  */
 int tr_projectile_ai_style_186(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 177 (IceWhipSlicer).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=177
+ * method=AI_177_IceWhipSlicer. Projectile.cs 28765-28766 and body
+ * 32122-32244. This lane names Cool Whip snowflake (917) and type 969.
+ * Type 969 branches stay fail-closed.
+ */
+int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
