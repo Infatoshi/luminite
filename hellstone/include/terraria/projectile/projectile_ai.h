@@ -924,5 +924,12 @@ int tr_projectile_ai_style_148(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names ToiletEffect (733).
  */
 int tr_projectile_ai_style_153(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 189 (Volcano).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=189
+ * method=AI_189_Volcano. Projectile.cs 28800-28802 and body 29755-29821.
+ * This lane names Volcano eruption (978).
+ */
+int tr_projectile_ai_style_189(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
