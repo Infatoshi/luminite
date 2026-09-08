@@ -1,5 +1,6 @@
 /* Registered pass 102: WorldGen "Micro Biomes" lambda, WorldGen.cs 13517-13718.
- * Remix, drunk, notTheBees, and other secret seeds are unsupported. */
+ * Remix, notTheBees, and other secret seeds besides drunkWorldGen stay
+ * fail-closed. drunkWorldGen is handled in MahoganyTreeBiome.cs 25-32. */
 
 #ifndef TERRARIA_WORLDGEN_PASS_102_MICRO_BIOMES_H
 #define TERRARIA_WORLDGEN_PASS_102_MICRO_BIOMES_H

@@ -14,7 +14,12 @@
 #include "terraria/worldgen_pass_062_jungle_chests_placement.h"
 #include "terraria/worldgen_structure_map.h"
 
-enum { SITE_P102_MAH_D = 10260, SITE_P102_MAH_SIGN = 10261, SITE_P102_MAH_BR = 10262 };
+enum {
+    SITE_P102_MAH_D = 10260,
+    SITE_P102_MAH_SIGN = 10261,
+    SITE_P102_MAH_BR = 10262,
+    SITE_P102_MAH_DRUNK = 10263
+};
 
 static const uint16_t k_skip_t[4] = { 21, 467, 226, 237 };
 static const uint16_t k_skip_w[1] = { 87 };
@@ -101,22 +106,28 @@ int tr_p102_mahogany_place(tr_worldgen_sim_t *sim,
         return rc;
     if (!can)
         return TR_WG_OK;
-    counts[0] = counts[1] = counts[2] = counts[3] = counts[4] = 0;
-    tr_gen_shape_init(&shape);
-    tr_gen_action_init(&action);
-    rc = tr_gen_shape_rectangle(&shape, 50, 50);
-    if (rc != TR_WG_OK)
-        return rc;
-    rc = tr_gen_action_tile_scanner(&action, k_scan_m, 5, counts);
-    if (rc < 0)
-        return rc;
-    rc = tr_world_utils_gen(sim, result_x - 25, result_y - 25, &shape, &action);
-    if (rc < 0)
-        return rc;
-    n_dirt = counts[0] + counts[4];
-    n_jungle = counts[1] + counts[2];
-    if (counts[3] > n_jungle || n_dirt > n_jungle || n_jungle < 50)
-        return TR_WG_OK;
+    /* MahoganyTreeBiome.cs 25-32: drunkWorldGen draws Next(50) and skips the
+     * jungle/dirt scanner on 0 so trees can spawn outside jungle. */
+    if (!sim->identity.drunk
+        || tr_rng_next_max(&sim->gen_rand, 50, SITE_P102_MAH_DRUNK) > 0) {
+        counts[0] = counts[1] = counts[2] = counts[3] = counts[4] = 0;
+        tr_gen_shape_init(&shape);
+        tr_gen_action_init(&action);
+        rc = tr_gen_shape_rectangle(&shape, 50, 50);
+        if (rc != TR_WG_OK)
+            return rc;
+        rc = tr_gen_action_tile_scanner(&action, k_scan_m, 5, counts);
+        if (rc < 0)
+            return rc;
+        rc = tr_world_utils_gen(sim, result_x - 25, result_y - 25, &shape,
+                                &action);
+        if (rc < 0)
+            return rc;
+        n_dirt = counts[0] + counts[4];
+        n_jungle = counts[1] + counts[2];
+        if (counts[3] > n_jungle || n_dirt > n_jungle || n_jungle < 50)
+            return TR_WG_OK;
+    }
 
     num3 = (result_y - result2_y - 9) / 5;
     num4 = num3 * 5;

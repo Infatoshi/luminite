@@ -179,6 +179,25 @@ static void test_allocators(void)
                                      "hellstone/src/worldgen/track_generator.c"))
               == 0,
           "track closed tokens");
+    check(scan_tokens(first_existing(
+              "src/worldgen/micro_biome_mahogany.c",
+              "hellstone/src/worldgen/micro_biome_mahogany.c"))
+              == 0,
+          "mahogany closed tokens");
+    {
+        const char *mah = first_existing(
+            "src/worldgen/micro_biome_mahogany.c",
+            "hellstone/src/worldgen/micro_biome_mahogany.c");
+        char *text = read_all(mah);
+
+        check(text != NULL, "mahogany source");
+        if (text != NULL) {
+            check(strstr(text, "drunkWorldGen") != NULL,
+                  "mahogany cites drunkWorldGen");
+            check(strstr(text, "Next(50)") != NULL, "mahogany cites Next(50)");
+            free(text);
+        }
+    }
 }
 
 static void test_inval(void)
