@@ -1277,12 +1277,17 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     if (npc->type == 368)
         sim->world.npc_travel_npc = 1;
     if (sim->world.net_mode != 2) {
-        /* UpdateNPC_CastLights: type 1 is a no-op. NPC.cs 75273. */
+        /* UpdateNPC_CastLights. NPC.cs 75273-75348. */
         if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
             || npc->type == 592 || npc->type == 593 || npc->type == 601
             || npc->type == 605 || npc->type == 627 || npc->type == 160) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented UpdateNPC_CastLights NPC.cs 75273");
+        }
+        if ((npc->type >= 254 && npc->type <= 261) || npc->type == 634
+            || npc->type == 635) {
+            /* Lighting.AddLight is presentation. Next still runs. NPC.cs 75316. */
+            (void)tr_rng_next_range(&sim->main_rand, 28, 42, 75316u);
         }
     }
     if (npc->teleport_time > 0.0f) {
@@ -1436,6 +1441,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_041(sim, npc);
     else if (npc->ai_style == 44)
         rc = tr_npc_ai_style_044(sim, npc);
+    else if (npc->ai_style == 50)
+        rc = tr_npc_ai_style_050(sim, npc);
     else if (npc->ai_style == 64)
         rc = tr_npc_ai_style_064(sim, npc);
     else if (npc->ai_style == 65)
@@ -1590,6 +1597,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style41(sim, npc);
     else if (npc->ai_style == 44)
         rc = tr_npc_find_frame_style44(sim, npc);
+    else if (npc->ai_style == 50)
+        rc = tr_npc_find_frame_style50(sim, npc);
     else if (npc->ai_style == 64)
         rc = tr_npc_find_frame_style64(sim, npc);
     else if (npc->ai_style == 65)
@@ -1680,6 +1689,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style41_supported_type(npc->type) && npc->ai_style == 41)
         return update_inner(sim, npc, slot);
     if (tr_npc_style44_supported_type(npc->type) && npc->ai_style == 44)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style50_supported_type(npc->type) && npc->ai_style == 50)
         return update_inner(sim, npc, slot);
     if (tr_npc_style64_supported_type(npc->type) && npc->ai_style == 64)
         return update_inner(sim, npc, slot);
