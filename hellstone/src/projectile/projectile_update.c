@@ -185,6 +185,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_030(sim, proj);
     if (proj->ai_style == 31)
         return tr_projectile_ai_style_031(sim, proj);
+    if (proj->ai_style == 32)
+        return tr_projectile_ai_style_032(sim, proj);
     if (proj->ai_style == 33)
         return tr_projectile_ai_style_033(sim, proj);
     if (proj->ai_style == 34)
@@ -1937,6 +1939,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style31_supported_type(proj->type)) {
         /* No Kill visuals for Clentaminator sprays. Projectile.cs 50708. */
+    } else if (tr_projectile_style32_supported_type(proj->type)) {
+        /* No Kill visuals. Drop is item 859 at Projectile.cs 57362. */
     } else if (tr_projectile_style34_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_034_kill(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2013,6 +2017,13 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = style35_kill_drop(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
+        } else if (proj->type == 155) {
+            /* Projectile.cs 57362. Beach Ball item 859. */
+            rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+                               tr_f32_to_i32(proj->position.y),
+                               proj->width, proj->height, 859);
+            if (rc != TR_TICK_OK)
+                return rc;
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
@@ -2041,6 +2052,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style6_supported_type(proj->type)
                    && !tr_projectile_style30_supported_type(proj->type)
                    && !tr_projectile_style31_supported_type(proj->type)
+                   && !tr_projectile_style32_supported_type(proj->type)
                    && !tr_projectile_style33_supported_type(proj->type)
                    && !tr_projectile_style34_supported_type(proj->type)
                    && !tr_projectile_style36_supported_type(proj->type)
@@ -2511,6 +2523,8 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     if (tr_projectile_style124_supported_type(proj->type))
         return TR_TICK_OK;
+    if (proj->ai_style == 32)
+        return TR_TICK_OK;
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
         rc = bombs_hurt_players(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2972,6 +2986,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->ai_style == 21) {
                 rc = tr_projectile_ai_style_021_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 32) {
+                rc = tr_projectile_ai_style_032_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;

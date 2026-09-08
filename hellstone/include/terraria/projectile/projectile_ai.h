@@ -302,6 +302,17 @@ int tr_projectile_ai_style_030_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_031(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 32 (ProjAIStyleID.BeachBall).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=32
+ * method=inline. Projectile.cs 19997-20095 and OnTileCollide 14569-14584.
+ * This lane names Beach Ball (155).
+ */
+int tr_projectile_ai_style_032(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_032_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 33 (ProjAIStyleID.Flare).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=33
  * method=inline. Projectile.cs 20095-20178 and OnTileCollide 14585-14594.
