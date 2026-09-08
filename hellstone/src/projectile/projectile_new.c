@@ -34,7 +34,8 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
-     * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
+     * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
+     * AI_134 Ballista fires bolt 680. Projectile.cs 49399. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
      * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14. */
     if (type == 0 || type == 14)
@@ -48,7 +49,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 593
         || type == 606
         || type == 614
-        || type == 675 || type == 682 || type == 836 || type == 967)
+        || type == 675 || type == 680 || type == 682 || type == 836 || type == 967)
         return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
@@ -367,6 +368,9 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             || type == 139)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented NewProjectile timeLeft Projectile.cs 9268");
+        if (type == 680 && owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[owner].set_squire_t2)
+            proj->penetrate = 7;
     }
     if (type == 249)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

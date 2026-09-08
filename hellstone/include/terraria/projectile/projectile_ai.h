@@ -784,6 +784,15 @@ int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 134 (ProjAIStyleID.DD2Ballista).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=134
+ * method=AI_134_Ballista. Projectile.cs 28635-28637 and body 49315-49411.
+ * This lane names Ballista Rod (677), Ballista Cane (678), and Ballista
+ * Staff (679). The bolt is type 680.
+ */
+int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=161
  * method=AI_161_RapierStabs. Projectile.cs 28716-28718 and body 34144-34157.

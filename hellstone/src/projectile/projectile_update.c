@@ -307,6 +307,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_124(sim, proj);
     if (proj->ai_style == 131)
         return tr_projectile_ai_style_131(sim, proj);
+    if (proj->ai_style == 134)
+        return tr_projectile_ai_style_134(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2451,6 +2453,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_131_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style134_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
@@ -2580,6 +2584,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style91_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
+                   && !tr_projectile_style134_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -3267,6 +3272,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13846-13848. Magic missiles use a 4x4 collide box. */
             override_width = 4;
             override_height = 4;
+        } else if (proj->type == 677 || proj->type == 678 || proj->type == 679) {
+            /* Projectile.cs 13778-13781. Ballista uses a 16-wide collide box. */
+            override_width = 16;
+            override_height = proj->height;
         }
 
         num2 = (override_width != -1) ? override_width : proj->width;
@@ -3445,7 +3454,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (proj->type == 663 || proj->type == 665 || proj->type == 667
+            if (proj->type == 677 || proj->type == 678 || proj->type == 679) {
+                /* Projectile.cs 14190-14193. Seat on the collided tile. */
+                proj->position.x += proj->velocity.x;
+                proj->position.y += proj->velocity.y;
+                proj->velocity.x = 0.0f;
+                proj->velocity.y = 0.0f;
+            } else if (proj->type == 663 || proj->type == 665 || proj->type == 667
                 || proj->type == 434 || proj->type == 1020 || proj->type == 601
                 || proj->type == 985 || proj->type == 451 || proj->type == 645
                 || proj->type == 584 || proj->type == 532 || proj->type == 533
@@ -3456,13 +3471,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
                                         (int)proj->type);
-            }
-            if (proj->ai_style == 54) {
-                /* Projectile.cs 14401-14407, before the projPet skip at 14427. */
                 rc = tr_projectile_ai_style_054_on_tile_collide(sim, proj,
                                                                 last_velocity);
+            if (proj->ai_style == 54) {
+                /* Projectile.cs 14401-14407, before the projPet skip at 14427. */
                 if (rc != TR_TICK_OK)
                     return rc;
+            }
             } else if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
                 /* Projectile.cs 14427: pets skip default OnTileCollide (no Kill). */
             } else if (proj->ai_style == 3) {
@@ -4132,10 +4147,9 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
     }
 
-    if (proj_type_ok(proj->type) && tr_proj_sets_is_add2_turret(proj->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented IsADD2Turret timeLeft Projectile.cs 13465");
-    }
+    if (proj_type_ok(proj->type) && tr_proj_sets_is_add2_turret(proj->type)
+        && sim->world.dd2_event_ongoing)
+        proj->time_left++;
 
     proj->time_left--;
     if (proj->time_left <= 0) {
