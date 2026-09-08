@@ -53,7 +53,8 @@
  * aiStyle 116 water striders (types 612, 613). Lane npc_style118 owns
  * aiStyle 118 seahorses (types 626, 627). Lane npc_style119 owns
  * aiStyle 119 angry dandelion (type 628). Lane npc_style122 owns
- * aiStyle 122 Pirate's Curse (type 662).
+ * aiStyle 122 Pirate's Curse (type 662). Lane npc_style125 owns
+ * aiStyle 125 clumsy slime balloon (type 686).
  * Unknown type or aiStyle fail closed.
  */
 
@@ -150,6 +151,8 @@ int tr_npc_style118_supported_type(int32_t type);
 int tr_npc_style119_supported_type(int32_t type);
 
 int tr_npc_style122_supported_type(int32_t type);
+
+int tr_npc_style125_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
@@ -254,6 +257,8 @@ int tr_npc_find_frame_style118(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style119(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style122(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
