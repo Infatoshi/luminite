@@ -910,5 +910,12 @@ int tr_projectile_ai_style_147_explosion(tr_tick_sim_t *sim,
  * This lane names FallingStarAnimation (720).
  */
 int tr_projectile_ai_style_148(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 153 (ProjAIStyleID.ToiletEffect).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=153
+ * method=AI_153_ToiletPop. Projectile.cs 28692-28694 and body 36753-36788.
+ * This lane names ToiletEffect (733).
+ */
+int tr_projectile_ai_style_153(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
