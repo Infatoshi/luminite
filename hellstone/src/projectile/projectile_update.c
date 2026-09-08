@@ -161,6 +161,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_029(sim, proj);
     if (proj->ai_style == 31)
         return tr_projectile_ai_style_031(sim, proj);
+    if (proj->ai_style == 33)
+        return tr_projectile_ai_style_033(sim, proj);
     if (proj->ai_style == 34)
         return tr_projectile_ai_style_034(sim, proj);
     if (proj->ai_style == 36)
@@ -1806,7 +1808,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
-               && !tr_projectile_style23_supported_type(proj->type)) {
+               && !tr_projectile_style23_supported_type(proj->type)
+               && !tr_projectile_style33_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -1835,6 +1838,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style28_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)
                    && !tr_projectile_style31_supported_type(proj->type)
+                   && !tr_projectile_style33_supported_type(proj->type)
                    && !tr_projectile_style34_supported_type(proj->type)
                    && !tr_projectile_style36_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2480,6 +2484,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->ai_style == 33) {
+                rc = tr_projectile_ai_style_033_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if ((proj->type == 181 || proj->type == 189
                         || proj->type == 566) && proj->penetrate > 0) {
                 /* Projectile.cs 14747-14756. Type 357 damage scale is not
@@ -2497,7 +2506,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = 0.0f - last_velocity.y;
             } else if (proj->ai_style == 99 || proj->ai_style == 54
-                || proj->ai_style == 33
                 || proj->ai_style == 61
                 || proj->ai_style == 68 || proj->ai_style == 13
                 || proj->ai_style == 69 || proj->ai_style == 109) {

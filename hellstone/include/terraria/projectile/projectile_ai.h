@@ -184,6 +184,18 @@ int tr_projectile_ai_style_029_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_031(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 33 (ProjAIStyleID.Flare).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=33
+ * method=inline. Projectile.cs 20095-20178 and OnTileCollide 14585-14594.
+ * This lane names Flare (163), Blue Flare (310), Spelunker Flare (1008),
+ * Cursed Flare (1009), Rainbow Flare (1010), and Shimmer Flare (1011).
+ */
+int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_033_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=34
  * method=inline. Projectile.cs 20179-20233 and Kill 55522-55904.
