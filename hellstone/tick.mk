@@ -24,6 +24,7 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/ai_style_008.c src/npc/ai_style_009.c \
+	src/npc/ai_style_010.c \
 	src/npc/ai_style_013.c src/npc/ai_style_014.c src/npc/ai_style_016.c \
 	src/npc/ai_style_017.c src/npc/ai_style_018.c src/npc/ai_style_019.c \
 	src/npc/ai_style_022.c src/npc/ai_style_023.c src/npc/ai_style_024.c \
@@ -90,6 +91,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style7.mk
 -include tick/npc-style8.mk
 -include tick/npc-style9.mk
+-include tick/npc-style10.mk
 -include tick/npc-style13.mk
 -include tick/npc-style14.mk
 -include tick/npc-style16.mk
