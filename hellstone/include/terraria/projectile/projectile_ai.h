@@ -1080,5 +1080,12 @@ int tr_projectile_ai_style_169(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * and body 32516-32547. This lane names HallowBossSplitShotCore (871).
  */
 int tr_projectile_ai_style_172(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 173 (HallowBossRainbowTrail).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=173
+ * method=AI_173_HallowBossRainbowTrail. Projectile.cs 28752-28755 and
+ * body 32394-32404. This lane names Everlasting Rainbow (872).
+ */
+int tr_projectile_ai_style_173(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
