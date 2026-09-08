@@ -1025,4 +1025,14 @@ int tr_projectile_ai_style_166(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_176(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 181 (TwilightLance).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=181
+ * method=AI_181_FairyQueenRangedItemShot. Projectile.cs 28776-28778 and
+ * body 30509-30523. Kill 50888-50925. This lane names Twilight Lance (932).
+ */
+int tr_projectile_ai_style_181(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif
