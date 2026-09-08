@@ -595,6 +595,14 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 86 (Ice Mist).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=86
+ * method=inline. Projectile.cs 24374-24437.
+ * This lane names Ice Mist (464).
+ */
+int tr_projectile_ai_style_086(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 99 (ProjAIStyleID.Yoyo).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=99
  * method=AI_099_2. Projectile.cs 25383-25384 and body 48749-48997.
