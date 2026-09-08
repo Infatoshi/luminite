@@ -6590,6 +6590,9 @@ static int check_tree(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             if (rc < 0)
                 return rc;
         }
+        /* WorldGen.cs 39610-39677 reads frameNumber after the KillTile
+         * above, which zeros it. */
+        fn = frame_number_at(w, id);
         if (!flag3 && !flag2)
             set_tree_frame_num(w, id, fn, 0, 0, 22, 44);
         else if (!flag3)
