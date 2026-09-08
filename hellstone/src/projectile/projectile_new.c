@@ -379,6 +379,14 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (type == 249)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented NewProjectile type 249 frame Projectile.cs 9367");
+    if (owner == sim->world.my_player) {
+        /* Player.TryUpdateChannel. Player.cs 43335-43337. */
+        if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP) {
+            tr_tick_player_t *pl = &sim->players[owner];
+            if (pl->channel_shot_cache.projectile_type_expected == type)
+                pl->channel_shot_cache.projectile_index_expected = num;
+        }
+    }
     *out_slot = num;
     return TR_TICK_OK;
 }
