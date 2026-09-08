@@ -1411,9 +1411,10 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     type = (int32_t)w->tile_type[id];
     /* HellFort still owns platform / torch / ash-tree Check*. Every other
      * SquareTileFrame cell is WorldGen.TileFrame (WorldGen.cs 59381-59389
-     * and 60252-60277), including hanging moss 184. Do not run the
-     * skip/inactive/AddWater prefix first: TileFrame already does, and a
-     * second AddWater on moss with liquid over-kills later frames. */
+     * and 60252-60277), including plants 61 (PlantCheck 59641) and hanging
+     * moss 184. Do not run the skip/inactive/AddWater prefix first:
+     * TileFrame already does, and a second AddWater on a liquid cell
+     * over-kills later frames. */
     if (is_platform(type) || type == TR_TILE_TORCH || type == TR_TILE_ASH_TREE)
         return frame_cell_owned(sim, i, j, reset_frame, type);
     rc = tr_worldgen_tile_frame(sim, i, j, reset_frame);

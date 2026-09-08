@@ -326,6 +326,84 @@ static void test_good_world_obsidian(void)
     teardown(&sim, &world);
 }
 
+static void test_liquid_merge_keeps_plant_61_bloom(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t world;
+    size_t id;
+    int32_t x = 20;
+    int32_t y = 20;
+
+    /* Liquid.cs 1022 PlaceTile + SquareTileFrame of obsidian visits a
+     * neighboring type-61 plant. WorldGen.cs 59687 PlantCheck on 61-over-60
+     * must keep bloom frameX 144. */
+    check(setup_dim(&sim, &world, SMALL_W, SMALL_H) == 0, "plant 61 merge setup");
+    sim.tile_solid[TR_TILE_OBSIDIAN] = 1;
+    id = tr_tile_id(&world, x, y);
+    world.liquid[id].amount = 40;
+    world.liquid[id].flags = 0;
+    id = tr_tile_id(&world, x - 1, y);
+    world.liquid[id].amount = 40;
+    world.liquid[id].flags = (uint8_t)TR_LIQUID_LAVA;
+    id = tr_tile_id(&world, x + 1, y - 1);
+    world.tile_type[id] = 61;
+    world.state[id].bits = TR_STATE_ACTIVE;
+    world.state[id].frame_x = 144;
+    world.state[id].frame_y = 0;
+    id = tr_tile_id(&world, x + 1, y);
+    world.tile_type[id] = 60;
+    world.state[id].bits = TR_STATE_ACTIVE;
+    check_i32(tr_worldgen_underworld_liquid_check(&sim, x, y, 0), TR_WG_OK,
+              "liquid merge next to plant 61");
+    id = tr_tile_id(&world, x + 1, y - 1);
+    check((world.state[id].bits & TR_STATE_ACTIVE) != 0, "plant 61 kept");
+    check_i32((int32_t)world.tile_type[id], 61, "plant 61 type");
+    check_i32((int32_t)world.state[id].frame_x, 144, "plant 61 bloom frame_x");
+    id = tr_tile_id(&world, x, y);
+    check((world.state[id].bits & TR_STATE_ACTIVE) != 0, "obsidian placed");
+    check_i32((int32_t)world.tile_type[id], TR_TILE_OBSIDIAN, "merge type 56");
+    teardown(&sim, &world);
+}
+
+static void test_liquid_merge_frames_hanging_moss(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t world;
+    size_t id;
+    uint64_t calls0;
+    int32_t x = 20;
+    int32_t y = 20;
+
+    /* Liquid.cs 1022 PlaceTile + SquareTileFrame of obsidian visits
+     * neighboring moss 184. WorldGen.TileFrame 60472 draws Next(3). */
+    check(setup_dim(&sim, &world, SMALL_W, SMALL_H) == 0, "moss merge setup");
+    sim.tile_solid[TR_TILE_OBSIDIAN] = 1;
+    id = tr_tile_id(&world, x, y);
+    world.liquid[id].amount = 40;
+    world.liquid[id].flags = 0;
+    id = tr_tile_id(&world, x - 1, y);
+    world.liquid[id].amount = 40;
+    world.liquid[id].flags = (uint8_t)TR_LIQUID_LAVA;
+    id = tr_tile_id(&world, x + 1, y - 1);
+    world.tile_type[id] = 184;
+    world.state[id].bits = TR_STATE_ACTIVE;
+    world.state[id].frame_x = 0;
+    world.state[id].frame_y = 0;
+    id = tr_tile_id(&world, x + 1, y - 2);
+    world.tile_type[id] = 179;
+    world.state[id].bits = TR_STATE_ACTIVE;
+    calls0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_underworld_liquid_check(&sim, x, y, 0), TR_WG_OK,
+              "liquid merge next to moss");
+    check(sim.gen_rand.draw_count > calls0, "moss merge draws");
+    id = tr_tile_id(&world, x + 1, y - 1);
+    check((world.state[id].bits & TR_STATE_ACTIVE) != 0, "hanging moss kept");
+    id = tr_tile_id(&world, x, y);
+    check((world.state[id].bits & TR_STATE_ACTIVE) != 0, "obsidian placed");
+    check_i32((int32_t)world.tile_type[id], TR_TILE_OBSIDIAN, "merge type 56");
+    teardown(&sim, &world);
+}
+
 static void seed_pass_streams(tr_worldgen_sim_t *sim)
 {
     int32_t seed = sim->identity.effective_seed;
@@ -537,6 +615,7 @@ int main(void)
     test_inval();
     test_secret();
     test_good_world_obsidian();
+    test_liquid_merge_keeps_plant_61_bloom();
     test_liquid_merge_frames_hanging_moss();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL unit checks fails=%d\n", g_fails);

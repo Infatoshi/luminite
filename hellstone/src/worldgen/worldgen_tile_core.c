@@ -5791,6 +5791,10 @@ static int plant_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
             num = (int32_t)w->tile_type[down];
     }
 
+    /* WorldGen.cs 59687: return when each plant type sits on a listed
+     * soil. Type 61 over jungle grass 60 is valid, so a bloom at
+     * frameX 144 is left untouched. The case-60 while (frameX > 126)
+     * only runs for a plant that is being converted onto 60. */
     if ((num2 != 3 || num == 2 || num == 477 || num == 78 || num == 380
          || num == 579)
         && (num2 != 73 || num == 2 || num == 477 || num == 78 || num == 380
@@ -7273,8 +7277,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (!in_array(w, i, j))
         return TR_WG_CS_EXCEPTION;
     id = tr_tile_id(w, i, j);
-    /* WorldGen.cs 60259 SkipFramingBecauseOfGen. Frame-important 184 still
-     * enters the moss Check* while generatingWorld. */
+    /* WorldGen.cs 60259 SkipFramingBecauseOfGen. Frame-important plants
+     * and moss 184 still enter their Check* while generatingWorld. */
     if (tr_worldgen_skip_framing_because_of_gen(sim)
         && !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))
         return TR_WG_OK;
@@ -7297,8 +7301,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     if (!active_at(w, id))
         return TR_WG_OK;
 
-    /* WorldGen.cs 60277. SquareTileFrame leaves noBreak false so moss 184
-     * runs case 60451. Reframe passes true and skips non-torch Check*. */
+    /* WorldGen.cs 60277. SquareTileFrame leaves noBreak false so plants
+     * and moss 184 run their Check*. WorldGen.Reframe passes true. */
     if (no_break && tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id])
         && !tr_tile_sets_torch((int32_t)w->tile_type[id]))
         return TR_WG_OK;

@@ -2341,6 +2341,44 @@ static void test_silt_merge_dirt_isolated_right(void)
     teardown(&w);
 }
 
+static void test_plant_check_61_over_60_keeps_bloom(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    size_t id;
+
+    /* WorldGen.cs 59687: type 61 on jungle grass 60 returns before the
+     * case-60 while (frameX > 126) subtract. Bloom frame 144 stays. */
+    check(setup(&sim, &w, &store) == 0, "plant 61 setup");
+    place(&w, CX, CY, 61);
+    place(&w, CX, CY + 1, 60);
+    id = tid(&w, CX, CY);
+    w.state[id].frame_x = 144;
+    w.state[id].frame_y = 0;
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK,
+              "plant 61 frame");
+    check(active(&w, CX, CY), "plant 61 kept");
+    check_i32((int32_t)ttype(&w, CX, CY), 61, "plant 61 type");
+    check_i32((int32_t)fx(&w, CX, CY), 144, "plant 61 bloom frame_x");
+    teardown(&w);
+
+    /* WorldGen.cs 59691-59739: type 3 bloom on 60 converts to 61 and the
+     * flag restores frameX 144 after the case-60 subtract. */
+    check(setup(&sim, &w, &store) == 0, "plant 3-to-61 setup");
+    place(&w, CX, CY, 3);
+    place(&w, CX, CY + 1, 60);
+    id = tid(&w, CX, CY);
+    w.state[id].frame_x = 144;
+    w.state[id].frame_y = 0;
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK,
+              "plant 3 on 60 frame");
+    check(active(&w, CX, CY), "converted plant kept");
+    check_i32((int32_t)ttype(&w, CX, CY), 61, "type 3 became 61");
+    check_i32((int32_t)fx(&w, CX, CY), 144, "converted bloom frame_x");
+    teardown(&w);
+}
+
 int main(void)
 {
     test_inval();
@@ -2399,6 +2437,7 @@ int main(void)
     test_frame_wooden_beam_solid_neighbors();
     test_silt_merge_dirt_isolated_right();
     test_frame_moss_184_hanging_and_kill();
+    test_plant_check_61_over_60_keeps_bloom();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL worldgen_tile_core_test %d checks\n", g_fails);
         return 1;
