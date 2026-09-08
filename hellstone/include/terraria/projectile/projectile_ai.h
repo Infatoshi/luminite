@@ -216,6 +216,16 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 45 (ProjAIStyleID.RainCloud).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=45
+ * method=inline. Projectile.cs 20901-21026, Kill 54016-54075.
+ * This lane names rain-cloud types 237, 238, 239, 243, 244, 245, 264.
+ */
+int tr_projectile_ai_style_045(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style45_kill_visuals(tr_tick_sim_t *sim,
+                                       tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 48 (ProjAIStyleID.Ray).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=48
  * method=inline. Projectile.cs 21110-21205 and OnTileCollide 14736-14745.

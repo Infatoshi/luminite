@@ -14,8 +14,10 @@ int tr_projectile_new_supported_type(int32_t type)
     /* AI_008 casters 24/32 spawn spell NPCs, not projectiles.
      * AI_019 Antlion fires Sand Ball (type 31). Projectile.cs 979.
      * AI_004 Vilethorn grows segments through NewProjectile.
-     * AI_038 snowmen fire 109 (SnowBallHostile) and 110 (BulletDeadeye). */
-    if (type == 31 || type == 109 || type == 110)
+     * AI_038 snowmen fire 109 (SnowBallHostile) and 110 (BulletDeadeye).
+     * AI_045 rain-cloud children. Projectile.cs 20969, 20977, 54071, 54074. */
+    if (type == 31 || type == 109 || type == 110
+        || type == 238 || type == 239 || type == 244 || type == 245 || type == 264)
         return 1;
     return tr_projectile_style4_supported_type(type);
 }
@@ -201,9 +203,8 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (tr_tick_sim_intern(sim, "", 0, &proj->misc_text) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "SetDefaults miscText intern Projectile.cs 9159");
-    if (tr_tick_sim_intern(sim, "", 0, &proj->name_override) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "SetDefaults nameOverride intern Projectile.cs 9159");
+    /* SetDefaults leaves nameOverride at the constructor null. Projectile.cs 630-670. */
+    proj->name_override = -1;
     return TR_TICK_OK;
 }
 
@@ -261,7 +262,10 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     proj->velocity.y = vy;
     proj->damage = damage;
     proj->knock_back = knock_back;
+    /* ApplyStatsFromSource first assignment. Projectile.TML.cs 121. */
+    proj->original_damage = damage;
     proj->identity = num;
+    /* SetDefaults does not assign whoAmI; the pool slot keeps its index. */
     proj->who_am_i = num;
     proj->gfx_off_y = 0.0f;
     proj->step_speed = 1.0f;
