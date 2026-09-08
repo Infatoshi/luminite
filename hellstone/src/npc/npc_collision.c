@@ -219,6 +219,9 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* Sand sharks fall through platforms. NPC.cs 75853-75854. */
     if (type >= 542 && type <= 545)
         return 1;
+    /* aiStyle 107 walkers fall through when directionY == 1. NPC.cs 75856. */
+    if (npc->ai_style == 107 && npc->direction_y == 1)
+        return 1;
     return 0;
 }
 
