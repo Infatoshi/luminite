@@ -1441,3 +1441,81 @@ styles 39, 40, 66, 114 and projectile styles 8, 17, 18, the day-surface
 spawn table for the long tapes, and the drunk-world and for-the-worthy
 secret seeds (drunk has 32, 43, 45, 47, 48, 66, 69, 70 exact in isolation
 and is chasing a pass 32 frame mismatch on the serial prefix).
+
+## 2026-09-08 (night): waves 21 to 26, long tapes past tick 3000
+
+Promoted e48bca1 (wave 21), e0e71a1 (22), fb624e5 (23), 4f79265 (24),
+42bb5c3 (25) and 0914d64 (26). Each went through the same independent gate
+run in the integrator tree before the cherry-pick onto canonical: every
+tick-accept lane target from `ls tick/*.mk`, the seven step confs,
+tick-rewrite-check, both tape targets, tables-check, the standard isolated
+passes, the full test suite, and the serial prefix [0,107) on all five
+worlds. From wave 26 on the gate script includes tick-accept-tape-e2; the
+wave 22 to 25 scripts had excluded every target with "tape" in its name,
+so the tape-e2 type B confs were only covered by the integrator's own run
+during those waves. Promotion is scripted: a detached job waits for the gate
+log, requires zero FAIL lines outside the known tape-e0 stop, all four
+non-standard prefixes PASS and the expected lane-target count, then
+cherry-picks the candidate range, reruns the test suite on canonical and
+pushes.
+
+Tick (type B). NPC AI styles landed, by wave: 21 adds 9 (spell
+projectiles), 18 (jellyfish), 26 (charging runners); 22 adds 66 (critter
+worms), 114 (dragonflies); 23 adds 39 (tortoises), 40 (wall spiders); 24
+adds 17 (vultures), 19 (antlions), 23 (flying weapons); 25 adds 25 (mimics),
+44 (flying fish), 65 (butterflies), 68 (ducks); 26 adds 38 (snowmen), 64
+(fireflies), 67 (snails). Projectile AI styles: 21 adds 16 (explosives);
+22 adds 17 (grave markers), 29 (gem bolts); 23 adds 8 (bouncing balls), 18
+(sickles); 24 adds 21 (harp notes), 22 (frost blocks), 23 (flame streams);
+25 adds 25 (boulders), 27 (beams), 28 (cold bolts); 26 adds 4 (Vilethorn),
+31 (Clentaminator sprays), 33 (flares), 34 (fireworks), 36 (small flying).
+Wave 21 also landed the Player.UpdateBuffs, life regen, mana regen and
+immunity sub-phases (the player-buffs lane). The wave 26 gate ran 58 lane
+targets; the slowest conf took 2.3 s wall with the host at load 11, the
+rest stayed under 2 s.
+
+Tick (type E). Wave 22 landed the day-surface spawn table (NPC.cs 63862),
+the net-id recenter and the UpdateWorld growth paths from the tape-e2 lane:
+walk-right-256 and jump-256 are exact at about 36 ticks per second and
+idle-4096 matches through tick 569, stopping at tick 570 where the world
+phase draws 258 Main.rand values against the oracle's 260. The lane has
+since committed f9c4f38 in its tree (WorldGen.KillTile drops through
+GetItemDrops, Item.NewItem_Inner, cattail, alchemy plant and sea oat growth
+through the full KillTile, hanging moss as TileID.Sets.Stone, NPC AI 115):
+with it idle-4096 matches the Main.rand draw count and state through tick
+3144 and misses the root digest there, the first digest checkpoint after
+cattails drop glowing mushrooms at tick 3137. That commit is queued for the
+wave 29 integrator; the lane is on the tick 3144 state miss. Speed is about
+33 ticks per second for 3144 ticks; the 10 s budget for 4096 ticks in
+GOAL.md section 7 is not measured yet.
+
+Worldgen secret seeds. for-the-worthy has 106 of 107 passes exact in
+isolation; pass 98 (settle liquids again) is 11 draws short (69934 against
+69945). Seven lane runs plus an Opus 5 audit with the oracle's per-draw
+stack frames narrowed it: native is bit-identical through draw 1462, the
+first divergence is a self-healing six-draw transposition where the oracle
+places the obsidian merge at (1408,667) before four Liquid.Update averaging
+cells and native after them, and both cells were appended to Main.liquid[]
+in the same UpdateLiquid window (draw 947), so the miss is queue slot order
+inside one window, not a liquid value or tile difference. The audit found
+Liquid.Update, UpdateLiquid, AddWater, DelWater, LiquidBuffer, LiquidCheck
+and LavaCheck faithful line for line and left one gate-neutral fix in the
+lane tree (tr_worldgen_solid_tile reads runtime tileSolidTop like
+WorldGen.SolidTile). The lane now builds a private copy of the oracle to
+log the queue per cell. drunk is exact on every isolated pass except 98 and
+serial through 97; it waits for the worthy fix.
+
+Harness. Three tick lanes extended the C# harness in place after 0047:
+proj-style26 (pet flags from buffs 40, 41, 42, 45 after AddBuff,
+`projectile.timeLeft` on slot 0 and its KnownConfigKeys entry), proj-style62
+(minion flags from buffs 125, 126, 139, 140, 182, and LuminiteTickStep.cs
+resetting DamageType and damage class data after restore so GetTotalDamage
+does not throw) and proj-style124 (pet flags from buffs 190, 285, 291, 298,
+299, 301, 328). Their fixture manifests record tick_source_sha256 1b30af3a,
+746c0d17 and 34eeef1f. A strip-0048 lane will capture live minus 0047 once
+the spear lane, which may add `player.itemAnimation`, finishes.
+
+In flight: wave 27 (NPC styles 10, 41, 50, 115; projectile styles 45, 48,
+113) under its gate run; wave 28 (NPC styles 74, 85, 103, 112; projectile
+styles 26, 62, 84, 124) integrating; lanes for NPC styles 0 and 116 and
+projectile styles 9 and 19; tape-e2 on idle-4096; worthy pass 98.
