@@ -215,6 +215,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_053(sim, proj);
     if (proj->ai_style == 62)
         return tr_projectile_ai_style_062(sim, proj);
+    if (proj->ai_style == 67)
+        return tr_projectile_ai_style_067(sim, proj);
     if (proj->ai_style == 75)
         return tr_projectile_ai_style_075(sim, proj);
     if (proj->ai_style == 84)
@@ -2020,6 +2022,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style33_supported_type(proj->type)
                && !tr_projectile_style48_supported_type(proj->type)
                && !tr_projectile_style62_supported_type(proj->type)
+               && !tr_projectile_style67_supported_type(proj->type)
                && !tr_projectile_style99_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
@@ -2086,6 +2089,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style50_supported_type(proj->type)
                    && !tr_projectile_style53_supported_type(proj->type)
                    && !tr_projectile_style62_supported_type(proj->type)
+                   && !tr_projectile_style67_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)

@@ -451,6 +451,14 @@ int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t 
 int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 67 (ProjAIStyleID.CommonFollow).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=67
+ * method=AI_067_FreakingPirates. Projectile.cs 22936-22937 and body
+ * 34997-36038. This lane names Pirate Minion 393, 394, and 395.
+ */
+int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 75 (ProjAIStyleID.HeldProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=75
  * method=AI_075. Projectile.cs 23365-23366 and body 47434-48510.
