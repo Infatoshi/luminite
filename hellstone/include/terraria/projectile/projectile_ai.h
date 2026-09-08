@@ -153,6 +153,15 @@ int tr_projectile_ai_style_018(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_019(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 20 (drills and chainsaws).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=20
+ * method=inline. Projectile.cs 18939-19021.
+ * This lane names Copper Drill (57), Mythril Drill / chainsaw (60),
+ * Hamdrax (107), and the other census types that share the held-tool body.
+ */
+int tr_projectile_ai_style_020(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 21 (ProjAIStyleID.MusicNote).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=21
  * method=inline. Projectile.cs 19022-19036, OnTileCollide 14905-14910,
