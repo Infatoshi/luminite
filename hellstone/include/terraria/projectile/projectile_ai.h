@@ -612,6 +612,16 @@ int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 80 (Martian rocket).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=80
+ * method=inline. Projectile.cs 23591-23674 and Kill 53313-53343.
+ * This lane names Martian Rocket (448).
+ */
+int tr_projectile_ai_style_080(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_080_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 84 (ProjAIStyleID.ThickLaser).
  * Census ai_styles.json projectile style=84 method=inline.
  * Projectile.cs 23963-24321. This lane names Charged Blaster laser (461),
