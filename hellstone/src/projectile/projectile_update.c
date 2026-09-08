@@ -257,6 +257,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_086(sim, proj);
     if (proj->ai_style == 93)
         return tr_projectile_ai_style_093(sim, proj);
+    if (proj->ai_style == 96)
+        return tr_projectile_ai_style_096(sim, proj);
     if (proj->ai_style == 99)
         return tr_projectile_ai_style_099(sim, proj);
     if (proj->ai_style == 113)
@@ -2253,6 +2255,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style63_supported_type(proj->type)
                && !tr_projectile_style67_supported_type(proj->type)
                && !tr_projectile_style71_supported_type(proj->type)
+               && !tr_projectile_style96_supported_type(proj->type)
                && !tr_projectile_style99_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
@@ -2337,6 +2340,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style86_supported_type(proj->type)
                    && !tr_projectile_style93_supported_type(proj->type)
+                   && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
@@ -3337,6 +3341,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->alpha = 255;
                 proj->time_left = 3;
                 proj->net_update = 1;
+            } else if (proj->ai_style == 96) {
+                rc = tr_projectile_ai_style_096_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->ai_style == 99) {
                 rc = tr_projectile_ai_style_099_on_tile_collide(sim, proj,
                                                                 last_velocity);

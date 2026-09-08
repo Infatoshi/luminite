@@ -651,6 +651,15 @@ int tr_projectile_ai_style_093_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 int tr_projectile_ai_style_093_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+ * VanillaAI dispatch for aiStyle 96 (ProjAIStyleID.IchorSplash).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=96
+ * method=inline. Projectile.cs 25256-25280 and OnTileCollide 14692-14699.
+ * This lane names Ichor Splash (524).
+ */
+int tr_projectile_ai_style_096(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_096_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
 
 /*
  * VanillaAI dispatch for aiStyle 99 (ProjAIStyleID.Yoyo).
