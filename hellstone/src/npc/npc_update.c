@@ -1212,6 +1212,18 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->old_pos[0].y = npc->position.y + npc->net_offset.y;
         return TR_TICK_OK;
     }
+    if (num == 7) {
+        int32_t i;
+        /* UpdateNPC_UpdateTrails mode 7. NPC.cs 74100-74108. */
+        for (i = 9; i > 0; i--) {
+            npc->old_pos[i] = npc->old_pos[i - 1];
+            npc->old_rot[i] = npc->old_rot[i - 1];
+        }
+        npc->old_pos[0].x = npc->position.x + npc->net_offset.x;
+        npc->old_pos[0].y = npc->position.y + npc->net_offset.y;
+        npc->old_rot[0] = npc->rotation;
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented UpdateNPC_UpdateTrails NPC.cs 74022");
 }
@@ -1438,6 +1450,10 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             /* IdleSounds. NPC.cs 73563-73564. PlaySound is presentation. */
             if (tr_rng_next_max(&sim->main_rand, 600, 73563u) == 0)
                 (void)tr_rng_next_range(&sim->main_rand, 57, 59, 73564u);
+        } else if (t == 388) {
+            /* IdleSounds. NPC.cs 73571-73572. PlaySound is presentation. */
+            if (tr_rng_next_max(&sim->main_rand, 700, 73571u) == 0)
+                (void)tr_rng_next_range(&sim->main_rand, 66, 69, 73572u);
         } else if (t == 239 || t == 240 || t == 198 || t == 199 || t == 258
             || t == 389 || t == 471 || t == 482 || t == 508 || t == 524
             || t == 525 || t == 526 || t == 527 || t == 580 || t == 582
@@ -1511,6 +1527,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_067(sim, npc);
     else if (npc->ai_style == 68)
         rc = tr_npc_ai_style_068(sim, npc);
+    else if (npc->ai_style == 74)
+        rc = tr_npc_ai_style_074(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_ai_style_103(sim, npc);
     else if (npc->ai_style == 112)
@@ -1673,6 +1691,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style67(sim, npc);
     else if (npc->ai_style == 68)
         rc = tr_npc_find_frame_style68(sim, npc);
+    else if (npc->ai_style == 74)
+        rc = tr_npc_find_frame_style74(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_find_frame_style103(sim, npc);
     else if (npc->ai_style == 112)
@@ -1771,6 +1791,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style67_supported_type(npc->type) && npc->ai_style == 67)
         return update_inner(sim, npc, slot);
     if (tr_npc_style68_supported_type(npc->type) && npc->ai_style == 68)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style74_supported_type(npc->type) && npc->ai_style == 74)
         return update_inner(sim, npc, slot);
     if (tr_npc_style103_supported_type(npc->type) && npc->ai_style == 103)
         return update_inner(sim, npc, slot);
