@@ -1022,6 +1022,12 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* Worm heads stay active. NPC.cs 59271-59289. */
         if (npc->type == 7)
             flag2 = 1;
+        /* Martian Probe. NPC.cs 59290-59294. */
+        if (npc->type == 399) {
+            if (npc->ai[0] == 2.0f || npc->ai[0] == 1.0f)
+                npc->time_left = sim->world.npc_active_time;
+            flag2 = 1;
+        }
     }
     if (flag)
         return TR_TICK_OK;
@@ -1609,6 +1615,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_073(sim, npc);
     else if (npc->ai_style == 74)
         rc = tr_npc_ai_style_074(sim, npc);
+    else if (npc->ai_style == 80)
+        rc = tr_npc_ai_style_080(sim, npc);
     else if (npc->ai_style == 85)
         rc = tr_npc_ai_style_085(sim, npc);
     else if (npc->ai_style == 91)
@@ -1813,6 +1821,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style73(sim, npc);
     else if (npc->ai_style == 74)
         rc = tr_npc_find_frame_style74(sim, npc);
+    else if (npc->ai_style == 80)
+        rc = tr_npc_find_frame_style80(sim, npc);
     else if (npc->ai_style == 85)
         rc = tr_npc_find_frame_style85(sim, npc);
     else if (npc->ai_style == 91)
@@ -1951,6 +1961,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style73_supported_type(npc->type) && npc->ai_style == 73)
         return update_inner(sim, npc, slot);
     if (tr_npc_style74_supported_type(npc->type) && npc->ai_style == 74)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style80_supported_type(npc->type) && npc->ai_style == 80)
         return update_inner(sim, npc, slot);
     if (tr_npc_style85_supported_type(npc->type) && npc->ai_style == 85)
         return update_inner(sim, npc, slot);

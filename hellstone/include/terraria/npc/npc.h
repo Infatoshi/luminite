@@ -43,7 +43,8 @@
  * aiStyle 67 snails (types 359, 360, 655). Lane npc_style68 owns
  * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style73 owns
  * aiStyle 73 Tesla Turret (type 387). Lane npc_style74 owns
- * aiStyle 74 corites (types 388, 418). Lane npc_style85 owns
+ * aiStyle 74 corites (types 388, 418). Lane npc_style80 owns
+ * aiStyle 80 Martian Probe (type 399). Lane npc_style85 owns
  * aiStyle 85 star cells (types 405, 421, 467). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style103 owns
  * aiStyle 103 sand sharks (types 542-545). Lane npc_style107 owns
@@ -144,6 +145,8 @@ int tr_npc_style68_supported_type(int32_t type);
 int tr_npc_style73_supported_type(int32_t type);
 
 int tr_npc_style74_supported_type(int32_t type);
+
+int tr_npc_style80_supported_type(int32_t type);
 
 int tr_npc_style85_supported_type(int32_t type);
 
@@ -262,6 +265,8 @@ int tr_npc_find_frame_style68(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style73(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style74(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style80(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style85(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
