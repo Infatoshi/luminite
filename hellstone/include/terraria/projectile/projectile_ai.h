@@ -480,6 +480,16 @@ int tr_projectile_ai_style_053(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 55 (ProjAIStyleID.FlamingJack).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=55
+ * method=inline. Projectile.cs 21897-21961 and Kill 55210-55220.
+ * This lane names Flaming Jack (321).
+ */
+int tr_projectile_ai_style_055(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_055_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 59 (Spectre Wrath bolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=59
  * method=inline. Projectile.cs 22036-22092.
