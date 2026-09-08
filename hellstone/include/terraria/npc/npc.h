@@ -32,7 +32,8 @@
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
  * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane npc_style41 owns
  * aiStyle 41 herplings and derplings. Lane npc_style44 owns
- * aiStyle 44 (flying fish). Lane npc_style50 owns
+ * aiStyle 44 (flying fish). Lane npc_style49 owns
+ * aiStyle 49 Angry Nimbus (type 250). Lane npc_style50 owns
  * aiStyle 50 spores (types 261, 265). Lane npc_style62 owns
  * aiStyle 62 Elf Copter (type 347). Lane npc_style63 owns
  * aiStyle 63 Flocko (type 352). Lane npc_style64 owns
@@ -119,6 +120,8 @@ int tr_npc_style40_supported_type(int32_t type);
 int tr_npc_style41_supported_type(int32_t type);
 
 int tr_npc_style44_supported_type(int32_t type);
+
+int tr_npc_style49_supported_type(int32_t type);
 
 int tr_npc_style50_supported_type(int32_t type);
 
@@ -231,6 +234,8 @@ int tr_npc_find_frame_style40(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style41(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style44(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style49(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style50(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

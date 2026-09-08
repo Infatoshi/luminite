@@ -197,6 +197,9 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* aiStyle 44 flying fish fall through platforms. NPC.cs 75808-75809. */
     if (npc->ai_style == 44)
         return 1;
+    /* aiStyle 49 Angry Nimbus falls through platforms. NPC.cs 75820-75821. */
+    if (npc->ai_style == 49)
+        return 1;
     /* Star Cell / Mini Star Cell / Deadly Sphere. NPC.cs 75811-75812, 75865-75866. */
     if (type == 467 || type == 405 || type == 406)
         return 1;
