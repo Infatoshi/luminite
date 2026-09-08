@@ -603,6 +603,19 @@ int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_086(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 93 (Nail).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=93
+ * method=inline. Projectile.cs 25103-25156, OnTileCollide 14700-14710,
+ * Kill 55396-55429. This lane names Nail (514).
+ */
+int tr_projectile_ai_style_093(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_093_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_ai_style_093_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 99 (ProjAIStyleID.Yoyo).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=99
  * method=AI_099_2. Projectile.cs 25383-25384 and body 48749-48997.

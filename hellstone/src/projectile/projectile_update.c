@@ -247,6 +247,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_084(sim, proj);
     if (proj->ai_style == 86)
         return tr_projectile_ai_style_086(sim, proj);
+    if (proj->ai_style == 93)
+        return tr_projectile_ai_style_093(sim, proj);
     if (proj->ai_style == 99)
         return tr_projectile_ai_style_099(sim, proj);
     if (proj->ai_style == 113)
@@ -2176,6 +2178,19 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
+    } else if (tr_projectile_style93_supported_type(proj->type)) {
+        /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
+        rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->owner == sim->world.my_player) {
+            proj->penetrate = -1;
+            tr_projectile_resize(proj, 112, 112);
+            proj->ai[0] = 2.0f;
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (tr_projectile_style58_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
          * arm. SoundEngine is skipped under Main.dedServ. */
@@ -2299,6 +2314,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style71_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style86_supported_type(proj->type)
+                   && !tr_projectile_style93_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
@@ -2768,6 +2784,9 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * type 615 is not and still runs CutTiles. */
     if (proj->type == 460)
         return TR_TICK_OK;
+    /* Projectile.cs 10188. Stuck nail (ai[0] != 0 and != 2) cannot damage. */
+    if (proj->ai_style == 93 && proj->ai[0] != 0.0f && proj->ai[0] != 2.0f)
+        return TR_TICK_OK;
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
         rc = bombs_hurt_players(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2950,6 +2969,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13787-13789. Type 706 shares this 10x10 box. */
             override_width = 10;
             override_height = 10;
+        } else if (proj->type == 514) {
+            /* Projectile.cs 13799-13802. Nail uses a 4x4 collide box. */
+            override_width = 4;
+            override_height = 4;
         } else if (proj->ai_style == 18) {
             /* Projectile.cs 13807-13809. Type 274 is tileCollide=false. */
             override_width = proj->width - 36;
@@ -3299,6 +3322,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->ai_style == 93) {
+                rc = tr_projectile_ai_style_093_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->ai_style == 54
                 || proj->ai_style == 61
                 || proj->ai_style == 69 || proj->ai_style == 109) {
@@ -3325,6 +3353,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 "unimplemented UpdatePosition aiStyle Projectile.cs 15238");
     } else if (proj->ai_style == 7 && proj->ai[0] == 2.0f) {
         /* Latched grappling hook skips velocity add. Projectile.cs 15238. */
+    } else if (proj->ai_style == 93 && proj->ai[0] < 0.0f) {
+        /* Stuck nail follows the NPC; skip velocity add. Projectile.cs 15238. */
     } else if (proj->wet) {
         proj->position.x += wet_velocity.x;
         proj->position.y += wet_velocity.y;
