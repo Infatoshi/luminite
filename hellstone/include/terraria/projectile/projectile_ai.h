@@ -1066,5 +1066,12 @@ int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_184(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_184_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 169 (ProjAIStyleID.EnchantedDagger).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=169
+ * method=AI_169_Smolstars. Projectile.cs 28740-28742 and body 32646-32768.
+ * This lane names Enchanted Dagger / Smolstar (864).
+ */
+int tr_projectile_ai_style_169(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
