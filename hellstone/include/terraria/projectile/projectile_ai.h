@@ -121,6 +121,15 @@ int tr_projectile_ai_style_017_on_tile_collide(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_018(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 19 (ProjAIStyleID.Spear).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=19
+ * method=AI_019_Spears. Projectile.cs 18936-18939 and body 32770-33011.
+ * This lane names Spear (46), Trident (49), Dark Lance (64), and the other
+ * census spear types. Unknown types fail closed.
+ */
+int tr_projectile_ai_style_019(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 21 (ProjAIStyleID.MusicNote).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=21
  * method=inline. Projectile.cs 19022-19036, OnTileCollide 14905-14910,

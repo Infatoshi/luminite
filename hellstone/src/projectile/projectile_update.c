@@ -147,6 +147,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_017(sim, proj);
     if (proj->ai_style == 18)
         return tr_projectile_ai_style_018(sim, proj);
+    if (proj->ai_style == 19)
+        return tr_projectile_ai_style_019(sim, proj);
     if (proj->ai_style == 21)
         return tr_projectile_ai_style_021(sim, proj);
     if (proj->ai_style == 22)
@@ -1785,6 +1787,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = kill_style18_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style19_supported_type(proj->type)) {
+        /* Projectile.Kill has no spear visual arm for the census types.
+         * SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style21_supported_type(proj->type)) {
         rc = tr_projectile_style21_kill_visual(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1880,6 +1885,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style16_supported_type(proj->type)
                    && !tr_projectile_style17_supported_type(proj->type)
                    && !tr_projectile_style18_supported_type(proj->type)
+                   && !tr_projectile_style19_supported_type(proj->type)
                    && !tr_projectile_style21_supported_type(proj->type)
                    && !tr_projectile_style23_supported_type(proj->type)
                    && !tr_projectile_style25_supported_type(proj->type)
