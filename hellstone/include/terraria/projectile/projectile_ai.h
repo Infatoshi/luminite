@@ -947,4 +947,16 @@ int tr_projectile_ai_style_189(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 152 (ProjAIStyleID.SuperStarBeam).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=152
+ * method=AI_152_SuperStarSlash. Projectile.cs 28690-28691 and body
+ * 16509-16591. Kill 54463-54469.
+ * This lane names Super Star Cannon beam (729). Types 976 and 977 fail
+ * closed.
+ */
+int tr_projectile_ai_style_152(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_152_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif
