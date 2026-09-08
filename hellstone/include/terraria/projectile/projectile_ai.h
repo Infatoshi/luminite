@@ -237,4 +237,15 @@ int tr_projectile_ai_style_048_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
 
+/*
+ * VanillaAI dispatch for aiStyle 113 (ProjAIStyleID.StickProjectile).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=113
+ * method=inline. Projectile.cs 26543-26685 and Kill 53626-53662 / 51855-51862.
+ * This lane names Bone Javelin (598), Bone Thrower javelin (614), Daybreak
+ * (636), 971, and 975.
+ */
+int tr_projectile_ai_style_113(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif
