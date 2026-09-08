@@ -2031,7 +2031,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             /* Projectile.cs 57362. Beach Ball item 859. */
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                                tr_f32_to_i32(proj->position.y),
-                               proj->width, proj->height, 859);
+                               proj->width, proj->height, 859, 1, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
