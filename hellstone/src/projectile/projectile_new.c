@@ -13,8 +13,9 @@ int tr_projectile_new_supported_type(int32_t type)
 {
     /* AI_008 casters 24/32 spawn spell NPCs, not projectiles.
      * AI_019 Antlion fires Sand Ball (type 31). Projectile.cs 979.
-     * AI_004 Vilethorn grows segments through NewProjectile. */
-    if (type == 31)
+     * AI_004 Vilethorn grows segments through NewProjectile.
+     * AI_038 snowmen fire 109 (SnowBallHostile) and 110 (BulletDeadeye). */
+    if (type == 31 || type == 109 || type == 110)
         return 1;
     return tr_projectile_style4_supported_type(type);
 }

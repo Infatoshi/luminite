@@ -24,6 +24,7 @@
  * weapons. Lane npc_style24 owns aiStyle 24 birds.
  * Lane npc_style25 owns aiStyle 25 mimics.
  * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane
+ * npc_style38 owns aiStyle 38 (snowmen 143/144/145). Lane
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
  * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane npc_style44 owns
  * aiStyle 44 (flying fish). Lane npc_style64 owns
@@ -75,6 +76,8 @@ int tr_npc_style24_supported_type(int32_t type);
 int tr_npc_style25_supported_type(int32_t type);
 
 int tr_npc_style26_supported_type(int32_t type);
+
+int tr_npc_style38_supported_type(int32_t type);
 
 int tr_npc_style39_supported_type(int32_t type);
 
@@ -141,6 +144,8 @@ int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style25(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style38(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style39(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
