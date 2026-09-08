@@ -850,6 +850,14 @@ int tr_projectile_ai_style_159(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Golf Ball 721 and dyed balls 739-752.
  */
 int tr_projectile_ai_style_149(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 145 (ProjAIStyleID.WisdomWhirlwind).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=145
+ * method=AI_145_BookStaffStorm. Projectile.cs 28669-28670 and body
+ * 50472-50595. Kill sound stop at 51356-51361.
+ * This lane names Book Staff whirlwind (704).
+ */
+int tr_projectile_ai_style_145(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
