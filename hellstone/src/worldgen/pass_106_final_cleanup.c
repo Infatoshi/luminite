@@ -1977,9 +1977,9 @@ static int finish_drunk_gen(tr_worldgen_sim_t *sim)
             if (active_at(w, id)
                 && (tr_tile_sets_main_tile_dungeon((int32_t)type)
                     || tr_tile_sets_cracked_bricks((int32_t)type)))
-                set_tile_color(w, id, (uint32_t)color);
+                set_tile_color(w, id, (uint8_t)color);
             if (tr_wall_sets_main_wall_dungeon((int32_t)w->wall_type[id]))
-                set_wall_color(w, id, (uint32_t)TR_P106_DRUNK_WALL_PAINT);
+                set_wall_color(w, id, (uint8_t)TR_P106_DRUNK_WALL_PAINT);
             /* WorldGen.cs 15143-15166: type 60 / 226 / 137 only when active.
              * 15168 wall 87 paint is outside that block, including empty cells. */
             if (active_at(w, id)) {
@@ -2008,10 +2008,10 @@ static int finish_drunk_gen(tr_worldgen_sim_t *sim)
                         flag2 = 1;
                 }
                 if (flag2)
-                    set_tile_color(w, id, (uint32_t)b);
+                    set_tile_color(w, id, b);
             }
             if (w->wall_type[id] == 87u)
-                set_wall_color(w, id, (uint32_t)b);
+                set_wall_color(w, id, b);
         }
     }
     if (sim->chests == NULL)

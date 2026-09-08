@@ -1435,8 +1435,6 @@ static int place_trap_type0(tr_worldgen_sim_t *sim,
     int32_t num23;
     int32_t num24;
     int32_t num25;
-    int flag = 0;
-    int flag2 = 0;
     int flag5 = 0;
     int flag6 = 0;
     int32_t num26;
