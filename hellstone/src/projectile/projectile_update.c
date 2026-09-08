@@ -265,6 +265,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_086(sim, proj);
     if (proj->ai_style == 87)
         return tr_projectile_ai_style_087(sim, proj);
+    if (proj->ai_style == 91)
+        return tr_projectile_ai_style_091(sim, proj);
     if (proj->ai_style == 93)
         return tr_projectile_ai_style_093(sim, proj);
     if (proj->ai_style == 95)
@@ -2254,6 +2256,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_style76_kill_mount(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style91_supported_type(proj->type)) {
+        /* No type-496 Kill visual body. Sound skipped under dedServ. */
     } else if (tr_projectile_style93_supported_type(proj->type)) {
         /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
         rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
@@ -2389,6 +2393,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)) {
+                   && !tr_projectile_style91_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -3026,7 +3031,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || proj->type == 481 || proj->type == 523 || proj->type == 598
             || proj->type == 636
             || proj->type == 867 || proj->type == 971 || proj->type == 975
-            || proj->type == 1000) {
+            || proj->type == 1000 || proj->type == 496) {
             /* Projectile.cs 13795-13836. Collision hitbox override. */
             override_width = 10;
             override_height = 10;
@@ -3396,6 +3401,27 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 496) {
+                /* Projectile.cs 14645-14658. Bounce when the clipped axis is
+                 * under 1; otherwise Kill. Kill does not skip the other axis. */
+                if (proj->velocity.x != last_velocity.x) {
+                    if (fabsf(proj->velocity.x) < 1.0f)
+                        proj->velocity.x = 0.0f - last_velocity.x;
+                    else {
+                        rc = tr_projectile_kill(sim, proj);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+                if (proj->velocity.y != last_velocity.y) {
+                    if (fabsf(proj->velocity.y) < 1.0f)
+                        proj->velocity.y = 0.0f - last_velocity.y;
+                    else {
+                        rc = tr_projectile_kill(sim, proj);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
             } else if (proj->ai_style == 54
                 || proj->ai_style == 61
                 || proj->ai_style == 68

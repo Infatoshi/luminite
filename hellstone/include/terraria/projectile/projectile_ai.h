@@ -689,6 +689,14 @@ int tr_projectile_ai_style_086(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_087(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 91 (ProjAIStyleID.ShadowFlame).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=91
+ * method=inline. Projectile.cs 24951-24990.
+ * This lane names Shadowflame (496). Unknown types fail closed.
+ */
+int tr_projectile_ai_style_091(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 93 (Nail).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=93
  * method=inline. Projectile.cs 25103-25156, OnTileCollide 14700-14710,
