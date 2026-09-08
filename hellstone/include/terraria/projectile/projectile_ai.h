@@ -74,6 +74,20 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 15 (ProjAIStyleID.Flail).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=15
+ * method=AI_015_Flails. Projectile.cs 18854-18856, body 30990-31318,
+ * HandleMovementCollision 30925-30981.
+ * This lane names Ball O' Hurt (25), Blue Moon (26), Sunfury (35),
+ * Dao of Pow (63), Flower Pow (154), Flairon (247), Solar Eruption (757),
+ * and Cool Whip (947, 948).
+ */
+int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_015_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 8 (ProjAIStyleID.Bounce).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=8
  * method=inline. Projectile.cs 18031-18116 and OnTileCollide 14985-15014.
