@@ -858,6 +858,13 @@ int tr_projectile_ai_style_149(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Book Staff whirlwind (704).
  */
 int tr_projectile_ai_style_145(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 155 (ProjAIStyleID.SnakeCoil).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=155
+ * method=AI_155_MysticSnakeCoil. Projectile.cs 28698-28700 and body
+ * 36530-36680. This lane names Mystic Snake Coil (754).
+ */
+int tr_projectile_ai_style_155(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
