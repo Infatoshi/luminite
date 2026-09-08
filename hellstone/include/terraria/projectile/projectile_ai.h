@@ -54,6 +54,15 @@ int tr_projectile_ai_style_004(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 7 (ProjAIStyleID.Hook).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=7
+ * method=AI_007_GrapplingHooks. Projectile.cs 18027-18029 and body
+ * 36931-37241. This lane names Grappling Hook (13), Ivy Whip (32), Dual
+ * Hook (73), and the other census hook types that share the same body.
+ */
+int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 14 (ProjAIStyleID.GroundProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=14
  * method=inline. Projectile.cs 18420-18853 and OnTileCollide 15022-15089.
