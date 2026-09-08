@@ -145,6 +145,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_018(sim, proj);
     if (proj->ai_style == 21)
         return tr_projectile_ai_style_021(sim, proj);
+    if (proj->ai_style == 22)
+        return tr_projectile_ai_style_022(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1497,6 +1499,25 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_style21_kill_visual(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 80) {
+        /* Projectile.cs 54701-54716. Sound skipped under dedServ. */
+        if (proj->ai[0] >= 0.0f) {
+            if (dust_on_screen(sim, proj->position)) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54705");
+            }
+            /* 10 culled NewDust calls; no RNG and no extra writes. */
+        }
+        {
+            int32_t tx = tr_f32_to_i32(proj->position.x) / 16;
+            int32_t ty = tr_f32_to_i32(proj->position.y) / 16;
+            if (tile_in_world(&sim->ck->world, tx, ty)
+                && tile_active_at(&sim->ck->world, tx, ty)
+                && tile_type_at(&sim->ck->world, tx, ty) == 127) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Kill KillTile 127 Projectile.cs 54715");
+            }
+        }
     } else if (tr_projectile_style29_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_029_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1518,7 +1539,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
-                   && proj->type != 24 && proj->type != 50
+                   && proj->type != 24 && proj->type != 50 && proj->type != 80
                    && !tr_projectile_style3_supported_type(proj->type)
                    && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
@@ -2305,9 +2326,19 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                     "unimplemented wet type 2 Projectile.cs 13126");
         }
     }
-    if (proj->type == 34 || proj->type == 80) {
+    if (proj->type == 34) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented wet type Projectile.cs 13132");
+    }
+    if (proj->type == 80) {
+        /* Projectile.cs 13140-13145. */
+        flag2 = 0;
+        proj->wet = 0;
+        if (flag && proj->ai[0] >= 0.0f) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (flag2) {
         if (proj->type != 155 && proj->wet_count == 0 && !proj->wet) {

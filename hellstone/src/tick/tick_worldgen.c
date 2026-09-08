@@ -348,12 +348,15 @@ int tr_tick_plant_dye(tr_tick_sim_t *sim, int32_t i, int32_t j, int exotic)
     return map_rc(sim, rc, 52799, "plantDye", i, j);
 }
 
-int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
-                       int mute, int forced, int32_t plr, int32_t style)
+int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                              int32_t type, int mute, int forced, int32_t plr,
+                              int32_t style, int *placed)
 {
     int rc;
     int attached_here = 0;
 
+    if (placed)
+        *placed = 0;
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -371,7 +374,16 @@ int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
         tr_tick_wg_detach(sim);
     if (rc < 0)
         return map_rc(sim, rc, 42916, "PlaceTile", i, j);
+    if (placed)
+        *placed = rc ? 1 : 0;
     return TR_TICK_OK;
+}
+
+int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
+                       int mute, int forced, int32_t plr, int32_t style)
+{
+    return tr_tick_place_tile_result(sim, i, j, type, mute, forced, plr, style,
+                                     NULL);
 }
 
 static int oasis_plant_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
