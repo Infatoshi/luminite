@@ -63,6 +63,14 @@ int tr_projectile_ai_style_004(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 6 (ProjAIStyleID.Powder).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=6
+ * method=inline. Projectile.cs 17868-18027.
+ * This lane names Purification Powder (10) and Vile Powder (11).
+ */
+int tr_projectile_ai_style_006(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 7 (ProjAIStyleID.Hook).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=7
  * method=AI_007_GrapplingHooks. Projectile.cs 18027-18029 and body
