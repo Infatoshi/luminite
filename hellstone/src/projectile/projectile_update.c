@@ -221,6 +221,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_052(sim, proj);
     if (proj->ai_style == 53)
         return tr_projectile_ai_style_053(sim, proj);
+    if (proj->ai_style == 54)
+        return tr_projectile_ai_style_054(sim, proj);
     if (proj->ai_style == 55)
         return tr_projectile_ai_style_055(sim, proj);
     if (proj->ai_style == 57)
@@ -2154,6 +2156,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_style53_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style54_supported_type(proj->type)) {
+        /* Main.projPet[317]; Kill skips the visual arm. Projectile.cs 54307. */
     } else if (tr_projectile_style55_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_055_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2303,6 +2307,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style51_supported_type(proj->type)
                    && !tr_projectile_style52_supported_type(proj->type)
                    && !tr_projectile_style53_supported_type(proj->type)
+                   && !tr_projectile_style54_supported_type(proj->type)
                    && !tr_projectile_style55_supported_type(proj->type)
                    && !tr_projectile_style57_supported_type(proj->type)
                    && !tr_projectile_style59_supported_type(proj->type)
@@ -2918,6 +2923,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         if (proj->ai_style == 62 || proj->ai_style == 66 || proj->ai_style == 53)
             flag6 = (proj->ai_style != 53);
+        if (proj->type == 317)
+            flag6 = 1;
         if (proj->type == 9 || proj->type == 12 || proj->type == 15
             || proj->type == 13)
             flag6 = 0;
@@ -3159,7 +3166,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                         "unimplemented OnTileCollide type=%d Projectile.cs 14189",
                                         (int)proj->type);
             }
-            if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
+            if (proj->ai_style == 54) {
+                /* Projectile.cs 14401-14407, before the projPet skip at 14427. */
+                rc = tr_projectile_ai_style_054_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
                 /* Projectile.cs 14427: pets skip default OnTileCollide (no Kill). */
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
@@ -3327,8 +3340,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj->ai_style == 54
-                || proj->ai_style == 61
+            } else if (proj->ai_style == 61
                 || proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",

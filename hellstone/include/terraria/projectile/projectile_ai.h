@@ -480,6 +480,17 @@ int tr_projectile_ai_style_053(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 54 (raven minion).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=54
+ * method=inline. Projectile.cs 21726-21897 and OnTileCollide 14401-14407.
+ * This lane names Raven (317).
+ */
+int tr_projectile_ai_style_054(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_054_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 55 (ProjAIStyleID.FlamingJack).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=55
  * method=inline. Projectile.cs 21897-21961 and Kill 55210-55220.
