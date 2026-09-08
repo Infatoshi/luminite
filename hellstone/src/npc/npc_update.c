@@ -1446,6 +1446,10 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             /* IdleSounds. NPC.cs 73551-73552. PlaySound is presentation. */
             if (tr_rng_next_max(&sim->main_rand, 800, 73551u) == 0)
                 (void)tr_rng_next_range(&sim->main_rand, 44, 47, 73552u);
+        } else if (t == 467) {
+            /* IdleSounds. NPC.cs 73555-73556. PlaySound is presentation. */
+            if (tr_rng_next_max(&sim->main_rand, 700, 73555u) == 0)
+                (void)tr_rng_next_range(&sim->main_rand, 48, 50, 73556u);
         } else if (t == 496 || t == 497) {
             /* IdleSounds. NPC.cs 73563-73564. PlaySound is presentation. */
             if (tr_rng_next_max(&sim->main_rand, 600, 73563u) == 0)
@@ -1529,6 +1533,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_068(sim, npc);
     else if (npc->ai_style == 74)
         rc = tr_npc_ai_style_074(sim, npc);
+    else if (npc->ai_style == 85)
+        rc = tr_npc_ai_style_085(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_ai_style_103(sim, npc);
     else if (npc->ai_style == 112)
@@ -1693,6 +1699,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style68(sim, npc);
     else if (npc->ai_style == 74)
         rc = tr_npc_find_frame_style74(sim, npc);
+    else if (npc->ai_style == 85)
+        rc = tr_npc_find_frame_style85(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_find_frame_style103(sim, npc);
     else if (npc->ai_style == 112)
@@ -1793,6 +1801,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style68_supported_type(npc->type) && npc->ai_style == 68)
         return update_inner(sim, npc, slot);
     if (tr_npc_style74_supported_type(npc->type) && npc->ai_style == 74)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style85_supported_type(npc->type) && npc->ai_style == 85)
         return update_inner(sim, npc, slot);
     if (tr_npc_style103_supported_type(npc->type) && npc->ai_style == 103)
         return update_inner(sim, npc, slot);

@@ -197,6 +197,9 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* aiStyle 44 flying fish fall through platforms. NPC.cs 75808-75809. */
     if (npc->ai_style == 44)
         return 1;
+    /* Star Cell / Mini Star Cell / Deadly Sphere. NPC.cs 75811-75812, 75865-75866. */
+    if (type == 467 || type == 405 || type == 406)
+        return 1;
     /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
     if (npc->ai_style == 22)
         return 1;
@@ -594,6 +597,16 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     }
     npc->velocity.x = vel.x;
     npc->velocity.y = vel.y;
+    /* Collision_MoveStardustCell. NPC.cs 75639-75649. */
+    if (npc->type == 405 || npc->type == 406) {
+        if (npc->velocity.x != npc->old_velocity.x
+            || npc->velocity.y != npc->old_velocity.y) {
+            if (npc->velocity.x != 0.0f && npc->velocity.x != npc->old_velocity.x)
+                npc->velocity.x = (0.0f - npc->old_velocity.x) * 0.8f;
+            if (npc->velocity.y != 0.0f && npc->velocity.y != npc->old_velocity.y)
+                npc->velocity.y = (0.0f - npc->old_velocity.y) * 0.8f;
+        }
+    }
     if (npc->wet) {
         float slow;
         if (npc->shimmer_wet)
