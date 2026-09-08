@@ -284,8 +284,8 @@ int tr_worldgen_pass_081_guide(tr_worldgen_sim_t *sim)
     spawn_x = sim->spawn_tile_x;
     spawn_y = sim->spawn_tile_y;
 
-    /* WorldGen.cs:12090-12153 GenuineParty extras. Remix/drunk/notTheBees
-     * stay fail-closed above. GivenName overwrite after NewNPC does not draw. */
+    /* WorldGen.cs:12090-12153 GenuineParty extras. Remix/notTheBees stay
+     * fail-closed above. GivenName overwrite after NewNPC does not draw. */
     if (sim->identity.tenth_anniversary) {
         /* WorldGen.cs 12091-12092. PartyDaysOnCooldown is not in the schema. */
         sim->genuine_party = true;
@@ -324,6 +324,12 @@ int tr_worldgen_pass_081_guide(tr_worldgen_sim_t *sim)
             return rc;
         return TR_WG_OK;
     }
+
+    /* WorldGen.cs 12170-12177: drunk spawns Party Girl 208. */
+    if (sim->identity.drunk)
+        return spawn_town_npc(sim, spawn_x, spawn_y, TR_NPC_PARTY_GIRL,
+                              SITE_P81_PARTY_1, SITE_P81_PARTY_2,
+                              TR_PARTY_NAME_COUNT, 0);
 
     /* NPC.cs 65245: Main.getGoodWorld draws Main.rand.Next(3) even if Type
      * is not remapped. */

@@ -184,6 +184,17 @@ static void test_slot_selection_and_spawn(void)
     check_i32(sim.npcs[1].type, TR_NPC_GUIDE, "slot 1 type");
     check_i32(sim.npcs[1].who_am_i, 1, "slot 1 whoAmI");
 
+    /* WorldGen.cs 12170-12177: drunk spawns Party Girl 208. */
+    memset(&sim.npcs, 0, sizeof(sim.npcs));
+    sim.identity.drunk = true;
+    tr_rng_stream_init(&sim.gen_rand, TR_RNG_STREAM_GEN);
+    tr_rng_stream_seed(&sim.gen_rand, SEED);
+    rc = tr_worldgen_pass_081_guide(&sim);
+    check_i32(rc, TR_WG_OK, "drunk pass");
+    check_i32(sim.npcs[0].type, 208, "drunk party girl");
+    check_i32((int32_t)sim.gen_rand.draw_count, 2, "drunk draws 2");
+    sim.identity.drunk = false;
+
     /* Test overflow when all 200 slots are active */
     for (i = 0; i < 200; i++)
         sim.npcs[i].active = 1;
