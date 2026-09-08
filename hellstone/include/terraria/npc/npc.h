@@ -20,7 +20,8 @@
  * aiStyle 17 (perching birds). Lane npc_style18 owns
  * aiStyle 18 (jellyfish). Lane npc_style19 owns
  * aiStyle 19 (Antlion). Lane npc_style22 owns
- * aiStyle 22 (hovering fighters). Lane npc_style24 owns aiStyle 24 birds.
+ * aiStyle 22 (hovering fighters). Lane npc_style23 owns aiStyle 23 flying
+ * weapons. Lane npc_style24 owns aiStyle 24 birds.
  * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
  * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane
@@ -60,6 +61,8 @@ int tr_npc_style18_supported_type(int32_t type);
 int tr_npc_style19_supported_type(int32_t type);
 
 int tr_npc_style22_supported_type(int32_t type);
+
+int tr_npc_style23_supported_type(int32_t type);
 
 int tr_npc_style24_supported_type(int32_t type);
 
@@ -112,6 +115,8 @@ int tr_npc_find_frame_style18(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style19(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style23(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
