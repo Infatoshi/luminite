@@ -894,5 +894,12 @@ int tr_projectile_ai_style_163(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_147(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_147_explosion(tr_tick_sim_t *sim,
                                          tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 148 (star spawner).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=148
+ * method=AI_148_StarSpawner. Projectile.cs 28677-28679 and body 37418-37445.
+ * This lane names FallingStarAnimation (720).
+ */
+int tr_projectile_ai_style_148(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif

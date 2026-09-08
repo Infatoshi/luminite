@@ -331,6 +331,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_163(sim, proj);
     if (proj->ai_style == 147)
         return tr_projectile_ai_style_147(sim, proj);
+    if (proj->ai_style == 148)
+        return tr_projectile_ai_style_148(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2547,32 +2549,30 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
-    } else if (tr_projectile_style137_supported_type(proj->type)) {
-        /* No type-specific Kill visuals. Sound skipped under dedServ. */
-    } else if (tr_projectile_style138_supported_type(proj->type)) {
-        /* No type-specific Kill visuals. Sound skipped under Main.dedServ. */
-    } else if (tr_projectile_style157_supported_type(proj->type)) {
-        rc = tr_projectile_ai_style_157_kill_visuals(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (tr_projectile_style163_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57042. No type-820 Kill visual body. */
-    } else if (tr_projectile_style147_supported_type(proj->type)) {
-        /* Projectile.cs 53344-53354. PlaySound skipped under Main.dedServ.
-         * Resize, Damage, then AI_147_Explosion. */
-        {
-            int32_t nw = 128;
-            if (proj->type == 717 || proj->type == 718)
-                nw = 240;
-            tr_projectile_resize(proj, nw, nw);
-        }
-        rc = projectile_damage(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = tr_projectile_ai_style_147_explosion(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
+    } else if (tr_projectile_style137_supported_type(proj->type)
+    /* No type-specific Kill visuals. Sound skipped under dedServ. */
+    } else if (tr_projectile_style138_supported_type(proj->type)
+    /* No type-specific Kill visuals. Sound skipped under Main.dedServ. */
+    } else if (tr_projectile_style157_supported_type(proj->type)
+    rc = tr_projectile_ai_style_157_kill_visuals(sim, proj);
+    if (rc != TR_TICK_OK)
+    return rc;
+    } else if (tr_projectile_style163_supported_type(proj->type)
+    /* Projectile.cs 50708-57042. No type-820 Kill visual body. */
+    } else if (tr_projectile_style147_supported_type(proj->type)
+    /* Projectile.cs 53344-53354. PlaySound skipped under Main.dedServ.
+    * Resize, Damage, then AI_147_Explosion. */
+    {
+    int32_t nw = 128;
+    if (proj->type == 717 || proj->type == 718)
+    nw = 240;
+    tr_projectile_resize(proj, nw, nw);
+    }
+    rc = projectile_damage(sim, proj);
+    rc = tr_projectile_ai_style_147_explosion(sim, proj);
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50)
+    } else if (tr_projectile_style148_supported_type(proj->type)
+    /* No type-specific Kill visuals. Projectile.cs 50708. */) {
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2709,8 +2709,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)
-                   && !tr_projectile_style163_supported_type(proj->type)) {
-                   && !tr_projectile_style147_supported_type(proj->type)) {
+                   && !tr_projectile_style163_supported_type(proj->type)
+                   && !tr_projectile_style147_supported_type(proj->type)
+                   && !tr_projectile_style148_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -3896,6 +3897,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->type == 756 || proj->type == 961) {
         /* Sharp tears stay tile-anchored. Projectile.cs 15238. */
     } else if (proj->ai_style == 38 || proj->ai_style == 148) {
+     * return without adding velocity. Style 84 is re-anchored in VanillaAI. */
+    if (proj->ai_style == 4 || proj->ai_style == 84 || proj->ai_style == 148) {
+        /* Style 4, 84, and 148 do not add velocity. Projectile.cs 15238. */
+    } else if (proj->ai_style == 38) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdatePosition aiStyle Projectile.cs 15238");
     } else if (proj->ai_style == 7 && proj->ai[0] == 2.0f) {
