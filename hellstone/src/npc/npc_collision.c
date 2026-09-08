@@ -588,7 +588,17 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     old_dry.y = npc->velocity.y;
     vel.x = npc->velocity.x;
     vel.y = npc->velocity.y;
-    if (npc->type >= 542 && npc->type <= 545) {
+    if (npc->type == 72) {
+        /* Collision_MoveBlazingWheel. NPC.cs 75651-75659. */
+        tr_vec2_t box;
+        int32_t num = 12;
+        int32_t num2 = 12;
+        box.x = npc->position.x + (float)(npc->width / 2);
+        box.y = npc->position.y + (float)(npc->height / 2);
+        box.x -= (float)(num / 2);
+        box.y -= (float)(num2 / 2);
+        vel = tr_collision_no_slope_collision(&ctx, box, vel, num, num2, 1, 1);
+    } else if (npc->type >= 542 && npc->type <= 545) {
         /* Collision_MoveSandshark. NPC.cs 75614-75618. */
         if (!sim->world.remix_world)
             vel = tr_collision_advanced_tile_collision(&ctx, cpos, vel, cwidth,

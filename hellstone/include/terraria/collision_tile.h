@@ -41,6 +41,12 @@ tr_vec2_t tr_collision_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                       tr_vec2_t vel, int32_t width, int32_t height,
                                       int fall_through, int fall2, int32_t grav_dir);
 
+/* Collision.noSlopeCollision. Collision.cs 1509-1591. Ignores slopes and
+ * still collides with actuated tiles (active, not nactive). */
+tr_vec2_t tr_collision_no_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
+                                          tr_vec2_t vel, int32_t width, int32_t height,
+                                          int fall_through, int fall2);
+
 /* Collision.AdvancedTileCollision. Collision.cs 2986-3099.
  * forced_ignored is TileID.Sets.ForAdvancedCollision.ForSandshark: a true
  * entry skips that tile type. NULL means no ignored types. */

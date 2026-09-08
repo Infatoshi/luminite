@@ -140,12 +140,43 @@ static void test_clear_spot(void)
     tr_world_free(&w);
 }
 
+static void test_no_slope(void)
+{
+    tr_world_t w;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    tr_vec2_t vel;
+    tr_vec2_t outv;
+    size_t id;
+
+    check(tr_world_alloc(&w, 8, 8) == 0, "alloc noslope");
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = &w;
+    ctx.max_tiles_x = 8;
+    ctx.max_tiles_y = 8;
+    fill_solid(&w, 2, 3, 0);
+    pos.x = 32.0f;
+    pos.y = 32.0f;
+    vel.x = 0.0f;
+    vel.y = 8.0f;
+    outv = tr_collision_no_slope_collision(&ctx, pos, vel, 16, 16, 1, 1);
+    check_f32(outv.x, 0.0f, "noslope vx");
+    check_f32(outv.y, 0.0f, "noslope vy floor");
+    check(ctx.down != 0, "noslope down");
+    id = tr_tile_id(&w, 2, 3);
+    w.state[id].bits |= TR_STATE_ACTUATED;
+    outv = tr_collision_no_slope_collision(&ctx, pos, vel, 16, 16, 1, 1);
+    check_f32(outv.y, 0.0f, "noslope actuated still collides");
+    tr_world_free(&w);
+}
+
 int main(void)
 {
     test_tables();
     test_solid_and_tile();
     test_wet_lava();
     test_clear_spot();
+    test_no_slope();
     if (g_fails) {
         fprintf(stderr, "FAIL collision_tile_test %d\n", g_fails);
         return 1;
