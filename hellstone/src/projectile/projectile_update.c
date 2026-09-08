@@ -211,6 +211,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_048(sim, proj);
     if (proj->ai_style == 50)
         return tr_projectile_ai_style_050(sim, proj);
+    if (proj->ai_style == 51)
+        return tr_projectile_ai_style_051(sim, proj);
     if (proj->ai_style == 52)
         return tr_projectile_ai_style_052(sim, proj);
     if (proj->ai_style == 53)
@@ -2008,6 +2010,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
+    } else if (tr_projectile_style51_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. No type-293/297 Kill visual body.
+         * Sound skipped under dedServ. */
     } else if (tr_projectile_style52_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-52 Kill visual body. */
     } else if (tr_projectile_style68_supported_type(proj->type)) {
@@ -2097,6 +2102,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style46_supported_type(proj->type)
                    && !tr_projectile_style48_supported_type(proj->type)
                    && !tr_projectile_style50_supported_type(proj->type)
+                   && !tr_projectile_style51_supported_type(proj->type)
                    && !tr_projectile_style52_supported_type(proj->type)
                    && !tr_projectile_style53_supported_type(proj->type)
                    && !tr_projectile_style62_supported_type(proj->type)
@@ -2720,9 +2726,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
-        } else if (proj->type == 3 || proj->type == 250) {
-            /* Projectile.cs 13770-13773. Type 250 Rainbow Front uses a 6x6
-             * collide box, same as Shuriken. */
+        } else if (proj->type == 3 || proj->type == 250 || proj->type == 297) {
+            /* Projectile.cs 13770-13773. Shuriken, type 250 Rainbow Front,
+             * and type 297 use a 6x6 collide box. */
             override_width = 6;
             override_height = 6;
         } else if (proj->type == 308) {

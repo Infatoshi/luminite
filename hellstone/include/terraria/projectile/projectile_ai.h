@@ -434,6 +434,14 @@ int tr_projectile_style50_kill_visuals(tr_tick_sim_t *sim,
                                        tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 51 (lost souls).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=51
+ * method=inline. Projectile.cs 21372-21459.
+ * This lane names Lost Soul 293 and Lost Soul 297.
+ */
+int tr_projectile_ai_style_051(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 52 (heal bolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=52
  * method=inline. Projectile.cs 21460-21513.
