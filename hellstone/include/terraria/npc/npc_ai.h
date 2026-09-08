@@ -264,6 +264,12 @@ int tr_npc_ai_style_092(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style92(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+int tr_npc_style95_supported_type(int32_t type);
+
+int tr_npc_ai_style_095(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style95(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
 int tr_npc_style99_supported_type(int32_t type);
 
 int tr_npc_ai_style_099(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
