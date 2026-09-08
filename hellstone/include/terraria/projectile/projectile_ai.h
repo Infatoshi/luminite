@@ -1094,5 +1094,12 @@ int tr_projectile_ai_style_173(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Light's Bane swing (974).
  */
 int tr_projectile_ai_style_188(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 192 (JuminoAnimation).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=192
+ * method=AI_192_JuminoAnimation. Projectile.cs 28809-28812 and body
+ * 29333-29444. This lane names Jumino (995).
+ */
+int tr_projectile_ai_style_192(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
