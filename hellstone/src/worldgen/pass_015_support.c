@@ -2478,6 +2478,12 @@ static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
     return TR_WG15_OK;
 }
 
+__attribute__((weak)) int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim,
+                                               int32_t x, int32_t y)
+{
+    return tr_worldgen_kill_tile_basic(sim, x, y);
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;

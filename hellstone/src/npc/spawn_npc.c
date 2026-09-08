@@ -428,8 +428,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         if (!too_windy && !sim->world.raining && sim->world.day_time
             && flag20) {
-            if (sim->world.npc_stink_bug_chance <= 0)
-                return UNIMP(sim, 63871, "stinkBugChance<=0");
+            /* UnifiedRandom.Next(0) is Sample()*0 and returns 0. NPC.cs:63871. */
             if (tr_rng_next_max(&sim->main_rand, sim->world.npc_stink_bug_chance,
                                 63871u) == 0) {
                 rc = spawn_new(sim, num, num2, 669, 0, &slot);
@@ -450,8 +449,6 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         if (!too_windy && !sim->world.raining && sim->world.day_time
             && flag20) {
-            if (sim->world.npc_butterfly_chance <= 0)
-                return UNIMP(sim, 63879, "butterflyChance<=0");
             if (tr_rng_next_max(&sim->main_rand, sim->world.npc_butterfly_chance,
                                 63879u) == 0) {
                 rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63880u);
@@ -474,8 +471,6 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
         if (too_windy && !sim->world.raining && sim->world.day_time && flag20) {
-            if (sim->world.npc_butterfly_chance / 2 <= 0)
-                return UNIMP(sim, 63891, "butterflyChance/2<=0");
             if (tr_rng_next_max(&sim->main_rand,
                                 sim->world.npc_butterfly_chance / 2,
                                 63891u) == 0) {

@@ -30,7 +30,8 @@ static int item_type_ok(int32_t type)
 
 static int visual_uses_rand(int32_t type)
 {
-    /* Item.cs 50051-50123, 50373-50387. Census rng.json UpdateItem_VisualEffects. */
+    /* Item.cs 50051-50123, 50370-50387. Type 183 only calls Lighting.AddLight
+     * (presentation; netMode 0 still hits a possibly-null engine). No rand. */
     if (type == 5043 || type == 3191 || type == 520 || type == 3454
         || type == 521 || type == 3455 || type == 547 || type == 3453
         || type == 548 || type == 575 || type == 549 || type == 58
@@ -185,11 +186,11 @@ static int combine_with_nearby(tr_tick_sim_t *sim, int32_t my)
     int32_t i;
     int32_t n;
     int32_t num2;
-    if (!tr_item_can_combine_stack_in_world(it) || it->stack >= it->max_stack)
-        return TR_TICK_OK;
     n = sim->item_count;
     if (n > TR_ITEM_MAX)
         n = TR_ITEM_MAX;
+    if (!tr_item_can_combine_stack_in_world(it) || it->stack >= it->max_stack)
+        return TR_TICK_OK;
     for (i = my + 1; i < n; i++) {
         tr_tick_item_t *other = &sim->items[i];
         float num;
@@ -244,10 +245,14 @@ static int combine_with_nearby(tr_tick_sim_t *sim, int32_t my)
     return TR_TICK_OK;
 }
 
-static int try_combine(tr_tick_sim_t *sim, int32_t i)
+int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t i)
 {
-    tr_tick_item_t *it = &sim->items[i];
+    tr_tick_item_t *it;
     int flag = 1;
+
+    if (!sim || i < 0 || i >= TR_TICK_SIM_ITEM_CAP)
+        return TR_TICK_ERR_ARG;
+    it = &sim->items[i];
     /* Item.cs 49524-49536 */
     if (tr_item_is_a_coin(it->type))
         flag = 0;
@@ -343,6 +348,91 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
     return NULL;
 }
 
+static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+    if (!sec || !name)
+        return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+/* Dust.NewDust off-screen cull returns 6000 without RNG (Dust.cs 164).
+ * MoveInWorld still writes Main.dust[6000]. Item.cs 49701-49835. */
+static int splash_dummy_dust(tr_tick_sim_t *sim, int loops, float dy,
+                             int scale_assign, float scale_value)
+{
+    tr_ck_value_t *dusts;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+    int i;
+
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust missing for splash Item.cs 49740");
+    dusts = ck_named(&sim->ck->bin_section[3], "Main.dust");
+    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        || dusts->n < 6001 || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] missing for splash Item.cs 49740");
+    slot = &dusts->u.seq.items[6000];
+    for (i = 0; i < loops; i++) {
+        f = ck_obj_field(slot, "velocity");
+        if (f && f->kind == TR_CK_KIND_VEC2) {
+            f->u.vec2.y -= dy;
+            f->u.vec2.x *= 2.5f;
+        }
+        f = ck_obj_field(slot, "scale");
+        if (f && f->kind == TR_CK_KIND_F32) {
+            if (scale_assign)
+                f->u.f32 = scale_value;
+            else
+                f->u.f32 *= scale_value;
+        }
+        f = ck_obj_field(slot, "alpha");
+        if (f && f->kind == TR_CK_KIND_I32)
+            f->u.i32 = 100;
+        f = ck_obj_field(slot, "noGravity");
+        if (f && f->kind == TR_CK_KIND_BOOL)
+            f->b = 1u;
+    }
+    return TR_TICK_OK;
+}
+
+static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
+                                 int lava_flag, int leaving)
+{
+    /* Item.cs 49701-49835. SoundEngine is skipped under dedServ. Shimmer
+     * draws Main.rand.Next(6) after the culled NewDust. */
+    int use_lava;
+
+    use_lava = leaving ? (it->lava_wet ? 1 : 0) : lava_flag;
+    if (use_lava)
+        return splash_dummy_dust(sim, 5, 1.5f, 1, 1.3f);
+    if (it->shimmer_wet) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.MoveInWorld shimmer splash Item.cs:49702");
+    }
+    if (it->honey_wet)
+        return splash_dummy_dust(sim, 5, 1.0f, 1, 1.3f);
+    return splash_dummy_dust(sim, 10, 4.0f, 0, 0.8f);
+}
+
 static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
     /* Collision.StepConveyorBelt Collision.cs 2823. Hitbox.Inflate is a
@@ -425,7 +515,7 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
     tr_vec4_t slope;
     int lava;
     int wet_now;
-    int was_wet;
+    int rc;
 
     REQ(sim->ck && sim->ck->world_owned && sim->ck->world.tile_type,
         "tick world tiles missing");
@@ -457,24 +547,27 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
         it->honey_wet = 1;
     if (ctx.shimmer)
         it->shimmer_wet = 1;
-    was_wet = it->wet ? 1 : 0;
     if (wet_now) {
         if (!it->wet) {
-            /* Item.cs 49697-49766: splash dust/sound consume Main.rand. */
+            /* Item.cs 49697-49766. NewDust culls off-screen and returns
+             * 6000; the dummy-slot writes still land in collections. */
             if (it->wet_count == 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Item.MoveInWorld wet enter Item.cs:49698");
+                it->wet_count = 20;
+                rc = splash_enter_or_leave(sim, it, lava, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
             it->wet = 1;
         }
     } else if (it->wet) {
         it->wet = 0;
         if (it->wet_count == 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.MoveInWorld wet leave Item.cs:49769");
+            it->wet_count = 20;
+            rc = splash_enter_or_leave(sim, it, lava, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
-    (void)was_wet;
     if (!it->wet) {
         it->lava_wet = 0;
         it->honey_wet = 0;
@@ -601,7 +694,7 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
                 it->shimmer_time = 0.0f;
         }
         if (it->shimmer_time == 0.0f) {
-            rc = try_combine(sim, i);
+            rc = tr_item_try_combining_into_nearby(sim, i);
             if (rc != TR_TICK_OK)
                 return rc;
         }

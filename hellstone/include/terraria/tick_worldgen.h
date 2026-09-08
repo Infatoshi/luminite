@@ -20,6 +20,9 @@ int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 /* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
+/* WorldGen.KillTile(i, j) with drops. WorldGen.cs:46207 / 46522. */
+int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
 /* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
                                uint16_t type, int32_t style_x, int32_t style_y);
@@ -41,6 +44,10 @@ int tr_tick_place_oasis_plant(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 /* WorldGen.PlantSeaOat. WorldGen.cs:42005. *planted is the oracle bool. */
 int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted);
+
+/* WorldGen.CheckSeaOat / GrowSeaOat. WorldGen.cs:42026 / 42039. */
+int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok);
+int tr_tick_grow_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 /* WorldGen.PlaceTight. WorldGen.cs:31513. */
 int tr_tick_place_tight(tr_tick_sim_t *sim, int32_t x, int32_t y);

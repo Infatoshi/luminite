@@ -611,6 +611,14 @@ __attribute__((weak)) int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x,
+                                            int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_place_jungle_plant(tr_tick_sim_t *sim,
                                                      int32_t x2, int32_t y2,
                                                      uint16_t type,
@@ -664,6 +672,24 @@ __attribute__((weak)) int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x,
     (void)y;
     if (planted)
         *planted = 0;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x,
+                                                int32_t y, int *ok)
+{
+    (void)x;
+    (void)y;
+    if (ok)
+        *ok = 0;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_grow_sea_oat(tr_tick_sim_t *sim, int32_t x,
+                                               int32_t y)
+{
+    (void)x;
+    (void)y;
     return tick_wg_unlinked(sim);
 }
 

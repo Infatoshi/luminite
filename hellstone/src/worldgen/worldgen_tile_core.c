@@ -3092,7 +3092,9 @@ static int check_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     }
 
     if (flag) {
-        rc = tr_worldgen_kill_tile_basic(sim, x, y);
+        /* WorldGen.cs 31289. CheckAlch KillTile is full drops, not noItem.
+         * GetItemDrops of 83/84 draws Next(1, 4) for the seed stack. */
+        rc = tr_worldgen_kill_tile(sim, x, y);
         if (rc < 0)
             return rc;
     }
@@ -6767,7 +6769,9 @@ static int vine_post_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (num == 638 && up != 633)
             flag13 = 1;
         if (flag13) {
-            rc = tr_worldgen_kill_tile_basic(sim, i, j);
+            /* WorldGen.cs 64343-64360. TileFrame vine break is full KillTile,
+             * not noItem; DropBait of type 62 draws Next(250). */
+            rc = tr_worldgen_kill_tile(sim, i, j);
             if (rc < 0)
                 return rc;
         }
@@ -7774,13 +7778,15 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     merge_brick_for_frame(num, &up, &down, &left, &right, &up_left, &up_right,
                           &down_left, &down_right);
 
-    if ((num == TR_TILE_CORE_STONE || is_moss(num)) && down == 165) {
+    /* WorldGen.cs 61437-61451. TileID.Sets.Stone includes ebonstone 25,
+     * pearlstone 117, and crimstone 203, not only type 1. */
+    if ((tr_tile_sets_stone(num) || is_moss(num)) && down == 165) {
         int16_t fy_down = frame_y_xy(w, i, j + 1);
 
         if (fy_down == 72 || fy_down == 0)
             down = num;
     }
-    if ((num == TR_TILE_CORE_STONE || is_moss(num)) && up == 165) {
+    if ((tr_tile_sets_stone(num) || is_moss(num)) && up == 165) {
         int16_t fy_up = frame_y_xy(w, i, j - 1);
 
         if (fy_up == 90 || fy_up == 54)

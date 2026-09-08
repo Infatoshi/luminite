@@ -24,4 +24,14 @@ int tr_item_player_item_space(tr_tick_sim_t *sim, int32_t player_slot,
 int tr_item_player_pickup(tr_tick_sim_t *sim, int32_t player_slot,
                           int32_t item_slot);
 
+/* Item.NewItem_Inner Item.cs 50475. pfix 0 is a no-op; pfix -1 skips
+ * Prefix RNG when maxStack > 1. *out_slot is the spawned index, or 400
+ * for the cached-spawn dummy. */
+int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                     int32_t width, int32_t height, int32_t type,
+                     int32_t stack, int32_t pfix, int32_t *out_slot);
+
+/* Item.TryCombiningIntoNearbyItems Item.cs 49524. */
+int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t slot);
+
 #endif

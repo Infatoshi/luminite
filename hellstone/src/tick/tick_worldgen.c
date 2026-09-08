@@ -5,6 +5,7 @@
 
 #include "world_update_priv.h"
 
+#include "terraria/item/item.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
@@ -300,6 +301,675 @@ int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 46207, "KillTile", x, y);
+}
+
+static int32_t player_for_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Player.FindClosest Player.cs:3342. Manhattan from tile center. */
+    int32_t result = 0;
+    int32_t i;
+    float best = -1.0f;
+    float cx = (float)(x * 16 + 8);
+    float cy = (float)(y * 16 + 8);
+
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        if (sim->players[i].active) {
+            result = i;
+            break;
+        }
+    }
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        float d;
+        if (!p->active || p->dead)
+            continue;
+        d = (p->position.x + (float)(p->width / 2) - cx);
+        if (d < 0.0f)
+            d = -d;
+        {
+            float dy = p->position.y + (float)(p->height / 2) - cy;
+            if (dy < 0.0f)
+                dy = -dy;
+            d += dy;
+        }
+        if (best < 0.0f || d < best) {
+            best = d;
+            result = i;
+        }
+    }
+    return result;
+}
+
+static int count_npc_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i;
+    int n = 0;
+    int32_t cap = sim->npc_count;
+    if (cap > TR_TICK_SIM_NPC_CAP)
+        cap = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < cap; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            n++;
+    }
+    return n;
+}
+
+static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                              int32_t type)
+{
+    /* KillTile_DropBait WorldGen.cs 48789. Type 62 sets num3=250 then
+     * genRand.Next(num3) for jungle grub. Other bait types stay closed. */
+    int32_t num3 = -1;
+    int n_grub;
+    (void)x;
+    (void)y;
+    switch (type) {
+    case 62:
+        num3 = 250;
+        break;
+    case 3:
+    case 61:
+    case 73:
+    case 74:
+    case 185:
+    case 186:
+    case 187:
+    case 233:
+    case 637:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillTile_DropBait type=%d WorldGen.cs:48789",
+                                (int)type);
+    default:
+        return TR_TICK_OK;
+    }
+    n_grub = count_npc_type(sim, 485) + count_npc_type(sim, 486)
+        + count_npc_type(sim, 487);
+    if (num3 > 0 && n_grub < 8 && wu_gen(sim, num3, 48892u) == 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillTile_DropBait jungle grub NPC WorldGen.cs:48892");
+    return TR_TICK_OK;
+}
+
+static int harvestable_herb_with_seed(const tr_tick_sim_t *sim, int32_t type,
+                                      int32_t style)
+{
+    /* WorldGen.IsHarvestableHerbWithSeed WorldGen.cs 48662-48691. */
+    int result = 0;
+
+    if (type != 83 && type != 84)
+        return 0;
+    if (type == 84)
+        result = 1;
+    if (style == 0 && sim->world.day_time)
+        result = 1;
+    if (style == 1 && !sim->world.day_time)
+        result = 1;
+    if (style == 3 && !sim->world.day_time
+        && (sim->world.blood_moon || sim->world.moon_phase == 0))
+        result = 1;
+    if (style == 4 && (sim->world.raining || sim->world.cloud_alpha > 0.0f))
+        result = 1;
+    if (style == 5 && !sim->world.raining && sim->world.day_time
+        && sim->world.time > 40500.0)
+        result = 1;
+    return result;
+}
+
+static int get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                          int32_t type, int32_t frame_x, int32_t frame_y,
+                          int32_t *drop_item, int32_t *drop_stack,
+                          int32_t *secondary_item, int32_t *secondary_stack)
+{
+    int32_t num;
+
+    /* KillTile_GetItemDrops WorldGen.cs 46605. Water-death 1x1 tiles the
+     * idle tape reaches; unknown drop types fail closed. */
+    *drop_item = 0;
+    *drop_stack = 1;
+    *secondary_item = 0;
+    *secondary_stack = 1;
+    switch (type) {
+    case 4:
+        num = frame_y / 22;
+        switch (num) {
+        case 0:
+            *drop_item = 8;
+            break;
+        case 8:
+            *drop_item = 523;
+            break;
+        case 9:
+            *drop_item = 974;
+            break;
+        case 10:
+            *drop_item = 1245;
+            break;
+        case 11:
+            *drop_item = 1333;
+            break;
+        case 12:
+            *drop_item = 2274;
+            break;
+        case 13:
+            *drop_item = 3004;
+            break;
+        case 14:
+            *drop_item = 3045;
+            break;
+        case 15:
+            *drop_item = 3114;
+            break;
+        case 16:
+            *drop_item = 4383;
+            break;
+        case 17:
+            *drop_item = 4384;
+            break;
+        case 18:
+            *drop_item = 4385;
+            break;
+        case 19:
+            *drop_item = 4386;
+            break;
+        case 20:
+            *drop_item = 4387;
+            break;
+        case 21:
+            *drop_item = 4388;
+            break;
+        case 22:
+            *drop_item = 5293;
+            break;
+        case 23:
+            *drop_item = 5353;
+            break;
+        default:
+            *drop_item = 426 + num;
+            break;
+        }
+        return TR_TICK_OK;
+    case 51:
+        *drop_item = 150;
+        return TR_TICK_OK;
+    case 372:
+        *drop_item = 3117;
+        return TR_TICK_OK;
+    case 646:
+        *drop_item = 5322;
+        return TR_TICK_OK;
+    case 42:
+    case 55:
+    case 69:
+    case 77:
+    case 79:
+    case 82:
+    case 85:
+    case 86:
+    case 87:
+    case 88:
+    case 89:
+    case 90:
+    case 91:
+    case 92:
+    case 93:
+    case 94:
+    case 95:
+    case 96:
+    case 97:
+    case 98:
+    case 99:
+    case 100:
+    case 101:
+    case 102:
+    case 103:
+    case 104:
+    case 105:
+    case 106:
+    case 113:
+    case 114:
+    case 115:
+    case 125:
+    case 126:
+    case 127:
+    case 128:
+    case 132:
+    case 133:
+    case 134:
+    case 138:
+    case 139:
+    case 142:
+    case 143:
+    case 162:
+    case 165:
+    case 172:
+    case 173:
+    case 184:
+    case 185:
+    case 186:
+    case 187:
+    case 192:
+    case 205:
+    case 207:
+    case 209:
+    case 212:
+    case 215:
+    case 216:
+    case 217:
+    case 218:
+    case 219:
+    case 220:
+    case 228:
+    case 231:
+    case 233:
+    case 235:
+    case 236:
+    case 237:
+    case 238:
+    case 240:
+    case 241:
+    case 242:
+    case 243:
+    case 244:
+    case 245:
+    case 246:
+    case 247:
+    case 254:
+    case 269:
+    case 270:
+    case 271:
+    case 275:
+    case 276:
+    case 277:
+    case 278:
+    case 279:
+    case 280:
+    case 281:
+    case 282:
+    case 283:
+    case 285:
+    case 286:
+    case 287:
+    case 288:
+    case 289:
+    case 290:
+    case 291:
+    case 292:
+    case 293:
+    case 294:
+    case 295:
+    case 296:
+    case 297:
+    case 298:
+    case 299:
+    case 300:
+    case 301:
+    case 302:
+    case 303:
+    case 304:
+    case 305:
+    case 306:
+    case 307:
+    case 308:
+    case 309:
+    case 310:
+    case 316:
+    case 317:
+    case 318:
+    case 319:
+    case 320:
+    case 334:
+    case 335:
+    case 337:
+    case 338:
+    case 339:
+    case 349:
+    case 352:
+    case 354:
+    case 355:
+    case 356:
+    case 358:
+    case 359:
+    case 360:
+    case 361:
+    case 362:
+    case 363:
+    case 364:
+    case 373:
+    case 374:
+    case 375:
+    case 376:
+    case 377:
+    case 378:
+    case 384:
+    case 386:
+    case 387:
+    case 388:
+    case 389:
+    case 390:
+    case 391:
+    case 392:
+    case 393:
+    case 394:
+    case 395:
+    case 405:
+    case 406:
+    case 410:
+    case 411:
+    case 412:
+    case 413:
+    case 414:
+    case 425:
+    case 440:
+    case 441:
+    case 443:
+    case 444:
+    case 452:
+    case 453:
+    case 454:
+    case 455:
+    case 456:
+    case 457:
+    case 461:
+    case 462:
+    case 463:
+    case 464:
+    case 465:
+    case 466:
+    case 467:
+    case 468:
+    case 469:
+    case 470:
+    case 471:
+    case 475:
+    case 480:
+    case 481:
+    case 482:
+    case 483:
+    case 484:
+    case 485:
+    case 486:
+    case 487:
+    case 488:
+    case 489:
+    case 490:
+    case 491:
+    case 493:
+    case 497:
+    case 499:
+    case 504:
+    case 505:
+    case 506:
+    case 509:
+    case 510:
+    case 511:
+    case 518:
+    case 521:
+    case 522:
+    case 523:
+    case 524:
+    case 525:
+    case 526:
+    case 527:
+    case 529:
+    case 530:
+    case 531:
+    case 532:
+    case 533:
+    case 538:
+    case 542:
+    case 543:
+    case 544:
+    case 545:
+    case 547:
+    case 548:
+    case 549:
+    case 550:
+    case 551:
+    case 552:
+    case 553:
+    case 554:
+    case 555:
+    case 556:
+    case 558:
+    case 559:
+    case 560:
+    case 564:
+    case 565:
+    case 567:
+    case 568:
+    case 569:
+    case 570:
+    case 572:
+    case 573:
+    case 580:
+    case 581:
+    case 582:
+    case 590:
+    case 591:
+    case 592:
+    case 594:
+    case 595:
+    case 597:
+    case 598:
+    case 599:
+    case 600:
+    case 601:
+    case 602:
+    case 603:
+    case 604:
+    case 605:
+    case 606:
+    case 607:
+    case 608:
+    case 609:
+    case 610:
+    case 611:
+    case 612:
+    case 613:
+    case 614:
+    case 615:
+    case 617:
+    case 619:
+    case 620:
+    case 621:
+    case 622:
+    case 623:
+    case 629:
+    case 632:
+    case 636:
+    case 638:
+    case 639:
+    case 640:
+    case 642:
+    case 643:
+    case 644:
+    case 645:
+    case 647:
+    case 648:
+    case 649:
+    case 651:
+    case 652:
+    case 653:
+    case 654:
+    case 655:
+    case 657:
+    case 658:
+    case 660:
+    case 663:
+    case 664:
+    case 665:
+        /* 1x1 KillTile drops nothing. WorldGen.cs 48340-48641. */
+        return TR_TICK_OK;
+    case 52:
+    case 62:
+    case 382: {
+        /* WorldGen.cs 47540-47544. Next(2) is always drawn. */
+        int32_t slot;
+        if (wu_main(sim, 2, 47543u) != 0)
+            return TR_TICK_OK;
+        slot = player_for_tile(sim, x, y);
+        if (slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[slot].cordage)
+            *drop_item = 2996;
+        return TR_TICK_OK;
+    }
+    case 519:
+        /* WorldGen.cs 47516-47518. Glowing mushroom from mushroom-biome cattail. */
+        (void)x;
+        (void)y;
+        (void)frame_x;
+        if (frame_y == 90 && wu_gen(sim, 2, 47517u) == 0)
+            *drop_item = 183;
+        return TR_TICK_OK;
+    case 528:
+        /* WorldGen.cs 47519-47521. */
+        (void)x;
+        (void)y;
+        (void)frame_x;
+        (void)frame_y;
+        if (wu_gen(sim, 2, 47520u) == 0)
+            *drop_item = 183;
+        return TR_TICK_OK;
+    case 83:
+    case 84: {
+        /* WorldGen.cs 48263-48283. Primary herb plus optional seed stack. */
+        int32_t style = frame_x / 18;
+        int32_t seed = 307 + style;
+        (void)x;
+        (void)y;
+        *drop_item = 313 + style;
+        if (style == 6) {
+            *drop_item = 2358;
+            seed = 2357;
+        }
+        /* Player.inventory is unbound. Copper loadout HeldItem is not
+         * staff of regrowth 213/5295; that branch stays closed.
+         * WorldGen.cs 48275. */
+        if (harvestable_herb_with_seed(sim, type, style)) {
+            *secondary_item = seed;
+            *secondary_stack = wu_main_range(sim, 1, 4, 48282u);
+        }
+        return TR_TICK_OK;
+    }
+    default:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillTile_GetItemDrops type=%d WorldGen.cs:46605",
+                                (int)type);
+    }
+}
+
+static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                          int32_t type, int32_t stack)
+{
+    int rc;
+    int32_t slot;
+
+    if (type <= 0)
+        return TR_TICK_OK;
+    rc = tr_item_new_item(sim, x * 16, y * 16, 16, 16, type, stack, -1, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot >= 0 && slot < TR_TICK_SIM_ITEM_CAP) {
+        rc = tr_item_try_combining_into_nearby(sim, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    /* NewItem used sim->main_rand; keep the worldgen copy in step. */
+    s_wg.main_rand = sim->main_rand;
+    return TR_TICK_OK;
+}
+
+int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+    int attached_here = 0;
+    const tr_world_t *w;
+    int32_t type;
+    int32_t drop_item;
+    int32_t drop_stack;
+    int32_t secondary_item;
+    int32_t secondary_stack;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+        sync_rng_in(sim);
+    } else {
+        /* TileFrame already owns s_wg RNG; copy it onto the tick sim so
+         * DropBait/GetItemDrops continue the same stream. */
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+    }
+    w = wu_wc(sim);
+    if (wu_in_array(w, x, y) && wu_active(w, x, y)
+        && !sim->world.world_gen_gen && !sim->world.world_gen_stop_drops
+        && sim->world.net_mode != 1) {
+        type = (int32_t)wu_type(w, x, y);
+        if (type == 51 && wu_wall(w, x, y) == 62) {
+            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED KillTile cobweb spider wall WorldGen.cs:46519");
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        rc = drop_bait_or_unimp(sim, x, y, type);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        rc = get_item_drops(sim, x, y, type, wu_frame_x(w, x, y),
+                            wu_frame_y(w, x, y), &drop_item, &drop_stack,
+                            &secondary_item, &secondary_stack);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        /* DropItems before the tile is cleared. WorldGen.cs 46522 / 46581. */
+        rc = drop_kill_item(sim, x, y, drop_item, drop_stack);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        rc = drop_kill_item(sim, x, y, secondary_item, secondary_stack);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    }
+    /* DropBait/GetItemDrops used sim streams; SquareTileFrame uses s_wg. */
+    s_wg.gen_rand = sim->gen_rand;
+    s_wg.main_rand = sim->main_rand;
+    mark_radius(sim, x, y, 8);
+    rc = tr_worldgen_kill_tile_basic(&s_wg, x, y);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 46207, "KillTile", x, y);
+}
+
+int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+
+    if (!sim)
+        return TR_WG_ERR_INVAL;
+    if (sim->gen || !s_tick)
+        return tr_worldgen_kill_tile_basic(sim, x, y);
+    rc = tr_tick_kill_tile(s_tick, x, y);
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
 }
 
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
@@ -635,6 +1305,74 @@ int tr_tick_plant_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *planted
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
+}
+
+int tr_tick_check_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    int rc;
+    int attached_here = 0;
+    int water;
+
+    if (ok)
+        *ok = 0;
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+        sync_rng_in(sim);
+    } else {
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+    }
+    water = sea_oat_water_check(&s_wg, x, y);
+    if (water < 0) {
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        sync_rng_out(sim);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return map_rc(sim, water, 41965, "SeaOatWaterCheck", x, y);
+    }
+    if (!water) {
+        /* WorldGen.cs 42028. CheckSeaOat KillTile is full drops. */
+        rc = tr_tick_kill_tile(sim, x, y);
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        sync_rng_out(sim);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    if (ok)
+        *ok = 1;
+    s_wg.gen_rand = sim->gen_rand;
+    s_wg.main_rand = sim->main_rand;
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
+}
+
+int tr_tick_grow_sea_oat(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w;
+    int16_t fx;
+
+    /* WorldGen.GrowSeaOat WorldGen.cs 42039. netMode 2 SendTileSquare skipped. */
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    w = wu_w(sim);
+    if (!wu_in_array(w, x, y))
+        return TR_TICK_OK;
+    fx = (int16_t)wu_frame_x(w, x, y);
+    if (fx < 180) {
+        wu_set_frame_x(w, x, y, (int16_t)(fx + 90));
+        mark_radius(sim, x, y, 1);
+    }
     return TR_TICK_OK;
 }
 

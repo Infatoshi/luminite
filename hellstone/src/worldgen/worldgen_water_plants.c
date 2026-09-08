@@ -756,7 +756,8 @@ int tr_worldgen_grow_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     id_up = tr_tile_id(w, x, cs_sub(num, 1));
     if (w->state[id].frame_x == 90 && active_at(w, id_up)
         && tr_tile_sets_main_tile_cut((int32_t)w->tile_type[id_up])) {
-        rc = tr_worldgen_kill_tile_basic(sim, x, cs_sub(num, 1));
+        /* WorldGen.cs 42573. GrowCatTail KillTile is full drops. */
+        rc = tr_worldgen_kill_tile(sim, x, cs_sub(num, 1));
         if (rc == TR_WG_CS_EXCEPTION)
             rc = TR_WG_OK;
         if (rc < 0)
@@ -950,7 +951,8 @@ int tr_worldgen_grow_check_seaweed(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         || w->liquid[id_up].amount < 200) {
         if (active_at(w, id) && w->tile_type[id] == (uint16_t)TR_TILE_SEAWEED
             && tr_rng_next_max(&sim->gen_rand, 2, SITE_WP_SEAWEED_KILL) == 0) {
-            rc = tr_worldgen_kill_tile_basic(sim, x, y);
+            /* WorldGen.cs 42516. GrowCheckSeaweed KillTile is full drops. */
+            rc = tr_worldgen_kill_tile(sim, x, y);
             if (rc == TR_WG_CS_EXCEPTION)
                 rc = TR_WG_OK;
             if (rc < 0)
@@ -1261,7 +1263,9 @@ int tr_worldgen_check_cat_tail(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
             if (in_array(w, x, ii) && active_at(w, tr_tile_id(w, x, ii))
                 && w->tile_type[tr_tile_id(w, x, ii)]
                    == (uint16_t)TR_TILE_CAT_TAIL) {
-                rc = tr_worldgen_kill_tile_basic(sim, x, ii);
+                /* WorldGen.cs 42486. CheckCatTail KillTile is full drops.
+                 * GetItemDrops of 519 with frameY 90 draws genRand.Next(2). */
+                rc = tr_worldgen_kill_tile(sim, x, ii);
                 if (rc == TR_WG_CS_EXCEPTION)
                     rc = TR_WG_OK;
                 if (rc < 0)

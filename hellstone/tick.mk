@@ -12,7 +12,7 @@ TICK_SIM_INC := src/tick/tick_sim_layout.inc src/tick/tick_sim_bind.inc
 TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
-	src/item/item_update.c src/item/item_pickup.c \
+	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \

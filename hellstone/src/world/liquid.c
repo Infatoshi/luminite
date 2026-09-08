@@ -54,6 +54,45 @@ static int start_panic(tr_tick_sim_t *sim)
     return WU_UNIMP_LIQ(sim, 784, "StartPanic");
 }
 
+/* TileObjectData.CheckLavaDeath Liquid.cs:933 / TileObjectData.cs:4954.
+ * StyleAlch (82/83/84) sets LavaDeath true except fireblossom style 5. */
+static int check_lava_death(const tr_tick_sim_t *sim, const tr_world_t *w,
+                            int32_t x, int32_t y)
+{
+    uint16_t t;
+    int32_t style;
+
+    if (!wu_active(w, x, y))
+        return 0;
+    t = wu_type(w, x, y);
+    if (t == 82 || t == 83 || t == 84) {
+        style = wu_frame_x(w, x, y) / 18;
+        if (style == 5)
+            return 0;
+        return 1;
+    }
+    if (t < 699 && sim->world.tile_lava_death[t])
+        return 1;
+    return 0;
+}
+
+/* TileObjectData.CheckWaterDeath Liquid.cs:937 / TileObjectData.cs:4946.
+ * StyleAlch WaterDeath is false; other types use Main.tileWaterDeath. */
+static int check_water_death(const tr_tick_sim_t *sim, const tr_world_t *w,
+                             int32_t x, int32_t y)
+{
+    uint16_t t;
+
+    if (!wu_active(w, x, y))
+        return 0;
+    t = wu_type(w, x, y);
+    if (t == 82 || t == 83 || t == 84)
+        return 0;
+    if (t < 699 && sim->world.tile_water_death[t])
+        return 1;
+    return 0;
+}
+
 int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
@@ -93,15 +132,13 @@ int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (!wu_active(w, x, y) || sim->world.world_gen_gen)
         return TR_TICK_OK;
     if (wu_lava(w, x, y)) {
-        /* Liquid.cs:933-942. TileObjectData.CheckLavaDeath uses
-         * Main.tileLavaDeath when no object data; moss 184 has none. */
-        if (sim->world.tile_lava_death[wu_type(w, x, y)]) {
-            int rc = tr_tick_kill_tile_noitem(sim, x, y);
+        if (check_lava_death(sim, w, x, y)) {
+            int rc = tr_tick_kill_tile(sim, x, y);
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (sim->world.tile_water_death[wu_type(w, x, y)]) {
-        int rc = tr_tick_kill_tile_noitem(sim, x, y);
+    } else if (check_water_death(sim, w, x, y)) {
+        int rc = tr_tick_kill_tile(sim, x, y);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -144,6 +181,7 @@ int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_ty
     int num, merge_tile, merge_type;
     int water_n, lava_n, honey_n, shimmer_n;
     int tL, tR, tU;
+    int rc;
     if (!sim) return TR_TICK_ERR_ARG;
     w = wu_w(sim);
     if (wu_solid_tile(sim, x, y))
@@ -179,9 +217,10 @@ int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_ty
             return TR_TICK_OK;
         if (wu_active(w, x, y) && wu_type(w, x, y) < 699
             && sim->world.tile_obsidian_kill[wu_type(w, x, y)]) {
-            /* KillTile WorldGen.cs:46207. Dust/gore skipped under dedServ.
-             * Drops that draw RNG fail closed. */
-            wu_set_active(w, x, y, 0);
+            /* KillTile WorldGen.cs:999. Dust/gore skipped under dedServ. */
+            rc = tr_tick_kill_tile(sim, x, y);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (wu_active(w, x, y))
             return TR_TICK_OK;
@@ -200,11 +239,17 @@ int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_ty
         if (wu_active(w, x, y) && tr_tile_sets_is_acontainer((int32_t)here_t)
             && !tr_tile_sets_is_acontainer((int32_t)below_t))
             flag = 1;
-        if (this_type != 0 && wu_cut(sim, below_t))
-            wu_set_active(w, x, y + 1, 0);
-        else if (wu_active(w, x, y + 1) && below_t < 699
-                 && sim->world.tile_obsidian_kill[below_t])
-            wu_set_active(w, x, y + 1, 0);
+        if (this_type != 0 && wu_cut(sim, below_t)) {
+            /* Liquid.cs:1036. Lava/honey/shimmer cuts plants with full KillTile. */
+            rc = tr_tick_kill_tile(sim, x, y + 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (wu_active(w, x, y + 1) && below_t < 699
+                   && sim->world.tile_obsidian_kill[below_t]) {
+            rc = tr_tick_kill_tile(sim, x, y + 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (wu_active(w, x, y + 1) && !flag)
             return TR_TICK_OK;
         if (wu_liq(w, x, y) < 24) {

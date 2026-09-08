@@ -22,7 +22,9 @@ enum {
 
 typedef struct {
     char tape_dir[TR_TICK_TAPE_PATH];
+    char dump_dir[TR_TICK_TAPE_PATH];
     int32_t ticks;
+    int32_t dump_tick;
     int have_ticks;
 } tape_cfg;
 
@@ -79,6 +81,25 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
             return fail_cfg(err, "ticks too large", value);
         c->ticks = (int32_t)v;
         c->have_ticks = 1;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "dump_tick") == 0) {
+        char *end = NULL;
+        long v;
+        if (value[0] == 0)
+            return TR_TICK_TAPE_OK;
+        v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 1)
+            return fail_cfg(err, "dump_tick must be a positive integer", value);
+        c->dump_tick = (int32_t)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "dump_dir") == 0) {
+        if (value[0] != '/')
+            return fail_cfg(err, "dump_dir must be absolute", value);
+        if (strlen(value) >= sizeof(c->dump_dir))
+            return fail_cfg(err, "dump_dir too long", value);
+        memcpy(c->dump_dir, value, strlen(value) + 1);
         return TR_TICK_TAPE_OK;
     }
     return fail_cfg(err, "unknown key", key);
@@ -606,6 +627,54 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
     return 0;
 }
 
+/* Content-addressed tile chunks for an oracle recapture. write_mutated
+ * records hashes but does not persist mutated chunk files. */
+static int write_dump_chunks(tr_tick_checkpoint_t *ck, const char *store)
+{
+    static uint8_t buf[(size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE
+                       * (size_t)TR_CK_TILE_BYTES];
+    int32_t i;
+
+    if (!ck || !store || !ck->chunks || !ck->world.tile_type)
+        return -1;
+    if (mkdir(store, 0755) != 0 && errno != EEXIST)
+        return -1;
+    for (i = 0; i < ck->chunk_count; i++) {
+        tr_ck_chunk_t *ch = &ck->chunks[i];
+        char path[TR_TICK_TAPE_PATH];
+        FILE *f;
+        int32_t x;
+        int32_t y;
+        size_t o = 0;
+        size_t want;
+
+        want = (size_t)ch->width * (size_t)ch->height
+            * (size_t)TR_CK_TILE_BYTES;
+        if (want > sizeof(buf) || ch->digest_hex[0] == 0)
+            return -1;
+        for (x = 0; x < ch->width; x++) {
+            for (y = 0; y < ch->height; y++) {
+                size_t id = tr_tile_id(&ck->world, ch->x + x, ch->y + y);
+                tr_tile_encode(&ck->world, id, buf + o);
+                o += (size_t)TR_TILE_RECORD_BYTES;
+            }
+        }
+        if (o != want)
+            return -1;
+        if (join2(path, sizeof(path), store, ch->digest_hex) != 0)
+            return -1;
+        f = fopen(path, "wb");
+        if (!f)
+            return -1;
+        if (fwrite(buf, 1, o, f) != o) {
+            fclose(f);
+            return -1;
+        }
+        fclose(f);
+    }
+    return 0;
+}
+
 static double wall_seconds(void)
 {
     struct timespec ts;
@@ -802,10 +871,18 @@ static int value_equal(const tr_ck_value_t *a, const tr_ck_value_t *b,
                     sec, path, (int)b->n, (int)a->n);
             return 0;
         }
-        for (i = 0; i < a->n; i++) {
-            char p2[768];
-            snprintf(p2, sizeof(p2), "%s[%d]", path, (int)i);
-            if (!value_equal(&a->u.seq.items[i], &b->u.seq.items[i], p2, cap, sec))
+        {
+            int shown = 0;
+            for (i = 0; i < a->n; i++) {
+                char p2[768];
+                snprintf(p2, sizeof(p2), "%s[%d]", path, (int)i);
+                if (!value_equal(&a->u.seq.items[i], &b->u.seq.items[i], p2, cap, sec)) {
+                    shown++;
+                    if (shown >= 5)
+                        return 0;
+                }
+            }
+            if (shown)
                 return 0;
         }
         return 1;
@@ -820,8 +897,22 @@ static int value_equal(const tr_ck_value_t *a, const tr_ck_value_t *b,
             const char *nm = a->u.object.names[i] ? a->u.object.names[i] : "?";
             snprintf(p2, sizeof(p2), "%s.%s", path, nm);
             if (!value_equal(&a->u.object.fields[i], &b->u.object.fields[i],
-                             p2, cap, sec))
+                             p2, cap, sec)) {
+                int32_t k;
+                for (k = 0; k < a->n; k++) {
+                    const char *nm2 = a->u.object.names[k];
+                    if (!nm2)
+                        continue;
+                    if (strcmp(nm2, "type") != 0 && strcmp(nm2, "stack") != 0
+                        && strcmp(nm2, "whoAmI") != 0
+                        && strcmp(nm2, "position") != 0)
+                        continue;
+                    snprintf(p2, sizeof(p2), "%s.%s", path, nm2);
+                    (void)value_equal(&a->u.object.fields[k],
+                                      &b->u.object.fields[k], p2, cap, sec);
+                }
                 return 0;
+            }
         }
         return 1;
     default:
@@ -1089,9 +1180,28 @@ int main(int argc, char **argv)
             goto fail;
         }
         if ((int64_t)draws != rec->rand_draws) {
+            uint64_t n;
+            uint64_t i;
+            uint64_t start;
             fprintf(stderr,
                     "FAIL tick=%d rand_draws expected=%" PRId64 " actual=%" PRIu64 "\n",
                     (int)tick_number, rec->rand_draws, draws);
+            fprintf(stderr,
+                    "debug call_count=%" PRIu64 " cap=%zu overflow=%d\n",
+                    sim->main_rand.call_count, sim->main_rand.call_cap,
+                    sim->main_rand.overflow);
+            fflush(stderr);
+            n = sim->main_rand.call_count;
+            if (n > (uint64_t)TR_TICK_DRAW_CAP)
+                n = (uint64_t)TR_TICK_DRAW_CAP;
+            start = n > draws ? n - draws : 0;
+            for (i = start; i < n; i++) {
+                const tr_rng_call_t *c = &sim->main_draws[i];
+                fprintf(stderr,
+                        "main_draw i=%" PRIu64 " site=%u op=%u a0=%d a1=%d r=%d\n",
+                        i, c->site, (unsigned)c->op, c->arg0, c->arg1,
+                        c->result_i32);
+            }
             goto fail;
         }
         if (strcmp(state_hex, rec->rand_state) != 0) {
@@ -1105,10 +1215,66 @@ int main(int argc, char **argv)
             fprintf(stderr, "FAIL tick=%d tile-refresh\n", (int)tick_number);
             goto fail;
         }
+        if (cfg.dump_dir[0] && cfg.dump_tick == tick_number
+            && !(rec->digest[0]
+                 && (meta.digest_every <= 0
+                     || tick_number % meta.digest_every == 0
+                     || tick_number == meta.ticks))) {
+            if (ck.chunk_dirty && ck.chunk_count > 0) {
+                memset(ck.chunk_dirty, 1, (size_t)ck.chunk_count);
+                ck.chunk_dirty_any = 1;
+            }
+            rc = tr_tick_sim_store(sim, &ck);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d dump-store rc=%d %s\n",
+                        (int)tick_number, rc, sim->err);
+                goto fail;
+            }
+            err[0] = 0;
+            rc = tr_tick_checkpoint_recompute_root(&ck, &arena, err,
+                                                   sizeof(err));
+            if (rc != TR_CK_OK) {
+                fprintf(stderr, "FAIL tick=%d dump-digest rc=%d %s\n",
+                        (int)tick_number, rc, err);
+                goto fail;
+            }
+            {
+                char store[TR_TICK_TAPE_PATH];
+                char saved_store[4096];
+                if (join2(store, sizeof(store), cfg.dump_dir, "store") != 0
+                    || (mkdir(cfg.dump_dir, 0755) != 0 && errno != EEXIST)
+                    || write_dump_chunks(&ck, store) != 0) {
+                    fprintf(stderr, "FAIL tick=%d dump chunks\n",
+                            (int)tick_number);
+                    goto fail;
+                }
+                memcpy(saved_store, ck.chunk_store, sizeof(saved_store));
+                memcpy(ck.chunk_store, store, strlen(store) + 1);
+                err[0] = 0;
+                rc = tr_tick_checkpoint_write_mutated(&ck, cfg.dump_dir,
+                                                      &arena, err,
+                                                      sizeof(err));
+                memcpy(ck.chunk_store, saved_store, sizeof(ck.chunk_store));
+                if (rc != TR_CK_OK) {
+                    fprintf(stderr, "FAIL tick=%d dump rc=%d %s\n",
+                            (int)tick_number, rc, err);
+                    goto fail;
+                }
+                fprintf(stderr, "dumped tick=%d dir=%s digest=%s\n",
+                        (int)tick_number, cfg.dump_dir, ck.root_hex);
+            }
+        }
         if (rec->digest[0]
             && (meta.digest_every <= 0
                 || tick_number % meta.digest_every == 0
                 || tick_number == meta.ticks)) {
+            /* TileFrame can write outside the marked SquareTileFrame radius.
+             * Rehash every chunk at digest ticks so the catalog matches live
+             * tiles. */
+            if (ck.chunk_dirty && ck.chunk_count > 0) {
+                memset(ck.chunk_dirty, 1, (size_t)ck.chunk_count);
+                ck.chunk_dirty_any = 1;
+            }
             rc = tr_tick_sim_store(sim, &ck);
             if (rc != TR_TICK_OK) {
                 fprintf(stderr, "FAIL tick=%d store rc=%d %s\n",
@@ -1122,6 +1288,39 @@ int main(int argc, char **argv)
                 fprintf(stderr, "FAIL tick=%d digest rc=%d %s\n",
                         (int)tick_number, rc, err);
                 goto fail;
+            }
+            if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
+                char store[TR_TICK_TAPE_PATH];
+                char saved_store[4096];
+                if (join2(store, sizeof(store), cfg.dump_dir, "store") != 0) {
+                    fprintf(stderr, "FAIL tick=%d dump store path\n",
+                            (int)tick_number);
+                    goto fail;
+                }
+                if (mkdir(cfg.dump_dir, 0755) != 0 && errno != EEXIST) {
+                    fprintf(stderr, "FAIL tick=%d mkdir dump_dir\n",
+                            (int)tick_number);
+                    goto fail;
+                }
+                if (write_dump_chunks(&ck, store) != 0) {
+                    fprintf(stderr, "FAIL tick=%d dump chunks\n",
+                            (int)tick_number);
+                    goto fail;
+                }
+                memcpy(saved_store, ck.chunk_store, sizeof(saved_store));
+                memcpy(ck.chunk_store, store, strlen(store) + 1);
+                err[0] = 0;
+                rc = tr_tick_checkpoint_write_mutated(&ck, cfg.dump_dir,
+                                                      &arena, err,
+                                                      sizeof(err));
+                memcpy(ck.chunk_store, saved_store, sizeof(ck.chunk_store));
+                if (rc != TR_CK_OK) {
+                    fprintf(stderr, "FAIL tick=%d dump rc=%d %s\n",
+                            (int)tick_number, rc, err);
+                    goto fail;
+                }
+                fprintf(stderr, "dumped tick=%d dir=%s digest=%s\n",
+                        (int)tick_number, cfg.dump_dir, ck.root_hex);
             }
             if (strcmp(ck.root_hex, rec->digest) != 0) {
                 char tick_dir[TR_TICK_TAPE_PATH];

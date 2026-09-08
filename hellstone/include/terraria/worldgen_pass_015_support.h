@@ -34,6 +34,9 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* KillTile with DropBait/DropItems when !gen. Defaults to noItem during
+ * worldgen. Tick overrides this so TileFrame vine breaks match 46522. */
+int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_wavy_caverer(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
                              double wave_strength_scalar, double wave_percent_scalar,
                              int32_t steps, int32_t type);

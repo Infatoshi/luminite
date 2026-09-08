@@ -379,17 +379,18 @@ static int spread_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, int dirt, int 
     if (n3 > sim->world.max_tiles_x) n3 = sim->world.max_tiles_x;
     if (n4 < 0) n4 = 0;
     if (n5 > sim->world.max_tiles_y) n5 = sim->world.max_tiles_y;
+    /* WorldGen.cs 55485-55495. lava() break is the inner y loop only; a
+     * later non-solid neighbor can clear flag again. */
     for (k = n2; k < n3; k++) {
         for (l = n4; l < n5; l++) {
             if (!wu_active(w, k, l) || !wu_solid(sim, wu_type(w, k, l)))
                 flag = 0;
             if (wu_lava(w, k, l) && wu_liq(w, k, l) > 0) {
                 flag = 1;
-                goto done_scan;
+                break;
             }
         }
     }
-done_scan:
     if (flag) return 0;
     if (!tr_tile_sets_can_be_cleared_during_generation((int32_t)wu_type(w, i, j)))
         return 0;
@@ -520,16 +521,26 @@ static int grow_more_vines(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
+static int grow_alch_set_83(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = wu_w(sim);
+    /* WorldGen.cs 31095 / 31103. netMode 2 SendTileSquare skipped. */
+    wu_set_type(w, x, y, 83);
+    return tr_tick_square_tile_frame(sim, x, y);
+}
+
 static int grow_alch(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w = wu_w(sim);
+    int rc;
     if (!wu_active(w, x, y)) return TR_TICK_OK;
     if (wu_liq(w, x, y) > 0) {
         int num = wu_frame_x(w, x, y) / 18;
         if ((!wu_lava(w, x, y) || num != 5)
             && (wu_liq_type(w, x, y) != 0 || (num != 1 && num != 4))) {
-            return WU_UNIMP(sim, 31075, "GrowAlch KillTile type %u",
-                            (unsigned)wu_type(w, x, y));
+            rc = tr_tick_kill_tile(sim, x, y);
+            if (rc != TR_TICK_OK) return rc;
+            return tr_tick_square_tile_frame(sim, x, y);
         }
     }
     if (wu_type(w, x, y) == 82) {
@@ -541,31 +552,35 @@ static int grow_alch(tr_tick_sim_t *sim, int32_t x, int32_t y)
                 flag = 1;
             }
             if (flag)
-                return WU_UNIMP(sim, 31095, "GrowAlch 82->83");
+                return grow_alch_set_83(sim, x, y);
         } else if (sim->world.day_time && wu_type(w, x, y) == 82
                    && wu_frame_x(w, x, y) == 0 && wu_gen(sim, 50, 31102u) == 0) {
-            return WU_UNIMP(sim, 31103, "GrowAlch day 82->83");
+            return grow_alch_set_83(sim, x, y);
         } else if (!sim->world.day_time && wu_type(w, x, y) == 82
                    && wu_frame_x(w, x, y) == 18 && wu_gen(sim, 50, 31109u) == 0) {
-            return WU_UNIMP(sim, 31110, "GrowAlch night 82->83");
+            return grow_alch_set_83(sim, x, y);
         } else if (sim->world.raining && wu_type(w, x, y) == 82
                    && wu_frame_x(w, x, y) == 72 && wu_gen(sim, 50, 31116u) == 0) {
-            return WU_UNIMP(sim, 31117, "GrowAlch rain 82->83");
+            return grow_alch_set_83(sim, x, y);
         } else if ((double)y > sim->world.world_surface && wu_type(w, x, y) == 82
                    && wu_frame_x(w, x, y) == 36 && wu_gen(sim, 50, 31123u) == 0) {
-            return WU_UNIMP(sim, 31124, "GrowAlch underground 82->83");
+            return grow_alch_set_83(sim, x, y);
         } else if (y > sim->world.max_tiles_y - 200 && wu_type(w, x, y) == 82
                    && wu_frame_x(w, x, y) == 90 && wu_gen(sim, 50, 31130u) == 0) {
-            return WU_UNIMP(sim, 31131, "GrowAlch hell 82->83");
+            return grow_alch_set_83(sim, x, y);
         }
     } else if (wu_frame_x(w, x, y) == 36 && wu_gen(sim, 3, 31138u) != 0) {
+        /* WorldGen.cs 31138-31150. netMode 2 SendTileSquare skipped. */
         if (wu_type(w, x, y) == 83) {
             if (wu_gen(sim, 2, 31140u) == 0)
-                return WU_UNIMP(sim, 31141, "GrowAlch 83->84");
+                wu_set_type(w, x, y, 84);
         } else if (wu_type(w, x, y) == 84 || wu_gen(sim, 5, 31146u) == 0) {
-            return WU_UNIMP(sim, 31146, "GrowAlch bloom branch type %u",
-                            (unsigned)wu_type(w, x, y));
+            wu_set_type(w, x, y, 83);
         }
+    } else if (wu_frame_x(w, x, y) == 108 && wu_type(w, x, y) == 83
+               && wu_gen(sim, 30, 31152u) == 0) {
+        wu_set_type(w, x, y, 84);
+        return tr_tick_square_tile_frame(sim, x, y);
     }
     return TR_TICK_OK;
 }
@@ -1262,7 +1277,13 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 if (rc != TR_TICK_OK) return rc;
             }
         } else if (type == 529) {
-            return WU_UNIMP(sim, 53276, "sea oat");
+            int oat_ok = 0;
+            rc = tr_tick_check_sea_oat(sim, i, j, &oat_ok);
+            if (rc != TR_TICK_OK) return rc;
+            if (oat_ok && wu_gen(sim, 20, 53277u) == 0) {
+                rc = tr_tick_grow_sea_oat(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            }
         } else if (tr_tile_sets_conversion_sand((int32_t)type)) {
             if (!wu_active(w, i, num3)) {
                 int planted = 0;
