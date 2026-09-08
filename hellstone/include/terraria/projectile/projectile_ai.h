@@ -1102,4 +1102,15 @@ int tr_projectile_ai_style_188(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_192(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 171 (HallowBossRainbowStreak).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=171
+ * method=AI_171_HallowBossRainbowStreak. Projectile.cs 28746-28748 and
+ * body 32416-32504. Kill 50926-50964 / 51205-51232.
+ * This lane names Empress rainbow streak (873) and Nightglow (931).
+ */
+int tr_projectile_ai_style_171(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_171_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif
