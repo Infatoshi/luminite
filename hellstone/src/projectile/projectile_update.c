@@ -173,6 +173,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_045(sim, proj);
     if (proj->ai_style == 48)
         return tr_projectile_ai_style_048(sim, proj);
+    if (proj->ai_style == 62)
+        return tr_projectile_ai_style_062(sim, proj);
     if (proj->ai_style == 84)
         return tr_projectile_ai_style_084(sim, proj);
     if (proj->ai_style == 113)
@@ -1831,7 +1833,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style23_supported_type(proj->type)
                && !tr_projectile_style26_supported_type(proj->type)
                && !tr_projectile_style33_supported_type(proj->type)
-               && !tr_projectile_style48_supported_type(proj->type)) {
+               && !tr_projectile_style48_supported_type(proj->type)
+               && !tr_projectile_style62_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -1866,6 +1869,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style45_supported_type(proj->type)
                    && !tr_projectile_style48_supported_type(proj->type)
+                   && !tr_projectile_style62_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2428,7 +2432,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         last_velocity = proj->velocity;
         if (proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type)) {
             /* Projectile.cs 13667-13671. Pets fall through platforms only
-             * when the owner is below the pet. */
+             * when the owner is below the pet. aiStyle 62 overwrites flag6
+             * at 13685-13695 after this test. */
             tr_tick_player_t *pl;
             int32_t owner;
             flag6 = 0;
@@ -3201,14 +3206,51 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
         }
 
         if (proj->minion || proj->sentry) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented minion/sentry damage stats Projectile.cs 13017");
+            tr_tick_player_t *owner_pl;
+            int32_t owner;
+            /* Projectile.cs 13016-13026. DamageType is a TML class and is
+             * null after GetUninitializedObject restore; the step harness
+             * assigns DamageClass.Default. A copper-loadout player has no
+             * class bonuses, so GetTotalDamage.ApplyTo(x) == x and
+             * GetTotalCritChance / GetTotalArmorPenetration are 0. */
+            owner = proj->owner;
+            if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                        "minion damage owner=%d Projectile.cs 13018",
+                                        (int)owner);
+            owner_pl = &sim->players[owner];
+            (void)owner_pl;
+            proj->damage = tr_f32_to_i32((float)proj->original_damage);
+            proj->crit = tr_f32_to_i32(5.0e-6f);
+            proj->armor_penetration = tr_f32_to_i32(5.0e-6f);
         }
 
         if (proj->minion && proj->num_updates == -1 && proj->type != 625
             && proj->type != 628) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented minion slot bookkeeping Projectile.cs 13028");
+            tr_tick_player_t *owner_pl;
+            int32_t owner;
+            /* Projectile.cs 13028-13050. */
+            owner = proj->owner;
+            if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                        "minion slots owner=%d Projectile.cs 13029",
+                                        (int)owner);
+            owner_pl = &sim->players[owner];
+            proj->minion_pos = owner_pl->num_minions;
+            if (owner_pl->slots_minions + proj->minion_slots
+                    > (float)owner_pl->max_minions
+                && owner == sim->world.my_player) {
+                if (proj->type == 627 || proj->type == 626) {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented stardust dragon minion cap Projectile.cs 13031");
+                }
+                rc = tr_projectile_kill(sim, proj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else {
+                owner_pl->num_minions++;
+                owner_pl->slots_minions += proj->minion_slots;
+            }
         }
 
         {

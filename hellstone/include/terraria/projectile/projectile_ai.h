@@ -246,6 +246,14 @@ int tr_projectile_ai_style_048_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 62 (ProjAIStyleID.Hornet).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=62
+ * method=AI_062. Projectile.cs 22232-22233 and body 46537-47432.
+ * This lane names Hornet 373, Imp 375, Tempest 407, UFO 423, Stardust Cell 613.
+ */
+int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 84 (ProjAIStyleID.ThickLaser).
  * Census ai_styles.json projectile style=84 method=inline.
  * Projectile.cs 23963-24321. This lane names Charged Blaster laser (461),

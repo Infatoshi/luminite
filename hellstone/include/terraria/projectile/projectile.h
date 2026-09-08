@@ -64,6 +64,8 @@ int tr_projectile_style45_supported_type(int32_t type);
 
 int tr_projectile_style48_supported_type(int32_t type);
 
+int tr_projectile_style62_supported_type(int32_t type);
+
 int tr_projectile_style84_supported_type(int32_t type);
 
 int tr_projectile_style113_supported_type(int32_t type);
