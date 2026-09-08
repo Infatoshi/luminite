@@ -1119,5 +1119,13 @@ int tr_projectile_ai_style_171_kill_visuals(tr_tick_sim_t *sim,
  * 29183-29232. This lane names Flamethrower flame (85).
  */
 int tr_projectile_ai_style_193(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 195 (ProjAIStyleID.JimsDrone).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=195
+ * method=AI_195_JimsDrone. Projectile.cs 28819-28820 and body 28824-28955.
+ * This lane names Jim's Drone (1020).
+ */
+int tr_projectile_ai_style_195(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style195_fall_through_platforms(float rotation);
 
 #endif

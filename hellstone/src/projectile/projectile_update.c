@@ -389,6 +389,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_171(sim, proj);
     if (proj->ai_style == 193)
         return tr_projectile_ai_style_193(sim, proj);
+    if (proj->ai_style == 195)
+        return tr_projectile_ai_style_195(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -686,6 +688,17 @@ static int shift_extra_trail(tr_tick_sim_t *sim, int32_t slot,
     if (old_dir && old_dir->n > 10 && old_dir->u.seq.items[10].kind == TR_CK_KIND_I32)
         old_dir->u.seq.items[10].u.i32 = dir9;
     return TR_TICK_OK;
+}
+
+static void gore_mul_scale(tr_ck_value_t *obj, float s)
+{
+    tr_ck_value_t *scale;
+
+    if (!obj)
+        return;
+    scale = ck_obj_field(obj, "scale");
+    if (scale && scale->kind == TR_CK_KIND_F32)
+        scale->u.f32 *= s;
 }
 
 static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
@@ -2763,6 +2776,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57042. Type 85 has no Kill visual body.
          * SoundEngine is skipped under Main.dedServ. */
 
+    } else if (tr_projectile_style195_supported_type(proj->type)) {
+        rc = kill_style195_visual(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2930,7 +2948,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style188_supported_type(proj->type)
                    && !tr_projectile_style192_supported_type(proj->type)
                    && !tr_projectile_style171_supported_type(proj->type)
-                   && !tr_projectile_style193_supported_type(proj->type)) {
+                   && !tr_projectile_style193_supported_type(proj->type)
+                   && !tr_projectile_style195_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

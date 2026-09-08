@@ -233,6 +233,7 @@ int tr_projectile_style193_supported_type(int32_t type);
 int tr_projectile_style193_trail_tail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                       tr_tick_vec2_t saved_pos9, float saved_rot9,
                                       int32_t saved_dir9);
+int tr_projectile_style195_supported_type(int32_t type);
 
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim);
 
