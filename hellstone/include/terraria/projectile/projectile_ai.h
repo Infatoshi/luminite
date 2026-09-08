@@ -496,6 +496,19 @@ int tr_projectile_ai_style_059(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 63 (ProjAIStyleID.BabySpider).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=63
+ * method=inline. Projectile.cs 22235-22310, OnTileCollide 14460-14466,
+ * Kill 54691-54699. This lane names Baby Spider 379.
+ */
+int tr_projectile_ai_style_063(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_063_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_ai_style_063_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 67 (ProjAIStyleID.CommonFollow).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=67
  * method=AI_067_FreakingPirates. Projectile.cs 22936-22937 and body
