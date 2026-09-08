@@ -2130,6 +2130,7 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style50_supported_type(npc->type) && npc->ai_style == 50)
         return update_inner(sim, npc, slot);
     if (tr_npc_style56_supported_type(npc->type) && npc->ai_style == 56)
+        return update_inner(sim, npc, slot);
     if (tr_npc_style62_supported_type(npc->type) && npc->ai_style == 62)
         return update_inner(sim, npc, slot);
     if (tr_npc_style63_supported_type(npc->type) && npc->ai_style == 63)
