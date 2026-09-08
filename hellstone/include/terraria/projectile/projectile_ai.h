@@ -501,6 +501,14 @@ int tr_projectile_ai_style_057_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 58 (ProjAIStyleID.Present).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=58
+ * method=inline. Projectile.cs 22010-22036.
+ * This lane names Present (351).
+ */
+int tr_projectile_ai_style_058(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 59 (Spectre Wrath bolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=59
  * method=inline. Projectile.cs 22036-22092.
