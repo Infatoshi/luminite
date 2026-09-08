@@ -8,7 +8,8 @@
  * Census: out/cs/tick/census-v1/phases.json name=npc, Main.cs 15332-15346,
  * body NPC.UpdateNPC / UpdateNPC_Inner at NPC.cs 73645-73879.
  *
- * Lane npc_style1 owns aiStyle 1. Lane npc_style2 owns aiStyle 2.
+ * Lane npc_style0 owns aiStyle 0 (bound NPCs). Lane npc_style1 owns
+ * aiStyle 1. Lane npc_style2 owns aiStyle 2.
  * Lane npc_style3 owns aiStyle 3 (AI_003_Fighters). Lane npc_style5 owns
  * aiStyle 5 (AI_005_EaterOfSouls). Lane npc_style6 owns
  * aiStyle 6 (AI_006_Worms). Lane npc_style7 owns type 37 / aiStyle 7.
@@ -48,6 +49,8 @@
 int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
+
+int tr_npc_style0_supported_type(int32_t type);
 
 int tr_npc_style1_supported_type(int32_t type);
 
@@ -130,6 +133,8 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
 int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
 
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
+
+int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

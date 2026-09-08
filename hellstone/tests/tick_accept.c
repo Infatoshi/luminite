@@ -29,6 +29,8 @@ typedef struct {
     int32_t slot;
     int have_slot;
     int inspect;
+    int32_t talk_npc;
+    int have_talk_npc;
 } accept_cfg;
 
 typedef struct {
@@ -95,6 +97,16 @@ static int set_key(accept_cfg *c, const char *key, const char *value, FILE *err)
     }
     if (strcmp(key, "inspect") == 0) {
         c->inspect = (strcmp(value, "1") == 0 || strcmp(value, "true") == 0);
+        return TR_TICK_ACCEPT_OK;
+    }
+    if (strcmp(key, "talk_npc") == 0) {
+        char *end = NULL;
+        long v;
+        if (value[0] == 0) return TR_TICK_ACCEPT_OK;
+        v = strtol(value, &end, 10);
+        if (!end || *end != 0) return fail_cfg(err, "talk_npc must be an integer", value);
+        c->talk_npc = (int32_t)v;
+        c->have_talk_npc = 1;
         return TR_TICK_ACCEPT_OK;
     }
     return fail_cfg(err, "unknown key", key);
@@ -1106,6 +1118,8 @@ int main(int argc, char **argv)
          * and compare that digest to the after manifest (canonical encode). */
         memcpy(skip_after[TR_TICK_SEC_COLLECTIONS],
                after_digests[TR_TICK_SEC_COLLECTIONS], TR_CK_DIGEST_LEN);
+        if (cfg.inspect)
+            memset(skip_after[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
         if (strcmp(cfg.phase, "world") == 0)
             memset(skip_after[TR_TICK_SEC_TILES], 0, TR_CK_DIGEST_LEN);
         rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &ck_after,
@@ -1126,6 +1140,8 @@ int main(int argc, char **argv)
         free(mem_before); free(mem_after); free(sim);
         return TR_TICK_ACCEPT_FAIL;
     }
+    if (cfg.have_talk_npc && sim->player_count > 0)
+        sim->player_talk_npc[0] = cfg.talk_npc;
     rc = tr_tick_phase_run(sim, cfg.phase, cfg.have_slot ? cfg.slot : TR_TICK_SLOT_NONE);
     if (rc == TR_TICK_ERR_UNIMPLEMENTED) {
         fprintf(stderr, "UNIMPLEMENTED phase=%s %s\n", cfg.phase, sim->err);

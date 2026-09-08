@@ -195,6 +195,7 @@ cases=(
     "tick_driver|hellstone|tick_driver_test"
     "tick_checkpoint|hellstone|tick_checkpoint_test"
     "tick_sim|hellstone|tick_sim_test"
+    "npc_style0|hellstone|npc_style0_test"
     "npc_style1|hellstone|npc_style1_test"
     "npc_style2|hellstone|npc_style2_test"
     "npc_style3|hellstone|npc_style3_test"

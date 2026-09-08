@@ -3,6 +3,7 @@
 
 #include "terraria/npc/npc.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/numeric.h"
@@ -567,6 +568,7 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
     /* VanillaFindFrame type 37 idle. NPC.cs 52073 and 52794-52817.
+     * Types 107/108/124 share the standing idle path after AI_000 Transform.
      * dedServ keeps frame height 1. NPC.cs 50537-50544. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
@@ -576,17 +578,28 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    if (npc->type != 37) {
+    if (npc->type != 37 && npc->type != 107 && npc->type != 108
+        && npc->type != 124) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame town type NPC.cs 52073");
     }
     if (npc->velocity.y != 0.0f) {
+        /* Airborne town frames. NPC.cs 52884-52928. Town slimes stay
+         * fail-closed. Types 107/108/124 take the else branch. */
+        if (npc->type != 107 && npc->type != 108 && npc->type != 124) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FindFrame town airborne NPC.cs 52165");
+        }
+        npc->frame_counter = 0.0;
+        npc->frame.y = num;
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame town airborne NPC.cs 52165");
+        (void)num;
+        return TR_TICK_OK;
     }
     if (npc->direction == 1)
         npc->sprite_direction = 1;
@@ -1280,6 +1293,42 @@ static int check_life_regen(tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int check_drowning(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    tr_collision_query_t cq;
+    int drown;
+    int rc;
+
+    /* CheckDrowning. NPC.cs 77773-77813. Dust.NewDust is behind flag. */
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    rc = tr_collision_drown_collision(&cq, npc->position.x, npc->position.y,
+                                      npc->width, npc->height, 1.0f, 0, &drown);
+    if (rc != TR_CQ_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "CheckDrowning DrownCollision NPC.cs 77775");
+    if (sim->world.net_mode != 1) {
+        if (drown) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented CheckDrowning breath NPC.cs 77777");
+        }
+        npc->breath += 3;
+        if (npc->breath > 200)
+            npc->breath = 200;
+        npc->breath_counter = 0;
+    }
+    if (drown && !npc->lava_wet && !npc->honey_wet && !npc->shimmer_wet) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented CheckDrowning dust RNG NPC.cs 77806");
+    }
+    return TR_TICK_OK;
+}
+
 static int get_hurt_by_other_npcs(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t i;
@@ -1469,7 +1518,9 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
 
-    if (npc->ai_style == 1)
+    if (npc->ai_style == 0)
+        rc = tr_npc_ai_style_000(sim, npc);
+    else if (npc->ai_style == 1)
         rc = tr_npc_ai_style_001(sim, npc);
     else if (npc->ai_style == 2)
         rc = tr_npc_ai_style_002(sim, npc);
@@ -1591,13 +1642,15 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         && (npc->friendly
             || tr_npc_sets_takes_damage_from_hostiles_without_being_friendly(npc->type))) {
         /* NPC.cs 73842-73848. */
-        if (npc->town_npc)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CheckDrowning NPC.cs 73844");
-        rc = check_life_regen(npc);
-        if (rc != TR_TICK_OK) return rc;
-        rc = get_hurt_by_other_npcs(sim, npc);
-        if (rc != TR_TICK_OK) return rc;
+        if (npc->town_npc) {
+            rc = check_drowning(sim, npc);
+            if (rc != TR_TICK_OK) return rc;
+        } else {
+            rc = check_life_regen(npc);
+            if (rc != TR_TICK_OK) return rc;
+            rc = get_hurt_by_other_npcs(sim, npc);
+            if (rc != TR_TICK_OK) return rc;
+        }
     }
     if (sim->world.net_mode != 1
         && (sim->world.npc_npcs_found_for_check_active[210]
@@ -1637,7 +1690,9 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
 
-    if (npc->ai_style == 7)
+    if (npc->ai_style == 0)
+        rc = tr_npc_find_frame_style0(sim, npc);
+    else if (npc->ai_style == 7)
         rc = tr_npc_find_frame_style7(sim, npc);
     else if (npc->ai_style == 5)
         rc = tr_npc_find_frame_style5(sim, npc);
@@ -1738,6 +1793,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     npc->who_am_i = slot;
     if (!npc->active)
         return TR_TICK_OK;
+    if (tr_npc_style0_supported_type(npc->type) && npc->ai_style == 0)
+        return update_inner(sim, npc, slot);
     if (tr_npc_style1_supported_type(npc->type) && npc->ai_style == 1)
         return update_inner(sim, npc, slot);
     if (tr_npc_style2_supported_type(npc->type) && npc->ai_style == 2)

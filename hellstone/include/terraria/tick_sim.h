@@ -59,6 +59,10 @@ typedef struct tr_tick_sim {
     char str_buf[TR_TICK_SIM_STR_BYTES];
     int32_t gen_rand_seed;
     int32_t last_seed;
+    /* Player.talkNPC is schema-skipped (compiler-generated backing field).
+     * GetUninitializedObject restore leaves the int at 0. tick_accept may
+     * override via talk_npc. */
+    int32_t player_talk_npc[TR_TICK_SIM_PLAYER_CAP];
     char err[512];
 } tr_tick_sim_t;
 
