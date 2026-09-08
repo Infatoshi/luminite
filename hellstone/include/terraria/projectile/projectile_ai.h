@@ -215,4 +215,16 @@ int tr_projectile_ai_style_036(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 48 (ProjAIStyleID.Ray).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=48
+ * method=inline. Projectile.cs 21110-21205 and OnTileCollide 14736-14745.
+ * This lane names Crystal Vile Shard (255), Heat Ray (260), Shadowbeam
+ * hostile (290), Shadowbeam friendly (294), and Nebula Arcanum (433).
+ */
+int tr_projectile_ai_style_048(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_048_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
 #endif

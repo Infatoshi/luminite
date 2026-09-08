@@ -167,6 +167,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_034(sim, proj);
     if (proj->ai_style == 36)
         return tr_projectile_ai_style_036(sim, proj);
+    if (proj->ai_style == 48)
+        return tr_projectile_ai_style_048(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -1809,7 +1811,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style17_supported_type(proj->type)
                && !tr_projectile_style23_supported_type(proj->type)
-               && !tr_projectile_style33_supported_type(proj->type)) {
+               && !tr_projectile_style33_supported_type(proj->type)
+               && !tr_projectile_style48_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -1840,7 +1843,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style31_supported_type(proj->type)
                    && !tr_projectile_style33_supported_type(proj->type)
                    && !tr_projectile_style34_supported_type(proj->type)
-                   && !tr_projectile_style36_supported_type(proj->type)) {
+                   && !tr_projectile_style36_supported_type(proj->type)
+                   && !tr_projectile_style48_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -2486,6 +2490,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->ai_style == 33) {
                 rc = tr_projectile_ai_style_033_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 48) {
+                rc = tr_projectile_ai_style_048_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
