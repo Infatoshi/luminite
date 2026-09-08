@@ -305,6 +305,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_111(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
+    if (proj->ai_style == 121)
+        return tr_projectile_ai_style_121(sim, proj);
     if (proj->ai_style == 124)
         return tr_projectile_ai_style_124(sim, proj);
     if (proj->ai_style == 131)
@@ -2385,6 +2387,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style111_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708. */
+    } else if (tr_projectile_style121_supported_type(proj->type)) {
+        /* Projectile.cs 50708. No type-625/628 Kill visual body. */
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style10_supported_type(proj->type)) {
@@ -2587,6 +2591,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style91_supported_type(proj->type)
                    && !tr_projectile_style111_supported_type(proj->type)
+                   && !tr_projectile_style121_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)

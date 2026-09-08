@@ -773,6 +773,14 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 121 (ProjAIStyleID.StardustDragon).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=121
+ * method=AI_121_StardustDragon. Projectile.cs 27142-27143 and body
+ * 30196-30418. This lane names Stardust Dragon head/body/tail 625-628.
+ */
+int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 124 (ProjAIStyleID.FloatInFrontPet).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=124
  * method=inline. Projectile.cs 27382-27937.
