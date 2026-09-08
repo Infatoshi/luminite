@@ -958,5 +958,12 @@ int tr_projectile_ai_style_194(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_152(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_152_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 154 (ProjAIStyleID.VoidBag).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=154
+ * method=AI_154_VoidLens. Projectile.cs 28695-28698 and body 36716-36751.
+ * This lane names Void Lens / Void Bag portal (734).
+ */
+int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
