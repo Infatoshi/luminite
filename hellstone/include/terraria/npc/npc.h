@@ -43,7 +43,8 @@
  * owns aiStyle 65 (AI_065_Butterflies). Lane
  * npc_style66 owns aiStyle 66 critter worms. Lane npc_style67 owns
  * aiStyle 67 snails (types 359, 360, 655). Lane npc_style68 owns
- * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style71 owns
+ * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style70 owns
+ * aiStyle 70 detonating bubble (type 371). Lane npc_style71 owns
  * aiStyle 71 sharkrons (types 372, 373). Lane npc_style73 owns
  * aiStyle 73 Tesla Turret (type 387). Lane npc_style74 owns
  * aiStyle 74 corites (types 388, 418). Lane npc_style80 owns
@@ -56,7 +57,7 @@
  * aiStyle 96 Flow Invader (type 407). Lane npc_style99 owns
  * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
  * aiStyle 100 ancient light (type 522). Lane npc_style101 owns
- * aiStyle 101 ancient doom (type 523). Lane npc_style103 owns
+ * aiStyle 101 ancient doom (type 523).
  * aiStyle 103 sand sharks (types 542-545). Lane npc_style107 owns
  * aiStyle 107 Old One's Army walkers (types 552-557, 561-563, 566-573,
  * 576, 577, 620). Lane npc_style108 owns
@@ -155,6 +156,8 @@ int tr_npc_style66_supported_type(int32_t type);
 int tr_npc_style67_supported_type(int32_t type);
 
 int tr_npc_style68_supported_type(int32_t type);
+
+int tr_npc_style70_supported_type(int32_t type);
 
 int tr_npc_style71_supported_type(int32_t type);
 
@@ -295,6 +298,8 @@ int tr_npc_find_frame_style66(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style67(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style68(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style70(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style71(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
