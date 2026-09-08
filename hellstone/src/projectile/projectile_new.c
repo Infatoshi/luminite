@@ -27,6 +27,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_068 molotov Kill fire fragments 400-402. Projectile.cs 53593.
      * AI_073 Tesla Turret fires type 435. NPC.cs 25534.
      * AI_075 Charged Blaster Orb 459 from held type 460. Projectile.cs 47768.
+     * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
@@ -35,7 +36,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 264 || type == 309 || type == 344 || type == 374 || type == 376
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
-        || type == 408 || type == 433 || type == 435 || type == 459 || type == 614
+        || type == 408 || type == 433 || type == 435 || type == 459 || type == 593
+        || type == 614
         || type == 675 || type == 682 || type == 836 || type == 967)
         return 1;
     if (tr_projectile_style50_supported_type(type))

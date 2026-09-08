@@ -49,7 +49,8 @@
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
  * aiStyle 92 target dummy (type 488). Lane npc_style99 owns
  * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
- * aiStyle 100 ancient light (type 522). Lane npc_style103 owns
+ * aiStyle 100 ancient light (type 522). Lane npc_style101 owns
+ * aiStyle 101 ancient doom (type 523). Lane npc_style103 owns
  * aiStyle 103 sand sharks (types 542-545). Lane npc_style107 owns
  * aiStyle 107 Old One's Army walkers (types 552-557, 561-563, 566-573,
  * 576, 577, 620). Lane npc_style108 owns
@@ -160,6 +161,8 @@ int tr_npc_style92_supported_type(int32_t type);
 int tr_npc_style99_supported_type(int32_t type);
 
 int tr_npc_style100_supported_type(int32_t type);
+
+int tr_npc_style101_supported_type(int32_t type);
 
 int tr_npc_style103_supported_type(int32_t type);
 
@@ -286,6 +289,8 @@ int tr_npc_find_frame_style92(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style99(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style100(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style101(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style103(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
