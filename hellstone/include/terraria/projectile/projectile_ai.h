@@ -585,6 +585,16 @@ int tr_projectile_ai_style_068(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_068_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 70 (ProjAIStyleID.FlaironBubble).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=70
+ * method=inline. Projectile.cs 23063-23106 and Kill 52555-52573.
+ * This lane names Flairon Bubble (405).
+ */
+int tr_projectile_ai_style_070(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_070_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 71 (ProjAIStyleID.Typhoon).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=71
  * method=inline. Projectile.cs 23106-23200 and OnTileCollide 14503-14508.

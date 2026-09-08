@@ -243,6 +243,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_067(sim, proj);
     if (proj->ai_style == 68)
         return tr_projectile_ai_style_068(sim, proj);
+    if (proj->ai_style == 70)
+        return tr_projectile_ai_style_070(sim, proj);
     if (proj->ai_style == 71)
         return tr_projectile_ai_style_071(sim, proj);
     if (proj->ai_style == 75)
@@ -2234,6 +2236,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_068_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style70_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_070_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style75_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-specific Kill visuals for 460/615. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
@@ -2334,6 +2340,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style65_supported_type(proj->type)
                    && !tr_projectile_style67_supported_type(proj->type)
                    && !tr_projectile_style68_supported_type(proj->type)
+                   && !tr_projectile_style70_supported_type(proj->type)
                    && !tr_projectile_style71_supported_type(proj->type)
                    && !tr_projectile_style77_supported_type(proj->type)
                    && !tr_projectile_style80_supported_type(proj->type)
