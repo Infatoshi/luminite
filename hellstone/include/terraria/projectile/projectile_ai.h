@@ -312,6 +312,17 @@ int tr_projectile_ai_style_034(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_034_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 35 (ProjAIStyleID.RopeCoil).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=35
+ * method=inline. Projectile.cs 20233-20319 and Kill 54148-54248 / 57315-57356.
+ * This lane names Rope Coil 171, Web Rope Coil 475, Silk Rope Coil 505,
+ * and Vine Rope Coil 506.
+ */
+int tr_projectile_ai_style_035(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_035_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 36 (ProjAIStyleID.SmallFlying).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=36
  * method=inline. Projectile.cs 20320-20467 and Kill 53881 / 54087.

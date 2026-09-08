@@ -281,6 +281,34 @@ static int is_platform(int32_t type)
     }
 }
 
+/* WorldGen.IsRope. WorldGen.cs 51897-51908. */
+static int worldgen_is_rope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    size_t id;
+    int32_t t;
+
+    if (!in_array(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (!active_at(w, id))
+        return 0;
+    t = (int32_t)w->tile_type[id];
+    if (tr_tile_sets_main_tile_rope(t))
+        return 1;
+    if (t == 314 || is_platform(t) || tr_tile_sets_platforms(t)) {
+        if (!in_array(w, x, y - 1) || !in_array(w, x, y + 1))
+            return 0;
+        if (!active_at(w, tr_tile_id(w, x, y - 1)))
+            return 0;
+        if (!active_at(w, tr_tile_id(w, x, y + 1)))
+            return 0;
+        if (tr_tile_sets_main_tile_rope((int32_t)w->tile_type[tr_tile_id(w, x, y - 1)])
+            && tr_tile_sets_main_tile_rope((int32_t)w->tile_type[tr_tile_id(w, x, y + 1)]))
+            return 1;
+    }
+    return 0;
+}
+
 /* TileID.Sets.Ices. */
 static int is_ice(int32_t type)
 {
@@ -527,7 +555,9 @@ static int is_supported_frame_center(int32_t type)
         /* WorldGen.cs 64378 TileID.Sets.Falling coin piles and shell pile.
          * CampsiteBiome PlaceTile 332 (GoldCoinPile) SquareTileFrames them. */
         || type == 330 || type == 331 || type == 332 || type == 333
-        || type == 495;
+        || type == 495
+        /* Rope coil PlaceTile SquareTileFrame. WorldGen.cs 61701 tileRope. */
+        || tr_tile_sets_main_tile_rope(type);
 }
 
 static int dirt_cardinal_needs_frame(int32_t slot)
@@ -7935,6 +7965,23 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         merge_eight_set(num, tr_tile_sets_forced_dirt_merging, &up, &down,
                         &left, &right, &up_left, &up_right, &down_left,
                         &down_right);
+    } else if (tr_tile_sets_main_tile_rope(num)) {
+        /* WorldGen.cs 61701-61720 Main.tileRope neighbor rewrite. */
+        if (num != 504 && up != num && worldgen_is_rope(w, i, j - 1))
+            up = num;
+        if (down != num && worldgen_is_rope(w, i, j + 1))
+            down = num;
+        if (num != 504 && up > -1 && runtime_tile_solid(sim, up)
+            && !runtime_tile_solid_top(sim, up))
+            up = num;
+        if (down > -1 && runtime_tile_solid(sim, down))
+            down = num;
+        if (num != 504 && up != num) {
+            if (left > -1 && runtime_tile_solid(sim, left))
+                left = num;
+            if (right > -1 && runtime_tile_solid(sim, right))
+                right = num;
+        }
     } else if (num == TR_TILE_CORE_SAND) {
         rc = merge_frametest(sim, ctx, i, j, num, 397, &up, &down, &left, &right,
                              &up_left, &up_right, &down_left, &down_right);
@@ -8710,6 +8757,11 @@ static int place_tile_type_supported(int32_t num)
     case 488:
     case 506:
     case 656:
+        return 1;
+    case 213:
+    case 353:
+    case 365:
+    case 366:
         return 1;
     case 81:
     case 324:
@@ -9515,6 +9567,15 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     case 127:
         /* WorldGen.cs 43604-43609 PlaceTile default branch. Ice Rod frost
          * block. ResetsHalfBrickPlacementAttempt already zeroed frames. */
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
+        break;
+    case 213:
+    case 353:
+    case 365:
+    case 366:
+        /* WorldGen.cs 43604-43609 PlaceTile default branch. Rope coil
+         * tiles 213/353/365/366. Projectile.cs 20265-20305. */
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
         break;

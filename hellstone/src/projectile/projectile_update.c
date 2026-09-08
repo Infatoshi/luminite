@@ -187,6 +187,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_033(sim, proj);
     if (proj->ai_style == 34)
         return tr_projectile_ai_style_034(sim, proj);
+    if (proj->ai_style == 35)
+        return tr_projectile_ai_style_035(sim, proj);
     if (proj->ai_style == 36)
         return tr_projectile_ai_style_036(sim, proj);
     if (proj->ai_style == 45)
@@ -973,8 +975,11 @@ static int item_apply_defaults(tr_tick_item_t *it, uint32_t id)
     return TR_TICK_OK;
 }
 
+static void construct_new_item(tr_tick_item_t *it);
+
 static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
-                         int32_t width, int32_t height, int32_t type)
+                         int32_t width, int32_t height, int32_t type,
+                         int32_t stack, int clear_grab)
 {
     tr_tick_item_t *it;
     tr_collision_ctx_t ctx;
@@ -992,9 +997,12 @@ static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                                 (int)type);
     }
     if (sim->world.item_cached_item_spawns_by_type[type] != -1) {
-        sim->world.item_cached_item_spawns_by_type[type] += 1;
+        sim->world.item_cached_item_spawns_by_type[type] += stack;
         return TR_TICK_OK;
     }
+    /* Item.cs 50525. Dummy slot is replaced with `new Item()` first. */
+    if (sim->item_count > 400)
+        construct_new_item(&sim->items[400]);
     n = sim->item_count;
     if (n > 400)
         n = 400;
@@ -1013,7 +1021,18 @@ static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
     it = &sim->items[slot];
     item_apply_defaults(it, (uint32_t)type);
-    it->stack = 1;
+    /* ResetStats leftovers SetDefaults dump does not always capture.
+     * Item.cs 48573-48632. */
+    it->tooltip_context = -1;
+    it->bestiary_notes = -1;
+    it->name_override = -1;
+    it->shop_special_currency = -1;
+    it->hair_dye = -1;
+    it->tile_wand = -1;
+    it->mount_type = -1;
+    it->own_ignore = -1;
+    it->who_am_i = 0;
+    it->stack = stack;
     it->position.x = (float)(x + width / 2 - it->width / 2);
     it->position.y = (float)(y + height / 2 - it->height / 2);
     fill_ctx(sim, &ctx);
@@ -1028,8 +1047,54 @@ static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     it->active = 1;
     it->time_since_item_spawned = tr_item_sets_overflow_protection_time_offset(type);
     sim->world.item_number_of_new_items++;
+    if (clear_grab && !tr_item_sets_never_appears_as_new_in_inventory(type))
+        it->new_and_shiny = 1;
     if (sim->world.net_mode == 0)
         it->player_index_the_item_is_reserved_for = sim->world.my_player;
+    if (clear_grab)
+        it->no_grab_delay = 0;
+    return TR_TICK_OK;
+}
+
+static int style35_kill_drop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int32_t coil;
+    int32_t leftover;
+    int32_t x;
+    int32_t y;
+    int32_t stack;
+
+    /* Projectile.cs 57315-57356. */
+    coil = 0;
+    leftover = 0;
+    if (proj->type == 171) {
+        coil = 985;
+        leftover = 965;
+    } else if (proj->type == 475) {
+        coil = 3005;
+        leftover = 2996;
+    } else if (proj->type == 505) {
+        coil = 3079;
+        leftover = 3077;
+    } else if (proj->type == 506) {
+        coil = 3080;
+        leftover = 3078;
+    } else {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill drop type=%d Projectile.cs 57315",
+                                (int)proj->type);
+    }
+    x = tr_f32_to_i32(proj->position.x);
+    y = tr_f32_to_i32(proj->position.y);
+    if (proj->ai[1] == 0.0f)
+        return item_new_item(sim, x, y, proj->width, proj->height, coil, 1, 1);
+    if (proj->ai[1] < 10.0f) {
+        stack = tr_f32_to_i32(10.0f - proj->ai[1]);
+        if (stack < 1)
+            stack = 1;
+        return item_new_item(sim, x, y, proj->width, proj->height, leftover,
+                             stack, 1);
+    }
     return TR_TICK_OK;
 }
 
@@ -1869,6 +1934,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style35_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_035_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style36_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_036_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1912,7 +1981,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->type == 12 && proj->damage > 500 && !sim->world.remix_world) {
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
                                tr_f32_to_i32(proj->position.y),
-                               proj->width, proj->height, 75);
+                               proj->width, proj->height, 75, 1, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (tr_projectile_style35_supported_type(proj->type)) {
+            rc = style35_kill_drop(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
