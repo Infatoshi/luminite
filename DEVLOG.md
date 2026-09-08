@@ -1599,3 +1599,50 @@ current batch stops touching the harness.
 
 Finished lanes waiting for wave 34: NPC 49, 91; projectile 43, 49, 51, 52,
 59, 63, 65, 68. Running: NPC 73, 80, 92, 99, 100; projectile 55, 57, 58.
+
+## 2026-09-08 (midday): wave 31r promoted, disk full on Anvil
+
+Wave 31r, 27d14a95, 23 commits on 22ce3bf4 plus the DEVLOG commit: waves
+31 and 32 re-stacked onto canonical after the worldgen_tile_core.c
+conflict. It lands NPC AI styles 20, 21, 109, 111, 122, 125; projectile AI
+styles 24, 32, 35, 40, 44, 46, 53, 75, 161; and the seven-commit tape
+stack (dirty-chunk tile hashing, dirty collection slot splicing, sparse
+tape-e0-v3). The re-stack resolved one TileFrame site in
+worldgen_tile_core.c with both sides kept. Independent gate run on
+integ-w31r: 107 lane targets, seven step confs, tick-rewrite-check, test
+suite 0 FAIL, std fast and exact prefixes, and crimson, secret, large,
+medium, worthy and drunk all PASS isolated [0,107). Tape targets on that
+run: tick-tape-e1 idle-64 v2 2.08 s; tick-tape-e0 v3 idle-4096 3.54 s
+(1156 ticks/s), idle-64 1.02 s, jump-256 1.07 s, walk-right-256 1.07 s;
+tick-tape-e0-dense v2 idle-4096 47.5 s (86 ticks/s), idle-64 1.81 s.
+Canonical now carries 50 NPC AI styles and 50 projectile AI styles.
+
+Disk. Anvil /home hit 99% (3.6T, 52G free) at 10:00 MDT. Lanes and the
+w31r gate run failed while linking with "No space left on device";
+proj-style45 and proj-style50 showed rc=1 pass=0 in the gate log for that
+reason. Cause: 145 lane and integrator trees each kept about 3.4G of
+out/hellstone build output (445G under promotions), and the fixture cache
+out/cs/tick is 732G (5 to 17G per lane, checkpoint arenas per step).
+Removing out/hellstone in the 133 idle trees (no tmux session, not an
+integrator in flight) freed the disk to 87% (466G free). Nothing under
+out/cs or any lane's git content was touched. The two lane targets were
+rerun on the same tree after the cleanup and passed (9 confs each;
+proj-style45 max wall 3.16 s under load 37, budget noise, 1.24 s for
+proj-style50), and promote-w31r ran on top of the otherwise green log.
+Standing cost: the fixture cache grows about 10G per lane, so out/cs/tick
+needs a compaction plan (dedupe identical checkpoint arenas across steps,
+or drop v1 fixture sets for lanes whose confs moved to later versions)
+before another 60 lanes land. Decision owed to the owner: what in
+out/cs/tick may be deleted or compacted.
+
+Gotcha: git rev-parse --short now returns 8 characters on the canonical
+tree (object count), so the promoters compare --short=7. promote-w31r
+failed once on that check before the fix.
+
+Lanes finished green since the morning report and waiting for waves 36
+and 37: NPC 42, 56, 70, 89, 95, 96; projectile 54, 64, 70, 72, 76, 77,
+78, 80, 87, 91, 93, 95, 96. Running: projectile 10, 100, 111, 131, 134;
+wave 34 (17 commits, NPC 49, 73, 80, 91; projectile 43, 49, 51, 52, 59,
+63, 65, 68, plus wave 33's NPC 62, 63 and projectile 41, 42, 67) under its
+gate run; wave 35 (NPC 71, 92, 99, 100, 101; projectile 55, 57, 58, 71,
+86) integrating.
