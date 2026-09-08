@@ -203,6 +203,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style113.mk
 -include tick/proj-style124.mk
 -include tick/tape-e0.mk
+-include tick/tape-e0-dense.mk
 -include tick/tape-e1.mk
 -include tick/tape-e2.mk
 -include tick/npc-spawn.mk

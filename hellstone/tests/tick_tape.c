@@ -27,6 +27,7 @@ typedef struct {
     int32_t ticks;
     int32_t dump_tick;
     int have_ticks;
+    double budget_s;
 } tape_cfg;
 
 typedef struct {
@@ -101,6 +102,17 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strlen(value) >= sizeof(c->dump_dir))
             return fail_cfg(err, "dump_dir too long", value);
         memcpy(c->dump_dir, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "budget_s") == 0) {
+        char *end = NULL;
+        double v;
+        if (value[0] == 0)
+            return TR_TICK_TAPE_OK;
+        v = strtod(value, &end);
+        if (!end || *end != 0 || v <= 0.0)
+            return fail_cfg(err, "budget_s must be a positive number", value);
+        c->budget_s = v;
         return TR_TICK_TAPE_OK;
     }
     return fail_cfg(err, "unknown key", key);
@@ -1344,6 +1356,18 @@ int main(int argc, char **argv)
 
     elapsed = wall_seconds() - t0;
     tprof_dump(stderr);
+    if (cfg.budget_s > 0.0 && elapsed > cfg.budget_s) {
+        fprintf(stderr,
+                "FAIL tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f budget_s=%.4f\n",
+                cfg.tape_dir, (int)run_ticks, elapsed,
+                elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0, cfg.budget_s);
+        tr_tick_checkpoint_release(&ck);
+        free(mem);
+        free(sim);
+        free(actions);
+        free(meta.recs);
+        return TR_TICK_TAPE_FAIL;
+    }
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
