@@ -347,6 +347,14 @@ static int tod_liquid_death(const tr_world_t *w, size_t id, int lava)
         return 1;
     case 485:
         return lava ? 1 : 0;
+    case 16:
+    case 29:
+    case 103:
+    case 462:
+        /* ObjectData.cs 2600-2626: Style2x1 LavaDeath true, inherited by
+         * anvil 16, piggy bank 29, bowl 103, and 462. 134/443 set LavaDeath
+         * false after CopyFrom. */
+        return lava ? 1 : 0;
     case 12:
     case 639:
     case 665:
