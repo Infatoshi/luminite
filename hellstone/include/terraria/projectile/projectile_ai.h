@@ -334,6 +334,16 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 44 (short movers).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=44
+ * method=inline. Projectile.cs 20860-20900, Kill 53187-53197 / 54007-54014.
+ * This lane names Chlorophyte Orb 228, Chlorophyte Jackhammer 229, and 732.
+ */
+int tr_projectile_ai_style_044(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_044_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 45 (ProjAIStyleID.RainCloud).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=45
  * method=inline. Projectile.cs 20901-21026, Kill 54016-54075.
