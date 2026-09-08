@@ -1010,5 +1010,12 @@ int tr_projectile_ai_style_179(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * 32001-32041. This lane names Sun Dance beam (923).
  */
 int tr_projectile_ai_style_180(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 166 (ProjAIStyleID.ReleasedProjectile).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=166
+ * method=AI_166_Dove. Projectile.cs 28731-28733 and body 34083-34141.
+ * This lane names Released Dove (851) and Released Lavafly (855).
+ */
+int tr_projectile_ai_style_166(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
