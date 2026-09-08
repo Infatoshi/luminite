@@ -2292,6 +2292,42 @@ static void test_frame_wooden_beam_solid_neighbors(void)
     teardown(&w);
 }
 
+static void test_frame_moss_184_hanging_and_kill(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t w;
+    test_store_t store;
+    uint64_t calls0;
+    size_t moss_id;
+
+    /* WorldGen.cs 60451-60497: hanging moss keeps Next(3) when a moss
+     * block sits above; isolated moss KillTiles after that draw. */
+    check(setup(&sim, &w, &store) == 0, "moss 184 setup");
+    place(&w, CX, CY - 1, 179);
+    place(&w, CX, CY, 184);
+    moss_id = tid(&w, CX, CY);
+    w.state[moss_id].frame_x = 0;
+    w.state[moss_id].frame_y = 0;
+    calls0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK,
+              "hanging moss frame");
+    check(sim.gen_rand.draw_count == calls0 + 1, "moss Next(3)");
+    check(active(&w, CX, CY), "hanging moss kept");
+    check_i32((int32_t)fx(&w, CX, CY), 0, "moss color 0 frame_x");
+    check((int)fy(&w, CX, CY) >= 54 && (int)fy(&w, CX, CY) <= 90,
+          "hanging moss frame_y");
+    teardown(&w);
+
+    check(setup(&sim, &w, &store) == 0, "moss 184 kill setup");
+    place(&w, CX, CY, 184);
+    calls0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK,
+              "isolated moss frame");
+    check(sim.gen_rand.draw_count >= calls0 + 1, "isolated moss Next(3)");
+    check(!active(&w, CX, CY), "isolated moss killed");
+    teardown(&w);
+}
+
 static void test_silt_merge_dirt_isolated_right(void)
 {
     tr_worldgen_sim_t sim;
@@ -2368,6 +2404,7 @@ int main(void)
     test_mud_merges_tungsten();
     test_frame_wooden_beam_solid_neighbors();
     test_silt_merge_dirt_isolated_right();
+    test_frame_moss_184_hanging_and_kill();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL worldgen_tile_core_test %d checks\n", g_fails);
         return 1;

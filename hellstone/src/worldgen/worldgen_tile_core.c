@@ -6747,14 +6747,16 @@ static int vine_post_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 }
 
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
-                            int32_t i, int32_t j, int reset_frame);
+                            int32_t i, int32_t j, int reset_frame,
+                            int no_break);
 
 static int tile_frame(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                       int32_t i, int32_t j, int reset_frame)
 {
     int rc;
 
-    rc = tile_frame_inner(sim, ctx, i, j, reset_frame);
+    /* WorldGen.cs 59381 SquareTileFrame: TileFrame(..., noBreak: false). */
+    rc = tile_frame_inner(sim, ctx, i, j, reset_frame, 0);
     if (rc == TR_WG_CS_EXCEPTION)
         return TR_WG_OK;
     return rc;
@@ -7249,7 +7251,8 @@ static int check_oasis_plant(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 }
 
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
-                            int32_t i, int32_t j, int reset_frame)
+                            int32_t i, int32_t j, int reset_frame,
+                            int no_break)
 {
     tr_world_t *w;
     size_t id;
@@ -7269,11 +7272,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     w = sim->world;
     mx = max_x(sim);
     my = max_y(sim);
+    /* WorldGen.cs 60258: Main.tile[i, j] != null is in_array. */
     if (!(i > 5 && j > 5 && i < mx - 5 && j < my - 5))
         return TR_WG_OK;
     if (!in_array(w, i, j))
         return TR_WG_CS_EXCEPTION;
     id = tr_tile_id(w, i, j);
+    /* WorldGen.cs 60259 SkipFramingBecauseOfGen. Frame-important 184 still
+     * enters the moss Check* while generatingWorld. */
     if (tr_worldgen_skip_framing_because_of_gen(sim)
         && !tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id]))
         return TR_WG_OK;
@@ -7284,6 +7290,7 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
     }
 
+    /* WorldGen.cs 60270. noLiquidCheck is false during registered passes. */
     if (w->liquid[id].amount > 0) {
         rc = tr_worldgen_add_water(sim, i, j);
         if (rc == TR_WG_CS_EXCEPTION)
@@ -7293,6 +7300,12 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
     }
 
     if (!active_at(w, id))
+        return TR_WG_OK;
+
+    /* WorldGen.cs 60277. SquareTileFrame leaves noBreak false so moss 184
+     * runs case 60451. Reframe passes true and skips non-torch Check*. */
+    if (no_break && tr_worldgen_tbl_frame_important((int32_t)w->tile_type[id])
+        && !tr_tile_sets_torch((int32_t)w->tile_type[id]))
         return TR_WG_OK;
 
     num = (int32_t)w->tile_type[id];

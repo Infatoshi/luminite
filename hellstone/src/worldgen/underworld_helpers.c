@@ -1324,22 +1324,16 @@ static int check_tree_ash(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return TR_WG_OK;
 }
 
-static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
-                      int reset_frame)
+static int frame_cell_owned(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                            int reset_frame, int32_t type)
 {
     tr_wg_rng_scope("TileFrame");
     tr_world_t *w = sim->world;
     size_t id;
-    int32_t type;
     int rc;
 
-    if (!(i > 5 && j > 5 && i < cs_sub(max_x(sim), 5)
-          && j < cs_sub(max_y(sim), 5)))
-        return TR_WG_OK;
-    if (!in_array(w, i, j))
-        return TR_WG_OK;
+    (void)reset_frame;
     id = tr_tile_id(w, i, j);
-    type = (int32_t)w->tile_type[id];
     /* WorldGen.cs 60259: skip before inactive reset and AddWater. */
     if (tr_worldgen_skip_framing_because_of_gen(sim)
         && !tr_worldgen_tbl_frame_important(type))
@@ -1355,6 +1349,8 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     }
     if (w->liquid[id].amount > 0) {
         rc = tr_worldgen_add_water(sim, i, j);
+        if (rc == TR_WG_CS_EXCEPTION)
+            rc = TR_WG_OK;
         if (rc < 0)
             return rc;
     }
@@ -1367,8 +1363,31 @@ static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         return check_torch(sim, i, j);
     if (type == TR_TILE_ASH_TREE)
         return check_tree_ash(sim, i, j);
-    if (tr_worldgen_tbl_frame_important(type))
+    return TR_WG_OK;
+}
+
+static int frame_cell(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                      int reset_frame)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t type;
+    int rc;
+
+    if (!(i > 5 && j > 5 && i < cs_sub(max_x(sim), 5)
+          && j < cs_sub(max_y(sim), 5)))
         return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+    type = (int32_t)w->tile_type[id];
+    /* HellFort still owns platform / torch / ash-tree Check*. Every other
+     * SquareTileFrame cell is WorldGen.TileFrame (WorldGen.cs 59381-59389
+     * and 60252-60277), including hanging moss 184. Do not run the
+     * skip/inactive/AddWater prefix first: TileFrame already does, and a
+     * second AddWater on moss with liquid over-kills later frames. */
+    if (is_platform(type) || type == TR_TILE_TORCH || type == TR_TILE_ASH_TREE)
+        return frame_cell_owned(sim, i, j, reset_frame, type);
     rc = tr_worldgen_tile_frame(sim, i, j, reset_frame);
     if (rc == TR_WG_ERR_UNIMPLEMENTED)
         return TR_WG_OK;

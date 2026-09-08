@@ -10,6 +10,7 @@
 #include "terraria/worldgen_driver.h"
 #include "terraria/worldgen_pass_098_settle_liquids_again.h"
 #include "terraria/worldgen_sim.h"
+#include "terraria/worldgen_underworld_helpers.h"
 
 #define B098 \
     "/home/infatoshi/dev/luminite/out/cs/schema-v2-20260827/standard/capture-a/b098"
@@ -274,6 +275,45 @@ static void test_secret(void)
     teardown(&sim, &world);
 }
 
+static void test_liquid_merge_frames_hanging_moss(void)
+{
+    tr_worldgen_sim_t sim;
+    tr_world_t world;
+    size_t id;
+    uint64_t calls0;
+    int32_t x = 20;
+    int32_t y = 20;
+
+    /* Liquid.cs 1022 PlaceTile + SquareTileFrame of obsidian visits
+     * neighboring moss 184. WorldGen.TileFrame 60472 draws Next(3). */
+    check(setup_dim(&sim, &world, SMALL_W, SMALL_H) == 0, "moss merge setup");
+    sim.tile_solid[TR_TILE_OBSIDIAN] = 1;
+    id = tr_tile_id(&world, x, y);
+    world.liquid[id].amount = 40;
+    world.liquid[id].flags = 0;
+    id = tr_tile_id(&world, x - 1, y);
+    world.liquid[id].amount = 40;
+    world.liquid[id].flags = (uint8_t)TR_LIQUID_LAVA;
+    id = tr_tile_id(&world, x + 1, y - 1);
+    world.tile_type[id] = 184;
+    world.state[id].bits = TR_STATE_ACTIVE;
+    world.state[id].frame_x = 0;
+    world.state[id].frame_y = 0;
+    id = tr_tile_id(&world, x + 1, y - 2);
+    world.tile_type[id] = 179;
+    world.state[id].bits = TR_STATE_ACTIVE;
+    calls0 = sim.gen_rand.draw_count;
+    check_i32(tr_worldgen_underworld_liquid_check(&sim, x, y, 0), TR_WG_OK,
+              "liquid merge next to moss");
+    check(sim.gen_rand.draw_count > calls0, "moss merge draws");
+    id = tr_tile_id(&world, x + 1, y - 1);
+    check((world.state[id].bits & TR_STATE_ACTIVE) != 0, "hanging moss kept");
+    id = tr_tile_id(&world, x, y);
+    check((world.state[id].bits & TR_STATE_ACTIVE) != 0, "obsidian placed");
+    check_i32((int32_t)world.tile_type[id], TR_TILE_OBSIDIAN, "merge type 56");
+    teardown(&sim, &world);
+}
+
 static void test_good_world_obsidian(void)
 {
     tr_worldgen_sim_t sim;
@@ -500,6 +540,7 @@ int main(void)
     test_inval();
     test_secret();
     test_good_world_obsidian();
+    test_liquid_merge_frames_hanging_moss();
     if (g_fails != 0) {
         fprintf(stderr, "FAIL unit checks fails=%d\n", g_fails);
         return 1;
