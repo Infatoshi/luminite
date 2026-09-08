@@ -323,6 +323,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_139(sim, proj);
     if (proj->ai_style == 159)
         return tr_projectile_ai_style_159(sim, proj);
+    if (proj->ai_style == 149)
+        return tr_projectile_ai_style_149(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
     if (proj->ai_style == 138)
@@ -3911,6 +3913,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Latched grappling hook skips velocity add. Projectile.cs 15238. */
     } else if (proj->ai_style == 93 && proj->ai[0] < 0.0f) {
         /* Stuck nail follows the NPC; skip velocity add. Projectile.cs 15238. */
+    } else if (proj_type_ok(proj->type) && tr_proj_sets_is_agolf_ball(proj->type)) {
+        /* Golf balls skip UpdatePosition. Projectile.cs 15238. */
     } else if (proj->wet) {
         proj->position.x += wet_velocity.x;
         proj->position.y += wet_velocity.y;

@@ -843,6 +843,13 @@ int tr_projectile_ai_style_139(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Airplane (762).
  */
 int tr_projectile_ai_style_159(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 149 (ProjAIStyleID.GolfBall).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=149
+ * method=AI_149_GolfBall. Projectile.cs 28680-28682 and body 15160-15195.
+ * This lane names Golf Ball 721 and dyed balls 739-752.
+ */
+int tr_projectile_ai_style_149(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).
