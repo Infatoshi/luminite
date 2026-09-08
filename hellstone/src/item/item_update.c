@@ -31,7 +31,7 @@ static int item_type_ok(int32_t type)
 static int visual_uses_rand(int32_t type)
 {
     /* Item.cs 50051-50123, 50370-50387. Type 183 only calls Lighting.AddLight
-     * (presentation; netMode 0 still hits a possibly-null engine). No rand. */
+     * (presentation; no rand). */
     if (type == 5043 || type == 3191 || type == 520 || type == 3454
         || type == 521 || type == 3455 || type == 547 || type == 3453
         || type == 548 || type == 575 || type == 549 || type == 58
@@ -731,17 +731,9 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
     }
-    /* Item.cs 50370 type 183 calls Lighting.AddLight. Main.cs 5917 skips
-     * Lighting.Initialize on dedServ. Tape identity is dedServ + netMode 0,
-     * so Lighting.cs 181 dereferences a null _activeEngine. ignoreErrors
-     * (Main.cs 15406) replaces the slot with new Item(). Isolated step
-     * inits the engine and keeps the item. */
-    if (sim->lighting_engine_null && !sim->world.game_paused
-        && sim->world.net_mode != 2 && it->type == 183) {
-        tr_item_construct_new(it);
-        return TR_TICK_OK;
-    }
-    /* Other Lighting-only visual branches are presentation; skipped. */
+    /* Item.cs 50370 type 183 calls Lighting.AddLight. Presentation; no rand.
+     * LuminiteTickTape.BootAndFreeze now calls Lighting.Initialize the same
+     * way LuminiteTickStep does, so AddLight does not throw. */
     if (it->time_since_item_spawned < 2147483547) {
         int32_t decay = tr_item_sets_item_spawn_decay_speed(it->type);
         it->time_since_item_spawned += decay;

@@ -1133,9 +1133,6 @@ int main(int argc, char **argv)
     sim->world.wave_quality = 0;
     sim->world.use_heat_distortion = 0;
     sim->world.use_storm_effects = 0;
-    /* LuminiteTickTape.BootAndFreeze does not call Lighting.Initialize.
-     * Main.cs 5917 also skips it when dedServ. */
-    sim->lighting_engine_null = 1;
 
     for (t = 0; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];

@@ -63,10 +63,6 @@ typedef struct tr_tick_sim {
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
     int32_t player_talk_npc[TR_TICK_SIM_PLAYER_CAP];
-    /* 1 when Lighting._activeEngine is null: Main.cs 5917 skips
-     * Lighting.Initialize on dedServ, and LuminiteTickTape.BootAndFreeze
-     * does not call it. Isolated step inits the engine. */
-    uint8_t lighting_engine_null;
     char err[512];
 } tr_tick_sim_t;
 
