@@ -433,6 +433,17 @@ int tr_projectile_ai_style_048_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 49 (ProjAIStyleID.ExplosiveBunny).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=49
+ * method=inline. Projectile.cs 21206-21284 and OnTileCollide 14712-14734.
+ * Kill 54886-54943. This lane names Explosive Bunny (281).
+ */
+int tr_projectile_ai_style_049(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_049_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 50 (inferno).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=50
  * method=inline. Projectile.cs 21284-21372 and Kill 53902-53908.

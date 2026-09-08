@@ -211,6 +211,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_046(sim, proj);
     if (proj->ai_style == 48)
         return tr_projectile_ai_style_048(sim, proj);
+    if (proj->ai_style == 49)
+        return tr_projectile_ai_style_049(sim, proj);
     if (proj->ai_style == 50)
         return tr_projectile_ai_style_050(sim, proj);
     if (proj->ai_style == 51)
@@ -649,7 +651,7 @@ static tr_tick_vec2_t next_vector2_circular(tr_tick_sim_t *sim, float hw, float 
 }
 
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
-                    int32_t type, float scale)
+                    int32_t type, float scale, int32_t *out_slot)
 {
     tr_ck_field_t *f;
     tr_ck_value_t *arr;
@@ -662,6 +664,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
     /* Gore.NewGore. Gore.cs 1092-1151. netMode 2 returns 600 before RNG;
      * identity netMode is 0, so the body runs. ChildSafety.Disabled is true. */
+    if (out_slot)
+        *out_slot = 600;
     if (type <= 0)
         return TR_TICK_OK;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
@@ -679,6 +683,8 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
             break;
         }
     }
+    if (out_slot)
+        *out_slot = num;
     if (num == 600)
         return TR_TICK_OK;
     obj = &arr->u.seq.items[num];
@@ -705,9 +711,58 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     ck_set_i32(obj, "alpha", 0);
     ck_set_f32(obj, "rotation", 0.0f);
     ck_set_f32(obj, "scale", scale);
-    if (type == 61 || type == 62 || type == 63)
+    if (sim->world.gore_gore_time == 0 || type == 11 || type == 12
+        || type == 13 || type == 16 || type == 17 || type == 61
+        || type == 62 || type == 63 || type == 99 || type == 220
+        || type == 221 || type == 222 || type == 435 || type == 436
+        || type == 437 || (type >= 861 && type <= 862)) {
         ck_set_bool(obj, "sticky", 0);
+    } else if (type >= 375 && type <= 377) {
+        ck_set_bool(obj, "sticky", 0);
+        ck_set_i32(obj, "alpha", 100);
+    } else {
+        ck_set_bool(obj, "sticky", 1);
+        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+    }
     return TR_TICK_OK;
+}
+
+static tr_ck_value_t *gore_slot_obj(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_field_t *f;
+
+    if (slot < 0 || slot >= 600)
+        return NULL;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot >= f->value.n)
+        return NULL;
+    return &f->value.u.seq.items[slot];
+}
+
+static void gore_add_vel(tr_ck_value_t *obj, float dx, float dy)
+{
+    tr_ck_value_t *vel;
+
+    if (!obj)
+        return;
+    vel = ck_obj_field(obj, "velocity");
+    if (vel && vel->kind == TR_CK_KIND_VEC2) {
+        vel->u.vec2.x += dx;
+        vel->u.vec2.y += dy;
+    }
+}
+
+static void gore_mul_vel(tr_ck_value_t *obj, float s)
+{
+    tr_ck_value_t *vel;
+
+    if (!obj)
+        return;
+    vel = ck_obj_field(obj, "velocity");
+    if (vel && vel->kind == TR_CK_KIND_VEC2) {
+        vel->u.vec2.x *= s;
+        vel->u.vec2.y *= s;
+    }
 }
 
 
@@ -1533,7 +1588,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (n = 0; n < 4; n++) {
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56772u);
             rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
-                          gt, 1.0f);
+                          gt, 1.0f, NULL);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1581,7 +1636,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56843u);
             rc = gore_new(sim, proj->position.x + (float)(proj->width / 2) - 24.0f,
                           proj->position.y + (float)(proj->height / 2) - 24.0f,
-                          0.0f, 0.0f, gt, 1.5f);
+                          0.0f, 0.0f, gt, 1.5f, NULL);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1591,6 +1646,81 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented Kill visual type=%d Projectile.cs 56744",
                             (int)proj->type);
+}
+
+static int kill_style49_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int rc;
+    int n;
+    int32_t gt;
+    int32_t slot;
+    int32_t slots[4];
+    float ivx;
+    float ivy;
+    tr_ck_value_t *obj;
+
+    /* Projectile.cs 54886-54943. Sound skipped under dedServ. Dust.NewDust
+     * screen-culls before RNG. Gore.NewGore runs at netMode 0. */
+    if (proj->ai[0] == -3.0f)
+        return TR_TICK_OK;
+    /* SoundEngine.PlaySound(4, ...) then Item14. SoundEngine.cs 87. */
+    if (dust_on_screen(sim, proj->position)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54897");
+    }
+    ivx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 54889u) * 0.2f;
+    ivy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 54889u) * 0.2f;
+    rc = gore_new(sim, proj->position.x, proj->position.y, ivx, ivy, 76, 1.0f,
+                  &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    gore_add_vel(gore_slot_obj(sim, slot),
+                 -(proj->velocity.x * 0.5f), -(proj->velocity.y * 0.5f));
+    ivx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 54892u) * 0.2f;
+    ivy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 54892u) * 0.2f;
+    rc = gore_new(sim, proj->position.x, proj->position.y, ivx, ivy, 77, 1.0f,
+                  &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    gore_add_vel(gore_slot_obj(sim, slot),
+                 -(proj->velocity.x * 0.5f), -(proj->velocity.y * 0.5f));
+    for (n = 0; n < 20; n++) {
+        rc = dust_sentinel_mul_vel(sim, 1.4f, 1.4f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 10; n++) {
+        rc = dust_sentinel_mul_vel(sim, 5.0f, 5.0f, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 4; n++) {
+        gt = tr_rng_next_range(&sim->main_rand, 61, 64, 54912u);
+        rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt,
+                      1.0f, &slots[n]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (n = 0; n < 4; n++) {
+        obj = gore_slot_obj(sim, slots[n]);
+        gore_mul_vel(obj, 0.4f);
+        if (n == 0)
+            gore_add_vel(obj, 1.0f, 1.0f);
+        else if (n == 1)
+            gore_add_vel(obj, -1.0f, 1.0f);
+        else if (n == 2)
+            gore_add_vel(obj, 1.0f, -1.0f);
+        else
+            gore_add_vel(obj, -1.0f, -1.0f);
+    }
+    if (proj->damage > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill type 281 Damage Projectile.cs 54932");
+    }
+    return TR_TICK_OK;
 }
 
 static int kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -2016,6 +2146,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
+    } else if (tr_projectile_style49_supported_type(proj->type)) {
+        rc = kill_style49_visual(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style51_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-293/297 Kill visual body.
          * Sound skipped under dedServ. */
@@ -2108,6 +2242,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style45_supported_type(proj->type)
                    && !tr_projectile_style46_supported_type(proj->type)
                    && !tr_projectile_style48_supported_type(proj->type)
+                   && !tr_projectile_style49_supported_type(proj->type)
                    && !tr_projectile_style50_supported_type(proj->type)
                    && !tr_projectile_style51_supported_type(proj->type)
                    && !tr_projectile_style52_supported_type(proj->type)
@@ -3069,6 +3204,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->ai_style == 24) {
                 rc = tr_projectile_ai_style_024_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 49) {
+                rc = tr_projectile_ai_style_049_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
