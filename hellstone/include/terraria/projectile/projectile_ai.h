@@ -480,6 +480,14 @@ int tr_projectile_ai_style_053(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 59 (Spectre Wrath bolt).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=59
+ * method=inline. Projectile.cs 22036-22092.
+ * This lane names Spectre Wrath (356).
+ */
+int tr_projectile_ai_style_059(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 62 (ProjAIStyleID.Hornet).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=62
  * method=AI_062. Projectile.cs 22232-22233 and body 46537-47432.
