@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "terraria/collision_query.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
@@ -8498,15 +8499,38 @@ int tr_worldgen_range_frame(tr_worldgen_sim_t *sim, int32_t start_x,
 
 static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
-    const tr_world_t *w = sim->world;
-    size_t id;
+    tr_collision_query_t cq;
+    tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+    int32_t n;
+    int32_t k;
+    int empty;
+    int rc;
 
-    if (!in_array(w, i, j))
+    /* Collision.EmptyTile: inactive tile, then player and NPC hitboxes.
+     * WorldGen.cs 42884 / Collision.cs 960-977. DungeonEnt spawns the Old
+     * Man before GrowDungeonTree PlaceTile. */
+    tr_collision_query_init(&cq, sim->world);
+    cq.max_tiles_x = sim->identity.max_tiles_x;
+    cq.max_tiles_y = sim->identity.max_tiles_y;
+    n = 0;
+    for (k = 0; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
+        if (!sim->npcs[k].active)
+            continue;
+        npcs[n].active = 1;
+        npcs[n].dead = 0;
+        npcs[n].ghost = 0;
+        npcs[n].x = (int32_t)sim->npcs[k].pos_x;
+        npcs[n].y = (int32_t)sim->npcs[k].pos_y;
+        npcs[n].width = sim->npcs[k].width;
+        npcs[n].height = sim->npcs[k].height;
+        n++;
+    }
+    cq.npcs = npcs;
+    cq.npc_count = n;
+    rc = tr_collision_empty_tile(&cq, i, j, 0, &empty);
+    if (rc != TR_CQ_OK)
         return 0;
-    id = tr_tile_id(w, i, j);
-    if (active_at(w, id))
-        return 0;
-    return 1;
+    return empty;
 }
 
 /*

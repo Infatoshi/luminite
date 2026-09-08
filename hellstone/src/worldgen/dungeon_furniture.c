@@ -1241,8 +1241,37 @@ static int place_tile_furniture(tr_worldgen_sim_t *sim,
     if (rc != TR_WG_OK)
         return rc;
     solid_num = tile_solid_tbl(sim, type);
-    if (!(forced || !active_at(w, id) || !solid_num))
-        return TR_WG_OK;
+    {
+        tr_collision_query_t cq;
+        tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+        int32_t n = 0;
+        int32_t k;
+        int empty = 0;
+
+        /* Collision.EmptyTile, WorldGen.cs 42884. Old Man is live. */
+        tr_collision_query_init(&cq, w);
+        cq.max_tiles_x = max_x(sim);
+        cq.max_tiles_y = max_y(sim);
+        for (k = 0; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
+            if (!sim->npcs[k].active)
+                continue;
+            npcs[n].active = 1;
+            npcs[n].dead = 0;
+            npcs[n].ghost = 0;
+            npcs[n].x = (int32_t)sim->npcs[k].pos_x;
+            npcs[n].y = (int32_t)sim->npcs[k].pos_y;
+            npcs[n].width = sim->npcs[k].width;
+            npcs[n].height = sim->npcs[k].height;
+            n++;
+        }
+        cq.npcs = npcs;
+        cq.npc_count = n;
+        rc = tr_collision_empty_tile(&cq, i, j, 0, &empty);
+        if (rc != TR_CQ_OK)
+            return TR_WG_ERR_RANGE;
+        if (!(forced || empty || !solid_num))
+            return TR_WG_OK;
+    }
     if (tr_tile_sets_resets_half_brick_placement_attempt(type)
         && (!active_at(w, id)
             || !tr_tile_sets_main_tile_frame_important(

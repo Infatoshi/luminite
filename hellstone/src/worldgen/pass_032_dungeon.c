@@ -717,8 +717,9 @@ int tr_worldgen_pass_032_tile_frame(tr_worldgen_sim_t *sim, int32_t i, int32_t j
     type = (int32_t)w->tile_type[id];
     if (tr_tile_sets_platforms(type))
         return tile_frame_platform(sim, i, j);
+    /* WorldGen.cs 60252 TileFrame. tile-core frames dungeon brick 41/43/44. */
     if (is_dungeon_brick_type(type))
-        return tile_frame_merge_solid(sim, i, j, reset_frame, 1);
+        return tr_worldgen_tile_frame(sim, i, j, reset_frame);
     if (type == 48)
         return tile_frame_merge_solid(sim, i, j, reset_frame, 0);
     if (type == 136)

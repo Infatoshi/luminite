@@ -2,6 +2,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -9,6 +10,7 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/worldgen_dungeon_furniture.h"
 #include "terraria/worldgen_dungeon_rooms.h"
 #include "terraria/worldgen_dungeon_tree.h"
 #include "terraria/worldgen_pass_032_dungeon.h"
@@ -253,17 +255,36 @@ static int dungeon_place_tile_door(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     cq.tile_solid_len = sim->tile_solid_len;
     cq.tile_solid_top = sim->tile_solid_top;
     cq.tile_solid_top_len = sim->tile_solid_top_len;
-    empty = 0;
-    rc = tr_collision_empty_tile(&cq, i, j, 0, &empty);
+    {
+        tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+        int32_t n = 0;
+        int32_t k;
+
+        for (k = 0; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
+            if (!sim->npcs[k].active)
+                continue;
+            npcs[n].active = 1;
+            npcs[n].dead = 0;
+            npcs[n].ghost = 0;
+            npcs[n].x = (int32_t)sim->npcs[k].pos_x;
+            npcs[n].y = (int32_t)sim->npcs[k].pos_y;
+            npcs[n].width = sim->npcs[k].width;
+            npcs[n].height = sim->npcs[k].height;
+            n++;
+        }
+        cq.npcs = npcs;
+        cq.npc_count = n;
+        empty = 0;
+        rc = tr_collision_empty_tile(&cq, i, j, 0, &empty);
+    }
     if (rc != TR_CQ_OK)
         return TR_WG_ERR_RANGE;
     if (!(empty || !solid_num))
         return TR_WG_OK;
-    /* WorldGen.PlaceTile 42988-42991: ResetsHalfBrickPlacementAttempt[10]
-     * zeros frames on the call cell before PlaceDoor, even if both
-     * hanging/standing door slots then fail. getGoodWorldGen flips
-     * DungeonEnt facing (25404), so the door cell can be a leftover
-     * inactive brick. */
+    /* WorldGen.cs 42988-42992 PlaceTile ResetsHalfBrickPlacementAttempt.
+     * Type 10 defaults true. getGoodWorldGen flips DungeonEnt facing (25404),
+     * so the door cell can be a leftover inactive brick; this writes 0 even
+     * when PlaceDoor then no-ops. */
     if (tr_tile_sets_resets_half_brick_placement_attempt(TR_DUNGEON_DOOR)
         && (!tr_dungeon_active(w, id)
             || !tr_tile_sets_main_tile_frame_important(
@@ -1159,7 +1180,18 @@ int tr_worldgen_dungeon_ent(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (rc != TR_WG_OK)
         return rc;
     sim->main_dungeon_y = num6;
-    /* INTEGRATE: NPC.NewNPC Old Man (type 37) at Main.dungeonX/Y. */
+    /* WorldGen.cs 25766-25769: NPC.NewNPC Old Man before GrowDungeonTree so
+     * Collision.EmptyTile in PlaceTile sees the hitbox. */
+    {
+        tr_worldgen_dungeon_furniture_workspace_t old_man_ws;
+
+        memset(&old_man_ws, 0, sizeof(old_man_ws));
+        old_man_ws.main_dungeon_x = sim->main_dungeon_x;
+        old_man_ws.main_dungeon_y = sim->main_dungeon_y;
+        rc = tr_worldgen_dungeon_place_old_man(sim, &old_man_ws);
+        if (rc != TR_WG_OK)
+            return rc;
+    }
     /* WorldGen.cs 25770-25779: drunk grows a dungeon tree instead of the
      * side brick ramps. */
     if (sim->identity.drunk) {
