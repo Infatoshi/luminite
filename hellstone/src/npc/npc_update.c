@@ -1324,6 +1324,14 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     obj = npc_ck_slot(sim, npc->who_am_i);
     old_pos = obj ? ck_obj_field(obj, "oldPos") : NULL;
     old_rot = obj ? ck_obj_field(obj, "oldRot") : NULL;
+    if (num == 1) {
+        /* UpdateNPC_UpdateTrails trailing mode 1. NPC.cs 74038-74044. */
+        for (i = 9; i > 0; i--)
+            npc->old_pos[i] = npc->old_pos[i - 1];
+        npc->old_pos[0].x = hx;
+        npc->old_pos[0].y = hy;
+        return TR_TICK_OK;
+    }
     if (num == 6) {
         /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098.
          * TrailCacheLength can exceed the typed bind cap of 10. */
@@ -1727,6 +1735,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_067(sim, npc);
     else if (npc->ai_style == 68)
         rc = tr_npc_ai_style_068(sim, npc);
+    else if (npc->ai_style == 71)
+        rc = tr_npc_ai_style_071(sim, npc);
     else if (npc->ai_style == 73)
         rc = tr_npc_ai_style_073(sim, npc);
     else if (npc->ai_style == 74)
@@ -1941,6 +1951,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style67(sim, npc);
     else if (npc->ai_style == 68)
         rc = tr_npc_find_frame_style68(sim, npc);
+    else if (npc->ai_style == 71)
+        rc = tr_npc_find_frame_style71(sim, npc);
     else if (npc->ai_style == 73)
         rc = tr_npc_find_frame_style73(sim, npc);
     else if (npc->ai_style == 74)
@@ -2089,6 +2101,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style67_supported_type(npc->type) && npc->ai_style == 67)
         return update_inner(sim, npc, slot);
     if (tr_npc_style68_supported_type(npc->type) && npc->ai_style == 68)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style71_supported_type(npc->type) && npc->ai_style == 71)
         return update_inner(sim, npc, slot);
     if (tr_npc_style73_supported_type(npc->type) && npc->ai_style == 73)
         return update_inner(sim, npc, slot);
