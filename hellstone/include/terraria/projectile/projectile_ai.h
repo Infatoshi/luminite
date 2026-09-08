@@ -329,6 +329,19 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_084(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 99 (ProjAIStyleID.Yoyo).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=99
+ * method=AI_099_2. Projectile.cs 25383-25384 and body 48749-48997.
+ * Counterweights 556-561 dispatch to AI_099_1 (48512) and fail closed.
+ * This lane names Wood Yoyo (541) and Rally (548); other AI_099_2 census
+ * types share the same body and are registered.
+ */
+int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_099_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 113 (ProjAIStyleID.StickProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=113
  * method=inline. Projectile.cs 26543-26685 and Kill 53626-53662 / 51855-51862.

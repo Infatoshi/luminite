@@ -80,6 +80,8 @@ int tr_projectile_style62_supported_type(int32_t type);
 
 int tr_projectile_style84_supported_type(int32_t type);
 
+int tr_projectile_style99_supported_type(int32_t type);
+
 int tr_projectile_style113_supported_type(int32_t type);
 
 int tr_projectile_style124_supported_type(int32_t type);
