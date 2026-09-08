@@ -1034,5 +1034,12 @@ int tr_projectile_ai_style_176(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_181(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_181_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 185 (ProjAIStyleID.LifeDrain).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=185
+ * method=AI_185_LifeDrain. Projectile.cs 28788-28790 and body 30024-30053.
+ * This lane names Life Drain beam (476).
+ */
+int tr_projectile_ai_style_185(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
