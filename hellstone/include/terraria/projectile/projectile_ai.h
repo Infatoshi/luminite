@@ -798,6 +798,7 @@ int tr_projectile_ai_style_121(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+/*
  * VanillaAI dispatch for aiStyle 130 (ProjAIStyleID.DD2FlameBurst).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=130
  * method=AI_130_FlameBurstTower. Projectile.cs 28477-28478 and body
@@ -834,6 +835,14 @@ int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * and 696.
  */
 int tr_projectile_ai_style_139(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 159 (ProjAIStyleID.PaperPlane).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=159
+ * method=AI_159_PaperAirplanes. Projectile.cs 28711-28712 and body
+ * 34651-34704. This lane names Paper Airplane (761) and White Paper
+ * Airplane (762).
+ */
+int tr_projectile_ai_style_159(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 161 (ProjAIStyleID.ShortSword).

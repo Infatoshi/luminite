@@ -321,6 +321,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_137(sim, proj);
     if (proj->ai_style == 139)
         return tr_projectile_ai_style_139(sim, proj);
+    if (proj->ai_style == 159)
+        return tr_projectile_ai_style_159(sim, proj);
     if (proj->ai_style == 161)
         return tr_projectile_ai_style_161(sim, proj);
     if (proj->ai_style == 138)
@@ -2507,46 +2509,42 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style75_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-specific Kill visuals for 460/615. */
-    } else if (tr_projectile_style76_supported_type(proj->type)) {
-        /* Projectile.cs 53100-53104. No type-local dust. Sound skipped. */
-        rc = tr_projectile_style76_kill_mount(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (tr_projectile_style91_supported_type(proj->type)) {
-        /* No type-496 Kill visual body. Sound skipped under dedServ. */
-    } else if (tr_projectile_style93_supported_type(proj->type)) {
-        /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
-        rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (proj->owner == sim->world.my_player) {
-            proj->penetrate = -1;
-            tr_projectile_resize(proj, 112, 112);
-            proj->ai[0] = 2.0f;
-            rc = projectile_damage(sim, proj);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-    } else if (tr_projectile_style95_supported_type(proj->type)) {
-        rc = tr_projectile_ai_style_095_kill_visuals(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (tr_projectile_style131_supported_type(proj->type)) {
-        /* Projectile.cs 51541-51623. Resize, Damage, then dust/gore. */
-        int32_t num102 = 6;
-        int32_t owner = proj->owner;
-        if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
-            && sim->players[owner].set_apprentice_t3)
-            num102 += 7;
-        tr_projectile_resize(proj, 16 * num102, 16 * num102);
-        rc = projectile_damage(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = tr_projectile_ai_style_131_kill_visuals(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (tr_projectile_style134_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
+    } else if (tr_projectile_style76_supported_type(proj->type)
+    /* Projectile.cs 53100-53104. No type-local dust. Sound skipped. */
+    rc = tr_projectile_style76_kill_mount(sim, proj);
+    if (rc != TR_TICK_OK)
+    return rc;
+    } else if (tr_projectile_style91_supported_type(proj->type)
+    /* No type-496 Kill visual body. Sound skipped under dedServ. */
+    } else if (tr_projectile_style93_supported_type(proj->type)
+    /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
+    rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
+    if (proj->owner == sim->world.my_player
+    proj->penetrate = -1;
+    tr_projectile_resize(proj, 112, 112);
+    proj->ai[0] = 2.0f;
+    rc = projectile_damage(sim, proj);
+    }
+    } else if (tr_projectile_style95_supported_type(proj->type)
+    rc = tr_projectile_ai_style_095_kill_visuals(sim, proj);
+    } else if (tr_projectile_style131_supported_type(proj->type)
+    /* Projectile.cs 51541-51623. Resize, Damage, then dust/gore. */
+    int32_t num102 = 6;
+    int32_t owner = proj->owner;
+    if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
+    && sim->players[owner].set_apprentice_t3
+    num102 += 7;
+    tr_projectile_resize(proj, 16 * num102, 16 * num102);
+    rc = tr_projectile_ai_style_131_kill_visuals(sim, proj);
+    } else if (tr_projectile_style134_supported_type(proj->type)
+    /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
+    } else if (tr_projectile_style159_supported_type(proj->type)
+    /* Projectile.cs 55155-55166. PlaySound skipped under Main.dedServ. */
+    if (proj->owner == sim->world.my_player && !proj->no_drop_item
+    int32_t drop = (proj->type == 762) ? 4344 : 4343;
+    rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
+    tr_f32_to_i32(proj->position.y),
+    proj->width, proj->height, drop, 1, 1);) {
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (tr_projectile_style137_supported_type(proj->type)
@@ -2711,7 +2709,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style161_supported_type(proj->type)
                    && !tr_projectile_style163_supported_type(proj->type)
                    && !tr_projectile_style147_supported_type(proj->type)
-                   && !tr_projectile_style148_supported_type(proj->type)) {
+                   && !tr_projectile_style148_supported_type(proj->type)
+                   && !tr_projectile_style159_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
