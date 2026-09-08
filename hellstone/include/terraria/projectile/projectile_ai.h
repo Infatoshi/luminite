@@ -966,4 +966,14 @@ int tr_projectile_ai_style_152_kill_visuals(tr_tick_sim_t *sim,
  */
 int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 167 (Stellar Tune / SparkleGuitar).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=167
+ * method=AI_167_SparkleGuitar. Projectile.cs 28734-28736 and body
+ * 33330-33350. Kill 51315-51345. This lane names type 856.
+ */
+int tr_projectile_ai_style_167(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_167_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif
