@@ -141,6 +141,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_016(sim, proj);
     if (proj->ai_style == 17)
         return tr_projectile_ai_style_017(sim, proj);
+    if (proj->ai_style == 18)
+        return tr_projectile_ai_style_018(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -562,6 +564,70 @@ static int dust_dummy_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     if (!v || v->kind != TR_CK_KIND_BOOL)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
     v->b = 1;
+    return TR_TICK_OK;
+}
+
+int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    tr_ck_value_t *arr;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *v;
+    int32_t i;
+
+    /* Culled Dust.NewDust returns 6000; callers still write noGravity. */
+    if (!sim || !sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
+    sec = &sim->ck->bin_section[3];
+    arr = NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
+            arr = &sec->fields[i].value;
+            break;
+        }
+    }
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust missing for culled NewDust Dust.cs 165");
+    slot = &arr->u.seq.items[6000];
+    if (slot->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
+    v = ck_obj_field(slot, "noGravity");
+    if (!v || v->kind != TR_CK_KIND_BOOL)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
+    v->b = 1;
+    return TR_TICK_OK;
+}
+
+static int dust_dummy_scale_velocity(tr_tick_sim_t *sim, float scale)
+{
+    tr_ck_section_t *sec;
+    tr_ck_value_t *arr;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *v;
+    int32_t i;
+
+    if (!sim || !sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
+    sec = &sim->ck->bin_section[3];
+    arr = NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
+            arr = &sec->fields[i].value;
+            break;
+        }
+    }
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust missing for culled NewDust Dust.cs 165");
+    slot = &arr->u.seq.items[6000];
+    if (slot->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
+    v = ck_obj_field(slot, "velocity");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
+    v->u.vec2.x *= scale;
+    v->u.vec2.y *= scale;
     return TR_TICK_OK;
 }
 
@@ -1336,6 +1402,43 @@ static int kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 }
 
 
+static int kill_style18_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int i;
+    int rc;
+
+    /* Projectile.cs 53973-53980 (263) and 55351-55357 (44/45).
+     * PlaySound skipped under dedServ. Dust.NewDust screen-culls. */
+    if (proj->type == 274)
+        return TR_TICK_OK;
+    if (dust_on_screen(sim, proj->position)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill Dust.NewDust on-screen type=%d Projectile.cs %d",
+                                (int)proj->type, proj->type == 263 ? 53976 : 55353);
+    }
+    if (proj->type == 263) {
+        for (i = 0; i < 15; i++) {
+            /* NewDust Alpha and Scale args draw before the cull. */
+            (void)tr_rng_next_range(&sim->main_rand, 0, 101, 53976u);
+            (void)tr_rng_next_max(&sim->main_rand, 40, 53976u);
+            rc = tr_projectile_dust_dummy_no_gravity(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_dummy_scale_velocity(sim, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 30; i++) {
+        rc = tr_projectile_dust_dummy_no_gravity(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Second NewDust return is unused. Projectile.cs 55356. */
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
@@ -1384,6 +1487,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_008_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style18_supported_type(proj->type)) {
+        rc = kill_style18_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style29_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_029_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1410,6 +1517,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style16_supported_type(proj->type)
                    && !tr_projectile_style17_supported_type(proj->type)
+                   && !tr_projectile_style18_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -1779,6 +1887,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         } else if (proj->type == 902) {
             override_width = 8;
             override_height = 8;
+        } else if (proj->ai_style == 18) {
+            /* Projectile.cs 13807-13809. Type 274 is tileCollide=false. */
+            override_width = proj->width - 36;
+            override_height = proj->height - 36;
         }
 
         num2 = (override_width != -1) ? override_width : proj->width;

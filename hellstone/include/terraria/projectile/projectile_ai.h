@@ -89,6 +89,14 @@ int tr_projectile_ai_style_017_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 18 (ProjAIStyleID.Sickle).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=18
+ * method=inline. Projectile.cs 18903-18936.
+ * This lane names Demon Scythe (44, 45), Ice Sickle (263), Death Sickle (274).
+ */
+int tr_projectile_ai_style_018(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 29 (ProjAIStyleID.GemStaffBolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=29
  * method=inline. Projectile.cs 19631-19812 and Kill 54648-54658.
