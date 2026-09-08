@@ -869,6 +869,49 @@ static int doesnt_despawn_to_inactivity(int32_t type)
     }
 }
 
+static int lady_bug_luck(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t plr, int gold)
+{
+    /* NPC.LadyBugLuck. NPC.cs 65997-66018. */
+    tr_tick_player_t *pl;
+    float dx;
+    float dy;
+    float len;
+    double x;
+    int32_t num2;
+    const int32_t good = 43200;
+
+    if (npc->release_owner != 255)
+        return TR_TICK_OK;
+    if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
+        return TR_TICK_OK;
+    pl = &sim->players[plr];
+    if (pl->lady_bug_luck_time_left < 0.0)
+        return TR_TICK_OK;
+    dx = npc->position.x + (float)(npc->width / 2) - (pl->position.x + (float)(pl->width / 2));
+    dy = npc->position.y + (float)(npc->height / 2) - (pl->position.y + (float)(pl->height / 2));
+    /* FNA Vector2.Length. Vector2.cs 181-184. */
+    len = (float)sqrt((double)((dx * dx) + (dy * dy)));
+    if (!(len < 800.0f))
+        return TR_TICK_OK;
+    if (len < 30.0f) {
+        dx = 0.0f;
+        dy = 0.0f;
+        len = 0.0f;
+    } else {
+        len = (float)sqrt((double)((dx * dx) + (dy * dy)));
+    }
+    x = 1.0 - (double)len / 800.0;
+    x = pow(x, 6.0);
+    num2 = tr_f64_to_i32((double)good * x);
+    if (gold)
+        num2 *= 2;
+    if ((double)num2 > pl->lady_bug_luck_time_left) {
+        pl->lady_bug_luck_time_left = (double)num2;
+        pl->luck_needs_sync = 1;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int flag;
@@ -952,6 +995,12 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rect_intersects(r2x, r2y, r2w, r2h, hx, hy, pl->width, pl->height)) {
             npc->time_left = sim->world.npc_active_time;
             npc->despawn_encouraged = 0;
+            /* NPC.cs 59263-59264. Local player luck from nearby ladybugs. */
+            if (i == sim->world.my_player && (npc->type == 604 || npc->type == 605)) {
+                int rc = lady_bug_luck(sim, npc, i, npc->type == 605);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         if (npc->boss)
             flag2 = 1;
@@ -1455,6 +1504,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_068(sim, npc);
     else if (npc->ai_style == 114)
         rc = tr_npc_ai_style_114(sim, npc);
+    else if (npc->ai_style == 115)
+        rc = tr_npc_ai_style_115(sim, npc);
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
@@ -1611,6 +1662,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style68(sim, npc);
     else if (npc->ai_style == 114)
         rc = tr_npc_find_frame_style114(sim, npc);
+    else if (npc->ai_style == 115)
+        rc = tr_npc_find_frame_style115(sim, npc);
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
@@ -1703,6 +1756,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style68_supported_type(npc->type) && npc->ai_style == 68)
         return update_inner(sim, npc, slot);
     if (tr_npc_style114_supported_type(npc->type) && npc->ai_style == 114)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style115_supported_type(npc->type) && npc->ai_style == 115)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
