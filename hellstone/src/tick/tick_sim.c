@@ -112,6 +112,90 @@ int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t
     return intern_str(sim, ptr, len, out);
 }
 
+static uint64_t pack_fp64(const void *p, size_t n)
+{
+    const uint8_t *b = (const uint8_t *)p;
+    uint64_t h = 14695981039346656037ull;
+    size_t i;
+    for (i = 0; i < n; i++) {
+        h ^= b[i];
+        h *= 1099511628211ull;
+    }
+    return h;
+}
+
+static void pack_fp_fill(tr_tick_sim_t *sim)
+{
+    int32_t i;
+    int32_t n;
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < n; i++)
+        sim->pack_fp_player[i] = pack_fp64(&sim->players[i], sizeof(sim->players[i]));
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n; i++)
+        sim->pack_fp_npc[i] = pack_fp64(&sim->npcs[i], sizeof(sim->npcs[i]));
+    n = sim->projectile_count;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP) n = TR_TICK_SIM_PROJECTILE_CAP;
+    for (i = 0; i < n; i++)
+        sim->pack_fp_proj[i] = pack_fp64(&sim->projectiles[i], sizeof(sim->projectiles[i]));
+    n = sim->item_count;
+    if (n > TR_TICK_SIM_ITEM_CAP) n = TR_TICK_SIM_ITEM_CAP;
+    for (i = 0; i < n; i++)
+        sim->pack_fp_item[i] = pack_fp64(&sim->items[i], sizeof(sim->items[i]));
+    sim->pack_fp_ready = 1;
+}
+
+static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
+{
+    int32_t i;
+    int32_t n;
+    if (!ck)
+        return;
+    memset(ck->player_slot_dirty, 0, sizeof(ck->player_slot_dirty));
+    memset(ck->npc_slot_dirty, 0, sizeof(ck->npc_slot_dirty));
+    memset(ck->proj_slot_dirty, 0, sizeof(ck->proj_slot_dirty));
+    memset(ck->item_slot_dirty, 0, sizeof(ck->item_slot_dirty));
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    if (n > (int32_t)sizeof(ck->player_slot_dirty)) n = (int32_t)sizeof(ck->player_slot_dirty);
+    for (i = 0; i < n; i++) {
+        uint64_t fp = pack_fp64(&sim->players[i], sizeof(sim->players[i]));
+        if (!sim->pack_fp_ready || sim->pack_fp_player[i] != fp)
+            ck->player_slot_dirty[i] = 1;
+        sim->pack_fp_player[i] = fp;
+    }
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    if (n > (int32_t)sizeof(ck->npc_slot_dirty)) n = (int32_t)sizeof(ck->npc_slot_dirty);
+    for (i = 0; i < n; i++) {
+        uint64_t fp = pack_fp64(&sim->npcs[i], sizeof(sim->npcs[i]));
+        if (!sim->pack_fp_ready || sim->pack_fp_npc[i] != fp)
+            ck->npc_slot_dirty[i] = 1;
+        sim->pack_fp_npc[i] = fp;
+    }
+    n = sim->projectile_count;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP) n = TR_TICK_SIM_PROJECTILE_CAP;
+    if (n > (int32_t)sizeof(ck->proj_slot_dirty)) n = (int32_t)sizeof(ck->proj_slot_dirty);
+    for (i = 0; i < n; i++) {
+        uint64_t fp = pack_fp64(&sim->projectiles[i], sizeof(sim->projectiles[i]));
+        if (!sim->pack_fp_ready || sim->pack_fp_proj[i] != fp)
+            ck->proj_slot_dirty[i] = 1;
+        sim->pack_fp_proj[i] = fp;
+    }
+    n = sim->item_count;
+    if (n > TR_TICK_SIM_ITEM_CAP) n = TR_TICK_SIM_ITEM_CAP;
+    if (n > (int32_t)sizeof(ck->item_slot_dirty)) n = (int32_t)sizeof(ck->item_slot_dirty);
+    for (i = 0; i < n; i++) {
+        uint64_t fp = pack_fp64(&sim->items[i], sizeof(sim->items[i]));
+        if (!sim->pack_fp_ready || sim->pack_fp_item[i] != fp)
+            ck->item_slot_dirty[i] = 1;
+        sim->pack_fp_item[i] = fp;
+    }
+    sim->pack_fp_ready = 1;
+}
+
 static int scalar_in(void *dst, const tr_ck_value_t *v, uint8_t kind, tr_tick_sim_t *sim)
 {
     if (!dst || !v) return -1;
@@ -652,6 +736,7 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
         if (rc != TR_TICK_OK) return rc;
     }
+    pack_fp_fill(sim);
     return TR_TICK_OK;
 }
 
@@ -705,5 +790,6 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
                           k_tick_sim_item_bind, k_tick_sim_item_bind_count);
         if (rc != TR_TICK_OK) return rc;
     }
+    pack_fp_mark(sim, checkpoint);
     return TR_TICK_OK;
 }

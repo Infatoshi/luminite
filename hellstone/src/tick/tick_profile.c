@@ -30,6 +30,8 @@ static const char *const g_names[TPROF_N] = {
     "digest",
     "digest_tiles",
     "digest_sections",
+    "digest_pack",
+    "digest_hash",
     "liquid",
     "count_tiles",
     "plant_alch",
@@ -41,7 +43,8 @@ static const char *const g_names[TPROF_N] = {
     "grow_cactus",
     "infection_wall",
     "grass_growth",
-    "dirty_chunks"
+    "dirty_chunks",
+    "slots_spliced"
 };
 
 static uint64_t ns_now(void)

@@ -64,6 +64,11 @@ typedef struct tr_tick_sim {
      * override via talk_npc. */
     int32_t player_talk_npc[TR_TICK_SIM_PLAYER_CAP];
     char err[512];
+    uint64_t pack_fp_player[TR_TICK_SIM_PLAYER_CAP];
+    uint64_t pack_fp_npc[TR_TICK_SIM_NPC_CAP];
+    uint64_t pack_fp_proj[TR_TICK_SIM_PROJECTILE_CAP];
+    uint64_t pack_fp_item[TR_TICK_SIM_ITEM_CAP];
+    int pack_fp_ready;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

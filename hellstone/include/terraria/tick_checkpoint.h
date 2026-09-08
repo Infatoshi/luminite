@@ -171,6 +171,27 @@ typedef struct tr_tick_checkpoint {
     uint8_t *chunk_digest_cat;
     uint8_t *chunk_dirty;
     int32_t chunk_dirty_any;
+    /* Retained packed collections.bin. Tape digest ticks splice dirty
+     * entity slots into this buffer and SHA-256 it directly. */
+    uint8_t *pack_retain;
+    size_t pack_retain_n;
+    size_t pack_retain_cap;
+    int pack_retain_ready;
+    int col_idx_ready;
+    int32_t col_nfields;
+    size_t col_plen_off[16];
+    size_t col_payload_off[16];
+    size_t col_payload_len[16];
+    int32_t col_nslots[16];
+    int8_t col_pool[16];
+    size_t *col_slot_off[16];
+    size_t *col_slot_len[16];
+    uint8_t *pack_scratch;
+    size_t pack_scratch_n;
+    uint8_t player_slot_dirty[256];
+    uint8_t npc_slot_dirty[201];
+    uint8_t proj_slot_dirty[1001];
+    uint8_t item_slot_dirty[401];
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
