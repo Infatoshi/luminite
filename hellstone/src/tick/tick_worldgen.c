@@ -13,6 +13,7 @@
 #include "terraria/worldgen_pass_089_jungle_plants.h"
 #include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
+#include "terraria/worldgen_convert.h"
 
 #include <string.h>
 
@@ -787,4 +788,29 @@ int tr_tick_check_alch(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     return call_wg_xy(sim, x, y, 31213, "CheckAlch",
                       tr_worldgen_check_alch);
+}
+
+int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                             int32_t conversion_type, int32_t size)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    /* Convert size N is a (2N+1) square plus SquareTileFrame 3x3 and
+     * TileFrame merge. Radius size+4 covers the writes. */
+    mark_radius(sim, i, j, size + 4);
+    rc = tr_worldgen_convert(&s_wg, i, j, conversion_type, size, 1, 1);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 39908, "Convert", i, j);
 }

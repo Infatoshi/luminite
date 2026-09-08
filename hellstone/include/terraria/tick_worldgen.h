@@ -68,4 +68,8 @@ void tr_tick_dirty_bind(tr_tick_sim_t *sim);
 void tr_tick_dirty_unbind(void);
 void tr_tick_dirty_xy(int32_t x, int32_t y);
 
+/* WorldGen.Convert tiles=true walls=true. WorldGen.cs:39908. */
+int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                             int32_t conversion_type, int32_t size);
+
 #endif

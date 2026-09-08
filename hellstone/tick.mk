@@ -19,7 +19,8 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_089_jungle_plants.c \
 	src/worldgen/wall_frame.c src/worldgen/worldgen_tile_rules.c \
 	src/worldgen/check_3x2.c src/worldgen/grow_tree.c \
-	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c
+	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c \
+	src/worldgen/worldgen_convert.c
 NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/ai_style_008.c src/npc/ai_style_009.c \
@@ -43,6 +44,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010
 	src/projectile/ai_style_025.c src/projectile/ai_style_027.c \
 	src/projectile/ai_style_028.c \
 	src/projectile/ai_style_029.c \
+	src/projectile/ai_style_031.c \
 	src/projectile/ai_style_034.c \
 	src/projectile/ai_style_036.c \
 	src/projectile/projectile_new.c
@@ -128,6 +130,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style27.mk
 -include tick/proj-style28.mk
 -include tick/proj-style29.mk
+-include tick/proj-style31.mk
 -include tick/proj-style34.mk
 -include tick/proj-style36.mk
 -include tick/tape-e0.mk

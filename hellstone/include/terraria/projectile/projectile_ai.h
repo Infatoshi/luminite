@@ -176,6 +176,14 @@ int tr_projectile_ai_style_029_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 31 (ProjAIStyleID.ColorSpray).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=31
+ * method=inline. Projectile.cs 19907-19996.
+ * This lane names Pure Spray (145) through Crimson Spray (149).
+ */
+int tr_projectile_ai_style_031(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 34 (ProjAIStyleID.FireWork).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=34
  * method=inline. Projectile.cs 20179-20233 and Kill 55522-55904.

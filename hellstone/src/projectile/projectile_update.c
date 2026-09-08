@@ -159,6 +159,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_028(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
+    if (proj->ai_style == 31)
+        return tr_projectile_ai_style_031(sim, proj);
     if (proj->ai_style == 34)
         return tr_projectile_ai_style_034(sim, proj);
     if (proj->ai_style == 36)
@@ -1787,6 +1789,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_029_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style31_supported_type(proj->type)) {
+        /* No Kill visuals for Clentaminator sprays. Projectile.cs 50708. */
     } else if (tr_projectile_style34_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_034_kill(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1830,6 +1834,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style27_supported_type(proj->type)
                    && !tr_projectile_style28_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)
+                   && !tr_projectile_style31_supported_type(proj->type)
                    && !tr_projectile_style34_supported_type(proj->type)
                    && !tr_projectile_style36_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
