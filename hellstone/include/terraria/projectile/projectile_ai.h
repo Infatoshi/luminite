@@ -845,6 +845,7 @@ int tr_projectile_ai_style_139(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_161(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+/*
  * VanillaAI dispatch for aiStyle 137 (Lightning Aura).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=137
  * method=AI_137_LightningAura. Projectile.cs 28644-28646 and body
@@ -883,5 +884,15 @@ int tr_projectile_ai_style_157_kill_visuals(tr_tick_sim_t *sim,
  * This lane names Chum Bucket (820).
  */
 int tr_projectile_ai_style_163(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 147 (CelebrationMk2Shots).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=147
+ * method=AI_147_Celeb2Rocket. Projectile.cs 28674-28676 and body
+ * 37243-37416. Kill 53344-53354. Explosion 37447-37702.
+ * This lane names Celebration Mk2 rockets 715, 716, 717, and 718.
+ */
+int tr_projectile_ai_style_147(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_147_explosion(tr_tick_sim_t *sim,
+                                         tr_tick_projectile_t *proj);
 
 #endif

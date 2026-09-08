@@ -329,6 +329,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_157(sim, proj);
     if (proj->ai_style == 163)
         return tr_projectile_ai_style_163(sim, proj);
+    if (proj->ai_style == 147)
+        return tr_projectile_ai_style_147(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -566,6 +568,66 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
             return &sec->fields[i];
     }
     return NULL;
+}
+
+static int shift_extra_trail(tr_tick_sim_t *sim, int32_t slot,
+                             tr_tick_vec2_t pos9, float rot9, int32_t dir9)
+{
+    /* TrailingMode 2/0 with TrailCacheLength > 10. Bind cap is 10; extra
+     * oldPos/oldRot/oldSpriteDirection slots stay in the checkpoint tree
+     * and must shift with the prefix. Projectile.cs 13405-13414. */
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *old_pos;
+    tr_ck_value_t *old_rot;
+    tr_ck_value_t *old_dir;
+    int32_t i;
+    int32_t n;
+
+    if (!sim->ck)
+        return TR_TICK_OK;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.projectile");
+    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
+        return TR_TICK_OK;
+    if (slot < 0 || slot >= f->value.n)
+        return TR_TICK_OK;
+    obj = &f->value.u.seq.items[slot];
+    if (obj->kind != TR_CK_KIND_OBJECT)
+        return TR_TICK_OK;
+    old_pos = ck_obj_field(obj, "oldPos");
+    old_rot = ck_obj_field(obj, "oldRot");
+    old_dir = ck_obj_field(obj, "oldSpriteDirection");
+    if (!old_pos || (old_pos->kind != TR_CK_KIND_ARRAY && old_pos->kind != TR_CK_KIND_LIST))
+        return TR_TICK_OK;
+    n = old_pos->n;
+    if (n <= 10)
+        return TR_TICK_OK;
+    for (i = n - 1; i > 10; i--) {
+        if (old_pos->u.seq.items[i].kind == TR_CK_KIND_VEC2
+            && old_pos->u.seq.items[i - 1].kind == TR_CK_KIND_VEC2) {
+            old_pos->u.seq.items[i].u.vec2.x = old_pos->u.seq.items[i - 1].u.vec2.x;
+            old_pos->u.seq.items[i].u.vec2.y = old_pos->u.seq.items[i - 1].u.vec2.y;
+        }
+        if (old_rot && (old_rot->kind == TR_CK_KIND_ARRAY || old_rot->kind == TR_CK_KIND_LIST)
+            && i < old_rot->n
+            && old_rot->u.seq.items[i].kind == TR_CK_KIND_F32
+            && old_rot->u.seq.items[i - 1].kind == TR_CK_KIND_F32)
+            old_rot->u.seq.items[i].u.f32 = old_rot->u.seq.items[i - 1].u.f32;
+        if (old_dir && (old_dir->kind == TR_CK_KIND_ARRAY || old_dir->kind == TR_CK_KIND_LIST)
+            && i < old_dir->n
+            && old_dir->u.seq.items[i].kind == TR_CK_KIND_I32
+            && old_dir->u.seq.items[i - 1].kind == TR_CK_KIND_I32)
+            old_dir->u.seq.items[i].u.i32 = old_dir->u.seq.items[i - 1].u.i32;
+    }
+    if (old_pos->u.seq.items[10].kind == TR_CK_KIND_VEC2) {
+        old_pos->u.seq.items[10].u.vec2.x = pos9.x;
+        old_pos->u.seq.items[10].u.vec2.y = pos9.y;
+    }
+    if (old_rot && old_rot->n > 10 && old_rot->u.seq.items[10].kind == TR_CK_KIND_F32)
+        old_rot->u.seq.items[10].u.f32 = rot9;
+    if (old_dir && old_dir->n > 10 && old_dir->u.seq.items[10].kind == TR_CK_KIND_I32)
+        old_dir->u.seq.items[10].u.i32 = dir9;
+    return TR_TICK_OK;
 }
 
 static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
@@ -2495,7 +2557,22 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style163_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-820 Kill visual body. */
-    } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
+    } else if (tr_projectile_style147_supported_type(proj->type)) {
+        /* Projectile.cs 53344-53354. PlaySound skipped under Main.dedServ.
+         * Resize, Damage, then AI_147_Explosion. */
+        {
+            int32_t nw = 128;
+            if (proj->type == 717 || proj->type == 718)
+                nw = 240;
+            tr_projectile_resize(proj, nw, nw);
+        }
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_projectile_ai_style_147_explosion(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (proj->type != 1 && proj->type != 24 && proj->type != 50)
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style7_supported_type(proj->type)
@@ -2624,7 +2701,6 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style91_supported_type(proj->type)
                    && !tr_projectile_style111_supported_type(proj->type)
                    && !tr_projectile_style121_supported_type(proj->type)
-                   && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style130_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)
@@ -2632,9 +2708,15 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)
-                   && !tr_projectile_style163_supported_type(proj->type)) {
+                   && !tr_projectile_style163_supported_type(proj->type)
+                   && !tr_projectile_style147_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
+                                    (int)proj->type);
+        } else if (tr_projectile_style147_supported_type(proj->type)
+                   && (proj->type == 716 || proj->type == 718)) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill ExplodeTiles type=%d Projectile.cs 57089",
                                     (int)proj->type);
         }
     }
@@ -4207,6 +4289,27 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             for (ti = 9; ti > 0; ti--)
                 proj->old_pos[ti] = proj->old_pos[ti - 1];
             proj->old_pos[0] = proj->position;
+        } else if (mode == 2) {
+            int32_t ti;
+            tr_tick_vec2_t saved_pos9;
+            float saved_rot9;
+            int32_t saved_dir9;
+            /* Projectile.cs 13405-13414. Bind cap is 10; extra TrailCacheLength
+             * slots (type 715 is 20) stay in the checkpoint tree. */
+            saved_pos9 = proj->old_pos[9];
+            saved_rot9 = proj->old_rot[9];
+            saved_dir9 = proj->old_sprite_direction[9];
+            for (ti = 9; ti > 0; ti--) {
+                proj->old_pos[ti] = proj->old_pos[ti - 1];
+                proj->old_rot[ti] = proj->old_rot[ti - 1];
+                proj->old_sprite_direction[ti] = proj->old_sprite_direction[ti - 1];
+            }
+            proj->old_pos[0] = proj->position;
+            proj->old_rot[0] = proj->rotation;
+            proj->old_sprite_direction[0] = proj->sprite_direction;
+            rc = shift_extra_trail(sim, slot, saved_pos9, saved_rot9, saved_dir9);
+            if (rc != TR_TICK_OK)
+                return rc;
         } else if (mode == 3) {
             int32_t ti;
             int32_t n32;
@@ -4251,7 +4354,7 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                           (double)(d.x / len));
                 }
             }
-        } else if (mode == 1 || mode == 2 || mode == 4
+        } else if (mode == 1 || mode == 4
                    || mode == 5) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented TrailingMode=%d Projectile.cs 13372",
