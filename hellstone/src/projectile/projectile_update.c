@@ -143,6 +143,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_009(sim, proj);
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);
+    if (proj->ai_style == 11)
+        return tr_projectile_ai_style_011(sim, proj);
     if (proj->ai_style == 12)
         return tr_projectile_ai_style_012(sim, proj);
     if (proj->ai_style == 13)
@@ -1797,6 +1799,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_009_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style11_supported_type(proj->type)) {
+        /* No Kill visuals. Projectile.cs 50708. */
     } else if (tr_projectile_style18_supported_type(proj->type)) {
         rc = kill_style18_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1907,6 +1911,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style7_supported_type(proj->type)
                    && !tr_projectile_style8_supported_type(proj->type)
                    && !tr_projectile_style9_supported_type(proj->type)
+                   && !tr_projectile_style11_supported_type(proj->type)
                    && !tr_projectile_style12_supported_type(proj->type)
                    && !tr_projectile_style13_supported_type(proj->type)
                    && !tr_projectile_style15_supported_type(proj->type)
@@ -2381,7 +2386,10 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.Damage. Projectile.cs 10185-11720. Types 1 and 14 are not
      * in the vanillaCanDamage=false list. Type 188 is while localAI[0] < 5.
+     * Types 18/72/86/87 (aiStyle 11 light pets) are in the skip list.
      * Projectile.cs 10188. */
+    if (tr_projectile_style11_supported_type(proj->type))
+        return TR_TICK_OK;
     if (proj->type == 188 && proj->local_ai[0] < 5.0f)
         return TR_TICK_OK;
     if (tr_projectile_style124_supported_type(proj->type))

@@ -141,6 +141,14 @@ int tr_projectile_ai_style_009_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 11 (ProjAIStyleID.FloatFollow).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=11
+ * method=inline. Projectile.cs 18122-18223.
+ * This lane names Shadow Orb (18) and Blue/Red/Green Fairy (72, 86, 87).
+ */
+int tr_projectile_ai_style_011(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 16 (ProjAIStyleID.Explosive).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=16
  * method=AI_016. Projectile.cs 18857-18859 and body 33572-34081.
