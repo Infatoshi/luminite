@@ -179,6 +179,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_084(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
+    if (proj->ai_style == 124)
+        return tr_projectile_ai_style_124(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -1826,6 +1828,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_113_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style124_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -1871,7 +1875,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style48_supported_type(proj->type)
                    && !tr_projectile_style62_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
-                   && !tr_projectile_style113_supported_type(proj->type)) {
+                   && !tr_projectile_style113_supported_type(proj->type)
+                   && !tr_projectile_style124_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -2321,6 +2326,8 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * in the vanillaCanDamage=false list. Type 188 is while localAI[0] < 5.
      * Projectile.cs 10188. */
     if (proj->type == 188 && proj->local_ai[0] < 5.0f)
+        return TR_TICK_OK;
+    if (tr_projectile_style124_supported_type(proj->type))
         return TR_TICK_OK;
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
         rc = bombs_hurt_players(sim, proj);

@@ -274,4 +274,12 @@ int tr_projectile_ai_style_113(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 124 (ProjAIStyleID.FloatInFrontPet).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=124
+ * method=inline. Projectile.cs 27382-27937.
+ * This lane names types 650, 882, 888, 895, 896, 898, 957.
+ */
+int tr_projectile_ai_style_124(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
