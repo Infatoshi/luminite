@@ -1112,5 +1112,12 @@ int tr_projectile_ai_style_192(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_171(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_171_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 193 (Flamethrower).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=193
+ * method=AI_193_Flamethrower. Projectile.cs 28812-28814 and body
+ * 29183-29232. This lane names Flamethrower flame (85).
+ */
+int tr_projectile_ai_style_193(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
