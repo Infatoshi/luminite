@@ -127,6 +127,17 @@ int tr_projectile_ai_style_022(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_023(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 25 (ProjAIStyleID.Boulder).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=25
+ * method=inline. Projectile.cs 19340-19441 and OnTileCollide 14766-14888.
+ * This lane names Boulder (99), 655, 727, 1005, 1013, 1014, and 1021.
+ */
+int tr_projectile_ai_style_025(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_025_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 29 (ProjAIStyleID.GemStaffBolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=29
  * method=inline. Projectile.cs 19631-19812 and Kill 54648-54658.

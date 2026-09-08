@@ -149,6 +149,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_022(sim, proj);
     if (proj->ai_style == 23)
         return tr_projectile_ai_style_023(sim, proj);
+    if (proj->ai_style == 25)
+        return tr_projectile_ai_style_025(sim, proj);
     if (proj->ai_style == 29)
         return tr_projectile_ai_style_029(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -231,7 +233,7 @@ static int try_cancel_channel(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static int hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* Collision.HitTiles. Collision.cs 2100-2136. effectOnly KillTile is
      * dust; Dust.NewDust is culled off-screen before RNG. Special KillTile
@@ -437,6 +439,25 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     f->u.vec2.x = x;
     f->u.vec2.y = y;
     return 0;
+}
+
+static int dust_sentinel_mul_scale(tr_tick_sim_t *sim, float s)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *scale;
+
+    /* Dust.NewDust cull returns 6000; later writes still land. Dust.cs 164. */
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
+    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST))
+        return TR_TICK_OK;
+    if (f->value.n < 6001)
+        return TR_TICK_OK;
+    obj = &f->value.u.seq.items[6000];
+    scale = ck_obj_field(obj, "scale");
+    if (scale && scale->kind == TR_CK_KIND_F32)
+        scale->u.f32 *= s;
+    return TR_TICK_OK;
 }
 
 static int dust_sentinel_mul_vel(tr_tick_sim_t *sim, float sx, float sy, int no_gravity)
@@ -1445,6 +1466,55 @@ static int kill_style18_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int n;
+    int count;
+    float scale_mul;
+    float vel_mul;
+    int rc;
+
+    /* Projectile.cs 54319-54440. Sound skipped under dedServ. NewDust is
+     * culled off-screen before RNG; Next(2) and dummy-slot scale writes
+     * still run. velocity *= factor is the projectile field. */
+    if (dust_on_screen(sim, proj->position)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented on-screen Kill dust type=%d Projectile.cs 54319",
+                                (int)proj->type);
+    }
+    if (proj->type == 1005) {
+        count = 10;
+        scale_mul = 1.1f;
+        vel_mul = 1.6f;
+    } else if (proj->type == 99 || proj->type == 1013 || proj->type == 727
+               || proj->type == 1014 || proj->type == 1021) {
+        count = 30;
+        scale_mul = 1.4f;
+        vel_mul = 1.9f;
+    } else if (proj->type == 655) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill type 655 NPC spawn Projectile.cs 54409");
+    } else {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill type=%d Projectile.cs 54319",
+                                (int)proj->type);
+    }
+    for (n = 0; n < count; n++) {
+        if (tr_rng_next_max(&sim->main_rand, 2, 54342u) == 0) {
+            rc = dust_sentinel_mul_scale(sim, scale_mul);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->velocity.x *= vel_mul;
+        proj->velocity.y *= vel_mul;
+    }
+    if (proj->type == 1014 && proj->owner == sim->world.my_player) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill type 1014 Item.NewItem Projectile.cs 54350");
+    }
+    return TR_TICK_OK;
+}
+
 int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int flag;
@@ -1472,7 +1542,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (proj->type == 14) {
         /* Projectile.cs 55112-55114. Sound skipped under dedServ. */
-        rc = hit_tiles(sim, proj);
+        rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (tr_projectile_style16_supported_type(proj->type)) {
@@ -1520,6 +1590,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                         "unimplemented Kill KillTile 127 Projectile.cs 54715");
             }
         }
+    } else if (tr_projectile_style25_supported_type(proj->type)) {
+        rc = kill_style25_visual(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style29_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_029_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -1550,6 +1624,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style18_supported_type(proj->type)
                    && !tr_projectile_style21_supported_type(proj->type)
                    && !tr_projectile_style23_supported_type(proj->type)
+                   && !tr_projectile_style25_supported_type(proj->type)
                    && !tr_projectile_style29_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -2116,7 +2191,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "unimplemented LightDisc_Bounce Projectile.cs 14960");
                 }
-                rc = hit_tiles(sim, proj);
+                rc = tr_projectile_hit_tiles(sim, proj);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (proj->type == 33 || proj->type == 106 || proj->type == 866) {
@@ -2140,6 +2215,11 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     return rc;
             } else if (proj->ai_style == 14) {
                 rc = tr_projectile_ai_style_014_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 25) {
+                rc = tr_projectile_ai_style_025_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -2476,8 +2556,16 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (sim->world.net_mode != 1
         && (proj->type == 99 || proj->type == 1013 || proj->type == 655
             || proj->type == 727 || proj->type == 1014 || proj->type == 1021)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SwitchTiles boulder Projectile.cs 13369");
+        tr_vec2_t pos;
+        tr_vec2_t oldp;
+        /* Projectile.cs 13369. objType 3. Plate hits fail closed. */
+        pos.x = proj->position.x;
+        pos.y = proj->position.y;
+        oldp.x = proj->old_position.x;
+        oldp.y = proj->old_position.y;
+        rc = switch_tiles_proj(sim, pos, proj->width, proj->height, oldp, 3);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (proj_type_ok(proj->type)) {
