@@ -119,6 +119,14 @@ int tr_projectile_style21_kill_visual(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_022(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 23 (ProjAIStyleID.Flames).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=23
+ * method=inline. Projectile.cs 19239-19305.
+ * This lane names Flamethrower flame (101) and Elf Melter flame (188).
+ */
+int tr_projectile_ai_style_023(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 29 (ProjAIStyleID.GemStaffBolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=29
  * method=inline. Projectile.cs 19631-19812 and Kill 54648-54658.
