@@ -301,6 +301,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_099(sim, proj);
     if (proj->ai_style == 100)
         return tr_projectile_ai_style_100(sim, proj);
+    if (proj->ai_style == 111)
+        return tr_projectile_ai_style_111(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
     if (proj->ai_style == 124)
@@ -2381,6 +2383,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_113_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style111_supported_type(proj->type)) {
+        /* No type-specific Kill visuals. Projectile.cs 50708. */
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style10_supported_type(proj->type)) {
@@ -2578,11 +2582,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style100_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
-                   && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style10_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)
                    && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style91_supported_type(proj->type)
+                   && !tr_projectile_style111_supported_type(proj->type)
+                   && !tr_projectile_style124_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)) {

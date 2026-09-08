@@ -765,6 +765,14 @@ int tr_projectile_ai_style_113_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 111 (ProjAIStyleID.DryadWard).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=111
+ * method=AI_111_DryadsWard. Projectile.cs 26320-26321 and body 29011-29098.
+ * This lane names DryadsWardCircle (586).
+ */
+int tr_projectile_ai_style_111(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 124 (ProjAIStyleID.FloatInFrontPet).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=124
  * method=inline. Projectile.cs 27382-27937.
