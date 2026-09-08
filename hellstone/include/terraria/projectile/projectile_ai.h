@@ -982,5 +982,12 @@ int tr_projectile_ai_style_167_kill_visuals(tr_tick_sim_t *sim,
  * 32295-32319. This lane names Titanium Storm shard (908).
  */
 int tr_projectile_ai_style_175(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 178 (FireCracker).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=178
+ * method=AI_178_FireExplosion. Projectile.cs 28768-28770 and body
+ * 32246-32293. This lane names Firecracker whip explosion (918).
+ */
+int tr_projectile_ai_style_178(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
