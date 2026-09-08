@@ -11,9 +11,14 @@
 
 int tr_projectile_new_supported_type(int32_t type)
 {
-    /* AI_008 casters 24/32 spawn spell NPCs, not projectiles. */
-    (void)type;
-    return 0;
+    /* AI_008 casters 24/32 spawn spell NPCs, not projectiles.
+     * AI_019 Antlion fires Sand Ball (type 31). Projectile.cs 979. */
+    switch (type) {
+    case 31:
+        return 1;
+    default:
+        return 0;
+    }
 }
 
 static int32_t i32_sat(int64_t v)
