@@ -1057,4 +1057,14 @@ int tr_projectile_ai_style_186(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_177(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 184 (ProjAIStyleID.TorchGod).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=184
+ * method=AI_184_BadTorchLuck. Projectile.cs 28786-28788 and body
+ * 30165-30194. Kill 50785-50801. This lane names Torch God flame (949).
+ */
+int tr_projectile_ai_style_184(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_184_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
 #endif
