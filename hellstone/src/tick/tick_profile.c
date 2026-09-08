@@ -1,6 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 
-#include "tick_profile.h"
+#include "terraria/tick_profile.h"
 
 #include <string.h>
 #include <time.h>

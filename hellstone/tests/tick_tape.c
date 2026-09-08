@@ -9,7 +9,7 @@
 #include <time.h>
 
 #include "terraria/tick_driver.h"
-#include "tick_profile.h"
+#include "terraria/tick_profile.h"
 
 enum {
     TR_TICK_TAPE_OK = 0,

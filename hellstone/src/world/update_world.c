@@ -5,7 +5,7 @@
 
 #include "terraria/tick_worldgen.h"
 
-#include "tick_profile.h"
+#include "terraria/tick_profile.h"
 
 #include <math.h>
 #include <stdio.h>

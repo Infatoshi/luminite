@@ -10,7 +10,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
 
-#include "tick_profile.h"
+#include "terraria/tick_profile.h"
 
 #include <string.h>
 

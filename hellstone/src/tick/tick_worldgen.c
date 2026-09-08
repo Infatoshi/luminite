@@ -4,7 +4,7 @@
 #include "terraria/tick_worldgen.h"
 
 #include "world_update_priv.h"
-#include "tick_profile.h"
+#include "terraria/tick_profile.h"
 
 #include "terraria/item/item.h"
 #include "terraria/rng_stream.h"

@@ -1,7 +1,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "terraria/tick_checkpoint.h"
-#include "tick_profile.h"
+#include "terraria/tick_profile.h"
 
 #include <errno.h>
 #include <stdarg.h>
