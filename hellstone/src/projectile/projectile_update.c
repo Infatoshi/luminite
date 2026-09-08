@@ -199,6 +199,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_040(sim, proj);
     if (proj->ai_style == 41)
         return tr_projectile_ai_style_041(sim, proj);
+    if (proj->ai_style == 42)
+        return tr_projectile_ai_style_042(sim, proj);
     if (proj->ai_style == 44)
         return tr_projectile_ai_style_044(sim, proj);
     if (proj->ai_style == 45)
@@ -1969,6 +1971,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style41_supported_type(proj->type)) {
         /* Projectile.cs 50708. Type 221 has no Kill visual arm.
          * SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style42_supported_type(proj->type)) {
+        /* Projectile.cs 50708. Type 226 has no Kill visual arm. Sound
+         * skipped under Main.dedServ. */
     } else if (tr_projectile_style44_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_044_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2073,6 +2078,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style40_supported_type(proj->type)
                    && !tr_projectile_style41_supported_type(proj->type)
+                   && !tr_projectile_style42_supported_type(proj->type)
                    && !tr_projectile_style44_supported_type(proj->type)
                    && !tr_projectile_style45_supported_type(proj->type)
                    && !tr_projectile_style46_supported_type(proj->type)
@@ -2542,6 +2548,8 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (tr_projectile_style124_supported_type(proj->type))
         return TR_TICK_OK;
     if (proj->ai_style == 32)
+        return TR_TICK_OK;
+    if (tr_projectile_style42_supported_type(proj->type))
         return TR_TICK_OK;
     /* vanillaCanDamage=false. Projectile.cs 10188. Type 460 is on that list;
      * type 615 is not and still runs CutTiles. */

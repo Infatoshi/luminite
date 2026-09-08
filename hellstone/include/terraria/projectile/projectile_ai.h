@@ -374,6 +374,15 @@ int tr_projectile_ai_style_040_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_041(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 42 (ProjAIStyleID.CrystalLeaf).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=42
+ * method=inline. Projectile.cs 20753-20814.
+ * This lane names Crystal Leaf (226). Shot type 227 is spawned through
+ * NewProjectile; its AI (style 43) stays fail-closed.
+ */
+int tr_projectile_ai_style_042(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 44 (short movers).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=44
  * method=inline. Projectile.cs 20860-20900, Kill 53187-53197 / 54007-54014.
