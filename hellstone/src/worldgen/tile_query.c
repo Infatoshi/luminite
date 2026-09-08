@@ -335,6 +335,16 @@ static int type_is_solid(const tr_worldgen_sim_t *sim, int32_t type)
     return tr_worldgen_tbl_solid(type);
 }
 
+/* WorldGen.SolidTile reads Main.tileSolidTop, the runtime array restored from
+ * the checkpoint (checkpoint_bind.c 1683-1692), not a static table. */
+static int type_is_solid_top(const tr_worldgen_sim_t *sim, int32_t type)
+{
+    if (sim->tile_solid_top != NULL && type >= 0
+        && type < sim->tile_solid_top_len)
+        return sim->tile_solid_top[type] != 0;
+    return tr_worldgen_tbl_solid_top(type);
+}
+
 int tr_worldgen_solid_tile(const tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                            int no_doors)
 {
@@ -357,7 +367,7 @@ int tr_worldgen_solid_tile(const tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         return 0;
     if (!solid)
         return 0;
-    if (tr_worldgen_tbl_solid_top(type))
+    if (type_is_solid_top(sim, type))
         return 0;
     if ((w->state[id].bits & TR_STATE_HALF_BLOCK) != 0)
         return 0;
