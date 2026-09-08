@@ -224,6 +224,7 @@ cases=(
     "npc_style41|hellstone|npc_style41_test"
     "npc_style44|hellstone|npc_style44_test"
     "npc_style50|hellstone|npc_style50_test"
+    "npc_style62|hellstone|npc_style62_test"
     "npc_style64|hellstone|npc_style64_test"
     "npc_style65|hellstone|npc_style65_test"
     "npc_style66|hellstone|npc_style66_test"
