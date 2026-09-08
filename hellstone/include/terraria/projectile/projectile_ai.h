@@ -365,6 +365,14 @@ int tr_projectile_style45_kill_visuals(tr_tick_sim_t *sim,
                                        tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 46 (rainbow rod trail).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=46
+ * method=inline. Projectile.cs 21027-21107.
+ * This lane names Rainbow Front (250) and Rainbow Back (251).
+ */
+int tr_projectile_ai_style_046(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 48 (ProjAIStyleID.Ray).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=48
  * method=inline. Projectile.cs 21110-21205 and OnTileCollide 14736-14745.

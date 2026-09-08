@@ -197,6 +197,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_044(sim, proj);
     if (proj->ai_style == 45)
         return tr_projectile_ai_style_045(sim, proj);
+    if (proj->ai_style == 46)
+        return tr_projectile_ai_style_046(sim, proj);
     if (proj->ai_style == 48)
         return tr_projectile_ai_style_048(sim, proj);
     if (proj->ai_style == 50)
@@ -1956,6 +1958,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_style45_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style46_supported_type(proj->type)) {
+        /* No type-specific Kill visuals. Projectile.cs 50708. */
     } else if (tr_projectile_style50_supported_type(proj->type)) {
         rc = tr_projectile_style50_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2038,6 +2042,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style44_supported_type(proj->type)
                    && !tr_projectile_style45_supported_type(proj->type)
+                   && !tr_projectile_style46_supported_type(proj->type)
                    && !tr_projectile_style48_supported_type(proj->type)
                    && !tr_projectile_style50_supported_type(proj->type)
                    && !tr_projectile_style53_supported_type(proj->type)
@@ -2650,8 +2655,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13815-13818. Beams use a 4x4 (16-12) collide box. */
             override_width = proj->width - 12;
             override_height = proj->height - 12;
-        } else if (proj->type == 3) {
-            /* Projectile.cs 13770-13773. Shuriken uses a 6x6 collide box. */
+        } else if (proj->type == 3 || proj->type == 250) {
+            /* Projectile.cs 13770-13773. Type 250 Rainbow Front uses a 6x6
+             * collide box, same as Shuriken. */
             override_width = 6;
             override_height = 6;
         } else if (proj->type == 308) {
