@@ -604,6 +604,14 @@ int tr_projectile_ai_style_071_on_tile_collide(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 77 (Electrosphere).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=77
+ * method=inline. Projectile.cs 23410-23493.
+ * This lane names Electrosphere (443).
+ */
+int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 84 (ProjAIStyleID.ThickLaser).
  * Census ai_styles.json projectile style=84 method=inline.
  * Projectile.cs 23963-24321. This lane names Charged Blaster laser (461),
