@@ -211,6 +211,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_053(sim, proj);
     if (proj->ai_style == 62)
         return tr_projectile_ai_style_062(sim, proj);
+    if (proj->ai_style == 75)
+        return tr_projectile_ai_style_075(sim, proj);
     if (proj->ai_style == 84)
         return tr_projectile_ai_style_084(sim, proj);
     if (proj->ai_style == 99)
@@ -1990,6 +1992,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
+    } else if (tr_projectile_style75_supported_type(proj->type)) {
+        /* Projectile.cs 50708. No type-specific Kill visuals for 460/615. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
@@ -2074,6 +2078,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
+                   && !tr_projectile_style75_supported_type(proj->type)
                    && !tr_projectile_style161_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -2531,6 +2536,10 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (tr_projectile_style124_supported_type(proj->type))
         return TR_TICK_OK;
     if (proj->ai_style == 32)
+        return TR_TICK_OK;
+    /* vanillaCanDamage=false. Projectile.cs 10188. Type 460 is on that list;
+     * type 615 is not and still runs CutTiles. */
+    if (proj->type == 460)
         return TR_TICK_OK;
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
         rc = bombs_hurt_players(sim, proj);

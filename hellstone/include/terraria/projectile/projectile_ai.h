@@ -434,6 +434,14 @@ int tr_projectile_style53_kill_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t 
 int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 75 (ProjAIStyleID.HeldProjectile).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=75
+ * method=AI_075. Projectile.cs 23365-23366 and body 47434-48510.
+ * This lane names Charged Blaster Cannon hold (460) and Flairon (615).
+ */
+int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 84 (ProjAIStyleID.ThickLaser).
  * Census ai_styles.json projectile style=84 method=inline.
  * Projectile.cs 23963-24321. This lane names Charged Blaster laser (461),

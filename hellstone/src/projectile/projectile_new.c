@@ -20,14 +20,15 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_053 hydra bolts 309, 378, 967.
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
      * Stardust Cell 614.
+     * AI_075 Charged Blaster Orb 459 from held type 460. Projectile.cs 47768.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
     if (type == 31 || type == 109 || type == 110
         || type == 238 || type == 239 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 374 || type == 376 || type == 378
-        || type == 408 || type == 433 || type == 614 || type == 675 || type == 682
-        || type == 836 || type == 967)
+        || type == 408 || type == 433 || type == 459 || type == 614 || type == 675
+        || type == 682 || type == 836 || type == 967)
         return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
