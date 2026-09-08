@@ -606,6 +606,16 @@ int tr_projectile_ai_style_071_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_vec2_t last);
 
 /*
+ * VanillaAI dispatch for aiStyle 72 (ProjAIStyleID.Bubble).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=72
+ * method=inline. Projectile.cs 23200-23222 and Kill 52624-52643.
+ * This lane names Bubble (410).
+ */
+int tr_projectile_ai_style_072(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_072_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 75 (ProjAIStyleID.HeldProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=75
  * method=AI_075. Projectile.cs 23365-23366 and body 47434-48510.
