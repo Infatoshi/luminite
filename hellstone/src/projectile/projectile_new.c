@@ -29,11 +29,16 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_073 Tesla Turret fires type 435. NPC.cs 25534.
      * AI_075 Charged Blaster Orb 459 from held type 460. Projectile.cs 47768.
      * AI_076 Scutlix UseAbility fires laser 606. Mount.cs 2539.
+     * AI_078 Xenopopper burst uses SetDefaults(0) then musket ball (14).
      * AI_096 Flow Invader fires Stardust Javelin (type 539). NPC.cs 30655.
      * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
+    /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
+     * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14. */
+    if (type == 0 || type == 14)
+        return 1;
     if (type == 31 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 344 || type == 374 || type == 376

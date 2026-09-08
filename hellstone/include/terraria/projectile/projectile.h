@@ -148,6 +148,8 @@ int tr_projectile_style76_kill_mount(tr_tick_sim_t *sim, tr_tick_projectile_t *p
 
 int tr_projectile_style77_supported_type(int32_t type);
 
+int tr_projectile_style78_supported_type(int32_t type);
+
 int tr_projectile_style80_supported_type(int32_t type);
 
 int tr_projectile_style84_supported_type(int32_t type);

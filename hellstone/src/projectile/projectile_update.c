@@ -255,6 +255,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_076(sim, proj);
     if (proj->ai_style == 77)
         return tr_projectile_ai_style_077(sim, proj);
+    if (proj->ai_style == 78)
+        return tr_projectile_ai_style_078(sim, proj);
     if (proj->ai_style == 80)
         return tr_projectile_ai_style_080(sim, proj);
     if (proj->ai_style == 84)
@@ -2196,6 +2198,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style77_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
+    } else if (tr_projectile_style78_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_078_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style80_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_080_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2370,6 +2376,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style77_supported_type(proj->type)
                    && !tr_projectile_style80_supported_type(proj->type)
                    && !tr_projectile_style76_supported_type(proj->type)
+                   && !tr_projectile_style78_supported_type(proj->type)
                    && !tr_projectile_style84_supported_type(proj->type)
                    && !tr_projectile_style86_supported_type(proj->type)
                    && !tr_projectile_style87_supported_type(proj->type)
@@ -2833,6 +2840,8 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
      * Projectile.cs 10188. */
     if (tr_projectile_style11_supported_type(proj->type))
         return TR_TICK_OK;
+    if (proj->type == 444)
+        return TR_TICK_OK;
     if (proj->type == 188 && proj->local_ai[0] < 5.0f)
         return TR_TICK_OK;
     if (tr_projectile_style124_supported_type(proj->type))
@@ -3215,7 +3224,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 || proj->type == 434 || proj->type == 1020 || proj->type == 601
                 || proj->type == 985 || proj->type == 451 || proj->type == 645
                 || proj->type == 584 || proj->type == 532 || proj->type == 533
-                || proj->type == 502 || proj->type == 444 || proj->type == 617
+                || proj->type == 502 || proj->type == 617
                 || proj->type == 440 || proj->type == 449 || proj->type == 606
                 || proj->type == 85 || proj->type == 466 || proj->type == 580
                 || proj->type == 640 || proj->type == 851 || proj->type == 855) {
@@ -3387,6 +3396,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->ai_style == 54
+                || proj->ai_style == 61
+                || proj->ai_style == 68
+            } else if (proj->ai_style == 61
             } else if (proj->type == 379) {
                 rc = tr_projectile_ai_style_063_on_tile_collide(sim, proj,
                                                                 last_velocity);
@@ -3397,12 +3410,16 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 444) {
+                rc = tr_projectile_ai_style_078_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->ai_style == 93) {
                 rc = tr_projectile_ai_style_093_on_tile_collide(sim, proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj->ai_style == 61
                 || proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",

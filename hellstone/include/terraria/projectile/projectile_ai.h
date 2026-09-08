@@ -640,6 +640,19 @@ int tr_projectile_ai_style_076(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_077(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 78 (ProjAIStyleID.Xenopopper).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=78
+ * method=inline. Projectile.cs 23494-23516, OnTileCollide 14350-14358,
+ * Kill 53106-53125. This lane names Xenopopper (444).
+ */
+int tr_projectile_ai_style_078(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_078_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_ai_style_078_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 80 (Martian rocket).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=80
  * method=inline. Projectile.cs 23591-23674 and Kill 53313-53343.
