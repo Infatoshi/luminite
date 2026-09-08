@@ -1,5 +1,6 @@
 /* Registered pass 104: WorldGen "Stalac" lambda, WorldGen.cs 13766-13835.
- * Remix, drunk, tenth-anniversary, and other secret seeds are unsupported. */
+ * drunkWorldGen skips Next(5) at 13770. Remix, tenth-anniversary, and other
+ * secret seeds are unsupported. */
 
 #ifndef TERRARIA_WORLDGEN_PASS_104_STALAC_H
 #define TERRARIA_WORLDGEN_PASS_104_STALAC_H
