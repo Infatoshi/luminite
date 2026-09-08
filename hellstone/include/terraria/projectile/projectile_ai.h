@@ -681,6 +681,16 @@ int tr_projectile_ai_style_093_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 95 (ProjAIStyleID.ToxicBubble).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=95
+ * method=inline. Projectile.cs 25224-25255 and Kill 52967-52978.
+ * This lane names Toxic Bubble (523).
+ */
+int tr_projectile_ai_style_095(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_095_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 96 (ProjAIStyleID.IchorSplash).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=96
  * method=inline. Projectile.cs 25256-25280 and OnTileCollide 14692-14699.

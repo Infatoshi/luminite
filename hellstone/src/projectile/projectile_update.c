@@ -263,6 +263,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_087(sim, proj);
     if (proj->ai_style == 93)
         return tr_projectile_ai_style_093(sim, proj);
+    if (proj->ai_style == 95)
+        return tr_projectile_ai_style_095(sim, proj);
     if (proj->ai_style == 96)
         return tr_projectile_ai_style_096(sim, proj);
     if (proj->ai_style == 99)
@@ -2211,22 +2213,6 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
-    } else if (tr_projectile_style93_supported_type(proj->type)) {
-        /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
-        rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (proj->owner == sim->world.my_player) {
-            proj->penetrate = -1;
-            tr_projectile_resize(proj, 112, 112);
-            proj->ai[0] = 2.0f;
-            rc = projectile_damage(sim, proj);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-    } else if (tr_projectile_style58_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
-         * arm. SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style24_supported_type(proj->type)) {
         /* No type-90/94 Kill visual body. Sound skipped under dedServ. */
     } else if (tr_projectile_style49_supported_type(proj->type)) {
@@ -2238,6 +2224,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
          * Sound skipped under dedServ. */
     } else if (tr_projectile_style52_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-52 Kill visual body. */
+    } else if (tr_projectile_style58_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Type 351 Present has no Kill visual
+         * arm. SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style65_supported_type(proj->type)) {
         rc = tr_projectile_style65_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
@@ -2252,6 +2241,23 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style75_supported_type(proj->type)) {
         /* Projectile.cs 50708. No type-specific Kill visuals for 460/615. */
+    } else if (tr_projectile_style93_supported_type(proj->type)) {
+        /* Projectile.cs 55396-55429. Culled dust then explosion Damage. */
+        rc = tr_projectile_ai_style_093_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (proj->owner == sim->world.my_player) {
+            proj->penetrate = -1;
+            tr_projectile_resize(proj, 112, 112);
+            proj->ai[0] = 2.0f;
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (tr_projectile_style95_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_095_kill_visuals(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
@@ -2360,6 +2366,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style87_supported_type(proj->type)
                    && !tr_projectile_style93_supported_type(proj->type)
                    && !tr_projectile_style96_supported_type(proj->type)
+                   && !tr_projectile_style95_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
                    && !tr_projectile_style124_supported_type(proj->type)
@@ -2998,7 +3005,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             || proj->type == 280 || proj->type == 288
             || proj->type == 301 || proj->type == 320 || proj->type == 333
             || proj->type == 335 || proj->type == 343
-            || proj->type == 481 || proj->type == 598 || proj->type == 636
+            || proj->type == 481 || proj->type == 523 || proj->type == 598
+            || proj->type == 636
             || proj->type == 867 || proj->type == 971 || proj->type == 975
             || proj->type == 1000) {
             /* Projectile.cs 13795-13836. Collision hitbox override. */
