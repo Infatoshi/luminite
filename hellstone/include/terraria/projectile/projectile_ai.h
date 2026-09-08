@@ -1017,5 +1017,12 @@ int tr_projectile_ai_style_180(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Released Dove (851) and Released Lavafly (855).
  */
 int tr_projectile_ai_style_166(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 176 (ProjAIStyleID.Reaping).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=176
+ * method=AI_176_EdgyLightning. Projectile.cs 28762-28763 and body
+ * 32068-32101. This lane names Reaping (916).
+ */
+int tr_projectile_ai_style_176(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
