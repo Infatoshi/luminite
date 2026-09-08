@@ -490,6 +490,17 @@ int tr_projectile_ai_style_055_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 57 (ProjAIStyleID.NorthPoleSpear).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=57
+ * method=inline. Projectile.cs 21978-22010 and Kill 53761-53771.
+ * This lane names North Pole spear (343). Snowflake shards (344) are
+ * spawned through Projectile.NewProjectile; they use aiStyle 1.
+ */
+int tr_projectile_ai_style_057(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_057_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 59 (Spectre Wrath bolt).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=59
  * method=inline. Projectile.cs 22036-22092.

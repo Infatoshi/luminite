@@ -22,6 +22,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * NPC AI_062 Elf Copter fires 180 (BulletDeadeye). NPC.cs 24505.
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
      * Stardust Cell 614.
+     * AI_057 North Pole spear drops snowflake shards (type 344). Projectile.cs 22007.
      * AI_065 Sharknado bolt Kill spawns Sharknado (type 384). Projectile.cs 53482.
      * AI_068 molotov Kill fire fragments 400-402. Projectile.cs 53593.
      * AI_073 Tesla Turret fires type 435. NPC.cs 25534.
@@ -31,7 +32,8 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
     if (type == 31 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 244 || type == 245 || type == 251
-        || type == 264 || type == 309 || type == 374 || type == 376 || type == 378
+        || type == 264 || type == 309 || type == 344 || type == 374 || type == 376
+        || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 459 || type == 614
         || type == 675 || type == 682 || type == 836 || type == 967)
