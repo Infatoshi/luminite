@@ -1216,32 +1216,147 @@ static void gfx_off(tr_tick_npc_t *npc)
         npc->gfx_off_y = -16.0f;
 }
 
+static tr_ck_value_t *npc_ck_slot(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *npcs;
+    int sec;
+
+    if (!sim || !sim->ck || slot < 0)
+        return NULL;
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+        return NULL;
+    npcs = ck_named(&sim->ck->bin_section[sec], "Main.npc");
+    if (!npcs)
+        return NULL;
+    if (npcs->kind != TR_CK_KIND_ARRAY && npcs->kind != TR_CK_KIND_LIST)
+        return NULL;
+    if (!npcs->u.seq.items || slot >= npcs->n)
+        return NULL;
+    return &npcs->u.seq.items[slot];
+}
+
+static void trail_shift_vec2(tr_ck_value_t *arr)
+{
+    int32_t i;
+    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
+        return;
+    if (!arr->u.seq.items || arr->n <= 1)
+        return;
+    for (i = arr->n - 1; i > 0; i--) {
+        if (arr->u.seq.items[i].kind == TR_CK_KIND_VEC2
+            && arr->u.seq.items[i - 1].kind == TR_CK_KIND_VEC2)
+            arr->u.seq.items[i].u.vec2 = arr->u.seq.items[i - 1].u.vec2;
+    }
+}
+
+static void trail_shift_f32(tr_ck_value_t *arr)
+{
+    int32_t i;
+    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
+        return;
+    if (!arr->u.seq.items || arr->n <= 1)
+        return;
+    for (i = arr->n - 1; i > 0; i--) {
+        if (arr->u.seq.items[i].kind == TR_CK_KIND_F32
+            && arr->u.seq.items[i - 1].kind == TR_CK_KIND_F32)
+            arr->u.seq.items[i].u.f32 = arr->u.seq.items[i - 1].u.f32;
+    }
+}
+
+static void trail_set_head_vec2(tr_ck_value_t *arr, float x, float y)
+{
+    if (!arr || !arr->u.seq.items || arr->n < 1)
+        return;
+    if (arr->u.seq.items[0].kind == TR_CK_KIND_VEC2) {
+        arr->u.seq.items[0].u.vec2.x = x;
+        arr->u.seq.items[0].u.vec2.y = y;
+    }
+}
+
+static void trail_set_head_f32(tr_ck_value_t *arr, float v)
+{
+    if (!arr || !arr->u.seq.items || arr->n < 1)
+        return;
+    if (arr->u.seq.items[0].kind == TR_CK_KIND_F32)
+        arr->u.seq.items[0].u.f32 = v;
+}
+
+static void trail_copy_prefix(tr_tick_npc_t *npc, tr_ck_value_t *old_pos,
+                             tr_ck_value_t *old_rot, int copy_rot)
+{
+    int32_t i;
+    int32_t n;
+
+    n = 10;
+    if (old_pos && old_pos->n >= 0 && old_pos->n < n)
+        n = old_pos->n;
+    for (i = 0; i < n; i++) {
+        if (old_pos && old_pos->u.seq.items
+            && old_pos->u.seq.items[i].kind == TR_CK_KIND_VEC2) {
+            npc->old_pos[i].x = old_pos->u.seq.items[i].u.vec2.x;
+            npc->old_pos[i].y = old_pos->u.seq.items[i].u.vec2.y;
+        }
+        if (copy_rot && old_rot && old_rot->u.seq.items && i < old_rot->n
+            && old_rot->u.seq.items[i].kind == TR_CK_KIND_F32)
+            npc->old_rot[i] = old_rot->u.seq.items[i].u.f32;
+    }
+}
+
 static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num;
     int32_t i;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *old_pos;
+    tr_ck_value_t *old_rot;
+    float hx;
+    float hy;
+
     if (npc->type < 0 || npc->type >= 688)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented TrailingMode type NPC.cs 74024");
     num = tr_npc_sets_trailing_mode(npc->type);
     if (num < 0)
         return TR_TICK_OK;
+    hx = npc->position.x + npc->net_offset.x;
+    hy = npc->position.y + npc->net_offset.y;
+    obj = npc_ck_slot(sim, npc->who_am_i);
+    old_pos = obj ? ck_obj_field(obj, "oldPos") : NULL;
+    old_rot = obj ? ck_obj_field(obj, "oldRot") : NULL;
     if (num == 6) {
-        /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098. */
+        /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098.
+         * TrailCacheLength can exceed the typed bind cap of 10. */
+        if (old_pos && old_pos->n > 0) {
+            trail_shift_vec2(old_pos);
+            trail_set_head_vec2(old_pos, hx, hy);
+            trail_copy_prefix(npc, old_pos, NULL, 0);
+            return TR_TICK_OK;
+        }
         for (i = 9; i > 0; i--)
             npc->old_pos[i] = npc->old_pos[i - 1];
-        npc->old_pos[0].x = npc->position.x + npc->net_offset.x;
-        npc->old_pos[0].y = npc->position.y + npc->net_offset.y;
+        npc->old_pos[0].x = hx;
+        npc->old_pos[0].y = hy;
         return TR_TICK_OK;
     }
     if (num == 7) {
-        /* UpdateNPC_UpdateTrails mode 7. NPC.cs 74100-74108. */
+        /* UpdateNPC_UpdateTrails mode 7. NPC.cs 74100-74108. Type 522 uses
+         * TrailCacheLength 20, so the checkpoint array is longer than the
+         * typed old_pos[10] prefix. */
+        if (old_pos && old_pos->n > 0) {
+            trail_shift_vec2(old_pos);
+            trail_shift_f32(old_rot);
+            trail_set_head_vec2(old_pos, hx, hy);
+            trail_set_head_f32(old_rot, npc->rotation);
+            trail_copy_prefix(npc, old_pos, old_rot, 1);
+            return TR_TICK_OK;
+        }
         for (i = 9; i > 0; i--) {
             npc->old_pos[i] = npc->old_pos[i - 1];
             npc->old_rot[i] = npc->old_rot[i - 1];
         }
-        npc->old_pos[0].x = npc->position.x + npc->net_offset.x;
-        npc->old_pos[0].y = npc->position.y + npc->net_offset.y;
+        npc->old_pos[0].x = hx;
+        npc->old_pos[0].y = hy;
         npc->old_rot[0] = npc->rotation;
         return TR_TICK_OK;
     }
@@ -1624,6 +1739,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_091(sim, npc);
     else if (npc->ai_style == 92)
         rc = tr_npc_ai_style_092(sim, npc);
+    else if (npc->ai_style == 100)
+        rc = tr_npc_ai_style_100(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_ai_style_103(sim, npc);
     else if (npc->ai_style == 107)
@@ -1832,6 +1949,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style91(sim, npc);
     else if (npc->ai_style == 92)
         rc = tr_npc_find_frame_style92(sim, npc);
+    else if (npc->ai_style == 100)
+        rc = tr_npc_find_frame_style100(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_find_frame_style103(sim, npc);
     else if (npc->ai_style == 107)
@@ -1974,6 +2093,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style91_supported_type(npc->type) && npc->ai_style == 91)
         return update_inner(sim, npc, slot);
     if (tr_npc_style92_supported_type(npc->type) && npc->ai_style == 92)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style100_supported_type(npc->type) && npc->ai_style == 100)
         return update_inner(sim, npc, slot);
     if (tr_npc_style103_supported_type(npc->type) && npc->ai_style == 103)
         return update_inner(sim, npc, slot);
