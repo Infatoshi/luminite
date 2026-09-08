@@ -975,5 +975,12 @@ int tr_projectile_ai_style_154(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_167(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_167_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
+/*
+ * VanillaAI dispatch for aiStyle 175 (ProjAIStyleID.TitaniumShard).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=175
+ * method=AI_175_TitaniumStormShards. Projectile.cs 28758-28760 and body
+ * 32295-32319. This lane names Titanium Storm shard (908).
+ */
+int tr_projectile_ai_style_175(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif

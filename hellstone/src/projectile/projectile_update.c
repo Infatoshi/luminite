@@ -351,6 +351,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_154(sim, proj);
     if (proj->ai_style == 167)
         return tr_projectile_ai_style_167(sim, proj);
+    if (proj->ai_style == 175)
+        return tr_projectile_ai_style_175(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2645,6 +2647,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
 
+    } else if (tr_projectile_style175_supported_type(proj->type)) {
+        /* Projectile.cs 50708. Type 908 has no Kill visual arm. Sound
+         * skipped under Main.dedServ. */
+
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -2793,7 +2799,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style145_supported_type(proj->type)
                    && !tr_projectile_style152_supported_type(proj->type)
                    && !tr_projectile_style154_supported_type(proj->type)
-                   && !tr_projectile_style167_supported_type(proj->type)) {
+                   && !tr_projectile_style167_supported_type(proj->type)
+                   && !tr_projectile_style175_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
