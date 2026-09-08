@@ -509,6 +509,16 @@ int tr_projectile_ai_style_063_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 65 (ProjAIStyleID.SharknadoBolt).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=65
+ * method=inline. Projectile.cs 22410-22472 and Kill 53466-53516.
+ * This lane names Sharknado bolt (385).
+ */
+int tr_projectile_ai_style_065(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style65_kill_visuals(tr_tick_sim_t *sim,
+                                       tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 67 (ProjAIStyleID.CommonFollow).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=67
  * method=AI_067_FreakingPirates. Projectile.cs 22936-22937 and body
