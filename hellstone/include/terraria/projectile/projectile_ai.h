@@ -1143,4 +1143,12 @@ int tr_projectile_ai_style_174(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 158 (ProjAIStyleID.Finch).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=158
+ * method=AI_158_BabyBird. Projectile.cs 28708-28709 and body 34706-34847.
+ * This lane names Baby Finch (759).
+ */
+int tr_projectile_ai_style_158(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
