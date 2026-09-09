@@ -180,8 +180,7 @@ int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot)
 
     /* ExtraJumpLoader.UpdateHorizontalSpeeds ExtraJumpLoader.cs:125
      * invoked from Player.cs:22196.
-     * extraJumps is unbound (tick_sim_bind.inc: array of value-type objects
-     * not flattened). ExtraJumpState default Active is false. A scenario
+     * extraJumps is bound. ExtraJumpState default Active is false. A scenario
      * `new Player()` starts at that default, so no vanilla jump can multiply
      * runAcceleration / maxRunSpeed from bound state. */
     rc = require_slot(sim, slot, &p);

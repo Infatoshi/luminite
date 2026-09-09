@@ -59,6 +59,22 @@ static tr_ck_value_t *obj_field_mut(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
+/* Nested object field, or ExtraJumpState-style value array at row->count. */
+static tr_ck_value_t *bind_leaf(tr_ck_value_t *root, const tr_tick_sim_bind_row_t *row)
+{
+    tr_ck_value_t *v = root;
+    if (!root || !row) return NULL;
+    if (!row->sub) return v;
+    if (v->kind == TR_CK_KIND_NULL) return NULL;
+    if (v->kind == TR_CK_KIND_ARRAY) {
+        if (row->count >= (uint32_t)v->n) return NULL;
+        v = &v->u.seq.items[row->count];
+        if (v->kind == TR_CK_KIND_NULL) return NULL;
+        return obj_field_mut(v, row->sub);
+    }
+    return obj_field_mut(v, row->sub);
+}
+
 static int store_urand(tr_ck_value_t *v, const tr_unified_random_t *u)
 {
     int32_t i;
@@ -544,7 +560,7 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
     if (!sim || !base || !row || !root) return -1;
     if (row->sub) {
         if (root->kind == TR_CK_KIND_NULL) return 0;
-        v = obj_field_mut(root, row->sub);
+        v = bind_leaf(root, row);
         if (!v) return -1;
     }
     dst = (char *)base + row->offset;
@@ -708,7 +724,7 @@ static int bind_out(tr_tick_sim_t *sim, const void *base, const tr_tick_sim_bind
     if (!sim || !base || !row || !root) return -1;
     if (row->sub) {
         if (root->kind == TR_CK_KIND_NULL) return 0;
-        v = obj_field_mut(root, row->sub);
+        v = bind_leaf(root, row);
         if (!v) return -1;
     }
     src = (const char *)base + row->offset;
@@ -776,7 +792,7 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
             v = &obj->u.object.fields[row->layout_index];
             if (row->sub) {
                 if (v->kind == TR_CK_KIND_NULL) continue;
-                v = obj_field_mut(v, row->sub);
+                v = bind_leaf(v, row);
                 if (!v)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing nested %s.%s",
                                             row->name, row->sub);
@@ -862,7 +878,7 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             v = &obj->u.object.fields[row->layout_index];
             if (row->sub) {
                 if (v->kind == TR_CK_KIND_NULL) continue;
-                v = obj_field_mut(v, row->sub);
+                v = bind_leaf(v, row);
                 if (!v)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing nested %s.%s",
                                             row->name, row->sub);

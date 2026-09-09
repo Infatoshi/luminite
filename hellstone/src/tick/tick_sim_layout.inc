@@ -4,8 +4,8 @@
  */
 #define TR_TICK_SIM_WORLD_BOUND 1297
 #define TR_TICK_SIM_WORLD_UNBOUND 93
-#define TR_TICK_SIM_PLAYER_BOUND 1012
-#define TR_TICK_SIM_PLAYER_UNBOUND 37
+#define TR_TICK_SIM_PLAYER_BOUND 1052
+#define TR_TICK_SIM_PLAYER_UNBOUND 36
 #define TR_TICK_SIM_NPC_BOUND 165
 #define TR_TICK_SIM_NPC_UNBOUND 0
 #define TR_TICK_SIM_PROJECTILE_BOUND 94
@@ -62,6 +62,13 @@ typedef struct {
 typedef struct {
     uint8_t value; /* Terraria.BitsByte.value */
 } tr_tick_bits_byte_t;
+
+typedef struct {
+    uint8_t active; /* Terraria.DataStructures.ExtraJumpState._active */
+    uint8_t available; /* Terraria.DataStructures.ExtraJumpState._available */
+    uint8_t disabled; /* Terraria.DataStructures.ExtraJumpState._disabled */
+    uint8_t enabled; /* Terraria.DataStructures.ExtraJumpState._enabled */
+} tr_tick_extra_jump_state_t;
 
 typedef struct {
     int32_t x; /* Terraria.DataStructures.PlayerInteractionAnchor.X */
@@ -1938,6 +1945,7 @@ typedef struct {
     uint8_t extra_accessory; /* Terraria.Player.extraAccessory */
     int32_t extra_accessory_slots; /* Terraria.Player.extraAccessorySlots */
     int32_t extra_fall; /* Terraria.Player.extraFall */
+    tr_tick_extra_jump_state_t extra_jumps[10]; /* Terraria.Player.extraJumps */
     tr_tick_color_t eye_color; /* Terraria.Player.eyeColor */
     tr_tick_player_eye_helper_t eye_helper; /* Terraria.Player.eyeHelper */
     uint8_t eye_spring; /* Terraria.Player.eyeSpring */

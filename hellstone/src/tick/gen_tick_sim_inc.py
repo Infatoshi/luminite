@@ -64,6 +64,11 @@ PLAYER_NESTED_ITEM_FIELDS = {
     "lastVisualizedSelectedItem",
 }
 
+# ExtraJumpLoader.ResetEnableFlags writes ExtraJumpState[] in ResetEffects.
+VALUE_ARRAY_FLATTEN_CLR = {
+    "Terraria.DataStructures.ExtraJumpState",
+}
+
 SCALAR_KINDS = {
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 20, 21, 22, 23, 24, 25, 28, 29
 }
@@ -802,9 +807,56 @@ def plan_layout(
                 )
                 continue
             if mode == "value_array":
-                plan.unbound.append(
-                    UnboundRow(wire, name, "array of value-type objects not flattened")
+                elem, _rank = peel_array(clr)
+                if elem not in VALUE_ARRAY_FLATTEN_CLR or hv is None:
+                    plan.unbound.append(
+                        UnboundRow(wire, name, "array of value-type objects not flattened")
+                    )
+                    continue
+                n, _lens = hv
+                if elem not in nested_plans:
+                    nested_plans[elem] = plan_layout(
+                        elem,
+                        layouts[elem],
+                        layouts,
+                        {},
+                        section,
+                        False,
+                        nested_plans,
+                        depth + 1,
+                    )
+                nplan = nested_plans[elem]
+                plan.used_nested.add(elem)
+                plan.members.append(
+                    Member(member_ident, "tr_tick_%s_t" % nplan.ident, [n], path)
                 )
+                for i in range(n):
+                    for brow in nplan.binds:
+                        if brow.sub is not None:
+                            plan.unbound.append(
+                                UnboundRow(
+                                    wire,
+                                    "%s[%d].%s.%s" % (name, i, brow.name, brow.sub),
+                                    "nested depth",
+                                )
+                            )
+                            continue
+                        off = (
+                            "(offsetof(tr_tick_%s_t, %s) + (size_t)%d * sizeof(tr_tick_%s_t) + offsetof(tr_tick_%s_t, %s))"
+                            % (ident, member_ident, i, nplan.ident, nplan.ident, brow.offset_expr)
+                        )
+                        plan.binds.append(
+                            BindRow(
+                                section,
+                                name,
+                                brow.name,
+                                brow.kind,
+                                brow.elem_kind,
+                                i,
+                                off,
+                                idx,
+                            )
+                        )
                 continue
             plan.unbound.append(UnboundRow(wire, name, reason or "array not flattened"))
             continue
@@ -1123,16 +1175,19 @@ typedef struct { uint8_t pool; int32_t slot; } tr_tick_slot_t;
         lines = []
         for b in plan.binds:
             sub = "NULL" if not b.sub else '"%s"' % c_escape(b.sub)
+            if "offsetof(" in b.offset_expr or "sizeof(" in b.offset_expr:
+                off = b.offset_expr
+            else:
+                off = "%s(%s)" % (off_macro, b.offset_expr)
             lines.append(
-                '    {%d, %s, %d, %d, %d, %s(%s), "%s", %s},'
+                '    {%d, %s, %d, %d, %d, %s, "%s", %s},'
                 % (
                     b.section,
                     b.kind,
                     b.elem_kind,
                     b.count,
                     b.layout_index,
-                    off_macro,
-                    b.offset_expr,
+                    off,
                     c_escape(b.name),
                     sub,
                 )
