@@ -5,6 +5,7 @@
  */
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/projectile/explosion.h"
 
 #include "terraria/player/fishing.h"
 #include "terraria/collision_tile.h"
@@ -1680,291 +1681,6 @@ static void construct_new_item(tr_tick_item_t *it)
     it->eclipse_mothron_price = 625000;
 }
 
-static int item_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h,
-                    int32_t type, int32_t stack)
-{
-    tr_tick_item_t *it;
-    tr_collision_ctx_t ctx;
-    tr_vec2_t pos;
-    int32_t slot;
-    int32_t i;
-    int rc;
-    int32_t n;
-    int32_t rx;
-    int32_t ry;
-
-    /* Item.NewItem. Item.cs 50480-50572. Prefix(-1) returns false for
-     * stackable items before any RNG. Item.cs 1028-1029. */
-    if (type <= 0)
-        return TR_TICK_OK;
-    /* Item.cs 50525. Dummy slot is replaced with `new Item()` first. */
-    if (sim->item_count > 400)
-        construct_new_item(&sim->items[400]);
-    n = sim->item_count;
-    if (n > 400)
-        n = 400;
-    slot = 400;
-    for (i = 0; i < n; i++) {
-        if (!sim->items[i].active && sim->world.time_item_slot_cannot_be_reused_for[i] == 0) {
-            slot = i;
-            break;
-        }
-    }
-    if (slot >= 400 || slot >= n)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.NewItem full Projectile.cs 46593");
-    it = &sim->items[slot];
-    rc = item_apply_defaults(it, (uint32_t)type);
-    if (rc != TR_TICK_OK)
-        return rc;
-    it->stack = stack;
-    it->who_am_i = 0;
-    it->position.x = (float)(x + w / 2 - it->width / 2);
-    it->position.y = (float)(y + h / 2 - it->height / 2);
-    fill_ctx(sim, &ctx);
-    pos.x = it->position.x;
-    pos.y = it->position.y;
-    it->wet = tr_collision_wet_collision(&ctx, pos, it->width, it->height) ? 1u : 0u;
-    rx = tr_rng_next_range(&sim->main_rand, -30, 31, 50549u);
-    ry = tr_rng_next_range(&sim->main_rand, -40, -15, 50550u);
-    it->velocity.x = (float)rx * 0.1f;
-    it->velocity.y = (float)ry * 0.1f;
-    it->active = 1;
-    it->time_since_item_spawned = tr_item_sets_overflow_protection_time_offset(type);
-    sim->world.item_number_of_new_items += 1;
-    if (!tr_item_sets_never_appears_as_new_in_inventory(type))
-        it->new_and_shiny = 1;
-    it->player_index_the_item_is_reserved_for = sim->world.my_player;
-    /* TryCombiningIntoNearbyItems. Item.cs 49524. Dirt is not a coin. */
-    if (it->player_index_the_item_is_reserved_for == sim->world.my_player
-        && !tr_item_is_a_coin(it->type)
-        && !tr_item_sets_nebula_pickup(it->type)) {
-        int32_t j;
-        for (j = slot + 1; j < n; j++) {
-            tr_tick_item_t *other = &sim->items[j];
-            float dist;
-            int32_t num2;
-            int32_t transfer;
-            if (!other->active || other->type != it->type
-                || other->shimmered != it->shimmered || other->stack <= 0
-                || other->player_index_the_item_is_reserved_for
-                   != it->player_index_the_item_is_reserved_for)
-                continue;
-            if (!tr_item_can_combine_stack_in_world(it)
-                || it->stack >= it->max_stack)
-                break;
-            dist = fabsf(it->position.x + (float)(it->width / 2)
-                         - (other->position.x + (float)(other->width / 2)))
-                + fabsf(it->position.y + (float)(it->height / 2)
-                        - (other->position.y + (float)(other->height / 2)));
-            num2 = 30;
-            if ((double)sim->world.item_number_of_new_items > 40.0)
-                num2 *= 2;
-            if ((double)sim->world.item_number_of_new_items > 80.0)
-                num2 *= 2;
-            if ((double)sim->world.item_number_of_new_items > 120.0)
-                num2 *= 2;
-            if ((double)sim->world.item_number_of_new_items > 160.0)
-                num2 *= 2;
-            if ((double)sim->world.item_number_of_new_items > 200.0)
-                num2 *= 2;
-            if ((double)sim->world.item_number_of_new_items > 240.0)
-                num2 *= 2;
-            if (!(dist < (float)num2))
-                continue;
-            if (it->prefix != other->prefix)
-                continue;
-            it->position.x = (it->position.x + other->position.x) / 2.0f;
-            it->position.y = (it->position.y + other->position.y) / 2.0f;
-            it->velocity.x = (it->velocity.x + other->velocity.x) / 2.0f;
-            it->velocity.y = (it->velocity.y + other->velocity.y) / 2.0f;
-            transfer = other->stack;
-            if (transfer > it->max_stack - it->stack)
-                transfer = it->max_stack - it->stack;
-            it->stack += transfer;
-            other->stack -= transfer;
-            if (other->stack <= 0)
-                other->active = 0;
-        }
-    }
-    return TR_TICK_OK;
-}
-
-static int drop_for_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
-{
-    int32_t drop = 0;
-
-    /* KillTile_GetItemDrops. WorldGen.cs 46605-46672. Dirt and stone only. */
-    if (type == 0 || type == 2 || type == 109 || type == 199 || type == 477
-        || type == 492)
-        drop = 2;
-    else if (type == 1)
-        drop = 3;
-    else if (type >= 63 && type <= 68)
-        drop = type - 63 + 177;
-    else
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented KillTile drop type=%d WorldGen.cs 46629",
-                                (int)type);
-    if (drop <= 0)
-        return TR_TICK_OK;
-    return item_new(sim, x * 16, y * 16, 16, 16, drop, 1);
-}
-
-static int can_explode_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    const tr_world_t *w = &sim->ck->world;
-    uint16_t t;
-
-    /* Projectile.CanExplodeTile. Projectile.cs 57513-57560. */
-    if (!tile_in_world(w, x, y) || !tile_active_at(w, x, y))
-        return 1;
-    t = tile_type_at(w, x, y);
-    if (t < 699 && sim->world.tile_dungeon[t])
-        return 0;
-    if (t < 699 && sim->world.tile_container[t])
-        return 0;
-    switch (t) {
-    case 26:
-    case 88:
-    case 107:
-    case 108:
-    case 111:
-    case 211:
-    case 221:
-    case 222:
-    case 223:
-    case 226:
-    case 237:
-    case 470:
-    case 475:
-        return 0;
-    case 37:
-    case 58:
-        if (!sim->world.hard_mode)
-            return 0;
-        break;
-    case 77:
-        if (!sim->world.hard_mode
-            && y >= sim->world.max_tiles_y - 200)
-            return 0;
-        break;
-    case 48:
-    case 232:
-        if (sim->world.get_good_world)
-            return 0;
-        break;
-    case 137:
-        if (!sim->world.npc_downed_golem_boss) {
-            int32_t num = tile_frame_x_at(w, x, y) / 18;
-            if ((uint32_t)(num - 1) <= 3u)
-                return 0;
-        }
-        break;
-    default:
-        break;
-    }
-    return 1;
-}
-
-static int should_wall_explode(tr_tick_sim_t *sim, float cx, float cy, int32_t radius,
-                               int32_t min_i, int32_t max_i, int32_t min_j, int32_t max_j)
-{
-    const tr_world_t *w = &sim->ck->world;
-    int32_t i, j;
-
-    /* Projectile.ShouldWallExplode. Projectile.cs 57490-57505. */
-    for (i = min_i; i <= max_i; i++) {
-        for (j = min_j; j <= max_j; j++) {
-            float num = fabsf((float)i - cx / 16.0f);
-            float num2 = fabsf((float)j - cy / 16.0f);
-            if (sqrt((double)(num * num + num2 * num2)) < (double)radius
-                && tile_in_world(w, i, j) && tile_wall_at(w, i, j) == 0)
-                return 1;
-        }
-    }
-    return 0;
-}
-
-static int explode_tiles(tr_tick_sim_t *sim, float cx, float cy, int32_t radius,
-                         int32_t min_i, int32_t max_i, int32_t min_j, int32_t max_j,
-                         int wall_splode)
-{
-    const tr_world_t *w = &sim->ck->world;
-    int32_t i, j;
-    int rc;
-
-    /* Projectile.ExplodeTiles. Projectile.cs 57566-57606. */
-    for (i = min_i; i <= max_i; i++) {
-        for (j = min_j; j <= max_j; j++) {
-            float num = fabsf((float)i - cx / 16.0f);
-            float num2 = fabsf((float)j - cy / 16.0f);
-            int flag = 1;
-            uint16_t t;
-            if (sqrt((double)(num * num + num2 * num2)) >= (double)radius)
-                continue;
-            if (tile_in_world(w, i, j) && tile_active_at(w, i, j)) {
-                flag = can_explode_tile(sim, i, j);
-                if (flag) {
-                    t = tile_type_at(w, i, j);
-                    /* Dirt and stone: drop then KillTile noItem. Dust for
-                     * these types has no genRand; NewDust is culled. */
-                    if (t != 0 && t != 1 && !(t >= 63 && t <= 68)) {
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "unimplemented ExplodeTiles KillTile type=%d Projectile.cs 57580",
-                                                (int)t);
-                    }
-                    rc = drop_for_tile(sim, i, j, (int32_t)t);
-                    if (rc != TR_TICK_OK)
-                        return rc;
-                    rc = tr_tick_kill_tile_noitem(sim, i, j);
-                    if (rc != TR_TICK_OK)
-                        return rc;
-                }
-            }
-            if (!flag)
-                continue;
-            if (wall_splode) {
-                int32_t k, l;
-                for (k = i - 1; k <= i + 1; k++) {
-                    for (l = j - 1; l <= j + 1; l++) {
-                        if (tile_in_world(w, k, l) && tile_wall_at(w, k, l) > 0) {
-                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                    "unimplemented ExplodeTiles KillWall Projectile.cs 57596");
-                        }
-                    }
-                }
-            }
-        }
-    }
-    return TR_TICK_OK;
-}
-
-static int explode_cracked_tiles(tr_tick_sim_t *sim, float cx, float cy,
-                                 int32_t radius, int32_t min_i, int32_t max_i,
-                                 int32_t min_j, int32_t max_j)
-{
-    const tr_world_t *w = &sim->ck->world;
-    int32_t i, j;
-
-    /* Projectile.ExplodeCrackedTiles. Projectile.cs 57608-57623. */
-    for (i = min_i; i <= max_i; i++) {
-        for (j = min_j; j <= max_j; j++) {
-            float num = fabsf((float)i - cx / 16.0f);
-            float num2 = fabsf((float)j - cy / 16.0f);
-            if (sqrt((double)(num * num + num2 * num2)) >= (double)radius)
-                continue;
-            if (!tile_in_world(w, i, j) || !tile_active_at(w, i, j))
-                continue;
-            if (tile_type_at(w, i, j) < 699 && sim->world.tile_cracked[tile_type_at(w, i, j)]) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented ExplodeCrackedTiles KillTile Projectile.cs 57616");
-            }
-        }
-    }
-    return TR_TICK_OK;
-}
-
 static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
@@ -2035,16 +1751,43 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
-    if (proj->type == 29) {
-        tr_projectile_resize(proj, 200, 200);
-        for (n = 0; n < 8; n++) {
-            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56843u);
-            rc = gore_new(sim, proj->position.x + (float)(proj->width / 2) - 24.0f,
-                          proj->position.y + (float)(proj->height / 2) - 24.0f,
-                          0.0f, 0.0f, gt, 1.5f, NULL);
+    if (proj->type == 29 || proj->type == 108) {
+        int32_t slots[8];
+        int32_t gi;
+        float gx;
+        float gy;
+        const float dv[8][2] = {
+            { 1.5f, 1.5f }, { -1.5f, 1.5f }, { 1.5f, -1.5f }, { -1.5f, -1.5f },
+            { 1.5f, 1.5f }, { -1.5f, 1.5f }, { 1.5f, -1.5f }, { -1.5f, -1.5f }
+        };
+
+        /* Projectile.cs 56815-56867. Type 29 resizes to 200 for dust/gore.
+         * Type 108 keeps its current size until the trailing 10x10 resize. */
+        if (proj->type == 29)
+            tr_projectile_resize(proj, 200, 200);
+        for (n = 0; n < 50; n++) {
+            rc = dust_sentinel_mul_vel(sim, 1.4f, 1.4f, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        for (n = 0; n < 80; n++) {
+            rc = dust_sentinel_mul_vel(sim, 5.0f, 5.0f, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        gx = proj->position.x + (float)(proj->width / 2) - 24.0f;
+        gy = proj->position.y + (float)(proj->height / 2) - 24.0f;
+        for (n = 0; n < 8; n++) {
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56843u);
+            rc = gore_new(sim, gx, gy, 0.0f, 0.0f, gt, 1.5f, &slots[n]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (gi = 0; gi < 8; gi++)
+            gore_add_vel(gore_slot_obj(sim, slots[gi]), dv[gi][0], dv[gi][1]);
         tr_projectile_resize(proj, 10, 10);
         return TR_TICK_OK;
     }
@@ -2130,61 +1873,7 @@ static int kill_style49_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
 static int kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    int rc;
-    int32_t radius;
-    int32_t min_i, max_i, min_j, max_j;
-    float cx, cy;
-    int wall;
-
-    if (proj->owner != sim->world.my_player)
-        return TR_TICK_OK;
-    if (proj->type == 30 || proj->type == 517 || proj->type == 397
-        || proj->type == 588) {
-        /* Projectile.cs 57067-57086. */
-        radius = 4;
-        cx = proj->position.x + (float)(proj->width / 2);
-        cy = proj->position.y + (float)(proj->height / 2);
-        min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
-        max_i = tr_f32_to_i32(cx / 16.0f + (float)radius);
-        min_j = tr_f32_to_i32(cy / 16.0f - (float)radius);
-        max_j = tr_f32_to_i32(cy / 16.0f + (float)radius);
-        if (min_i < 0)
-            min_i = 0;
-        if (max_i > sim->world.max_tiles_x)
-            max_i = sim->world.max_tiles_x;
-        if (min_j < 0)
-            min_j = 0;
-        if (max_j > sim->world.max_tiles_y)
-            max_j = sim->world.max_tiles_y;
-        return explode_cracked_tiles(sim, cx, cy, radius, min_i, max_i, min_j, max_j);
-    }
-    if (proj->type == 28 || proj->type == 29 || proj->type == 37) {
-        /* Projectile.cs 57089-57138. */
-        radius = 3;
-        if (proj->type == 28 || proj->type == 37)
-            radius = 4;
-        if (proj->type == 29)
-            radius = 7;
-        cx = proj->position.x;
-        cy = proj->position.y;
-        min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
-        max_i = tr_f32_to_i32(cx / 16.0f + (float)radius);
-        min_j = tr_f32_to_i32(cy / 16.0f - (float)radius);
-        max_j = tr_f32_to_i32(cy / 16.0f + (float)radius);
-        if (min_i < 0)
-            min_i = 0;
-        if (max_i > sim->world.max_tiles_x)
-            max_i = sim->world.max_tiles_x;
-        if (min_j < 0)
-            min_j = 0;
-        if (max_j > sim->world.max_tiles_y)
-            max_j = sim->world.max_tiles_y;
-        wall = should_wall_explode(sim, cx, cy, radius, min_i, max_i, min_j, max_j);
-        rc = explode_tiles(sim, cx, cy, radius, min_i, max_i, min_j, max_j, wall);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    return TR_TICK_OK;
+    return tr_projectile_kill_explode_tiles(sim, proj);
 }
 
 static int kill_style18_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

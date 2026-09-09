@@ -23,6 +23,7 @@ int main(void)
     check(tr_projectile_style16_supported_type(29), "dynamite");
     check(tr_projectile_style16_supported_type(30), "grenade");
     check(tr_projectile_style16_supported_type(37), "sticky bomb");
+    check(tr_projectile_style16_supported_type(108), "explosives");
     check(!tr_projectile_style16_supported_type(0), "type 0 closed");
     check(!tr_projectile_style16_supported_type(1), "arrow closed");
     check(!tr_projectile_style16_supported_type(75), "happy bomb closed");
@@ -39,6 +40,6 @@ int main(void)
         fprintf(stderr, "FAIL proj_style16_test %d\n", g_fails);
         return 1;
     }
-    printf("PASS proj_style16_test types=4\n");
+    printf("PASS proj_style16_test types=5\n");
     return 0;
 }

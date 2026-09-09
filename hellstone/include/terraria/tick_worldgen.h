@@ -41,6 +41,8 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 /* WorldGen.KillWall. WorldGen.cs:43656. */
 int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
+/* WorldGen.KillWall(i, j). WorldGen.cs:43656. Dust/sound skipped under dedServ. */
+int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 /* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,

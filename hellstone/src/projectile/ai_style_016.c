@@ -2,7 +2,8 @@
  * Oracle: Projectile.cs 18857-18859 dispatch, body 33572-34081.
  * Census ai_styles.json projectile style=16.
  *
- * Supported types: Bomb 28, Dynamite 29, Grenade 30, Sticky Bomb 37.
+ * Supported types: Bomb 28, Dynamite 29, Grenade 30, Sticky Bomb 37,
+ * Explosives 108.
  * Other AI_016 types fail closed. Dust.NewDust is screen-culled before RNG;
  * Main.rand draws that sit before or after NewDust still run. SoundEngine
  * is skipped under Main.dedServ.
@@ -21,7 +22,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style16_types[] = { 28, 29, 30, 37 };
+static const int32_t k_style16_types[] = { 28, 29, 30, 37, 108 };
 
 int tr_projectile_style16_supported_type(int32_t type)
 {
@@ -170,6 +171,8 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
                || proj->type == 588) {
         tr_projectile_resize(proj, 128, 128);
         proj->knock_back = 8.0f;
+    } else if (proj->type == 108) {
+        /* Projectile.cs 33513-33570. Type 108 Explosives keeps size/damage. */
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented PrepareBombToBlow type=%d Projectile.cs 33519",
@@ -338,7 +341,16 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 33574. Firework wet fuse. Supported types skip. */
-    /* Projectile.cs 33577-33810. Type 108/102/75/303/519/681 skip. */
+    /* Projectile.cs 33577-33581. Type 108 increments ai[0] then maybe Kill.
+     * Kill does not return from AI_016. */
+    if (proj->type == 108) {
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 3.0f) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
 
     rc = sticky_branch(sim, proj, &flag);
     if (rc != TR_TICK_OK)

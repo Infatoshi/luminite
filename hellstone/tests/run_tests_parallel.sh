@@ -358,6 +358,7 @@ cases=(
     "proj_style14|hellstone|proj_style14_test"
     "proj_style15|hellstone|proj_style15_test"
     "proj_style16|hellstone|proj_style16_test"
+    "projectile_explosion_tiles|hellstone|projectile_explosion_tiles_test"
     "proj_style17|hellstone|proj_style17_test"
     "proj_style18|hellstone|proj_style18_test"
     "proj_style19|hellstone|proj_style19_test"

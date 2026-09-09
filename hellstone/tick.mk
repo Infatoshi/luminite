@@ -106,6 +106,8 @@ src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/spawn_npc.c \
 	src/npc/spawn_boss.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c \
+	src/npc/npc_collision.c src/npc/npc_new.c src/npc/spawn_npc.c
+PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
 	src/projectile/ai_style_005.c src/projectile/ai_style_006.c \
@@ -577,6 +579,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-spawn-boss.mk
 -include tick/world-sandstorm.mk
 -include tick/item-coins-inventory.mk
+-include tick/projectile-explosion-tiles.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

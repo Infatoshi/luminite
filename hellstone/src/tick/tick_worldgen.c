@@ -9,7 +9,9 @@
 #include "terraria/item/item.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/tile_sets.h"
+#include "terraria/tables/wall_sets.h"
 #include "terraria/tile_query.h"
+#include "terraria/wall_frame.h"
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_pass_085_dye_plants.h"
 #include "terraria/worldgen_pass_089_jungle_plants.h"
@@ -454,6 +456,187 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (num3 > 0 && n_grub < 8 && wu_gen(sim, num3, 48892u) == 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillTile_DropBait jungle grub NPC WorldGen.cs:48892");
+    return TR_TICK_OK;
+}
+
+static int tile_solid_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t t;
+
+    if (!wu_in_array(w, x, y) || !wu_active(w, x, y))
+        return 0;
+    t = (int32_t)wu_type(w, x, y);
+    if (t >= 699)
+        return 0;
+    return sim->world.tile_solid[t] != 0;
+}
+
+static int tile_solid_top_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t t;
+
+    if (!wu_in_array(w, x, y) || !wu_active(w, x, y))
+        return 0;
+    t = (int32_t)wu_type(w, x, y);
+    if (t >= 699)
+        return 0;
+    return sim->world.tile_solid_top[t] != 0;
+}
+
+static void get_tree_bottom(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                            int32_t *ox, int32_t *oy)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t x = i;
+    int32_t y = j;
+    int32_t t;
+    int32_t num;
+    int32_t num2;
+    int32_t max_y;
+
+    /* WorldGen.GetTreeBottom. WorldGen.cs 46135-46169. */
+    *ox = i;
+    *oy = j;
+    if (!wu_in_array(w, x, y))
+        return;
+    t = (int32_t)wu_type(w, x, y);
+    if (t == 323) {
+        max_y = sim->world.max_tiles_y - 50;
+        while (y < max_y && (!wu_active(w, x, y) || wu_type(w, x, y) == 323)) {
+            y++;
+            if (!wu_in_array(w, x, y))
+                break;
+        }
+        *ox = x;
+        *oy = y;
+        return;
+    }
+    num = wu_frame_x(w, x, y) / 22;
+    num2 = wu_frame_y(w, x, y) / 22;
+    if (num == 3 && num2 <= 2)
+        x++;
+    else if (num == 4 && num2 >= 3 && num2 <= 5)
+        x--;
+    else if (num == 1 && num2 >= 6 && num2 <= 8)
+        x--;
+    else if (num == 2 && num2 >= 6 && num2 <= 8)
+        x++;
+    else if (num == 2 && num2 >= 9)
+        x++;
+    else if (num == 3 && num2 >= 9)
+        x--;
+    max_y = sim->world.max_tiles_y - 50;
+    while (y < max_y && wu_in_array(w, x, y)
+           && (!wu_active(w, x, y)
+               || tr_tile_sets_is_atree_trunk((int32_t)wu_type(w, x, y))
+               || wu_type(w, x, y) == 72)) {
+        y++;
+    }
+    *ox = x;
+    *oy = y;
+}
+
+static int get_tree_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                          int32_t frame_x, int32_t frame_y,
+                          int32_t *drop_item, int32_t *drop_stack,
+                          int32_t *secondary_item)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int bonus = 0;
+    int32_t bx;
+    int32_t by;
+    int32_t ground;
+    int32_t axe = 0;
+    int32_t slot;
+    int32_t k;
+
+    /* KillTile_GetTreeDrops. WorldGen.cs 48710-48787. */
+    *drop_item = 0;
+    *drop_stack = 1;
+    *secondary_item = 0;
+    if (frame_x >= 22 && frame_y >= 198) {
+        if (sim->world.net_mode != 1) {
+            if (wu_gen(sim, 2, 48714u) == 0) {
+                k = y;
+                while (wu_in_array(w, x, k)
+                       && (!wu_active(w, x, k) || !tile_solid_at(sim, x, k)
+                           || tile_solid_top_at(sim, x, k))) {
+                    k++;
+                    if (k >= sim->world.max_tiles_y)
+                        break;
+                }
+                if (wu_in_array(w, x, k) && wu_active(w, x, k)) {
+                    ground = (int32_t)wu_type(w, x, k);
+                    if (ground == 2 || ground == 109 || ground == 477
+                        || ground == 492 || ground == 147 || ground == 199
+                        || ground == 23 || ground == 633) {
+                        *drop_item = 9;
+                        *secondary_item = 27;
+                    } else {
+                        *drop_item = 9;
+                    }
+                }
+            } else {
+                *drop_item = 9;
+            }
+        }
+    } else {
+        *drop_item = 9;
+    }
+    if (*drop_item != 9)
+        return TR_TICK_OK;
+    get_tree_bottom(sim, x, y, &bx, &by);
+    if (wu_in_array(w, bx, by) && wu_active(w, bx, by)) {
+        ground = (int32_t)wu_type(w, bx, by);
+        switch (ground) {
+        case 633:
+            *drop_item = 5215;
+            break;
+        case 23:
+        case 661:
+            *drop_item = 619;
+            break;
+        case 199:
+        case 662:
+            *drop_item = 911;
+            break;
+        case 60:
+            *drop_item = 620;
+            break;
+        case 109:
+        case 492:
+            *drop_item = 621;
+            break;
+        case 70:
+            if (wu_gen(sim, 2, 48769u) == 0)
+                *drop_item = 183;
+            else
+                *drop_item = 0;
+            break;
+        case 147:
+            *drop_item = 2503;
+            break;
+        default:
+            break;
+        }
+    }
+    slot = player_for_tile(sim, bx, by);
+    if (slot >= 0 && slot < sim->player_count
+        && slot < TR_TICK_SIM_PLAYER_CAP) {
+        /* Player.inventory is unbound. Copper loadout selectedItem 0 is
+         * the shortsword (axe 0). Other slots stay closed. */
+        if (sim->players[slot].selected_item != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillTile_GetTreeDrops selectedItem=%d WorldGen.cs:48784",
+                                    (int)sim->players[slot].selected_item);
+        axe = 0;
+    }
+    if (wu_gen(sim, 100, 48785u) < axe || wu_main(sim, 3, 48785u) == 0)
+        bonus = 1;
+    if (bonus)
+        *drop_stack += 1;
     return TR_TICK_OK;
 }
 
@@ -1038,6 +1221,32 @@ static int get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
         }
         return TR_TICK_OK;
     }
+    case 0:
+    case 2:
+    case 109:
+    case 199:
+    case 477:
+    case 492:
+        /* WorldGen.cs 46665-46672. Dirt and grasses drop dirt. */
+        *drop_item = 2;
+        return TR_TICK_OK;
+    case 1:
+        *drop_item = 3;
+        return TR_TICK_OK;
+    case 63:
+    case 64:
+    case 65:
+    case 66:
+    case 67:
+    case 68:
+        *drop_item = type - 63 + 177;
+        return TR_TICK_OK;
+    case 5:
+    case 596:
+    case 616:
+    case 634:
+        return get_tree_drops(sim, x, y, frame_x, frame_y, drop_item,
+                              drop_stack, secondary_item);
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillTile_GetItemDrops type=%d WorldGen.cs:46605",
@@ -1406,6 +1615,118 @@ int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (rc == TR_TICK_ERR_UNIMPLEMENTED)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_ERR_INVAL;
+}
+
+#define TR_STATE_WALL_COLOR_MASK UINT32_C(0x00001f00)
+
+static int kill_wall_drop_item(int32_t wall)
+{
+    /* KillWall_GetItemDrops default arm. WorldGen.cs 43872-44385.
+     * Wall 1 is stone wall item 26. Wall 2 (dirt) drops nothing. */
+    if (wall == 1)
+        return 26;
+    if (wall == 2)
+        return 0;
+    return -1;
+}
+
+int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+    int attached_here = 0;
+    const tr_world_t *w;
+    size_t id;
+    int32_t wall;
+    int32_t drop;
+    int32_t t;
+    int fail = 0;
+
+    /* WorldGen.KillWall. WorldGen.cs 43656-43696.
+     * PlaySound skipped under Main.dedServ. Dust.NewDust is culled; walls
+     * whose MakeWallDust draws genRand stay closed. */
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+        sync_rng_in(sim);
+    } else {
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+    }
+    w = wu_wc(sim);
+    if (!wu_in_array(w, x, y)) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
+    }
+    id = wu_id(w, x, y);
+    wall = (int32_t)w->wall_type[id];
+    if (wall <= 0) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
+    }
+    if (tr_wall_sets_main_wall_dungeon(wall) && !sim->world.npc_downed_boss3)
+        fail = 1;
+    if (wall == 87 && !sim->world.npc_downed_golem_boss)
+        fail = 1;
+    if (fail) {
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED KillWall fail wall=%d WorldGen.cs:43699",
+                              (int)wall);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    drop = kill_wall_drop_item(wall);
+    if (drop < 0) {
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED KillWall drop wall=%d WorldGen.cs:43730",
+                              (int)wall);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    /* KillWall_MakeWallDust: wall 1 and 2 draw no genRand. 10 culled
+     * NewDust calls write the dummy slot without RNG. */
+    rc = drop_kill_item(sim, x, y, drop, 1);
+    if (rc != TR_TICK_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    sim->ck->world.wall_type[id] = 0;
+    sim->ck->world.state[id].bits &= ~TR_STATE_WALL_COLOR_MASK;
+    sim->ck->world.visibility[id] = (uint8_t)(sim->ck->world.visibility[id]
+        & (uint8_t)~(TR_VIS_WALL_FULLBRIGHT | TR_VIS_WALL_INVISIBLE));
+    tr_tick_dirty_xy(x, y);
+    mark_radius(sim, x, y, 2);
+    s_wg.gen_rand = sim->gen_rand;
+    s_wg.main_rand = sim->main_rand;
+    rc = tr_worldgen_square_wall_frame(&s_wg, x, y, true);
+    sync_rng_out(sim);
+    if (rc != TR_WG_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return map_rc(sim, rc, 59392, "SquareWallFrame", x, y);
+    }
+    t = (int32_t)sim->ck->world.tile_type[id];
+    if (tr_tile_sets_frames_on_kill_wall(t)
+        && wu_active(&sim->ck->world, x, y)) {
+        rc = tr_worldgen_tile_frame(&s_wg, x, y, 1);
+        sync_rng_out(sim);
+        if (rc != TR_WG_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, rc, 60252, "TileFrame", x, y);
+        }
+    }
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
 }
 
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
