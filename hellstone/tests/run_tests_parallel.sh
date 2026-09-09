@@ -321,6 +321,7 @@ cases=(
     "npc_style125|hellstone|npc_style125_test"
     "npc_spawn|hellstone|npc_spawn_test"
     "npc_slot_reuse|hellstone|npc_slot_reuse_test"
+    "npc_spawn_underground|hellstone|npc_spawn_underground_test"
 
     "player_movement|hellstone|player_movement_test"
     "player_buffs|hellstone|player_buffs_test"
