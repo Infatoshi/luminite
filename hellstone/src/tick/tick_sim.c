@@ -1057,6 +1057,16 @@ int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     return TR_TICK_OK;
 }
 
+int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick_item_t *it)
+{
+    if (!sim || !obj || !it)
+        return TR_TICK_ERR_ARG;
+    if (obj->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store item: not an object");
+    return store_layout(sim, obj, 1, it, sizeof(*it),
+                        k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+}
+
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     tr_ck_field_t *mr;

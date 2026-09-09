@@ -8,6 +8,11 @@
  * reached section in source order and returns at that site so the captured
  * after-state matches. The fall-damage block (Player.cs:21104-21171) is
  * isolated in fall.c as phase player.Fall.
+ * after-state matches.
+ *
+ * The dead early path (Player.cs:20525 UpdateDead) and KillMe (Player.cs:32033)
+ * are therefore never reached from phase player. They live in death.c as
+ * named phases player.UpdateDead and player.KillMe.
  */
 
 #include "terraria/player/player.h"
@@ -515,6 +520,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_craft(sim, slot);
     if (strcmp(name, "player.LookForTileInteractions") == 0)
         return tr_tick_player_look_for_tile_interactions(sim, slot);
+    if (strcmp(name, "player.KillMe") == 0)
+        return tr_tick_player_kill_me(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

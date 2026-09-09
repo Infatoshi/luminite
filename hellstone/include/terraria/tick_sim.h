@@ -83,6 +83,9 @@ int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 
 int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out);
 
+/* Write one Item object in the checkpoint tree from a typed item. */
+int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick_item_t *it);
+
 int tr_tick_phase_time(tr_tick_sim_t *sim);
 int tr_tick_phase_weather(tr_tick_sim_t *sim);
 

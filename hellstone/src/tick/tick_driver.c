@@ -112,6 +112,9 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_minion_target},
     {"player.UpdateDead", "player.UpdateDead", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_dead},
+
+    {"player.KillMe", "player.KillMe", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_kill_me},
     {"player.UpdateProjectileCaches", "player.UpdateProjectileCaches", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_projectile_caches},
     {"player.UpdateNearbyInteractibleProjectilesList",

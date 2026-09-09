@@ -1,0 +1,1113 @@
+/* Player death and respawn lifecycle for type-B phases player.KillMe and
+ * player.UpdateDead. Oracle: Player.KillMe Player.cs:32033, UpdateDead
+ * Player.cs:14551, Spawn Player.cs:31022, DropCoins Player.cs:44643,
+ * DropTombstone Player.cs:32254. Softcore / dedicated-server / netMode 0.
+ *
+ * Phase player still returns inside UpdateBiomes (Player.cs:14188 NRE), so
+ * these arms never run on the live-pilot player fixtures. Named phases
+ * invoke the methods directly. Player.Hurt is not ported here; the
+ * player-npc-collision / fall-damage / lava lanes own Hurt. This lane
+ * reaches KillMe through player.KillMe (ByOther(8), hitDirection 1).
+ */
+
+#include "terraria/player/player.h"
+
+#include "terraria/item/item.h"
+#include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tables/buff.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/world.h"
+
+#include <math.h>
+#include <stdio.h>
+#include <string.h>
+
+enum {
+    TR_PLAYER_MAX_BUFFS = 44,
+    TR_PLAYER_INV = 59,
+    TR_NPC_TYPES = 688,
+    TR_DEATH_GENERIC_N = 76,
+    TR_DATETIME_KIND_LOCAL = 2
+};
+
+/* .NET DateTime ticks for 2026-08-26 00:00:00. Calendar_date of every
+ * tick fixture. Kind Local. */
+static const int64_t k_calendar_ticks = 639232992000000000LL;
+
+static const char *const k_burned[4] = {
+    " couldn't put the fire out.",
+    " was reduced to charcoal.",
+    " was burnt to a crisp.",
+    " is a well-done steak."
+};
+
+static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
+{
+    if (!sim || !out)
+        return TR_TICK_ERR_ARG;
+    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "slot %d is out of range for player", (int)slot);
+    *out = &sim->players[slot];
+    return TR_TICK_OK;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    return 0;
+}
+
+static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+static const char *sim_str(const tr_tick_sim_t *sim, int32_t idx, int32_t *len)
+{
+    if (idx < 0 || idx >= sim->str_n) {
+        if (len)
+            *len = 0;
+        return "";
+    }
+    if (len)
+        *len = sim->str_len[idx];
+    if (sim->str_len[idx] <= 0)
+        return "";
+    return sim->str_buf + sim->str_off[idx];
+}
+
+static int str_empty(const tr_tick_sim_t *sim, int32_t idx)
+{
+    int32_t len = 0;
+    (void)sim_str(sim, idx, &len);
+    return len <= 0;
+}
+
+static int str_eq_idx(const tr_tick_sim_t *sim, int32_t a, int32_t b)
+{
+    int32_t la = 0;
+    int32_t lb = 0;
+    const char *sa;
+    const char *sb;
+
+    if (a == b)
+        return 1;
+    sa = sim_str(sim, a, &la);
+    sb = sim_str(sim, b, &lb);
+    if (la != lb)
+        return 0;
+    if (la <= 0)
+        return 1;
+    return memcmp(sa, sb, (size_t)la) == 0;
+}
+
+static tr_ck_value_t *obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *player_inventory(tr_tick_sim_t *sim, int32_t slot)
+{
+    if (!sim->ck || !sim->ck->players.objects)
+        return NULL;
+    if (slot < 0 || slot >= sim->player_count)
+        return NULL;
+    return obj_field(&sim->ck->players.objects[slot], "inventory");
+}
+
+static int inv_type_stack(tr_ck_value_t *inv, int32_t i, int32_t *type, int32_t *stack)
+{
+    tr_ck_value_t *item;
+    tr_ck_value_t *t;
+    tr_ck_value_t *s;
+
+    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
+        return -1;
+    if (i < 0 || i >= inv->n)
+        return -1;
+    item = &inv->u.seq.items[i];
+    t = obj_field(item, "type");
+    s = obj_field(item, "stack");
+    if (!t || t->kind != TR_CK_KIND_I32 || !s || s->kind != TR_CK_KIND_I32)
+        return -1;
+    *type = t->u.i32;
+    *stack = s->u.i32;
+    return 0;
+}
+
+static int inv_set_stack(tr_ck_value_t *inv, int32_t i, int32_t stack)
+{
+    tr_ck_value_t *item;
+    tr_ck_value_t *s;
+
+    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
+        return -1;
+    if (i < 0 || i >= inv->n)
+        return -1;
+    item = &inv->u.seq.items[i];
+    s = obj_field(item, "stack");
+    if (!s || s->kind != TR_CK_KIND_I32)
+        return -1;
+    s->u.i32 = stack;
+    return 0;
+}
+
+static int intern_empty(tr_tick_sim_t *sim, int32_t *out)
+{
+    return tr_tick_sim_intern(sim, "", 0, out);
+}
+
+static void reset_floor_flags(tr_tick_player_t *p)
+{
+    /* Player.ResetFloorFlags Player.cs:19827. */
+    p->slippy = 0;
+    p->slippy2 = 0;
+    p->sticky = 0;
+    p->powerrun = 0;
+    p->running_on_sand = 0;
+}
+
+static void reset_visible_accessories(tr_tick_player_t *p)
+{
+    /* Player.ResetVisibleAccessories Player.cs:25045. */
+    p->handon = -1;
+    p->handoff = -1;
+    p->back = -1;
+    p->front = -1;
+    p->shoe = -1;
+    p->waist = -1;
+    p->shield = -1;
+    p->neck = -1;
+    p->face = -1;
+    p->balloon = -1;
+    p->backpack = -1;
+    p->tail = -1;
+    p->face_head = -1;
+    p->face_flower = -1;
+    p->balloon_front = -1;
+    p->beard = -1;
+}
+
+static void update_social_shadow(tr_tick_player_t *p)
+{
+    /* Player.UpdateSocialShadow Player.cs:13842. */
+    p->shadow_direction[2] = p->shadow_direction[1];
+    p->shadow_direction[1] = p->shadow_direction[0];
+    p->shadow_direction[0] = p->direction;
+    p->shadow_count++;
+    if (p->shadow_count == 1) {
+        p->shadow_pos[2] = p->shadow_pos[1];
+        p->shadow_rotation[2] = p->shadow_rotation[1];
+        p->shadow_origin[2] = p->shadow_origin[1];
+    } else if (p->shadow_count == 2) {
+        p->shadow_pos[1] = p->shadow_pos[0];
+        p->shadow_rotation[1] = p->shadow_rotation[0];
+        p->shadow_origin[1] = p->shadow_origin[0];
+    } else if (p->shadow_count >= 3) {
+        p->shadow_count = 0;
+        p->shadow_pos[0] = p->position;
+        p->shadow_pos[0].y += p->gfx_off_y;
+        p->shadow_rotation[0] = p->full_rotation;
+        p->shadow_origin[0] = p->full_rotation_origin;
+    }
+}
+
+static int rabbit_reset(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* RabbitOrderFrameHelper.Reset Player.cs:143. ChangeToAIState(0) then
+     * Update AIState_Idle: Next(1,4) and Next(180,3600). Player.cs:124. */
+    p->rabbit_order_frame.ai_state = 0;
+    p->rabbit_order_frame.frame_counter = 0;
+    (void)tr_rng_next_range(&sim->main_rand, 1, 4, 124u);
+    (void)tr_rng_next_range(&sim->main_rand, 180, 3600, 124u);
+    p->rabbit_order_frame.display_frame = clamp_i32(p->rabbit_order_frame.display_frame, 0, 0);
+    p->rabbit_order_frame.frame_counter++;
+    return TR_TICK_OK;
+}
+
+static int tile_in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    if (!sim || !sim->ck || !sim->ck->world_owned)
+        return 0;
+    w = &sim->ck->world;
+    if (!w->tile_type || !w->state || !w->liquid)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return 1;
+}
+
+static int tile_nactive(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    size_t id;
+    uint32_t bits;
+    if (!tile_in_world(sim, x, y))
+        return 0;
+    id = tr_tile_id(&sim->ck->world, x, y);
+    bits = sim->ck->world.state[id].bits;
+    return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
+}
+
+static uint16_t tile_type(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    size_t id;
+    if (!tile_in_world(sim, x, y))
+        return 0;
+    id = tr_tile_id(&sim->ck->world, x, y);
+    return sim->ck->world.tile_type[id];
+}
+
+static uint8_t tile_liquid(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    size_t id;
+    if (!tile_in_world(sim, x, y))
+        return 0;
+    id = tr_tile_id(&sim->ck->world, x, y);
+    return sim->ck->world.liquid[id].amount;
+}
+
+static int spawn_area_valid(const tr_tick_sim_t *sim, int32_t floor_x, int32_t floor_y)
+{
+    int32_t i;
+    int32_t j;
+    uint16_t t;
+
+    /* Player.Spawn_IsAreaAValidWorldSpawn Player.cs:31272. */
+    for (i = floor_x - 1; i < floor_x + 2; i++) {
+        for (j = floor_y - 3; j < floor_y; j++) {
+            if (!tile_in_world(sim, i, j))
+                continue;
+            if (tile_nactive(sim, i, j)) {
+                t = tile_type(sim, i, j);
+                if (tr_tile_sets_main_tile_solid(t) && !tr_tile_sets_main_tile_solid_top(t))
+                    return 0;
+            }
+            if (tile_liquid(sim, i, j) > 0)
+                return 0;
+        }
+    }
+    return 1;
+}
+
+static int32_t spawn_descend(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t i;
+    int32_t j;
+    uint16_t t;
+    int flag;
+
+    /* Player.Spawn_DescendFromDefaultSpace Player.cs:31233. */
+    for (i = 0; i < 50; i++) {
+        flag = 0;
+        for (j = -1; j <= 1; j++) {
+            if (!tile_in_world(sim, x + j, y + i))
+                continue;
+            if (tile_nactive(sim, x + j, y + i)) {
+                t = tile_type(sim, x + j, y + i);
+                if (tr_tile_sets_main_tile_solid(t) || !tr_tile_sets_main_tile_solid_top(t)) {
+                    flag = 1;
+                    break;
+                }
+            }
+        }
+        if (flag) {
+            y += i;
+            break;
+        }
+    }
+    return y;
+}
+
+static void spawn_set_position(tr_tick_player_t *p, int32_t floor_x, int32_t floor_y)
+{
+    /* Player.Spawn_SetPosition Player.cs:31289. */
+    p->position.x = (float)(floor_x * 16 + 8 - p->width / 2);
+    p->position.y = (float)(floor_y * 16 - p->height);
+}
+
+static int spawn_get_world(tr_tick_sim_t *sim, int32_t *floor_x, int32_t *floor_y)
+{
+    int32_t spawn_tile_x = sim->world.spawn_tile_x;
+    int32_t num = sim->world.spawn_tile_y;
+    int flag;
+    int32_t i;
+
+    /* Player.Spawn_GetPositionAtWorldSpawn Player.cs:31182. */
+    if (!spawn_area_valid(sim, spawn_tile_x, num)) {
+        flag = 0;
+        for (i = 0; i < 30; i++) {
+            if (spawn_area_valid(sim, spawn_tile_x, num - i)) {
+                num -= i;
+                flag = 1;
+                break;
+            }
+        }
+        if (!flag) {
+            for (i = 0; i < 30; i++) {
+                if (spawn_area_valid(sim, spawn_tile_x, num - i)) {
+                    num -= i;
+                    flag = 1;
+                    break;
+                }
+            }
+        }
+        if (flag) {
+            *floor_x = spawn_tile_x;
+            *floor_y = num;
+            return 1;
+        }
+        return 0;
+    }
+    num = spawn_descend(sim, spawn_tile_x, num);
+    *floor_x = spawn_tile_x;
+    *floor_y = num;
+    return 0;
+}
+
+static int spawn_set_world(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t floor_x;
+    int32_t floor_y;
+    int searched;
+
+    /* Player.Spawn_SetPositionAtWorldSpawn Player.cs:31223. */
+    floor_x = sim->world.spawn_tile_x;
+    floor_y = sim->world.spawn_tile_y;
+    searched = spawn_get_world(sim, &floor_x, &floor_y);
+    spawn_set_position(p, floor_x, floor_y);
+    if (searched && !spawn_area_valid(sim, floor_x, floor_y)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Spawn_ForceClearArea Player.cs:31230");
+    }
+    return TR_TICK_OK;
+}
+
+static void find_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t i;
+
+    /* Player.FindSpawn Player.cs:45005. */
+    for (i = 0; i < 200; i++) {
+        if (str_empty(sim, p->sp_n[i])) {
+            p->spawn_x = -1;
+            p->spawn_y = -1;
+            break;
+        }
+        if (str_eq_idx(sim, p->sp_n[i], sim->world.world_name)
+            && p->sp_i[i] == sim->world.world_id) {
+            p->spawn_x = p->sp_x[i];
+            p->spawn_y = p->sp_y[i];
+            break;
+        }
+    }
+}
+
+static int check_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    uint16_t t;
+    size_t id;
+    int active;
+
+    /* Player.CheckSpawn_Internal Player.cs:44973. */
+    if (x < 10 || x > sim->world.max_tiles_x - 10 || y < 10
+        || y > sim->world.max_tiles_x - 10)
+        return 0;
+    if (!tile_in_world(sim, x, y - 1))
+        return 0;
+    id = tr_tile_id(&sim->ck->world, x, y - 1);
+    active = (sim->ck->world.state[id].bits & TR_STATE_ACTIVE) != 0;
+    t = sim->ck->world.tile_type[id];
+    if (!active || !tr_tile_sets_is_valid_spawn_point(t))
+        return 0;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED CheckSpawn bed Player.cs:44984");
+}
+
+static int32_t get_respawn_time(tr_tick_sim_t *sim, const tr_tick_player_t *p, int pvp)
+{
+    int32_t num = 600;
+    int flag = 0;
+    int32_t i;
+    int32_t n;
+
+    /* Player.GetRespawnTime Player.cs:32219. */
+    if (sim->world.net_mode != 0 && !pvp) {
+        n = sim->npc_count;
+        if (n > 200)
+            n = 200;
+        for (i = 0; i < n; i++) {
+            const tr_tick_npc_t *npc = &sim->npcs[i];
+            float dx;
+            float dy;
+            if (!npc->active)
+                continue;
+            if (!(npc->boss || npc->type == 13 || npc->type == 14 || npc->type == 15))
+                continue;
+            dx = (p->position.x + (float)(p->width / 2))
+                - (npc->position.x + (float)(npc->width / 2));
+            dy = (p->position.y + (float)(p->height / 2))
+                - (npc->position.y + (float)(npc->height / 2));
+            if (dx < 0.0f)
+                dx = -dx;
+            if (dy < 0.0f)
+                dy = -dy;
+            if (dx + dy < 4000.0f) {
+                flag = 1;
+                break;
+            }
+        }
+    }
+    if (flag)
+        num += 600;
+    if (expert_mode(sim))
+        num = (int32_t)((double)num * 1.5);
+    if (flag && sim->world.get_good_world && sim->world.net_mode != 0) {
+        (void)tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                               "UNIMPLEMENTED GetRespawnTime getGoodWorld Player.cs:32238");
+        return num;
+    }
+    (void)p;
+    return num;
+}
+
+static int value_to_coins(tr_tick_sim_t *sim, int64_t value, int32_t *out)
+{
+    int64_t num = value;
+    int64_t plat = 0;
+    int64_t gold = 0;
+    int64_t silver = 0;
+    int64_t copper = 0;
+    char buf[160];
+    int n = 0;
+
+    /* Main.ValueToCoins Main.cs:47968. English locale. */
+    while (num >= 1000000) {
+        num -= 1000000;
+        plat++;
+    }
+    while (num >= 10000) {
+        num -= 10000;
+        gold++;
+    }
+    while (num >= 100) {
+        num -= 100;
+        silver++;
+    }
+    copper = num;
+    buf[0] = 0;
+    if (plat > 0)
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n, "%lld platinum ", (long long)plat);
+    if (gold > 0)
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n, "%lld gold ", (long long)gold);
+    if (silver > 0)
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n, "%lld silver ", (long long)silver);
+    if (copper > 0)
+        n += snprintf(buf + n, sizeof(buf) - (size_t)n, "%lld copper ", (long long)copper);
+    if (n > 0)
+        n -= 1;
+    if (n < 0)
+        n = 0;
+    buf[n] = 0;
+    if (tr_tick_sim_intern(sim, buf, n, out) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "lostCoinString intern Player.cs:44687");
+    return TR_TICK_OK;
+}
+
+static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
+{
+    tr_ck_value_t *inv;
+    int32_t i;
+    int64_t num = 0;
+    int rc;
+
+    /* Player.DropCoins Player.cs:44643. */
+    inv = player_inventory(sim, slot);
+    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED DropCoins inventory unbound Player.cs:44645");
+    for (i = 0; i < 59 && i < inv->n; i++) {
+        int32_t type = 0;
+        int32_t stack = 0;
+        int32_t num3;
+        int32_t item_slot = -1;
+        tr_tick_item_t *it;
+
+        if (inv_type_stack(inv, i, &type, &stack) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "DropCoins inventory[%d] Player.cs:44645", (int)i);
+        if (!(((uint32_t)type - 71u) <= 3u))
+            continue;
+        rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y,
+                              p->width, p->height, type, 1, 0, &item_slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        num3 = stack / 2;
+        if (expert_mode(sim))
+            num3 = (int32_t)((double)stack * 0.25);
+        if (sim->world.override_for_master_mode)
+            num3 = 0;
+        num3 = stack - num3;
+        stack -= num3;
+        if (inv_set_stack(inv, i, stack) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "DropCoins set stack Player.cs:44659");
+        if (type == 71)
+            num += num3;
+        if (type == 72)
+            num += (int64_t)num3 * 100LL;
+        if (type == 73)
+            num += (int64_t)num3 * 10000LL;
+        if (type == 74)
+            num += (int64_t)num3 * 1000000LL;
+        if (stack <= 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED DropCoins new Item() Player.cs:44672");
+        }
+        if (item_slot < 0 || item_slot >= TR_TICK_SIM_ITEM_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                    "DropCoins NewItem slot Player.cs:44648");
+        it = &sim->items[item_slot];
+        it->stack = num3;
+        it->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -20, 1, 44675u) * 0.2f;
+        it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 44676u) * 0.2f;
+        it->no_grab_delay = 100;
+        if (i == 58) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED DropCoins mouseItem Player.cs:44682");
+        }
+    }
+    p->lost_coins = num;
+    return value_to_coins(sim, num, &p->lost_coin_string);
+}
+
+static int drop_tombstone(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                          int64_t coins_owned, int hit_direction,
+                          const char *death_line, int death_len)
+{
+    float num;
+    int32_t num2;
+    int32_t proj_slot = -1;
+    int rc;
+    float vx;
+    float vy;
+    char buf[256];
+    int n;
+    int32_t misc = -1;
+
+    /* Player.DropTombstone Player.cs:32254. netMode != 1. */
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    num = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 32258u) * 0.1f;
+    while (num < 2.0f && num > -2.0f)
+        num += (float)tr_rng_next_range(&sim->main_rand, -30, 31, 32258u) * 0.1f;
+    num2 = tr_rng_next_max(&sim->main_rand, 6, 32261u);
+    if (coins_owned <= 100000) {
+        num2 = (num2 != 0) ? (200 + num2) : 43;
+    } else {
+        num2 = tr_rng_next_max(&sim->main_rand, 5, 32266u);
+        num2 += 527;
+    }
+    if (sim->world.get_good_world) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED DropTombstone getGoodWorld Player.cs:32273");
+    }
+    vx = (float)tr_rng_next_range(&sim->main_rand, 10, 30, 32279u) * 0.1f
+        * (float)hit_direction + num;
+    vy = (float)tr_rng_next_range(&sim->main_rand, -40, -20, 32279u) * 0.1f;
+    rc = tr_projectile_new(sim,
+                           p->position.x + (float)(p->width / 2),
+                           p->position.y + (float)(p->height / 2),
+                           vx, vy, num2, 0, 0.0f, sim->world.my_player,
+                           (float)p->who_am_i, 0.0f, 0.0f, &proj_slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    n = snprintf(buf, sizeof(buf), "%.*s\nAugust 26, 2026", death_len, death_line);
+    if (n < 0 || n >= (int)sizeof(buf))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "tombstone miscText Player.cs:32286");
+    if (tr_tick_sim_intern(sim, buf, n, &misc) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "tombstone miscText intern Player.cs:32286");
+    if (proj_slot < 0 || proj_slot >= TR_TICK_SIM_PROJECTILE_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "DropTombstone slot Player.cs:32279");
+    sim->projectiles[proj_slot].misc_text = misc;
+    return TR_TICK_OK;
+}
+
+static int64_t coins_count(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *inv;
+    int32_t i;
+    int64_t num = 0;
+
+    /* Utils.CoinsCount Utils.cs:585. */
+    inv = player_inventory(sim, slot);
+    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
+        return 0;
+    for (i = 0; i < inv->n; i++) {
+        int32_t type = 0;
+        int32_t stack = 0;
+        if (inv_type_stack(inv, i, &type, &stack) != 0)
+            continue;
+        if (type == 71)
+            num += stack;
+        else if (type == 72)
+            num += (int64_t)stack * 100LL;
+        else if (type == 73)
+            num += (int64_t)stack * 10000LL;
+        else if (type == 74)
+            num += (int64_t)stack * 1000000LL;
+    }
+    return num;
+}
+
+static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+    int64_t coins_owned;
+    int burned;
+    int32_t name_len = 0;
+    const char *name;
+    char death_line[192];
+    int death_n;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.KillMe Player.cs:32033. */
+    if (p->creative_god_mode || p->dead)
+        return TR_TICK_OK;
+    if (p->sitting.is_sitting || p->sleeping.is_sleeping) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED StopVanityActions Player.cs:32038");
+    }
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    if (p->pvp_death)
+        p->number_of_deaths_pvp++;
+    else
+        p->number_of_deaths_pve++;
+    p->last_death_postion.x = p->position.x + (float)(p->width / 2);
+    p->last_death_postion.y = p->position.y + (float)(p->height / 2);
+    p->last_death_time.ticks = k_calendar_ticks;
+    p->last_death_time.kind = TR_DATETIME_KIND_LOCAL;
+    p->show_last_death = 1;
+    coins_owned = coins_count(sim, slot);
+    if (sim->world.my_player == p->who_am_i) {
+        p->lost_coins = coins_owned;
+        rc = value_to_coins(sim, coins_owned, &p->lost_coin_string);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->happy_fun_torch_time) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED EndOngoingTorchGodEvent Player.cs:32073");
+    }
+    sim->world.map_fullscreen = 0;
+    if (p->who_am_i == sim->world.my_player) {
+        tr_ck_value_t *trash;
+        tr_tick_item_t cleared;
+
+        /* trashItem.SetDefaults() Player.cs:32079. Nested Item is unbound. */
+        trash = obj_field(&sim->ck->players.objects[slot], "trashItem");
+        if (!trash || trash->kind != TR_CK_KIND_OBJECT)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillMe trashItem Player.cs:32079");
+        rc = tr_item_set_defaults(&cleared, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Item.SetDefaults Item.cs:48332: netMode 0 uses Main.myPlayer. */
+        cleared.player_index_the_item_is_reserved_for = sim->world.my_player;
+        rc = tr_tick_sim_store_item(sim, trash, &cleared);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->difficulty != 0 && p->difficulty != 3) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillMe difficulty %d Player.cs:32080",
+                                (int)p->difficulty);
+    }
+    /* SoundEngine is a no-op on dedServ before RNG. SoundEngine.cs:87.
+     * tenthAnniversaryWorld dust/gore skipped. Dust.NewDust is off-screen
+     * (netMode 0, spawn far from default screen) so the 100-iteration
+     * gore loop consumes no RNG. */
+    if (sim->world.tenth_anniversary_world || sim->world.dont_starve_world) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillMe anniversary/dontStarve Player.cs:32111");
+    }
+    p->head_velocity.y = (float)tr_rng_next_range(&sim->main_rand, -40, -10, 32143u) * 0.1f;
+    p->body_velocity.y = (float)tr_rng_next_range(&sim->main_rand, -40, -10, 32144u) * 0.1f;
+    p->leg_velocity.y = (float)tr_rng_next_range(&sim->main_rand, -40, -10, 32145u) * 0.1f;
+    p->head_velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 32146u) * 0.1f
+        + (float)(2 * hit_direction);
+    p->body_velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 32147u) * 0.1f
+        + (float)(2 * hit_direction);
+    p->leg_velocity.x = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 32148u) * 0.1f
+        + (float)(2 * hit_direction);
+    if (p->stoned) {
+        p->head_position.x = 0.0f;
+        p->head_position.y = 0.0f;
+        p->body_position.x = 0.0f;
+        p->body_position.y = 0.0f;
+        p->leg_position.x = 0.0f;
+        p->leg_position.y = 0.0f;
+    }
+    if (p->mount.active) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillMe mount.Dismount Player.cs:32176");
+    }
+    p->dead = 1;
+    p->respawn_timer = get_respawn_time(sim, p, 0);
+    p->immune_alpha = 0;
+    /* ChildSafety.Disabled defaults true. Player.cs:32183. */
+    p->palladium_regen = 0;
+    p->ice_barrier = 0;
+    p->crystal_leaf = 0;
+    /* Language.RandomFromCategory("DeathTextGeneric") Lang.cs:968 /
+     * LanguageManager.cs:377. Consumed even for ByOther(8). Then
+     * DeathText.Burned_(Next(4)+1) Lang.cs:1005. */
+    (void)tr_rng_next_max(&sim->main_rand, TR_DEATH_GENERIC_N, 377u);
+    burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
+    name = sim_str(sim, p->name, &name_len);
+    death_n = snprintf(death_line, sizeof(death_line), "%.*s%s",
+                       (int)name_len, name, k_burned[burned]);
+    if (death_n < 0 || death_n >= (int)sizeof(death_line))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "GetDeathText Burned Player.cs:32189");
+    if (sim->world.net_mode != 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillMe netMode Player.cs:32190");
+    }
+    /* Main.NewText is chat/sound; dedServ PlaySound is a no-op. */
+    if (p->who_am_i == sim->world.my_player && (p->difficulty == 0 || p->difficulty == 3)) {
+        rc = drop_coins(sim, p, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = drop_tombstone(sim, p, coins_owned, hit_direction, death_line, death_n);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* WorldGen.saveToonWhilePlaying is IO; the harness no-ops it. */
+    return TR_TICK_OK;
+}
+
+static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+    int32_t i;
+    tr_tick_vec2_t value;
+    float dist;
+    float reach;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.Spawn(ReviveFromDeath) Player.cs:31022. */
+    p->creative_interface = 0;
+    p->funkytown_achievement_check_cooldown = 100;
+    if (p->sitting.is_sitting || p->sleeping.is_sleeping) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Spawn StopVanityActions Player.cs:31041");
+    }
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    if (p->who_am_i == sim->world.my_player) {
+        if (sim->world.map_time < 5)
+            sim->world.map_time = 5;
+        find_spawn(sim, p);
+        if (p->spawn_x >= 0 && p->spawn_y >= 0) {
+            rc = check_spawn(sim, p->spawn_x, p->spawn_y);
+            if (rc != 0)
+                return rc;
+            p->spawn_x = -1;
+            p->spawn_y = -1;
+        }
+        sim->world.max_q = 1;
+        sim->world.npc_off_set_delay_time = 180;
+        for (i = 0; i < sim->npc_count && i < 200; i++) {
+            sim->npcs[i].net_offset.x = 0.0f;
+            sim->npcs[i].net_offset.y = 0.0f;
+        }
+    }
+    p->head_position.x = 0.0f;
+    p->head_position.y = 0.0f;
+    p->body_position.x = 0.0f;
+    p->body_position.y = 0.0f;
+    p->leg_position.x = 0.0f;
+    p->leg_position.y = 0.0f;
+    p->head_rotation = 0.0f;
+    p->body_rotation = 0.0f;
+    p->leg_rotation = 0.0f;
+    rc = rabbit_reset(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->lava_time = p->lava_max;
+    if (p->stat_life <= 0) {
+        int32_t num = p->stat_life_max2 / 2;
+        p->stat_life = 100;
+        if (num > p->stat_life)
+            p->stat_life = num;
+        p->breath = p->breath_max;
+        if (p->spawn_max) {
+            p->stat_life = p->stat_life_max2;
+            p->stat_mana = p->stat_mana_max2;
+        }
+    }
+    p->immune = 1;
+    p->dead = 0;
+    p->immune_time = 0;
+    p->active = 1;
+    value = p->position;
+    if (p->spawn_x >= 0 && p->spawn_y >= 0)
+        spawn_set_position(p, p->spawn_x, p->spawn_y);
+    else {
+        rc = spawn_set_world(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    p->wet = 0;
+    p->wet_count = 0;
+    p->lava_wet = 0;
+    p->fall_start = (int32_t)(p->position.y / 16.0f);
+    p->fall_start2 = p->fall_start;
+    p->velocity.x = 0.0f;
+    p->velocity.y = 0.0f;
+    p->available_advanced_shadows_count = 0;
+    for (i = 0; i < 3; i++)
+        update_social_shadow(p);
+    p->old_position.x = p->position.x;
+    p->old_position.y = p->position.y - 1.0f;
+    sim->player_talk_npc[slot] = -1;
+    if (p->who_am_i == sim->world.my_player)
+        sim->world.npc_chat_corner_item = 0;
+    if (p->pvp_death) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Spawn pvpDeath Player.cs:31123");
+    }
+    p->immune_time = 180;
+    if (p->immune_time > 0 && !p->hostile)
+        p->immune_no_blink = 1;
+    if (p->who_am_i == sim->world.my_player) {
+        float dx = value.x - p->position.x;
+        float dy = value.y - p->position.y;
+        dist = dx * dx + dy * dy;
+        reach = (float)sim->world.screen_width * (float)sim->world.screen_width
+            + (float)sim->world.screen_height * (float)sim->world.screen_height;
+        /* Vector2.Distance < Length/2 + 100. Compare squared against
+         * (sqrt(sw^2+sh^2)/2 + 100)^2 after the oracle path. Nearby
+         * respawn at the same spawn tile takes the camera-lerp arm. */
+        {
+            float lim = sqrtf(reach) * 0.5f + 100.0f;
+            if (dist < lim * lim) {
+                /* Main.SetCameraLerp(0.1f, 0) Main.cs:2886. */
+                sim->world.camera_lerp = 0.1f;
+                sim->world.camera_lerp_timer = 0;
+                sim->world.camera_lerp_time_toggle = 0;
+                sim->world.camera_game_pad_lerp = 0;
+            } else {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED Spawn ForceUpdateBiomes Player.cs:31161");
+            }
+        }
+    }
+    /* UpdateGraveyard(now: true) Player.cs:31168 / 13917. GraveyardTileCount
+     * is schema-skipped and restores at 0, so lerpValue is 0. */
+    p->grave_immediate_time = 30;
+    if (p->grave_immediate_time > 0) {
+        p->grave_immediate_time--;
+        sim->world.graveyard_visual_intensity = 0.0f;
+    }
+    if (p->who_am_i == sim->world.my_player && p->difficulty == 3) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Spawn AutoFinchStaff Player.cs:31169");
+    }
+    return TR_TICK_OK;
+}
+
+static int update_dead(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+    int32_t i;
+    int32_t n;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.UpdateDead Player.cs:14551. */
+    p->shimmer_unstuck_helper.indefinite_protection_active = 0;
+    p->shimmer_unstuck_helper.time_left_unstuck = 0;
+    p->time_shimmering = 0;
+    p->forced_gravity = 0;
+    p->portal_physics_time = 0;
+    p->mount_fishron_special_counter = 0.0f;
+    p->gem = -1;
+    p->owned_large_gems.value = 0;
+    p->brain_of_confusion_dodge_animation_counter = 0;
+    reset_floor_flags(p);
+    p->wings = 0;
+    p->wings_logic = 0;
+    p->select_item_on_next_use = 0;
+    reset_visible_accessories(p);
+    p->poisoned = 0;
+    p->venom = 0;
+    p->on_fire = 0;
+    p->dripping = 0;
+    p->dripping_slime = 0;
+    p->dripping_sparkle_slime = 0;
+    p->hungry = 0;
+    p->hearty_meal = 0;
+    p->starving = 0;
+    p->burned = 0;
+    p->suffocating = 0;
+    p->on_fire2 = 0;
+    p->on_fire3 = 0;
+    p->on_frost_burn = 0;
+    p->on_frost_burn2 = 0;
+    p->shimmering = 0;
+    p->blind = 0;
+    p->blackout = 0;
+    p->love_struck = 0;
+    p->dryad_ward = 0;
+    p->stinky = 0;
+    p->resist_cold = 0;
+    p->electrified = 0;
+    p->moon_leech = 0;
+    p->headcovered = 0;
+    p->vortex_debuff = 0;
+    p->wind_pushed = 0;
+    p->set_forbidden = 0;
+    p->set_monk_t3 = 0;
+    p->set_huntress_t3 = 0;
+    p->set_apprentice_t3 = 0;
+    p->set_squire_t3 = 0;
+    p->set_forbidden_cooldown_locked = 0;
+    p->set_solar = 0;
+    p->set_vortex = 0;
+    p->set_nebula = 0;
+    p->set_stardust = 0;
+    p->nebula_level_damage = 0;
+    p->nebula_level_life = 0;
+    p->nebula_level_mana = 0;
+    p->trap_debuff_source = 0;
+    p->yoraiz0r_eye = 0;
+    p->yoraiz0r_darkness = 0;
+    p->has_floating_tube = 0;
+    p->has_unicorn_horn = 0;
+    p->has_angel_halo = 0;
+    p->has_rainbow_cursor = 0;
+    p->leinfors_hair = 0;
+    p->override_fishing_bobber = -1;
+    p->grav_dir = 1.0f;
+    n = TR_PLAYER_MAX_BUFFS;
+    if (n > (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])))
+        n = (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0]));
+    for (i = 0; i < n; i++) {
+        int persist = 0;
+        if (p->buff_type[i] > 0) {
+            int32_t t = p->buff_type[i];
+            if (t >= 0 && t < 355)
+                persist = sim->world.persistent_buff[t] ? 1 : 0;
+        }
+        if (p->buff_type[i] <= 0 || !persist) {
+            p->buff_time[i] = 0;
+            p->buff_type[i] = 0;
+        }
+    }
+    if (p->who_am_i == sim->world.my_player) {
+        rc = intern_empty(sim, &sim->world.npc_chat_text);
+        if (rc != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "npcChatText intern Player.cs:14623");
+        sim->world.edit_sign = 0;
+        sim->world.npc_chat_corner_item = 0;
+    }
+    p->num_minions = 0;
+    p->grappling[0] = -1;
+    p->grappling[1] = -1;
+    p->grappling[2] = -1;
+    p->sign = -1;
+    sim->player_talk_npc[slot] = -1;
+    p->stat_life = 0;
+    p->channel = 0;
+    p->potion_delay = 0;
+    p->chest = -1;
+    p->tile_entity_anchor.interact_entity_id = -1;
+    p->tile_entity_anchor.x = -1;
+    p->tile_entity_anchor.y = -1;
+    p->change_item = -1;
+    p->item_animation = 0;
+    p->immune_alpha += 2;
+    if (p->immune_alpha > 255)
+        p->immune_alpha = 255;
+    p->head_position.x += p->head_velocity.x;
+    p->head_position.y += p->head_velocity.y;
+    p->body_position.x += p->body_velocity.x;
+    p->body_position.y += p->body_velocity.y;
+    p->leg_position.x += p->leg_velocity.x;
+    p->leg_position.y += p->leg_velocity.y;
+    p->head_rotation += p->head_velocity.x * 0.1f;
+    p->body_rotation += p->body_velocity.x * 0.1f;
+    p->leg_rotation += p->leg_velocity.x * 0.1f;
+    p->head_velocity.y += 0.1f;
+    p->body_velocity.y += 0.1f;
+    p->leg_velocity.y += 0.1f;
+    p->head_velocity.x *= 0.99f;
+    p->body_velocity.x *= 0.99f;
+    p->leg_velocity.x *= 0.99f;
+    for (i = 0; i < TR_NPC_TYPES; i++)
+        p->npc_type_no_aggro[i] = 0;
+    if (p->difficulty == 2) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateDead hardcore Player.cs:14661");
+    }
+    p->respawn_timer = clamp_i32(p->respawn_timer - 1, 0, 3600);
+    if (p->respawn_timer <= 0 && sim->world.my_player == p->who_am_i) {
+        rc = spawn_revive(sim, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->who_am_i == sim->world.my_player && !sim->world.drawing_player_chat
+        && !sim->world.edit_sign && !sim->world.edit_chest && !sim->world.block_input) {
+        /* PlayerInput.Triggers.Current.CopyInto is a no-op when every
+         * trigger is false. TryOpeningInGameOptionsBasedOnInput: */
+        if (p->control_inv) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateDead controlInv Player.cs:14685");
+        }
+        p->release_inventory = 1;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_tick_player_update_dead(tr_tick_sim_t *sim, int32_t slot)
+{
+    return update_dead(sim, slot);
+}
+
+int tr_tick_player_kill_me(tr_tick_sim_t *sim, int32_t slot)
+{
+    return kill_me(sim, slot, 1);
+}

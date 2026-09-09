@@ -38,6 +38,7 @@ int tr_item_new_coin(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t *out_slot);
 int tr_item_set_defaults(tr_tick_item_t *it, int32_t type);
+int tr_item_set_defaults(tr_tick_item_t *it, uint32_t id);
 
 /* Item.NewItem_Inner Item.cs 50475. pfix 0 is a no-op; pfix -1 skips
  * Prefix RNG when maxStack > 1. reverseLookup and the 400-slot overflow
