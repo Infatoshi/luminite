@@ -431,6 +431,11 @@ int32_t tr_npc_get_available_slot(tr_tick_sim_t *sim, int32_t type, int32_t star
 void tr_npc_encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time);
 
 void tr_npc_discourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time);
+/* NPC.SpawnOnPlayer / SpawnBoss. Lane npc-spawn-boss owns spawn_boss.c. */
+int tr_npc_summon_item_check(const tr_tick_sim_t *sim, int32_t item_type);
+int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type);
+int tr_npc_spawn_boss(tr_tick_sim_t *sim, int32_t spawn_x, int32_t spawn_y,
+                      int32_t type, int32_t target);
 
 int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
 

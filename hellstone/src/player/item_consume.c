@@ -6,6 +6,7 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
@@ -234,13 +235,31 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (it->type == 43 || it->type == 544 || it->type == 556 || it->type == 557
-        || it->type == 70 || it->type == 1133 || it->type == 5120
-        || it->type == 1844 || it->type == 1958 || it->type == 2767
-        || it->type == 4271 || it->type == 3601)
+    /* Player.cs 42816-42853. Day blocks Eye/Twins/Destroyer/Skeletron Prime.
+     * SummonItemCheck fails when that boss is already alive. */
+    if (it->type == 43 && sim->world.day_time && !sim->world.remix_world)
+        flag = 0;
+    else if (it->type == 544 && sim->world.day_time && !sim->world.remix_world)
+        flag = 0;
+    else if (it->type == 556 && sim->world.day_time && !sim->world.remix_world)
+        flag = 0;
+    else if (it->type == 557 && sim->world.day_time && !sim->world.remix_world)
+        flag = 0;
+    else if (it->type == 70)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse summon item %d Player.cs:42816",
-                                (int)it->type);
+                                "UNIMPLEMENTED CheckCanUse Worm Food Player.cs:42829");
+    else if (it->type == 1133)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse Abeemination Player.cs:42832");
+    else if (it->type == 5120)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse Deer Thing Player.cs:42835");
+    else if (it->type == 1844 || it->type == 1958 || it->type == 2767
+             || it->type == 4271 || it->type == 3601)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse event item Player.cs:42837");
+    else if (!tr_npc_summon_item_check(sim, it->type))
+        flag = 0;
     if (shoot == 17)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse dirt rod Player.cs:42855");

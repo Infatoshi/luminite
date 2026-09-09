@@ -471,10 +471,9 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     npc->ai[2] = ai2;
     npc->ai[3] = ai3;
     npc->target = target;
-    if (type == 50) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented King Slime NewNPC announce NPC.cs 65269");
-    }
+    /* Type 50 announces via Main.NewText / BroadcastChatMessage. NPC.cs 65269.
+     * netMode 0 NewText is chat + PlaySound; both are presentation. dedServ
+     * PlaySound returns before RNG. Culled. Overlap: npc-spawn-boss. */
     *out_slot = slot;
     return TR_TICK_OK;
 }

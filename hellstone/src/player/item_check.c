@@ -794,6 +794,19 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 1326 || it->type == 5335)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseTeleportRod Player.cs:38011");
+    if (it->type == 29 || it->type == 109 || it->type == 1291)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseLife/ManaCrystal Player.cs:37808");
+    if (it->type == 361 || it->type == 602 || it->type == 1315 || it->type == 1844
+        || it->type == 1958 || it->type == 2767 || it->type == 4271)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseEventItems Player.cs:36540");
+    rc = tr_player_item_check_use_boss_spawners(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (it->type == 4382 || it->type == 5336)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseCombatBook Player.cs:37888");
     /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
     rc = tr_player_place_thing(sim, p);
     if (rc != TR_TICK_OK)
