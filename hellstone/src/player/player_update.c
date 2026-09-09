@@ -369,7 +369,11 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         if (rc != TR_TICK_OK)
             return rc;
         /* ManageSpecialBiomeVisuals throws; ignoreErrors aborts Update.
-         * UpdateMinionTarget and the rest of Player.Update do not run. */
+         * UpdateMinionTarget, the controlQuickHeal/Mana/Mount block
+         * (Player.cs:20579), and the rest of Player.Update do not run.
+         * The quick-action block is unreached, not a no-op port and not
+         * fail-closed at that site. Isolated phases player.QuickHeal /
+         * QuickMana / QuickBuff / QuickActions cover it. */
         return TR_TICK_OK;
     }
 
@@ -494,6 +498,16 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_player_water(sim, slot);
     if (strcmp(name, "player.WaterCollision") == 0)
         return tr_player_water_collision(sim, slot);
+    if (strcmp(name, "player.QuickHeal") == 0)
+        return tr_tick_player_quick_heal(sim, slot);
+    if (strcmp(name, "player.QuickMana") == 0)
+        return tr_tick_player_quick_mana(sim, slot);
+    if (strcmp(name, "player.QuickBuff") == 0)
+        return tr_tick_player_quick_buff(sim, slot);
+    if (strcmp(name, "player.QuickMount") == 0)
+        return tr_tick_player_quick_mount(sim, slot);
+    if (strcmp(name, "player.QuickActions") == 0)
+        return tr_tick_player_quick_actions(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
