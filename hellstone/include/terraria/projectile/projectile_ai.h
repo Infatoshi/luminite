@@ -1167,4 +1167,12 @@ int tr_projectile_ai_style_164(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_162(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 168 (ProjAIStyleID.FirstFractal).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=168
+ * method=AI_168_FirstFractal. Projectile.cs 28737-28739 and body
+ * 33297-33328. This lane names First Fractal (857).
+ */
+int tr_projectile_ai_style_168(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
