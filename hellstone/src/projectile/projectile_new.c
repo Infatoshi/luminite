@@ -23,6 +23,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_053 hydra bolts 309, 378, 967.
      * NPC AI_046 Golem head fires 258 (Eye Fire) and 259 (Eye Laser).
      * NPC.cs 22141 / 22187 / 22226 / 22248.
+     * NPC AI_028 Wall of Flesh eye fires 83 (Death Laser). NPC.cs 18039.
      * NPC AI_062 Elf Copter fires 180 (BulletDeadeye). NPC.cs 24505.
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
      * Stardust Cell 614.
