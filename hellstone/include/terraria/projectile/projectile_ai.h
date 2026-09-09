@@ -1151,4 +1151,12 @@ int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_158(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 164 (ProjAIStyleID.DesertTigerBall).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=164
+ * method=AI_164_StormTigerGem. Projectile.cs 28725-28727 and body
+ * 33352-33393. This lane names Storm Tiger Gem (831) and Abigail (970).
+ */
+int tr_projectile_ai_style_164(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
