@@ -175,8 +175,11 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_012(sim, proj);
     if (proj->ai_style == 13)
         return tr_projectile_ai_style_013(sim, proj);
-    if (proj->ai_style == 14)
+    if (proj->ai_style == 14) {
+        if (proj->type == 870)
+            return tr_projectile_ai_style_170_from_style14(sim, proj);
         return tr_projectile_ai_style_014(sim, proj);
+    }
     if (proj->ai_style == 15)
         return tr_projectile_ai_style_015(sim, proj);
     if (proj->ai_style == 16)
@@ -417,6 +420,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_182(sim, proj);
     if (proj->ai_style == 165)
         return tr_projectile_ai_style_165(sim, proj);
+    if (proj->ai_style == 170)
+        return tr_projectile_ai_style_170(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2866,6 +2871,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style165_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-165 Kill visual body.
          * SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style170_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-870 Kill visual body.
+         * SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style137_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style138_supported_type(proj->type)) {
@@ -3235,7 +3243,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style191_supported_type(proj->type)
                    && !tr_projectile_style182_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)
-                   && !tr_projectile_style165_supported_type(proj->type)) {
+                   && !tr_projectile_style165_supported_type(proj->type)
+                   && !tr_projectile_style170_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -4303,8 +4312,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (proj->ai_style == 14) {
-                rc = tr_projectile_ai_style_014_on_tile_collide(sim, proj,
-                                                                last_velocity);
+                if (proj->type == 870) {
+                    rc = tr_projectile_ai_style_170_style14_on_tile_collide(
+                        sim, proj, last_velocity);
+                } else {
+                    rc = tr_projectile_ai_style_014_on_tile_collide(sim, proj,
+                                                                    last_velocity);
+                }
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (proj->ai_style == 15) {
@@ -4469,6 +4483,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     proj->velocity.x = last_velocity.x * -1.0f;
                 if (proj->velocity.y != last_velocity.y)
                     proj->velocity.y = last_velocity.y * -1.0f;
+            } else if (proj->type == 870) {
+                /* Projectile.cs 15116-15121. After aiStyle 68, before Kill. */
+                rc = tr_projectile_ai_style_170_on_tile_collide(sim, proj,
+                                                                last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else {
                 /* Default: position += velocity; Kill(). Projectile.cs 15123-15126. */
                 proj->position.x += proj->velocity.x;

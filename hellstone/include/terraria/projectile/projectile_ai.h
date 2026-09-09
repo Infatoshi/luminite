@@ -1237,4 +1237,22 @@ int tr_projectile_style165_fill_whip_control_points(tr_tick_sim_t *sim,
                                                     tr_tick_vec2_t *out_pts,
                                                     int32_t cap, int32_t *out_n);
 
+/*
+ * VanillaAI dispatch for aiStyle 170 (ProjAIStyleID.FairyGlowStick).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=170
+ * method=AI_170_FairyGlowstick. Projectile.cs 28744-28746 and body
+ * 32596-32644. Type 870 SetDefaults as aiStyle 14 and switches at
+ * Projectile.cs 18421-18422. OnTileCollide 15050-15054 and 15116-15121.
+ * This lane names Fairy Glowstick (870). Unknown types fail closed.
+ */
+int tr_projectile_ai_style_170(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_170_from_style14(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_170_style14_on_tile_collide(tr_tick_sim_t *sim,
+                                                       tr_tick_projectile_t *proj,
+                                                       tr_tick_vec2_t last);
+int tr_projectile_ai_style_170_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
 #endif

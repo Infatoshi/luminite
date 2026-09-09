@@ -215,6 +215,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010
 	src/projectile/ai_style_171.c \
 	src/projectile/ai_style_193.c \
 	src/projectile/ai_style_195.c \
+	src/projectile/ai_style_170.c \
 	src/projectile/projectile_new.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
 	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c \
@@ -522,6 +523,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style171.mk
 -include tick/proj-style193.mk
 -include tick/proj-style195.mk
+-include tick/proj-style170.mk
 -include tick/tape-e0.mk
 -include tick/tape-e0-dense.mk
 -include tick/tape-e1.mk
