@@ -189,7 +189,13 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.HoneyCollision", "player.HoneyCollision", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_honey_collision},
     {"player.Fall", "player.Fall", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_player_fall}
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_player_fall},
+    {"player.CheckDrowning", "player.CheckDrowning", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_check_drowning},
+    {"player.Water", "player.Water", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_water},
+    {"player.WaterCollision", "player.WaterCollision", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_water_collision}
 };
 
 const tr_tick_phase_info_t *tr_tick_phase_table(size_t *count)

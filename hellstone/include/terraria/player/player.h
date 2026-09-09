@@ -1,6 +1,7 @@
 /* Player tick phase shell. Names match LuminiteTickPhases.cs player.* keys.
  * Phase "player" runs Player.Update. Movement sub-phases live in movement.c.
  * Update_NPCCollision / Hurt live in hurt.c.
+ * Water / breath live in water.c (CheckDrowning, Water, WaterCollision).
  * Every other player.* name reports TR_TICK_ERR_UNIMPLEMENTED.
  */
 
@@ -103,6 +104,12 @@ int tr_player_fall(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_lava_honey(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_check_drowning(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_water(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_water_collision(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_check_drowning(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_water(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_water_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);

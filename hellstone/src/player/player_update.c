@@ -151,8 +151,22 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
                                 "UNIMPLEMENTED shimmer gravity Player.cs:20278");
     }
     if (p->wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED wet gravity Player.cs:20289");
+        /* Player.cs:20289. Honey / merman / trident / water gravity. */
+        if (p->honey_wet) {
+            p->gravity = 0.1f;
+            p->max_fall_speed = 3.0f;
+        } else if (p->merman) {
+            p->gravity = 0.3f;
+            p->max_fall_speed = 7.0f;
+        } else if (p->trident && !p->lava_wet) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED trident wet gravity Player.cs:20298");
+        } else {
+            p->gravity = 0.2f;
+            p->max_fall_speed = 5.0f;
+            sim->world.player_jump_height = 30;
+            sim->world.player_jump_speed = 6.01f;
+        }
     }
     if (p->vortex_debuff)
         p->gravity = 0.0f;
@@ -474,6 +488,12 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_player_honey_collision(sim, slot);
     if (strcmp(name, "player.Fall") == 0)
         return tr_player_fall(sim, slot);
+    if (strcmp(name, "player.CheckDrowning") == 0)
+        return tr_player_check_drowning(sim, slot);
+    if (strcmp(name, "player.Water") == 0)
+        return tr_player_water(sim, slot);
+    if (strcmp(name, "player.WaterCollision") == 0)
+        return tr_player_water_collision(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
