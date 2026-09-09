@@ -46,7 +46,8 @@
  * aiStyle 67 snails (types 359, 360, 655). Lane npc_style68 owns
  * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style70 owns
  * aiStyle 70 detonating bubble (type 371). Lane npc_style71 owns
- * aiStyle 71 sharkrons (types 372, 373). Lane npc_style73 owns
+ * aiStyle 71 sharkrons (types 372, 373). Lane npc_style72 owns
+ * aiStyle 72 bubble shield (type 384). Lane npc_style73 owns
  * aiStyle 73 Tesla Turret (type 387). Lane npc_style74 owns
  * aiStyle 74 corites (types 388, 418). Lane npc_style80 owns
  * aiStyle 80 Martian Probe (type 399). Lane npc_style82 owns
@@ -165,6 +166,9 @@ int tr_npc_style68_supported_type(int32_t type);
 int tr_npc_style70_supported_type(int32_t type);
 
 int tr_npc_style71_supported_type(int32_t type);
+
+
+int tr_npc_style72_supported_type(int32_t type);
 
 int tr_npc_style73_supported_type(int32_t type);
 
