@@ -20,6 +20,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/time_events.c \
 	src/world/wiring.c
 	src/world/town_npc.c
+	src/world/sandstorm.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \
@@ -572,6 +573,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-item-tools.mk
 -include tick/world-town-npc-spawn.mk
 -include tick/npc-spawn-boss.mk
+-include tick/world-sandstorm.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

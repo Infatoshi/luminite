@@ -7,8 +7,8 @@
 #include "terraria/world/update_world.h"
 
 #include "world_update_priv.h"
+#include "terraria/world/sandstorm.h"
 
-#include <math.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -97,20 +97,6 @@ static int town_npc_count(const tr_tick_sim_t *sim, int skip_37_453)
         c++;
     }
     return c;
-}
-
-static float clamp_f32(float v, float lo, float hi)
-{
-    if (v < lo) return lo;
-    if (v > hi) return hi;
-    return v;
-}
-
-static int sign_f32(float v)
-{
-    if (v > 0.f) return 1;
-    if (v < 0.f) return -1;
-    return 0;
 }
 
 static int clamp_i32(int32_t v, int32_t lo, int32_t hi)
@@ -224,52 +210,6 @@ static int lantern_update_time(tr_tick_sim_t *sim)
     up = lanterns_up(sim);
     sim->world.lantern_night_was_lantern_night = up ? 1u : 0u;
     return TR_TICK_OK;
-}
-
-static int sandstorm_update_severity(tr_tick_sim_t *sim)
-{
-    float sev = sim->world.sandstorm_severity;
-    float intended = sim->world.sandstorm_intended_severity;
-    int num, num2;
-    if (isnan(sev)) sev = 0.f;
-    if (isnan(intended)) intended = 0.f;
-    num = sign_f32(intended - sev);
-    sev = clamp_f32(sev + 0.003f * (float)num, 0.f, 1.f);
-    num2 = sign_f32(intended - sev);
-    if (num != num2) sev = intended;
-    sim->world.sandstorm_severity = sev;
-    sim->world.sandstorm_intended_severity = intended;
-    return TR_TICK_OK;
-}
-
-/* Sandstorm.UpdateTime. Sandstorm.cs 25-58. Next(18000) is census rng.json. */
-static int sandstorm_update_time(tr_tick_sim_t *sim)
-{
-    if (sim->world.net_mode != 1) {
-        float wind = sim->world.wind_speed_current;
-        if (sim->world.sandstorm_happening) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Sandstorm happening branch");
-        } else {
-            int32_t num = 21600;
-            num = sim->world.hard_mode ? (num * 2) : (num * 3);
-            if (fabsf(wind) >= 0.6f) {
-                int32_t i;
-                int32_t world_updates = sim->world.world_event_updates;
-                for (i = 0; i < world_updates; i++) {
-                    if (tr_rng_next_max(&sim->main_rand, num, 48u) == 0) {
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "unimplemented Sandstorm.StartSandstorm");
-                    }
-                }
-            }
-        }
-        if (tr_rng_next_max(&sim->main_rand, 18000, 54u) == 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Sandstorm.ChangeSeverityIntentions");
-        }
-    }
-    return sandstorm_update_severity(sim);
 }
 
 /* DD2Event.UpdateTime. DD2Event.cs 135-183. TerraRL_Headless is not the
@@ -573,7 +513,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK) return rc;
     rc = lantern_update_time(sim);
     if (rc != TR_TICK_OK) return rc;
-    rc = sandstorm_update_time(sim);
+    rc = tr_sandstorm_update_time(sim);
     if (rc != TR_TICK_OK) return rc;
     rc = dd2_update_time(sim);
     if (rc != TR_TICK_OK) return rc;
