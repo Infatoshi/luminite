@@ -252,6 +252,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-npc-collision.mk
 -include tick/player-grapple.mk
 -include tick/player-item-swing.mk
+-include tick/player-life-regen.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk
