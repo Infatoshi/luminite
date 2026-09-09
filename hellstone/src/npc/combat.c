@@ -170,8 +170,17 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!npc->active)
         return TR_TICK_OK;
     if (npc->life <= 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect death NPC.cs 66064");
+        /* VanillaHitEffect death. NPC.cs 68748. Type-1 slime Dust is
+         * screen-culled; type 16 babies stay fail-closed. Owned with loot.c. */
+        if (npc->type != 1 && npc->type != 16 && npc->type != 71
+            && npc->type != 244 && npc->type != 535)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect death type=%d NPC.cs 66064",
+                                    (int)npc->type);
+        if (npc->type == 16)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect type 16 babies NPC.cs 68752");
+        return TR_TICK_OK;
     }
     if (!combat_supported_npc(npc->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
