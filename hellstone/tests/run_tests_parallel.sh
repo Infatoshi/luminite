@@ -330,6 +330,7 @@ cases=(
     "player_life_regen|hellstone|player_life_regen_test"
     "player_touching_tiles|hellstone|player_touching_tiles_test"
     "player_update_equips|hellstone|player_update_equips_test"
+    "player_minion_target|hellstone|player_minion_target_test"
     "item_update|hellstone|item_update_test"
     "item_new|hellstone|item_new_test"
     "update_world|hellstone|update_world_test"

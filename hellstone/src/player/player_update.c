@@ -457,6 +457,11 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_player_wing_movement(sim, slot);
     if (strcmp(name, "player.Wings") == 0)
         return tr_player_wings(sim, slot);    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+    if (strcmp(name, "player.UpdateMinionTarget") == 0)
+        return tr_tick_player_update_minion_target(sim, slot);
+    if (strcmp(name, "player.UpdateProjectileCaches") == 0)
+        return tr_tick_player_update_projectile_caches(sim, slot);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
 }

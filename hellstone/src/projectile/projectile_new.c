@@ -58,7 +58,8 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_130 Flameburst tower shots 664/666/668. Projectile.cs 49189.
      * AI_134 Ballista fires bolt 680. Projectile.cs 49399.
      * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760.
-     * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443. */
+     * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443.
+     * Player.UpdateBuffs bunny pet re-summon is type 111. Player.cs 9275. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
      * Type 1 is Wooden Arrow from Player.ItemCheck_Shoot (bow).
      * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14,
@@ -67,6 +68,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
     if (type == 12)
+        return 1;
+    /* Bunny pet re-summon from UpdateBuffs buffType 40. Player.cs 9275. */
+    if (type == 111)
         return 1;
     if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251

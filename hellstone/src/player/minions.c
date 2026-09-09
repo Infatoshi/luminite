@@ -1,0 +1,284 @@
+/* Player minion and pet bookkeeping for type-B player phases.
+ * Oracle: Player.UpdateMinionTarget Player.cs:47487, UpdateProjectileCaches
+ * Player.cs:9947, UpdateBuffs pet/minion arms Player.cs:8636-9276,
+ * DelBuff Player.cs:3850. Dedicated-server netMode 0.
+ */
+
+#include "terraria/player/player.h"
+
+#include "terraria/projectile/projectile.h"
+
+#include <math.h>
+#include <stddef.h>
+
+enum {
+    TR_PLAYER_MAX_BUFFS = 44,
+    TR_PLAYER_OWNED_PROJ_COUNTS = 1022,
+    TR_BUFF_PET_BUNNY = 40,
+    TR_BUFF_BABY_SLIME = 64,
+    TR_PROJ_BUNNY_PET = 111,
+    TR_PROJ_BABY_SLIME = 266
+};
+
+static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
+{
+    if (!sim || !out)
+        return TR_TICK_ERR_ARG;
+    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "slot %d is out of range for player", (int)slot);
+    *out = &sim->players[slot];
+    return TR_TICK_OK;
+}
+
+static float entity_center_x(float pos_x, int32_t width)
+{
+    return pos_x + (float)(width / 2);
+}
+
+static float entity_center_y(float pos_y, int32_t height)
+{
+    return pos_y + (float)(height / 2);
+}
+
+static float vec2_distance(float ax, float ay, float bx, float by)
+{
+    float dx = ax - bx;
+    float dy = ay - by;
+    return sqrtf(dx * dx + dy * dy);
+}
+
+/* Utils.FloatIntersect Utils.cs:577. */
+static int float_intersect(float r1x, float r1y, float r1w, float r1h,
+                           float r2x, float r2y, float r2w, float r2h)
+{
+    if (r1x > r2x + r2w || r1y > r2y + r2h || r1x + r1w < r2x || r1y + r1h < r2y)
+        return 0;
+    return 1;
+}
+
+/* Utils.Distance(Rectangle, Vector2) Utils.cs:869. Hitbox uses (int)position. */
+static float rect_distance(int32_t left, int32_t top, int32_t width, int32_t height,
+                           float px, float py)
+{
+    int32_t right = left + width;
+    int32_t bottom = top + height;
+
+    if (float_intersect((float)left, (float)top, (float)width, (float)height,
+                        px, py, 0.0f, 0.0f))
+        return 0.0f;
+    if (px >= (float)left && px <= (float)right) {
+        if (py < (float)top)
+            return (float)top - py;
+        return py - (float)bottom;
+    }
+    if (py >= (float)top && py <= (float)bottom) {
+        if (px < (float)left)
+            return (float)left - px;
+        return px - (float)right;
+    }
+    if (px < (float)left) {
+        if (py < (float)top)
+            return vec2_distance(px, py, (float)left, (float)top);
+        return vec2_distance(px, py, (float)left, (float)bottom);
+    }
+    if (py < (float)top)
+        return vec2_distance(px, py, (float)right, (float)top);
+    return vec2_distance(px, py, (float)right, (float)bottom);
+}
+
+/* NPC.CanBeChasedBy NPC.cs:73489. ignoreDontTakeDamage is false here. */
+static int npc_can_be_chased(const tr_tick_npc_t *n)
+{
+    if (!n->active || !n->chaseable || n->life_max <= 5)
+        return 0;
+    if (n->dont_take_damage)
+        return 0;
+    if (n->friendly)
+        return 0;
+    if (n->immortal)
+        return 0;
+    return 1;
+}
+
+static int32_t owned_count(const tr_tick_player_t *p, int32_t type)
+{
+    if (type < 0 || type >= TR_PLAYER_OWNED_PROJ_COUNTS)
+        return -1;
+    return p->owned_projectile_counts[type];
+}
+
+void tr_player_del_buff(tr_tick_player_t *p, int32_t b)
+{
+    int32_t i;
+    int32_t num = 0;
+
+    /* Player.DelBuff Player.cs:3850. */
+    if (!p || b < 0 || b >= TR_PLAYER_MAX_BUFFS)
+        return;
+    p->buff_time[b] = 0;
+    p->buff_type[b] = 0;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
+        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
+            if (num < i) {
+                p->buff_time[num] = p->buff_time[i];
+                p->buff_type[num] = p->buff_type[i];
+                p->buff_time[i] = 0;
+                p->buff_type[i] = 0;
+            }
+            num++;
+        }
+    }
+}
+
+int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    float cx;
+    float cy;
+    float dist;
+    int32_t idx;
+    int rc;
+
+    /* Player.UpdateMinionTarget Player.cs:47487. */
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+
+    cx = entity_center_x(p->position.x, p->width);
+    cy = entity_center_y(p->position.y, p->height);
+    dist = vec2_distance(cx, cy, p->minion_rest_target_point.x,
+                         p->minion_rest_target_point.y);
+    if (dist > 1000.0f) {
+        p->minion_rest_target_point.x = 0.0f;
+        p->minion_rest_target_point.y = 0.0f;
+    }
+
+    idx = p->minion_attack_target_npc;
+    if (idx != -1) {
+        const tr_tick_npc_t *n;
+        float hit_dist;
+        int32_t hx;
+        int32_t hy;
+
+        if (idx < 0 || idx >= TR_TICK_SIM_NPC_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateMinionTarget NPC index %d Player.cs:47495",
+                                    (int)idx);
+        n = &sim->npcs[idx];
+        hx = (int32_t)n->position.x;
+        hy = (int32_t)n->position.y;
+        hit_dist = rect_distance(hx, hy, n->width, n->height, cx, cy);
+        if (!npc_can_be_chased(n) || hit_dist > 3000.0f)
+            p->minion_attack_target_npc = -1;
+    }
+
+    if (p->stardust_guardian
+        && (p->minion_rest_target_point.x != 0.0f
+            || p->minion_rest_target_point.y != 0.0f)) {
+        /* Dust.NewDust is netMode==2 suppressed, but identity netMode is 0.
+         * Fixtures do not reach this arm. Player.cs:47498. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateMinionTarget stardustGuardian dust Player.cs:47498");
+    }
+    return TR_TICK_OK;
+}
+
+int tr_tick_player_update_projectile_caches(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int32_t j;
+    int32_t n;
+    int32_t type;
+    int rc;
+
+    /* Player.UpdateProjectileCaches Player.cs:9947. */
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    n = sim->projectile_count;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP)
+        n = TR_TICK_SIM_PROJECTILE_CAP;
+    for (j = 0; j < 1000; j++) {
+        const tr_tick_projectile_t *proj;
+        if (j >= n)
+            continue;
+        proj = &sim->projectiles[j];
+        if (!proj->active || proj->owner != slot)
+            continue;
+        type = proj->type;
+        if (type < 0 || type >= TR_PLAYER_OWNED_PROJ_COUNTS)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateProjectileCaches type %d Player.cs:9953",
+                                    (int)type);
+        p->owned_projectile_counts[type]++;
+        switch (type) {
+        case 831:
+            if (p->highest_storm_tiger_gem_original_damage < proj->original_damage)
+                p->highest_storm_tiger_gem_original_damage = proj->original_damage;
+            break;
+        case 970:
+            if (p->highest_abigail_counter_original_damage < proj->original_damage)
+                p->highest_abigail_counter_original_damage = proj->original_damage;
+            break;
+        default:
+            break;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
+{
+    int32_t type;
+    int32_t count;
+    int32_t slot;
+    int rc;
+
+    if (!sim || !p || !j)
+        return TR_TICK_ERR_ARG;
+    if (*j < 0 || *j >= TR_PLAYER_MAX_BUFFS)
+        return TR_TICK_ERR_ARG;
+    type = p->buff_type[*j];
+    if (type == TR_BUFF_PET_BUNNY) {
+        /* Player.cs:9267. */
+        p->buff_time[*j] = 18000;
+        p->bunny = 1;
+        count = owned_count(p, TR_PROJ_BUNNY_PET);
+        if (count < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d Player.cs:9271",
+                                    TR_PROJ_BUNNY_PET);
+        if (count == 0 && p->who_am_i == sim->world.my_player) {
+            rc = tr_projectile_new(sim,
+                                   entity_center_x(p->position.x, p->width),
+                                   entity_center_y(p->position.y, p->height),
+                                   0.0f, 0.0f, TR_PROJ_BUNNY_PET, 0, 0.0f,
+                                   p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return 1;
+    }
+    if (type == TR_BUFF_BABY_SLIME) {
+        /* Player.cs:8662. */
+        count = owned_count(p, TR_PROJ_BABY_SLIME);
+        if (count < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d Player.cs:8663",
+                                    TR_PROJ_BABY_SLIME);
+        if (count > 0)
+            p->slime = 1;
+        if (!p->slime) {
+            tr_player_del_buff(p, *j);
+            (*j)--;
+        } else {
+            p->buff_time[*j] = 18000;
+        }
+        return 1;
+    }
+    return 0;
+}

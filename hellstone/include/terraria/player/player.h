@@ -78,6 +78,10 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
 int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int *applied);
+int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_projectile_caches(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j);
+void tr_player_del_buff(tr_tick_player_t *p, int32_t b);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);

@@ -181,6 +181,11 @@ int tr_tick_player_update_buffs(tr_tick_sim_t *sim, int32_t slot)
             && !tr_buff_sets_time_left_does_not_decrease(row))
             p->buff_time[j]--;
         /* originalIndex = j; BuffLoader.Update is a no-op with no ModBuff. */
+        rc = tr_player_apply_minion_pet_buff(sim, p, &j);
+        if (rc < 0)
+            return rc;
+        if (rc > 0)
+            continue;
         rc = apply_buff_type(sim, p, j);
         if (rc != TR_TICK_OK)
             return rc;
