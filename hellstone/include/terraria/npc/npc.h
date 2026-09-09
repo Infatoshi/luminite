@@ -36,7 +36,7 @@
  * aiStyle 31 (Spazmatism, type 126). Lane npc_style38 owns
  * aiStyle 38 (snowmen 143/144/145). Lane
  * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane
- * npc_style32 owns aiStyle 28, 32, 33, 34, 35, 36, 37, 114, 127, 128, 129, 130, 131, 134, 135, and 136Skeletron Prime head (type 127). Lane
+ * npc_style32 owns aiStyle 28, 29, 32, 33, 34, 35, 36, 37, 114, 115, 127, 128, 129, 130, 131, 134, 135, and 136Skeletron Prime head (type 127). Lane
  * npc_style38 owns aiStyle 38 (snowmen 143/144/145). Lane
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
  * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane npc_style41 owns
@@ -212,6 +212,7 @@ int tr_npc_style37_supported_type(int32_t type);
 int tr_npc_style33_supported_type(int32_t type);
 int tr_npc_style35_supported_type(int32_t type);
 int tr_npc_style28_supported_type(int32_t type);
+int tr_npc_style29_supported_type(int32_t type);
 
 int tr_npc_style38_supported_type(int32_t type);
 
@@ -456,6 +457,7 @@ int tr_npc_find_frame_style33(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style34(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style35(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style28(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style29(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style38(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

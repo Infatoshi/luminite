@@ -4,7 +4,7 @@
 #include "terraria/tick_sim.h"
 
 /*
- * VanillaAI_Inner dispatch for aiStyle 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, and 125.
+ * VanillaAI_Inner dispatch for aiStyle 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74, 75, 76, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 99, 100, 101, 102, 103, 105, 106, 107, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118, 119, 120, 121, 122, 123, and 125.
  * Census: out/cs/tick/census-v1/ai_styles.json
  * style=0 method=AI_000_TransformBoundNPC NPC.cs 12960-13047 / 33097-33104
  * style=1 method=AI_001_Slimes NPC.cs 13050-13052 / 45835-46424
@@ -42,6 +42,7 @@
  * style=36 method=inline NPC.cs 20134-20326
  * style=35 method=inline NPC.cs 19941-20134
  * style=28 method=inline NPC.cs 17902-18042
+ * style=29 method=inline NPC.cs 18043-18197
  * style=38 method=inline NPC.cs 20329-20452
  * style=39 method=inline NPC.cs 20453-20881
  * style=40 method=inline NPC.cs 20882-21067
@@ -263,6 +264,12 @@ int tr_npc_ai_style_035(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_style28_supported_type(int32_t type);
 
 int tr_npc_ai_style_028(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_style29_supported_type(int32_t type);
+
+int tr_npc_ai_style_029(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style29(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_style38_supported_type(int32_t type);
 
