@@ -36,6 +36,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
+     * NPC AI_048 free Golem head fires Eye Beam (258) and Eye Fire (259). */
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
      * NPC AI_051 Plantera fires Seed 275, Poison Seed 276, Thorn Ball 277. NPC.cs 22789. */
