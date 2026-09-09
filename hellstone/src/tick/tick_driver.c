@@ -206,7 +206,9 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_water},
     {"player.WaterCollision", "player.WaterCollision", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_water_collision}
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_grab_items}
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_grab_items},
+    {"player.Craft", "player.Craft", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_craft}
 };
 
 const tr_tick_phase_info_t *tr_tick_phase_table(size_t *count)

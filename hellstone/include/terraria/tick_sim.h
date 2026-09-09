@@ -63,6 +63,9 @@ typedef struct tr_tick_sim {
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
     int32_t player_talk_npc[TR_TICK_SIM_PLAYER_CAP];
+    /* player.Craft reads this the way talk_npc is applied: tick_accept
+     * copies conf `craft` before the phase. Recipe result item id. */
+    int32_t craft_item_id;
     char err[512];
     uint64_t pack_fp_player[TR_TICK_SIM_PLAYER_CAP];
     uint64_t pack_fp_npc[TR_TICK_SIM_NPC_CAP];

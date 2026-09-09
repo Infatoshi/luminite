@@ -249,6 +249,15 @@ static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup, int32_t *out_s
                             "unimplemented Item.PickAnItemSlotToSpawnItemOn overflow Item.cs 50595");
 }
 
+int tr_item_set_defaults(tr_tick_item_t *it, int32_t type)
+{
+    if (!it)
+        return TR_TICK_ERR_ARG;
+    if (type < 0 || type >= TR_ITEM_DEFAULTS_COUNT)
+        return TR_TICK_ERR_ARG;
+    return tr_item_apply_defaults(it, (uint32_t)type);
+}
+
 int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t pfix, int32_t *out_slot)

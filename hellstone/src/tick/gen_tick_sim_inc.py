@@ -1100,6 +1100,21 @@ def plan_world(
             plan.unbound.append(UnboundRow("world_globals", path, reason or "array not flattened"))
             continue
         if kind == 19:
+            if path == "Main.mouseItem" and strip_assembly(clr) == "Terraria.Item":
+                plan.members.append(Member(member_ident, "tr_tick_item_t", [], path))
+                plan.binds.append(
+                    BindRow(
+                        WORLD_SECTION,
+                        path,
+                        None,
+                        "TSB_OBJECT",
+                        ITEM_SECTION,
+                        1,
+                        member_ident,
+                        -1,
+                    )
+                )
+                continue
             ok, reason = flattenable_object(clr, layouts, True)
             if not ok:
                 plan.unbound.append(UnboundRow("world_globals", path, reason))

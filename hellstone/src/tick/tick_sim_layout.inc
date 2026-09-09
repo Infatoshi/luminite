@@ -862,6 +862,7 @@ typedef struct {
     int32_t motd; /* Main.motd string */
     tr_tick_color_t mouse_color; /* Main.mouseColor */
     uint8_t mouse_exit; /* Main.mouseExit */
+    tr_tick_item_t mouse_item; /* Main.mouseItem */
     uint8_t mouse_left; /* Main.mouseLeft */
     uint8_t mouse_left_release; /* Main.mouseLeftRelease */
     uint8_t mouse_middle; /* Main.mouseMiddle */

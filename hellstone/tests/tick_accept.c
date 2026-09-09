@@ -31,6 +31,8 @@ typedef struct {
     int inspect;
     int32_t talk_npc;
     int have_talk_npc;
+    int32_t craft;
+    int have_craft;
 } accept_cfg;
 
 typedef struct {
@@ -107,6 +109,16 @@ static int set_key(accept_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0) return fail_cfg(err, "talk_npc must be an integer", value);
         c->talk_npc = (int32_t)v;
         c->have_talk_npc = 1;
+        return TR_TICK_ACCEPT_OK;
+    }
+    if (strcmp(key, "craft") == 0) {
+        char *end = NULL;
+        long v;
+        if (value[0] == 0) return TR_TICK_ACCEPT_OK;
+        v = strtol(value, &end, 10);
+        if (!end || *end != 0) return fail_cfg(err, "craft must be an integer", value);
+        c->craft = (int32_t)v;
+        c->have_craft = 1;
         return TR_TICK_ACCEPT_OK;
     }
     return fail_cfg(err, "unknown key", key);
@@ -1111,7 +1123,8 @@ int main(int argc, char **argv)
             || strcmp(cfg.phase, "time") == 0
             || strcmp(cfg.phase, "player.GrabItems") == 0
             || strcmp(cfg.phase, "player.UpdateEquips") == 0
-            || strcmp(cfg.phase, "player.UpdateArmorSets") == 0)
+            || strcmp(cfg.phase, "player.UpdateArmorSets") == 0
+            || strcmp(cfg.phase, "player.Craft") == 0)
             memset(skip_before[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
         tr_tick_checkpoint_release(&after_meta);
         tr_ck_arena_reset(&arena_after);
@@ -1155,6 +1168,8 @@ int main(int argc, char **argv)
     }
     if (cfg.have_talk_npc && sim->player_count > 0)
         sim->player_talk_npc[0] = cfg.talk_npc;
+    if (cfg.have_craft)
+        sim->craft_item_id = cfg.craft;
     rc = tr_tick_phase_run(sim, cfg.phase, cfg.have_slot ? cfg.slot : TR_TICK_SLOT_NONE);
     if (rc == TR_TICK_ERR_UNIMPLEMENTED) {
         fprintf(stderr, "UNIMPLEMENTED phase=%s %s\n", cfg.phase, sim->err);
