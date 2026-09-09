@@ -72,7 +72,8 @@
  * aiStyle 90 baby mothron (type 479). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
  * aiStyle 92 target dummy (type 488). Lane npc_style93 owns
- * aiStyle 93. Lane npc_style95 owns
+ * aiStyle 93. Lane npc_style94 owns
+ * aiStyle 94. Lane npc_style95 owns
  * aiStyle 95 small star cell (type 406). Lane npc_style96 owns
  * aiStyle 96 Flow Invader (type 407). Lane npc_style99 owns
  * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
@@ -257,6 +258,9 @@ int tr_npc_style92_supported_type(int32_t type);
 
 int tr_npc_style93_supported_type(int32_t type);
 
+
+int tr_npc_style94_supported_type(int32_t type);
+
 int tr_npc_style95_supported_type(int32_t type);
 
 int tr_npc_style96_supported_type(int32_t type);
@@ -440,6 +444,9 @@ int tr_npc_find_frame_style92(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style93(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+
+int tr_npc_find_frame_style94(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style96(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
