@@ -1184,4 +1184,13 @@ int tr_projectile_ai_style_168(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_183(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 187 (ShadowHand).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=187
+ * method=AI_187_ShadowHand. Projectile.cs 28794-28796 and body
+ * 29907-29984. This lane names Insanity Shadow (964) and hostile
+ * Shadow Hand (965). Unknown types fail closed.
+ */
+int tr_projectile_ai_style_187(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
