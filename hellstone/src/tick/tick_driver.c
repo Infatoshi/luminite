@@ -137,7 +137,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.UpdateDrill", "player.UpdateDrill", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.Update_NPCCollision", "player.Update_NPCCollision", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_npc_collision},
     {"player.UpdateTouchingTiles", "player.UpdateTouchingTiles", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdatePlayerPosition", "player.UpdatePlayerPosition", TR_TICK_SLOT_REQUIRED,

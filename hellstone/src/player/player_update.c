@@ -681,6 +681,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_update_mana_regen(sim, slot);
     if (strcmp(name, "player.UpdateImmunity") == 0)
         return tr_tick_player_update_immunity(sim, slot);
+    if (strcmp(name, "player.Update_NPCCollision") == 0)
+        return tr_tick_player_update_npc_collision(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

@@ -1,5 +1,6 @@
 /* Player tick phase shell. Names match LuminiteTickPhases.cs player.* keys.
  * Phase "player" runs Player.Update. Movement sub-phases live in movement.c.
+ * Update_NPCCollision / Hurt live in hurt.c.
  * Every other player.* name reports TR_TICK_ERR_UNIMPLEMENTED.
  */
 
@@ -20,6 +21,7 @@ int tr_tick_player_update_buffs(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_mana_regen(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_immunity(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
