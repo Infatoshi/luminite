@@ -53,7 +53,7 @@ int main(void)
     rc = tr_tick_phase_resolve("item[0]", TR_TICK_SLOT_NONE, &info, &slot);
     check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "item registered body");
     rc = tr_tick_phase_resolve("invasion", TR_TICK_SLOT_NONE, &info, &slot);
-    check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_NOOP, "invasion registered noop");
+    check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "invasion registered body");
     rc = tr_tick_phase_resolve("time", TR_TICK_SLOT_NONE, &info, &slot);
     check(rc == TR_TICK_OK && info && info->impl == TR_TICK_PHASE_BODY, "time implemented");
 

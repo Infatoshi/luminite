@@ -771,8 +771,37 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         return UNIMP(sim, 62202, "celestial tower spawn table");
     if (flag3)
         return UNIMP(sim, 62264, "sky spawn table");
-    if (flag6)
-        return UNIMP(sim, 62291, "invasion spawn table");
+    if (flag6) {
+        /* NPC.cs:62291 Goblin Army table. Other invasion types stay
+         * fail-closed. */
+        if (sim->world.invasion_type == 1) {
+            if (sim->world.hard_mode && !any_npcs(sim, 471)
+                && tr_rng_next_max(&sim->main_rand, 30, 62293u) == 0) {
+                rc = spawn_new(sim, num, num2, 471, 0, &slot);
+            } else if (tr_rng_next_max(&sim->main_rand, 9, 62295u) == 0) {
+                rc = spawn_new(sim, num, num2, 29, 0, &slot);
+            } else if (tr_rng_next_max(&sim->main_rand, 5, 62297u) == 0) {
+                rc = spawn_new(sim, num, num2, 26, 0, &slot);
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 62299u) == 0) {
+                rc = spawn_new(sim, num, num2, 111, 0, &slot);
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 62301u) == 0) {
+                rc = spawn_new(sim, num, num2, 27, 0, &slot);
+            } else {
+                rc = spawn_new(sim, num, num2, 28, 0, &slot);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
+        if (sim->world.invasion_type == 2)
+            return UNIMP(sim, 62306, "frost legion spawn table");
+        if (sim->world.invasion_type == 3)
+            return UNIMP(sim, 62314, "pirate spawn table");
+        if (sim->world.invasion_type == 4)
+            return UNIMP(sim, 62330, "martian spawn table");
+        goto done;
+    }
     if (num50 == 244 && !sim->world.remix_world)
         return UNIMP(sim, 62377, "echo wall spawn table");
     if (!sim->world.npc_saved_bartender && sim->world.npc_downed_boss2
@@ -1364,11 +1393,40 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
     if (sim->world.slime_rain)
         return UNIMP(sim, 61411, "SlimeRainSpawns");
 
+    /* NPC.cs:61427 invasion spawn band. */
     if (sim->world.invasion_type > 0 && sim->world.invasion_delay == 0
         && sim->world.invasion_size > 0
         && ((double)p->position.y < sim->world.world_surface * 16.0 + (double)sh
-            || sim->world.remix_world))
-        return UNIMP(sim, 61427, "invasion spawn band");
+            || sim->world.remix_world)) {
+        int32_t num7 = 3000;
+        if ((double)p->position.x > sim->world.invasion_x * 16.0 - (double)num7
+            && (double)p->position.x < sim->world.invasion_x * 16.0 + (double)num7) {
+            flag6 = 1;
+        } else if (sim->world.invasion_x
+                       >= (double)(sim->world.max_tiles_x / 2 - 5)
+                   && sim->world.invasion_x
+                       <= (double)(sim->world.max_tiles_x / 2 + 5)) {
+            int32_t l;
+            int32_t n = sim->npc_count;
+            if (n > TR_TICK_SIM_NPC_CAP)
+                n = TR_TICK_SIM_NPC_CAP;
+            if (n > 200)
+                n = 200;
+            for (l = 0; l < n; l++) {
+                const tr_tick_npc_t *npc = &sim->npcs[l];
+                float dx;
+                if (!npc->town_npc)
+                    continue;
+                dx = p->position.x
+                    - (npc->position.x + (float)(npc->width / 2));
+                if (fabsf(dx) < (float)num7) {
+                    if (tr_rng_next_max(&sim->main_rand, 3, 61436u) != 0)
+                        flag6 = 1;
+                    break;
+                }
+            }
+        }
+    }
 
     if (zone_bit(p->zone2, 1) || zone_bit(p->zone2, 2)
         || zone_bit(p->zone2, 3) || zone_bit(p->zone2, 4))

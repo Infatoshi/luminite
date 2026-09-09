@@ -9,13 +9,6 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int phase_noop(tr_tick_sim_t *sim, int32_t slot)
-{
-    (void)sim;
-    (void)slot;
-    return TR_TICK_OK;
-}
-
 static int phase_time_wrap(tr_tick_sim_t *sim, int32_t slot)
 {
     (void)slot;
@@ -54,6 +47,12 @@ static int phase_spawn_npc_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_spawn_npc(sim, slot);
 }
 
+static int phase_invasion_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return tr_tick_phase_invasion(sim);
+}
+
 static const tr_tick_phase_info_t k_phases[] = {
     {"player", "player", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_PLAYERS,
      TR_TICK_PHASE_BODY, phase_player_wrap},
@@ -72,7 +71,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"time", "time", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_time_wrap},
     {"weather", "weather", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_weather_wrap},
     {"world", "world", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_world_wrap},
-    {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, phase_noop},
+    {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_invasion_wrap},
     {"player.UpdateBuffs", "player.UpdateBuffs", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_buffs},
     {"player.UpdateHairDyeDust", "player.UpdateHairDyeDust", TR_TICK_SLOT_REQUIRED,

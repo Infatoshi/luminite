@@ -8,6 +8,7 @@
 #include "terraria/tick_sim.h"
 
 int tr_tick_phase_world(tr_tick_sim_t *sim);
+int tr_tick_phase_invasion(tr_tick_sim_t *sim);
 int tr_world_update_world(tr_tick_sim_t *sim);
 
 int tr_liquid_update_liquid(tr_tick_sim_t *sim);

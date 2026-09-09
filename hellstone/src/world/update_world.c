@@ -557,6 +557,74 @@ int tr_tick_phase_world(tr_tick_sim_t *sim)
     return tr_world_update_world(sim);
 }
 
+/* Main.UpdateInvasion / UpdateInvasion_Inner Main.cs:55853-55930.
+ * SystemLoader.Pre/PostUpdateInvasions are empty with no mods.
+ * InvasionWarning is NewText + PlaySound: chatMonitor is unbound
+ * presentation, and TML SoundEngine.PlaySound is a no-op on dedServ. */
+int tr_tick_phase_invasion(tr_tick_sim_t *sim)
+{
+    double num;
+
+    if (!sim || !sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "invasion phase has no sim");
+    /* LuminiteTickPhases.InvokeInvasion: client skips. */
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    if (sim->world.invasion_type <= 0)
+        return TR_TICK_OK;
+
+    if (sim->world.invasion_size <= 0) {
+        if (sim->world.invasion_type == 1) {
+            /* NPC.SetEventFlagCleared(ref NPC.downedGoblins, 0)
+             * NPC.cs:60087. gameEventId 0 takes the default lantern arm
+             * NPC.cs:60098. netMode==2 SendData and
+             * AchievementsHelper.NotifyProgressionEvent are presentation. */
+            if (!sim->world.npc_downed_goblins)
+                sim->world.lantern_night_next_night_is_lantern_night = 1;
+            sim->world.npc_downed_goblins = 1;
+        } else if (sim->world.invasion_type == 2) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED frost invasion end Main.cs:%d",
+                                    55875);
+        } else if (sim->world.invasion_type == 3) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED pirate invasion end Main.cs:%d",
+                                    55879);
+        } else if (sim->world.invasion_type == 4) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED martian invasion end Main.cs:%d",
+                                    55883);
+        }
+        sim->world.invasion_type = 0;
+        sim->world.invasion_delay = 0;
+    }
+
+    if (sim->world.invasion_x == (double)sim->world.spawn_tile_x)
+        return TR_TICK_OK;
+
+    num = sim->world.desired_world_events_update_rate;
+    if (num < 0.0)
+        num = 0.0;
+
+    if (sim->world.invasion_x > (double)sim->world.spawn_tile_x) {
+        sim->world.invasion_x -= num;
+        if (sim->world.invasion_x <= (double)sim->world.spawn_tile_x)
+            sim->world.invasion_x = (double)sim->world.spawn_tile_x;
+        else if (num > 0.0f)
+            sim->world.invasion_warn--;
+    } else if (sim->world.invasion_x < (double)sim->world.spawn_tile_x) {
+        sim->world.invasion_x += num;
+        if (sim->world.invasion_x >= (double)sim->world.spawn_tile_x)
+            sim->world.invasion_x = (double)sim->world.spawn_tile_x;
+        else if (num > 0.0f)
+            sim->world.invasion_warn--;
+    }
+
+    if (sim->world.invasion_warn <= 0)
+        sim->world.invasion_warn = 3600;
+    return TR_TICK_OK;
+}
+
 /* libhellstone packs src/world sources without tick_sim. The strong
  * definition in tick_sim.c / tick_worldgen.c wins when the tick driver
  * is linked. */
