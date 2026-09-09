@@ -1201,5 +1201,12 @@ int tr_projectile_ai_style_187(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Types 983, 984, and 997 stay fail-closed.
  */
 int tr_projectile_ai_style_190(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+ * VanillaAI dispatch for aiStyle 191 (True Night's Edge swing).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=191
+ * method=AI_191_TrueNightsEdge. Projectile.cs 28807-28809 and body
+ * 29446-29598. This lane names True Night's Edge (973) and Terra Blade
+ * shot (985).
+int tr_projectile_ai_style_191(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_191_kill_visuals(tr_tick_sim_t *sim,
 
 #endif
