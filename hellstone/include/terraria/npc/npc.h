@@ -57,6 +57,9 @@
  * aiStyle 50 spores (types 261, 265). Lane npc_style51 owns
  * aiStyle 51 Plantera (type 262). Lane npc_style56 owns
  * aiStyle 56 dungeon spirit (type 288). Lane npc_style62 owns
+ * aiStyle 50 spores (types 261, 265). Lane npc_style56 owns
+ * aiStyle 56 dungeon spirit (type 288). Lane npc_style59 owns
+ * aiStyle 59 Pumpking scythe (type 328). Lane npc_style62 owns
  * aiStyle 62 Elf Copter (type 347). Lane npc_style63 owns
  * aiStyle 63 Flocko (type 352). Lane npc_style64 owns
  * aiStyle 64 fireflies (types 355, 358, 654, 677). Lane npc_style65
@@ -235,6 +238,7 @@ int tr_npc_style58_supported_type(int32_t type);
 int tr_npc_style60_supported_type(int32_t type);
 
 int tr_npc_style61_supported_type(int32_t type);
+int tr_npc_style59_supported_type(int32_t type);
 
 int tr_npc_style62_supported_type(int32_t type);
 
@@ -458,6 +462,7 @@ int tr_npc_find_frame_style56(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style58(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style59(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style62(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
