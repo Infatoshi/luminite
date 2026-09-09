@@ -1,0 +1,674 @@
+/* Player wing flight block inside Player.Update.
+ * Oracle: Player.cs:18387 WingMovement, 23880 WingAirLogicTweaks,
+ * 24019 WingFrame, 24719 WingAirVisuals, 22090-22347 / 22772-22789
+ * Update bookkeeping. Stats: WingStatsInitializer.cs:11.
+ *
+ * Isolated type-B phases player.Wings (Update-inline block) and
+ * player.WingMovement (the method). Full Player.Update still returns at
+ * UpdateBiomes (Player.cs:14188); this block is not reached from phase
+ * player. Dust.NewDust screen-culls / netMode 2 before RNG (Dust.cs:158).
+ * SoundEngine.PlaySound returns before work under Main.dedServ
+ * (SoundEngine.cs:87). ItemLoader wing hooks are no-ops without mods.
+ */
+
+#include "terraria/player/player.h"
+
+#include <string.h>
+
+typedef struct {
+    int32_t fly_time;
+    float acc_run_speed_override;
+    float acc_run_acceleration_mult;
+    uint8_t has_down_hover;
+    float down_hover_speed_override;
+    float down_hover_acceleration_mult;
+} tr_wing_stats_t;
+
+enum { TR_WING_STATS_COUNT = 47 };
+
+static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
+{
+    if (!sim || !out)
+        return TR_TICK_ERR_ARG;
+    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "slot %d is out of range for player", (int)slot);
+    *out = &sim->players[slot];
+    return TR_TICK_OK;
+}
+
+static int trying_to_hover_up(const tr_tick_player_t *p)
+{
+    /* Player.TryingToHoverUp Player.cs:2740. */
+    return p->control_up || p->try_keeping_hovering_up;
+}
+
+static int trying_to_hover_down(const tr_tick_player_t *p)
+{
+    /* Player.TryingToHoverDown Player.cs:2749. */
+    return p->control_down || p->try_keeping_hovering_down;
+}
+
+static void wing_stats_zero(tr_wing_stats_t *s)
+{
+    memset(s, 0, sizeof(*s));
+}
+
+static void wing_stats_basic(tr_wing_stats_t *s, int32_t fly, float speed)
+{
+    /* WingStats ctor defaults: accel 1, no hover, hoverSpeed -1, hoverAccel 1.
+     * WingStats.cs:45. */
+    s->fly_time = fly;
+    s->acc_run_speed_override = speed;
+    s->acc_run_acceleration_mult = 1.0f;
+    s->has_down_hover = 0;
+    s->down_hover_speed_override = -1.0f;
+    s->down_hover_acceleration_mult = 1.0f;
+}
+
+static void get_wing_stats(int32_t wing_id, tr_wing_stats_t *s)
+{
+    /* Player.GetWingStats Player.cs:11869. ArmorIDs.Wing.Sets.Stats from
+     * WingStatsInitializer.Load WingStatsInitializer.cs:11-61. Unassigned
+     * slots are default(WingStats) = zeros. */
+    wing_stats_zero(s);
+    if (wing_id <= 0 || wing_id >= TR_WING_STATS_COUNT)
+        return;
+    switch (wing_id) {
+    case 46:
+        wing_stats_basic(s, 25, 3.0f);
+        return;
+    case 1:
+    case 2:
+        wing_stats_basic(s, 100, 6.25f);
+        return;
+    case 25:
+    case 7:
+    case 6:
+    case 10:
+        wing_stats_basic(s, 130, 6.75f);
+        return;
+    case 4:
+        wing_stats_basic(s, 150, 6.5f);
+        return;
+    case 15:
+    case 5:
+    case 14:
+    case 9:
+    case 13:
+        wing_stats_basic(s, 160, 7.5f);
+        return;
+    case 11:
+    case 8:
+    case 27:
+    case 24:
+        wing_stats_basic(s, 170, 7.5f);
+        return;
+    case 22:
+        s->fly_time = 170;
+        s->acc_run_speed_override = 6.5f;
+        s->acc_run_acceleration_mult = 1.0f;
+        s->has_down_hover = 1;
+        s->down_hover_speed_override = 10.0f;
+        s->down_hover_acceleration_mult = 10.0f;
+        return;
+    case 21:
+    case 20:
+    case 12:
+    case 23:
+        wing_stats_basic(s, 180, 7.5f);
+        return;
+    case 26:
+        s->fly_time = 180;
+        s->acc_run_speed_override = 8.0f;
+        s->acc_run_acceleration_mult = 2.0f;
+        s->has_down_hover = 0;
+        s->down_hover_speed_override = -1.0f;
+        s->down_hover_acceleration_mult = 1.0f;
+        return;
+    case 45:
+        s->fly_time = 180;
+        s->acc_run_speed_override = 8.0f;
+        s->acc_run_acceleration_mult = 4.5f;
+        s->has_down_hover = 1;
+        s->down_hover_speed_override = 16.0f;
+        s->down_hover_acceleration_mult = 16.0f;
+        return;
+    case 37:
+        s->fly_time = 150;
+        s->acc_run_speed_override = 7.0f;
+        s->acc_run_acceleration_mult = 2.5f;
+        s->has_down_hover = 1;
+        s->down_hover_speed_override = 12.0f;
+        s->down_hover_acceleration_mult = 12.0f;
+        return;
+    case 44:
+        s->fly_time = 150;
+        s->acc_run_speed_override = 8.0f;
+        s->acc_run_acceleration_mult = 2.0f;
+        s->has_down_hover = 0;
+        s->down_hover_speed_override = -1.0f;
+        s->down_hover_acceleration_mult = 1.0f;
+        return;
+    case 29:
+    case 32:
+        s->fly_time = 180;
+        s->acc_run_speed_override = 9.0f;
+        s->acc_run_acceleration_mult = 2.5f;
+        s->has_down_hover = 0;
+        s->down_hover_speed_override = -1.0f;
+        s->down_hover_acceleration_mult = 1.0f;
+        return;
+    case 30:
+    case 31:
+        s->fly_time = 180;
+        s->acc_run_speed_override = 6.5f;
+        s->acc_run_acceleration_mult = 1.5f;
+        s->has_down_hover = 1;
+        s->down_hover_speed_override = 12.0f;
+        s->down_hover_acceleration_mult = 12.0f;
+        return;
+    case 3:
+    case 16:
+    case 17:
+    case 18:
+    case 19:
+    case 28:
+    case 33:
+    case 34:
+    case 35:
+    case 36:
+    case 38:
+    case 39:
+    case 40:
+    case 41:
+    case 42:
+    case 43:
+        wing_stats_basic(s, 150, 7.0f);
+        return;
+    default:
+        return;
+    }
+}
+
+static void wing_air_logic_tweaks(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    tr_wing_stats_t st;
+    int flag;
+
+    /* Player.WingAirLogicTweaks Player.cs:23880. */
+    if (p->wings_logic < 1)
+        return;
+    get_wing_stats(p->wings_logic, &st);
+    flag = trying_to_hover_down(p) && p->control_jump && p->wing_time > 0.0f;
+    if (st.has_down_hover && flag) {
+        if (st.down_hover_speed_override != -1.0f)
+            p->acc_run_speed = st.down_hover_speed_override;
+        p->run_acceleration *= st.down_hover_acceleration_mult;
+    } else {
+        if (st.acc_run_speed_override != -1.0f
+            && st.acc_run_speed_override > p->acc_run_speed)
+            p->acc_run_speed = st.acc_run_speed_override;
+        p->run_acceleration *= st.acc_run_acceleration_mult;
+    }
+    if (p->wings_logic == 45 && (float)p->time_since_last_dash_started >= 60.0f)
+        p->run_slowdown *= 6.0f;
+    /* ItemLoader.HorizontalWingSpeeds: vanilla EquipTexture is null. */
+    (void)sim;
+}
+
+static int wing_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    float num;
+    float num2;
+    float num3;
+    float num4;
+    float num5;
+    float jump_speed;
+
+    /* Player.WingMovement Player.cs:18387. */
+    jump_speed = sim->world.player_jump_speed;
+    if (p->wings_logic == 4 && trying_to_hover_up(p)) {
+        p->velocity.y -= 0.2f * p->grav_dir;
+        if (p->grav_dir == 1.0f) {
+            if (p->velocity.y > 0.0f)
+                p->velocity.y -= 1.0f;
+            else if (p->velocity.y > 0.0f - jump_speed)
+                p->velocity.y -= 0.2f;
+            if (p->velocity.y < (0.0f - jump_speed) * 3.0f)
+                p->velocity.y = (0.0f - jump_speed) * 3.0f;
+        } else {
+            if (p->velocity.y < 0.0f)
+                p->velocity.y += 1.0f;
+            else if (p->velocity.y < jump_speed)
+                p->velocity.y += 0.2f;
+            if (p->velocity.y > jump_speed * 3.0f)
+                p->velocity.y = jump_speed * 3.0f;
+        }
+        p->wing_time -= 2.0f;
+    } else {
+        num = 0.1f;
+        num2 = 0.5f;
+        num3 = 1.5f;
+        num4 = 0.5f;
+        num5 = 0.1f;
+        if (p->wings_logic == 26) {
+            num2 = 0.75f;
+            num5 = 0.15f;
+            num4 = 1.0f;
+            num3 = 2.5f;
+            num = 0.125f;
+        }
+        if (p->wings_logic == 8 || p->wings_logic == 11 || p->wings_logic == 24
+            || p->wings_logic == 27 || p->wings_logic == 22)
+            num3 = 1.66f;
+        if (p->wings_logic == 21 || p->wings_logic == 12 || p->wings_logic == 20
+            || p->wings_logic == 23)
+            num3 = 1.805f;
+        if (p->wings_logic == 37) {
+            num2 = 0.75f;
+            num5 = 0.15f;
+            num4 = 1.0f;
+            num3 = 2.5f;
+            num = 0.125f;
+        }
+        if (p->wings_logic == 44) {
+            num2 = 0.85f;
+            num5 = 0.15f;
+            num4 = 1.0f;
+            num3 = 2.75f;
+            num = 0.125f;
+            if (trying_to_hover_up(p)) {
+                p->velocity.y -= 0.4f * p->grav_dir;
+                if (p->grav_dir == 1.0f) {
+                    if (p->velocity.y > 0.0f)
+                        p->velocity.y -= 1.0f;
+                    else if (p->velocity.y > 0.0f - jump_speed)
+                        p->velocity.y -= 0.2f;
+                    if (p->velocity.y < (0.0f - jump_speed) * 3.0f)
+                        p->velocity.y = (0.0f - jump_speed) * 3.0f;
+                } else {
+                    if (p->velocity.y < 0.0f)
+                        p->velocity.y += 1.0f;
+                    else if (p->velocity.y < jump_speed)
+                        p->velocity.y += 0.2f;
+                    if (p->velocity.y > jump_speed * 3.0f)
+                        p->velocity.y = jump_speed * 3.0f;
+                }
+            }
+            if (trying_to_hover_down(p) && !p->control_jump && p->velocity.y != 0.0f)
+                p->velocity.y += 0.4f;
+        }
+        if (p->wings_logic == 45) {
+            num2 = 0.95f;
+            num5 = 0.15f;
+            num4 = 1.0f;
+            num3 = 4.5f;
+            if (trying_to_hover_up(p)) {
+                p->velocity.y -= 0.4f * p->grav_dir;
+                if (p->grav_dir == 1.0f) {
+                    if (p->velocity.y > 0.0f)
+                        p->velocity.y -= 1.0f;
+                    else if (p->velocity.y > 0.0f - jump_speed)
+                        p->velocity.y -= 0.2f;
+                    if (p->velocity.y < (0.0f - jump_speed) * 3.0f)
+                        p->velocity.y = (0.0f - jump_speed) * 3.0f;
+                } else {
+                    if (p->velocity.y < 0.0f)
+                        p->velocity.y += 1.0f;
+                    else if (p->velocity.y < jump_speed)
+                        p->velocity.y += 0.2f;
+                    if (p->velocity.y > jump_speed * 3.0f)
+                        p->velocity.y = jump_speed * 3.0f;
+                }
+            }
+            if (trying_to_hover_down(p) && !p->control_jump && p->velocity.y != 0.0f)
+                p->velocity.y += 0.4f;
+        }
+        if (p->wings_logic == 29 || p->wings_logic == 32) {
+            num2 = 0.85f;
+            num5 = 0.15f;
+            num4 = 1.0f;
+            num3 = 3.0f;
+            num = 0.135f;
+        }
+        if (p->wings_logic == 30 || p->wings_logic == 31) {
+            num4 = 1.0f;
+            num3 = 2.45f;
+            if (!trying_to_hover_down(p))
+                num = 0.15f;
+        }
+        /* ItemLoader.VerticalWingSpeeds Player.cs:18519. Vanilla no-op. */
+
+        p->velocity.y -= num * p->grav_dir;
+        if (p->grav_dir == 1.0f) {
+            if (p->velocity.y > 0.0f)
+                p->velocity.y -= num2;
+            else if (p->velocity.y > (0.0f - jump_speed) * num4)
+                p->velocity.y -= num5;
+            if (p->velocity.y < (0.0f - jump_speed) * num3)
+                p->velocity.y = (0.0f - jump_speed) * num3;
+        } else {
+            if (p->velocity.y < 0.0f)
+                p->velocity.y += num2;
+            else if (p->velocity.y < jump_speed * num4)
+                p->velocity.y += num5;
+            if (p->velocity.y > jump_speed * num3)
+                p->velocity.y = jump_speed * num3;
+        }
+
+        if ((p->wings_logic == 22 || p->wings_logic == 28 || p->wings_logic == 30
+             || p->wings_logic == 31 || p->wings_logic == 37
+             || p->wings_logic == 45)
+            && trying_to_hover_down(p) && !p->control_left && !p->control_right)
+            p->wing_time -= 0.5f;
+        else
+            p->wing_time -= 1.0f;
+    }
+
+    if (p->empress_brooch && p->wing_time != 0.0f)
+        p->wing_time = (float)p->wing_time_max;
+    return TR_TICK_OK;
+}
+
+static int wing_air_visuals(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    /* Player.WingAirVisuals Player.cs:24719. Dust draws Main.rand. Types
+     * 2 (Angel), 15 (Bee), 22 (Hoverboard) take no branch and return at
+     * wings != 31 (Player.cs:24870). */
+    if (p->wings == 10 || p->wings == 34 || p->wings == 9 || p->wings == 6
+        || p->wings == 5 || p->wings == 26 || p->wings == 37 || p->wings == 29
+        || p->wings == 31)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED WingAirVisuals wings=%d Player.cs:24722",
+                                (int)p->wings);
+    return TR_TICK_OK;
+}
+
+static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
+{
+    int num27;
+    int num28;
+    int num29;
+    int num4;
+    int num5;
+    int num6;
+    int num7;
+
+    /* Player.WingFrame Player.cs:24019. isCustomWings is false without mods. */
+    if (p->wings == 4 || p->wings == 28 || p->wings == 12 || p->wings == 24
+        || p->wings == 30 || p->wings == 45 || p->wings == 44 || p->wings == 39
+        || p->wings == 33 || p->wings == 38)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED WingFrame wings=%d Player.cs:24022",
+                                (int)p->wings);
+
+    if (p->wings == 22) {
+        /* Player.cs:24091. Lighting.AddLight is presentation. */
+        if (!p->control_jump) {
+            p->wing_frame = 0;
+            p->wing_frame_counter = 0;
+        } else if (p->wing_time > 0.0f) {
+            if (trying_to_hover_down(p)) {
+                if (p->velocity.x != 0.0f) {
+                    p->wing_frame_counter++;
+                    num4 = 2;
+                    if (p->wing_frame_counter < num4) {
+                        p->wing_frame = 1;
+                        return TR_TICK_OK;
+                    }
+                    if (p->wing_frame_counter < num4 * 2) {
+                        p->wing_frame = 2;
+                        return TR_TICK_OK;
+                    }
+                    if (p->wing_frame_counter < num4 * 3) {
+                        p->wing_frame = 3;
+                        return TR_TICK_OK;
+                    }
+                    if (p->wing_frame_counter < num4 * 4 - 1) {
+                        p->wing_frame = 2;
+                        return TR_TICK_OK;
+                    }
+                    p->wing_frame = 2;
+                    p->wing_frame_counter = 0;
+                } else {
+                    p->wing_frame_counter++;
+                    num5 = 6;
+                    if (p->wing_frame_counter < num5) {
+                        p->wing_frame = 4;
+                        return TR_TICK_OK;
+                    }
+                    if (p->wing_frame_counter < num5 * 2) {
+                        p->wing_frame = 5;
+                        return TR_TICK_OK;
+                    }
+                    if (p->wing_frame_counter < num5 * 3 - 1) {
+                        p->wing_frame = 4;
+                        return TR_TICK_OK;
+                    }
+                    p->wing_frame = 4;
+                    p->wing_frame_counter = 0;
+                }
+            } else {
+                p->wing_frame_counter++;
+                num6 = 2;
+                if (p->wing_frame_counter < num6) {
+                    p->wing_frame = 4;
+                    return TR_TICK_OK;
+                }
+                if (p->wing_frame_counter < num6 * 2) {
+                    p->wing_frame = 5;
+                    return TR_TICK_OK;
+                }
+                if (p->wing_frame_counter < num6 * 3) {
+                    p->wing_frame = 6;
+                    return TR_TICK_OK;
+                }
+                if (p->wing_frame_counter < num6 * 4 - 1) {
+                    p->wing_frame = 5;
+                    return TR_TICK_OK;
+                }
+                p->wing_frame = 5;
+                p->wing_frame_counter = 0;
+            }
+        } else {
+            p->wing_frame_counter++;
+            num7 = 6;
+            if (p->wing_frame_counter < num7) {
+                p->wing_frame = 4;
+                return TR_TICK_OK;
+            }
+            if (p->wing_frame_counter < num7 * 2) {
+                p->wing_frame = 5;
+                return TR_TICK_OK;
+            }
+            if (p->wing_frame_counter < num7 * 3 - 1) {
+                p->wing_frame = 4;
+                return TR_TICK_OK;
+            }
+            p->wing_frame = 4;
+            p->wing_frame_counter = 0;
+        }
+        return TR_TICK_OK;
+    }
+
+    num27 = 4;
+    num28 = 4;
+    num29 = 0;
+    if (p->wings == 43) {
+        num28 = 7;
+        num29 = 1;
+        num27 = 3;
+    }
+    if (p->wings == 32)
+        num27 = 3;
+    if (wing_flap || p->jump > 0) {
+        p->wing_frame_counter++;
+        if (p->wing_frame_counter > num27) {
+            p->wing_frame++;
+            p->wing_frame_counter = 0;
+            if (p->wing_frame >= num28)
+                p->wing_frame = num29;
+        }
+    } else if (p->velocity.y != 0.0f) {
+        p->wing_frame = 1;
+        if (p->wings == 32)
+            p->wing_frame = 3;
+        if (p->wings == 43) {
+            p->wing_frame = 2;
+            if (/* ShouldFloatInWater && wet */ 0)
+                p->wing_frame = 0;
+        }
+        if (p->wings == 29)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED WingFrame wings=29 Dust Player.cs:24687");
+    } else {
+        p->wing_frame = 0;
+    }
+    return TR_TICK_OK;
+}
+
+static void flap_sound(tr_tick_player_t *p, int flag21)
+{
+    int flag22;
+
+    /* Player.cs:22351. PlaySound is skipped under Main.dedServ
+     * (SoundEngine.cs:87). flapSound still writes. */
+    if (!(flag21 && p->wings != 4 && p->wings != 22 && p->wings != 0
+          && p->wings != 24 && p->wings != 28 && p->wings != 30
+          && p->wings != 33 && p->wings != 45))
+        return;
+    flag22 = p->wing_frame == 3;
+    if (p->wings == 43 || p->wings == 44)
+        flag22 = p->wing_frame == 4;
+    if (flag22)
+        p->flap_sound = 1;
+    else
+        p->flap_sound = 0;
+}
+
+static void hover_fall(tr_tick_player_t *p)
+{
+    float num71;
+
+    /* Player.cs:22772. mount.Active wingFrame=0 is fail-closed by caller. */
+    if ((p->wings_logic == 22 || p->wings_logic == 28 || p->wings_logic == 30
+         || p->wings_logic == 31 || p->wings_logic == 33 || p->wings_logic == 35
+         || p->wings_logic == 37 || p->wings_logic == 45)
+        && trying_to_hover_down(p) && p->control_jump && p->wing_time > 0.0f
+        && !p->merman) {
+        num71 = 0.9f;
+        if (p->wings_logic == 45)
+            num71 = 0.8f;
+        p->velocity.y *= num71;
+        if (p->velocity.y > -2.0f && p->velocity.y < 1.0f)
+            p->velocity.y = 1.0e-5f;
+    }
+    if (p->wings_logic == 37 && trying_to_hover_down(p) && p->control_jump
+        && p->wing_time > 0.0f && !p->merman) {
+        p->velocity.y *= 0.92f;
+        if (p->velocity.y > -2.0f && p->velocity.y < 1.0f)
+            p->velocity.y = 1.0e-5f;
+    }
+}
+
+static int hover_flag21(const tr_tick_player_t *p)
+{
+    return (p->wings_logic == 22 || p->wings_logic == 28 || p->wings_logic == 30
+            || p->wings_logic == 32 || p->wings_logic == 29
+            || p->wings_logic == 33 || p->wings_logic == 35
+            || p->wings_logic == 37 || p->wings_logic == 45)
+        && p->control_jump && trying_to_hover_down(p) && p->wing_time > 0.0f;
+}
+
+int tr_player_wing_movement(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return wing_movement(sim, p);
+}
+
+int tr_player_wings(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p = NULL;
+    int rc;
+    int flag21;
+    int is_custom;
+
+    rc = require_slot(sim, slot, &p);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    /* Isolated Update wing block. Pulley takes the other arm at
+     * Player.cs:22035. Grapple/tongue take the other arm at 22089. */
+    if (p->pulley)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED pulley wings Player.cs:22035");
+    if (p->tongued)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED tongued wings Player.cs:22089");
+    if (p->mount.active)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED mount.Active wings Player.cs:22090");
+    if (p->merman)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED merman wings Player.cs:22090");
+    if (p->frozen || p->webbed || p->stoned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED frozen/webbed/stoned wings Player.cs:22321");
+
+    /* Player.cs:22090. */
+    if (p->wings_logic > 0 && p->velocity.y != 0.0f)
+        wing_air_logic_tweaks(sim, p);
+
+    /* Player.cs:22290. */
+    if (p->wings_logic == 0)
+        p->wing_time = 0.0f;
+
+    /* Player.cs:22309. mount.ResetFlightTime with !_active sets _flyTime=0
+     * (Mount.cs:4005). */
+    if (((p->velocity.y == 0.0f || p->sliding) && p->release_jump)
+        || (p->auto_jump && p->just_jumped)) {
+        p->mount.fly_time = 0;
+        p->wing_time = (float)p->wing_time_max;
+    }
+
+    flag21 = 0;
+    if (p->wings_logic > 0 && p->control_jump && p->wing_time > 0.0f
+        && p->jump == 0 && p->velocity.y != 0.0f)
+        flag21 = 1;
+    if (hover_flag21(p))
+        flag21 = 1;
+
+    /* ItemLoader.WingUpdate Player.cs:22333. Vanilla returns false. */
+    is_custom = 0;
+    if (flag21) {
+        rc = wing_air_visuals(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = wing_movement(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+
+    rc = wing_frame(sim, p, flag21);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    if (p->wings_logic > 0 && p->rocket_boots != 0 && p->velocity.y != 0.0f
+        && p->rocket_time != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED rocket-wing time Player.cs:22340");
+
+    if (is_custom)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED isCustomWings Player.cs:22350");
+    flap_sound(p, flag21);
+
+    hover_fall(p);
+    return TR_TICK_OK;
+}
