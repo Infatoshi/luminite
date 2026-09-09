@@ -8,6 +8,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/player/fishing.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
@@ -886,9 +887,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED HeightOffsetHitboxCenter stool Player.cs:2244");
     /* PlayerInput.ShouldFastUseItem is false on the dedicated step. */
-    if (item->fishing_pole > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED fishing cursor icon Player.cs:35571");
+    if (item->fishing_pole > 0) {
+        int frc = tr_player_fishing_cursor_icon(sim, p, item);
+        if (frc != TR_TICK_OK)
+            return frc;
+    }
     if (item->type == 779 || item->type == 5134)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ammo cursor icon Player.cs:35580");
@@ -924,9 +927,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return rc;
     if (auto_reuse)
         p->release_use_item = 1;
-    if (item->fishing_pole > 0 || tr_item_sets_is_akite(item->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HackHoldStyles Player.cs:43210");
+    {
+        int frc = tr_player_fishing_hack_hold_styles(sim, p, item);
+        if (frc != TR_TICK_OK)
+            return frc;
+    }
     if (p->item_animation < 0)
         p->item_animation = 0;
     if (p->item_time < 0)
@@ -1016,6 +1021,10 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     } else if (p->is_petting_animal) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ApplyHoldStyle petting Player.cs:41487");
+    } else if (item2->hold_style != 0) {
+        int frc = tr_player_fishing_apply_hold_style(sim, p, item2, mount_offset);
+        if (frc != TR_TICK_OK)
+            return frc;
     }
     if (!p->just_dropped_an_item) {
         rc = emit_held_item_light(sim, p, item);

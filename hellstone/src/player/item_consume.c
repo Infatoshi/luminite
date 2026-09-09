@@ -7,6 +7,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/player/fishing.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
@@ -266,9 +267,11 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->chlorophyte_extractinator_consumable)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse extractinator Player.cs:42858");
-    if (it->fishing_pole > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse fishing Player.cs:42864");
+    if (it->fishing_pole > 0) {
+        rc = tr_player_fishing_item_check_bobbers(sim, p, flag, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (tr_item_sets_has_aprojectile_that_has_ausability_check(it->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse usability proj Player.cs:42867");

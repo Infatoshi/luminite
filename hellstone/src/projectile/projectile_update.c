@@ -6,6 +6,7 @@
 
 #include "terraria/projectile/projectile.h"
 
+#include "terraria/player/fishing.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tile_collision.h"
 #include "terraria/item/item.h"
@@ -261,6 +262,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_058(sim, proj);
     if (proj->ai_style == 59)
         return tr_projectile_ai_style_059(sim, proj);
+    if (proj->ai_style == 61)
+        return tr_player_fishing_bobber_ai(sim, proj);
     if (proj->ai_style == 62)
         return tr_projectile_ai_style_062(sim, proj);
     if (proj->ai_style == 63)
@@ -3063,6 +3066,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style182_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 933 has no Kill visual body. */
+    } else if (proj->bobber || proj->ai_style == 61) {
+        /* Projectile.cs 51702. PlaySound/PopupText skipped under dedServ. */
+        rc = tr_player_fishing_bobber_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -3245,7 +3254,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style182_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)
                    && !tr_projectile_style165_supported_type(proj->type)
-                   && !tr_projectile_style170_supported_type(proj->type)) {
+                   && !tr_projectile_style170_supported_type(proj->type)
+                   && !proj->bobber) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -4464,8 +4474,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
-            } else if (proj->ai_style == 61
-                       || proj->ai_style == 69 || proj->ai_style == 109) {
+            } else if (proj->ai_style == 61) {
+                rc = tr_player_fishing_bobber_on_tile_collide(sim, proj,
+                                                              last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->ai_style == 69 || proj->ai_style == 109) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);
