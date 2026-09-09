@@ -222,7 +222,8 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010
 	src/projectile/ai_style_195.c \
 	src/projectile/ai_style_170.c \
 	src/projectile/projectile_new.c src/projectile/projectile_shell.c
-TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
+TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/collision/tile_collision.c \
+	src/worldgen/tile_query.c \
 	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c \
 	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
@@ -414,6 +415,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-wiring-mech.mk
 -include tick/projectile-update.mk
 -include tick/projectile-shell.mk
+-include tick/projectile-tile-collide.mk
 -include tick/proj-style1.mk
 -include tick/proj-style2.mk
 -include tick/proj-style3.mk

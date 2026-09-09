@@ -7,6 +7,7 @@
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/tile_collision.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
@@ -3795,16 +3796,14 @@ static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                              tr_vec2_t *vector2, int32_t num2, int32_t num3,
                              int *flag)
 {
-    tr_collision_ctx_t ctx;
     tr_vec2_t vel;
     tr_vec4_t slope;
     tr_tick_vec2_t vector7;
 
-    fill_ctx(sim, &ctx);
     vel.x = proj->velocity.x;
     vel.y = proj->velocity.y;
-    slope = tr_collision_slope_collision(&ctx, *vector2, vel, num2, num3,
-                                         0.0f, 1);
+    slope = tr_tick_slope_collision(sim, *vector2, vel, num2, num3,
+                                    0.0f, 1);
     vector7.x = proj->position.x - vector2->x;
     vector7.y = proj->position.y - vector2->y;
     if (proj->ai_style == 137) {
@@ -3865,7 +3864,6 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     tr_vec2_t vector2;
     int32_t num2;
     int32_t num3;
-    tr_collision_ctx_t ctx;
     tr_vec2_t vel;
     tr_vec2_t clipped;
 
@@ -4046,27 +4044,22 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->ai_style == 10) {
             /* Projectile.cs 13865-13869. Style 10 uses TileCollision only;
              * no SlopeCollision and no wet/stepped path. */
-            fill_ctx(sim, &ctx);
             vel.x = proj->velocity.x;
             vel.y = proj->velocity.y;
-            clipped = tr_collision_tile_collision(&ctx, vector2, vel, num2,
-                                                  num3, flag6, flag6, 1);
+            clipped = tr_tick_tile_collision(sim, vector2, vel, num2,
+                                             num3, flag6, flag6, 1);
             proj->velocity.x = clipped.x;
             proj->velocity.y = clipped.y;
-            /* Collision.TileCollision writes static down/up. Collision.cs 1512. */
-            sim->world.collision_down = ctx.down ? 1 : 0;
-            sim->world.collision_up = ctx.up ? 1 : 0;
             if (proj->type >= 411 && proj->type <= 414) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented AnyCollisionWithSpecificTiles Projectile.cs 13868");
             }
         } else if (proj->wet) {
             tr_tick_vec2_t before = proj->velocity;
-            fill_ctx(sim, &ctx);
             vel.x = proj->velocity.x;
             vel.y = proj->velocity.y;
-            clipped = tr_collision_tile_collision(&ctx, vector2, vel, num2, num3,
-                                                  flag6, flag6, 1);
+            clipped = tr_tick_tile_collision(sim, vector2, vel, num2, num3,
+                                             flag6, flag6, 1);
             proj->velocity.x = clipped.x;
             proj->velocity.y = clipped.y;
             if (proj->shimmer_wet) {
@@ -4102,11 +4095,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 float num6;
                 int num7;
 
-                fill_ctx(sim, &ctx);
                 vel.x = proj->velocity.x;
                 vel.y = proj->velocity.y;
-                clipped = tr_collision_tile_collision(&ctx, vector2, vel, num2,
-                                                      num3, flag6, flag6, 1);
+                clipped = tr_tick_tile_collision(sim, vector2, vel, num2,
+                                                 num3, flag6, flag6, 1);
                 num5 = vec_len(proj->velocity);
                 num6 = (float)num4;
                 vector9 = vec_safe_norm(proj->velocity);
@@ -4130,10 +4122,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     num5 -= num8;
                     vector11.x = vector9.x * num8;
                     vector11.y = vector9.y * num8;
-                    fill_ctx(sim, &ctx);
-                    vector12 = tr_collision_tile_collision(&ctx, vector2, vector11,
-                                                           num2, num3, flag6, flag6,
-                                                           1);
+                    vector12 = tr_tick_tile_collision(sim, vector2, vector11,
+                                                      num2, num3, flag6, flag6,
+                                                      1);
                     vector2.x += vector12.x;
                     vector2.y += vector12.y;
                     proj->velocity.x = vector12.x;
@@ -4171,11 +4162,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                         return rc;
                 }
             } else {
-                fill_ctx(sim, &ctx);
                 vel.x = proj->velocity.x;
                 vel.y = proj->velocity.y;
-                clipped = tr_collision_tile_collision(&ctx, vector2, vel, num2,
-                                                      num3, flag6, flag6, 1);
+                clipped = tr_tick_tile_collision(sim, vector2, vel, num2,
+                                                 num3, flag6, flag6, 1);
                 proj->velocity.x = clipped.x;
                 proj->velocity.y = clipped.y;
                 if (!(proj_type_ok(proj->type)
@@ -4543,13 +4533,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->type == 317 || proj->type == 387 || proj->type == 388
             || proj->type == 533 || proj->type == 759)
             fall = 1;
-        fill_ctx(sim, &ctx);
         ppos.x = proj->position.x;
         ppos.y = proj->position.y;
         pvel.x = proj->velocity.x;
         pvel.y = proj->velocity.y;
-        slope = tr_collision_slope_collision(&ctx, ppos, pvel, proj->width,
-                                             proj->height, 0.0f, fall);
+        slope = tr_tick_slope_collision(sim, ppos, pvel, proj->width,
+                                        proj->height, 0.0f, fall);
         proj->position.x = slope.x;
         proj->position.y = slope.y;
         proj->velocity.x = slope.z;
@@ -4694,7 +4683,6 @@ static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
 static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    tr_collision_ctx_t ctx;
     tr_vec2_t pos;
     int flag;
     int flag2;
@@ -4705,15 +4693,13 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     pos.x = proj->position.x;
     pos.y = proj->position.y;
-    fill_ctx(sim, &ctx);
-    flag = tr_collision_lava_collision(&ctx, pos, proj->width, proj->height);
-    fill_ctx(sim, &ctx);
-    flag2 = tr_collision_wet_collision(&ctx, pos, proj->width, proj->height);
+    flag = tr_tick_lava_collision(sim, pos, proj->width, proj->height);
+    flag2 = tr_tick_wet_collision(sim, pos, proj->width, proj->height);
     if (flag)
         proj->lava_wet = 1;
-    if (ctx.honey)
+    if (sim->world.collision_honey)
         proj->honey_wet = 1;
-    if (ctx.shimmer)
+    if (sim->world.collision_shimmer)
         proj->shimmer_wet = 1;
     if (proj->wet && !proj->lava_wet) {
         if (proj->type == 85 || proj->type == 15 || proj->type == 188) {
