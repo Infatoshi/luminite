@@ -264,24 +264,8 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
 static int del_buff(tr_tick_player_t *p, int32_t b)
 {
-    int32_t i;
-    int32_t num;
-
-    /* Player.DelBuff Player.cs 3850. */
-    p->buff_time[b] = 0;
-    p->buff_type[b] = 0;
-    num = 0;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
-        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
-            if (num < i) {
-                p->buff_time[num] = p->buff_time[i];
-                p->buff_type[num] = p->buff_type[i];
-                p->buff_time[i] = 0;
-                p->buff_type[i] = 0;
-            }
-            num++;
-        }
-    }
+    /* Player.DelBuff is owned by debuffs.c. */
+    tr_player_del_buff(p, b);
     return TR_TICK_OK;
 }
 

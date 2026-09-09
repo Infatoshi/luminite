@@ -25,12 +25,14 @@ static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out
     return TR_TICK_OK;
 }
 
-static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
+static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
 {
     int32_t type;
+    int32_t idx;
     int row;
 
-    type = p->buff_type[j];
+    idx = *j;
+    type = p->buff_type[idx];
     row = tr_buff_find(type);
     if (row < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -57,7 +59,7 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
                           tr_buff_sets_basic_mount_data_face_left(row) ? 1 : 0);
         if (rc != TR_TICK_OK)
             return rc;
-        p->buff_time[j] = 10;
+        p->buff_time[idx] = 10;
         return TR_TICK_OK;
     }
 
@@ -74,18 +76,6 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
         /* Mana Regeneration Player.cs:8193. */
         p->mana_regen_buff = 1;
         return TR_TICK_OK;
-    case 20:
-        /* Poisoned Player.cs:9567. */
-        p->poisoned = 1;
-        return TR_TICK_OK;
-    case 21:
-        /* Potion Sickness Player.cs:9570. */
-        p->potion_delay = p->buff_time[j];
-        return TR_TICK_OK;
-    case 24:
-        /* On Fire! Player.cs:9583. */
-        p->on_fire = 1;
-        return TR_TICK_OK;
     case 90: {
         int rc;
 
@@ -93,7 +83,7 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
         rc = tr_mount_set(sim, p, 0, 0);
         if (rc != TR_TICK_OK)
             return rc;
-        p->buff_time[j] = 10;
+        p->buff_time[idx] = 10;
         return TR_TICK_OK;
     }
     case 128: {
@@ -103,7 +93,7 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
         rc = tr_mount_set(sim, p, 1, 0);
         if (rc != TR_TICK_OK)
             return rc;
-        p->buff_time[j] = 10;
+        p->buff_time[idx] = 10;
         return TR_TICK_OK;
     }
     case 130: {
@@ -113,19 +103,18 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
         rc = tr_mount_set(sim, p, 3, 0);
         if (rc != TR_TICK_OK)
             return rc;
-        p->buff_time[j] = 10;
+        p->buff_time[idx] = 10;
         return TR_TICK_OK;
     }
     case 94:
         /* Mana Sickness Player.cs:8446. */
         p->mana_sick = 1;
         p->mana_sick_reduction = sim->world.player_mana_sick_less_dmg
-            * ((float)p->buff_time[j] / (float)sim->world.player_mana_sick_time);
+            * ((float)p->buff_time[idx] / (float)sim->world.player_mana_sick_time);
         return TR_TICK_OK;
     default:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateBuffs buffType %d Player.cs:8140",
-                                (int)type);
+        /* Debuff arms live in debuffs.c. */
+        return tr_player_apply_debuff_buff(sim, p, j);
     }
 }
 
@@ -180,13 +169,15 @@ int tr_tick_player_update_buffs(tr_tick_sim_t *sim, int32_t slot)
         if (p->who_am_i == sim->world.my_player
             && !tr_buff_sets_time_left_does_not_decrease(row))
             p->buff_time[j]--;
-        /* originalIndex = j; BuffLoader.Update is a no-op with no ModBuff. */
+        /* originalIndex = j; BuffLoader.Update is a no-op with no ModBuff.
+         * DelBuff in a debuff arm may decrement j so the compacted slot is
+         * visited on the next increment. Player.cs:9859. */
         rc = tr_player_apply_minion_pet_buff(sim, p, &j);
         if (rc < 0)
             return rc;
         if (rc > 0)
             continue;
-        rc = apply_buff_type(sim, p, j);
+        rc = apply_buff_type(sim, p, &j);
         if (rc != TR_TICK_OK)
             return rc;
     }

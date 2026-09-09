@@ -108,29 +108,6 @@ static int32_t owned_count(const tr_tick_player_t *p, int32_t type)
     return p->owned_projectile_counts[type];
 }
 
-void tr_player_del_buff(tr_tick_player_t *p, int32_t b)
-{
-    int32_t i;
-    int32_t num = 0;
-
-    /* Player.DelBuff Player.cs:3850. */
-    if (!p || b < 0 || b >= TR_PLAYER_MAX_BUFFS)
-        return;
-    p->buff_time[b] = 0;
-    p->buff_type[b] = 0;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
-        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
-            if (num < i) {
-                p->buff_time[num] = p->buff_time[i];
-                p->buff_type[num] = p->buff_type[i];
-                p->buff_time[i] = 0;
-                p->buff_type[i] = 0;
-            }
-            num++;
-        }
-    }
-}
-
 int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;

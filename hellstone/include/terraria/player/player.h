@@ -87,6 +87,10 @@ int tr_player_place_thing(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_tick_player_update_dyes(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_reset_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                       int32_t time_to_add, int quiet);
+int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                int32_t *j);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);

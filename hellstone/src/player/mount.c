@@ -302,26 +302,8 @@ static void dust_add_vel(tr_ck_value_t *dust, float ax, float ay)
 
 static void player_del_buff(tr_tick_player_t *p, int32_t b)
 {
-    int32_t i;
-    int32_t num;
-
-    /* Player.DelBuff Player.cs:3850. */
-    if (b < 0 || b >= TR_PLAYER_MAX_BUFFS)
-        return;
-    p->buff_time[b] = 0;
-    p->buff_type[b] = 0;
-    num = 0;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
-        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
-            if (num < i) {
-                p->buff_time[num] = p->buff_time[i];
-                p->buff_type[num] = p->buff_type[i];
-                p->buff_time[i] = 0;
-                p->buff_type[i] = 0;
-            }
-            num++;
-        }
-    }
+    /* Player.DelBuff is owned by debuffs.c. */
+    tr_player_del_buff(p, b);
 }
 
 static void player_clear_buff(tr_tick_player_t *p, int32_t type)
