@@ -391,6 +391,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_193(sim, proj);
     if (proj->ai_style == 195)
         return tr_projectile_ai_style_195(sim, proj);
+    if (proj->ai_style == 174)
+        return tr_projectile_ai_style_174(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -3488,6 +3490,8 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     if (tr_projectile_style124_supported_type(proj->type))
         return TR_TICK_OK;
+    if (tr_projectile_style174_supported_type(proj->type))
+        return TR_TICK_OK;
     if (proj->ai_style == 32)
         return TR_TICK_OK;
     if (tr_projectile_style42_supported_type(proj->type))
@@ -4634,10 +4638,19 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         int32_t mode = tr_proj_sets_trailing_mode(proj->type);
         if (mode == 0) {
             int32_t ti;
-            /* Projectile.cs 13372-13377. oldPos length is 10. */
+            tr_tick_vec2_t saved_pos9;
+            /* Projectile.cs 13372-13377. oldPos.Length is TrailCacheLength.
+             * Style 174 extra slots live past the typed bind cap of 10. */
+            saved_pos9 = proj->old_pos[9];
             for (ti = 9; ti > 0; ti--)
                 proj->old_pos[ti] = proj->old_pos[ti - 1];
             proj->old_pos[0] = proj->position;
+            if (tr_projectile_style174_supported_type(proj->type)) {
+                rc = shift_extra_trail(sim, slot, saved_pos9, proj->old_rot[9],
+                                       proj->old_sprite_direction[9]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (mode == 2) {
             int32_t ti;
             tr_tick_vec2_t saved_pos9;

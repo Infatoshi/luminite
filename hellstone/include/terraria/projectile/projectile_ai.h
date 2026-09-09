@@ -1126,4 +1126,13 @@ int tr_projectile_ai_style_193(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_195(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_style195_fall_through_platforms(float rotation);
 
+/*
+ * VanillaAI dispatch for aiStyle 174 (ProjAIStyleID.WormPet).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=174
+ * method=AI_174_MultisegmentPet. Projectile.cs 28756-28758 and body
+ * 32321-32392. This lane names Eater of Worlds pet (883), Destroyer pet
+ * (887), and Lunatic Cultist pet (893).
+ */
+int tr_projectile_ai_style_174(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
