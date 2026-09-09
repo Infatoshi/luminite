@@ -436,6 +436,10 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
 
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
 
+int tr_npc_find_frame_owned(int32_t type);
+
+int tr_npc_find_frame(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
 int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc);

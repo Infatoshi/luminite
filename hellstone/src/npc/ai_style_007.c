@@ -384,7 +384,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_007 has no checkpoint");
     type = npc->type;
-    if (type != 37)
+    if (type != 37 && type != 22)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
 
@@ -418,9 +418,15 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented town critter TargetClosest NPC.cs 40198");
     if (npc->home_tile_x == -1 && npc->home_tile_y == -1
-        && npc->velocity.y == 0.0f && !npc->shimmering)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateHomeTileState unset home NPC.cs 40213");
+        && npc->velocity.y == 0.0f && !npc->shimmering) {
+        /* UpdateHomeTileState. NPC.cs 40213-40215 / 39928-39938.
+         * GetHouseholdStatus is a pure read. NetMessage.SendData returns
+         * immediately when netMode == 0. Overlap: npc-style7. */
+        int32_t hx = tr_f32_to_i32(npc_center_x(npc)) / 16;
+        int32_t hy = tr_f32_to_i32(npc->position.y + (float)npc->height + 4.0f)
+            / 16;
+        update_home(npc, npc->homeless ? 1 : 0, hx, hy);
+    }
 
     num6 = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
     num7 = tr_f32_to_i32(npc->position.y + (float)npc->height + 1.0f) / 16;

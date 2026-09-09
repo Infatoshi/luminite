@@ -1769,7 +1769,9 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
 
-    if (npc->ai_style == 0)
+    if (tr_npc_find_frame_owned(npc->type))
+        rc = tr_npc_find_frame(sim, npc);
+    else if (npc->ai_style == 0)
         rc = tr_npc_find_frame_style0(sim, npc);
     else if (npc->ai_style == 4)
         rc = tr_npc_find_frame_style4(sim, npc);
@@ -2295,6 +2297,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style123_supported_type(npc->type) && npc->ai_style == 123)
         return update_inner(sim, npc, slot);
     if (tr_npc_style125_supported_type(npc->type) && npc->ai_style == 125)
+        return update_inner(sim, npc, slot);
+    if (npc->type == 22 && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
