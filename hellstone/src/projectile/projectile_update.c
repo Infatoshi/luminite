@@ -3781,12 +3781,14 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (proj->owner == sim->world.my_player && proj->damage > 0) {
         /* Projectile.cs 10313-11724. NPC loop, StrikeNPC, immunity.
-         * Death / checkDead is loot.c via combat.c. */
+         * Death / checkDead is loot.c via combat.c. PvP is fail-closed
+         * inside tr_npc_combat_projectile_damage_npcs. */
         rc = tr_npc_combat_projectile_damage_npcs(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    return TR_TICK_OK;
+    /* Hostile player-hit arm. Projectile.cs 11767-11874. */
+    return tr_projectile_damage_hostile_player(sim, proj);
 }
 
 static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

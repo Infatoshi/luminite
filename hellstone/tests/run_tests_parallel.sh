@@ -332,6 +332,7 @@ cases=(
     "item_new|hellstone|item_new_test"
     "update_world|hellstone|update_world_test"
     "projectile_update|hellstone|projectile_update_test"
+    "projectile_shell|hellstone|projectile_shell_test"
     "proj_style1|hellstone|proj_style1_test"
     "proj_style2|hellstone|proj_style2_test"
     "proj_style3|hellstone|proj_style3_test"

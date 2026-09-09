@@ -313,8 +313,7 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         }
     }
     if (num == 1000)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindOldestProjectile Projectile.cs 9173");
+        num = tr_projectile_find_oldest(sim);
     if (num >= TR_TICK_SIM_PROJECTILE_CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "NewProjectile slot %d", num);
     if (num >= sim->projectile_count)

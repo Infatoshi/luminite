@@ -261,6 +261,11 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                       int32_t owner, float ai0, float ai1, float ai2,
                       int32_t *out_slot);
 
+int tr_projectile_find_oldest(const tr_tick_sim_t *sim);
+
+int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
+                                        tr_tick_projectile_t *proj);
+
 void tr_projectile_resize(tr_tick_projectile_t *proj, int32_t nw, int32_t nh);
 
 int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
