@@ -45,6 +45,7 @@ WORLD_FLATTEN_CLR = {
     "Terraria.GameContent.TeleportPylonsSystem",
     "Terraria.GameContent.Events.MysticLogFairiesEvent",
     "Terraria.DataStructures.TileObjectPreviewData",
+    "Terraria.SceneMetrics",
 }
 
 # Player.mount is a class, but aiStyle 76 (and mount abilities) read and write
@@ -451,6 +452,17 @@ def harvest_world_arrays(packed_dir: Path) -> dict[str, tuple[int, list[int]]]:
         lens = info.get("lengths") or []
         n = int(info.get("n") or 0)
         out[name] = (n, list(lens))
+    return out
+
+
+def harvest_world_objects(packed_dir: Path) -> dict[str, dict[str, tuple[int, list[int]]]]:
+    """Array lengths inside packed world object fields (Main.SceneMetrics)."""
+    rows = parse_section_payloads(packed_dir / "world_globals.bin")
+    out: dict[str, dict[str, tuple[int, list[int]]]] = {}
+    for name, payload in rows:
+        nested = harvest_object_arrays(payload)
+        if nested:
+            out[name] = nested
     return out
 
 
@@ -866,6 +878,7 @@ def plan_world(
     layouts: dict[str, dict],
     harvest: dict[str, tuple[int, list[int]]],
     nested_plans: dict[str, LayoutPlan],
+    object_harvest: dict[str, dict[str, tuple[int, list[int]]]] | None = None,
 ) -> LayoutPlan:
     plan = LayoutPlan("world_globals", "world")
     fields = [
@@ -961,9 +974,12 @@ def plan_world(
             if not ok:
                 plan.unbound.append(UnboundRow("world_globals", path, reason))
                 continue
-            if clr not in nested_plans:
+            obj_hv = {}
+            if object_harvest:
+                obj_hv = object_harvest.get(path) or {}
+            if clr not in nested_plans or obj_hv:
                 nested_plans[clr] = plan_layout(
-                    clr, layouts[clr], layouts, {}, WORLD_SECTION, True, nested_plans, 1
+                    clr, layouts[clr], layouts, obj_hv, WORLD_SECTION, True, nested_plans, 1
                 )
             nplan = nested_plans[clr]
             plan.used_nested.add(clr)
@@ -1281,11 +1297,12 @@ def generate(schema_json: Path, outdir: Path, packed_dir: Path) -> None:
             fail("missing object layout " + req)
 
     world_arr = harvest_world_arrays(packed_dir)
+    world_objs = harvest_world_objects(packed_dir)
     caps = harvest_pool_caps(packed_dir)
     layout_arr = harvest_layout_arrays(packed_dir)
     nested_plans: dict[str, LayoutPlan] = {}
 
-    world = plan_world(schema, layouts, world_arr, nested_plans)
+    world = plan_world(schema, layouts, world_arr, nested_plans, world_objs)
     player = plan_layout(
         "Terraria.Player",
         layouts["Terraria.Player"],
@@ -1398,7 +1415,9 @@ def selftest(schema_json: Path, packed_dir: Path) -> None:
     if "Main.bloodMoon" in world_arr:
         fail("selftest bloodMoon is not an array")
     nested: dict[str, LayoutPlan] = {}
-    world = plan_world(schema, layouts, world_arr, nested)
+    world = plan_world(
+        schema, layouts, world_arr, nested, harvest_world_objects(packed_dir)
+    )
     names = {b.name for b in world.binds}
     if "Main.bloodMoon" not in names:
         fail("selftest Main.bloodMoon not bound")

@@ -85,7 +85,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.UpdateTeleportVisuals", "player.UpdateTeleportVisuals", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateBiomes", "player.UpdateBiomes", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_biomes},
     {"player.UpdateMinionTarget", "player.UpdateMinionTarget", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateDead", "player.UpdateDead", TR_TICK_SLOT_REQUIRED,

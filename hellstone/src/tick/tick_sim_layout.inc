@@ -2,7 +2,7 @@
  * schema_sha256 c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0
  * Do not hand-edit.
  */
-#define TR_TICK_SIM_WORLD_BOUND 1290
+#define TR_TICK_SIM_WORLD_BOUND 1297
 #define TR_TICK_SIM_WORLD_UNBOUND 93
 #define TR_TICK_SIM_PLAYER_BOUND 1012
 #define TR_TICK_SIM_PLAYER_UNBOUND 37
@@ -194,6 +194,16 @@ typedef struct {
     int32_t ai_state; /* Terraria.Player+RabbitOrderFrameHelper._aiState */
     int32_t frame_counter; /* Terraria.Player+RabbitOrderFrameHelper._frameCounter */
 } tr_tick_rabbit_order_frame_helper_t;
+
+typedef struct {
+    uint8_t can_play_credits_roll; /* Terraria.SceneMetrics.CanPlayCreditsRoll */
+    uint8_t npc_banner_buff[688]; /* Terraria.SceneMetrics.NPCBannerBuff */
+    int32_t liquid_counts[4]; /* Terraria.SceneMetrics._liquidCounts */
+    int32_t ore_finder_tile_locations; /* Terraria.SceneMetrics._oreFinderTileLocations collection count */
+    int32_t tile_counts[699]; /* Terraria.SceneMetrics._tileCounts */
+    int32_t best_ore; /* Terraria.SceneMetrics.bestOre */
+    uint8_t has_banner; /* Terraria.SceneMetrics.hasBanner */
+} tr_tick_scene_metrics_t;
 
 typedef struct {
     int32_t alternate; /* Terraria.TileObject.alternate */
@@ -450,6 +460,7 @@ typedef struct {
     tr_tick_teleport_pylons_system_t pylon_system; /* Main.PylonSystem */
     uint8_t rgb_release; /* Main.RGBRelease */
     uint8_t reversed_up_down_armor_set_bonuses; /* Main.ReversedUpDownArmorSetBonuses */
+    tr_tick_scene_metrics_t scene_metrics; /* Main.SceneMetrics */
     uint8_t server_side_character; /* Main.ServerSideCharacter */
     uint8_t setting_block_gamepads_entirely; /* Main.SettingBlockGamepadsEntirely */
     uint8_t setting_dont_scale_main_menu_up; /* Main.SettingDontScaleMainMenuUp */

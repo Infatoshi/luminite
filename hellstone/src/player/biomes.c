@@ -1,0 +1,667 @@
+/* Player.UpdateBiomes Player.cs:13973.
+ * SceneMetrics auto-property counts are schema-skipped, so this body
+ * recomputes ScanAndExportToMain from the tile arrays (SceneMetrics.cs:132)
+ * in oracle order, then writes the zone bits that UpdateBiomes reads.
+ *
+ * Dedicated-server fixtures have TerraRL_Headless.Enabled false, so
+ * ManageSpecialBiomeVisuals (Player.cs:14188) NREs on null Filters/SkyManager.
+ * Main.ignoreErrors swallows it and aborts Player.Update. Return after the
+ * BiomeLoader hook so the captured after-state matches.
+ */
+
+#include "terraria/player/player.h"
+
+#include "terraria/numeric.h"
+#include "terraria/tables/item_sets.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tables/wall_sets.h"
+#include "terraria/world.h"
+
+#include <math.h>
+#include <string.h>
+
+enum {
+    TR_BIOME_LIQUID_CAP = 4,
+    TR_BIOME_SHIMMER_THRESHOLD = 300,
+    TR_BIOME_CORRUPTION_THRESHOLD = 300,
+    TR_BIOME_CRIMSON_THRESHOLD = 300,
+    TR_BIOME_HALLOW_THRESHOLD = 125,
+    TR_BIOME_JUNGLE_THRESHOLD = 140,
+    TR_BIOME_SNOW_THRESHOLD = 1500,
+    TR_BIOME_DESERT_THRESHOLD = 1500,
+    TR_BIOME_MUSHROOM_THRESHOLD = 100,
+    TR_BIOME_METEOR_THRESHOLD = 75,
+    TR_BIOME_DUNGEON_THRESHOLD = 250,
+    TR_BIOME_GRAVEYARD_THRESHOLD = 28,
+    TR_BIOME_GRAVEYARD_MIN = 16,
+    TR_BIOME_GRAVEYARD_MAX = 36,
+    TR_BIOME_WALL_DUNGEON_CAP = 348
+};
+
+typedef struct {
+    int32_t tile_counts[TR_TILE_SETS_COUNT];
+    int32_t liquid_counts[TR_BIOME_LIQUID_CAP];
+    int32_t water_candle;
+    int32_t peace_candle;
+    int32_t shadow_candle;
+    int32_t shimmer_tiles;
+    int32_t evil_tiles;
+    int32_t holy_tiles;
+    int32_t snow_tiles;
+    int32_t sand_tiles;
+    int32_t mushroom_tiles;
+    int32_t meteor_tiles;
+    int32_t blood_tiles;
+    int32_t jungle_tiles;
+    int32_t dungeon_tiles;
+    int32_t graveyard_tiles;
+    int has_garden_gnome;
+} tr_biome_scene_t;
+
+static void bits_set(tr_tick_bits_byte_t *b, int bit, int on)
+{
+    uint8_t mask = (uint8_t)(1u << bit);
+    if (on)
+        b->value = (uint8_t)(b->value | mask);
+    else
+        b->value = (uint8_t)(b->value & (uint8_t)~mask);
+}
+
+static int32_t underworld_layer(const tr_tick_sim_t *sim)
+{
+    return sim->world.max_tiles_y - 200;
+}
+
+static int ocean_depths(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    double ocean;
+    /* WorldGen.oceanDepths WorldGen.cs:6132. beachDistance is readonly 380. */
+    ocean = (sim->world.world_surface + sim->world.rock_layer) / 2.0 + 40.0;
+    if ((double)y > ocean)
+        return 0;
+    if (x < 380 || x > sim->world.max_tiles_x - 380)
+        return 1;
+    return 0;
+}
+
+static float npc_center_dist(const tr_tick_player_t *p, const tr_tick_npc_t *n)
+{
+    float dx;
+    float dy;
+    dx = (n->position.x + (float)(n->width / 2))
+        - (p->position.x + (float)(p->width / 2));
+    dy = (n->position.y + (float)(n->height / 2))
+        - (p->position.y + (float)(p->height / 2));
+    return sqrtf(dx * dx + dy * dy);
+}
+
+static int tile_read(const tr_tick_sim_t *sim, int32_t x, int32_t y,
+                     uint16_t *type_out, uint16_t *wall_out, int *active_out,
+                     int16_t *frame_x_out, int16_t *frame_y_out,
+                     uint8_t *liq_amt_out, uint8_t *liq_type_out)
+{
+    const tr_world_t *w;
+    size_t id;
+
+    if (!sim || !sim->ck || !type_out || !wall_out || !active_out)
+        return -1;
+    w = &sim->ck->world;
+    if (!sim->ck->world_owned || !w->tile_type || !w->wall_type || !w->state)
+        return -1;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return -1;
+    id = tr_tile_id(w, x, y);
+    *type_out = w->tile_type[id];
+    *wall_out = w->wall_type[id];
+    *active_out = (w->state[id].bits & TR_STATE_ACTIVE) != 0;
+    if (frame_x_out)
+        *frame_x_out = w->state[id].frame_x;
+    if (frame_y_out)
+        *frame_y_out = w->state[id].frame_y;
+    if (liq_amt_out) {
+        if (w->liquid)
+            *liq_amt_out = w->liquid[id].amount;
+        else
+            *liq_amt_out = 0;
+    }
+    if (liq_type_out) {
+        if (w->liquid)
+            *liq_type_out = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+        else
+            *liq_type_out = 0;
+    }
+    return 0;
+}
+
+static int32_t banner_to_item(int32_t banner)
+{
+    /* Item.BannerToItem Item.cs:1850. NPCLoader.bannerToItem is empty. */
+    if (banner == 289)
+        return 5352;
+    if (banner >= 276)
+        return 4965 + banner - 276;
+    if (banner >= 274)
+        return 4687 + banner - 274;
+    if (banner == 273)
+        return 4602;
+    if (banner >= 267)
+        return 4541 + banner - 267;
+    if (banner >= 257)
+        return 3837 + banner - 257;
+    if (banner >= 252)
+        return 3789 + banner - 252;
+    if (banner == 251)
+        return 3780;
+    if (banner >= 249)
+        return 3593 + banner - 249;
+    if (banner >= 186)
+        return 3390 + banner - 186;
+    if (banner >= 88)
+        return 2897 + banner - 88;
+    return 1615 + banner - 1;
+}
+
+static float get_lerp_value(float from, float to, float t, int clamped)
+{
+    /* Utils.GetLerpValue Utils.cs:198. */
+    if (clamped) {
+        if (from < to) {
+            if (t < from)
+                return 0.0f;
+            if (t > to)
+                return 1.0f;
+        } else {
+            if (t < to)
+                return 1.0f;
+            if (t > from)
+                return 0.0f;
+        }
+    }
+    return (t - from) / (to - from);
+}
+
+static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
+{
+    if (v < lo)
+        return lo;
+    if (v > hi)
+        return hi;
+    return v;
+}
+
+static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                           tr_biome_scene_t *sc)
+{
+    float center_x;
+    float center_y;
+    int32_t px;
+    int32_t py;
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+    int32_t i;
+    int32_t j;
+    int32_t max_x;
+    int32_t max_y;
+    int32_t water_c = 0;
+    int32_t peace_c = 0;
+    int32_t shadow_c = 0;
+    int32_t holy;
+    int32_t type_i;
+    int32_t tile_cap;
+    int32_t liquid_cap;
+    int32_t banner_cap;
+    tr_tick_scene_metrics_t *sm;
+
+    memset(sc, 0, sizeof(*sc));
+    sm = &sim->world.scene_metrics;
+    tile_cap = (int32_t)(sizeof(sm->tile_counts) / sizeof(sm->tile_counts[0]));
+    liquid_cap = (int32_t)(sizeof(sm->liquid_counts) / sizeof(sm->liquid_counts[0]));
+    banner_cap = (int32_t)(sizeof(sm->npc_banner_buff) / sizeof(sm->npc_banner_buff[0]));
+    memset(sm->tile_counts, 0, sizeof(sm->tile_counts));
+    memset(sm->liquid_counts, 0, sizeof(sm->liquid_counts));
+    memset(sm->npc_banner_buff, 0, sizeof(sm->npc_banner_buff));
+    sm->can_play_credits_roll = 0;
+    sm->has_banner = 0;
+    sm->best_ore = -1;
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+
+    center_x = p->position.x + (float)(p->width / 2);
+    center_y = p->position.y + (float)(p->height / 2);
+    px = tr_f32_to_i32(center_x / 16.0f);
+    py = tr_f32_to_i32(center_y / 16.0f);
+    max_x = sim->world.max_tiles_x;
+    max_y = sim->world.max_tiles_y;
+    /* SceneMetrics.ScanAndExportToMain SceneMetrics.cs:143. */
+    left = px - sim->world.buff_scan_area_width / 2;
+    top = py - sim->world.buff_scan_area_height / 2;
+    right = left + sim->world.buff_scan_area_width;
+    bottom = top + sim->world.buff_scan_area_height;
+    /* WorldUtils.ClampToWorld WorldUtils.cs:8. */
+    left = clamp_i32(left, 0, max_x);
+    top = clamp_i32(top, 0, max_y);
+    right = clamp_i32(right, 0, max_x);
+    bottom = clamp_i32(bottom, 0, max_y);
+
+    for (i = left; i < right; i++) {
+        for (j = top; j < bottom; j++) {
+            uint16_t type = 0;
+            uint16_t wall = 0;
+            int active = 0;
+            int16_t frame_x = 0;
+            int16_t frame_y = 0;
+            uint8_t liq_amt = 0;
+            uint8_t liq_type = 0;
+
+            if (tile_read(sim, i, j, &type, &wall, &active, &frame_x, &frame_y,
+                          &liq_amt, &liq_type) != 0)
+                continue;
+            if (!active) {
+                if (liq_amt > 0) {
+                    if (liq_type >= liquid_cap) {
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED ScanAndExportToMain liquidType %u SceneMetrics.cs:158",
+                                                (unsigned)liq_type);
+                    }
+                    sm->liquid_counts[liq_type]++;
+                    if (liq_type < TR_BIOME_LIQUID_CAP)
+                        sc->liquid_counts[liq_type]++;
+                }
+                continue;
+            }
+            /* SceneMetrics.cs:164: skip desert-biome sand in ocean depths. */
+            if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type)
+                  && ocean_depths(sim, i, j))) {
+                if ((int32_t)type < tile_cap)
+                    sm->tile_counts[type]++;
+                if ((int32_t)type < TR_TILE_SETS_COUNT)
+                    sc->tile_counts[type]++;
+            }
+            if (type == 49 && frame_x < 18)
+                water_c++;
+            if (type == 372 && frame_x < 18)
+                peace_c++;
+            if (type == 646 && frame_x < 18)
+                shadow_c++;
+            if (type == 91 && (frame_x >= 396 || frame_y >= 54)) {
+                int32_t num4;
+                int32_t num5;
+                int32_t num6;
+                num4 = frame_x / 18 - 21;
+                for (num5 = frame_y; num5 >= 54; num5 -= 54) {
+                    num4 += 90;
+                    num4 += 21;
+                }
+                num6 = banner_to_item(num4);
+                if (num6 >= 0 && !tr_item_sets_banner_strength_is_null(num6)
+                    && tr_item_sets_banner_strength_enabled(num6)) {
+                    if (num4 < 0 || num4 >= banner_cap) {
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED NPCBannerBuff index %d SceneMetrics.cs:200",
+                                                (int)num4);
+                    }
+                    sm->npc_banner_buff[num4] = 1;
+                    sm->has_banner = 1;
+                }
+            }
+        }
+    }
+
+    sc->water_candle = water_c;
+    sc->peace_candle = peace_c;
+    sc->shadow_candle = shadow_c;
+
+    /* SceneMetrics.ExportTileCountsToMain SceneMetrics.cs:315 plus
+     * TileLoader.RecountTiles TileLoader.cs:1449. Commented vanilla sums
+     * are replaced by the TileID.Sets weights. */
+    if (sc->tile_counts[567] > 0)
+        sc->has_garden_gnome = 1;
+    sc->shimmer_tiles = sc->liquid_counts[3];
+    sc->meteor_tiles = sc->tile_counts[37];
+    sc->graveyard_tiles = sc->tile_counts[85];
+    sc->graveyard_tiles -= sc->tile_counts[27] / 2;
+
+    for (type_i = 0; type_i < TR_TILE_SETS_COUNT; type_i++) {
+        int32_t n = sc->tile_counts[type_i];
+        int32_t corrupt;
+        int32_t crimson;
+        int32_t jungle;
+        if (n == 0)
+            continue;
+        sc->holy_tiles += n * tr_tile_sets_hallow_biome(type_i);
+        sc->snow_tiles += n * tr_tile_sets_snow_biome(type_i);
+        sc->mushroom_tiles += n * tr_tile_sets_mushroom_biome(type_i);
+        sc->sand_tiles += n * tr_tile_sets_sand_biome(type_i);
+        sc->dungeon_tiles += n * tr_tile_sets_dungeon_biome(type_i);
+        if (!sim->world.remix_world) {
+            corrupt = tr_tile_sets_corrupt_biome(type_i);
+            crimson = tr_tile_sets_crimson_biome(type_i);
+            jungle = tr_tile_sets_jungle_biome(type_i);
+        } else {
+            corrupt = tr_tile_sets_remix_corrupt_biome(type_i);
+            crimson = tr_tile_sets_remix_crimson_biome(type_i);
+            jungle = tr_tile_sets_remix_jungle_biome(type_i);
+        }
+        sc->evil_tiles += n * corrupt;
+        sc->blood_tiles += n * crimson;
+        sc->jungle_tiles += n * jungle;
+    }
+
+    if (sc->graveyard_tiles < 0)
+        sc->graveyard_tiles = 0;
+    if (sc->holy_tiles < 0)
+        sc->holy_tiles = 0;
+    if (sc->evil_tiles < 0)
+        sc->evil_tiles = 0;
+    if (sc->blood_tiles < 0)
+        sc->blood_tiles = 0;
+
+    holy = sc->holy_tiles;
+    sc->holy_tiles -= sc->evil_tiles;
+    sc->holy_tiles -= sc->blood_tiles;
+    sc->evil_tiles -= holy;
+    sc->blood_tiles -= holy;
+    if (sc->holy_tiles < 0)
+        sc->holy_tiles = 0;
+    if (sc->evil_tiles < 0)
+        sc->evil_tiles = 0;
+    if (sc->blood_tiles < 0)
+        sc->blood_tiles = 0;
+    return TR_TICK_OK;
+}
+
+static void update_graveyard(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             int32_t graveyard_tiles)
+{
+    float lerp;
+    /* Player.UpdateGraveyard Player.cs:13917. */
+    lerp = get_lerp_value((float)TR_BIOME_GRAVEYARD_MIN,
+                          (float)TR_BIOME_GRAVEYARD_MAX,
+                          (float)graveyard_tiles, 1);
+    if (p->grave_immediate_time > 0) {
+        p->grave_immediate_time--;
+        sim->world.graveyard_visual_intensity = lerp;
+    } else if (sim->world.graveyard_visual_intensity < lerp) {
+        sim->world.graveyard_visual_intensity += 0.02f;
+        if (sim->world.graveyard_visual_intensity > lerp)
+            sim->world.graveyard_visual_intensity = lerp;
+    } else if (sim->world.graveyard_visual_intensity > lerp) {
+        sim->world.graveyard_visual_intensity -= 0.01f;
+        if (sim->world.graveyard_visual_intensity < lerp)
+            sim->world.graveyard_visual_intensity = lerp;
+    }
+}
+
+static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
+                                   const tr_tick_player_t *p, int zone_shimmer)
+{
+    /* Player.CanSeeShimmerEffects Player.cs:13956.
+     * SceneMetrics.ShimmerMonolithState is a skipped auto-property and
+     * restores at 0. */
+    if (zone_shimmer)
+        return 1;
+    if (p->shimmer_monolith_shader)
+        return 1;
+    if (!((double)(sim->world.screen_position.y / 16.0f) > sim->world.world_surface + 50.0)
+        || !((sim->world.screen_position.y / 16.0f)
+             < (float)(sim->world.max_tiles_y - 330 - 100)))
+        return 0;
+    return p->shimmering ? 1 : 0;
+}
+
+int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int persist_scene)
+{
+    tr_biome_scene_t sc;
+    tr_tick_scene_metrics_t saved_sm;
+    int32_t cx;
+    int32_t cy;
+    uint16_t tile_type = 0;
+    uint16_t wall = 0;
+    int active = 0;
+    int behind;
+    int32_t i;
+    float num5 = 1.0f;
+    float num6 = 1.0f;
+    float num7;
+    int flag;
+    int32_t underworld;
+    float center_x;
+    float center_y;
+    int zone_shimmer;
+    int rc;
+    int desert;
+    int wall_dungeon;
+
+    center_x = p->position.x + (float)(p->width / 2);
+    center_y = p->position.y + (float)(p->height / 2);
+    /* Point point = Center.ToTileCoordinates Player.cs:13975. */
+    cx = tr_f32_to_i32(center_x / 16.0f);
+    cy = tr_f32_to_i32(center_y / 16.0f);
+    underworld = underworld_layer(sim);
+
+    saved_sm = sim->world.scene_metrics;
+    rc = scan_and_export(sim, p, &sc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!persist_scene)
+        sim->world.scene_metrics = saved_sm;
+
+    bits_set(&p->zone1, 0, 0); /* ZoneDungeon */
+    if (sc.dungeon_tiles >= TR_BIOME_DUNGEON_THRESHOLD
+        && (double)center_y > sim->world.world_surface * 16.0) {
+        int32_t num = tr_f32_to_i32(center_x / 16.0f);
+        int32_t num2 = tr_f32_to_i32(center_y / 16.0f);
+        if (tile_read(sim, num, num2, &tile_type, &wall, &active, NULL, NULL,
+                      NULL, NULL) == 0) {
+            wall_dungeon = 0;
+            if ((int32_t)wall < TR_BIOME_WALL_DUNGEON_CAP)
+                wall_dungeon = sim->world.wall_dungeon[wall] ? 1 : 0;
+            if (wall_dungeon)
+                bits_set(&p->zone1, 0, 1);
+        }
+    }
+
+    bits_set(&p->zone4, 5, 0); /* ZoneLihzhardTemple */
+    if (tile_read(sim, cx, cy, &tile_type, &wall, &active, NULL, NULL,
+                  NULL, NULL) == 0 && wall == 87)
+        bits_set(&p->zone4, 5, 1);
+
+    /* Framing.GetTileSafely(Center) Player.cs:13990 / Framing.cs:402. */
+    behind = 0;
+    if (tile_read(sim, cx, cy, &tile_type, &wall, &active, NULL, NULL,
+                  NULL, NULL) == 0 && wall > 0)
+        behind = 1;
+    p->behind_back_wall = behind ? 1 : 0;
+
+    desert = (p->zone2.value & (1u << 5)) ? 1 : 0;
+    if (behind && desert && (double)center_y > sim->world.world_surface) {
+        if (tr_wall_sets_conversion_sandstone((int32_t)wall)
+            || tr_wall_sets_conversion_hardened_sand((int32_t)wall))
+            bits_set(&p->zone2, 7, 1);
+    } else {
+        bits_set(&p->zone2, 7, 0);
+    }
+
+    if (behind && (wall == 184 || wall == 180))
+        bits_set(&p->zone4, 1, 1);
+    else
+        bits_set(&p->zone4, 1, 0);
+
+    if (behind && (wall == 183 || wall == 178))
+        bits_set(&p->zone4, 2, 1);
+    else
+        bits_set(&p->zone4, 2, 0);
+
+    if (behind && (wall == 108 || wall == 86))
+        bits_set(&p->zone4, 3, 1);
+    else
+        bits_set(&p->zone4, 3, 0);
+
+    if (behind && wall >= 48 && wall <= 53)
+        bits_set(&p->zone4, 4, 1);
+    else
+        bits_set(&p->zone4, 4, 0);
+
+    flag = ((double)(sim->world.screen_position.y / 16.0f) > sim->world.world_surface + 50.0
+            && sim->world.screen_position.y / 16.0f
+               < (float)(sim->world.max_tiles_y - 330 - 100));
+    zone_shimmer = (sc.shimmer_tiles >= TR_BIOME_SHIMMER_THRESHOLD && flag) ? 1 : 0;
+    bits_set(&p->zone5, 0, zone_shimmer);
+    bits_set(&p->zone1, 1, sc.evil_tiles >= TR_BIOME_CORRUPTION_THRESHOLD);
+    bits_set(&p->zone1, 6, sc.blood_tiles >= TR_BIOME_CRIMSON_THRESHOLD);
+    bits_set(&p->zone1, 2, sc.holy_tiles >= TR_BIOME_HALLOW_THRESHOLD);
+    bits_set(&p->zone1, 4,
+             (sc.jungle_tiles >= TR_BIOME_JUNGLE_THRESHOLD
+              && p->position.y / 16.0f < (float)underworld) ? 1 : 0);
+    bits_set(&p->zone1, 5, sc.snow_tiles >= TR_BIOME_SNOW_THRESHOLD);
+    bits_set(&p->zone2, 5, sc.sand_tiles >= TR_BIOME_DESERT_THRESHOLD);
+    bits_set(&p->zone2, 6, sc.mushroom_tiles >= TR_BIOME_MUSHROOM_THRESHOLD);
+    bits_set(&p->zone1, 3, sc.meteor_tiles >= TR_BIOME_METEOR_THRESHOLD);
+    bits_set(&p->zone1, 7, sc.water_candle > 0);
+    bits_set(&p->zone2, 0, sc.peace_candle > 0);
+    bits_set(&p->zone4, 7, sc.shadow_candle > 0);
+    bits_set(&p->zone4, 6, sc.graveyard_tiles >= TR_BIOME_GRAVEYARD_THRESHOLD);
+    update_graveyard(sim, p, sc.graveyard_tiles);
+
+    if ((p->has_garden_gnome_nearby ? 1 : 0) != sc.has_garden_gnome) {
+        p->luck_needs_sync = 1;
+        p->has_garden_gnome_nearby = (uint8_t)(sc.has_garden_gnome ? 1 : 0);
+    }
+
+    bits_set(&p->zone3, 4, cy > underworld ? 1 : 0);
+    bits_set(&p->zone3, 3,
+             (cy <= underworld && (double)cy > sim->world.rock_layer) ? 1 : 0);
+    bits_set(&p->zone3, 2,
+             ((double)cy <= sim->world.rock_layer
+              && (double)cy > sim->world.world_surface) ? 1 : 0);
+    bits_set(&p->zone3, 1,
+             ((double)cy <= sim->world.world_surface
+              && (double)cy > sim->world.world_surface * 0.3499999940395355) ? 1 : 0);
+    bits_set(&p->zone3, 0,
+             ((double)cy <= sim->world.world_surface * 0.3499999940395355) ? 1 : 0);
+    bits_set(&p->zone3, 5, ocean_depths(sim, cx, cy) ? 1 : 0);
+    bits_set(&p->zone3, 6,
+             (sim->world.raining && (double)cy <= sim->world.world_surface) ? 1 : 0);
+    if (sim->world.remix_world) {
+        bits_set(&p->zone3, 7,
+                 ((double)cy >= sim->world.rock_layer
+                  && (p->zone2.value & (1u << 5))
+                  && !(p->zone3.value & (1u << 5))
+                  && sim->world.sandstorm_happening) ? 1 : 0);
+    } else {
+        bits_set(&p->zone3, 7,
+                 ((double)cy <= sim->world.world_surface
+                  && (p->zone2.value & (1u << 5))
+                  && !(p->zone3.value & (1u << 5))
+                  && sim->world.sandstorm_happening) ? 1 : 0);
+    }
+
+    bits_set(&p->zone2, 4, 0); /* ZoneTowerStardust */
+    bits_set(&p->zone2, 3, 0); /* ZoneTowerNebula */
+    bits_set(&p->zone2, 2, 0); /* ZoneTowerVortex */
+    bits_set(&p->zone2, 1, 0); /* ZoneTowerSolar */
+    bits_set(&p->zone4, 0, 0); /* ZoneOldOneArmy */
+    for (i = 0; i < 200; i++) {
+        tr_tick_npc_t *npc;
+        if (i >= TR_TICK_SIM_NPC_CAP)
+            break;
+        npc = &sim->npcs[i];
+        if (!npc->active)
+            continue;
+        if (npc->type == 493) {
+            if (npc_center_dist(p, npc) <= 4000.0f)
+                bits_set(&p->zone2, 4, 1);
+        } else if (npc->type == 507) {
+            if (npc_center_dist(p, npc) <= 4000.0f)
+                bits_set(&p->zone2, 3, 1);
+        } else if (npc->type == 422) {
+            if (npc_center_dist(p, npc) <= 4000.0f)
+                bits_set(&p->zone2, 2, 1);
+        } else if (npc->type == 517) {
+            if (npc_center_dist(p, npc) <= 4000.0f)
+                bits_set(&p->zone2, 1, 1);
+        } else if (npc->type == 549) {
+            if (npc_center_dist(p, npc) <= 4000.0f)
+                bits_set(&p->zone4, 0, 1);
+        }
+    }
+
+    num7 = sim->world.shimmer_alpha;
+    if (can_see_shimmer_effects(sim, p, zone_shimmer)) {
+        num5 *= 1.0f;
+        num6 *= 0.7f;
+        if (num7 < 1.0f) {
+            num7 += 0.025f;
+            if (num7 > 1.0f)
+                num7 = 1.0f;
+        }
+        if (num7 >= 0.5f) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED shimmerDarken Player.cs:14111");
+        }
+    } else if (num7 > 0.0f) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED shimmerAlpha decay Player.cs:14115");
+    }
+    sim->world.shimmer_alpha = num7;
+
+    if (sim->world.get_good_world) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED getGoodWorld biome light Player.cs:14128");
+    }
+
+    if (num5 != sim->world.player_air_light_decay) {
+        if (sim->world.player_air_light_decay >= num5) {
+            sim->world.player_air_light_decay -= 0.005f;
+            if (sim->world.player_air_light_decay < num5)
+                sim->world.player_air_light_decay = num5;
+        } else {
+            sim->world.player_air_light_decay += 0.005f;
+            if (sim->world.player_air_light_decay > num5)
+                sim->world.player_air_light_decay = num5;
+        }
+    }
+    if (num6 != sim->world.player_solid_light_decay) {
+        if (sim->world.player_solid_light_decay >= num6) {
+            sim->world.player_solid_light_decay -= 0.005f;
+            if (sim->world.player_solid_light_decay < num6)
+                sim->world.player_solid_light_decay = num6;
+        } else {
+            sim->world.player_solid_light_decay += 0.005f;
+            if (sim->world.player_solid_light_decay > num6)
+                sim->world.player_solid_light_decay = num6;
+        }
+    }
+
+    /* BiomeLoader.UpdateBiomes: no ModPlayer hooks on this fixture. */
+
+    /* ManageSpecialBiomeVisuals Player.cs:14188. SkyManager.Instance and
+     * Filters.Scene are null on the dedicated-server oracle. The NRE is
+     * swallowed by Main.ignoreErrors (Main.cs:533) and aborts Player.Update.
+     * Returning here reproduces that after-state. */
+    return TR_TICK_OK;
+}
+
+int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.Update calls UpdateBiomes after restore; skipped SceneMetrics
+     * auto-properties are 0 and the packed object stays at the loaded
+     * Reset() values. Persist only the named player.UpdateBiomes phase. */
+    return tr_player_update_biomes_ex(sim, p, 0);
+}
+
+int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot)
+{
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "slot %d is out of range for player.UpdateBiomes",
+                                (int)slot);
+    if (!sim->players[slot].active)
+        return TR_TICK_OK;
+    return tr_player_update_biomes_ex(sim, &sim->players[slot], 1);
+}
