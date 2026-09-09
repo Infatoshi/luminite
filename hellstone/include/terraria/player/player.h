@@ -30,6 +30,21 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_item_check(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_item_check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                 const tr_tick_item_t *it, int *out);
+int tr_player_item_apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                      const tr_tick_item_t *it);
+int tr_player_item_apply_pet_buffs(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   const tr_tick_item_t *it);
+int tr_player_item_emit_drink_particles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        const tr_tick_item_t *it);
+int tr_player_item_apply_life_and_or_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                          const tr_tick_item_t *it);
+int tr_player_item_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            int32_t type, int32_t time_to_add);
+int tr_player_item_apply_item_time(tr_tick_item_t *it, tr_tick_player_t *p);
+int tr_player_item_consume_stack(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                 tr_tick_item_t *it);
 int tr_tick_player_update_touching_tiles(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_apply_touch_damage(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot);
@@ -42,7 +57,6 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene);
 int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot);
-
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);

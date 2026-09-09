@@ -1,8 +1,9 @@
-/* Player.ItemCheck melee swing (useStyle 1).
+/* Player.ItemCheck melee swing (useStyle 1) plus the consume arm.
  * Oracle: Player.cs ItemCheck 35545, ItemCheck_Inner 35553,
  * ItemCheck_StartActualUse 42426, ItemCheck_ApplyUseStyle_Inner 41822,
  * ItemCheck_GetMeleeHitbox 37609, ItemCheck_MeleeHitNPCs 36820,
- * ProcessHitAgainstNPC 36840. Dedicated-server netMode 0.
+ * ProcessHitAgainstNPC 36840. Consume helpers live in item_consume.c.
+ * Dedicated-server netMode 0.
  */
 
 #include "terraria/player/player.h"
@@ -169,28 +170,9 @@ static int can_auto_reuse(tr_tick_sim_t *sim, const tr_tick_player_t *p,
 static int check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                          const tr_tick_item_t *it, int *out)
 {
-    /* Player.ItemCheck_CheckCanUse Player.cs 42657. Sword path. */
-    *out = 0;
-    if (item_is_air(it))
-        return TR_TICK_OK;
-    if (it->type == 3335)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse 3335 Player.cs:42669");
-    if (p->pulley && it->fishing_pole > 0)
-        return TR_TICK_OK;
-    if (p->pulley && tr_item_sets_is_akite(it->type))
-        return TR_TICK_OK;
-    if (p->no_items)
-        return TR_TICK_OK;
-    if (it->mana > 0 && p->silence)
-        return TR_TICK_OK;
-    if (it->potion && p->potion_delay > 0)
-        return TR_TICK_OK;
-    if (it->shoot > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse shoot Player.cs:42749");
-    *out = 1;
-    return TR_TICK_OK;
+    /* Player.ItemCheck_CheckCanUse Player.cs 42657. Consume lane owns the
+     * potion/mana/summon arms; melee still uses this wrapper. */
+    return tr_player_item_check_can_use(sim, p, it, out);
 }
 
 static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -905,9 +887,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = check_can_use(sim, p, item, &can_use);
         if (rc != TR_TICK_OK)
             return rc;
-        if (item->potion && can_use)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ApplyPotionDelay Player.cs:35697");
+        if (item->potion && can_use) {
+            rc = tr_player_item_apply_potion_delay(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (item->mana > 0 && can_use)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED item mana buff Player.cs:35699");
@@ -916,10 +900,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             && p->alt_function_use == 2)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED minion targeting Player.cs:35702");
-        if (item->buff_type != 0 && item->buff_time != 0
-            && item->mana <= 0 && item->shoot <= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ApplyPetBuffs Player.cs:43450");
+        rc = tr_player_item_apply_pet_buffs(sim, p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (p->who_am_i == sim->world.my_player && p->grav_dir == 1.0f
             && item->mount_type != -1)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -971,6 +954,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (tr_item_sets_is_food(item->type) && p->item_animation >= 1)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED EmitFoodParticles Player.cs:36397");
+        rc = tr_player_item_emit_drink_particles(sim, p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = owner_only_code(sim, p, item, weapon_damage);
         if (rc != TR_TICK_OK)
             return rc;
@@ -978,12 +964,22 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED hairDye Player.cs:35789");
         if ((item->heal_life > 0 || item->heal_mana > 0)
-            && p->item_time == 0 && p->item_animation > 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED heal item Player.cs:35797");
-        if (item->buff_type > 0 && p->item_time == 0 && p->item_animation > 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED buff item Player.cs:35804");
+            && p->item_time == 0 && p->item_animation > 0) {
+            rc = tr_player_item_apply_life_and_or_mana(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+            tr_player_item_apply_item_time(item, p);
+        }
+        if (item->buff_type > 0 && p->item_time == 0 && p->item_animation > 0) {
+            if (p->who_am_i == sim->world.my_player
+                && item->buff_type != 90 && item->buff_type != 27) {
+                rc = tr_player_item_add_buff(sim, p, item->buff_type,
+                                             item->buff_time);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            tr_player_item_apply_item_time(item, p);
+        }
         if (item->type == 678 || item->type == 50 || item->type == 3124
             || item->type == 3199 || item->type == 5358 || item->type == 4263
             || item->type == 5360 || item->type == 4819 || item->type == 5361
@@ -999,12 +995,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         } else {
             p->last_visualized_selected_item = *item;
         }
-        if (item->consumable)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED consumable stack Player.cs:36142");
+        rc = tr_player_item_consume_stack(sim, p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (item->stack <= 0 && p->item_animation == 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED empty inventory slot Player.cs:36185");
+            memset(item, 0, sizeof(*item));
         if (p->selected_item == 58 && p->item_animation != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED mouseItem clone Player.cs:36188");
