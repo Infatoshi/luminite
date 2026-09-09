@@ -40,4 +40,17 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
 /* Item.TryCombiningIntoNearbyItems Item.cs 49524. */
 int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t slot);
 
+/* Item.MoveInWorld liquid detect Item.cs 49686-49846. */
+int tr_item_liquids_detect(tr_tick_sim_t *sim, tr_tick_item_t *it);
+
+/* Item.MoveInWorld wet/dry TileCollision Item.cs 49848-49861. */
+int tr_item_liquids_clip(tr_tick_sim_t *sim, tr_tick_item_t *it,
+                         tr_tick_vec2_t *wet_velocity);
+
+/* Item.CheckLavaDeath Item.cs 49552-49614. */
+int tr_item_check_lava_death(tr_tick_sim_t *sim, int32_t slot);
+
+/* Item.Shimmering Item.cs 48972. Fail-closed until a fixture reaches it. */
+int tr_item_shimmering(tr_tick_sim_t *sim, int32_t slot);
+
 #endif

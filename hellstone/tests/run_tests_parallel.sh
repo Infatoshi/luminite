@@ -335,6 +335,7 @@ cases=(
     "player_update_dyes|hellstone|player_update_dyes_test"
     "item_update|hellstone|item_update_test"
     "item_new|hellstone|item_new_test"
+    "item_update_liquids|hellstone|item_update_liquids_test"
     "update_world|hellstone|update_world_test"
     "projectile_update|hellstone|projectile_update_test"
     "projectile_shell|hellstone|projectile_shell_test"

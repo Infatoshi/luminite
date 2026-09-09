@@ -3,6 +3,7 @@
  * Body: Item.UpdateItem Item.cs 49300-49473. MoveInWorld 49616-49868.
  * CombineWithNearbyItems 49973-50035. CheckLavaDeath 49552-49614.
  * DespawnIfMeetingConditions 49475-49522.
+ * Liquid detect, wet clip, lava death, and Shimmering live in item_liquids.c.
  */
 
 #include "terraria/item/item.h"
@@ -262,24 +263,6 @@ int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t i)
     return TR_TICK_OK;
 }
 
-static int check_lava_death(tr_tick_sim_t *sim, int32_t i)
-{
-    tr_tick_item_t *it = &sim->items[i];
-    /* Item.cs 49552-49614 */
-    if (it->type == 267) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.CheckLavaDeath type 267 Item.cs:49554");
-    }
-    if (it->player_index_the_item_is_reserved_for == sim->world.my_player
-        && it->rare == 0 && it->type >= 0
-        && !tr_item_sets_is_lava_immune_regardless_of_rarity(it->type)) {
-        it->active = 0;
-        it->type = 0;
-        it->stack = 0;
-    }
-    return TR_TICK_OK;
-}
-
 static int despawn_if(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_item_t *it = &sim->items[i];
@@ -345,91 +328,6 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
             return &sec->fields[i].value;
     }
     return NULL;
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-/* Dust.NewDust off-screen cull returns 6000 without RNG (Dust.cs 164).
- * MoveInWorld still writes Main.dust[6000]. Item.cs 49701-49835. */
-static int splash_dummy_dust(tr_tick_sim_t *sim, int loops, float dy,
-                             int scale_assign, float scale_value)
-{
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int i;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for splash Item.cs 49740");
-    dusts = ck_named(&sim->ck->bin_section[3], "Main.dust");
-    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        || dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for splash Item.cs 49740");
-    slot = &dusts->u.seq.items[6000];
-    for (i = 0; i < loops; i++) {
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.y -= dy;
-            f->u.vec2.x *= 2.5f;
-        }
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32) {
-            if (scale_assign)
-                f->u.f32 = scale_value;
-            else
-                f->u.f32 *= scale_value;
-        }
-        f = ck_obj_field(slot, "alpha");
-        if (f && f->kind == TR_CK_KIND_I32)
-            f->u.i32 = 100;
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
-    }
-    return TR_TICK_OK;
-}
-
-static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
-                                 int lava_flag, int leaving)
-{
-    /* Item.cs 49701-49835. SoundEngine is skipped under dedServ. Shimmer
-     * draws Main.rand.Next(6) after the culled NewDust. */
-    int use_lava;
-
-    use_lava = leaving ? (it->lava_wet ? 1 : 0) : lava_flag;
-    if (use_lava)
-        return splash_dummy_dust(sim, 5, 1.5f, 1, 1.3f);
-    if (it->shimmer_wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.MoveInWorld shimmer splash Item.cs:49702");
-    }
-    if (it->honey_wet)
-        return splash_dummy_dust(sim, 5, 1.0f, 1, 1.3f);
-    return splash_dummy_dust(sim, 10, 4.0f, 0, 0.8f);
 }
 
 static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
@@ -510,10 +408,7 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
     tr_vec2_t vel;
-    tr_vec2_t clipped;
     tr_vec4_t slope;
-    int lava;
-    int wet_now;
     int rc;
 
     REQ(sim->ck && sim->ck->world_owned && sim->ck->world.tile_type,
@@ -534,68 +429,12 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
     if ((double)it->velocity.x < 0.1 && (double)it->velocity.x > -0.1)
         it->velocity.x = 0.0f;
 
-    init_collision_ctx(sim, &ctx);
-    pos.x = it->position.x;
-    pos.y = it->position.y;
-    lava = tr_collision_lava_collision(&ctx, pos, it->width, it->height);
-    if (lava)
-        it->lava_wet = 1;
-    init_collision_ctx(sim, &ctx);
-    wet_now = tr_collision_wet_collision(&ctx, pos, it->width, it->height);
-    if (ctx.honey)
-        it->honey_wet = 1;
-    if (ctx.shimmer)
-        it->shimmer_wet = 1;
-    if (wet_now) {
-        if (!it->wet) {
-            /* Item.cs 49697-49766. NewDust culls off-screen and returns
-             * 6000; the dummy-slot writes still land in collections. */
-            if (it->wet_count == 0) {
-                it->wet_count = 20;
-                rc = splash_enter_or_leave(sim, it, lava, 0);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
-            it->wet = 1;
-        }
-    } else if (it->wet) {
-        it->wet = 0;
-        if (it->wet_count == 0) {
-            it->wet_count = 20;
-            rc = splash_enter_or_leave(sim, it, lava, 1);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-    }
-    if (!it->wet) {
-        it->lava_wet = 0;
-        it->honey_wet = 0;
-        it->shimmer_wet = 0;
-    }
-    if (it->wet_count > 0)
-        it->wet_count = (uint8_t)(it->wet_count - 1u);
-
-    init_collision_ctx(sim, &ctx);
-    pos.x = it->position.x;
-    pos.y = it->position.y;
-    vel.x = it->velocity.x;
-    vel.y = it->velocity.y;
-    if (it->wet) {
-        tr_vec2_t before = vel;
-        clipped = tr_collision_tile_collision(&ctx, pos, vel, it->width, it->height,
-                                              0, 0, 1);
-        if (clipped.x != before.x)
-            wet_velocity->x = clipped.x;
-        if (clipped.y != before.y)
-            wet_velocity->y = clipped.y;
-        it->velocity.x = clipped.x;
-        it->velocity.y = clipped.y;
-    } else {
-        clipped = tr_collision_tile_collision(&ctx, pos, vel, it->width, it->height,
-                                              0, 0, 1);
-        it->velocity.x = clipped.x;
-        it->velocity.y = clipped.y;
-    }
+    rc = tr_item_liquids_detect(sim, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_item_liquids_clip(sim, it, wet_velocity);
+    if (rc != TR_TICK_OK)
+        return rc;
     init_collision_ctx(sim, &ctx);
     pos.x = it->position.x;
     pos.y = it->position.y;
@@ -684,10 +523,10 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
                                     "unimplemented Item.UpdateItem shimmered Item.cs:49367");
         }
         if (it->shimmer_wet && !it->shimmered) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.Shimmering Item.cs:49419");
-        }
-        if (it->shimmer_time > 0.0f) {
+            rc = tr_item_shimmering(sim, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (it->shimmer_time > 0.0f) {
             it->shimmer_time -= 0.01f;
             if (it->shimmer_time < 0.0f)
                 it->shimmer_time = 0.0f;
@@ -715,7 +554,7 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         if (rc != TR_TICK_OK)
             return rc;
         if (it->lava_wet) {
-            rc = check_lava_death(sim, i);
+            rc = tr_item_check_lava_death(sim, i);
             if (rc != TR_TICK_OK)
                 return rc;
         }
