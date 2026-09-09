@@ -3488,7 +3488,7 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
     /* Hostile player-hit arm. Projectile.cs 11767-11874. */
-    return tr_projectile_damage_hostile_player(sim, proj);
+    return tr_projectile_damage_hostile(sim, proj);
 }
 
 static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

@@ -581,6 +581,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-sandstorm.mk
 -include tick/item-coins-inventory.mk
 -include tick/projectile-explosion-tiles.mk
+-include tick/projectile-hostile-hit.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

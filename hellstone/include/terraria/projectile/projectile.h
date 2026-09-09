@@ -265,6 +265,7 @@ int tr_projectile_find_oldest(const tr_tick_sim_t *sim);
 
 int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
                                         tr_tick_projectile_t *proj);
+int tr_projectile_damage_hostile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 void tr_projectile_resize(tr_tick_projectile_t *proj, int32_t nw, int32_t nh);
 
