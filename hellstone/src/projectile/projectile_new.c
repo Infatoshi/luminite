@@ -35,6 +35,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
+     * NPC AI_057 Mourning Wood fires GreekFire1 (type 325). NPC.cs 23564. */
      * NPC AI_031 Spazmatism fires CursedFlameHostile (type 96). NPC.cs 18891. */
      * AI_102 Sand Elemental fires SandnadoHostile (type 658). NPC.cs 31335.
      * AI_097 Nebula Floater fires NebulaEye (type 574). NPC.cs 30671.
@@ -50,7 +51,7 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     if (type == 31 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 244 || type == 245 || type == 251
-        || type == 264 || type == 309 || type == 344 || type == 374 || type == 376
+        || type == 264 || type == 309 || type == 325 || type == 344 || type == 374 || type == 376
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 459 || type == 539 || type == 574
