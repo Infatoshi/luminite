@@ -64,7 +64,8 @@
  * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
  * aiStyle 100 ancient light (type 522). Lane npc_style101 owns
  * aiStyle 101 ancient doom (type 523).
- * aiStyle 103 sand sharks (types 542-545). Lane npc_style107 owns
+ * aiStyle 103 sand sharks (types 542-545). Lane npc_style102 owns
+ * aiStyle 102 Sand Elemental (type 541). Lane npc_style107 owns
  * aiStyle 107 Old One's Army walkers (types 552-557, 561-563, 566-573,
  * 576, 577, 620). Lane npc_style108 owns
  * aiStyle 108 DD2 diving flyers (types 558, 559, 560, 574, 575).
@@ -208,6 +209,9 @@ int tr_npc_style99_supported_type(int32_t type);
 int tr_npc_style100_supported_type(int32_t type);
 
 int tr_npc_style101_supported_type(int32_t type);
+
+
+int tr_npc_style102_supported_type(int32_t type);
 
 int tr_npc_style103_supported_type(int32_t type);
 

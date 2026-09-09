@@ -1159,9 +1159,13 @@ static void update_gravity(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     npc->vanilla_max_fall_speed = 10.0f;
     npc->vanilla_gravity = 0.3f;
     if (!npc->gravity_ignores_type) {
-        if (npc->type == 258 || npc->type == 425 || npc->type == 576
+        if (npc->type == 541) {
+            /* UpdateNPC_UpdateGravity. NPC.cs 74152-74153. */
+            *gravity = 0.0f;
+            npc->vanilla_gravity = *gravity;
+        } else if (npc->type == 258 || npc->type == 425 || npc->type == 576
             || npc->type == 577 || npc->type == 427 || npc->type == 426
-            || npc->type == 541 || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
+            || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
             /* Type 1 never takes these. Keep fail-closed if they appear. */
             if (npc->type != 1) {
                 *gravity = 0.1f;
@@ -1797,6 +1801,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_100(sim, npc);
     else if (npc->ai_style == 101)
         rc = tr_npc_ai_style_101(sim, npc);
+    else if (npc->ai_style == 102)
+        rc = tr_npc_ai_style_102(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_ai_style_103(sim, npc);
     else if (npc->ai_style == 107)
@@ -2043,6 +2049,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style100(sim, npc);
     else if (npc->ai_style == 101)
         rc = tr_npc_find_frame_style101(sim, npc);
+    else if (npc->ai_style == 102)
+        rc = tr_npc_find_frame_style102(sim, npc);
     else if (npc->ai_style == 103)
         rc = tr_npc_find_frame_style103(sim, npc);
     else if (npc->ai_style == 107)
@@ -2219,6 +2227,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style100_supported_type(npc->type) && npc->ai_style == 100)
         return update_inner(sim, npc, slot);
     if (tr_npc_style101_supported_type(npc->type) && npc->ai_style == 101)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style102_supported_type(npc->type) && npc->ai_style == 102)
         return update_inner(sim, npc, slot);
     if (tr_npc_style103_supported_type(npc->type) && npc->ai_style == 103)
         return update_inner(sim, npc, slot);
