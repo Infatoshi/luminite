@@ -15,6 +15,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_019 Antlion fires Sand Ball (type 31). Projectile.cs 979.
      * AI_004 Vilethorn grows segments through NewProjectile.
      * AI_038 snowmen fire 109 (SnowBallHostile) and 110 (BulletDeadeye).
+     * NPC AI_036 Prime Laser fires 100 (DeathLaser). NPC.cs 20251 / 20322.
      * AI_045 rain-cloud children. Projectile.cs 20969, 20977, 54071, 54074.
      * AI_042 Crystal Leaf shot 227. Projectile.cs 20812.
      * AI_046 rainbow rod trail segment 251. Projectile.cs 21046.
@@ -67,6 +68,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 264 || type == 309 || type == 325 || type == 344 || type == 348 || type == 349 || type == 350 || type == 351 || type == 352 || type == 374 || type == 376
         || type == 275 || type == 276 || type == 277
         || type == 258 || type == 259
+        || type == 100
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 539 || type == 574

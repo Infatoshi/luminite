@@ -35,7 +35,7 @@
  * aiStyle 31 (Spazmatism, type 126). Lane npc_style38 owns
  * aiStyle 38 (snowmen 143/144/145). Lane
  * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane
- * npc_style32 owns aiStyle 32, 33, 34, 37, 127, 129, 130, 134, 135, and 136Skeletron Prime head (type 127). Lane
+ * npc_style32 owns aiStyle 32, 33, 34, 36, 37, 127, 129, 130, 131, 134, 135, and 136Skeletron Prime head (type 127). Lane
  * npc_style38 owns aiStyle 38 (snowmen 143/144/145). Lane
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
  * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane npc_style41 owns
