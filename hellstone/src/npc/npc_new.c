@@ -339,6 +339,10 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dmg_mul = 0.0f;
         money_mul = 0.0f;
         knock_mul = 0.0f;
+    } else if (dmg_mul == 0.0f && knock_mul == 1.0f) {
+        /* 0x sample with no knock to infer (boss knockBackResist 0).
+         * ScaleStats_UseStrengthMultiplier still zeros knock. NPC.cs 11782. */
+        knock_mul = 0.0f;
     }
     /* ScaleStats_UseStrengthMultiplier skips lifeMax and value for
      * ProjectileNPC. NPC.cs 11745-11767. Clamp to 6 also skips them.
