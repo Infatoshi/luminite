@@ -81,7 +81,8 @@
  * aiStyle 101 ancient doom (type 523).
  * aiStyle 103 sand sharks (types 542-545). Lane npc_style102 owns
  * aiStyle 102 Sand Elemental (type 541). Lane npc_style105 owns
- * aiStyle 105 Eternia Crystal (type 548). Lane npc_style107 owns
+ * aiStyle 105 Eternia Crystal (type 548). Lane npc_style106 owns
+ * aiStyle 106 Mysterious Portal (type 549). Lane npc_style107 owns
  * aiStyle 107 Old One's Army walkers (types 552-557, 561-563, 566-573,
  * 576, 577, 620). Lane npc_style108 owns
  * aiStyle 108 DD2 diving flyers (types 558, 559, 560, 574, 575).
@@ -279,6 +280,9 @@ int tr_npc_style103_supported_type(int32_t type);
 
 int tr_npc_style105_supported_type(int32_t type);
 
+
+int tr_npc_style106_supported_type(int32_t type);
+
 int tr_npc_style108_supported_type(int32_t type);
 
 int tr_npc_style109_supported_type(int32_t type);
@@ -460,6 +464,9 @@ int tr_npc_find_frame_style103(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style105(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+
+int tr_npc_find_frame_style106(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
