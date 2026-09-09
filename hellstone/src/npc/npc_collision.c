@@ -197,6 +197,15 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* aiStyle 44 flying fish fall through platforms. NPC.cs 75808-75809. */
     if (npc->ai_style == 44)
         return 1;
+    /* Golem body falls through when the target is below. NPC.cs 75850. */
+    if (type == 245 && npc->target >= 0) {
+        ti = npc->target;
+        if (ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        pl = &sim->players[ti];
+        if (pl->position.y > npc->position.y + (float)npc->height)
+            return 1;
+    }
     /* aiStyle 49 Angry Nimbus falls through platforms. NPC.cs 75820-75821. */
     if (npc->ai_style == 49)
         return 1;
