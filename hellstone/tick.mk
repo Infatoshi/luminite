@@ -74,6 +74,7 @@ src/npc/ai_style_025.c src/npc/ai_style_026.c src/npc/ai_style_032.c src/npc/ai_
 	src/npc/ai_style_108.c src/npc/ai_style_109.c src/npc/ai_style_111.c \
 	src/npc/ai_style_112.c src/npc/ai_style_113.c \
 	src/npc/ai_style_114.c src/npc/ai_style_115.c src/npc/ai_style_116.c \
+	src/npc/ai_style_117.c \
 	src/npc/ai_style_118.c src/npc/ai_style_119.c \
 	src/npc/ai_style_120.c \
 src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_style_125.c \
@@ -318,6 +319,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style114.mk
 -include tick/npc-style115.mk
 -include tick/npc-style116.mk
+-include tick/npc-style117.mk
 -include tick/npc-style118.mk
 -include tick/npc-style119.mk
 -include tick/npc-style120.mk

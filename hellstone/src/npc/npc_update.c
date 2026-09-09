@@ -1621,8 +1621,14 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     rc = buff_apply_vfx(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     if (sim->world.net_mode != 1 && sim->world.blood_moon) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented BloodMoonTransformations NPC.cs 74981");
+        int32_t t = npc->type;
+        /* AttemptToConvertNPCToEvil only transforms listed critters.
+         * NPC.cs 74981-75013. Other types are a no-op. */
+        if (t == 46 || t == 303 || t == 337 || t == 443 || t == 540
+            || t == 55 || t == 230 || t == 592 || t == 593
+            || t == 148 || t == 149)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented BloodMoonTransformations NPC.cs 74981");
     }
     if (npc->sound_delay > 0)
         npc->sound_delay--;
@@ -1892,6 +1898,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_115(sim, npc);
     else if (npc->ai_style == 116)
         rc = tr_npc_ai_style_116(sim, npc);
+    else if (npc->ai_style == 117)
+        rc = tr_npc_ai_style_117(sim, npc);
     else if (npc->ai_style == 118)
         rc = tr_npc_ai_style_118(sim, npc);
     else if (npc->ai_style == 119)
@@ -2184,6 +2192,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style115(sim, npc);
     else if (npc->ai_style == 116)
         rc = tr_npc_find_frame_style116(sim, npc);
+    else if (npc->ai_style == 117)
+        rc = tr_npc_find_frame_style117(sim, npc);
     else if (npc->ai_style == 118)
         rc = tr_npc_find_frame_style118(sim, npc);
     else if (npc->ai_style == 119)
@@ -2405,6 +2415,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style115_supported_type(npc->type) && npc->ai_style == 115)
         return update_inner(sim, npc, slot);
     if (tr_npc_style116_supported_type(npc->type) && npc->ai_style == 116)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_style117_supported_type(npc->type) && npc->ai_style == 117)
         return update_inner(sim, npc, slot);
     if (tr_npc_style118_supported_type(npc->type) && npc->ai_style == 118)
         return update_inner(sim, npc, slot);
