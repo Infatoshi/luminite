@@ -602,24 +602,10 @@ static int plant_dye(tr_tick_sim_t *sim, int32_t i, int32_t j, int exotic)
     return tr_tick_plant_dye(sim, i, j, exotic);
 }
 
-/* WorldGen.TrySpawningTownNPC WorldGen.cs:55294. prioritizedTownNPCType==0
- * is a no-op besides a restored tileSolid[379] toggle. SpawnTownNPC is
- * fail-closed. */
+/* WorldGen.TrySpawningTownNPC WorldGen.cs:55294. Body in town_npc.c. */
 static int try_spawning_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
-    uint8_t flag;
-    int32_t prio;
-
-    flag = sim->world.tile_solid[379];
-    sim->world.tile_solid[379] = 1;
-    prio = sim->world.world_gen_prioritized_town_npc_type;
-    if (prio > 0) {
-        sim->world.tile_solid[379] = flag;
-        return WU_UNIMP(sim, 55301, "SpawnTownNPC prioritized=%d at %d,%d wall=%u",
-                        (int)prio, x, y, (unsigned)wu_wall(wu_w(sim), x, y));
-    }
-    sim->world.tile_solid[379] = flag;
-    return TR_TICK_OK;
+    return tr_world_try_spawning_town_npc(sim, x, y);
 }
 
 static int infection_wall(tr_tick_sim_t *sim, int32_t i, int32_t j, int wall_dist)

@@ -9,6 +9,57 @@
 
 #include <string.h>
 
+static const char *const k_guide_names[] = {
+    "Joe", "Connor", "Tanner", "Wyatt", "Cody", "Levi", "Luke", "Jack",
+    "Scott", "Logan", "Cole", "Asher", "Bradley", "Jacob", "Garrett", "Dylan",
+    "Maxwell", "Steve", "Brett", "Andrew", "Harley", "Kyle", "Jake", "Ryan",
+    "Jeffrey", "Seth", "Marty", "Brandon", "Zach", "Jeff", "Daniel", "Trent",
+    "Kevin", "Brian", "Colin", "Jan"
+};
+
+static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
+{
+    const char *const *names;
+    int32_t count;
+    int32_t idx;
+    const char *name;
+    size_t nlen;
+
+    /* GiveTownUniqueDataToNPCsThatNeedIt. NPC.cs 65308-65323. */
+    if (!(npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))
+          || (type >= 0 && tr_npc_sets_acts_like_town_npc(type))))
+        return TR_TICK_OK;
+    if (type != 22) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
+                                (int)type);
+    }
+    names = k_guide_names;
+    count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
+    /* getNewNPCName. NPC.cs 1466-1478. Then GetNameForVariant calls it again
+     * (LegacyNPCProfile.cs 70). StackedNPCProfile.RollVariation is 0. */
+    idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);
+    (void)idx;
+    idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);
+    if (idx < 0 || idx >= count) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "GiveTownUniqueData name index NPC.cs 1477");
+    }
+    name = names[idx];
+    nlen = strlen(name);
+    if (nlen > 2147483647u)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "GiveTownUniqueData name length NPC.cs 1477");
+    if (tr_tick_sim_intern(sim, name, (int32_t)nlen, &npc->given_name) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "GiveTownUniqueData intern NPC.cs 65313");
+    npc->town_npc_variation_index = 0;
+    if (type >= 0 && type < 688 && sim->world.npc_shimmered_town_npcs[type])
+        npc->town_npc_variation_index = 1;
+    npc->needs_unique_info_update = 1;
+    return TR_TICK_OK;
+}
+
 static int32_t i32_sat(int64_t v)
 {
     if (v > 2147483647LL)
@@ -398,10 +449,9 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
         return rc;
     apply_live_scale(sim, npc);
     npc->who_am_i = slot;
-    if (npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GiveTownUniqueDataToNPCsThatNeedIt NPC.cs 65310");
-    }
+    rc = give_town_unique_data(sim, npc, type);
+    if (rc != TR_TICK_OK)
+        return rc;
     npc->position.x = (float)x - (float)(npc->width / 2);
     npc->position.y = (float)y - (float)npc->height;
     npc->active = 1;

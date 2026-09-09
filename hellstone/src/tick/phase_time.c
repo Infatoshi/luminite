@@ -4,6 +4,7 @@
 
 #include "terraria/tick_sim.h"
 #include "terraria/world/time_events.h"
+#include "terraria/world/update_world.h"
 
 #include "world_update_priv.h"
 
@@ -360,19 +361,10 @@ static int stop_moon_event(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
-/* Main.UpdateTime_SpawnTownNPCs. Main.cs 56862-56870 early return. */
+/* Main.UpdateTime_SpawnTownNPCs. Main.cs 56862. Body in town_npc.c. */
 static int spawn_town_npcs(tr_tick_sim_t *sim)
 {
-    int32_t check;
-    double tiles_rate = sim->world.desired_world_tiles_update_rate;
-    double world_rate = tiles_rate < 24.0 ? tiles_rate : 24.0;
-    if (sim->world.net_mode == 1 || world_rate <= 0) return TR_TICK_OK;
-    check = sim->world.check_for_spawns;
-    check++;
-    sim->world.check_for_spawns = check;
-    if ((double)check < 7200.0 / world_rate) return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented UpdateTime_SpawnTownNPCs body");
+    return tr_world_update_time_spawn_town_npcs(sim);
 }
 
 static void stop_rain(tr_tick_sim_t *sim)

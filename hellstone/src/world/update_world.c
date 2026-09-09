@@ -445,11 +445,12 @@ static int update_world_inner(tr_tick_sim_t *sim)
             int32_t n;
             int32_t cap = sim->npc_count;
             if (cap > TR_TICK_SIM_NPC_CAP) cap = TR_TICK_SIM_NPC_CAP;
-            for (n = 0; n < cap; n++) {
+            for (n = 0; n < 200 && n < cap; n++) {
                 if (sim->npcs[n].active && sim->npcs[n].homeless
                     && sim->npcs[n].town_npc && sim->npcs[n].type != 368) {
-                    return WU_UNIMP(sim, 53040, "prioritizedTownNPCType from slot %d type %d",
-                                    n, sim->npcs[n].type);
+                    /* ModNPC.TownNPCStayingHomeless is false without mods. */
+                    sim->world.world_gen_prioritized_town_npc_type = sim->npcs[n].type;
+                    break;
                 }
             }
         }
