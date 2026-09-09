@@ -31,12 +31,13 @@ int main(void)
         "player.UpdateBuffs",
         "player.UpdateLifeRegen",
         "player.UpdateManaRegen",
-        "player.UpdateImmunity"
+        "player.UpdateImmunity",
+        "player.UpdateJumpHeight",
+        "player.JumpMovement"
     };
     const char *stub_named[] = {
         "player.UpdateEffects",
         "player.UpdateDrill",
-        "player.UpdateJumpHeight",
         "player.UpdateControlHolds"
     };
     size_t i;

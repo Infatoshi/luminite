@@ -22,6 +22,8 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_mana_regen(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_immunity(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_reset_effects(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_dead(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_kill_me(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
@@ -46,5 +48,7 @@ int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 
 #endif
