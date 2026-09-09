@@ -1646,3 +1646,61 @@ wave 34 (17 commits, NPC 49, 73, 80, 91; projectile 43, 49, 51, 52, 59,
 63, 65, 68, plus wave 33's NPC 62, 63 and projectile 41, 42, 67) under its
 gate run; wave 35 (NPC 71, 92, 99, 100, 101; projectile 55, 57, 58, 71,
 86) integrating.
+
+## 2026-09-08 (evening): waves 34 to 36, fixture cache archived
+
+Three promotions, each through an independent gate run on the integrator
+tree (every lane target, the seven step confs, tick-rewrite-check, the
+three tape targets, test suite, std fast and exact prefixes, and crimson,
+secret, large, medium, worthy and drunk exact on [0,107) in isolation):
+
+- wave 34, 65eabefa (124 lane targets, 17 commits): NPC AI styles 49, 62,
+  63, 73, 80, 91; projectile AI styles 41, 42, 43, 49, 51, 52, 59, 63, 65,
+  67, 68.
+- wave 35, 45e217ae (134, 10 commits): NPC 71, 92, 99, 100, 101;
+  projectile 55, 57, 58, 71, 86.
+- wave 36, f3342d2e (147, 14 commits): NPC 42, 56, 89, 95, 96; projectile
+  54, 64, 70, 77, 80, 87, 93, 96; plus the integrator's restore of the
+  style 56 allowlist return (a merge had dropped it; the lane target
+  caught it as UNIMPLEMENTED at type 288).
+
+Canonical now carries 66 NPC AI styles and 73 projectile AI styles. The
+raven minion lane (projectile 54) edits ApplyPetFlagsFromBuffs in the C#
+harness for the raven flag; strip 0051 is owed for that drift.
+
+Tape numbers on the wave 36 gate run, taken at load 30 to 50 with twelve
+grok sessions building beside it: v3 idle-4096 4.58 s (894 ticks/s, budget
+10 s), v3 idle-64 1.41 s, jump-256 1.48 s, walk-right-256 1.46 s; dense v2
+idle-4096 53.8 s (76 ticks/s), idle-64 2.0 s and 2.6 s, jump-256 4.5 s,
+walk-right-256 4.5 s. Every digest byte matched on all sets. Lane confs
+over the 2.0 s budget in the integrator runs were all load noise: the wave
+37 integrator reran its 67 slow confs warm and every one came back under
+2.0 s (worst 1.87 s, proj-style95 decay).
+
+Disk. After the morning cleanup /home climbed back past 90% within hours:
+the fixture cache out/cs/tick reached 888G (216 lane sets). Each fixture
+keeps a `scenario/` capture (manifest plus sections, about 262M) that no
+gate conf references (confs point at `<fixture>/step`), and those
+sections compress about 450x with zstd (274 MB to 605 KB). Every idle
+lane's scenario dirs were archived in place as `scenario.tar.zst`
+(verified with zstd -t before the directory was removed): 819 fixtures,
+224G freed, /home at 86%. step/before, step/after, store and save were not
+touched. Build output in idle lane trees is removed on each pass over 90%.
+Nothing else under out/cs was deleted; the fixture cache still grows about
+10G per lane on the step checkpoints and needs an owner decision on
+compaction before the next few hundred lanes.
+
+Gotcha: git rev-parse --short returns 8 characters in the canonical tree
+now; the promoters compare --short=7.
+
+In flight: wave 37 (20 commits: NPC 70; projectile 10, 72, 76, 78, 91,
+95, 100, 111, 120, 121, 130, 131, 134, 137, 138, 139, 157, plus two
+integrator fixes) under its gate run; wave 38 (32 projectile lanes: 145,
+147, 148, 149, 152, 153, 154, 155, 159, 163, 166, 167, 169, 171, 172, 173,
+175, 176, 177, 178, 179, 180, 181, 184, 185, 186, 188, 189, 192, 193,
+194, 195) integrating. Finished and waiting for wave 39: NPC 4, 55, 72,
+82, 83, 86, 93, 97, 102; projectile 156, 158, 162, 164, 168, 174, 183,
+187. Running: NPC 11, 15, 30, 31, 43, 54, 57, 75, 87, 88, 90. The serial
+integrator is the throughput limit (about two hours per wave regardless of
+size, dominated by the full lane-target list), so waves are sized to
+whatever has finished.
