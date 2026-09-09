@@ -48,6 +48,10 @@ enum {
 #define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)
 #define TR_STATE_SLOPE_SHIFT 25
 #define TR_STATE_SLOPE_MASK UINT32_C(0x0e000000)
+#define TR_STATE_WIRE_RED    UINT32_C(0x10000000)
+#define TR_STATE_WIRE_BLUE   UINT32_C(0x20000000)
+#define TR_STATE_WIRE_GREEN  UINT32_C(0x40000000)
+#define TR_STATE_WIRE_YELLOW UINT32_C(0x80000000)
 
 static inline int wu_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
 {

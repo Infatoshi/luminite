@@ -1,0 +1,775 @@
+/* Exact port of Wiring.UpdateMech / TripWire / HitWire for reached tiles.
+ * Oracle: Wiring.cs. Unreached tile families stay UNIMPLEMENTED. */
+
+#include "world_update_priv.h"
+
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tick_worldgen.h"
+#include "terraria/world/wiring.h"
+
+#include <math.h>
+
+enum {
+    TR_WR_CAP = 4096,
+    TR_WR_MECH_MAX = 1000,
+    TR_WR_PUMP_MAX = 20
+};
+
+typedef struct {
+    int16_t x;
+    int16_t y;
+} wr_pt_t;
+
+typedef struct {
+    wr_pt_t pts[TR_WR_CAP];
+    int32_t head;
+    int32_t n;
+} wr_deq_t;
+
+typedef struct {
+    wr_pt_t pts[TR_WR_CAP];
+    uint8_t val[TR_WR_CAP];
+    int32_t n;
+} wr_map_t;
+
+static wr_deq_t s_wire_list;
+static wr_deq_t s_wire_dir;
+static wr_map_t s_wire_skip;
+static wr_map_t s_to_process;
+static tr_tick_vec2_t s_teleport_save[8];
+
+static int wr_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
+{
+    char buf[480];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED Wiring.cs:%d %s", line, buf);
+}
+
+#define WR_UNIMP wr_unimp
+
+static void deq_clear(wr_deq_t *d)
+{
+    d->head = 0;
+    d->n = 0;
+}
+
+static int deq_push_back(wr_deq_t *d, int16_t x, int16_t y)
+{
+    int32_t i;
+    if (d->n >= TR_WR_CAP)
+        return -1;
+    i = (d->head + d->n) % TR_WR_CAP;
+    d->pts[i].x = x;
+    d->pts[i].y = y;
+    d->n++;
+    return 0;
+}
+
+static int deq_pop_front(wr_deq_t *d, wr_pt_t *out)
+{
+    if (d->n <= 0)
+        return -1;
+    *out = d->pts[d->head];
+    d->head = (d->head + 1) % TR_WR_CAP;
+    d->n--;
+    return 0;
+}
+
+static void map_clear(wr_map_t *m)
+{
+    m->n = 0;
+}
+
+static int map_find(const wr_map_t *m, int16_t x, int16_t y)
+{
+    int32_t i;
+    for (i = 0; i < m->n; i++) {
+        if (m->pts[i].x == x && m->pts[i].y == y)
+            return i;
+    }
+    return -1;
+}
+
+static int map_contains(const wr_map_t *m, int16_t x, int16_t y)
+{
+    return map_find(m, x, y) >= 0;
+}
+
+static int map_add(wr_map_t *m, int16_t x, int16_t y, uint8_t v)
+{
+    if (map_find(m, x, y) >= 0)
+        return -1;
+    if (m->n >= TR_WR_CAP)
+        return -1;
+    m->pts[m->n].x = x;
+    m->pts[m->n].y = y;
+    m->val[m->n] = v;
+    m->n++;
+    return 0;
+}
+
+static void map_remove_at(wr_map_t *m, int32_t i)
+{
+    int32_t last;
+    if (i < 0 || i >= m->n)
+        return;
+    last = m->n - 1;
+    if (i != last) {
+        m->pts[i] = m->pts[last];
+        m->val[i] = m->val[last];
+    }
+    m->n--;
+}
+
+static int wr_in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y,
+                       int32_t fluff)
+{
+    if (x < fluff || y < fluff)
+        return 0;
+    if (x >= sim->world.max_tiles_x - fluff)
+        return 0;
+    if (y >= sim->world.max_tiles_y - fluff)
+        return 0;
+    return 1;
+}
+
+static int wr_wire_bit(const tr_world_t *w, int32_t x, int32_t y, int color)
+{
+    uint32_t bits;
+    if (!wu_in_array(w, x, y))
+        return 0;
+    bits = w->state[wu_id(w, x, y)].bits;
+    switch (color) {
+    case 1:
+        return (bits & TR_STATE_WIRE_RED) != 0;
+    case 2:
+        return (bits & TR_STATE_WIRE_BLUE) != 0;
+    case 3:
+        return (bits & TR_STATE_WIRE_GREEN) != 0;
+    case 4:
+        return (bits & TR_STATE_WIRE_YELLOW) != 0;
+    default:
+        return 0;
+    }
+}
+
+static void wr_set_current_user(tr_tick_sim_t *sim)
+{
+    /* Wiring.SetCurrentUser Wiring.cs:49. Default plr = -1. */
+    int32_t plr = 255;
+    if (sim->world.net_mode == 0)
+        plr = sim->world.my_player;
+    sim->world.wiring_current_user = plr;
+}
+
+static int wr_check_mech(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t time)
+{
+    /* Wiring.CheckMech Wiring.cs:386. */
+    int32_t k;
+    int32_t n = sim->world.wiring_num_mechs;
+    if (n < 0)
+        n = 0;
+    if (n > TR_WR_MECH_MAX)
+        n = TR_WR_MECH_MAX;
+    for (k = 0; k < n; k++) {
+        if (sim->world.wiring_mech_x[k] == i && sim->world.wiring_mech_y[k] == j)
+            return 0;
+    }
+    if (n < 999) {
+        sim->world.wiring_mech_x[n] = i;
+        sim->world.wiring_mech_y[n] = j;
+        sim->world.wiring_mech_time[n] = time;
+        sim->world.wiring_num_mechs = n + 1;
+        return 1;
+    }
+    return 0;
+}
+
+static int wr_skip_wire(int32_t x, int32_t y)
+{
+    /* Wiring.SkipWire Wiring.cs:89. */
+    int32_t i = map_find(&s_wire_skip, (int16_t)x, (int16_t)y);
+    if (i >= 0) {
+        s_wire_skip.val[i] = 1;
+        return 0;
+    }
+    return map_add(&s_wire_skip, (int16_t)x, (int16_t)y, 1);
+}
+
+static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    /* Wiring.HitSwitch Wiring.cs:220. Only timer 144 is reached. */
+    tr_world_t *w = wu_w(sim);
+    uint16_t type;
+    if (!wu_in_array(w, i, j))
+        return TR_TICK_OK;
+    type = wu_type(w, i, j);
+    if (type == 135 || type == 314 || type == 423 || type == 428
+        || type == 442 || type == 476 || type == 440 || type == 136
+        || type == 443 || type == 441 || type == 468 || type == 467
+        || type == 132 || type == 411)
+        return WR_UNIMP(sim, 228, "HitSwitch type %u", (unsigned)type);
+    if (type != 144)
+        return TR_TICK_OK;
+    if (wu_frame_y(w, i, j) == 0) {
+        wu_set_frame_y(w, i, j, 18);
+        if (sim->world.net_mode != 1)
+            wr_check_mech(sim, i, j, 18000);
+    } else {
+        wu_set_frame_y(w, i, j, 0);
+    }
+    /* SoundEngine.PlaySound skipped: dedServ. */
+    return TR_TICK_OK;
+}
+
+static void wr_toggle_torch(tr_world_t *w, int32_t i, int32_t j)
+{
+    /* Wiring.ToggleTorch Wiring.cs:2386. forcedStateWhereTrueIsOn is null. */
+    int32_t fx = wu_frame_x(w, i, j);
+    if (fx < 66)
+        wu_set_frame_x(w, i, j, (int16_t)(fx + 66));
+    else
+        wu_set_frame_x(w, i, j, (int16_t)(fx - 66));
+}
+
+static int wr_open_door_id(const tr_world_t *w, int32_t i, int32_t j)
+{
+    /* TileLoader.OpenDoorID TileLoader.cs:399. Vanilla closed door 10. */
+    int32_t fy;
+    int32_t fx;
+    if (wu_type(w, i, j) != 10)
+        return -1;
+    fy = wu_frame_y(w, i, j);
+    fx = wu_frame_x(w, i, j);
+    if (fy < 594 || fy > 646 || fx >= 54)
+        return 11;
+    return -1;
+}
+
+static int wr_close_door_id(const tr_world_t *w, int32_t i, int32_t j)
+{
+    /* TileLoader.CloseDoorID TileLoader.cs:414. */
+    if (wu_type(w, i, j) == 11)
+        return 10;
+    return -1;
+}
+
+static int wr_open_door_blocked(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.OpenDoor WorldGen.cs:27270. Active neighbor that is not cut. */
+    const tr_world_t *w = wu_wc(sim);
+    uint16_t t;
+    if (!wu_in_array(w, x, y) || !wu_active(w, x, y))
+        return 0;
+    t = wu_type(w, x, y);
+    if (wu_cut(sim, t))
+        return 2;
+    if (t == 3 || t == 24 || t == 52 || t == 61 || t == 62 || t == 69
+        || t == 655 || t == 71 || t == 73 || t == 74 || t == 110 || t == 113
+        || t == 115 || t == 165)
+        return 2;
+    return 1;
+}
+
+static int wr_open_door(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                        int32_t direction)
+{
+    /* WorldGen.OpenDoor WorldGen.cs:27207. */
+    tr_world_t *w = wu_w(sim);
+    int32_t num2 = 0;
+    int32_t num3;
+    int32_t num4 = 0;
+    int32_t num;
+    int32_t num6;
+    int32_t num7;
+    int32_t num8;
+    int32_t k;
+    int32_t l;
+    int32_t m;
+    int blocked;
+    uint16_t open_id;
+
+    if (wr_open_door_id(w, i, j) < 0)
+        return 0;
+    num3 = wu_frame_y(w, i, j);
+    while (num3 >= 54) {
+        num3 -= 54;
+        num4++;
+    }
+    if (wu_frame_x(w, i, j) >= 54) {
+        int32_t num5 = wu_frame_x(w, i, j) / 54;
+        num4 += 36 * num5;
+        num2 += 72 * num5;
+    }
+    num = j - num3 / 18;
+    num6 = i;
+    if (direction == -1) {
+        num6 = i - 1;
+        num2 += 36;
+        num7 = i - 1;
+    } else {
+        num6 = i;
+        num7 = i + 1;
+    }
+    for (k = num; k < num + 3; k++) {
+        blocked = wr_open_door_blocked(sim, num7, k);
+        if (blocked == 1)
+            return 0;
+        if (blocked == 2)
+            return WR_UNIMP(sim, 27274, "OpenDoor KillTile at %d,%d",
+                            num7, k);
+    }
+    if (sim->world.net_mode != 1 && sim->world.wiring_running) {
+        if (wr_skip_wire(num6, num) != 0
+            || wr_skip_wire(num6, num + 1) != 0
+            || wr_skip_wire(num6, num + 2) != 0
+            || wr_skip_wire(num6 + 1, num) != 0
+            || wr_skip_wire(num6 + 1, num + 1) != 0
+            || wr_skip_wire(num6 + 1, num + 2) != 0)
+            return WR_UNIMP(sim, 27278, "OpenDoor SkipWire overflow");
+    }
+    num8 = num4 % 36 * 54;
+    open_id = 11;
+    /* SoundEngine skipped. UseBlockColors from the original column. */
+    wu_set_active(w, num6, num, 1);
+    wu_set_type(w, num6, num, open_id);
+    wu_set_frame_y(w, num6, num, (int16_t)num8);
+    wu_set_frame_x(w, num6, num, (int16_t)num2);
+    wu_copy_paint(w, num6, num, i, num);
+    wu_set_active(w, num6 + 1, num, 1);
+    wu_set_type(w, num6 + 1, num, open_id);
+    wu_set_frame_y(w, num6 + 1, num, (int16_t)num8);
+    wu_set_frame_x(w, num6 + 1, num, (int16_t)(num2 + 18));
+    wu_copy_paint(w, num6 + 1, num, i, num);
+    wu_set_active(w, num6, num + 1, 1);
+    wu_set_type(w, num6, num + 1, open_id);
+    wu_set_frame_y(w, num6, num + 1, (int16_t)(num8 + 18));
+    wu_set_frame_x(w, num6, num + 1, (int16_t)num2);
+    wu_copy_paint(w, num6, num + 1, i, num + 1);
+    wu_set_active(w, num6 + 1, num + 1, 1);
+    wu_set_type(w, num6 + 1, num + 1, open_id);
+    wu_set_frame_y(w, num6 + 1, num + 1, (int16_t)(num8 + 18));
+    wu_set_frame_x(w, num6 + 1, num + 1, (int16_t)(num2 + 18));
+    wu_copy_paint(w, num6 + 1, num + 1, i, num + 1);
+    wu_set_active(w, num6, num + 2, 1);
+    wu_set_type(w, num6, num + 2, open_id);
+    wu_set_frame_y(w, num6, num + 2, (int16_t)(num8 + 36));
+    wu_set_frame_x(w, num6, num + 2, (int16_t)num2);
+    wu_copy_paint(w, num6, num + 2, i, num + 2);
+    wu_set_active(w, num6 + 1, num + 2, 1);
+    wu_set_type(w, num6 + 1, num + 2, open_id);
+    wu_set_frame_y(w, num6 + 1, num + 2, (int16_t)(num8 + 36));
+    wu_set_frame_x(w, num6 + 1, num + 2, (int16_t)(num2 + 18));
+    wu_copy_paint(w, num6 + 1, num + 2, i, num + 2);
+    for (l = num6 - 1; l <= num6 + 2; l++) {
+        for (m = num - 1; m <= num + 2; m++) {
+            int rc = tr_tick_tile_frame_ex(sim, l, m, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return 1;
+}
+
+static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    /* Wiring.HitWireSingle Wiring.cs:859. */
+    tr_world_t *w = wu_w(sim);
+    uint16_t type;
+    int rc;
+    int opened;
+    int32_t dir;
+    int32_t above;
+
+    if (!wu_in_array(w, i, j))
+        return TR_TICK_OK;
+    if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) != 0)
+        return WR_UNIMP(sim, 865, "ActuateForced at %d,%d", i, j);
+    if (!wu_active(w, i, j))
+        return TR_TICK_OK;
+    type = wu_type(w, i, j);
+    /* TileLoader.PreHitWire: vanilla hooks empty, returns true. */
+    switch (type) {
+    case 144:
+        rc = wr_hit_switch(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_tick_square_tile_frame(sim, i, j);
+    case 421:
+    case 422:
+        return WR_UNIMP(sim, 880, "HitWireSingle type %u", (unsigned)type);
+    default:
+        break;
+    }
+    if (type >= 255 && type <= 268)
+        return WR_UNIMP(sim, 896, "HitWireSingle gemspark %u", (unsigned)type);
+    if (type == 419 || type == 406 || type == 452 || type == 411
+        || type == 356 || type == 663 || type == 425 || type == 405
+        || type == 209 || type == 212 || type == 215)
+        return WR_UNIMP(sim, 910, "HitWireSingle type %u", (unsigned)type);
+    if (type == 130) {
+        /* Wiring.cs:1203. Chest above blocks the convert. */
+        if (wu_in_array(w, i, j - 1) && wu_active(w, i, j - 1)) {
+            above = (int32_t)wu_type(w, i, j - 1);
+            if (tr_tile_sets_basic_chest(above)
+                || tr_tile_sets_basic_chest_fake(above) || above == 88)
+                return TR_TICK_OK;
+        }
+        wu_set_type(w, i, j, 131);
+        return tr_tick_square_tile_frame(sim, i, j);
+    }
+    if (type == 131) {
+        wu_set_type(w, i, j, 130);
+        return tr_tick_square_tile_frame(sim, i, j);
+    }
+    if (type == 387 || type == 386 || type == 389 || type == 388)
+        return WR_UNIMP(sim, 1220, "HitWireSingle trapdoor/gate %u",
+                        (unsigned)type);
+    if (wr_close_door_id(w, i, j) >= 0)
+        return WR_UNIMP(sim, 1239, "CloseDoor at %d,%d", i, j);
+    if (wr_open_door_id(w, i, j) >= 0) {
+        dir = 1;
+        if (wu_main(sim, 2, 1248u) == 0)
+            dir = -1;
+        opened = wr_open_door(sim, i, j, dir);
+        if (opened != 0 && opened != 1)
+            return opened;
+        if (!opened) {
+            opened = wr_open_door(sim, i, j, -dir);
+            if (opened != 0 && opened != 1)
+                return opened;
+        }
+        return TR_TICK_OK;
+    }
+    if (tr_tile_sets_torch((int32_t)type)) {
+        wr_toggle_torch(w, i, j);
+        return TR_TICK_OK;
+    }
+    switch (type) {
+    case 15:
+    case 33:
+    case 34:
+    case 35:
+    case 42:
+    case 49:
+    case 92:
+    case 93:
+    case 95:
+    case 100:
+    case 105:
+    case 126:
+    case 137:
+    case 139:
+    case 141:
+    case 142:
+    case 143:
+    case 149:
+    case 173:
+    case 174:
+    case 207:
+    case 210:
+    case 216:
+    case 235:
+    case 244:
+    case 314:
+    case 335:
+    case 338:
+    case 349:
+    case 372:
+    case 410:
+    case 429:
+    case 443:
+    case 455:
+    case 480:
+    case 497:
+    case 506:
+    case 509:
+    case 531:
+    case 546:
+    case 557:
+    case 564:
+    case 565:
+    case 593:
+    case 594:
+    case 646:
+    case 657:
+    case 658:
+        return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
+    default:
+        /* Dirt, stone, and other non-mechanism tiles: no-op, then
+         * TileLoader.HitWire which is empty for vanilla. */
+        return TR_TICK_OK;
+    }
+}
+
+static int wr_hit_wire(tr_tick_sim_t *sim, int wire_type)
+{
+    /* Wiring.HitWire Wiring.cs:723. */
+    wr_deq_t *next = &s_wire_list;
+    wr_pt_t pt;
+    int32_t i;
+    int32_t seed_n;
+
+    deq_clear(&s_wire_dir);
+    seed_n = next->n;
+    for (i = 0; i < seed_n; i++) {
+        if (deq_pop_front(next, &pt) != 0)
+            return WR_UNIMP(sim, 727, "HitWire empty seed");
+        if (wr_skip_wire(pt.x, pt.y) != 0)
+            return WR_UNIMP(sim, 728, "HitWire SkipWire overflow");
+        if (map_add(&s_to_process, pt.x, pt.y, 4) != 0)
+            return WR_UNIMP(sim, 729, "HitWire _toProcess Add");
+        if (deq_push_back(next, pt.x, pt.y) != 0)
+            return WR_UNIMP(sim, 730, "HitWire PushBack overflow");
+        if (deq_push_back(&s_wire_dir, 0, 0) != 0)
+            return WR_UNIMP(sim, 731, "HitWire dir PushBack overflow");
+    }
+    sim->world.wiring_current_wire_color = wire_type;
+    while (next->n > 0) {
+        wr_pt_t key;
+        wr_pt_t dirpt;
+        int32_t num;
+        int32_t x;
+        int32_t y;
+        int32_t jd;
+        int rc;
+        if (deq_pop_front(next, &key) != 0)
+            return WR_UNIMP(sim, 736, "HitWire PopFront");
+        if (deq_pop_front(&s_wire_dir, &dirpt) != 0)
+            return WR_UNIMP(sim, 737, "HitWire dir PopFront");
+        num = dirpt.x;
+        x = key.x;
+        y = key.y;
+        if (!map_contains(&s_wire_skip, key.x, key.y)) {
+            rc = wr_hit_wire_single(sim, x, y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (jd = 0; jd < 4; jd++) {
+            int32_t num2;
+            int32_t num3;
+            int32_t idx;
+            uint8_t b;
+            uint16_t t2;
+            wr_pt_t point2;
+            switch (jd) {
+            case 0:
+                num2 = x;
+                num3 = y + 1;
+                break;
+            case 1:
+                num2 = x;
+                num3 = y - 1;
+                break;
+            case 2:
+                num2 = x + 1;
+                num3 = y;
+                break;
+            default:
+                num2 = x - 1;
+                num3 = y;
+                break;
+            }
+            if (num2 < 2 || num2 >= sim->world.max_tiles_x - 2
+                || num3 < 2 || num3 >= sim->world.max_tiles_y - 2)
+                continue;
+            if (!wu_in_array(wu_wc(sim), num2, num3)
+                || !wu_in_array(wu_wc(sim), x, y))
+                continue;
+            t2 = wu_type(wu_wc(sim), x, y);
+            if (t2 == 424 || t2 == 445)
+                return WR_UNIMP(sim, 784, "HitWire junction/pixel box");
+            if (wu_type(wu_wc(sim), num2, num3) == 424
+                || wu_type(wu_wc(sim), num2, num3) == 445)
+                return WR_UNIMP(sim, 781, "HitWire neighbor junction");
+            (void)num;
+            b = 3;
+            if (!wr_wire_bit(wu_wc(sim), num2, num3, wire_type))
+                continue;
+            point2.x = (int16_t)num2;
+            point2.y = (int16_t)num3;
+            idx = map_find(&s_to_process, point2.x, point2.y);
+            if (idx >= 0) {
+                uint8_t value = (uint8_t)(s_to_process.val[idx] - 1);
+                if (value == 0)
+                    map_remove_at(&s_to_process, idx);
+                else
+                    s_to_process.val[idx] = value;
+                continue;
+            }
+            if (deq_push_back(next, point2.x, point2.y) != 0)
+                return WR_UNIMP(sim, 844, "HitWire next overflow");
+            if (deq_push_back(&s_wire_dir, (int16_t)jd, 0) != 0)
+                return WR_UNIMP(sim, 845, "HitWire dir overflow");
+            if (b > 0 && map_add(&s_to_process, point2.x, point2.y, b) != 0)
+                return WR_UNIMP(sim, 847, "HitWire _toProcess Add neighbor");
+        }
+    }
+    map_clear(&s_wire_skip);
+    map_clear(&s_to_process);
+    return TR_TICK_OK;
+}
+
+static int wr_logic_gate_pass(tr_tick_sim_t *sim)
+{
+    /* Wiring.LogicGatePass Wiring.cs:585. */
+    if (sim->world.wiring_gates_current != 0)
+        return WR_UNIMP(sim, 587, "LogicGatePass GatesCurrent n=%d",
+                        sim->world.wiring_gates_current);
+    if (sim->world.wiring_lamps_to_check != 0)
+        return WR_UNIMP(sim, 591, "LogicGatePass LampsToCheck n=%d",
+                        sim->world.wiring_lamps_to_check);
+    if (sim->world.wiring_gates_next != 0)
+        return WR_UNIMP(sim, 597, "LogicGatePass GatesNext n=%d",
+                        sim->world.wiring_gates_next);
+    if (sim->world.wiring_block_player_teleportation_for_one_iteration)
+        sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
+    return TR_TICK_OK;
+}
+
+static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
+                        int32_t width, int32_t height)
+{
+    /* Wiring.TripWire Wiring.cs:454. */
+    int color;
+    int rc;
+    int32_t i;
+    int32_t j;
+    int32_t nsave = 0;
+
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    sim->world.wiring_running = 1;
+    deq_clear(&s_wire_list);
+    deq_clear(&s_wire_dir);
+    for (i = 0; i < 8; i++) {
+        s_teleport_save[i].x = -1.f;
+        s_teleport_save[i].y = -1.f;
+    }
+    for (color = 1; color <= 4; color++) {
+        deq_clear(&s_wire_list);
+        for (i = left; i < left + width; i++) {
+            for (j = top; j < top + height; j++) {
+                if (wr_wire_bit(wu_wc(sim), i, j, color)) {
+                    if (deq_push_back(&s_wire_list, (int16_t)i, (int16_t)j) != 0)
+                        return WR_UNIMP(sim, 473, "TripWire seed overflow");
+                }
+            }
+        }
+        sim->world.wiring_teleport[0].x = -1.f;
+        sim->world.wiring_teleport[0].y = -1.f;
+        sim->world.wiring_teleport[1].x = -1.f;
+        sim->world.wiring_teleport[1].y = -1.f;
+        if (s_wire_list.n > 0) {
+            sim->world.wiring_num_in_pump = 0;
+            sim->world.wiring_num_out_pump = 0;
+            rc = wr_hit_wire(sim, color);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (sim->world.wiring_num_in_pump > 0
+                && sim->world.wiring_num_out_pump > 0)
+                return WR_UNIMP(sim, 485, "XferWater");
+        }
+        s_teleport_save[nsave++] = sim->world.wiring_teleport[0];
+        s_teleport_save[nsave++] = sim->world.wiring_teleport[1];
+    }
+    sim->world.wiring_running = 0;
+    for (i = 0; i < 8; i += 2) {
+        sim->world.wiring_teleport[0] = s_teleport_save[i];
+        sim->world.wiring_teleport[1] = s_teleport_save[i + 1];
+        if (sim->world.wiring_teleport[0].x >= 0.f
+            && sim->world.wiring_teleport[1].x >= 0.f)
+            return WR_UNIMP(sim, 565, "Teleport");
+    }
+    /* PixelBoxPass: empty triggers is a no-op Clear. */
+    rc = wr_logic_gate_pass(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return TR_TICK_OK;
+}
+
+static int wr_timer_period(int32_t frame_x)
+{
+    /* Wiring.cs:141. frameX / 18 selects the delay. */
+    int32_t num4 = frame_x / 18;
+    switch (num4) {
+    case 0:
+        return 60;
+    case 1:
+        return 180;
+    case 2:
+        return 300;
+    case 3:
+        return 30;
+    case 4:
+        return 15;
+    default:
+        return num4;
+    }
+}
+
+int tr_wiring_update_mech(tr_tick_sim_t *sim)
+{
+    /* Wiring.UpdateMech Wiring.cs:120. */
+    int32_t num;
+    int rc;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    wr_set_current_user(sim);
+    for (num = sim->world.wiring_num_mechs - 1; num >= 0; num--) {
+        int32_t num2;
+        int32_t num3;
+        const tr_world_t *w;
+        if (num >= TR_WR_MECH_MAX)
+            return WR_UNIMP(sim, 123, "UpdateMech index %d", num);
+        sim->world.wiring_mech_time[num]--;
+        num2 = sim->world.wiring_mech_x[num];
+        num3 = sim->world.wiring_mech_y[num];
+        if (!wr_in_world(sim, num2, num3, 1)) {
+            sim->world.wiring_num_mechs--;
+            continue;
+        }
+        w = wu_wc(sim);
+        if (!wu_in_array(w, num2, num3)) {
+            sim->world.wiring_num_mechs--;
+            continue;
+        }
+        if (wu_active(w, num2, num3) && wu_type(w, num2, num3) == 144) {
+            if (wu_frame_y(w, num2, num3) == 0) {
+                sim->world.wiring_mech_time[num] = 0;
+            } else {
+                int32_t period = wr_timer_period(wu_frame_x(w, num2, num3));
+                if (remainder((double)sim->world.wiring_mech_time[num],
+                              (double)period) == 0.0) {
+                    sim->world.wiring_mech_time[num] = 18000;
+                    rc = wr_trip_wire(sim, num2, num3, 1, 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        if (sim->world.wiring_mech_time[num] <= 0) {
+            int32_t k;
+            w = wu_wc(sim);
+            if (wu_active(w, num2, num3) && wu_type(w, num2, num3) == 144)
+                wu_set_frame_y(wu_w(sim), num2, num3, 0);
+            if (wu_active(wu_wc(sim), num2, num3)
+                && wu_type(wu_wc(sim), num2, num3) == 411)
+                return WR_UNIMP(sim, 173, "UpdateMech detonator 411");
+            for (k = num; k < sim->world.wiring_num_mechs; k++) {
+                if (k + 1 >= TR_WR_MECH_MAX)
+                    break;
+                sim->world.wiring_mech_x[k] = sim->world.wiring_mech_x[k + 1];
+                sim->world.wiring_mech_y[k] = sim->world.wiring_mech_y[k + 1];
+                sim->world.wiring_mech_time[k] = sim->world.wiring_mech_time[k + 1];
+            }
+            sim->world.wiring_num_mechs--;
+        }
+    }
+    return TR_TICK_OK;
+}

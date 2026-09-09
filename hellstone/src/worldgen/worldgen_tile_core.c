@@ -575,6 +575,9 @@ static int is_supported_frame_center(int32_t type)
          * CampsiteBiome PlaceTile 332 (GoldCoinPile) SquareTileFrames them. */
         || type == 330 || type == 331 || type == 332 || type == 333
         || type == 495
+        /* Wiring.cs HitWireSingle ActiveStoneBlock 130 / Inactive 131
+         * SquareTileFrame. Generic merge path, not frameImportant. */
+        || type == 130 || type == 131
         /* Rope coil PlaceTile SquareTileFrame. WorldGen.cs 61701 tileRope. */
         || tr_tile_sets_main_tile_rope(type);
 }

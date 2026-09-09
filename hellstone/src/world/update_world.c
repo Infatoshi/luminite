@@ -4,6 +4,7 @@
 #include "world_update_priv.h"
 
 #include "terraria/tick_worldgen.h"
+#include "terraria/world/wiring.h"
 
 #include "terraria/tick_profile.h"
 
@@ -386,13 +387,9 @@ static int update_world_inner(tr_tick_sim_t *sim)
     sim->world.world_gen_allowed_to_spread_infections = 1;
     /* StopBiomeSpreadPower unrestored: remains allowed. */
 
-    if (sim->world.wiring_num_mechs != 0)
-        return WU_UNIMP(sim, 52998, "Wiring.UpdateMech numMechs=%d",
-                        sim->world.wiring_num_mechs);
-    if (sim->world.net_mode == 0)
-        sim->world.wiring_current_user = sim->world.my_player;
-    else if (sim->world.net_mode != 2)
-        sim->world.wiring_current_user = 255;
+    /* Wiring.UpdateMech Wiring.cs:120. WorldGen.cs:52998. */
+    rc = tr_wiring_update_mech(sim);
+    if (rc != TR_TICK_OK) return rc;
 
     rc = tile_entity_update_start_end(sim);
     if (rc != TR_TICK_OK) return rc;
@@ -693,6 +690,7 @@ __attribute__((weak)) int tr_tick_wg_is_attached(const tr_tick_sim_t *sim)
     return 0;
 }
 
+
 __attribute__((weak)) int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i,
                                                 int32_t j, int reset_frame)
 {
@@ -718,6 +716,7 @@ __attribute__((weak)) int tr_tick_square_wall_frame(tr_tick_sim_t *sim,
     (void)j;
     return tick_wg_unlinked(sim);
 }
+
 
 __attribute__((weak)) int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim,
                                                    int32_t x, int32_t y)

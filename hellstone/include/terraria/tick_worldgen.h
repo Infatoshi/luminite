@@ -29,6 +29,7 @@ int tr_tick_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j,
 /* WorldGen.SquareWallFrame resetFrame true. WorldGen.cs:59392. */
 int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
+
 /* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
