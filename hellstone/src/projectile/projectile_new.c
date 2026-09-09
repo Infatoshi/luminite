@@ -35,6 +35,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
+     * NPC AI_031 Spazmatism fires CursedFlameHostile (type 96). NPC.cs 18891. */
      * AI_102 Sand Elemental fires SandnadoHostile (type 658). NPC.cs 31335.
      * AI_097 Nebula Floater fires NebulaEye (type 574). NPC.cs 30671.
      * AI_130 Flameburst tower shots 664/666/668. Projectile.cs 49189.
