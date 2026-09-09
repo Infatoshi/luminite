@@ -183,11 +183,12 @@ static int status_from_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
                             (int)n->type);
 }
 
-static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                       const tr_tick_npc_t *n, int32_t damage, int32_t hit_direction,
-                       int32_t cooldown_counter, int dodgeable, double *damage_out)
+int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
+                   int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
+                   double *damage_out)
 {
     /* Player.Hurt Player.cs:31431 then Hurt(HurtInfo) Player.cs:31761.
+     * Owner: player-npc-collision. Touch tiles call this copy.
      * statDefense and DefenseEffectiveness are schema-unbound and restore
      * at 0; copper loadout defense is 0 so GetDamage is identity. */
     int flag;
@@ -199,7 +200,8 @@ static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t immune_time;
     int rc;
 
-    *damage_out = 0.0;
+    if (damage_out)
+        *damage_out = 0.0;
 
     if (p->shimmering)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -360,8 +362,8 @@ static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     "UNIMPLEMENTED Hurt KillMe Player.cs:31972");
     }
 
-    *damage_out = num2;
-    (void)n;
+    if (damage_out)
+        *damage_out = num2;
     return TR_TICK_OK;
 }
 
@@ -498,7 +500,7 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                                         "UNIMPLEMENTED Update_NPCCollision type %d Player.cs:25322",
                                         (int)n->type);
 
-            rc = player_hurt(sim, p, n, num4, hit_dir, special, dodgeable, &hurt);
+            rc = tr_player_hurt(sim, p, num4, hit_dir, special, dodgeable, &hurt);
             if (rc != TR_TICK_OK)
                 return rc;
             if (hurt > 0.0 && !p->dead && !parry) {

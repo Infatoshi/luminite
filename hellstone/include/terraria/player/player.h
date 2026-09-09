@@ -25,6 +25,12 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_item_check(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_touching_tiles(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_apply_touch_damage(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
+                   int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
+                   double *damage_out);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
