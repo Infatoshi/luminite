@@ -29,7 +29,9 @@ int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 void tr_item_construct_new(tr_tick_item_t *it);
 
 /* Item.NewItem_Inner Item.cs 50475. pfix 0 is a no-op; pfix -1 skips
- * Prefix RNG when maxStack > 1. *out_slot is the spawned index, or 400
+ * Prefix RNG when maxStack > 1. reverseLookup and the 400-slot overflow
+ * eviction stay UNIMPLEMENTED. netMode 0 does not write noGrabDelay;
+ * callers set it after return. *out_slot is the spawned index, or 400
  * for the cached-spawn dummy. */
 int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,

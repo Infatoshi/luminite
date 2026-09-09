@@ -385,6 +385,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/item-update.mk
 -include tick/npc-death-loot.mk
 -include tick/item-pickup.mk
+-include tick/item-new-item.mk
 -include tick/world-update.mk
 -include tick/world-time-transitions.mk
 -include tick/world-invasion-active.mk

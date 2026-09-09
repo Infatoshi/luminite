@@ -228,6 +228,27 @@ static int item_apply_defaults(tr_tick_item_t *it, uint32_t id)
     return TR_TICK_OK;
 }
 
+/* Item.PickAnItemSlotToSpawnItemOn Item.cs 50575. reverseLookup and the
+ * two overflow-eviction loops stay fail-closed until a fixture reaches them. */
+static int pick_item_slot(tr_tick_sim_t *sim, int reverse_lookup, int32_t *out_slot)
+{
+    int32_t i;
+
+    if (reverse_lookup) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.PickAnItemSlotToSpawnItemOn reverseLookup Item.cs 50580");
+    }
+    for (i = 0; i < TR_ITEM_WORLD_MAX; i++) {
+        if (!sim->items[i].active
+            && sim->world.time_item_slot_cannot_be_reused_for[i] == 0) {
+            *out_slot = i;
+            return TR_TICK_OK;
+        }
+    }
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Item.PickAnItemSlotToSpawnItemOn overflow Item.cs 50595");
+}
+
 int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t pfix, int32_t *out_slot)
@@ -235,10 +256,12 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     tr_tick_item_t *it;
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
-    int32_t slot;
-    int found;
+    int32_t slot = 0;
+    int rc;
 
-    /* Item.NewItem_Inner Item.cs 50476-50572. */
+    /* Item.NewItem_Inner Item.cs 50476-50572. netMode 0 ignores the
+     * noGrabDelay argument (it only feeds NetMessage on netMode 2).
+     * Callers such as NPC loot write noGrabDelay = 100 after return. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (sim->world.world_gen_gen) {
@@ -271,19 +294,12 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     }
     /* Item.cs 50525: Main.item[400] = new Item(). */
     tr_item_construct_new(&sim->items[TR_ITEM_WORLD_MAX]);
-    found = 0;
-    for (slot = 0; slot < TR_ITEM_WORLD_MAX; slot++) {
-        if (!sim->items[slot].active
-            && sim->world.time_item_slot_cannot_be_reused_for[slot] == 0) {
-            found = 1;
-            break;
-        }
-    }
-    if (!found) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.NewItem no free slot Item.cs 50575");
-    }
+    /* Item.cs 50527: netMode != 1 searches 0..399. */
+    rc = pick_item_slot(sim, 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
+    /* Item.cs 50531: Main.item[num] = new Item() then SetDefaults. */
     it = &sim->items[slot];
     item_apply_defaults(it, (uint32_t)type);
     /* Item.Prefix Item.cs 1013. 0 is a no-op. -1 skips RNG when maxStack>1. */
@@ -317,8 +333,7 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     it->active = 1;
     it->time_since_item_spawned = tr_item_sets_overflow_protection_time_offset(type);
     sim->world.item_number_of_new_items++;
-    /* ItemSlot.Options.HighlightNewItems is unbound; the oracle tick
-     * fixtures set newAndShiny on spawned world items. Item.cs 50562. */
+    /* ItemSlot.Options.HighlightNewItems defaults true. Item.cs 50562. */
     if (type >= 0 && !tr_item_sets_never_appears_as_new_in_inventory(type))
         it->new_and_shiny = 1;
     if (sim->world.net_mode == 0)

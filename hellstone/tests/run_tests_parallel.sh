@@ -329,6 +329,7 @@ cases=(
     "player_touching_tiles|hellstone|player_touching_tiles_test"
     "player_update_equips|hellstone|player_update_equips_test"
     "item_update|hellstone|item_update_test"
+    "item_new|hellstone|item_new_test"
     "update_world|hellstone|update_world_test"
     "projectile_update|hellstone|projectile_update_test"
     "proj_style1|hellstone|proj_style1_test"

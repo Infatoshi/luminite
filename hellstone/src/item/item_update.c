@@ -184,14 +184,11 @@ static int combine_with_nearby(tr_tick_sim_t *sim, int32_t my)
 {
     tr_tick_item_t *it = &sim->items[my];
     int32_t i;
-    int32_t n;
     int32_t num2;
-    n = sim->item_count;
-    if (n > TR_ITEM_MAX)
-        n = TR_ITEM_MAX;
     if (!tr_item_can_combine_stack_in_world(it) || it->stack >= it->max_stack)
         return TR_TICK_OK;
-    for (i = my + 1; i < n; i++) {
+    /* Item.cs 49978: for (i = myItemIndex + 1; i < 400; i++). */
+    for (i = my + 1; i < TR_ITEM_MAX; i++) {
         tr_tick_item_t *other = &sim->items[i];
         float num;
         int32_t transfer;
@@ -239,7 +236,9 @@ static int combine_with_nearby(tr_tick_sim_t *sim, int32_t my)
         it->stack += transfer;
         other->stack -= transfer;
         if (other->stack <= 0) {
+            /* Item.cs 50024-50027: SetDefaults() then active = false. */
             set_defaults_zero(sim, other);
+            other->active = 0;
         }
     }
     return TR_TICK_OK;
