@@ -56,7 +56,8 @@
  * aiStyle 71 sharkrons (types 372, 373). Lane npc_style72 owns
  * aiStyle 72 bubble shield (type 384). Lane npc_style73 owns
  * aiStyle 73 Tesla Turret (type 387). Lane npc_style74 owns
- * aiStyle 74 corites (types 388, 418). Lane npc_style80 owns
+ * aiStyle 74 corites (types 388, 418). Lane npc_style75 owns
+ * aiStyle 75 riders (types 390, 392, 393, 394, 416, 492). Lane npc_style80 owns
  * aiStyle 80 Martian Probe (type 399). Lane npc_style82 owns
  * aiStyle 82 Moon Leech Clot (type 401). Lane npc_style83 owns
  * aiStyle 83 lunatic devotee (types 437, 438). Lane npc_style85 owns
@@ -205,6 +206,9 @@ int tr_npc_style72_supported_type(int32_t type);
 int tr_npc_style73_supported_type(int32_t type);
 
 int tr_npc_style74_supported_type(int32_t type);
+
+
+int tr_npc_style75_supported_type(int32_t type);
 
 int tr_npc_style80_supported_type(int32_t type);
 
