@@ -802,8 +802,81 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return UNIMP(sim, 62330, "martian spawn table");
         goto done;
     }
-    if (num50 == 244 && !sim->world.remix_world)
-        return UNIMP(sim, 62377, "echo wall spawn table");
+    if (num50 == 244 && !sim->world.remix_world) {
+        /* Echo wall spawn table. NPC.cs 62377-62428. */
+        int32_t echo_type = 0;
+        int echo_start = 0;
+
+        if (flag7) {
+            rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62379u);
+            if (rl < 0)
+                return UNIMP(sim, 62379, "RollLuck luck!=0");
+            echo_type = (rl == 0) ? 592 : 55;
+        } else if ((double)num2 > sim->world.world_surface) {
+            if (tr_rng_next_max(&sim->main_rand, 3, 62385u) == 0) {
+                rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62386u);
+                if (rl < 0)
+                    return UNIMP(sim, 62386, "RollLuck luck!=0");
+                echo_type = (rl == 0) ? 447 : 300;
+            } else if (tr_rng_next_max(&sim->main_rand, 2, 62391u) == 0) {
+                echo_type = 359;
+            } else {
+                rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62394u);
+                if (rl < 0)
+                    return UNIMP(sim, 62394, "RollLuck luck!=0");
+                if (rl == 0)
+                    echo_type = 448;
+                else if (tr_rng_next_max(&sim->main_rand, 3, 62397u) != 0)
+                    echo_type = 357;
+            }
+        } else {
+            rl = roll_luck(sim, p, 2, 62401u);
+            if (rl < 0)
+                return UNIMP(sim, 62401, "RollLuck luck!=0");
+            if (rl == 0) {
+                echo_type = 624;
+            } else {
+                rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62405u);
+                if (rl < 0)
+                    return UNIMP(sim, 62405, "RollLuck luck!=0");
+                if (rl == 0) {
+                    echo_type = 443;
+                } else {
+                    rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62408u);
+                    if (rl < 0)
+                        return UNIMP(sim, 62408, "RollLuck luck!=0");
+                    if (rl == 0) {
+                        echo_type = 539;
+                    } else if (sim->world.halloween
+                               && tr_rng_next_max(&sim->main_rand, 3, 62411u) != 0) {
+                        echo_type = 303;
+                    } else if (sim->world.x_mas
+                               && tr_rng_next_max(&sim->main_rand, 3, 62414u) != 0) {
+                        echo_type = 337;
+                    } else if (party_is_up(sim)
+                               && tr_rng_next_max(&sim->main_rand, 3, 62417u) != 0) {
+                        echo_type = 540;
+                    } else if (tr_rng_next_max(&sim->main_rand, 3, 62420u) == 0) {
+                        /* Utils.SelectRandom short[2] {299, 538}. Utils.cs 1441. */
+                        echo_type = tr_rng_next_max(&sim->main_rand, 2, 62421u) == 0
+                            ? 299 : 538;
+                    } else {
+                        echo_type = 46;
+                    }
+                }
+            }
+        }
+        if (echo_type != 0) {
+            rc = spawn_new(sim, num, num2, echo_type, echo_start, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            if (echo_type == 624 && slot >= 0 && slot < TR_TICK_CS_MAX_NPCS
+                && slot < sim->npc_count)
+                sim->npcs[slot].time_left *= 10;
+        }
+        goto done;
+    }
     if (!sim->world.npc_saved_bartender && sim->world.npc_downed_boss2
         && !any_npcs(sim, 579) && !flag7) {
         if (tr_rng_next_max(&sim->main_rand, 80, 62430u) == 0)

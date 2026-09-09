@@ -365,40 +365,6 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->def_defense = npc->defense;
 }
 
-static int32_t get_available_npc_slot(tr_tick_sim_t *sim, int32_t type, int32_t start_index)
-{
-    int from_last;
-    int32_t t;
-    int32_t num2;
-    int32_t i;
-
-    /* NPC.GetAvailableNPCSlot. NPC.cs 65284-65305. */
-    from_last = (type >= 0 && tr_npc_sets_spawn_from_last_empty_slot(type)) ? 1 : 0;
-    t = 200;
-    num2 = 1;
-    if (from_last) {
-        int32_t tmp;
-        t--;
-        tmp = start_index;
-        start_index = t;
-        t = tmp;
-        num2 = -1;
-    }
-    for (i = start_index; i != t; i += num2) {
-        if (i < 0 || i >= 200 || i >= TR_TICK_SIM_NPC_CAP)
-            break;
-        if (i >= sim->npc_count || !sim->npcs[i].active)
-            return i;
-    }
-    for (i = start_index; i != t; i += num2) {
-        if (i < 0 || i >= 200 || i >= TR_TICK_SIM_NPC_CAP)
-            break;
-        if (i < sim->npc_count && sim->npcs[i].can_be_replaced_by_other_npcs)
-            return i;
-    }
-    return -1;
-}
-
 int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
                float ai0, float ai1, float ai2, float ai3, int32_t target,
                int32_t *out_slot)
@@ -416,9 +382,10 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented getGoodWorld NewNPC remap NPC.cs 65245");
     }
-    slot = get_available_npc_slot(sim, type, start);
+    slot = tr_npc_get_available_slot(sim, type, start);
     if (slot < 0) {
-        *out_slot = 200;
+        /* Main.maxNPCs full case. NPC.cs 65281. */
+        *out_slot = TR_TICK_CS_MAX_NPCS;
         return TR_TICK_OK;
     }
     if (slot >= TR_TICK_SIM_NPC_CAP)
