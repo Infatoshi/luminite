@@ -1,4 +1,5 @@
-# Player.UpdateBuffs / UpdateLifeRegen / UpdateManaRegen / UpdateImmunity.
+# Player.UpdateBuffs / UpdateLifeRegen / UpdateImmunity.
+# UpdateManaRegen lives in player-mana-regen.mk.
 # Included from tick.mk. Does not edit hellstone/Makefile.
 
 TICK_DRIVER_LINK += src/player/buffs.c src/tables/buff.c
