@@ -30,6 +30,7 @@ int tr_tick_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j,
 int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 
+/* WorldGen.TileFrame with explicit resetFrame. OpenDoor/CloseDoor pass false. */
 /* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);
 

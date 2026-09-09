@@ -3,6 +3,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/world/door.h"
 #include "terraria/world/update_world.h"
 #include "terraria/world/tile_frame.h"
 
@@ -178,6 +179,9 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_player_position},
     {"player.UpdateReleaseUseTile", "player.UpdateReleaseUseTile", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.LookForTileInteractions", "player.LookForTileInteractions",
+     TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY,
+     tr_tick_player_look_for_tile_interactions},
     {"player.UpdateAdvancedShadows", "player.UpdateAdvancedShadows", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.GrappleMovement", "player.GrappleMovement", TR_TICK_SLOT_REQUIRED,

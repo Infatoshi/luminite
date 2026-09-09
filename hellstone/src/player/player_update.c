@@ -15,6 +15,9 @@
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
 
+#include "terraria/world.h"
+#include "terraria/world/door.h"
+
 #include <string.h>
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
@@ -510,6 +513,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_quick_actions(sim, slot);
     if (strcmp(name, "player.Craft") == 0)
         return tr_tick_player_craft(sim, slot);
+    if (strcmp(name, "player.LookForTileInteractions") == 0)
+        return tr_tick_player_look_for_tile_interactions(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

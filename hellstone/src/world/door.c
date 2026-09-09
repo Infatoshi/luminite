@@ -1,0 +1,876 @@
+/* WorldGen.OpenDoor / CloseDoor and Player.LookForTileInteractions door arm.
+ * Oracle: WorldGen.cs 27207-27344, 19824-19914; Player.cs 25773-26942.
+ * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
+ */
+
+#include "terraria/world/door.h"
+
+#include "terraria/collision_query.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tick_worldgen.h"
+#include "terraria/tile_query.h"
+#include "terraria/world.h"
+
+#include <string.h>
+
+enum {
+    TR_DOOR_CLOSED = 10,
+    TR_DOOR_OPEN = 11,
+    TR_DOOR_SITE_CLOSE_FRAME = 19890u
+};
+
+static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->state)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return 1;
+}
+
+static size_t tid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return tr_tile_id(w, x, y);
+}
+
+static int tile_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->tile_type[tid(w, x, y)];
+}
+
+static int16_t tile_frame_x(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->state[tid(w, x, y)].frame_x;
+}
+
+static int16_t tile_frame_y(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->state[tid(w, x, y)].frame_y;
+}
+
+static void dirty_xy(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (sim && sim->ck)
+        tr_tick_mark_tile_dirty(sim->ck, x, y);
+}
+
+static tr_tile_color_cache_t block_color(const tr_world_t *w, int32_t x,
+                                         int32_t y)
+{
+    tr_tile_color_cache_t c;
+    size_t id;
+
+    c.color = 0;
+    c.fullbright = 0;
+    c.invisible = 0;
+    if (!tile_in(w, x, y))
+        return c;
+    id = tid(w, x, y);
+    c.color = (uint8_t)((w->state[id].bits & TR_STATE_TILE_COLOR_MASK)
+                        >> TR_STATE_TILE_COLOR_SHIFT);
+    if (w->visibility) {
+        c.fullbright = (w->visibility[id] & TR_VIS_TILE_FULLBRIGHT) != 0;
+        c.invisible = (w->visibility[id] & TR_VIS_TILE_INVISIBLE) != 0;
+    }
+    return c;
+}
+
+static void set_active(tr_world_t *w, int32_t x, int32_t y, int on)
+{
+    size_t id;
+
+    if (!tile_in(w, x, y))
+        return;
+    id = tid(w, x, y);
+    if (on)
+        w->state[id].bits |= TR_STATE_ACTIVE;
+    else
+        w->state[id].bits &= ~TR_STATE_ACTIVE;
+}
+
+/* TileLoader.IsLockedDoor. WorldGen.cs:51106. */
+static int is_locked_door(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int32_t fy;
+    int32_t fx;
+
+    if (tile_type_at(w, x, y) != TR_DOOR_CLOSED)
+        return 0;
+    fy = (int32_t)tile_frame_y(w, x, y);
+    fx = (int32_t)tile_frame_x(w, x, y);
+    if (fy >= 594 && fy <= 646)
+        return fx < 54;
+    return 0;
+}
+
+/* TileLoader.OpenDoorID. TileLoader.cs:399. Vanilla closed door 10. */
+static int32_t open_door_id(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint16_t type;
+    int32_t fy;
+    int32_t fx;
+
+    type = tile_type_at(w, x, y);
+    if (type == TR_DOOR_CLOSED) {
+        fy = (int32_t)tile_frame_y(w, x, y);
+        fx = (int32_t)tile_frame_x(w, x, y);
+        if (fy < 594 || fy > 646 || fx >= 54)
+            return TR_DOOR_OPEN;
+        return -1;
+    }
+    return -1;
+}
+
+/* TileLoader.CloseDoorID. TileLoader.cs:414. Vanilla open door 11. */
+static int32_t close_door_id(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint16_t type;
+
+    type = tile_type_at(w, x, y);
+    if (type == TR_DOOR_OPEN)
+        return TR_DOOR_CLOSED;
+    return -1;
+}
+
+/* TileLoader.IsClosedDoor. TileLoader.cs:435. */
+static int is_closed_door(uint16_t type)
+{
+    if (type == TR_DOOR_CLOSED)
+        return 1;
+    if (type < 693 && tr_tile_sets_open_door_id((int32_t)type) > -1)
+        return 1;
+    return 0;
+}
+
+/* WorldGen.cs:27271. Cut plants OpenDoor will KillTile. */
+static int door_open_cuttable(tr_tick_sim_t *sim, uint16_t type)
+{
+    if (type < 699 && sim->world.tile_cut[type])
+        return 1;
+    switch (type) {
+    case 3:
+    case 24:
+    case 52:
+    case 61:
+    case 62:
+    case 69:
+    case 655:
+    case 71:
+    case 73:
+    case 74:
+    case 110:
+    case 113:
+    case 115:
+    case 165:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int frame_rect(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
+                      int32_t y1)
+{
+    int32_t x;
+    int32_t y;
+    int rc;
+
+    for (x = x0; x <= x1; x++) {
+        for (y = y0; y <= y1; y++) {
+            rc = tr_tick_tile_frame_ex(sim, x, y, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int write_open_cell(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                           uint16_t open_id, int16_t fx, int16_t fy,
+                           tr_tile_color_cache_t cache)
+{
+    tr_world_t *w;
+    size_t id;
+
+    w = &sim->ck->world;
+    if (!tile_in(w, x, y))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "OpenDoor tile OOB WorldGen.cs:27293 at %d,%d",
+                                x, y);
+    id = tid(w, x, y);
+    w->tile_type[id] = open_id;
+    w->state[id].bits |= TR_STATE_ACTIVE;
+    w->state[id].frame_x = fx;
+    w->state[id].frame_y = fy;
+    tr_worldgen_use_block_colors(w, id, cache);
+    dirty_xy(sim, x, y);
+    return TR_TICK_OK;
+}
+
+int tr_world_open_door(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                       int32_t direction, int *opened)
+{
+    tr_world_t *w;
+    int32_t num3;
+    int32_t num4;
+    int32_t num;
+    int32_t num6;
+    int32_t num7;
+    int32_t num8;
+    int16_t num2;
+    int32_t k;
+    int32_t oid;
+    uint16_t open_id;
+    tr_tile_color_cache_t cache;
+    tr_tile_color_cache_t cache2;
+    tr_tile_color_cache_t cache3;
+    int rc;
+
+    if (opened)
+        *opened = 0;
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    w = &sim->ck->world;
+    if (!tile_in(w, i, j))
+        return TR_TICK_OK;
+    oid = open_door_id(w, i, j);
+    if (oid < 0)
+        return TR_TICK_OK;
+    if (is_locked_door(w, i, j))
+        return TR_TICK_OK;
+
+    num2 = 0;
+    num3 = (int32_t)tile_frame_y(w, i, j);
+    num4 = 0;
+    while (num3 >= 54) {
+        num3 -= 54;
+        num4++;
+    }
+    if (tile_frame_x(w, i, j) >= 54) {
+        int32_t num5 = (int32_t)tile_frame_x(w, i, j) / 54;
+        num4 += 36 * num5;
+        num2 = (int16_t)(num2 + (int16_t)(72 * num5));
+    }
+    num = j - num3 / 18;
+    num6 = i;
+    cache = block_color(w, num6, num);
+    cache2 = block_color(w, num6, num + 1);
+    cache3 = block_color(w, num6, num + 2);
+    if (direction == -1) {
+        num6 = i - 1;
+        num2 = (int16_t)(num2 + 36);
+        num7 = i - 1;
+    } else {
+        num6 = i;
+        num7 = i + 1;
+    }
+
+    for (k = num; k < num + 3; k++) {
+        if (!tile_in(w, num7, k))
+            continue;
+        if (tile_active(w, num7, k)) {
+            uint16_t t = tile_type_at(w, num7, k);
+            if (!door_open_cuttable(sim, t))
+                return TR_TICK_OK;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED OpenDoor KillTile WorldGen.cs:27274 type=%d",
+                                    (int)t);
+        }
+    }
+
+    if (sim->world.net_mode != 1 && sim->world.wiring_running)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED OpenDoor Wiring.SkipWire WorldGen.cs:27278");
+
+    num8 = num4 % 36 * 54;
+    /* SoundEngine.PlaySound(8) WorldGen.cs:27288. dedServ no-op. */
+    open_id = (uint16_t)oid;
+
+    rc = write_open_cell(sim, num6, num, open_id, num2, (int16_t)num8, cache);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = write_open_cell(sim, num6 + 1, num, open_id, (int16_t)(num2 + 18),
+                         (int16_t)num8, cache);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = write_open_cell(sim, num6, num + 1, open_id, num2,
+                         (int16_t)(num8 + 18), cache2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = write_open_cell(sim, num6 + 1, num + 1, open_id,
+                         (int16_t)(num2 + 18), (int16_t)(num8 + 18), cache2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = write_open_cell(sim, num6, num + 2, open_id, num2,
+                         (int16_t)(num8 + 36), cache3);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = write_open_cell(sim, num6 + 1, num + 2, open_id,
+                         (int16_t)(num2 + 18), (int16_t)(num8 + 36), cache3);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    rc = frame_rect(sim, num6 - 1, num - 1, num6 + 2, num + 2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (opened)
+        *opened = 1;
+    return TR_TICK_OK;
+}
+
+static int fill_empty_tile_query(tr_tick_sim_t *sim, tr_collision_query_t *cq,
+                                 tr_cq_entity_t *players, tr_cq_entity_t *npcs)
+{
+    int32_t i;
+    int32_t n;
+
+    tr_collision_query_init(cq, &sim->ck->world);
+    cq->max_tiles_x = sim->world.max_tiles_x;
+    cq->max_tiles_y = sim->world.max_tiles_y;
+    cq->tile_solid = sim->world.tile_solid;
+    cq->tile_solid_len = 699;
+    cq->tile_solid_top = sim->world.tile_solid_top;
+    cq->tile_solid_top_len = 699;
+    n = sim->player_count;
+    if (n > TR_CQ_MAX_PLAYERS)
+        n = TR_CQ_MAX_PLAYERS;
+    for (i = 0; i < n; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        players[i].active = p->active;
+        players[i].dead = p->dead;
+        players[i].ghost = p->ghost;
+        players[i].x = (int32_t)p->position.x;
+        players[i].y = (int32_t)p->position.y;
+        players[i].width = p->width;
+        players[i].height = p->height;
+    }
+    cq->players = players;
+    cq->player_count = n;
+    n = sim->npc_count;
+    if (n > TR_CQ_MAX_NPCS)
+        n = TR_CQ_MAX_NPCS;
+    for (i = 0; i < n; i++) {
+        const tr_tick_npc_t *npc = &sim->npcs[i];
+        npcs[i].active = npc->active;
+        npcs[i].dead = 0;
+        npcs[i].ghost = 0;
+        npcs[i].x = (int32_t)npc->position.x;
+        npcs[i].y = (int32_t)npc->position.y;
+        npcs[i].width = npc->width;
+        npcs[i].height = npc->height;
+    }
+    cq->npcs = npcs;
+    cq->npc_count = n;
+    return TR_TICK_OK;
+}
+
+int tr_world_close_door(tr_tick_sim_t *sim, int32_t i, int32_t j, int forced,
+                        int *closed)
+{
+    tr_world_t *w;
+    int32_t frame_x;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num6;
+    int32_t num7;
+    int32_t cid;
+    uint16_t close_id;
+    int32_t l;
+    int32_t m;
+    int rc;
+    tr_collision_query_t cq;
+    tr_cq_entity_t players[TR_CQ_MAX_PLAYERS];
+    tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+
+    if (closed)
+        *closed = 0;
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    w = &sim->ck->world;
+    if (!tile_in(w, i, j))
+        return TR_TICK_OK;
+    cid = close_door_id(w, i, j);
+    if (cid < 0)
+        return TR_TICK_OK;
+
+    frame_x = (int32_t)tile_frame_x(w, i, j);
+    num4 = (int32_t)tile_frame_y(w, i, j);
+    num5 = 0;
+    num6 = 0;
+    while (num4 >= 54) {
+        num4 -= 54;
+        num5++;
+    }
+    if (frame_x >= 72) {
+        num5 += 36 * (frame_x / 72);
+        num6 += 54 * (frame_x / 72);
+    }
+    (void)num5;
+    num3 = j - num4 / 18;
+    num2 = i;
+    num = 1;
+    switch (frame_x % 72) {
+    case 0:
+        num2 = i;
+        num = 1;
+        break;
+    case 18:
+        num2 = i - 1;
+        num = 1;
+        break;
+    case 36:
+        num2 = i + 1;
+        num = -1;
+        break;
+    case 54:
+        num2 = i;
+        num = -1;
+        break;
+    default:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CloseDoor frameX%%72 WorldGen.cs:19851");
+    }
+    num7 = num2;
+    if (num == -1)
+        num7 = num2 - 1;
+
+    if (!forced) {
+        fill_empty_tile_query(sim, &cq, players, npcs);
+        for (l = num3; l < num3 + 3; l++) {
+            int empty = 0;
+            int qrc = tr_collision_empty_tile(&cq, num2, l, 1, &empty);
+            if (qrc != TR_CQ_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "CloseDoor EmptyTile threw Collision.cs:960 at %d,%d",
+                                        num2, l);
+            if (!empty)
+                return TR_TICK_OK;
+        }
+    }
+
+    close_id = (uint16_t)cid;
+    for (l = num7; l < num7 + 2; l++) {
+        for (m = num3; m < num3 + 3; m++) {
+            if (!tile_in(w, l, m))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "CloseDoor tile OOB WorldGen.cs:19883 at %d,%d",
+                                        l, m);
+            if (l == num2) {
+                int32_t draw;
+                w->tile_type[tid(w, l, m)] = close_id;
+                draw = tr_rng_next_max(&sim->gen_rand, 3, TR_DOOR_SITE_CLOSE_FRAME);
+                w->state[tid(w, l, m)].frame_x =
+                    (int16_t)(draw * 18 + num6);
+            } else {
+                set_active(w, l, m, 0);
+            }
+            dirty_xy(sim, l, m);
+        }
+    }
+
+    if (sim->world.net_mode != 1 && sim->world.wiring_running)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CloseDoor Wiring.SkipWire WorldGen.cs:19901");
+
+    rc = frame_rect(sim, num2 - 1, num3 - 1, num2 + 1, num3 + 2);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* SoundEngine.PlaySound(9) WorldGen.cs:19913. dedServ no-op. */
+    if (closed)
+        *closed = 1;
+    return TR_TICK_OK;
+}
+
+static int in_tile_interaction_range(const tr_tick_sim_t *sim,
+                                     const tr_tick_player_t *p, int32_t target_x,
+                                     int32_t target_y)
+{
+    int32_t x;
+    int32_t y;
+    int32_t limit = 20;
+
+    x = sim->world.player_tile_range_x;
+    y = sim->world.player_tile_range_y;
+    if (x > limit)
+        x = limit;
+    if (y > limit)
+        y = limit;
+    if (p->position.x / 16.0f - (float)x <= (float)target_x
+        && (p->position.x + (float)p->width) / 16.0f + (float)x - 1.0f
+               >= (float)target_x
+        && p->position.y / 16.0f - (float)y <= (float)target_y)
+        return (p->position.y + (float)p->height) / 16.0f + (float)y - 2.0f
+               >= (float)target_y;
+    return 0;
+}
+
+static int32_t door_cursor_icon(int32_t num10)
+{
+    switch (num10) {
+    case 0:
+        return 25;
+    case 9:
+        return 837;
+    case 10:
+        return 912;
+    case 11:
+        return 1141;
+    case 12:
+        return 1137;
+    case 13:
+        return 1138;
+    case 14:
+        return 1139;
+    case 15:
+        return 1140;
+    case 16:
+        return 1411;
+    case 17:
+        return 1412;
+    case 18:
+        return 1413;
+    case 19:
+        return 1458;
+    case 20:
+    case 21:
+    case 22:
+    case 23:
+        return 1709 + num10 - 20;
+    case 24:
+        return 1793;
+    case 25:
+        return 1815;
+    case 26:
+        return 1924;
+    case 27:
+        return 2044;
+    case 28:
+        return 2265;
+    case 29:
+        return 2528;
+    case 30:
+        return 2561;
+    case 31:
+        return 2576;
+    case 32:
+        return 2815;
+    case 33:
+        return 3129;
+    case 34:
+        return 3131;
+    case 35:
+        return 3130;
+    case 36:
+        return 3888;
+    case 37:
+        return 3941;
+    case 38:
+        return 3967;
+    case 39:
+        return 4155;
+    case 40:
+        return 4176;
+    case 41:
+        return 4197;
+    case 42:
+        return 4218;
+    case 43:
+        return 4307;
+    case 44:
+        return 4415;
+    case 45:
+        return 4576;
+    case 46:
+        return 5158;
+    case 47:
+        return 5179;
+    case 48:
+        return 5200;
+    case 4:
+    case 5:
+    case 6:
+    case 7:
+    case 8:
+        return 812 + num10;
+    default:
+        return 649 + num10;
+    }
+}
+
+/* Player.TileInteractionsMouseOver door arm. Player.cs:27525. */
+static int mouse_over_door(tr_tick_player_t *p, const tr_world_t *w, int32_t my_x,
+                           int32_t my_y)
+{
+    uint16_t type;
+    int32_t num9;
+    int32_t num10;
+
+    type = tile_type_at(w, my_x, my_y);
+    p->no_throw = 2;
+    p->cursor_item_icon_enabled = 1;
+    num9 = (int32_t)tile_frame_y(w, my_x, my_y);
+    num10 = 0;
+    while (num9 >= 54) {
+        num9 -= 54;
+        num10++;
+    }
+    if (type == TR_DOOR_CLOSED)
+        num10 += 36 * ((int32_t)tile_frame_x(w, my_x, my_y) / 54);
+    if (type == TR_DOOR_OPEN)
+        num10 += 36 * ((int32_t)tile_frame_x(w, my_x, my_y) / 72);
+    p->cursor_item_icon_id = door_cursor_icon(num10);
+    return TR_TICK_OK;
+}
+
+static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                        int32_t my_x, int32_t my_y)
+{
+    const tr_world_t *w;
+    uint16_t type;
+
+    if (my_x != sim->world.player_tile_target_x
+        || my_y != sim->world.player_tile_target_y)
+        return TR_TICK_OK;
+    w = &sim->ck->world;
+    if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
+        return TR_TICK_OK;
+    type = tile_type_at(w, my_x, my_y);
+    if (type == TR_DOOR_CLOSED || type == TR_DOOR_OPEN)
+        return mouse_over_door(p, w, my_x, my_y);
+    return TR_TICK_OK;
+}
+
+static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                 int32_t my_x, int32_t my_y)
+{
+    const tr_world_t *w;
+    uint16_t type;
+    int flag;
+    int flag2 = 0;
+    int rc;
+    int opened = 0;
+    int closed = 0;
+    uint16_t original;
+
+    w = &sim->ck->world;
+    if (p->owned_projectile_counts[651] > 0)
+        return TR_TICK_OK;
+    flag = p->release_use_tile;
+    if (!p->tile_interact_attempted)
+        return TR_TICK_OK;
+    if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
+        return TR_TICK_OK;
+    type = tile_type_at(w, my_x, my_y);
+    if (type == 212)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED snowball launcher TileInteractionsUse Player.cs:25989");
+    if (!flag)
+        return TR_TICK_OK;
+
+    if (is_closed_door(type)) {
+        flag2 = 1;
+        if (is_locked_door(w, my_x, my_y))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED locked door key Player.cs:26524");
+        if (type != TR_DOOR_CLOSED)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED mod closed door type=%d Player.cs:26522",
+                                    (int)type);
+        original = tile_type_at(w, my_x, my_y);
+        rc = tr_world_open_door(sim, my_x, my_y, p->direction, &opened);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tile_type_at(w, my_x, my_y) == original) {
+            rc = tr_world_open_door(sim, my_x, my_y, -p->direction, &opened);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        (void)opened;
+    } else if (close_door_id(w, my_x, my_y) >= 0) {
+        flag2 = 1;
+        rc = tr_world_close_door(sim, my_x, my_y, 0, &closed);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)closed;
+    } else if (type == 10 || type == 11) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
+                                (int)type);
+    }
+
+    if (flag2)
+        p->tile_interaction_happened = 1;
+    return TR_TICK_OK;
+}
+
+static int tile_interactions_check(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                   int32_t my_x, int32_t my_y)
+{
+    const tr_world_t *w;
+    int rc;
+
+    w = &sim->ck->world;
+    if (!tile_in(w, my_x, my_y))
+        return TR_TICK_OK;
+    if (!tile_active(w, my_x, my_y))
+        return TR_TICK_OK;
+    rc = tile_interactions_mouse_over(sim, p, my_x, my_y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tile_interactions_use(sim, p, my_x, my_y);
+}
+
+static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                        int32_t my_x, int32_t my_y)
+{
+    const tr_world_t *w;
+    uint16_t type;
+
+    (void)p;
+    if (!tr_worldgen_in_world(my_x, my_y, 10, sim->world.max_tiles_x,
+                              sim->world.max_tiles_y))
+        return TR_TICK_OK;
+    w = &sim->ck->world;
+    if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
+        return TR_TICK_OK;
+    type = tile_type_at(w, my_x, my_y);
+    if (type < 693 && tr_tile_sets_basic_chest((int32_t)type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED LongDistance BasicChest Player.cs:25917");
+    if (type == 88)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
+    if (type < 693 && tr_tile_sets_main_tile_sign((int32_t)type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED LongDistance sign Player.cs:25957");
+    return TR_TICK_OK;
+}
+
+static int try_minecart_nearby(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int32_t selected_x, int32_t selected_y)
+{
+    if (p->mount.active)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED minecart mount LookForTileInteractions Player.cs:25821");
+    if (!p->bother_with_unaimed_minecart_tracks)
+        return TR_TICK_OK;
+    if (p->tile_interaction_happened)
+        return TR_TICK_OK;
+    if (sim->world.smart_interact_showing_genuine)
+        return TR_TICK_OK;
+    if (sim->world.smart_interact_npc != -1)
+        return TR_TICK_OK;
+    if (sim->world.smart_interact_proj != -1)
+        return TR_TICK_OK;
+    if (!tr_worldgen_in_world(selected_x, selected_y, 10,
+                              sim->world.max_tiles_x, sim->world.max_tiles_y))
+        return TR_TICK_OK;
+    if (p->grav_dir != 1.0f)
+        return TR_TICK_OK;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED minecart track search Player.cs:25824");
+}
+
+/* libhellstone.a includes every world .c file without tick_worldgen.c or
+ * tick_checkpoint.c. Strong tick definitions override these when the type-B
+ * driver is linked. */
+__attribute__((weak)) void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck,
+                                                   int32_t x, int32_t y)
+{
+    (void)ck;
+    (void)x;
+    (void)y;
+}
+
+__attribute__((weak)) int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i,
+                                                int32_t j, int reset_frame)
+{
+    (void)i;
+    (void)j;
+    (void)reset_frame;
+    if (sim)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TileFrame weak stub");
+    return TR_TICK_ERR_UNIMPLEMENTED;
+}
+
+int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_tick_player_t *p;
+    int32_t sx;
+    int32_t sy;
+    int flag;
+    int rc;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "slot %d is out of range for player", (int)slot);
+    p = &sim->players[slot];
+    /* Player.cs:25775. netMode 2 is dedicated listen; this boot is netMode 0. */
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    if (sim->world.my_player != p->who_am_i)
+        return TR_TICK_OK;
+    if (sim->world.map_fullscreen)
+        return TR_TICK_OK;
+
+    sx = sim->world.player_tile_target_x;
+    sy = sim->world.player_tile_target_y;
+    if (sim->world.smart_interact_showing_genuine
+        && sim->world.smart_interact_npc == -1
+        && sim->world.smart_interact_proj == -1) {
+        sx = sim->world.smart_interact_x;
+        sy = sim->world.smart_interact_y;
+    }
+
+    flag = p->control_use_tile;
+    /* PlayerInput.UsingGamepad is unbound in this boot; treat as false so
+     * HoveringOverAnNPC does not clear the use-tile flag. Player.cs:25786. */
+    if (sim->world.game_paused)
+        flag = 0;
+    if (p->release_use_tile)
+        p->tile_interaction_happened = 0;
+    p->tile_interact_attempted = flag ? 1 : 0;
+    if (p->tile_interact_attempted && p->release_use_tile) {
+        if (sim->world.has_interactible_object_that_is_not_a_tile) {
+            p->tile_interact_attempted = 1;
+            p->release_use_tile = 0;
+        }
+    }
+
+    if (in_tile_interaction_range(sim, p, sx, sy)) {
+        rc = tile_interactions_check_long(sim, p,
+                                          sim->world.player_tile_target_x,
+                                          sim->world.player_tile_target_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tile_interactions_check(sim, p, sx, sy);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        rc = tile_interactions_check_long(sim, p, sx, sy);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return try_minecart_nearby(sim, p, sx, sy);
+}
