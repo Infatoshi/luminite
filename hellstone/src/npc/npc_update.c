@@ -876,6 +876,7 @@ static int doesnt_despawn_to_inactivity(int32_t type)
     case 100:
     case 118:
     case 119:
+    case 129:
     case 134:
     case 135:
     case 136:
@@ -1803,6 +1804,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_032(sim, npc);
     else if (npc->ai_style == 37)
         rc = tr_npc_ai_style_037(sim, npc);
+    else if (npc->ai_style == 33)
+        rc = tr_npc_ai_style_033(sim, npc);
     else if (npc->ai_style == 38)
         rc = tr_npc_ai_style_038(sim, npc);
     else if (npc->ai_style == 39)
@@ -2119,6 +2122,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style32(sim, npc);
     else if (npc->ai_style == 37)
         rc = tr_npc_find_frame_style37(sim, npc);
+    else if (npc->ai_style == 33)
+        rc = tr_npc_find_frame_style33(sim, npc);
     else if (npc->ai_style == 38)
         rc = tr_npc_find_frame_style38(sim, npc);
     else if (npc->ai_style == 39)
@@ -2367,6 +2372,7 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style31_supported_type(npc->type) && npc->ai_style == 31)
     if (tr_npc_style32_supported_type(npc->type) && npc->ai_style == 32)
     if (tr_npc_style37_supported_type(npc->type) && npc->ai_style == 37)
+    if (tr_npc_style33_supported_type(npc->type) && npc->ai_style == 33)
         return update_inner(sim, npc, slot);
     if (tr_npc_style38_supported_type(npc->type) && npc->ai_style == 38)
         return update_inner(sim, npc, slot);
