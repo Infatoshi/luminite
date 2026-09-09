@@ -35,6 +35,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
+     * NPC AI_051 Plantera fires Seed 275, Poison Seed 276, Thorn Ball 277. NPC.cs 22789. */
      * NPC AI_120 Empress of Light spawn-in prism (type 874). NPC.cs 34137. */
      * NPC AI_030 Retinazer fires Death Laser (type 83). NPC.cs 18390.
      * NPC AI_031 Spazmatism fires CursedFlameHostile (type 96). NPC.cs 18891.
@@ -60,6 +61,7 @@ int tr_projectile_new_supported_type(int32_t type)
     if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 325 || type == 344 || type == 348 || type == 349 || type == 350 || type == 351 || type == 352 || type == 374 || type == 376
+        || type == 275 || type == 276 || type == 277
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 539 || type == 574

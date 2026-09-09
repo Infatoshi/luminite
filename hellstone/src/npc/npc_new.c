@@ -330,6 +330,8 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             money_mul = src->value / dump_val;
         if (dump_knock > 0.0f)
             knock_mul = src->knock_back_resist / dump_knock;
+        else if (found)
+            knock_mul = dmg_mul;
         if (found)
             break;
     }

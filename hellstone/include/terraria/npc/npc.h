@@ -54,6 +54,9 @@
  * aiStyle 58 Pumpking (type 327). Lane npc_style60 owns
  * aiStyle 60 Ice Queen (type 345). Lane npc_style61 owns
  * aiStyle 61 Santa-NK1 (type 346). Lane npc_style62 owns
+ * aiStyle 50 spores (types 261, 265). Lane npc_style51 owns
+ * aiStyle 51 Plantera (type 262). Lane npc_style56 owns
+ * aiStyle 56 dungeon spirit (type 288). Lane npc_style62 owns
  * aiStyle 62 Elf Copter (type 347). Lane npc_style63 owns
  * aiStyle 63 Flocko (type 352). Lane npc_style64 owns
  * aiStyle 64 fireflies (types 355, 358, 654, 677). Lane npc_style65
@@ -211,6 +214,7 @@ int tr_npc_style50_supported_type(int32_t type);
 int tr_npc_style54_supported_type(int32_t type);
 
 int tr_npc_style55_supported_type(int32_t type);
+int tr_npc_style51_supported_type(int32_t type);
 
 int tr_npc_style56_supported_type(int32_t type);
 
@@ -438,6 +442,8 @@ int tr_npc_find_frame_style45(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style49(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style50(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style51(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style56(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
