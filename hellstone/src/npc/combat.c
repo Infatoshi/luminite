@@ -8,6 +8,7 @@
 
 #include "terraria/npc/combat.h"
 
+#include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -184,15 +185,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 static int check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* NPC.checkDead. NPC.cs 59362. life > 0 returns. */
-    if (!npc->active)
-        return TR_TICK_OK;
-    if (npc->real_life >= 0 && npc->real_life != npc->who_am_i)
-        return TR_TICK_OK;
-    if (npc->life > 0)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented checkDead NPC.cs 59362");
+    /* NPC.checkDead. NPC.cs 59362. Owned by loot.c. */
+    return tr_npc_check_dead(sim, npc);
 }
 
 static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,

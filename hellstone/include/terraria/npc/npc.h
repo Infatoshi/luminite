@@ -620,4 +620,15 @@ int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+/* NPC.checkDead / NPCLoot. NPC.cs 59362 / 60119.
+ * Overlap with npc-combat-strike combat.c: tr_npc_strike_npc and
+ * tr_npc_projectile_try_hit. Integrator keeps one copy. */
+int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
+                      int hit_direction, int crit, float knockback,
+                      int no_player_interaction);
+int tr_npc_projectile_try_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                              int32_t npc_slot, int *stop_loop);
+
 #endif

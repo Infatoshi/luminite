@@ -93,7 +93,7 @@ src/npc/ai_style_067.c src/npc/ai_style_068.c src/npc/ai_style_069.c src/npc/ai_
 	src/npc/ai_style_120.c \
 src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_style_125.c \
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/spawn_npc.c \
-	src/npc/combat.c
+	src/npc/combat.c src/npc/loot.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
@@ -219,7 +219,7 @@ TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
 	src/tables/item_defaults.c src/tables/item_sets.c src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
 TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c \
-	src/tables/npc_defaults.c src/tables/projectile_defaults.c
+	src/tables/npc_defaults.c src/tables/projectile_defaults.c src/tables/npc_drops.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
 TICK_INC := -Isrc/tick -Isrc/collision -Isrc/world
 # Lane asan recipes compile generated table bit helpers in one cc command.
@@ -373,6 +373,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style125.mk
 
 -include tick/item-update.mk
+-include tick/npc-death-loot.mk
 -include tick/world-update.mk
 -include tick/world-time-transitions.mk
 -include tick/projectile-update.mk

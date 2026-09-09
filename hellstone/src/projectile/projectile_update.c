@@ -9,6 +9,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
+#include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
@@ -3770,7 +3771,8 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     if (proj->owner == sim->world.my_player && proj->damage > 0) {
-        /* Projectile.cs 10313-11724. NPC loop, StrikeNPC, immunity. */
+        /* Projectile.cs 10313-11724. NPC loop, StrikeNPC, immunity.
+         * Death / checkDead is loot.c via combat.c. */
         rc = tr_npc_combat_projectile_damage_npcs(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
