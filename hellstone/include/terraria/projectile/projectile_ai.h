@@ -1193,4 +1193,13 @@ int tr_projectile_ai_style_183(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_187(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 190 (Night's Edge swing).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=190
+ * method=AI_190_NightsEdge. Projectile.cs 28803-28806 and body
+ * 29600-29721. This lane names Night's Edge (972) and Terra Blade (982).
+ * Types 983, 984, and 997 stay fail-closed.
+ */
+int tr_projectile_ai_style_190(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif

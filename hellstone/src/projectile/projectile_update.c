@@ -407,6 +407,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_183(sim, proj);
     if (proj->ai_style == 187)
         return tr_projectile_ai_style_187(sim, proj);
+    if (proj->ai_style == 190)
+        return tr_projectile_ai_style_190(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2886,6 +2888,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style187_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-187 Kill visual body.
          * SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style190_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. No type-190 Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)

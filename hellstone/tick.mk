@@ -170,6 +170,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010
 	src/projectile/ai_style_183.c \
 	src/projectile/ai_style_187.c \
 	src/projectile/ai_style_189.c \
+	src/projectile/ai_style_190.c \
 	src/projectile/ai_style_194.c \
 	src/projectile/ai_style_152.c \
 	src/projectile/ai_style_154.c \
@@ -430,6 +431,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style183.mk
 -include tick/proj-style187.mk
 -include tick/proj-style189.mk
+-include tick/proj-style190.mk
 -include tick/proj-style194.mk
 -include tick/proj-style152.mk
 -include tick/proj-style154.mk
