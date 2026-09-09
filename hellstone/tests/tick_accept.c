@@ -1111,8 +1111,7 @@ int main(int argc, char **argv)
             || strcmp(cfg.phase, "time") == 0
             || strcmp(cfg.phase, "player.GrabItems") == 0
             || strcmp(cfg.phase, "player.UpdateEquips") == 0
-            || strcmp(cfg.phase, "player.UpdateArmorSets") == 0)
-            memset(skip_before[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
+            || strcmp(cfg.phase, "player.UpdateArmorSets") == 0)            memset(skip_before[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
         tr_tick_checkpoint_release(&after_meta);
         tr_ck_arena_reset(&arena_after);
         rc = tr_tick_checkpoint_load_sections(before_path, &arena_before, &ck_before,

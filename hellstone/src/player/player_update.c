@@ -130,8 +130,11 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->run_acceleration = 0.08f;
     p->run_slowdown = 0.2f;
     p->acc_run_speed = p->max_run_speed;
-    /* mount.Active is unbound; this fixture's mount._active is false, so
-     * !Active || !Cart is true. Player.cs:20270. */
+    /* Player.cs:20270. Cart mounts skip clearing onWrongGround. */
+    if (p->mount.active && tr_mount_is_cart(p->mount.type)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED mount.Cart onWrongGround Player.cs:20270");
+    }
     p->on_wrong_ground = 0;
 
     p->held_proj = -1;
@@ -210,15 +213,21 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
             p->life_steal = 80.0f;
     }
 
-    /* ResizeHitbox Player.cs:23806. HeightOffsetBoost is 0 when mount is
-     * inactive and portableStoolInfo.IsInUse is false. */
+    /* ResizeHitbox Player.cs:23806. HeightOffsetBoost is mount.HeightBoost
+     * when mount.Active (Player.cs:2260). */
     if (p->portable_stool_info.is_in_use) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ResizeHitbox portable stool Player.cs:23809");
     }
+    if (p->mount.active && !tr_mount_supported(p->mount.type)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ResizeHitbox mount type %d Player.cs:23809",
+                                (int)p->mount.type);
+    }
     p->position.y += (float)p->height;
-    p->height = 42;
+    p->height = 42 + tr_mount_height_boost(p);
     p->position.y -= (float)p->height;
+    /* mount.Type == 0 Lighting.AddLight Player.cs:20365 is presentation. */
 
     p->out_of_range = 0;
     if (p->who_am_i != sim->world.my_player) {
@@ -410,6 +419,14 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_update_mana_regen(sim, slot);
     if (strcmp(name, "player.UpdateImmunity") == 0)
         return tr_tick_player_update_immunity(sim, slot);
+    if (strcmp(name, "player.UpdateEffects") == 0)
+        return tr_mount_update_effects(sim, slot);
+    if (strcmp(name, "player.UpdateFrame") == 0)
+        return tr_mount_update_frame(sim, slot);
+    if (strcmp(name, "player.MountRunSpeeds") == 0)
+        return tr_mount_run_speeds(sim, slot);
+    if (strcmp(name, "player.CheckMountBuff") == 0)
+        return tr_mount_check_buff(sim, slot);
     if (strcmp(name, "player.UpdateJumpHeight") == 0)
         return tr_player_update_jump_height(sim, slot);
     if (strcmp(name, "player.JumpMovement") == 0)
@@ -439,8 +456,7 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
     if (strcmp(name, "player.WingMovement") == 0)
         return tr_player_wing_movement(sim, slot);
     if (strcmp(name, "player.Wings") == 0)
-        return tr_player_wings(sim, slot);
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+        return tr_player_wings(sim, slot);    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
 }

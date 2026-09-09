@@ -67,6 +67,17 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_wing_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_wings(tr_tick_sim_t *sim, int32_t slot);
+int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face_left);
+int tr_mount_dismount(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_mount_check_buff(tr_tick_sim_t *sim, int32_t slot);
+int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot);
+int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot);
+int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot);
+int tr_mount_is_cart(int32_t type);
+int32_t tr_mount_height_boost(const tr_tick_player_t *p);
+int tr_mount_supported(int32_t type);
+int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                   int *applied);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);

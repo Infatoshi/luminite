@@ -431,9 +431,14 @@ int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot)
         return rc;
 
     /* Player.UpdateJumpHeight Player.cs:16541. */
-    if (p->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount.Active UpdateJumpHeight Player.cs:16543");
+    {
+        int applied = 0;
+
+        rc = tr_mount_try_apply_jump_height(sim, p, &applied);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (applied)
+            goto jump_height_sticky;
     }
 
     if (p->jump_boost) {
@@ -465,6 +470,7 @@ int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot)
 
     sim->world.player_jump_speed += p->jump_speed_boost;
 
+jump_height_sticky:
     if (p->sticky) {
         sim->world.player_jump_height /= 10;
         sim->world.player_jump_speed /= 5.0f;
@@ -488,24 +494,36 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
         return rc;
 
     /* Player.JumpMovement Player.cs:17368. */
-    if (p->mount.active) {
+    if (p->mount.active && !tr_mount_supported(p->mount.type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount.Active JumpMovement Player.cs:17370");
-    }
+                                "UNIMPLEMENTED mount.Active JumpMovement type %d Player.cs:17370",
+                                (int)p->mount.type);
+    if (p->mount.active && (p->mount.type == 3 || p->mount.type == 50)
+        && p->wet_slime == 0 && p->velocity.y > 0.0f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED slime mount NPC bounce Player.cs:17370");
 
     if (p->control_jump) {
         if (p->sliding)
             p->auto_jump = 0;
 
         flag = 0;
-        /* wetSlime slime-mount branch skipped: mount.Active is false. */
+        if (p->mount.active && (p->mount.type == 3 || p->mount.type == 50)
+            && p->wet_slime > 0) {
+            p->wet_slime = 0;
+            flag = 1;
+        }
+        if (p->mount.active && p->mount.type == 43 && p->release_jump
+            && p->velocity.y != 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED pogo JumpMovement Player.cs:17447");
 
         if (p->jump > 0) {
             if (p->velocity.y == 0.0f) {
                 p->jump = 0;
             } else {
                 p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
-                if (p->merman) {
+                if (p->merman && (!p->mount.active || !tr_mount_is_cart(p->mount.type))) {
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "UNIMPLEMENTED merman JumpMovement Player.cs:17456");
                 }
@@ -515,6 +533,8 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
                     || any_extra_jump_usable(p))
                    && (p->release_jump
                        || (p->auto_jump && (p->velocity.y == 0.0f || p->sliding)))) {
+            if (p->mount.active && tr_mount_is_cart(p->mount.type))
+                p->position.y -= 0.001f;
             if (p->sliding || p->velocity.y == 0.0f)
                 p->just_jumped = 1;
 
@@ -525,6 +545,9 @@ int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
                 refresh_extra_jumps(p);
 
             if (p->velocity.y == 0.0f || p->sliding || flag) {
+                if (p->mount.active && p->mount.type == 43)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED pogo jump sound Player.cs:17538");
                 p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
                 p->jump = sim->world.player_jump_height;
                 if (p->portable_stool_info.is_in_use) {

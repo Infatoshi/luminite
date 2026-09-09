@@ -36,7 +36,6 @@ int main(void)
         "player.JumpMovement"
     };
     const char *stub_named[] = {
-        "player.UpdateEffects",
         "player.UpdateDrill",
         "player.UpdateControlHolds"
     };

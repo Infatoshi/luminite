@@ -43,9 +43,22 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
                                 "UNIMPLEMENTED UpdateBuffs buffType 1 Player.cs:8140");
     }
     if (!tr_buff_sets_basic_mount_data_is_null(row)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateBuffs BasicMountData buffType %d Player.cs:8145",
-                                (int)type);
+        int32_t mount_id;
+        int rc;
+
+        /* Player.cs:8145. Rudolph/Bunny/Slime use the explicit arms below;
+         * BasicMountData is the minecart table. */
+        mount_id = tr_buff_sets_basic_mount_data_mount_id(row);
+        if (!tr_mount_supported(mount_id))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateBuffs BasicMountData buffType %d Player.cs:8145",
+                                    (int)type);
+        rc = tr_mount_set(sim, p, mount_id,
+                          tr_buff_sets_basic_mount_data_face_left(row) ? 1 : 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->buff_time[j] = 10;
+        return TR_TICK_OK;
     }
 
     switch (type) {
@@ -73,6 +86,36 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t j)
         /* On Fire! Player.cs:9583. */
         p->on_fire = 1;
         return TR_TICK_OK;
+    case 90: {
+        int rc;
+
+        /* Rudolph Player.cs:8922. */
+        rc = tr_mount_set(sim, p, 0, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->buff_time[j] = 10;
+        return TR_TICK_OK;
+    }
+    case 128: {
+        int rc;
+
+        /* Bunny Player.cs:8926. */
+        rc = tr_mount_set(sim, p, 1, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->buff_time[j] = 10;
+        return TR_TICK_OK;
+    }
+    case 130: {
+        int rc;
+
+        /* Slime Player.cs:8934. */
+        rc = tr_mount_set(sim, p, 3, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->buff_time[j] = 10;
+        return TR_TICK_OK;
+    }
     case 94:
         /* Mana Sickness Player.cs:8446. */
         p->mana_sick = 1;

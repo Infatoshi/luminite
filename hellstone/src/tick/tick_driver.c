@@ -123,7 +123,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.UpdatePortableStoolUsage", "player.UpdatePortableStoolUsage", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateEffects", "player.UpdateEffects", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_mount_update_effects},
     {"player.UpdateArmorLights", "player.UpdateArmorLights", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateArmorSets", "player.UpdateArmorSets", TR_TICK_SLOT_REQUIRED,
@@ -171,7 +171,13 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.WingMovement", "player.WingMovement", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_player_wing_movement},
     {"player.Wings", "player.Wings", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_player_wings}
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_player_wings},
+    {"player.CheckMountBuff", "player.CheckMountBuff", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_mount_check_buff},
+    {"player.UpdateFrame", "player.UpdateFrame", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_mount_update_frame},
+    {"player.MountRunSpeeds", "player.MountRunSpeeds", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_mount_run_speeds}
 };
 
 const tr_tick_phase_info_t *tr_tick_phase_table(size_t *count)
