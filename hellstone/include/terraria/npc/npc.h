@@ -50,6 +50,8 @@
  * aiStyle 46 Golem head (type 246). Lane npc_style49 owns
  * aiStyle 44 (flying fish). Lane npc_style48 owns
  * aiStyle 48 free Golem head (type 249). Lane npc_style49 owns
+ * aiStyle 44 (flying fish). Lane npc_style47 owns
+ * aiStyle 47 Golem fists (types 247, 248). Lane npc_style49 owns
  * aiStyle 49 Angry Nimbus (type 250). Lane npc_style50 owns
  * aiStyle 50 spores (types 261, 265). Lane npc_style54 owns
  * aiStyle 54 Brain of Cthulhu (type 266). Lane npc_style55 owns
@@ -459,6 +461,7 @@ int tr_npc_find_frame_style44(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style45(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style46(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style48(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style47(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style49(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
