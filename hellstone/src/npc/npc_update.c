@@ -887,6 +887,7 @@ static int doesnt_despawn_to_inactivity(int32_t type)
     case 549:
     case 564:
     case 565:
+        return 1;
     default:
         return 0;
     }

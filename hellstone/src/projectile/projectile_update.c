@@ -4288,6 +4288,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
      * Types 756 and 961 (Sharp Tears) also skip. Projectile.cs 15238. */
     if (proj->ai_style == 4 || proj->ai_style == 84 || proj->ai_style == 148) {
         /* Style 4, 84, and 148 do not add velocity. Projectile.cs 15238. */
+    } else if (proj->type == 818) {
+        /* Type 818 skips velocity add. Projectile.cs 15238. */
     } else if (proj->type == 756 || proj->type == 961) {
         /* Sharp tears stay tile-anchored. Projectile.cs 15238. */
     } else if (proj->ai_style == 38) {
