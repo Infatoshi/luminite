@@ -6,7 +6,8 @@
  * ManageSpecialBiomeVisuals (Player.cs:14188) because SkyManager/Filters are
  * not initialized. Main.ignoreErrors swallows the NRE. This body ports every
  * reached section in source order and returns at that site so the captured
- * after-state matches.
+ * after-state matches. The fall-damage block (Player.cs:21104-21171) is
+ * isolated in fall.c as phase player.Fall.
  */
 
 #include "terraria/player/player.h"
@@ -471,6 +472,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_player_lava_honey(sim, slot);
     if (strcmp(name, "player.HoneyCollision") == 0)
         return tr_player_honey_collision(sim, slot);
+    if (strcmp(name, "player.Fall") == 0)
+        return tr_player_fall(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

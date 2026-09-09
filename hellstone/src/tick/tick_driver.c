@@ -187,7 +187,9 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.LavaHoney", "player.LavaHoney", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_lava_honey},
     {"player.HoneyCollision", "player.HoneyCollision", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_honey_collision}
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_honey_collision},
+    {"player.Fall", "player.Fall", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_player_fall}
 };
 
 const tr_tick_phase_info_t *tr_tick_phase_table(size_t *count)
