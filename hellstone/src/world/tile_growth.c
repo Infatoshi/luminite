@@ -1272,8 +1272,8 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
             if (rc != TR_TICK_OK) return rc;
         }
     } else if (wu_nactive(w, i, j)) {
-        if (sim->world.hard_mode && !wu_inactive(w, i, j))
-            return WU_UNIMP(sim, 51439, "hardUpdateWorld type %u", (unsigned)type);
+        rc = tr_world_hard_update_world(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
         if (wu_main(sim, 3000, 53267u) == 0) {
             rc = plant_dye(sim, i, j, 0);
             if (rc != TR_TICK_OK) return rc;
@@ -1536,9 +1536,8 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         rc = grow_alch(sim, i, j);
         if (rc != TR_TICK_OK) return rc;
     } else if (wu_nactive(w, i, j)) {
-        if (sim->world.hard_mode && !wu_inactive(w, i, j))
-            return WU_UNIMP(sim, 51439, "hardUpdateWorld underground type %u",
-                            (unsigned)type);
+        rc = tr_world_hard_update_world(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
         if (wu_main(sim, 2500, 54103u) == 0) {
             rc = plant_dye(sim, i, j, 0);
             if (rc != TR_TICK_OK) return rc;

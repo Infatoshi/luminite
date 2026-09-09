@@ -79,4 +79,10 @@ void tr_tick_dirty_xy(int32_t x, int32_t y);
 int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
                              int32_t conversion_type, int32_t size);
 
+/* WorldGen.Convert with explicit tiles/walls flags. WorldGen.cs:39908.
+ * SpreadInfectionToNearbyTile uses size 0, tiles true, walls false. */
+int tr_tick_worldgen_convert_flags(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                   int32_t conversion_type, int32_t size,
+                                   int tiles, int walls);
+
 #endif

@@ -26,4 +26,7 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
                                  int32_t min_i, int32_t max_i, int32_t min_j,
                                  int32_t max_j, int underground);
 
+/* WorldGen.hardUpdateWorld WorldGen.cs:51439. */
+int tr_world_hard_update_world(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
 #endif

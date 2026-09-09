@@ -13,7 +13,8 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
-	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c
+	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
+	src/world/hardmode_spread.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \
@@ -380,6 +381,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-update.mk
 -include tick/world-time-transitions.mk
 -include tick/world-invasion-active.mk
+-include tick/world-hardmode-spread.mk
 -include tick/projectile-update.mk
 -include tick/proj-style1.mk
 -include tick/proj-style2.mk

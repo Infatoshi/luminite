@@ -1533,8 +1533,9 @@ int tr_tick_check_alch(tr_tick_sim_t *sim, int32_t x, int32_t y)
                       tr_worldgen_check_alch);
 }
 
-int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
-                             int32_t conversion_type, int32_t size)
+int tr_tick_worldgen_convert_flags(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                   int32_t conversion_type, int32_t size,
+                                   int tiles, int walls)
 {
     int rc;
     int attached_here = 0;
@@ -1551,9 +1552,15 @@ int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
     /* Convert size N is a (2N+1) square plus SquareTileFrame 3x3 and
      * TileFrame merge. Radius size+4 covers the writes. */
     mark_radius(sim, i, j, size + 4);
-    rc = tr_worldgen_convert(&s_wg, i, j, conversion_type, size, 1, 1);
+    rc = tr_worldgen_convert(&s_wg, i, j, conversion_type, size, tiles, walls);
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 39908, "Convert", i, j);
+}
+
+int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                             int32_t conversion_type, int32_t size)
+{
+    return tr_tick_worldgen_convert_flags(sim, i, j, conversion_type, size, 1, 1);
 }

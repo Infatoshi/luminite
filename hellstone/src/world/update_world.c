@@ -848,3 +848,30 @@ __attribute__((weak)) int tr_tick_check_alch(tr_tick_sim_t *sim, int32_t x,
     (void)y;
     return tick_wg_unlinked(sim);
 }
+
+__attribute__((weak)) int tr_tick_worldgen_convert_flags(tr_tick_sim_t *sim,
+                                                         int32_t i, int32_t j,
+                                                         int32_t conversion_type,
+                                                         int32_t size,
+                                                         int tiles, int walls)
+{
+    (void)i;
+    (void)j;
+    (void)conversion_type;
+    (void)size;
+    (void)tiles;
+    (void)walls;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i,
+                                                   int32_t j,
+                                                   int32_t conversion_type,
+                                                   int32_t size)
+{
+    (void)i;
+    (void)j;
+    (void)conversion_type;
+    (void)size;
+    return tick_wg_unlinked(sim);
+}
