@@ -1135,4 +1135,12 @@ int tr_projectile_style195_fall_through_platforms(float rotation);
  */
 int tr_projectile_ai_style_174(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 156 (ProjAIStyleID.BatOfLight / Terraprisma).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=156
+ * method=AI_156_BatOfLight. Projectile.cs 28703 and body 36137-36528.
+ * This lane names Terraprisma (755). Type 946 stays fail-closed.
+ */
+int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif

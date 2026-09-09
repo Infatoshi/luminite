@@ -393,6 +393,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_195(sim, proj);
     if (proj->ai_style == 174)
         return tr_projectile_ai_style_174(sim, proj);
+    if (proj->ai_style == 156)
+        return tr_projectile_ai_style_156(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
