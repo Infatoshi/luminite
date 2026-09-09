@@ -26,7 +26,8 @@ enum {
     TSB_DATETIME = 29,
     TSB_SLOT = 30,
     TSB_ARRAY = 40,
-    TSB_SEQ_COUNT = 41
+    TSB_SEQ_COUNT = 41,
+    TSB_OBJECT_ARRAY = 42
 };
 
 enum {
@@ -1825,6 +1826,7 @@ static const tr_tick_sim_bind_row_t k_tick_sim_player_bind[] = {
     {8, TSB_I32, 0, 1, 472, TSB_OFF_PLAYER(inferno_counter), "infernoCounter", NULL},
     {8, TSB_I32, 0, 1, 473, TSB_OFF_PLAYER(insanity_shadow_cooldown), "insanityShadowCooldown", NULL},
     {8, TSB_VEC2, 0, 1, 474, TSB_OFF_PLAYER(instant_movement_accumulated_this_frame), "instantMovementAccumulatedThisFrame", NULL},
+    {8, TSB_OBJECT_ARRAY, 11, 59, 475, TSB_OFF_PLAYER(inventory), "inventory", NULL},
     {8, TSB_ARRAY, 1, 59, 476, TSB_OFF_PLAYER(inventory_chest_stack), "inventoryChestStack", NULL},
     {8, TSB_BOOL, 0, 1, 477, TSB_OFF_PLAYER(invis), "invis", NULL},
     {8, TSB_BOOL, 0, 1, 478, TSB_OFF_PLAYER(is_controlled_by_film), "isControlledByFilm", NULL},
@@ -2892,7 +2894,6 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "extraJumps", "array of value-type objects not flattened"},
     {"Terraria.Player", "hermesStepSound", "class reference not flattened"},
     {"Terraria.Player", "honeyCombItem", "entity reference"},
-    {"Terraria.Player", "inventory", "array of Terraria.Item not flattened"},
     {"Terraria.Player", "lastVisualizedSelectedItem", "entity reference"},
     {"Terraria.Player", "miscDyes", "array of Terraria.Item not flattened"},
     {"Terraria.Player", "miscEquips", "array of Terraria.Item not flattened"},
@@ -2912,7 +2913,7 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "voidLensChest", "empty object layout"},
     {"Terraria.Projectile", "WhipPointsForCollision", "collection elements remain in checkpoint tree"},
 };
-enum { k_tick_sim_unbound_count = 133 };
+enum { k_tick_sim_unbound_count = 132 };
 
 #undef TSB_OFF_WORLD
 #undef TSB_OFF_PLAYER

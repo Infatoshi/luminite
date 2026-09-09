@@ -711,6 +711,35 @@ def plan_layout(
             continue
         if kind == 14:
             hv = harvest.get(name)
+            elem_clr, _rank = peel_array(clr)
+            if (
+                wire == "Terraria.Player"
+                and name == "inventory"
+                and strip_assembly(elem_clr) == "Terraria.Item"
+                and hv is not None
+            ):
+                n, lens = hv
+                if n <= 0 or n > MAX_VALUE_ARRAY:
+                    plan.unbound.append(
+                        UnboundRow(wire, name, "Player.inventory length %d not flattened" % n)
+                    )
+                    continue
+                plan.members.append(
+                    Member(member_ident, "tr_tick_item_t", lens if lens else [n], path)
+                )
+                plan.binds.append(
+                    BindRow(
+                        section,
+                        name,
+                        None,
+                        "TSB_OBJECT_ARRAY",
+                        ITEM_SECTION,
+                        n,
+                        member_ident,
+                        idx,
+                    )
+                )
+                continue
             mode, reason = classify_array(clr, hv, layouts)
             if mode == "array" and hv is not None:
                 elem, _rank = peel_array(clr)
@@ -1022,10 +1051,10 @@ typedef struct { uint8_t pool; int32_t slot; } tr_tick_slot_t;
         helper,
         "\n".join(nested_txt),
         struct_txt(world, "tr_tick_world_t"),
+        struct_txt(item, "tr_tick_item_t"),
         struct_txt(player, "tr_tick_player_t"),
         struct_txt(npc, "tr_tick_npc_t"),
         struct_txt(proj, "tr_tick_projectile_t"),
-        struct_txt(item, "tr_tick_item_t"),
     )
 
     def emit_binds(plan: LayoutPlan, off_macro: str) -> str:
@@ -1087,7 +1116,8 @@ enum {
     TSB_DATETIME = 29,
     TSB_SLOT = 30,
     TSB_ARRAY = 40,
-    TSB_SEQ_COUNT = 41
+    TSB_SEQ_COUNT = 41,
+    TSB_OBJECT_ARRAY = 42
 };
 
 enum {

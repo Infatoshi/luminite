@@ -350,6 +350,9 @@ static size_t elem_stride(uint8_t kind)
     }
 }
 
+static int array_out(tr_ck_value_t *v, const void *src, uint8_t elem_kind, uint32_t cap, const tr_tick_sim_t *sim);
+static int scalar_out(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim);
+
 static int array_in(void *dst, const tr_ck_value_t *v, uint8_t elem_kind, uint32_t cap, tr_tick_sim_t *sim)
 {
     uint32_t i;
@@ -374,6 +377,166 @@ static int array_in(void *dst, const tr_ck_value_t *v, uint8_t elem_kind, uint32
     return 0;
 }
 
+static const tr_tick_sim_bind_row_t *object_array_rows(uint8_t elem_kind, int *nrow)
+{
+    if (!nrow)
+        return NULL;
+    if (elem_kind == TSB_SEC_ITEM) {
+        *nrow = k_tick_sim_item_bind_count;
+        return k_tick_sim_item_bind;
+    }
+    *nrow = 0;
+    return NULL;
+}
+
+static size_t object_array_stride(uint8_t elem_kind)
+{
+    if (elem_kind == TSB_SEC_ITEM)
+        return sizeof(tr_tick_item_t);
+    return 0;
+}
+
+static int object_fields_in(tr_tick_sim_t *sim, void *dst, tr_ck_value_t *obj,
+                            const tr_tick_sim_bind_row_t *rows, int nrow)
+{
+    int j;
+    if (!dst || !rows || nrow <= 0)
+        return -1;
+    if (!obj || obj->kind == TR_CK_KIND_NULL)
+        return 0;
+    if (obj->kind != TR_CK_KIND_OBJECT)
+        return -1;
+    for (j = 0; j < nrow; j++) {
+        const tr_tick_sim_bind_row_t *row = &rows[j];
+        tr_ck_value_t *v;
+        if (row->layout_index < 0 || row->layout_index >= obj->n)
+            return -1;
+        v = &obj->u.object.fields[row->layout_index];
+        if (row->sub) {
+            if (v->kind == TR_CK_KIND_NULL)
+                continue;
+            v = obj_field_mut(v, row->sub);
+            if (!v)
+                return -1;
+        }
+        if (row->kind == TSB_ARRAY) {
+            if (array_in((char *)dst + row->offset, v, row->elem_kind, row->count, sim) != 0)
+                return -1;
+            continue;
+        }
+        if (row->kind == TSB_SEQ_COUNT) {
+            if (v->kind == TR_CK_KIND_NULL)
+                *(int32_t *)((char *)dst + row->offset) = 0;
+            else
+                *(int32_t *)((char *)dst + row->offset) = v->n;
+            continue;
+        }
+        if (row->kind == TSB_OBJECT_ARRAY)
+            return -1;
+        if (scalar_in((char *)dst + row->offset, v, row->kind, sim) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int object_fields_out(tr_tick_sim_t *sim, const void *src, tr_ck_value_t *obj,
+                             const tr_tick_sim_bind_row_t *rows, int nrow)
+{
+    int j;
+    if (!src || !rows || nrow <= 0)
+        return -1;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+        return 0;
+    for (j = 0; j < nrow; j++) {
+        const tr_tick_sim_bind_row_t *row = &rows[j];
+        tr_ck_value_t *v;
+        if (row->layout_index < 0 || row->layout_index >= obj->n)
+            return -1;
+        v = &obj->u.object.fields[row->layout_index];
+        if (row->sub) {
+            if (v->kind == TR_CK_KIND_NULL)
+                continue;
+            v = obj_field_mut(v, row->sub);
+            if (!v)
+                return -1;
+        }
+        if (row->kind == TSB_ARRAY) {
+            if (array_out(v, (const char *)src + row->offset, row->elem_kind, row->count, sim) != 0)
+                return -1;
+            continue;
+        }
+        if (row->kind == TSB_SEQ_COUNT)
+            continue;
+        if (row->kind == TSB_OBJECT_ARRAY)
+            return -1;
+        if (scalar_out(v, (const char *)src + row->offset, row->kind, sim) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int object_array_in(tr_tick_sim_t *sim, void *dst, const tr_ck_value_t *v,
+                           uint8_t elem_kind, uint32_t cap)
+{
+    const tr_tick_sim_bind_row_t *rows;
+    int nrow = 0;
+    uint32_t i;
+    uint32_t n;
+    size_t stride;
+    if (!sim || !dst || !v)
+        return -1;
+    if (v->kind == TR_CK_KIND_NULL)
+        return 0;
+    if (v->kind != TR_CK_KIND_ARRAY && v->kind != TR_CK_KIND_LIST)
+        return -1;
+    rows = object_array_rows(elem_kind, &nrow);
+    stride = object_array_stride(elem_kind);
+    if (!rows || nrow <= 0 || stride == 0)
+        return -1;
+    if (v->n < 0)
+        return -1;
+    n = (uint32_t)v->n;
+    if (n > cap)
+        n = cap;
+    for (i = 0; i < n; i++) {
+        if (object_fields_in(sim, (char *)dst + i * stride, &v->u.seq.items[i],
+                             rows, nrow) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int object_array_out(tr_tick_sim_t *sim, tr_ck_value_t *v, const void *src,
+                            uint8_t elem_kind, uint32_t cap)
+{
+    const tr_tick_sim_bind_row_t *rows;
+    int nrow = 0;
+    uint32_t i;
+    uint32_t n;
+    size_t stride;
+    if (!sim || !src || !v)
+        return -1;
+    if (v->kind == TR_CK_KIND_NULL)
+        return 0;
+    if (v->kind != TR_CK_KIND_ARRAY && v->kind != TR_CK_KIND_LIST)
+        return -1;
+    rows = object_array_rows(elem_kind, &nrow);
+    stride = object_array_stride(elem_kind);
+    if (!rows || nrow <= 0 || stride == 0)
+        return -1;
+    if (v->n < 0)
+        return -1;
+    n = (uint32_t)v->n;
+    if (n > cap)
+        n = cap;
+    for (i = 0; i < n; i++) {
+        if (object_fields_out(sim, (const char *)src + i * stride, &v->u.seq.items[i],
+                              rows, nrow) != 0)
+            return -1;
+    }
+    return 0;
+}
+
 static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t *row, tr_ck_value_t *root)
 {
     tr_ck_value_t *v = root;
@@ -387,6 +550,8 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
     dst = (char *)base + row->offset;
     if (row->kind == TSB_ARRAY)
         return array_in(dst, v, row->elem_kind, row->count, sim);
+    if (row->kind == TSB_OBJECT_ARRAY)
+        return object_array_in(sim, dst, v, row->elem_kind, row->count);
     if (row->kind == TSB_SEQ_COUNT) {
         if (v->kind == TR_CK_KIND_NULL) {
             *(int32_t *)dst = 0;
@@ -549,6 +714,8 @@ static int bind_out(tr_tick_sim_t *sim, const void *base, const tr_tick_sim_bind
     src = (const char *)base + row->offset;
     if (row->kind == TSB_ARRAY)
         return array_out(v, src, row->elem_kind, row->count, sim);
+    if (row->kind == TSB_OBJECT_ARRAY)
+        return object_array_out(sim, v, src, row->elem_kind, row->count);
     if (row->kind == TSB_SEQ_COUNT)
         return 0;
     return scalar_out(v, src, row->kind, sim);
@@ -618,6 +785,12 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
                         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "array %s.%s", row->name, row->sub);
                     continue;
                 }
+                if (row->kind == TSB_OBJECT_ARRAY) {
+                    if (object_array_in(sim, (char *)slot + row->offset, v, row->elem_kind, row->count) != 0)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "object array %s.%s",
+                                                row->name, row->sub);
+                    continue;
+                }
                 if (row->kind == TSB_SEQ_COUNT) {
                     *(int32_t *)((char *)slot + row->offset) = (v->kind == TR_CK_KIND_NULL) ? 0 : v->n;
                     continue;
@@ -629,6 +802,11 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
             if (row->kind == TSB_ARRAY) {
                 if (array_in((char *)slot + row->offset, v, row->elem_kind, row->count, sim) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "array %s", row->name);
+                continue;
+            }
+            if (row->kind == TSB_OBJECT_ARRAY) {
+                if (object_array_in(sim, (char *)slot + row->offset, v, row->elem_kind, row->count) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "object array %s", row->name);
                 continue;
             }
             if (row->kind == TSB_SEQ_COUNT) {
@@ -671,6 +849,11 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             if (row->kind == TSB_ARRAY) {
                 if (array_out(v, (const char *)slot + row->offset, row->elem_kind, row->count, sim) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store array %s", row->name);
+                continue;
+            }
+            if (row->kind == TSB_OBJECT_ARRAY) {
+                if (object_array_out(sim, v, (const char *)slot + row->offset, row->elem_kind, row->count) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store object array %s", row->name);
                 continue;
             }
             if (row->kind == TSB_SEQ_COUNT)

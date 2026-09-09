@@ -23,6 +23,7 @@ int tr_tick_player_update_mana_regen(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_immunity(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);

@@ -216,7 +216,8 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010
 	src/projectile/ai_style_195.c \
 	src/projectile/projectile_new.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/worldgen/tile_query.c \
-	src/tables/item_defaults.c src/tables/item_sets.c src/sim/player_helper.c
+	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c \
+	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
 TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c \
 	src/tables/npc_defaults.c src/tables/projectile_defaults.c src/tables/npc_drops.c
@@ -375,6 +376,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 
 -include tick/item-update.mk
 -include tick/npc-death-loot.mk
+-include tick/item-pickup.mk
 -include tick/world-update.mk
 -include tick/world-time-transitions.mk
 -include tick/world-invasion-active.mk
