@@ -203,6 +203,9 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* Star Cell / Mini Star Cell / Deadly Sphere. NPC.cs 75811-75812, 75865-75866. */
     if (type == 467 || type == 405 || type == 406)
         return 1;
+    /* Mothron falls through platforms. NPC.cs 75814-75815. */
+    if (type == 477)
+        return 1;
     /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
     if (npc->ai_style == 22)
         return 1;

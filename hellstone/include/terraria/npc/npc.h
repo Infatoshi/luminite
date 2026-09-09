@@ -63,7 +63,8 @@
  * aiStyle 83 lunatic devotee (types 437, 438). Lane npc_style85 owns
  * aiStyle 85 star cells (types 405, 421, 467). Lane npc_style86 owns
  * aiStyle 86 ancient vision (types 472, 521). Lane npc_style87 owns
- * aiStyle 87 biome mimics (types 473, 474, 475, 476). Lane npc_style89 owns
+ * aiStyle 87 biome mimics (types 473, 474, 475, 476). Lane npc_style88 owns
+ * aiStyle 88 mothron (type 477). Lane npc_style89 owns
  * aiStyle 89 mothron egg (type 478). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
  * aiStyle 92 target dummy (type 488). Lane npc_style93 owns
@@ -226,6 +227,9 @@ int tr_npc_style86_supported_type(int32_t type);
 
 
 int tr_npc_style87_supported_type(int32_t type);
+
+
+int tr_npc_style88_supported_type(int32_t type);
 
 int tr_npc_style89_supported_type(int32_t type);
 
@@ -398,6 +402,9 @@ int tr_npc_find_frame_style85(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style87(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+
+int tr_npc_find_frame_style88(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style89(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
