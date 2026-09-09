@@ -1096,7 +1096,9 @@ int main(int argc, char **argv)
         memset(skip_before[TR_TICK_SEC_TILES], 0, TR_CK_DIGEST_LEN);
         /* World update also reads Main.player (TELogicSensor.playerBox).
          * SpawnNPC reads Main.player and may leave Main.npc unchanged, so a
-         * matching collections digest must not skip the player array. */
+         * matching collections digest must not skip the player array.
+         * UpdateTime_StartNight reads Player.consumedLifeCrystals for the
+         * blood moon roll (Main.cs:56677). */
         /* Player phases read Main.player even when they only write
          * world_globals (UpdateJumpHeight) or leave collections bytes
          * unchanged. SpawnNPC / world also read Main.player. */
@@ -1106,6 +1108,7 @@ int main(int argc, char **argv)
             || strncmp(cfg.phase, "world.", 6) == 0
             || strcmp(cfg.phase, "spawn_npc") == 0
             || strcmp(cfg.phase, "npc-spawn") == 0
+            || strcmp(cfg.phase, "time") == 0
             || strcmp(cfg.phase, "player.GrabItems") == 0
             || strcmp(cfg.phase, "player.UpdateEquips") == 0
             || strcmp(cfg.phase, "player.UpdateArmorSets") == 0)

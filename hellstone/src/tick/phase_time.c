@@ -3,6 +3,7 @@
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
 #include "terraria/tick_sim.h"
+#include "terraria/world/time_events.h"
 
 #include "world_update_priv.h"
 
@@ -700,189 +701,6 @@ static int angler_quest_swap(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
-static int handle_meteor_fall(tr_tick_sim_t *sim)
-{
-    /* Main.HandleMeteorFall Main.cs:56790. _canShowMeteorFall is presentation. */
-    if (sim->world.time > 16200.0 && sim->world.world_gen_spawn_meteor) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented WorldGen.dropMeteor Main.cs:56808");
-    }
-    return TR_TICK_OK;
-}
-
-static int night_event_spawns(tr_tick_sim_t *sim, double num4, double time)
-{
-    /* Main.UpdateTime night event block Main.cs:56438-56494. */
-    if (sim->world.world_gen_spawn_eye && sim->world.net_mode != 1 && time > 4860.0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented night spawnEye Main.cs:56439");
-    }
-    if (sim->world.world_gen_spawn_hard_boss > 0 && sim->world.net_mode != 1
-        && time > 4860.0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented night spawnHardBoss Main.cs:56449");
-    }
-    if (sim->world.net_mode != 1) {
-        double num9 = 16200.0;
-        int num10 = (num4 < num9 && time >= num9) ? 1 : 0;
-        if (num10 && sim->world.raining) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented night deerclops spawn Main.cs:56485");
-        }
-    }
-    return TR_TICK_OK;
-}
-
-static int update_time_start_night(tr_tick_sim_t *sim, int *stop_events)
-{
-    int rc;
-    int32_t max_value;
-    int32_t i;
-    int32_t n;
-    /* Main.UpdateTime_StartNight Main.cs:56552. */
-    if (sim->world.fast_forward_time_to_dusk) {
-        sim->world.fast_forward_time_to_dusk = 0;
-        rc = update_time_rate(sim);
-        if (rc != TR_TICK_OK) return rc;
-    }
-    if (sim->world.moondial_cooldown > 0)
-        sim->world.moondial_cooldown--;
-    sim->world.npc_eo_c_killed_today = 0;
-    sim->world.npc_wo_f_killed_today = 0;
-    sim->world.npc_free_cake = 0;
-    rc = star_night_setup(sim);
-    if (rc != TR_TICK_OK) return rc;
-    rc = set_fire_fly_chance(sim);
-    if (rc != TR_TICK_OK) return rc;
-    rc = birthday_check_night(sim);
-    if (rc != TR_TICK_OK) return rc;
-    rc = lantern_check_night(sim);
-    if (rc != TR_TICK_OK) return rc;
-    rc = mystic_start_night(sim);
-    if (rc != TR_TICK_OK) return rc;
-    sim->world.world_gen_prioritized_town_npc_type = 0;
-    sim->world.check_for_spawns = 0;
-    if (tr_rng_next_max(&sim->main_rand, 50, 56571u) == 0
-        && sim->world.net_mode != 1 && sim->world.npc_downed_boss2)
-        sim->world.world_gen_spawn_meteor = 1;
-    if (lanterns_up(sim))
-        *stop_events = 1;
-    sim->world.eclipse = 0;
-    if (!is_fast_forward(sim) && !*stop_events) {
-        if (!sim->world.npc_downed_boss1 && sim->world.net_mode != 1) {
-            n = sim->player_count;
-            if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
-            for (i = 0; i < n; i++) {
-                if (!sim->players[i].active) continue;
-                if (sim->players[i].consumed_life_crystals >= 5) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented UpdateTime_StartNight spawnEye player check Main.cs:56591");
-                }
-            }
-        }
-        if (sim->world.net_mode != 1 && !sim->world.pumpkin_moon
-            && !sim->world.dd2_event_ongoing && !sim->world.snow_moon
-            && sim->world.world_gen_altar_count > 0 && sim->world.hard_mode
-            && !sim->world.world_gen_spawn_eye) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateTime_StartNight spawnHardBoss roll Main.cs:56614");
-        }
-        max_value = sim->world.tenth_anniversary_world ? 6 : 9;
-        if (!sim->world.world_gen_spawn_eye && sim->world.moon_phase != 4
-            && tr_rng_next_max(&sim->main_rand, max_value, 56672u) == 0
-            && sim->world.net_mode != 1) {
-            n = sim->player_count;
-            if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
-            for (i = 0; i < n; i++) {
-                if (sim->players[i].active && sim->players[i].consumed_life_crystals > 1) {
-                    sim->world.blood_moon = 1;
-                    break;
-                }
-            }
-            if (sim->world.blood_moon) {
-                sim->world.sundial_cooldown = 0;
-                sim->world.moondial_cooldown = 0;
-            }
-        }
-    }
-    sim->world.time = 0.0;
-    sim->world.day_time = 0;
-    return TR_TICK_OK;
-}
-
-static int update_time_start_day(tr_tick_sim_t *sim, int *stop_events)
-{
-    int rc;
-    /* Main.UpdateTime_StartDay Main.cs:56701. checkXMas/checkHalloween use
-     * identity calendar_date 2026-08-26 (neither holiday). */
-    sim->world.world_gen_num_tree_shakes = 0;
-    if (sim->world.fast_forward_time_to_dawn) {
-        sim->world.fast_forward_time_to_dawn = 0;
-        rc = update_time_rate(sim);
-        if (rc != TR_TICK_OK) return rc;
-    }
-    rc = angler_quest_swap(sim);
-    if (rc != TR_TICK_OK) return rc;
-    rc = birthday_check_morning(sim);
-    if (rc != TR_TICK_OK) return rc;
-    if (sim->world.lantern_night_genuine_lanterns)
-        sim->world.lantern_night_genuine_lanterns = 0;
-    if (sim->world.lantern_night_manual_lanterns)
-        sim->world.lantern_night_manual_lanterns = 0;
-    if (sim->world.invasion_delay > 0)
-        sim->world.invasion_delay--;
-    sim->world.world_gen_prioritized_town_npc_type = 0;
-    sim->world.check_for_spawns = 0;
-    sim->world.time = 0.0;
-    sim->world.blood_moon = 0;
-    if (sim->world.net_mode != 1 && (sim->world.pumpkin_moon || sim->world.snow_moon)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented CheckForMoonEventsScoreDisplay Main.cs:9991");
-    }
-    if (sim->world.net_mode != 1) {
-        sim->world.force_x_mas_for_today = 0;
-        sim->world.force_halloween_for_today = 0;
-        if (sim->world.pumpkin_moon || sim->world.snow_moon) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CheckForMoonEventsStartingTemporarySeasons Main.cs:9976");
-        }
-    }
-    sim->world.x_mas = 0;
-    sim->world.halloween = 0;
-    rc = stop_moon_event(sim);
-    if (rc != TR_TICK_OK) return rc;
-    sim->world.day_time = 1;
-    if (sim->world.sundial_cooldown > 0)
-        sim->world.sundial_cooldown--;
-    sim->world.moon_phase++;
-    if (sim->world.moon_phase >= 8)
-        sim->world.moon_phase = 0;
-    if (sim->world.drunk_world && sim->world.net_mode != 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented drunkWorld crimson flip Main.cs:56735");
-    }
-    if (sim->world.net_mode == 1)
-        return TR_TICK_OK;
-    if (*stop_events)
-        return TR_TICK_OK;
-    if (sim->world.hard_mode && sim->world.npc_downed_mech_boss_any) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateTime_StartDay eclipse roll Main.cs:56748");
-    }
-    if (sim->world.snow_moon || sim->world.pumpkin_moon || sim->world.dd2_event_ongoing)
-        return TR_TICK_OK;
-    if (sim->world.world_gen_shadow_orb_smashed) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateTime_StartDay StartInvasion Main.cs:56775");
-    }
-    if (sim->world.invasion_type == 0 && sim->world.hard_mode
-        && sim->world.world_gen_altar_count > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateTime_StartDay pirate invasion Main.cs:56785");
-    }
-    return TR_TICK_OK;
-}
-
 static int should_stop_events(const tr_tick_sim_t *sim)
 {
     if (!sim->world.npc_lunar_apocalypse_is_up && !any_npcs_type(sim, 398)
@@ -939,7 +757,8 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
             slime_time -= rate;
             sim->world.slime_rain_time = slime_time;
             if (slime_time <= 0.0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "unimplemented Main.StopSlimeRain");
+                rc = tr_tick_time_stop_slime_rain(sim);
+                if (rc != TR_TICK_OK) return rc;
             }
         } else if (slime_time < 0.0) {
             slime_time += rate;
@@ -990,8 +809,8 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
                     if (!ready) num3 *= 5.0;
                     if (num3 > 0 && (ready || expert)) {
                         if (tr_rng_next_double(&sim->main_rand, 56349u) <= (1.0 / num3)) {
-                            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                    "unimplemented Main.StartSlimeRain");
+                            rc = tr_tick_time_start_slime_rain(sim);
+                            if (rc != TR_TICK_OK) return rc;
                         }
                     }
                 }
@@ -1065,14 +884,14 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     if (!sim->world.day_time) {
         sim->world.eclipse = 0;
         if (!ff && !stop_events) {
-            rc = night_event_spawns(sim, num4, time);
+            rc = tr_tick_time_night_event_spawns(sim, num4, time);
             if (rc != TR_TICK_OK) return rc;
         }
         if (time > 32400.0) {
-            rc = update_time_start_day(sim, &stop_events);
+            rc = tr_tick_time_start_day(sim, &stop_events);
             if (rc != TR_TICK_OK) return rc;
         }
-        return handle_meteor_fall(sim);
+        return tr_tick_time_handle_meteor_fall(sim);
     }
 
     sim->world.world_gen_spawn_hard_boss = 0;
@@ -1081,7 +900,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     rc = stop_moon_event(sim);
     if (rc != TR_TICK_OK) return rc;
     if (time > 54000.0) {
-        rc = update_time_start_night(sim, &stop_events);
+        rc = tr_tick_time_start_night(sim, &stop_events);
         if (rc != TR_TICK_OK) return rc;
     }
     return spawn_town_npcs(sim);

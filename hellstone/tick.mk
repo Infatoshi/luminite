@@ -14,7 +14,9 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
-	src/world/hardmode_spread.c 	src/world/tile_frame.c
+	src/world/hardmode_spread.c \
+	src/world/tile_frame.c \
+	src/world/time_events.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \
@@ -542,6 +544,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-spawn.mk
 -include tick/npc-combat-strike.mk
 -include tick/npc-slot-reuse.mk
+-include tick/world-time-events.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))
