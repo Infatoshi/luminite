@@ -1213,5 +1213,17 @@ int tr_projectile_ai_style_191_kill_visuals(tr_tick_sim_t *sim,
  * method=AI_182_FinalFractal. Projectile.cs 28779-28782 and body
  * 30444-30507. This lane names FinalFractal (933).
 int tr_projectile_ai_style_182(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+ * VanillaAI dispatch for aiStyle 165 (whips).
+ * Census: ProjectileID.Sets.IsAWhip; DefaultToWhip Projectile.cs 9089-9105.
+ * method=AI_165_Whip. Projectile.cs 28729-28730 and body 34159-34368.
+ * FillWhipControlPoints 34370-34420, GetWhipSettings 34422-34426.
+ * This lane names Leather Whip (841), Firecracker (847), Cool Whip (848),
+ * Durendal (849), Snapthorn (912), Kaleidoscope (913), Spinal Tap (914),
+ * Morning Star (915), and Dark Harvest (952).
+int tr_projectile_ai_style_165(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_style165_fill_whip_control_points(tr_tick_sim_t *sim,
+                                                    tr_tick_projectile_t *proj,
+                                                    tr_tick_vec2_t *out_pts,
+                                                    int32_t cap, int32_t *out_n);
 
 #endif

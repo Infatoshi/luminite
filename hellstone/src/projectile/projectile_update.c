@@ -413,6 +413,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_191(sim, proj);
     if (proj->ai_style == 182)
         return tr_projectile_ai_style_182(sim, proj);
+    if (proj->ai_style == 165)
+        return tr_projectile_ai_style_165(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2821,6 +2823,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
+    } else if (tr_projectile_style165_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-165 Kill visual body.
+         * SoundEngine is skipped under Main.dedServ. */
     } else if (tr_projectile_style137_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style138_supported_type(proj->type)) {
@@ -3188,6 +3193,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style191_supported_type(proj->type)
                    && !tr_projectile_style182_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)) {
+                   && !tr_projectile_style165_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -3456,15 +3462,11 @@ static int plot_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return 1;
 }
 
-static int plot_tile_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+static int plot_tile_line_seg(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                              double sx, double sy, double ex, double ey,
+                              double width)
 {
-    /* Utils.PlotTileLine along Center -> Center + velocity * localAI[1].
-     * Projectile.cs 12057. Width is (float)width * scale. */
-    double sx;
-    double sy;
-    double ex;
-    double ey;
-    double width;
+    /* Utils.PlotTileLine. Utils.cs 1334-1347. */
     double num;
     double dx;
     double dy;
@@ -3499,11 +3501,6 @@ static int plot_tile_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int32_t i;
     int pr;
 
-    sx = (double)(proj->position.x + (float)proj->width * 0.5f);
-    sy = (double)(proj->position.y + (float)proj->height * 0.5f);
-    ex = sx + (double)(proj->velocity.x * proj->local_ai[1]);
-    ey = sy + (double)(proj->velocity.y * proj->local_ai[1]);
-    width = (double)((float)proj->width * proj->scale);
     num = width / 2.0;
     dx = ex - sx;
     dy = ey - sy;
@@ -3529,7 +3526,6 @@ static int plot_tile_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     maxx = p1x - p2x;
     maxy = p1y - p2y;
 
-    /* Outer PlotLine; each point runs an inner PlotLine with jump=false. */
     x0 = p2x;
     y0 = p2y;
     x1 = p3x;
@@ -3581,6 +3577,24 @@ static int plot_tile_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int plot_tile_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Utils.PlotTileLine along Center -> Center + velocity * localAI[1].
+     * Projectile.cs 12057. Width is (float)width * scale. */
+    double sx;
+    double sy;
+    double ex;
+    double ey;
+    double width;
+
+    sx = (double)(proj->position.x + (float)proj->width * 0.5f);
+    sy = (double)(proj->position.y + (float)proj->height * 0.5f);
+    ex = sx + (double)(proj->velocity.x * proj->local_ai[1]);
+    ey = sy + (double)(proj->velocity.y * proj->local_ai[1]);
+    width = (double)((float)proj->width * proj->scale);
+    return plot_tile_line_seg(sim, proj, sx, sy, ex, ey, width);
+}
+
 static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_vec2_t box;
@@ -3593,6 +3607,33 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = plot_tile_line_cut(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    if (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)) {
+        /* Projectile.cs 12060-12067. flag stays false, skip CutTilesAt. */
+        tr_tick_vec2_t pts[64];
+        int32_t n;
+        int32_t i;
+        float half_w;
+        float line_w;
+
+        n = 0;
+        rc = tr_projectile_style165_fill_whip_control_points(sim, proj, pts,
+                                                             64, &n);
+        if (rc != TR_TICK_OK)
+            return rc;
+        half_w = (float)proj->width * proj->scale / 2.0f;
+        line_w = (float)proj->height * proj->scale;
+        for (i = 0; i < n; i++) {
+            rc = plot_tile_line_seg(sim, proj,
+                                    (double)(pts[i].x - half_w),
+                                    (double)pts[i].y,
+                                    (double)(pts[i].x + half_w),
+                                    (double)pts[i].y,
+                                    (double)line_w);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     box = proj->position;
     return cut_tiles_at(sim, proj, box, proj->width, proj->height);
