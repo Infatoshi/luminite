@@ -411,6 +411,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_190(sim, proj);
     if (proj->ai_style == 191)
         return tr_projectile_ai_style_191(sim, proj);
+    if (proj->ai_style == 182)
+        return tr_projectile_ai_style_182(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -726,6 +728,8 @@ static int shift_ck_array_tail(tr_ck_value_t *arr, int32_t bound)
     if (!arr)
         return -1;
     if (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
+{
+    int32_t i;
     if (arr->n <= bound)
         return 0;
     for (i = arr->n - 1; i >= bound; i--)
@@ -747,6 +751,16 @@ static int shift_extra_proj_trail(tr_tick_sim_t *sim, int32_t slot)
                                 "Main.projectile slot for trail tail Projectile.cs 13405");
     obj = &arr->u.seq.items[slot];
                                 "Main.projectile[%d] not an object Projectile.cs 13405",
+}
+
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.projectile");
+                                "Main.projectile missing for trail tail Projectile.cs 13439");
+                                "Main.projectile slot for trail tail Projectile.cs 13439");
+    if (obj->kind != TR_CK_KIND_OBJECT)
+                                "Main.projectile[%d] not an object Projectile.cs 13439",
                                 (int)slot);
     for (i = 0; i < 3; i++) {
         field = ck_obj_field(obj, names[i]);
@@ -756,6 +770,66 @@ static int shift_extra_proj_trail(tr_tick_sim_t *sim, int32_t slot)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.projectile[%d].%s trail tail Projectile.cs 13405",
                                     (int)slot, names[i]);
+        /* Bound 11: extra[11..] copy extra-to-extra. extra[10] is filled
+         * from sim.old_*[9] so a second extraUpdates pass does not reread
+         * a stale checkpoint prefix. Projectile.cs 13439. */
+        if (shift_ck_array_tail(field, 11) != 0)
+                                    "Main.projectile[%d].%s trail tail Projectile.cs 13439",
+    }
+    return TR_TICK_OK;
+}
+
+static int link_extra_proj_trail_from_sim(tr_tick_sim_t *sim, int32_t slot,
+                                          const tr_tick_projectile_t *proj)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *field;
+    tr_ck_value_t *v;
+    if (!sim || !sim->ck || !proj || slot < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "trail link has no sim");
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.projectile");
+    if (!f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.projectile missing for trail link Projectile.cs 13439");
+    arr = &f->value;
+    if ((arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
+        || slot >= arr->n)
+        return TR_TICK_OK;
+    obj = &arr->u.seq.items[slot];
+    if (obj->kind != TR_CK_KIND_OBJECT)
+    field = ck_obj_field(obj, "oldPos");
+    if (field && (field->kind == TR_CK_KIND_ARRAY || field->kind == TR_CK_KIND_LIST)
+        && field->n > 10) {
+        v = &field->u.seq.items[10];
+        if (v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = proj->old_pos[9].x;
+            v->u.vec2.y = proj->old_pos[9].y;
+        }
+    field = ck_obj_field(obj, "oldRot");
+        if (v->kind == TR_CK_KIND_F32)
+            v->u.f32 = proj->old_rot[9];
+    field = ck_obj_field(obj, "oldSpriteDirection");
+        if (v->kind == TR_CK_KIND_I32)
+            v->u.i32 = proj->old_sprite_direction[9];
+static int add_extra_proj_trail_pos(tr_tick_sim_t *sim, int32_t slot,
+                                    float dx, float dy)
+    int32_t i;
+    /* TrailingMode 4 player-follow add on unbound oldPos[10..]. Projectile.cs 13445. */
+    if (dx == 0.0f && dy == 0.0f)
+    if (!sim || !sim->ck || slot < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "trail add has no sim");
+                                "Main.projectile missing for trail add Projectile.cs 13445");
+    if (!field
+        || (field->kind != TR_CK_KIND_ARRAY && field->kind != TR_CK_KIND_LIST))
+    for (i = 10; i < field->n; i++) {
+        tr_ck_value_t *v = &field->u.seq.items[i];
+        if (v->kind != TR_CK_KIND_VEC2)
+            continue;
+        if (v->u.vec2.x == 0.0f && v->u.vec2.y == 0.0f)
+        v->u.vec2.x += dx;
+        v->u.vec2.y += dy;
 }
 
 static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
@@ -2931,6 +3005,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57042. No type-190 Kill visual body. */
     } else if (tr_projectile_style191_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_191_kill_visuals(sim, proj);
+    } else if (tr_projectile_style182_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Type 933 has no Kill visual body. */
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -3110,6 +3186,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style187_supported_type(proj->type)
                    && !tr_projectile_style190_supported_type(proj->type)) {
                    && !tr_projectile_style191_supported_type(proj->type)
+                   && !tr_projectile_style182_supported_type(proj->type)
                    && !tr_projectile_style58_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -4327,6 +4404,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
 
     /* UpdatePosition. Projectile.cs 15236-15269. aiStyle 4 and 84
+         * same UpdatePosition skip list. Projectile.cs 15238. */
+     * return without adding velocity. Style 84 is re-anchored in VanillaAI. */
      * return without adding velocity. Style 84 is re-anchored in VanillaAI.
      * Types 756 and 961 (Sharp Tears) also skip. Projectile.cs 15238. */
     if (proj->ai_style == 4 || proj->ai_style == 84 || proj->ai_style == 148) {
@@ -4334,6 +4413,7 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     } else if (proj->type == 818) {
         /* Type 818 skips velocity add. Projectile.cs 15238. */
     } else if (proj->type == 756 || proj->type == 961) {
+        || type == 933
         /* Sharp tears stay tile-anchored. Projectile.cs 15238. */
     } else if (proj->ai_style == 38) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -4820,7 +4900,47 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                           (double)(d.x / len));
                 }
             }
-        } else if (mode == 1 || mode == 4
+        } else if (mode == 4) {
+            int32_t ti;
+            tr_tick_vec2_t delta;
+            int32_t owner;
+            /* Projectile.cs 13439-13451. Bind cap is 10; extra TrailCacheLength
+             * slots stay in the checkpoint tree and rotate in place. */
+            rc = shift_extra_proj_trail(sim, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = link_extra_proj_trail_from_sim(sim, slot, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            delta.x = 0.0f;
+            delta.y = 0.0f;
+            owner = proj->owner;
+            if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP) {
+                delta.x = sim->players[owner].position.x
+                    - sim->players[owner].old_position.x;
+                delta.y = sim->players[owner].position.y
+                    - sim->players[owner].old_position.y;
+            }
+            if (proj->num_updates == 0) {
+                rc = add_extra_proj_trail_pos(sim, slot, delta.x, delta.y);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (ti = 9; ti > 0; ti--) {
+                proj->old_pos[ti] = proj->old_pos[ti - 1];
+                proj->old_rot[ti] = proj->old_rot[ti - 1];
+                proj->old_sprite_direction[ti] = proj->old_sprite_direction[ti - 1];
+                if (proj->num_updates == 0
+                    && (proj->old_pos[ti].x != 0.0f
+                        || proj->old_pos[ti].y != 0.0f)) {
+                    proj->old_pos[ti].x += delta.x;
+                    proj->old_pos[ti].y += delta.y;
+                }
+            }
+            proj->old_pos[0] = proj->position;
+            proj->old_rot[0] = proj->rotation;
+            proj->old_sprite_direction[0] = proj->sprite_direction;
+        } else if (mode == 1 || mode == 2
                    || mode == 5) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented TrailingMode=%d Projectile.cs 13372",

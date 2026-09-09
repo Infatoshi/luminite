@@ -1208,5 +1208,10 @@ int tr_projectile_ai_style_190(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * shot (985).
 int tr_projectile_ai_style_191(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_191_kill_visuals(tr_tick_sim_t *sim,
+ * VanillaAI dispatch for aiStyle 182 (Zenith / FinalFractal).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=182
+ * method=AI_182_FinalFractal. Projectile.cs 28779-28782 and body
+ * 30444-30507. This lane names FinalFractal (933).
+int tr_projectile_ai_style_182(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 #endif
