@@ -19,6 +19,8 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_042 Crystal Leaf shot 227. Projectile.cs 20812.
      * AI_046 rainbow rod trail segment 251. Projectile.cs 21046.
      * AI_053 hydra bolts 309, 378, 967.
+     * NPC AI_046 Golem head fires 258 (Eye Fire) and 259 (Eye Laser).
+     * NPC.cs 22141 / 22187 / 22226 / 22248.
      * NPC AI_062 Elf Copter fires 180 (BulletDeadeye). NPC.cs 24505.
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
      * Stardust Cell 614.
@@ -34,6 +36,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
+     * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
      * NPC AI_051 Plantera fires Seed 275, Poison Seed 276, Thorn Ball 277. NPC.cs 22789. */
      * NPC AI_120 Empress of Light spawn-in prism (type 874). NPC.cs 34137. */
@@ -62,6 +65,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 325 || type == 344 || type == 348 || type == 349 || type == 350 || type == 351 || type == 352 || type == 374 || type == 376
         || type == 275 || type == 276 || type == 277
+        || type == 258 || type == 259
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 539 || type == 574
