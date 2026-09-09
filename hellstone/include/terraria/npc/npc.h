@@ -77,6 +77,11 @@
  * aiStyle 88 mothron (type 477). Lane npc_style89 owns
  * aiStyle 89 mothron egg (type 478). Lane npc_style90 owns
  * aiStyle 90 baby mothron (type 479). Lane npc_style91 owns
+ * aiStyle 74 corites (types 388, 418). Lane npc_style80 owns
+ * aiStyle 80 Martian Probe (type 399). Lane npc_style84 owns
+ * aiStyle 84 Lunatic Cultist (types 439, 440). Lane npc_style85 owns
+ * aiStyle 85 star cells (types 405, 421, 467). Lane npc_style89 owns
+ * aiStyle 89 mothron egg (type 478). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
  * aiStyle 92 target dummy (type 488). Lane npc_style93 owns
  * aiStyle 93 flying dutchman (type 491). Lane npc_style94 owns
@@ -253,6 +258,7 @@ int tr_npc_style82_supported_type(int32_t type);
 
 
 int tr_npc_style83_supported_type(int32_t type);
+int tr_npc_style84_supported_type(int32_t type);
 
 int tr_npc_style85_supported_type(int32_t type);
 
@@ -459,6 +465,7 @@ int tr_npc_find_frame_style80(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style83(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style84(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style85(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
