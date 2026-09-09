@@ -64,6 +64,7 @@ src/npc/ai_style_067.c src/npc/ai_style_068.c src/npc/ai_style_069.c src/npc/ai_
 	src/npc/ai_style_074.c \
 	src/npc/ai_style_075.c \
 	src/npc/ai_style_076.c \
+	src/npc/ai_style_078.c \
 	src/npc/ai_style_080.c \
 	src/npc/ai_style_081.c \
 	src/npc/ai_style_082.c \
@@ -319,6 +320,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style74.mk
 -include tick/npc-style75.mk
 -include tick/npc-style76.mk
+-include tick/npc-style78.mk
 -include tick/npc-style80.mk
 -include tick/npc-style81.mk
 -include tick/npc-style82.mk
