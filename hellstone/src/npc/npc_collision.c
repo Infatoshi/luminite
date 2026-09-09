@@ -216,6 +216,15 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
             > npc->position.y + (float)npc->height)
             return 1;
     }
+    /* aiStyle 87 biome mimics fall through when the target is below. NPC.cs 75862. */
+    if (npc->ai_style == 87 && npc->target >= 0) {
+        ti = npc->target;
+        if (ti < TR_TICK_SIM_PLAYER_CAP) {
+            pl = &sim->players[ti];
+            if (pl->position.y > npc->position.y + (float)npc->height)
+                return 1;
+        }
+    }
     /* aiStyle 40 wall-crawling spiders fall through platforms. NPC.cs 75805-75806. */
     if (npc->ai_style == 40)
         return 1;
