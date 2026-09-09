@@ -55,6 +55,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * 447/448/449 (Martian Saucer). NPC.cs 25990, 26043, 26090, 26127, 26148.
      * AI_097 Nebula Floater fires NebulaEye (type 574). NPC.cs 30671.
      * AI_102 Sand Elemental fires SandnadoHostile (type 658). NPC.cs 31335.
+     * NPC AI_079 Moon Lord head fires Phantasmal Eye (type 462). NPC.cs 27717.
      * AI_130 Flameburst tower shots 664/666/668. Projectile.cs 49189.
      * AI_134 Ballista fires bolt 680. Projectile.cs 49399.
      * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760.
@@ -75,6 +76,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
         || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 539 || type == 574
+        || type == 462
         || type == 593
         || type == 606
         || type == 614 || type == 658

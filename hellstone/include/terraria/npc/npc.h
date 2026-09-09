@@ -104,6 +104,8 @@
  * aiStyle 78 Moon Lord Hand (type 397). Lane npc_style80 owns
  * aiStyle 74 corites (types 388, 418). Lane npc_style77 owns
  * aiStyle 77 Moon Lord core (type 398). Lane npc_style80 owns
+ * aiStyle 74 corites (types 388, 418). Lane npc_style79 owns
+ * aiStyle 79 Moon Lord head (type 396). Lane npc_style80 owns
  * aiStyle 80 Martian Probe (type 399). Lane npc_style85 owns
  * aiStyle 80 Martian Probe (type 399). Lane npc_style81 owns
  * aiStyle 81 True Eye of Cthulhu (type 400). Lane npc_style85 owns
@@ -293,6 +295,7 @@ int tr_npc_style74_supported_type(int32_t type);
 int tr_npc_style75_supported_type(int32_t type);
 int tr_npc_style76_supported_type(int32_t type);
 int tr_npc_style78_supported_type(int32_t type);
+int tr_npc_style79_supported_type(int32_t type);
 
 int tr_npc_style80_supported_type(int32_t type);
 
