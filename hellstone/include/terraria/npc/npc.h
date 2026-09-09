@@ -57,7 +57,8 @@
  * aiStyle 86 ancient vision (types 472, 521). Lane npc_style89 owns
  * aiStyle 89 mothron egg (type 478). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
- * aiStyle 92 target dummy (type 488). Lane npc_style95 owns
+ * aiStyle 92 target dummy (type 488). Lane npc_style93 owns
+ * aiStyle 93. Lane npc_style95 owns
  * aiStyle 95 small star cell (type 406). Lane npc_style96 owns
  * aiStyle 96 Flow Invader (type 407). Lane npc_style99 owns
  * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
@@ -194,6 +195,9 @@ int tr_npc_style89_supported_type(int32_t type);
 int tr_npc_style91_supported_type(int32_t type);
 
 int tr_npc_style92_supported_type(int32_t type);
+
+
+int tr_npc_style93_supported_type(int32_t type);
 
 int tr_npc_style95_supported_type(int32_t type);
 
@@ -339,6 +343,9 @@ int tr_npc_find_frame_style89(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style91(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style92(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+
+int tr_npc_find_frame_style93(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style96(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
