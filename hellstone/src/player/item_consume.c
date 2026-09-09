@@ -117,10 +117,39 @@ static int dust_set_pos_vel_fade(tr_ck_value_t *slot, float px, float py,
     return 0;
 }
 
-int tr_player_item_check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                         const tr_tick_item_t *it, int *out)
+static int exclusive_proj_out(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                              int32_t shoot, int32_t cap, int *flag)
 {
-    /* Player.ItemCheck_CheckCanUse Player.cs 42657. Consumable path. */
+    int32_t i;
+    int32_t n;
+    int32_t count = 0;
+
+    n = sim->projectile_count;
+    if (n > 1000)
+        n = 1000;
+    for (i = 0; i < n; i++) {
+        if (sim->projectiles[i].active
+            && sim->projectiles[i].owner == sim->world.my_player
+            && sim->projectiles[i].type == shoot)
+            count++;
+    }
+    if (count >= cap)
+        *flag = 0;
+    (void)p;
+    return TR_TICK_OK;
+}
+
+int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                 const tr_tick_item_t *it, int *out)
+{
+    /* Player.ItemCheck_CheckCanUse Player.cs 42657. Consume + shoot arms. */
+    int flag = 1;
+    int ammo_ok = 1;
+    int rc;
+    int32_t shoot;
+    int32_t i;
+    int32_t n;
+
     *out = 0;
     if (item_is_air(it))
         return TR_TICK_OK;
@@ -131,54 +160,105 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         return TR_TICK_OK;
     if (p->pulley && tr_item_sets_is_akite(it->type))
         return TR_TICK_OK;
-    if (it->type == 3611 || it->type == 5451 || it->type == 3625)
+    if (it->type == 3611 || it->type == 3625)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse wire/DD2 Player.cs:42678");
-    if (sim->world.dd2_event_ongoing && it->type >= 3818 && it->type <= 3834)
+                                "UNIMPLEMENTED CheckCanUse wire tool Player.cs:42678");
+    if (it->type == 5451)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckDD2CrystalPaymentLock Player.cs:35352");
-    if (it->shoot > -1 && tr_proj_sets_is_add2_turret(it->shoot))
+                                "UNIMPLEMENTED CheckCanUse 5451 Player.cs:42681");
+    if (sim->world.dd2_event_ongoing && it->shoot > -1
+        && tr_proj_sets_is_add2_turret(it->shoot))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse DD2 turret Player.cs:42690");
+    if (it->shoot > -1 && tr_proj_sets_is_add2_turret(it->shoot)
+        && !p->downed_dd2_event_any_difficulty && !sim->world.dd2_event_ongoing)
+        flag = 0;
     if (p->wet && (it->shoot == 85 || it->shoot == 15 || it->shoot == 34))
-        return TR_TICK_OK;
+        flag = 0;
     if (it->make_npc > 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse makeNPC Player.cs:42716");
+    if (it->type == 603)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse 603 Player.cs:42719");
     if (it->type == 1071 || it->type == 1072)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse paint Player.cs:42722");
     if (p->no_items)
-        return TR_TICK_OK;
+        flag = 0;
     if (it->tile_wand > 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse tileWand Player.cs:42738");
-    if (it->shoot > 0)
+    shoot = it->shoot;
+    if (shoot == 6 || shoot == 19 || shoot == 33 || shoot == 52
+        || shoot == 113 || shoot == 320 || shoot == 333 || shoot == 383
+        || shoot == 491 || shoot == 867 || shoot == 902 || shoot == 866) {
+        n = sim->projectile_count;
+        if (n > 1000)
+            n = 1000;
+        for (i = 0; i < n; i++) {
+            if (sim->projectiles[i].active
+                && sim->projectiles[i].owner == sim->world.my_player
+                && sim->projectiles[i].type == shoot)
+                flag = 0;
+        }
+    }
+    if (shoot == 106) {
+        rc = exclusive_proj_out(sim, p, shoot, 6, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (shoot == 272) {
+        rc = exclusive_proj_out(sim, p, shoot, 10, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (shoot == 1000) {
+        rc = exclusive_proj_out(sim, p, shoot, 3, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (shoot == 13 || shoot == 32 || (shoot >= 230 && shoot <= 235)
+        || shoot == 315 || shoot == 331 || shoot == 372)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse shoot Player.cs:42749");
+                                "UNIMPLEMENTED CheckCanUse hook shoot Player.cs:42789");
+    if (shoot == 332)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse 332 Player.cs:42797");
     if (it->potion && p->potion_delay > 0)
-        return TR_TICK_OK;
+        flag = 0;
     if (it->mana > 0 && p->silence)
-        return TR_TICK_OK;
-    if (it->mana > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_PayMana Player.cs:43045");
+        flag = 0;
+    if (it->mana > 0 && flag) {
+        rc = tr_player_item_pay_mana(sim, p, it, flag, &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (it->type == 43 || it->type == 544 || it->type == 556 || it->type == 557
         || it->type == 70 || it->type == 1133 || it->type == 5120
         || it->type == 1844 || it->type == 1958 || it->type == 2767
         || it->type == 4271 || it->type == 3601)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse summon/event Player.cs:42816");
+                                "UNIMPLEMENTED CheckCanUse summon item %d Player.cs:42816",
+                                (int)it->type);
+    if (shoot == 17)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse dirt rod Player.cs:42855");
+    if (it->chlorophyte_extractinator_consumable)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CheckCanUse extractinator Player.cs:42858");
     if (it->fishing_pole > 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckFishingBobbers Player.cs:42904");
+                                "UNIMPLEMENTED CheckCanUse fishing Player.cs:42864");
     if (tr_item_sets_has_aprojectile_that_has_ausability_check(it->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckUsabilityOfProjectiles Player.cs:42892");
-    if (it->use_ammo != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HasAmmo Player.cs:43768");
-    *out = 1;
+                                "UNIMPLEMENTED CheckCanUse usability proj Player.cs:42867");
+    rc = tr_player_item_has_ammo(sim, p, it, flag, &ammo_ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!ammo_ok)
+        flag = 0;
+    *out = flag;
     return TR_TICK_OK;
 }
 

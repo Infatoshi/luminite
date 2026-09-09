@@ -167,11 +167,10 @@ static int can_auto_reuse(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+static int check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                          const tr_tick_item_t *it, int *out)
 {
-    /* Player.ItemCheck_CheckCanUse Player.cs 42657. Consume lane owns the
-     * potion/mana/summon arms; melee still uses this wrapper. */
+    /* Player.ItemCheck_CheckCanUse Player.cs 42657. */
     return tr_player_item_check_can_use(sim, p, it, out);
 }
 
@@ -682,9 +681,32 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         || it->type == 121 || it->type == 155)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED OwnerOnly special type Player.cs:36241");
-    if (it->shoot > 0)
+    if (it->type == 3852 || it->type == 5451)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_Shoot Player.cs:36292");
+                                "UNIMPLEMENTED OwnerOnly type %d Player.cs:36256",
+                                (int)it->type);
+    if (!tr_item_defaults_use_limit_per_animation_is_null((uint32_t)it->type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED useLimitPerAnimation Player.cs:36283");
+    if (it->shoot > 0 && tr_proj_sets_minion_targetting_feature(it->shoot)
+        && p->alt_function_use == 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED MinionAltFeatureUse Player.cs:41124");
+    if (it->shoot > 0 && tr_proj_sets_turret_feature(it->shoot)
+        && p->alt_function_use == 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TurretAltFeatureUse Player.cs:41135");
+    {
+        int flag2 = (p->item_animation > 0 && p->item_time == 0 && flag) ? 1 : 0;
+        if (it->shoots_every_use)
+            flag2 = (p->item_animation == p->item_animation_max
+                     && p->item_animation > 0) ? 1 : 0;
+        if (it->shoot > 0 && flag2) {
+            rc = tr_player_item_check_shoot(sim, p, it, weapon_damage);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (p->who_am_i != sim->world.my_player)
         return TR_TICK_OK;
     if (it->type == 509 || it->type == 510 || it->type == 849 || it->type == 850
@@ -924,9 +946,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->composite_front_arm.enabled = 0;
     p->composite_back_arm.enabled = 0;
     if (p->item_animation > 0) {
-        if (item->mana > 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ApplyManaRegenDelay Player.cs:35727");
+        if (item->mana > 0) {
+            rc = tr_player_item_apply_mana_regen_delay(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (sim->world.ded_serv) {
             p->item_height = item->height;
             p->item_width = item->width;

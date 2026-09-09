@@ -30,8 +30,16 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_item_check(tr_tick_sim_t *sim, int32_t slot);
-int tr_player_item_check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  const tr_tick_item_t *it, int *out);
+int tr_player_item_has_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            const tr_tick_item_t *sitem, int can_use, int *out);
+int tr_player_item_pay_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            const tr_tick_item_t *sitem, int can_use, int *out);
+int tr_player_item_apply_mana_regen_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                          const tr_tick_item_t *sitem);
+int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               tr_tick_item_t *sitem, int32_t weapon_damage);
 int tr_player_item_apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                       const tr_tick_item_t *it);
 int tr_player_item_apply_pet_buffs(tr_tick_sim_t *sim, const tr_tick_player_t *p,
@@ -56,8 +64,7 @@ int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene);
 int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot);
-int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot);
-int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot);int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);

@@ -60,8 +60,11 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760.
      * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
-     * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14. */
-    if (type == 0 || type == 14)
+     * Type 1 is Wooden Arrow from Player.ItemCheck_Shoot (bow).
+     * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14,
+     * and Flintlock Pistol ammo.
+     * Type 121 is Amethyst Bolt from the Amethyst Staff. */
+    if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
     if (type == 12)
         return 1;
