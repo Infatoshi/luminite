@@ -18,7 +18,8 @@
  * aiStyle 9 (spell projectiles as NPCs). Lane npc_style10 owns
  * aiStyle 10 (cursed skulls, types 34 and 289). Lane npc_style13 owns
  * aiStyle 13 (anchored plants). Lane npc_style14 owns
- * aiStyle 14 (bats). Lane npc_style16 owns
+ * aiStyle 14 (bats). Lane npc_style15 owns
+ * aiStyle 15 King Slime (type 50). Lane npc_style16 owns
  * aiStyle 16 (swim). Lane npc_style17 owns
  * aiStyle 17 (perching birds). Lane npc_style18 owns
  * aiStyle 18 (jellyfish). Lane npc_style19 owns
@@ -114,6 +115,9 @@ int tr_npc_style10_supported_type(int32_t type);
 int tr_npc_style13_supported_type(int32_t type);
 
 int tr_npc_style14_supported_type(int32_t type);
+
+
+int tr_npc_style15_supported_type(int32_t type);
 
 int tr_npc_style16_supported_type(int32_t type);
 
@@ -283,6 +287,9 @@ int tr_npc_find_frame_style10(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style13(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+
+int tr_npc_find_frame_style15(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
