@@ -59,6 +59,13 @@ int tr_tick_place_bamboo(tr_tick_sim_t *sim, int32_t x, int32_t y);
  * presentation after a successful grow; netMode 0 FX is skipped. */
 int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
+/* WorldGen.GrowPalmTree. WorldGen.cs:15639. */
+int tr_tick_grow_palm_tree(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.TryGrowingTreeByType. WorldGen.cs:18547. */
+int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim, int32_t tree_tile_type,
+                                     int32_t x, int32_t y);
+
 /* WorldGen.PlaceCatTail. WorldGen.cs:42273. */
 int tr_tick_place_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y);
 

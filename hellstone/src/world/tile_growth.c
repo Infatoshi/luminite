@@ -779,6 +779,75 @@ static int vine_from_grass(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t ty
     return TR_TICK_OK;
 }
 
+/* WorldGen.AttemptToGrowTreeFromSapling WorldGen.cs:53770.
+ * TreeGrowFXCheck is presentation (Gore on netMode 0); skipped like
+ * tr_tick_grow_tree. Player is kept out of PlayerLOS on the fixtures. */
+static int attempt_grow_tree_from_sapling(tr_tick_sim_t *sim, int32_t x,
+                                          int32_t y, int underground)
+{
+    tr_world_t *w = wu_w(sim);
+    uint16_t type;
+    int32_t frame_style;
+    int32_t tree_type;
+
+    if (!wu_in_world(w, x, y, 2))
+        return TR_TICK_OK;
+    if (!wu_active(w, x, y))
+        return TR_TICK_OK;
+    type = wu_type(w, x, y);
+    switch (type) {
+    case 20:
+        frame_style = wu_frame_x(w, x, y) / 54;
+        if (frame_style == 10)
+            return tr_tick_try_growing_tree_by_type(sim, 634, x, y);
+        if (frame_style >= 6 && frame_style <= 9) {
+            if (underground)
+                return TR_TICK_OK;
+            return tr_tick_grow_palm_tree(sim, x, y);
+        }
+        if (underground)
+            return TR_TICK_OK;
+        return tr_tick_grow_tree(sim, x, y);
+    case 595:
+        return tr_tick_try_growing_tree_by_type(sim, 596, x, y);
+    case 615:
+        return tr_tick_try_growing_tree_by_type(sim, 616, x, y);
+    case 590:
+        if (!underground)
+            return TR_TICK_OK;
+        frame_style = wu_frame_x(w, x, y) / 54;
+        tree_type = 587;
+        switch (frame_style) {
+        case 0:
+            tree_type = 583;
+            break;
+        case 1:
+            tree_type = 584;
+            break;
+        case 2:
+            tree_type = 585;
+            break;
+        case 3:
+            tree_type = 586;
+            break;
+        case 4:
+            tree_type = 587;
+            break;
+        case 5:
+            tree_type = 588;
+            break;
+        case 6:
+            tree_type = 589;
+            break;
+        default:
+            break;
+        }
+        return tr_tick_try_growing_tree_by_type(sim, tree_type, x, y);
+    default:
+        return TR_TICK_OK;
+    }
+}
+
 /* Hang a vine one tile below (i,j) if an origin tile sits within 10 up.
  * WorldGen.cs 53584 / 54142 / 54587. origin_b may equal origin_a. */
 static int hang_vine(tr_tick_sim_t *sim, int32_t i, int32_t j,
@@ -1395,14 +1464,23 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 if (rc != TR_TICK_OK) return rc;
             }
         } else if (type == 20) {
-            if (wu_gen(sim, 20, 53420u) == 0)
-                return WU_UNIMP(sim, 53421, "tree from sapling");
+            if (wu_gen(sim, 20, 53420u) == 0) {
+                rc = attempt_grow_tree_from_sapling(sim, i, j, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (type == 595) {
-            if (wu_gen(sim, 5, 53424u) == 0)
-                return WU_UNIMP(sim, 53425, "gemtree sapling 595");
+            if (wu_gen(sim, 5, 53424u) == 0) {
+                rc = attempt_grow_tree_from_sapling(sim, i, j, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (type == 615) {
-            if (wu_gen(sim, 5, 53428u) == 0)
-                return WU_UNIMP(sim, 53429, "gemtree sapling 615");
+            if (wu_gen(sim, 5, 53428u) == 0) {
+                rc = attempt_grow_tree_from_sapling(sim, i, j, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         } else if (type == 3 && wu_gen(sim, 20, 53431u) == 0) {
             if (wu_frame_x(w, i, j) != 144) {
                 wu_set_type(w, i, j, 73);
@@ -1778,6 +1856,28 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         } else if (wu_moss(sim, type) || tr_tile_sets_tile_moss_brick((int32_t)type)) {
             rc = moss_tick(sim, i, j, num, num2, num3, num4);
             if (rc != TR_TICK_OK) return rc;
+        } else if (type == 20) {
+            if (wu_gen(sim, 5, 54475u) == 0) {
+                rc = attempt_grow_tree_from_sapling(sim, i, j, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (type == 590) {
+            if (wu_gen(sim, 5, 54479u) == 0) {
+                rc = attempt_grow_tree_from_sapling(sim, i, j, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (type == 595) {
+            if (wu_gen(sim, 5, 54483u) == 0) {
+                rc = attempt_grow_tree_from_sapling(sim, i, j, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (type == 615 && wu_gen(sim, 5, 54486u) == 0) {
+            rc = attempt_grow_tree_from_sapling(sim, i, j, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     } else {
         if (wu_wall(w, i, j) == 62 && wu_liq(w, i, j) == 0) {

@@ -1451,6 +1451,56 @@ int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return map_rc(sim, rc, 18059, "GrowTree", x, y);
 }
 
+int tr_tick_grow_palm_tree(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int rc;
+    int attached_here = 0;
+    int grown = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, x, y, 24);
+    rc = tr_worldgen_grow_palm_tree(&s_wg, x, y, &grown);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    (void)grown;
+    return map_rc(sim, rc, 15639, "GrowPalmTree", x, y);
+}
+
+int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim, int32_t tree_tile_type,
+                                     int32_t x, int32_t y)
+{
+    int rc;
+    int attached_here = 0;
+    int grown = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, x, y, 24);
+    rc = tr_worldgen_try_growing_tree_by_type(&s_wg, tree_tile_type, x, y,
+                                              &grown);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    (void)grown;
+    return map_rc(sim, rc, 18547, "TryGrowingTreeByType", x, y);
+}
+
 int tr_tick_place_cat_tail(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;

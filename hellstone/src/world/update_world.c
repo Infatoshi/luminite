@@ -793,6 +793,24 @@ __attribute__((weak)) int tr_tick_place_bamboo(tr_tick_sim_t *sim, int32_t x,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_grow_palm_tree(tr_tick_sim_t *sim, int32_t x,
+                                                 int32_t y)
+{
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_try_growing_tree_by_type(tr_tick_sim_t *sim,
+                                                           int32_t tree_tile_type,
+                                                           int32_t x, int32_t y)
+{
+    (void)tree_tile_type;
+    (void)x;
+    (void)y;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_grow_tree(tr_tick_sim_t *sim, int32_t x,
                                             int32_t y)
 {
