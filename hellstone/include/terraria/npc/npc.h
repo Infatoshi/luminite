@@ -16,8 +16,9 @@
  * aiStyle 6 (AI_006_Worms). Lane npc_style7 owns type 37 / aiStyle 7.
  * Lane npc_style8 owns aiStyle 8 (casters). Lane npc_style9 owns
  * aiStyle 9 (spell projectiles as NPCs). Lane npc_style10 owns
- * aiStyle 10 (cursed skulls, types 34 and 289). Lane npc_style11 owns
+ * aiStyle 10, 11, 12, 34, and 289(cursed skulls, types 34 and 289). Lane npc_style11 owns
  * aiStyle 11 (Skeletron head, types 35 and 68). Lane npc_style13 owns
+ * aiStyle 12 (Skeletron hand, type 36). Lane npc_style13 owns
  * aiStyle 13 (anchored plants). Lane npc_style14 owns
  * aiStyle 14 (bats). Lane npc_style15 owns
  * aiStyle 15 King Slime (type 50). Lane npc_style16 owns
@@ -170,6 +171,7 @@ int tr_npc_style10_supported_type(int32_t type);
 
 
 int tr_npc_style11_supported_type(int32_t type);
+int tr_npc_style12_supported_type(int32_t type);
 
 int tr_npc_style13_supported_type(int32_t type);
 
@@ -409,6 +411,7 @@ int tr_npc_find_frame_style10(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style11(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style12(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style13(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

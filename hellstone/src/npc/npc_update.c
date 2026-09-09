@@ -855,7 +855,8 @@ int tr_npc_find_frame_style65(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 static int doesnt_despawn_to_inactivity(int32_t type)
 {
-    /* NPC.DoesntDespawnToInactivity. NPC.cs 59120-59184. Worm bodies/tails. */
+    /* NPC.DoesntDespawnToInactivity. NPC.cs 59120-59184. Worm bodies/tails
+     * and Skeletron Hand (36). */
     switch (type) {
     case 8:
     case 9:
@@ -863,6 +864,7 @@ static int doesnt_despawn_to_inactivity(int32_t type)
     case 12:
     case 14:
     case 15:
+    case 36:
     case 40:
     case 41:
     case 88:
@@ -1771,6 +1773,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_ai_style_010(sim, npc);
     else if (npc->ai_style == 11)
         rc = tr_npc_ai_style_011(sim, npc);
+    else if (npc->ai_style == 12)
+        rc = tr_npc_ai_style_012(sim, npc);
     else if (npc->ai_style == 13)
         rc = tr_npc_ai_style_013(sim, npc);
     else if (npc->ai_style == 14)
@@ -2095,6 +2099,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         rc = tr_npc_find_frame_style10(sim, npc);
     else if (npc->ai_style == 11)
         rc = tr_npc_find_frame_style11(sim, npc);
+    else if (npc->ai_style == 12)
+        rc = tr_npc_find_frame_style12(sim, npc);
     else if (npc->ai_style == 13)
         rc = tr_npc_find_frame_style13(sim, npc);
     else if (npc->ai_style == 14)
@@ -2353,6 +2359,7 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style10_supported_type(npc->type) && npc->ai_style == 10)
         return update_inner(sim, npc, slot);
     if (tr_npc_style11_supported_type(npc->type) && npc->ai_style == 11)
+    if (tr_npc_style12_supported_type(npc->type) && npc->ai_style == 12)
         return update_inner(sim, npc, slot);
     if (tr_npc_style13_supported_type(npc->type) && npc->ai_style == 13)
         return update_inner(sim, npc, slot);
