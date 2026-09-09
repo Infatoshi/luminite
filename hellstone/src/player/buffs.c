@@ -1,5 +1,6 @@
-/* Player.UpdateBuffs / UpdateImmunity. Named type-B phases.
- * UpdateLifeRegen / UpdateManaRegen live in regen.c. Oracle: Player.cs.
+/* Player.UpdateBuffs. Named type-B phase.
+ * UpdateLifeRegen / UpdateManaRegen live in regen.c.
+ * UpdateImmunity lives in immunity.c. Oracle: Player.cs.
  */
 
 #include "terraria/player/player.h"
@@ -10,8 +11,7 @@
 #include <stddef.h>
 
 enum {
-    TR_PLAYER_MAX_BUFFS = 44,
-    TR_PLAYER_HURT_COOLDOWNS = 5
+    TR_PLAYER_MAX_BUFFS = 44
 };
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
@@ -149,43 +149,6 @@ int tr_tick_player_update_buffs(tr_tick_sim_t *sim, int32_t slot)
     if (p->who_am_i == sim->world.my_player && p->luck_potion != p->old_luck_potion) {
         p->luck_needs_sync = 1;
         p->old_luck_potion = p->luck_potion;
-    }
-    return TR_TICK_OK;
-}
-
-int tr_tick_player_update_immunity(tr_tick_sim_t *sim, int32_t slot)
-{
-    tr_tick_player_t *p = NULL;
-    int32_t i;
-    int rc;
-
-    /* Player.UpdateImmunity Player.cs:16041. */
-    rc = require_slot(sim, slot, &p);
-    if (rc != TR_TICK_OK)
-        return rc;
-
-    if (p->immune) {
-        p->immune_time--;
-        if (p->immune_time <= 0) {
-            p->immune = 0;
-            p->immune_no_blink = 0;
-        }
-        if (p->immune_no_blink) {
-            p->immune_alpha = 0;
-        } else {
-            p->immune_alpha += p->immune_alpha_direction * 50;
-            if (p->immune_alpha <= 50)
-                p->immune_alpha_direction = 1;
-            else if (p->immune_alpha >= 205)
-                p->immune_alpha_direction = -1;
-        }
-    } else {
-        p->immune_alpha = 0;
-    }
-
-    for (i = 0; i < TR_PLAYER_HURT_COOLDOWNS; i++) {
-        if (p->hurt_cooldowns[i] > 0)
-            p->hurt_cooldowns[i]--;
     }
     return TR_TICK_OK;
 }
