@@ -62,6 +62,9 @@
  * aiStyle 70 detonating bubble (type 371). Lane npc_style71 owns
  * aiStyle 71 sharkrons (types 372, 373). Lane npc_style72 owns
  * aiStyle 72 bubble shield (type 384). Lane npc_style73 owns
+ * aiStyle 68 ducks (types 363, 365, 603, 609). Lane npc_style69 owns
+ * aiStyle 69 Duke Fishron (type 370). Lane npc_style71 owns
+ * aiStyle 71 sharkrons (types 372, 373). Lane npc_style73 owns
  * aiStyle 73 Tesla Turret (type 387). Lane npc_style74 owns
  * aiStyle 74 corites (types 388, 418). Lane npc_style75 owns
  * aiStyle 75 riders (types 390, 392, 393, 394, 416, 492). Lane npc_style80 owns
@@ -228,6 +231,7 @@ int tr_npc_style67_supported_type(int32_t type);
 int tr_npc_style68_supported_type(int32_t type);
 
 int tr_npc_style70_supported_type(int32_t type);
+int tr_npc_style69_supported_type(int32_t type);
 
 int tr_npc_style71_supported_type(int32_t type);
 
@@ -440,6 +444,7 @@ int tr_npc_find_frame_style67(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style68(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style70(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style69(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style71(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

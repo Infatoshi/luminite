@@ -1,0 +1,560 @@
+/* Exact port of NPC.AI_069_DukeFishron for census type 370.
+ * Oracle: NPC.cs 25245-25247 / 36488-37312. Census ai_styles.json style=69.
+ * Fixtures reach spawn-in (ai[0] == -1), approach (ai[0] == 0), and the
+ * first charge start (transition to ai[0] == 1). Enrage, despawn, bubble
+ * and sharknado spawns, and later phases stay fail-closed. Dust.NewDust
+ * and SoundEngine are presentation under dedServ; charge-path Main.rand
+ * draws before NewDust are not reached by these fixtures. */
+
+#include "terraria/npc/npc_ai.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/npc/npc.h"
+
+#include <math.h>
+#include <string.h>
+
+static const int32_t k_style69_types[] = {
+    370
+};
+
+int tr_npc_style69_supported_type(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_style69_types) / sizeof(k_style69_types[0]); i++) {
+        if (k_style69_types[i] == type)
+            return 1;
+    }
+    return 0;
+}
+
+static const float k_pi_f = (float)3.14159265358979323846;
+static const double k_pi_d = 3.14159265358979323846;
+
+static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
+{
+    if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
+        return NULL;
+    return &sim->players[i];
+}
+
+static float entity_center_x(float pos_x, int32_t width)
+{
+    /* Entity.Center. Entity.cs 75-78. width/2 is integer division. */
+    return pos_x + (float)(width / 2);
+}
+
+static float entity_center_y(float pos_y, int32_t height)
+{
+    return pos_y + (float)(height / 2);
+}
+
+static float vec2_dist(float ax, float ay, float bx, float by)
+{
+    /* FNA Vector2.Distance. Vector2.cs 186-191. */
+    float v1 = ax - bx;
+    float v2 = ay - by;
+    return (float)sqrt((double)((v1 * v1) + (v2 * v2)));
+}
+
+static void vec2_normalize(float x, float y, float *out_x, float *out_y)
+{
+    /* FNA Vector2.Normalize. Vector2.cs 198-203. */
+    float val = 1.0f / (float)sqrt((double)((x * x) + (y * y)));
+    *out_x = x * val;
+    *out_y = y * val;
+}
+
+static int32_t f32_sign(float x)
+{
+    /* System.Math.Sign(float). */
+    if (x < 0.0f)
+        return -1;
+    if (x > 0.0f)
+        return 1;
+    return 0;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode. Main.cs 2661-2673. Classic fixtures are false. */
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    return 0;
+}
+
+static int style69_solid(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = &sim->ck->world;
+    ctx.max_tiles_x = sim->world.max_tiles_x;
+    ctx.max_tiles_y = sim->world.max_tiles_y;
+    pos.x = npc->position.x;
+    pos.y = npc->position.y;
+    return tr_collision_solid_collision(&ctx, pos, npc->width, npc->height);
+}
+
+static void steer_xy(float *vx, float *vy, float tx, float ty, float acc)
+{
+    /* NPC.cs 36717-36737 / 36846-36866. X then Y, each in source order. */
+    if (*vx < tx) {
+        *vx += acc;
+        if (*vx < 0.0f && tx > 0.0f)
+            *vx += acc;
+    } else if (*vx > tx) {
+        *vx -= acc;
+        if (*vx > 0.0f && tx < 0.0f)
+            *vx -= acc;
+    }
+    if (*vy < ty) {
+        *vy += acc;
+        if (*vy < 0.0f && ty > 0.0f)
+            *vy += acc;
+    } else if (*vy > ty) {
+        *vy -= acc;
+        if (*vy > 0.0f && ty < 0.0f)
+            *vy -= acc;
+    }
+}
+
+int tr_npc_ai_style_069(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int expert;
+    int flag;
+    int flag2;
+    int flag3;
+    int flag4;
+    int flag5;
+    int flag6;
+    int flag7;
+    int rc;
+    int32_t num2;
+    float num3;
+    float num4;
+    int32_t num5;
+    float num6;
+    int32_t num20;
+    float center_x;
+    float center_y;
+    int32_t ti;
+    tr_tick_player_t *pl;
+    float player_cx;
+    float player_cy;
+    int need_target;
+    float dist;
+    float num21;
+    float num22;
+    float two_pi;
+    int32_t num23;
+    int32_t num26;
+    int32_t num27;
+    float nx;
+    float ny;
+    float vec_x;
+    float vec_y;
+
+    if (!sim || !npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_069 has no sim");
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_069 has no checkpoint");
+    if (!tr_npc_style69_supported_type(npc->type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED npc type=%d aiStyle=69 NPC.cs 36488",
+                                (int)npc->type);
+
+    /* NPC.cs 36490-36508. */
+    expert = expert_mode(sim);
+    flag = ((double)npc->life <= (double)npc->life_max * 0.5);
+    flag2 = (expert && (double)npc->life <= (double)npc->life_max * 0.15);
+    flag3 = (npc->ai[0] > 4.0f);
+    flag4 = (npc->ai[0] > 9.0f);
+    flag5 = (npc->ai[3] < 10.0f);
+    (void)flag2;
+    if (flag4) {
+        npc->damage = (int32_t)((float)npc->def_damage * 1.1f * (expert ? 1.2f : 1.0f));
+        npc->defense = 0;
+    } else if (flag3) {
+        npc->damage = (int32_t)((float)npc->def_damage * 1.2f * (expert ? 1.2f : 1.0f));
+        npc->defense = (int32_t)((float)npc->def_defense * 0.8f);
+    } else {
+        npc->damage = npc->def_damage;
+        npc->defense = npc->def_defense;
+    }
+
+    /* NPC.cs 36510-36525. */
+    num2 = expert ? 40 : 60;
+    num3 = expert ? 0.55f : 0.45f;
+    num4 = expert ? 8.5f : 7.5f;
+    if (flag4) {
+        num3 = 0.7f;
+        num4 = 12.0f;
+        num2 = 30;
+    } else if (flag3 && flag5) {
+        num3 = expert ? 0.6f : 0.5f;
+        num4 = expert ? 10.0f : 8.0f;
+        num2 = expert ? 40 : 20;
+    } else if (flag5 && !flag3 && !flag4) {
+        num2 = 30;
+    }
+
+    /* NPC.cs 36527-36537. Charge duration and speed. */
+    num5 = expert ? 28 : 30;
+    num6 = expert ? 17.0f : 16.0f;
+    if (flag4) {
+        num5 = 25;
+        num6 = 27.0f;
+    } else if (flag5 && flag3) {
+        num5 = expert ? 27 : 30;
+        if (expert)
+            num6 = 21.0f;
+    }
+    (void)num5;
+
+    num20 = 75;
+    two_pi = k_pi_f * 2.0f;
+
+    /* NPC.cs 36553-36559. */
+    center_x = entity_center_x(npc->position.x, npc->width);
+    center_y = entity_center_y(npc->position.y, npc->height);
+    ti = npc->target;
+    pl = player_at(sim, ti);
+    need_target = 0;
+    if (ti < 0 || ti == 255)
+        need_target = 1;
+    else if (!pl || pl->dead || !pl->active)
+        need_target = 1;
+    else if (vec2_dist(entity_center_x(pl->position.x, pl->width),
+                       entity_center_y(pl->position.y, pl->height),
+                       center_x, center_y) > 5600.0f)
+        need_target = 1;
+    if (need_target) {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        pl = player_at(sim, npc->target);
+        npc->net_update = 1;
+    }
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "AI_069 missing target player NPC.cs 36554");
+
+    player_cx = entity_center_x(pl->position.x, pl->width);
+    player_cy = entity_center_y(pl->position.y, pl->height);
+    dist = vec2_dist(player_cx, player_cy, center_x, center_y);
+
+    /* NPC.cs 36561-36570. Despawn stays fail-closed. */
+    if (pl->dead || dist > 5600.0f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron despawn NPC.cs 36561");
+
+    /* NPC.cs 36572-36578. Enrage (not ocean / too high / underground). */
+    flag6 = 0;
+    if (pl->position.y < 800.0f)
+        flag6 = 1;
+    else if ((double)pl->position.y > sim->world.world_surface * 16.0)
+        flag6 = 1;
+    else if (pl->position.x > 6400.0f
+             && pl->position.x < (float)(sim->world.max_tiles_x * 16 - 6400))
+        flag6 = 1;
+    if (flag6)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron enrage NPC.cs 36572");
+
+    /* NPC.cs 36580-36588. */
+    flag7 = 1;
+    if (npc->local_ai[0] == 0.0f) {
+        npc->local_ai[0] = 1.0f;
+        npc->alpha = 255;
+        npc->rotation = 0.0f;
+        if (sim->world.net_mode != 1) {
+            npc->ai[0] = -1.0f;
+            npc->net_update = 1;
+        }
+    }
+
+    /* NPC.cs 36590-36653. Rotation lerp. */
+    num21 = (float)atan2((double)(player_cy - center_y),
+                         (double)(player_cx - center_x));
+    if (npc->sprite_direction == 1)
+        num21 += k_pi_f;
+    if (num21 < 0.0f)
+        num21 += two_pi;
+    if (num21 > two_pi)
+        num21 -= two_pi;
+    if (npc->ai[0] == -1.0f)
+        num21 = 0.0f;
+    if (npc->ai[0] == 3.0f)
+        num21 = 0.0f;
+    if (npc->ai[0] == 4.0f)
+        num21 = 0.0f;
+    if (npc->ai[0] == 8.0f)
+        num21 = 0.0f;
+    num22 = 0.04f;
+    if (npc->ai[0] == 1.0f || npc->ai[0] == 6.0f)
+        num22 = 0.0f;
+    if (npc->ai[0] == 7.0f)
+        num22 = 0.0f;
+    if (npc->ai[0] == 3.0f)
+        num22 = 0.01f;
+    if (npc->ai[0] == 4.0f)
+        num22 = 0.01f;
+    if (npc->ai[0] == 8.0f)
+        num22 = 0.01f;
+    if (npc->rotation < num21) {
+        if ((double)(num21 - npc->rotation) > k_pi_d)
+            npc->rotation -= num22;
+        else
+            npc->rotation += num22;
+    }
+    if (npc->rotation > num21) {
+        if ((double)(npc->rotation - num21) > k_pi_d)
+            npc->rotation += num22;
+        else
+            npc->rotation -= num22;
+    }
+    if (npc->rotation > num21 - num22 && npc->rotation < num21 + num22)
+        npc->rotation = num21;
+    if (npc->rotation < 0.0f)
+        npc->rotation += two_pi;
+    if (npc->rotation > two_pi)
+        npc->rotation -= two_pi;
+    if (npc->rotation > num21 - num22 && npc->rotation < num21 + num22)
+        npc->rotation = num21;
+
+    /* NPC.cs 36655-36666. */
+    if (npc->ai[0] != -1.0f && npc->ai[0] < 9.0f) {
+        if (style69_solid(sim, npc))
+            npc->alpha += 15;
+        else
+            npc->alpha -= 15;
+        if (npc->alpha < 0)
+            npc->alpha = 0;
+        if (npc->alpha > 150)
+            npc->alpha = 150;
+    }
+
+    if (npc->ai[0] == -1.0f) {
+        /* Spawn-in rise. NPC.cs 36668-36710. */
+        flag7 = 0;
+        npc->velocity.x *= 0.98f;
+        npc->velocity.y *= 0.98f;
+        num23 = f32_sign(player_cx - center_x);
+        if (num23 != 0) {
+            npc->direction = num23;
+            npc->sprite_direction = -npc->direction;
+        }
+        if (npc->ai[2] > 20.0f) {
+            npc->velocity.y = -2.0f;
+            npc->alpha -= 5;
+            if (style69_solid(sim, npc))
+                npc->alpha += 15;
+            if (npc->alpha < 0)
+                npc->alpha = 0;
+            if (npc->alpha > 150)
+                npc->alpha = 150;
+        }
+        /* NPC.cs 36690-36702. Dust.NewDust and PlaySound are presentation. */
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= (float)num20) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[2] = 0.0f;
+            npc->net_update = 1;
+        }
+    } else if (npc->ai[0] == 0.0f && !pl->dead) {
+        /* Flying approach. NPC.cs 36712-36818. */
+        if (npc->ai[1] == 0.0f)
+            npc->ai[1] = (float)(300 * f32_sign(center_x - player_cx));
+        vec_x = player_cx + npc->ai[1] - center_x - npc->velocity.x;
+        vec_y = player_cy + (-200.0f) - center_y - npc->velocity.y;
+        vec2_normalize(vec_x, vec_y, &nx, &ny);
+        nx *= num4;
+        ny *= num4;
+        steer_xy(&npc->velocity.x, &npc->velocity.y, nx, ny, num3);
+
+        num26 = f32_sign(player_cx - center_x);
+        if (num26 != 0) {
+            if (npc->ai[2] == 0.0f && num26 != npc->direction)
+                npc->rotation += k_pi_f;
+            npc->direction = num26;
+            if (npc->sprite_direction != -npc->direction)
+                npc->rotation += k_pi_f;
+            npc->sprite_direction = -npc->direction;
+        }
+
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= (float)num2) {
+            num27 = 0;
+            switch ((int)npc->ai[3]) {
+            case 0:
+            case 1:
+            case 2:
+            case 3:
+            case 4:
+            case 5:
+            case 6:
+            case 7:
+            case 8:
+            case 9:
+                num27 = 1;
+                break;
+            case 10:
+                npc->ai[3] = 1.0f;
+                num27 = 2;
+                break;
+            case 11:
+                npc->ai[3] = 0.0f;
+                num27 = 3;
+                break;
+            }
+            if (flag6 && num27 == 2)
+                num27 = 3;
+            if (flag)
+                num27 = 4;
+            switch (num27) {
+            case 1:
+                /* First charge starts. NPC.cs 36784-36797. */
+                npc->ai[0] = 1.0f;
+                npc->ai[1] = 0.0f;
+                npc->ai[2] = 0.0f;
+                vec2_normalize(player_cx - center_x, player_cy - center_y, &nx, &ny);
+                npc->velocity.x = nx * num6;
+                npc->velocity.y = ny * num6;
+                npc->rotation = (float)atan2((double)npc->velocity.y,
+                                             (double)npc->velocity.x);
+                if (num26 != 0) {
+                    npc->direction = num26;
+                    if (npc->sprite_direction == 1)
+                        npc->rotation += k_pi_f;
+                    npc->sprite_direction = -npc->direction;
+                }
+                break;
+            case 2:
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented DukeFishron bubble phase NPC.cs 36798");
+            case 3:
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented DukeFishron sharknado phase NPC.cs 36803");
+            case 4:
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented DukeFishron 50-percent phase NPC.cs 36810");
+            default:
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented DukeFishron attack pick NPC.cs 36783");
+            }
+            npc->net_update = 1;
+        }
+    } else if (npc->ai[0] == 1.0f) {
+        /* Charge body. NPC.cs 36820-36839. Fixtures stop at charge start. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron charge body NPC.cs 36820");
+    } else if (npc->ai[0] == 2.0f) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron bubble spawn NPC.cs 36841");
+    } else if (npc->ai[0] == 3.0f) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron sharknado spawn NPC.cs 36896");
+    } else if (npc->ai[0] == 4.0f) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron phase-4 NPC.cs 36916");
+    } else {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DukeFishron ai[0]=%g NPC.cs 36488",
+                                (double)npc->ai[0]);
+    }
+
+    /* NPC.cs 37311. */
+    npc->dont_take_damage = flag7 ? 0 : 1;
+    return TR_TICK_OK;
+}
+
+int tr_npc_find_frame_style69(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num = 1;
+    int32_t num73;
+    int32_t num74;
+    int32_t num75;
+
+    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1.
+     * VanillaFindFrame type 370. NPC.cs 54828-54897. */
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented client FindFrame texture NPC.cs 50539");
+    }
+    if (!tr_npc_style69_supported_type(npc->type)) {
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented FindFrame style-69 type NPC.cs 54828");
+    }
+
+    if (npc->ai[0] == 0.0f || npc->ai[0] == 5.0f) {
+        num73 = 5;
+        if (npc->ai[0] == 5.0f)
+            num73 = 4;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > (double)num73) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+        }
+        if (npc->frame.y >= num * 6)
+            npc->frame.y = 0;
+    }
+    if (npc->ai[0] == 1.0f || npc->ai[0] == 6.0f) {
+        if (npc->ai[2] < 10.0f)
+            npc->frame.y = num * 6;
+        else
+            npc->frame.y = num * 7;
+    }
+    if (npc->ai[0] == 2.0f || npc->ai[0] == 7.0f) {
+        if (npc->ai[2] < 10.0f)
+            npc->frame.y = num * 6;
+        else
+            npc->frame.y = num * 7;
+    }
+    if (npc->ai[0] == 3.0f || npc->ai[0] == 8.0f || npc->ai[0] == -1.0f) {
+        num74 = 90;
+        if (npc->ai[2] < (float)(num74 - 30) || npc->ai[2] > (float)(num74 - 10)) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 5.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+            if (npc->frame.y >= num * 6)
+                npc->frame.y = 0;
+        } else {
+            npc->frame.y = num * 6;
+            if (npc->ai[2] > (float)(num74 - 20) && npc->ai[2] < (float)(num74 - 15))
+                npc->frame.y = num * 7;
+        }
+    }
+    if (npc->ai[0] == 4.0f || npc->ai[0] == 9.0f) {
+        num75 = 180;
+        if (npc->ai[2] < (float)(num75 - 60) || npc->ai[2] > (float)(num75 - 20)) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 5.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+            if (npc->frame.y >= num * 6)
+                npc->frame.y = 0;
+        } else {
+            npc->frame.y = num * 6;
+            if (npc->ai[2] > (float)(num75 - 50) && npc->ai[2] < (float)(num75 - 25))
+                npc->frame.y = num * 7;
+        }
+    }
+
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TR_TICK_OK;
+}
