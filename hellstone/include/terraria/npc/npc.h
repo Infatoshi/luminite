@@ -95,7 +95,8 @@
  * 576, 577, 620). Lane npc_style108 owns
  * aiStyle 108 DD2 diving flyers (types 558, 559, 560, 574, 575).
  * Lane npc_style109 owns
- * aiStyle 109 Dark Mage (types 564, 565). Lane npc_style111 owns
+ * aiStyle 109 Dark Mage (types 564, 565). Lane npc_style110 owns
+ * aiStyle 110 Betsy (type 551). Lane npc_style111 owns
  * aiStyle 111 Etherian lightning bug (type 578). Lane npc_style112 owns
  * aiStyle 112 fairy critters (types 583-585). Lane npc_style113 owns
  * aiStyle 113 windy balloon (type 594). Lane npc_style114 owns
@@ -306,6 +307,8 @@ int tr_npc_style108_supported_type(int32_t type);
 
 int tr_npc_style109_supported_type(int32_t type);
 
+int tr_npc_style110_supported_type(int32_t type);
+
 int tr_npc_style111_supported_type(int32_t type);
 
 int tr_npc_style112_supported_type(int32_t type);
@@ -501,6 +504,8 @@ int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style108(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style109(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style110(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style111(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
