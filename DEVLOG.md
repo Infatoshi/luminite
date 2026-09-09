@@ -1704,3 +1704,87 @@ integrator fixes) under its gate run; wave 38 (32 projectile lanes: 145,
 integrator is the throughput limit (about two hours per wave regardless of
 size, dominated by the full lane-target list), so waves are sized to
 whatever has finished.
+
+## 2026-09-09 (afternoon): waves 37 to 39 promoted, AI style census closed, lifecycle lanes
+
+Promotions, each through its own independent gate run (every lane target,
+the seven step confs, the three tape targets, tick-rewrite-check, make
+test, tables-check, the 55 standard worldgen passes fast, four exact, the
+two standard prefixes and the six prefix107 seeds), then cherry-pick onto
+canonical, canonical make test, push:
+
+- wave 37 at 6e7584d (2026-09-08 21:35 MDT): 165 lane targets, bad=0.
+- wave 38 at 82de336 (2026-09-09 01:55 MDT): 197 lane targets, bad=0;
+  projectile styles 145 to 195 largely landed.
+- wave 39 at 4a1c82b (2026-09-09 14:30 MDT): 232 lane targets, bad=0;
+  NPC 4, 11, 15, 30, 31, 43, 54, 55, 57, 58, 60, 61, 72, 75, 82, 83, 86,
+  87, 88, 90, 93, 94, 97, 102, 105, 106 and projectile 156, 158, 162, 164,
+  168, 174, 183, 187, 190. The gate passed at 14:05 but promote-w39.sh had
+  been created by sed without the execute bit, so autopromote printed NOT
+  PROMOTING; it was run by hand.
+
+With wave 40 (NPC 12, 27, 28, 29, 32, 33, 34, 35, 36, 37, 45, 46, 47, 48,
+51, 52, 53, 59, 69, 76, 77, 78, 79, 81, 84, 110, 117, 120, 121, 123,
+projectile 165, 182, 191, plus the UpdateTime dusk/dawn/rain/wind lane) the
+AI style census is exhausted: every NPC and projectile AI style the census
+names has a lane, and styles 104 (type 547, active=false only) and 170
+(fairy glowstick) finished on 82de336 for wave 41.
+
+Lifecycle lanes (GOAL.md N5, PL, I, WU) started 2026-09-08 late evening
+and 36 have finished so far, all fail-closed outside their fixtures:
+NPC combat strike, death loot, slot reuse, buffs, find frame, spawn
+underground, spawn boss (running); player NPC collision, grapple, item
+swing, shoot, consume, place, tools, life regen, touching tiles, biomes,
+equips, immunity, jump height, reset effects, wings, mounts, minion
+target, dyes, water breath, fall damage, lava honey, debuffs, quick
+actions; item pickup, new item, liquids; world time transitions, time
+events, invasion active, hardmode spread, liquid flow, tile growth, tile
+frame, wiring mech, town NPC spawn. Two ported Player.Hurt (NPC collision
+owns hurt.c, touching tiles carries a minimal piece) and two a minimal
+TileFrame; integ-w41 unifies them. Wave 41 is the 15 lanes based on
+6e7584d plus style 104; wave 42 is the 21 based on 82de336.
+
+Harness. Lanes keep editing LuminiteTick*.cs in place, so strip patches
+0051 to 0055 were cut (each verified by replay: patched post-N files
+identical to live) and copied to the private archive. Keys added since
+0050: WoF globals, npc.justHit/life/value/timeLeft/buff, player.gross,
+main.rand_seed and the wind keys with a `weather` step phase, inventory,
+selected_item, control.use/jump/left/right/quick*, player.armor/buff/
+statLife/statMana/immune/hurtCooldown/dead/jump*/dye/mount/breath/
+lavaTime, player.place (cactus, spikes, cobweb, hellstone, slope,
+platform, biomes, water), tile, tile.clear_rect, tile.slope,
+tile.halfbrick, tile.frame, wall, wire, wiring.mech, liquid.add and the
+liquid counters, spawn.count, spawn.item(.count), spawn.projectile.count,
+projectile.damage/knockBack/kill, invasion and hardMode and event flags,
+and named player phases (ResetEffects, UpdateEquips, UpdateArmorSets,
+UpdateBiomes, ApplyTouchDamage, GrappleMovement, GrabItems, Wings, Fall,
+LavaHoney, Craft is pending). Fixture tick_source_sha256 values therefore
+differ across lanes; the gate does not compare them to the live hash.
+
+Integrator. The grok integrator exited twice (integ-w39 before its gates,
+integ-w40r after handing its serial make to a backgrounded watcher; the
+session ends when it stops issuing commands and the make dies with it).
+integ-w39 was resumed with a "do not cherry-pick again" prompt; for wave
+40 the cherry-picks and the 34 new lane targets had already passed, so the
+scripted gate run was started directly on d27c1764. integ-w41's prompt
+says to run every make in the foreground.
+
+Disk. /home hit 97% twice today. Freed without touching any gate input:
+build output of idle trees and of the wave-1 run directory under
+out/agents/autopilot/runs (24G), scenario captures of idle lanes in both
+layouts (`<fixture>/scenario` and `<fixture>-scenario`, about 30G more),
+and hardlink dedupe of byte-identical checkpoint section files under
+step/before and step/after for idle lanes (79G; 68% of those files were
+duplicates in the sample, links are transparent to the gate, only lanes
+with no tmux session are touched). The fixture cache is 1.1T and grows
+about 30G per 20 minutes while ten lanes capture; lane count is held near
+eight instead of twelve until free space is above 200G. Compaction of the
+step checkpoints themselves is still the owner's call.
+
+The Mac slept from 01:35 to 08:55 MDT, so the loop missed six wakeups;
+Anvil finished everything it had (wave 38 promoted, integ-w39r and eight
+lanes exited clean) and sat idle for six hours.
+
+In flight: wave 40 gate run on d27c1764 (266 lane targets expected),
+integ-w41 on its existing-lane run, lanes for boss summon, explosions on
+tiles, sandstorm, fishing catch, crafting, coins.
