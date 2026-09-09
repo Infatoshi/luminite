@@ -1175,4 +1175,13 @@ int tr_projectile_ai_style_162(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_168(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 183 (ProjAIStyleID.ZoologistStike).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=183
+ * method=AI_183_ZoologistStrike. Projectile.cs 28782-28785 and body
+ * 30431-30442. This lane names ZoologistStrikeGreen (880) and
+ * ZoologistStrikeRed (929).
+ */
+int tr_projectile_ai_style_183(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
