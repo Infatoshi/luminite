@@ -8,6 +8,7 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
@@ -3769,17 +3770,10 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     if (proj->owner == sim->world.my_player && proj->damage > 0) {
-        int32_t i;
-        /* Projectile.cs 10313-10324. Inactive slots skip. A live NPC is
-         * fail-closed until StrikeNPC is ported. */
-        for (i = 0; i < 200; i++) {
-            if (i >= sim->npc_count)
-                break;
-            if (!sim->npcs[i].active)
-                continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Damage NPC loop Projectile.cs 10313");
-        }
+        /* Projectile.cs 10313-11724. NPC loop, StrikeNPC, immunity. */
+        rc = tr_npc_combat_projectile_damage_npcs(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
