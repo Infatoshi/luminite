@@ -558,6 +558,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-slot-reuse.mk
 -include tick/world-time-events.mk
 -include tick/npc-spawn-underground.mk
+-include tick/player-item-tools.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

@@ -1,0 +1,801 @@
+/* Player.ItemCheck_UseMiningTools and PickTile / PickWall.
+ * Oracle: Player.cs 38092-38415, 44189-44445, HitTile.cs 89-208.
+ * WorldGen.KillTile / KillWall live in tick_worldgen.c.
+ * Dedicated-server netMode 0: NetMessage and SoundEngine are culled.
+ * Dust.NewDust screen-culls before RNG; on-screen dust stays fail-closed.
+ * Player.hitTile is schema-skipped (presentation). Each step starts empty,
+ * matching constructor-then-copy restore. Overlap: item_check.c is the
+ * player-item-swing ItemCheck shell; this file is the tool arm.
+ */
+
+#include "terraria/player/player.h"
+
+#include "terraria/item/item.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tables/item_defaults.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tables/wall_sets.h"
+#include "terraria/tick_worldgen.h"
+#include "terraria/world.h"
+
+#include <math.h>
+#include <string.h>
+
+enum {
+    TR_HIT_TILE_CAP = 500,
+    TR_HIT_TILE_SLOTS = 501
+};
+
+static struct {
+    int32_t x;
+    int32_t y;
+    int32_t damage;
+    int32_t type;
+    int32_t ttl;
+} s_ht_data[TR_HIT_TILE_SLOTS];
+
+static int32_t s_ht_order[TR_HIT_TILE_SLOTS];
+static int32_t s_ht_buf;
+
+static void ht_reset(void)
+{
+    int32_t i;
+
+    memset(s_ht_data, 0, sizeof(s_ht_data));
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++)
+        s_ht_order[i] = i;
+    s_ht_buf = 0;
+}
+
+static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static int32_t cs_math_round(double x)
+{
+    /* System.Math.Round MidpointRounding.ToEven. */
+    double floor_v;
+    double diff;
+    int64_t n;
+
+    floor_v = floor(x);
+    diff = x - floor_v;
+    if (diff > 0.5)
+        return (int32_t)(floor_v + 1.0);
+    if (diff < 0.5)
+        return (int32_t)floor_v;
+    n = (int64_t)floor_v;
+    if ((n % 2) == 0)
+        return (int32_t)n;
+    return (int32_t)(n + 1);
+}
+
+static int tile_in(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+
+    if (!sim || !sim->ck || !sim->ck->world_owned)
+        return 0;
+    w = &sim->ck->world;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return 1;
+}
+
+static size_t tile_id(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return tr_tile_id(&sim->ck->world, x, y);
+}
+
+static int tile_active(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!tile_in(sim, x, y))
+        return 0;
+    return (sim->ck->world.state[tile_id(sim, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static uint16_t tile_type(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!tile_in(sim, x, y))
+        return 0;
+    return sim->ck->world.tile_type[tile_id(sim, x, y)];
+}
+
+static uint16_t tile_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!tile_in(sim, x, y))
+        return 0;
+    return sim->ck->world.wall_type[tile_id(sim, x, y)];
+}
+
+static int32_t tile_frame_x(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!tile_in(sim, x, y))
+        return 0;
+    return sim->ck->world.state[tile_id(sim, x, y)].frame_x;
+}
+
+static int32_t tile_frame_y(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (!tile_in(sim, x, y))
+        return 0;
+    return sim->ck->world.state[tile_id(sim, x, y)].frame_y;
+}
+
+static int32_t ht_hit_object(int32_t x, int32_t y, int32_t hit_type)
+{
+    int32_t i;
+    int32_t num;
+
+    for (i = 0; i <= TR_HIT_TILE_CAP; i++) {
+        num = s_ht_order[i];
+        if (s_ht_data[num].type == hit_type) {
+            if (s_ht_data[num].x == x && s_ht_data[num].y == y)
+                return num;
+        } else if (i != 0 && s_ht_data[num].type == 0) {
+            break;
+        }
+    }
+    s_ht_data[s_ht_buf].x = x;
+    s_ht_data[s_ht_buf].y = y;
+    s_ht_data[s_ht_buf].type = hit_type;
+    return s_ht_buf;
+}
+
+static void ht_sort_slots(int32_t tile_id)
+{
+    int32_t num;
+    int32_t tmp;
+
+    if (tile_id == s_ht_buf) {
+        s_ht_buf = s_ht_order[TR_HIT_TILE_CAP];
+        if (tile_id != s_ht_buf)
+            memset(&s_ht_data[s_ht_buf], 0, sizeof(s_ht_data[s_ht_buf]));
+        for (num = TR_HIT_TILE_CAP; num > 0; num--)
+            s_ht_order[num] = s_ht_order[num - 1];
+        s_ht_order[0] = s_ht_buf;
+        return;
+    }
+    for (num = 0; num <= TR_HIT_TILE_CAP && s_ht_order[num] != tile_id; num++)
+        ;
+    while (num > 1) {
+        tmp = s_ht_order[num - 1];
+        s_ht_order[num - 1] = s_ht_order[num];
+        s_ht_order[num] = tmp;
+        num--;
+    }
+    s_ht_order[1] = tile_id;
+}
+
+static int32_t ht_add_damage(tr_tick_sim_t *sim, int32_t tile_id,
+                             int32_t damage_amount, int update_amount)
+{
+    /* HitTile.AddDamage HitTile.cs 146. animationDirection is presentation. */
+    if (tile_id < 0 || tile_id > TR_HIT_TILE_CAP)
+        return 0;
+    if (tile_id == s_ht_buf && damage_amount == 0)
+        return 0;
+    if (!update_amount)
+        return s_ht_data[tile_id].damage + damage_amount;
+    s_ht_data[tile_id].damage += damage_amount;
+    s_ht_data[tile_id].ttl = 60;
+    (void)rng_next_float(sim, 161u);
+    ht_sort_slots(tile_id);
+    return s_ht_data[tile_id].damage;
+}
+
+static void ht_clear(int32_t tile_id)
+{
+    int32_t i;
+
+    if (tile_id < 0 || tile_id > TR_HIT_TILE_CAP)
+        return;
+    memset(&s_ht_data[tile_id], 0, sizeof(s_ht_data[tile_id]));
+    for (i = 0; i < TR_HIT_TILE_CAP && s_ht_order[i] != tile_id; i++)
+        ;
+    for (; i < TR_HIT_TILE_CAP; i++)
+        s_ht_order[i] = s_ht_order[i + 1];
+    s_ht_order[TR_HIT_TILE_CAP] = tile_id;
+}
+
+static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                           const tr_tick_item_t *it, float multiplier)
+{
+    float use;
+    float mult;
+    int32_t frames;
+
+    /* Player.ApplyItemTime Player.cs 3082. ItemLoader.UseItem is null. */
+    (void)sim;
+    use = (float)it->use_time * multiplier;
+    mult = 1.0f;
+    if (!tr_item_defaults_attack_speed_only_affects_weapon_animation(
+            (uint32_t)it->type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TotalUseTime attackSpeed Player.cs:3087");
+    frames = tr_f32_to_i32(use * mult);
+    if (frames < 1)
+        frames = 1;
+    p->item_time = frames;
+    p->item_time_max = frames;
+    return TR_TICK_OK;
+}
+
+static int target_in_range(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                           const tr_tick_item_t *it)
+{
+    /* Player.IsTargetTileInItemRange Player.cs 38690. */
+    float tx = (float)sim->world.player_tile_target_x;
+    float ty = (float)sim->world.player_tile_target_y;
+    float boost = (float)it->tile_boost;
+    float rx = (float)sim->world.player_tile_range_x;
+    float ry = (float)sim->world.player_tile_range_y;
+
+    if (p->position.x / 16.0f - rx - boost > tx)
+        return 0;
+    if ((p->position.x + (float)p->width) / 16.0f + rx + boost - 1.0f < tx)
+        return 0;
+    if (p->position.y / 16.0f - ry - boost > ty)
+        return 0;
+    if ((p->position.y + (float)p->height) / 16.0f + ry + boost - 2.0f < ty)
+        return 0;
+    return 1;
+}
+
+static int is_tile_poundable(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    uint16_t type;
+
+    /* Player.IsTilePoundable Player.cs 38058. */
+    if (!tile_active(sim, x, y))
+        return 0;
+    type = tile_type(sim, x, y);
+    if (type >= 699)
+        return 0;
+    if (!sim->world.tile_hammer[type] && !sim->world.tile_solid[type]
+        && type != 314 && type != 424 && type != 442)
+        return type != 351 ? 1 : 0;
+    return 0;
+}
+
+static int can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
+{
+    uint16_t type;
+    uint16_t atype;
+    int32_t fx;
+    int32_t fy;
+
+    /* WorldGen.CanKillTile WorldGen.cs 45087. */
+    *ok = 0;
+    if (!tile_in(sim, x, y))
+        return TR_TICK_OK;
+    if (!tile_active(sim, x, y))
+        return TR_TICK_OK;
+    type = tile_type(sim, x, y);
+    if (y >= 1 && tile_in(sim, x, y - 1) && tile_active(sim, x, y - 1)) {
+        atype = tile_type(sim, x, y - 1);
+        fx = tile_frame_x(sim, x, y - 1);
+        fy = tile_frame_y(sim, x, y - 1);
+        if (tr_tile_sets_is_atree_trunk((int32_t)atype) && atype != type
+            && (fx != 66 || fy < 0 || fy > 44)
+            && (fx != 88 || fy < 66 || fy > 110) && fy < 198)
+            return TR_TICK_OK;
+        switch (atype) {
+        case 323:
+            if (type != atype && (fx == 66 || fx == 220))
+                return TR_TICK_OK;
+            break;
+        case 21:
+        case 26:
+        case 72:
+        case 77:
+        case 88:
+        case 467:
+        case 488:
+            if (type != atype)
+                return TR_TICK_OK;
+            break;
+        case 80:
+            if (type != atype) {
+                int32_t num = fx / 18;
+
+                if ((uint32_t)num <= 1u || (uint32_t)(num - 4) <= 1u)
+                    return TR_TICK_OK;
+            }
+            break;
+        default:
+            if ((tr_tile_sets_basic_chest((int32_t)atype)
+                 || tr_tile_sets_basic_dresser((int32_t)atype))
+                && type != atype)
+                return TR_TICK_OK;
+            break;
+        }
+    }
+    if (tr_tile_sets_boulders((int32_t)type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CanKillTile boulder WorldGen.cs:45145");
+    switch (type) {
+    case 10:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CanKillTile door WorldGen.cs:45151");
+    case 235:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CanKillTile 235 WorldGen.cs:45157");
+    default:
+        if (tr_tile_sets_basic_chest((int32_t)type)
+            || tr_tile_sets_basic_dresser((int32_t)type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED CanKillTile chest WorldGen.cs:45173");
+        break;
+    }
+    *ok = 1;
+    return TR_TICK_OK;
+}
+
+static int get_pickaxe_damage(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                              int32_t pick_power, int32_t *out)
+{
+    uint16_t type;
+    int32_t num = 0;
+
+    /* Player.GetPickaxeDamage Player.cs 44307. TileLoader is empty. */
+    type = tile_type(sim, x, y);
+    if (type >= 699)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "tile type %d out of range Player.cs:44310",
+                                (int)type);
+    if (sim->world.tile_no_fail[type])
+        num = 100;
+    if (sim->world.tile_dungeon[type] || type == 25 || type == 58
+        || type == 117 || type == 203)
+        num += pick_power / 2;
+    else if (type == 85)
+        num += sim->world.get_good_world ? pick_power / 4 : pick_power / 3;
+    else if (type == 48 || type == 232)
+        num += pick_power * 2;
+    else if (type == 226)
+        num += pick_power / 4;
+    else if (type == 107 || type == 221)
+        num += pick_power / 2;
+    else if (type == 108 || type == 222)
+        num += pick_power / 3;
+    else if (type == 111 || type == 223)
+        num += pick_power / 4;
+    else if (type == 211)
+        num += pick_power / 5;
+    else
+        num += pick_power;
+
+    if (type == 211 && pick_power < 200)
+        num = 0;
+    else if ((type == 25 || type == 203) && pick_power < 65)
+        num = 0;
+    else if (type == 117 && pick_power < 65)
+        num = 0;
+    else if (type == 37 && pick_power < 50)
+        num = 0;
+    else if ((type == 22 || type == 204)
+             && (double)y > sim->world.world_surface && pick_power < 55)
+        num = 0;
+    else if (type == 56 && pick_power < 55)
+        num = 0;
+    else if (type == 77 && pick_power < 65
+             && y >= sim->world.max_tiles_y - 200)
+        num = 0;
+    else if (type == 58 && pick_power < 65)
+        num = 0;
+    else if ((type == 226 || type == 237) && pick_power < 210)
+        num = 0;
+    else if (type == 137 && pick_power < 210)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED GetPickaxeDamage 137 Player.cs:44348");
+    else if (sim->world.tile_dungeon[type] && pick_power < 100
+             && (double)y > sim->world.world_surface)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED GetPickaxeDamage dungeon Player.cs:44353");
+    else if (type == 107 && pick_power < 100)
+        num = 0;
+    else if (type == 108 && pick_power < 110)
+        num = 0;
+    else if (type == 111 && pick_power < 150)
+        num = 0;
+    else if (type == 221 && pick_power < 100)
+        num = 0;
+    else if (type == 222 && pick_power < 110)
+        num = 0;
+    else if (type == 223 && pick_power < 150)
+        num = 0;
+
+    if (type == 147 || type == 0 || type == 40 || type == 53 || type == 57
+        || type == 59 || type == 123 || type == 224 || type == 397)
+        num += pick_power;
+    if (type == 404)
+        num += 5;
+    if (type == 165 || tr_tile_sets_main_tile_rope((int32_t)type) || type == 199)
+        num = 100;
+    if (type == 128 || type == 269)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED GetPickaxeDamage mannequin Player.cs:44388");
+    if (type == 334)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED GetPickaxeDamage weapon rack Player.cs:44401");
+    *out = num;
+    return TR_TICK_OK;
+}
+
+static int does_pick_transform(tr_tick_sim_t *sim, int32_t hit_id, int32_t dmg,
+                               uint16_t type, int *out)
+{
+    int32_t peek;
+
+    /* Player.DoesPickTargetTransformOnKill Player.cs 44447. Peek, no RNG. */
+    *out = 0;
+    peek = ht_add_damage(sim, hit_id, dmg, 0);
+    if (peek < 100)
+        return TR_TICK_OK;
+    if (type == 2 || type == 477 || type == 492 || type == 23 || type == 60
+        || type == 70 || type == 109 || type == 199 || type == 662
+        || type == 661 || type == 633 || sim->world.tile_moss[type]
+        || tr_tile_sets_tile_moss_brick((int32_t)type))
+        *out = 1;
+    return TR_TICK_OK;
+}
+
+static int pick_tile(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                     int32_t y, int32_t pick_power)
+{
+    int32_t hit_id;
+    uint16_t type;
+    int32_t dmg = 0;
+    int can;
+    int transform;
+    int rc;
+
+    /* Player.PickTile Player.cs 44189. netMode 0. */
+    (void)p;
+    hit_id = ht_hit_object(x, y, 1);
+    type = tile_type(sim, x, y);
+    if (type == 504)
+        return TR_TICK_OK;
+    rc = get_pickaxe_damage(sim, x, y, pick_power, &dmg);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = can_kill_tile(sim, x, y, &can);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!can)
+        dmg = 0;
+    if (sim->world.get_good_world)
+        dmg *= 2;
+    rc = does_pick_transform(sim, hit_id, dmg, type, &transform);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (transform)
+        dmg = 0;
+    if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
+        ht_clear(hit_id);
+        if (sim->world.net_mode == 1)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PickTile netMode 1 Player.cs:44209");
+        rc = tr_tick_kill_tile(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        rc = tr_tick_kill_tile_fail(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    (void)dmg;
+    return TR_TICK_OK;
+}
+
+static int pick_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t damage)
+{
+    int32_t hit_id;
+    int rc;
+
+    /* Player.PickWall Player.cs 38397. */
+    hit_id = ht_hit_object(x, y, 2);
+    if (ht_add_damage(sim, hit_id, damage, 1) >= 100) {
+        ht_clear(hit_id);
+        rc = tr_tick_kill_wall(sim, x, y, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        rc = tr_tick_kill_wall(sim, x, y, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int can_smash_wall(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t i;
+    int32_t j;
+    uint16_t wall;
+    int result = 1;
+
+    /* Player.CanPlayerSmashWall Player.cs 38379. */
+    wall = tile_wall(sim, x, y);
+    if (!tr_wall_sets_main_wall_house((int32_t)wall)) {
+        result = 0;
+        for (i = x - 1; i < x + 2; i++) {
+            for (j = y - 1; j < y + 2; j++) {
+                if (tile_wall(sim, i, j) == 0
+                    || tr_wall_sets_main_wall_house((int32_t)tile_wall(sim, i, j))) {
+                    result = 1;
+                    break;
+                }
+            }
+        }
+    }
+    return result;
+}
+
+static void find_wall_to_hammer(tr_tick_sim_t *sim, int32_t *wx, int32_t *wy)
+{
+    int32_t w_x;
+    int32_t w_y;
+    int flag = 1;
+    int32_t i;
+    int32_t j;
+    int32_t num;
+    int32_t num2;
+    double mx;
+    double my;
+
+    /* Player.ItemCheck_UseMiningTools_TryFindingWallToHammer Player.cs 38311. */
+    w_x = sim->world.player_tile_target_x;
+    w_y = sim->world.player_tile_target_y;
+    if (tile_wall(sim, w_x, w_y) > 0) {
+        if (!tr_wall_sets_main_wall_house((int32_t)tile_wall(sim, w_x, w_y))) {
+            for (i = w_x - 1; i < w_x + 2; i++) {
+                for (j = w_y - 1; j < w_y + 2; j++) {
+                    if (tile_wall(sim, i, j) != tile_wall(sim, w_x, w_y)) {
+                        flag = 0;
+                        break;
+                    }
+                }
+            }
+        } else {
+            flag = 0;
+        }
+    }
+    if (!flag || tile_active(sim, w_x, w_y)) {
+        *wx = w_x;
+        *wy = w_y;
+        return;
+    }
+    num = -1;
+    mx = ((double)((float)sim->world.mouse_x + sim->world.screen_position.x)
+          / 16.0);
+    if (mx < (double)cs_math_round(mx))
+        num = 0;
+    num2 = -1;
+    my = ((double)((float)sim->world.mouse_y + sim->world.screen_position.y)
+          / 16.0);
+    if (my < (double)cs_math_round(my))
+        num2 = 0;
+    for (i = sim->world.player_tile_target_x + num;
+         i <= sim->world.player_tile_target_x + num + 1; i++) {
+        for (j = sim->world.player_tile_target_y + num2;
+             j <= sim->world.player_tile_target_y + num2 + 1; j++) {
+            if (!flag)
+                continue;
+            w_x = i;
+            w_y = j;
+            if (tile_wall(sim, w_x, w_y) <= 0)
+                continue;
+            if (!tr_wall_sets_main_wall_house((int32_t)tile_wall(sim, w_x, w_y))) {
+                int32_t m;
+                int32_t n;
+
+                for (m = w_x - 1; m < w_x + 2; m++) {
+                    for (n = w_y - 1; n < w_y + 2; n++) {
+                        if (tile_wall(sim, m, n) != tile_wall(sim, w_x, w_y)) {
+                            flag = 0;
+                            break;
+                        }
+                    }
+                }
+            } else {
+                flag = 0;
+            }
+        }
+    }
+    *wx = w_x;
+    *wy = w_y;
+}
+
+static int try_hit_wall(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                        const tr_tick_item_t *it, int32_t w_x, int32_t w_y)
+{
+    int32_t damage;
+    int rc;
+    uint16_t type;
+
+    /* Player.ItemCheck_UseMiningTools_TryHittingWall Player.cs 38370. */
+    if (tile_wall(sim, w_x, w_y) <= 0)
+        return TR_TICK_OK;
+    if (tile_active(sim, w_x, w_y)
+        && w_x == sim->world.player_tile_target_x
+        && w_y == sim->world.player_tile_target_y) {
+        type = tile_type(sim, w_x, w_y);
+        if (type < 699 && (sim->world.tile_hammer[type] || !p->pound_release))
+            return TR_TICK_OK;
+    }
+    if (p->tool_time != 0 || p->item_animation <= 0 || !p->control_use_item
+        || it->hammer <= 0 || !can_smash_wall(sim, w_x, w_y))
+        return TR_TICK_OK;
+    damage = tr_f32_to_i32((float)it->hammer * 1.5f);
+    rc = pick_wall(sim, w_x, w_y, damage);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->item_time = it->use_time / 2;
+    return TR_TICK_OK;
+}
+
+static int try_pound(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                     const tr_tick_item_t *it, int32_t hit_id,
+                     int *can_hit_walls, int32_t x, int32_t y)
+{
+    uint16_t type;
+    int can_slope;
+    int vanilla;
+
+    /* Player.ItemCheck_UseMiningTools_TryPoundingTile Player.cs 38417. */
+    if (!tile_active(sim, x, y))
+        return TR_TICK_OK;
+    type = tile_type(sim, x, y);
+    can_slope = (it->hammer > 0 && p->pound_release) ? 1 : 0;
+    vanilla = 0;
+    if (type < 699)
+        vanilla = (sim->world.tile_solid[type] || type == 314 || type == 351
+                   || type == 424 || type == 442) ? 1 : 0;
+    if (can_slope && (vanilla || tr_tile_sets_can_be_sloped((int32_t)type)))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED TryPoundingTile Player.cs:38427");
+    (void)hit_id;
+    (void)can_hit_walls;
+    (void)p;
+    return TR_TICK_OK;
+}
+
+static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             const tr_tick_item_t *it, int *can_hit_walls,
+                             int32_t x, int32_t y)
+{
+    int32_t hit_id = -1;
+    int32_t dmg = 0;
+    uint16_t type;
+    int can;
+    int rc;
+
+    /* Player.ItemCheck_UseMiningTools_ActuallyUseMiningTool Player.cs 38148. */
+    *can_hit_walls = 1;
+    if (!tile_active(sim, x, y))
+        return TR_TICK_OK;
+    type = tile_type(sim, x, y);
+    if (type >= 699)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "tile type %d out of range Player.cs:38153",
+                                (int)type);
+    if ((it->pick > 0 && !sim->world.tile_axe[type] && !sim->world.tile_hammer[type])
+        || (it->axe > 0 && sim->world.tile_axe[type])
+        || (it->hammer > 0 && sim->world.tile_hammer[type]))
+        *can_hit_walls = 0;
+    hit_id = ht_hit_object(x, y, 1);
+    if (sim->world.tile_no_fail[type])
+        dmg = 100;
+    if (sim->world.tile_hammer[type])
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED hammer tile %d Player.cs:38164",
+                                (int)type);
+    if (sim->world.tile_axe[type]) {
+        if (type == 80)
+            dmg += tr_f32_to_i32((float)(it->axe * 3) * 1.2f);
+        else
+            dmg += tr_f32_to_i32((float)it->axe * 1.2f);
+        if (sim->world.get_good_world)
+            dmg = tr_f32_to_i32((float)((double)dmg * 1.3));
+        if (it->axe > 0) {
+            rc = can_kill_tile(sim, x, y, &can);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (!can)
+                dmg = 0;
+            if (sim->world.dont_starve_world && sim->world.my_player == p->who_am_i
+                && dmg > 0 && type == 80)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED dontStarve cactus Player.cs:38220");
+            if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
+                if (p->who_am_i == sim->world.my_player && it->type == 5095)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED LucyAxeMessage Player.cs:38224");
+                ht_clear(hit_id);
+                rc = tr_tick_kill_tile(sim, x, y);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (it->type == 5295)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED TryReplantingTree Player.cs:38244");
+            } else {
+                rc = tr_tick_kill_tile_fail(sim, x, y);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = apply_item_time(sim, p, it, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (it->pick > 0) {
+        rc = pick_tile(sim, p, x, y, it->pick);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (it->pick > 0) {
+        rc = apply_item_time(sim, p, it, p->pick_speed);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return try_pound(sim, p, it, hit_id, can_hit_walls, x, y);
+}
+
+int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
+                                               tr_tick_player_t *p,
+                                               tr_tick_item_t *sitem)
+{
+    int flag;
+    int can_hit_walls = 0;
+    int32_t tx;
+    int32_t ty;
+    int32_t w_x;
+    int32_t w_y;
+    int rc;
+
+    /* Player.ItemCheck_UseMiningTools Player.cs 38092. */
+    ht_reset();
+    if (sitem->type == 4711)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED shovel 4711 Player.cs:38095");
+    if (sitem->pick <= 0 && sitem->axe <= 0 && sitem->hammer <= 0)
+        return TR_TICK_OK;
+    flag = target_in_range(sim, p, sitem);
+    if (p->no_building)
+        flag = 0;
+    tx = sim->world.player_tile_target_x;
+    ty = sim->world.player_tile_target_y;
+    if (p->tool_time == 0 && p->item_animation > 0 && p->control_use_item) {
+        if (!tile_active(sim, tx, ty)
+            || (is_tile_poundable(sim, tx, ty)
+                && !tr_tile_sets_can_be_sloped((int32_t)tile_type(sim, tx, ty))))
+            p->pound_release = 0;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    /* GamepadDisableCursorItemIcon is false without UsingGamepad. */
+    p->cursor_item_icon_enabled = 1;
+    sim->world.item_icon_cache_screen_position.x = (float)sim->world.mouse_x;
+    sim->world.item_icon_cache_screen_position.y = (float)sim->world.mouse_y;
+    sim->world.item_icon_cache_selected_item_id = sitem->type;
+    sim->world.item_icon_cache_time = 10;
+    if (p->tool_time == 0 && p->item_animation > 0 && p->control_use_item) {
+        rc = actually_use_tool(sim, p, sitem, &can_hit_walls, tx, ty);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->release_use_item)
+        p->pound_release = 1;
+    if (p->tool_time == 0 && p->item_animation > 0 && p->control_use_item
+        && can_hit_walls) {
+        find_wall_to_hammer(sim, &w_x, &w_y);
+        rc = try_hit_wall(sim, p, sitem, w_x, w_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}

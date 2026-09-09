@@ -1,8 +1,9 @@
-/* Player.ItemCheck melee swing (useStyle 1) plus the consume arm.
+/* Player.ItemCheck melee swing (useStyle 1) plus consume/shoot/place/tools.
  * Oracle: Player.cs ItemCheck 35545, ItemCheck_Inner 35553,
  * ItemCheck_StartActualUse 42426, ItemCheck_ApplyUseStyle_Inner 41822,
  * ItemCheck_GetMeleeHitbox 37609, ItemCheck_MeleeHitNPCs 36820,
  * ProcessHitAgainstNPC 36840. Consume helpers live in item_consume.c.
+ * UseMiningTools lives in item_tools.c.
  * Dedicated-server netMode 0.
  */
 
@@ -784,9 +785,12 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     else
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED channel toolTime Player.cs:36306");
-    if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->type == 4711)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseMiningTools Player.cs:38092");
+    /* ItemCheck_TryDestroyingDrones is a no-op without a drone projectile. */
+    if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->type == 4711) {
+        rc = tr_tick_player_item_check_use_mining_tools(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (it->type == 1326 || it->type == 5335)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseTeleportRod Player.cs:38011");

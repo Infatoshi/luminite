@@ -30,6 +30,9 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_item_check(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
+                                               tr_tick_player_t *p,
+                                               tr_tick_item_t *sitem);
 int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  const tr_tick_item_t *it, int *out);
 int tr_player_item_has_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,

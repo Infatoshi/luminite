@@ -36,6 +36,12 @@ int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* WorldGen.KillTile(i, j) with drops. WorldGen.cs:46207 / 46522. */
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
+/* WorldGen.KillTile(i, j, fail: true). WorldGen.cs:46387. */
+int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.KillWall. WorldGen.cs:43656. */
+int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
+
 /* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
                                uint16_t type, int32_t style_x, int32_t style_y);
