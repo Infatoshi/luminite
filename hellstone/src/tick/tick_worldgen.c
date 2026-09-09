@@ -17,6 +17,7 @@
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/worldgen_convert.h"
 #include "terraria/wall_frame.h"
+#include "terraria/worldgen_place_wall.h"
 
 #include <string.h>
 
@@ -1127,6 +1128,31 @@ int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
 {
     return tr_tick_place_tile_result(sim, i, j, type, mute, forced, plr, style,
                                      NULL);
+}
+
+int tr_tick_place_wall(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
+                       int mute)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 2);
+    rc = tr_worldgen_place_wall(&s_wg, i, j, type, mute ? true : false);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc < 0)
+        return map_rc(sim, rc, 55437, "PlaceWall", i, j);
+    return TR_TICK_OK;
 }
 
 static int oasis_plant_water_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)

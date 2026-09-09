@@ -109,10 +109,10 @@ static float get_weapon_knockback(const tr_tick_item_t *it)
     return it->knock_back;
 }
 
-static int32_t total_animation_time(const tr_tick_item_t *it)
+static int32_t total_animation_time(const tr_tick_item_t *it, float multiplier)
 {
     /* CombinedHooks.TotalAnimationTime CombinedHooks.cs 265 with
-     * TotalUseSpeedMultiplier 1. */
+     * TotalUseSpeedMultiplier 1, then times tileSpeed/wallSpeed. */
     int32_t use_time;
     int32_t use_anim;
     int32_t multiplied;
@@ -132,7 +132,7 @@ static int32_t total_animation_time(const tr_tick_item_t *it)
     if (relative < 1)
         relative = 1;
     result = (float)relative / (float)use_anim;
-    use_anim = tr_f32_to_i32((float)it->use_animation * result);
+    use_anim = tr_f32_to_i32((float)it->use_animation * multiplier * result);
     if (use_anim < 1)
         use_anim = 1;
     return use_anim;
@@ -179,6 +179,7 @@ static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     int32_t i;
     int32_t frames;
+    float multiplier;
 
     /* Player.ItemCheck_StartActualUse Player.cs 42426. */
     if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->type == 4711)
@@ -207,12 +208,12 @@ static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     /* ApplyItemAnimation Player.cs 3109 / 3140. */
     if (it->create_tile >= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyItemAnimation tile Player.cs:3131");
-    if (it->create_wall >= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyItemAnimation wall Player.cs:3133");
-    frames = total_animation_time(it);
+        multiplier = p->tile_speed;
+    else if (it->create_wall >= 0)
+        multiplier = p->wall_speed;
+    else
+        multiplier = 1.0f;
+    frames = total_animation_time(it, multiplier);
     p->item_animation = frames;
     p->item_animation_max = frames;
     p->reuse_delay = it->reuse_delay;
@@ -766,11 +767,10 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 1326 || it->type == 5335)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseTeleportRod Player.cs:38011");
-    /* PlaceThing: sword createTile < 0 returns immediately in Tiles.
-     * Paint/extractinator type checks miss 3508. */
-    if (it->create_tile >= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED PlaceThing createTile Player.cs:32716");
+    /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
+    rc = tr_player_place_thing(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (it->make_npc > 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ReleaseCritter Player.cs:36332");
@@ -894,7 +894,13 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->item_animation == 0 && p->reuse_delay > 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ApplyReuseDelay Player.cs:35778");
-    /* UpdatePlacementPreview: createTile < 0 does not place. */
+    /* UpdatePlacementPreview Player.cs 36201. Dirt 0 and torch 4 skip. */
+    if (p->who_am_i == sim->world.my_player && p->item_animation == 0) {
+        if (item->create_tile != 0 && item->create_tile != 4
+            && item->create_tile >= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdatePlacementPreview Player.cs:36201");
+    }
     if (p->item_animation == 0 && p->alt_function_use == 2)
         p->alt_function_use = 0;
     if (p->grav_dir == -1.0f)

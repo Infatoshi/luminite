@@ -266,6 +266,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-update-equips.mk
 -include tick/player-item-consume.mk
 -include tick/player-item-shoot.mk
+-include tick/player-item-place.mk
 -include tick/player-wings.mk
 -include tick/player-mounts.mk
 -include tick/player-minion-target.mk
