@@ -81,6 +81,7 @@ int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out);
 
 int tr_tick_phase_time(tr_tick_sim_t *sim);
+int tr_tick_phase_weather(tr_tick_sim_t *sim);
 
 int32_t tr_tick_sim_world_bound(void);
 int32_t tr_tick_sim_world_unbound(void);

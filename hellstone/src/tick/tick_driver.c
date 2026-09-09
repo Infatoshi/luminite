@@ -22,6 +22,12 @@ static int phase_time_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_time(sim);
 }
 
+static int phase_weather_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return tr_tick_phase_weather(sim);
+}
+
 static int phase_npc_wrap(tr_tick_sim_t *sim, int32_t slot)
 {
     return tr_tick_phase_npc(sim, slot);
@@ -64,6 +70,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"dust", "dust", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, tr_tick_phase_dust},
     {"popup", "popup", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, tr_tick_phase_popup},
     {"time", "time", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_time_wrap},
+    {"weather", "weather", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_weather_wrap},
     {"world", "world", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_world_wrap},
     {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, phase_noop},
     {"player.UpdateBuffs", "player.UpdateBuffs", TR_TICK_SLOT_REQUIRED,
