@@ -3058,7 +3058,16 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style192_supported_type(proj->type)
                    && !tr_projectile_style171_supported_type(proj->type)
                    && !tr_projectile_style193_supported_type(proj->type)
-                   && !tr_projectile_style195_supported_type(proj->type)) {
+                   && !tr_projectile_style195_supported_type(proj->type)
+                   && !tr_projectile_style156_supported_type(proj->type)
+                   && !tr_projectile_style158_supported_type(proj->type)
+                   && !tr_projectile_style162_supported_type(proj->type)
+                   && !tr_projectile_style164_supported_type(proj->type)
+                   && !tr_projectile_style168_supported_type(proj->type)
+                   && !tr_projectile_style174_supported_type(proj->type)
+                   && !tr_projectile_style183_supported_type(proj->type)
+                   && !tr_projectile_style187_supported_type(proj->type)
+                   && !tr_projectile_style190_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

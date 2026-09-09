@@ -35,14 +35,17 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
+     * NPC AI_030 Retinazer fires Death Laser (type 83). NPC.cs 18390.
+     * NPC AI_031 Spazmatism fires CursedFlameHostile (type 96). NPC.cs 18891.
+     * NPC AI_057 Mourning Wood fires GreekFire1 (type 325). NPC.cs 23564.
      * NPC AI_060 Ice Queen fires 348 (ice bolt) and 349 (frost wave).
+     * NPC.cs 24101, 24192.
      * NPC AI_061 Santa-NK1 fires 180 (presents), 352 (rockets), 350 (missiles),
+     * 351 (upward presents). NPC.cs 24317, 24354, 24376, 24400.
      * NPC AI_075 riders fire 438 (Ray Gunner), 240 (Dutchman cannon),
-     * NPC AI_030 Retinazer fires Death Laser (type 83). NPC.cs 18390. */
-     * NPC AI_057 Mourning Wood fires GreekFire1 (type 325). NPC.cs 23564. */
-     * NPC AI_031 Spazmatism fires CursedFlameHostile (type 96). NPC.cs 18891. */
-     * AI_102 Sand Elemental fires SandnadoHostile (type 658). NPC.cs 31335.
+     * 447/448/449 (Martian Saucer). NPC.cs 25990, 26043, 26090, 26127, 26148.
      * AI_097 Nebula Floater fires NebulaEye (type 574). NPC.cs 30671.
+     * AI_102 Sand Elemental fires SandnadoHostile (type 658). NPC.cs 31335.
      * AI_130 Flameburst tower shots 664/666/668. Projectile.cs 49189.
      * AI_134 Ballista fires bolt 680. Projectile.cs 49399.
      * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760.
@@ -53,7 +56,7 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     if (type == 12)
         return 1;
-    if (type == 31 || type == 109 || type == 110 || type == 180 || type == 227
+    if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 325 || type == 344 || type == 348 || type == 349 || type == 350 || type == 351 || type == 352 || type == 374 || type == 376
         || type == 378

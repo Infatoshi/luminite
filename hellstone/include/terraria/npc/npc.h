@@ -30,18 +30,19 @@
  * aiStyle 22 (hovering fighters). Lane npc_style23 owns aiStyle 23 flying
  * weapons. Lane npc_style24 owns aiStyle 24 birds.
  * Lane npc_style25 owns aiStyle 25 mimics.
- * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane
- * npc_style38 owns aiStyle 38 (snowmen 143/144/145). Lane
+ * Lane npc_style26 owns aiStyle 26 (AI_026_Unicorns). Lane npc_style30 owns
+ * aiStyle 30 Retinazer (type 125). Lane npc_style31 owns
+ * aiStyle 31 (Spazmatism, type 126). Lane npc_style38 owns
+ * aiStyle 38 (snowmen 143/144/145). Lane
  * npc_style39 owns aiStyle 39 (tortoise/shelly). Lane
- * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane npc_style30 owns
- * aiStyle 30 Retinazer (type 125). Lane. Lane npc_style31 owns
- * aiStyle 31 (Spazmatism, type 126). Lane. Lane npc_style41 owns
+ * npc_style40 owns aiStyle 40 wall-crawling spiders. Lane npc_style41 owns
  * aiStyle 41 herplings and derplings. Lane npc_style42 owns
  * aiStyle 42 lost girl (type 195). Lane npc_style43 owns
  * aiStyle 43 Queen Bee (type 222). Lane npc_style44 owns
  * aiStyle 44 (flying fish). Lane npc_style49 owns
  * aiStyle 49 Angry Nimbus (type 250). Lane npc_style50 owns
- * aiStyle 50 spores (types 261, 265). Lane npc_style55 owns
+ * aiStyle 50 spores (types 261, 265). Lane npc_style54 owns
+ * aiStyle 54 Brain of Cthulhu (type 266). Lane npc_style55 owns
  * aiStyle 55 Creeper (type 267). Lane npc_style56 owns
  * aiStyle 56 dungeon spirit (type 288). Lane npc_style57 owns
  * aiStyle 57 Mourning Wood / Everscream (types 325, 344). Lane npc_style58 owns
@@ -72,15 +73,16 @@
  * aiStyle 90 baby mothron (type 479). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
  * aiStyle 92 target dummy (type 488). Lane npc_style93 owns
- * aiStyle 93. Lane npc_style94 owns
- * aiStyle 94. Lane npc_style95 owns
+ * aiStyle 93 flying dutchman (type 491). Lane npc_style94 owns
+ * aiStyle 94 celestial pillars (types 422, 493, 507, 517). Lane npc_style95 owns
  * aiStyle 95 small star cell (type 406). Lane npc_style96 owns
- * aiStyle 96 Flow Invader (type 407). Lane npc_style99 owns
+ * aiStyle 96 Flow Invader (type 407). Lane npc_style97 owns
+ * aiStyle 97 nebula floater (type 420). Lane npc_style99 owns
  * aiStyle 99 solar fragment (type 519). Lane npc_style100 owns
  * aiStyle 100 ancient light (type 522). Lane npc_style101 owns
- * aiStyle 101 ancient doom (type 523).
- * aiStyle 103 sand sharks (types 542-545). Lane npc_style102 owns
- * aiStyle 102 Sand Elemental (type 541). Lane npc_style105 owns
+ * aiStyle 101 ancient doom (type 523). Lane npc_style102 owns
+ * aiStyle 102 Sand Elemental (type 541). Lane npc_style103 owns
+ * aiStyle 103 sand sharks (types 542-545). Lane npc_style105 owns
  * aiStyle 105 Eternia Crystal (type 548). Lane npc_style106 owns
  * aiStyle 106 Mysterious Portal (type 549). Lane npc_style107 owns
  * aiStyle 107 Old One's Army walkers (types 552-557, 561-563, 566-573,
@@ -183,6 +185,7 @@ int tr_npc_style49_supported_type(int32_t type);
 
 int tr_npc_style50_supported_type(int32_t type);
 
+int tr_npc_style54_supported_type(int32_t type);
 
 int tr_npc_style55_supported_type(int32_t type);
 
@@ -265,6 +268,8 @@ int tr_npc_style94_supported_type(int32_t type);
 int tr_npc_style95_supported_type(int32_t type);
 
 int tr_npc_style96_supported_type(int32_t type);
+
+int tr_npc_style97_supported_type(int32_t type);
 
 int tr_npc_style99_supported_type(int32_t type);
 
