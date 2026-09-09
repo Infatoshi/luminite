@@ -264,6 +264,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-touching-tiles.mk
 -include tick/player-update-biomes.mk
 -include tick/player-update-equips.mk
+-include tick/player-update-dyes.mk
 -include tick/player-item-consume.mk
 -include tick/player-item-shoot.mk
 -include tick/player-item-place.mk

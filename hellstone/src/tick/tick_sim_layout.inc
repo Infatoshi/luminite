@@ -4,8 +4,8 @@
  */
 #define TR_TICK_SIM_WORLD_BOUND 1297
 #define TR_TICK_SIM_WORLD_UNBOUND 93
-#define TR_TICK_SIM_PLAYER_BOUND 1052
-#define TR_TICK_SIM_PLAYER_UNBOUND 36
+#define TR_TICK_SIM_PLAYER_BOUND 1077
+#define TR_TICK_SIM_PLAYER_UNBOUND 33
 #define TR_TICK_SIM_NPC_BOUND 165
 #define TR_TICK_SIM_NPC_UNBOUND 0
 #define TR_TICK_SIM_PROJECTILE_BOUND 94
@@ -1720,6 +1720,25 @@ typedef struct {
     uint8_t angler_set_spawn_reduction; /* Terraria.Player.anglerSetSpawnReduction */
     uint8_t archery; /* Terraria.Player.archery */
     uint8_t arctic_diving_gear; /* Terraria.Player.arcticDivingGear */
+    int32_t armor_type[20]; /* Terraria.Player.armor.type */
+    int32_t armor_stack[20]; /* Terraria.Player.armor.stack */
+    int32_t armor_dye[20]; /* Terraria.Player.armor.dye */
+    int32_t armor_head_slot[20]; /* Terraria.Player.armor.headSlot */
+    int32_t armor_body_slot[20]; /* Terraria.Player.armor.bodySlot */
+    int32_t armor_leg_slot[20]; /* Terraria.Player.armor.legSlot */
+    int32_t armor_hand_on_slot[20]; /* Terraria.Player.armor.handOnSlot */
+    int32_t armor_hand_off_slot[20]; /* Terraria.Player.armor.handOffSlot */
+    int32_t armor_back_slot[20]; /* Terraria.Player.armor.backSlot */
+    int32_t armor_front_slot[20]; /* Terraria.Player.armor.frontSlot */
+    int32_t armor_shoe_slot[20]; /* Terraria.Player.armor.shoeSlot */
+    int32_t armor_waist_slot[20]; /* Terraria.Player.armor.waistSlot */
+    int32_t armor_shield_slot[20]; /* Terraria.Player.armor.shieldSlot */
+    int32_t armor_neck_slot[20]; /* Terraria.Player.armor.neckSlot */
+    int32_t armor_face_slot[20]; /* Terraria.Player.armor.faceSlot */
+    int32_t armor_beard_slot[20]; /* Terraria.Player.armor.beardSlot */
+    int32_t armor_balloon_slot[20]; /* Terraria.Player.armor.balloonSlot */
+    int32_t armor_wing_slot[20]; /* Terraria.Player.armor.wingSlot */
+    int32_t armor_string_color[20]; /* Terraria.Player.armor.stringColor */
     uint8_t armor_effect_draw_outlines; /* Terraria.Player.armorEffectDrawOutlines */
     uint8_t armor_effect_draw_outlines_forbidden; /* Terraria.Player.armorEffectDrawOutlinesForbidden */
     uint8_t armor_effect_draw_shadow; /* Terraria.Player.armorEffectDrawShadow */
@@ -1926,6 +1945,9 @@ typedef struct {
     uint8_t dripping_sparkle_slime; /* Terraria.Player.drippingSparkleSlime */
     uint8_t dry_coral_torch; /* Terraria.Player.dryCoralTorch */
     uint8_t dryad_ward; /* Terraria.Player.dryadWard */
+    int32_t dye_type[10]; /* Terraria.Player.dye.type */
+    int32_t dye_stack[10]; /* Terraria.Player.dye.stack */
+    int32_t dye_dye[10]; /* Terraria.Player.dye.dye */
     uint8_t eater; /* Terraria.Player.eater */
     uint8_t edited_chest_name; /* Terraria.Player.editedChestName */
     uint8_t electrified; /* Terraria.Player.electrified */
@@ -2181,6 +2203,9 @@ typedef struct {
     uint8_t minecart_left; /* Terraria.Player.minecartLeft */
     uint8_t mini_minotaur; /* Terraria.Player.miniMinotaur */
     int32_t misc_counter; /* Terraria.Player.miscCounter */
+    int32_t misc_dyes_type[5]; /* Terraria.Player.miscDyes.type */
+    int32_t misc_dyes_stack[5]; /* Terraria.Player.miscDyes.stack */
+    int32_t misc_dyes_dye[5]; /* Terraria.Player.miscDyes.dye */
     int32_t misc_timer; /* Terraria.Player.miscTimer */
     uint8_t moon_leech; /* Terraria.Player.moonLeech */
     uint8_t moon_lord_legs; /* Terraria.Player.moonLordLegs */

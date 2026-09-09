@@ -84,6 +84,9 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
 void tr_player_del_buff(tr_tick_player_t *p, int32_t b);
 /* Player.PlaceThing. Player.cs 32716. Owned by item_place.c. */
 int tr_player_place_thing(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_tick_player_update_dyes(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_reset_visible_accessories(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);

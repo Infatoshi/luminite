@@ -461,6 +461,12 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_update_minion_target(sim, slot);
     if (strcmp(name, "player.UpdateProjectileCaches") == 0)
         return tr_tick_player_update_projectile_caches(sim, slot);
+    if (strcmp(name, "player.UpdateDyes") == 0)
+        return tr_tick_player_update_dyes(sim, slot);
+    if (strcmp(name, "player.UpdateVisibleAccessories") == 0)
+        return tr_tick_player_update_visible_accessories(sim, slot);
+    if (strcmp(name, "player.ResetVisibleAccessories") == 0)
+        return tr_tick_player_reset_visible_accessories(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

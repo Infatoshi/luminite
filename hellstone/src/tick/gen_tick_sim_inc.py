@@ -64,6 +64,35 @@ PLAYER_NESTED_ITEM_FIELDS = {
     "lastVisualizedSelectedItem",
 }
 
+# Armor/dye/miscDyes stay Item[] in the checkpoint tree. Bind the scalar
+# fields UpdateDyes and UpdateVisibleAccessories read. Inventory stays a
+# full Item array for ItemCheck.
+PLAYER_ITEM_SCALAR_ARRAY_FIELDS = {
+    "armor": (
+        "type",
+        "stack",
+        "dye",
+        "headSlot",
+        "bodySlot",
+        "legSlot",
+        "handOnSlot",
+        "handOffSlot",
+        "backSlot",
+        "frontSlot",
+        "shoeSlot",
+        "waistSlot",
+        "shieldSlot",
+        "neckSlot",
+        "faceSlot",
+        "beardSlot",
+        "balloonSlot",
+        "wingSlot",
+        "stringColor",
+    ),
+    "dye": ("type", "stack", "dye"),
+    "miscDyes": ("type", "stack", "dye"),
+}
+
 # ExtraJumpLoader.ResetEnableFlags writes ExtraJumpState[] in ResetEffects.
 VALUE_ARRAY_FLATTEN_CLR = {
     "Terraria.DataStructures.ExtraJumpState",
@@ -769,6 +798,55 @@ def plan_layout(
                         idx,
                     )
                 )
+                continue
+            if (
+                strip_assembly(elem_clr) == "Terraria.Item"
+                and name in PLAYER_ITEM_SCALAR_ARRAY_FIELDS
+                and hv is not None
+            ):
+                item_lay = layouts.get("Terraria.Item")
+                if item_lay is None:
+                    fail("missing Terraria.Item layout for %s" % name)
+                by_name = {f["name"]: f for f in item_lay["fields"]}
+                n, lens = hv
+                if n <= 0:
+                    plan.unbound.append(
+                        UnboundRow(wire, name, "zero-length Item array")
+                    )
+                    continue
+                for subname in PLAYER_ITEM_SCALAR_ARRAY_FIELDS[name]:
+                    sf = by_name.get(subname)
+                    if sf is None:
+                        fail("Item field %s missing for %s" % (subname, name))
+                    sk = int(sf["kind"])
+                    if sk not in SCALAR_KINDS:
+                        fail(
+                            "Item field %s kind %d not scalar for %s"
+                            % (subname, sk, name)
+                        )
+                    member_name = ident_ok(
+                        field_ident(name) + "_" + field_ident(subname)
+                    )
+                    plan.members.append(
+                        Member(
+                            member_name,
+                            KIND_C[sk],
+                            [n] if not lens else list(lens),
+                            path + "." + subname,
+                        )
+                    )
+                    plan.binds.append(
+                        BindRow(
+                            section,
+                            name,
+                            subname,
+                            "TSB_ARRAY",
+                            sk,
+                            n,
+                            member_name,
+                            idx,
+                        )
+                    )
                 continue
             mode, reason = classify_array(clr, hv, layouts, name)
             if mode == "array" and hv is not None:
