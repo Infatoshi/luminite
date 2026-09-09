@@ -687,6 +687,38 @@ __attribute__((weak)) int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_wg_is_attached(const tr_tick_sim_t *sim)
+{
+    (void)sim;
+    return 0;
+}
+
+__attribute__((weak)) int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i,
+                                                int32_t j, int reset_frame)
+{
+    (void)i;
+    (void)j;
+    (void)reset_frame;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_wall_frame(tr_tick_sim_t *sim, int32_t i,
+                                             int32_t j, int reset_frame)
+{
+    (void)i;
+    (void)j;
+    (void)reset_frame;
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) int tr_tick_square_wall_frame(tr_tick_sim_t *sim,
+                                                    int32_t i, int32_t j)
+{
+    (void)i;
+    (void)j;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim,
                                                    int32_t x, int32_t y)
 {

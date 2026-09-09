@@ -16,6 +16,7 @@
 #include "terraria/worldgen_grow_tree.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/worldgen_convert.h"
+#include "terraria/wall_frame.h"
 
 #include <string.h>
 
@@ -148,6 +149,11 @@ static int copy_liquids_out(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+int tr_tick_wg_is_attached(const tr_tick_sim_t *sim)
+{
+    return (s_attached && s_tick == sim) ? 1 : 0;
+}
+
 int tr_tick_wg_attach(tr_tick_sim_t *sim)
 {
     if (!sim || !sim->ck)
@@ -260,7 +266,8 @@ int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return map_rc(sim, rc, 59379, "SquareTileFrame", i, j);
 }
 
-int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
+int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                          int reset_frame)
 {
     int rc;
     int attached_here = 0;
@@ -276,12 +283,66 @@ int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     sync_rng_in(sim);
     mark_radius(sim, i, j, 2);
     tprof_begin(TPROF_TILEFRAME);
-    rc = tr_worldgen_tile_frame(&s_wg, i, j, 1);
+    rc = tr_worldgen_tile_frame(&s_wg, i, j, reset_frame);
     tprof_end(TPROF_TILEFRAME);
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 60252, "TileFrame", i, j);
+}
+
+int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return tr_tick_tile_frame_ex(sim, i, j, 1);
+}
+
+int tr_tick_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                       int reset_frame)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 1);
+    rc = tr_worldgen_wall_frame(&s_wg, i, j, reset_frame != 0);
+    if (rc == TR_WG_ERR_RANGE)
+        rc = TR_WG_OK;
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 320, "WallFrame", i, j);
+}
+
+int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    int rc;
+    int attached_here = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    mark_radius(sim, i, j, 1);
+    rc = tr_worldgen_square_wall_frame(&s_wg, i, j, true);
+    if (rc == TR_WG_ERR_RANGE)
+        rc = TR_WG_OK;
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 59392, "SquareWallFrame", i, j);
 }
 
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y)

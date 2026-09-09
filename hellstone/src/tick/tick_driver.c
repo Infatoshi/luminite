@@ -4,6 +4,7 @@
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
+#include "terraria/world/tile_frame.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +72,14 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"time", "time", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_time_wrap},
     {"weather", "weather", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_weather_wrap},
     {"world", "world", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_world_wrap},
+    {"world.SquareTileFrame", "world.SquareTileFrame", TR_TICK_SLOT_REQUIRED,
+     TR_WORLD_FRAME_SLOT_LIMIT, TR_TICK_PHASE_BODY, tr_tick_phase_square_tile_frame},
+    {"world.TileFrame", "world.TileFrame", TR_TICK_SLOT_REQUIRED,
+     TR_WORLD_FRAME_SLOT_LIMIT, TR_TICK_PHASE_BODY, tr_tick_phase_tile_frame},
+    {"world.SquareWallFrame", "world.SquareWallFrame", TR_TICK_SLOT_REQUIRED,
+     TR_WORLD_FRAME_SLOT_LIMIT, TR_TICK_PHASE_BODY, tr_tick_phase_square_wall_frame},
+    {"world.WallFrame", "world.WallFrame", TR_TICK_SLOT_REQUIRED,
+     TR_WORLD_FRAME_SLOT_LIMIT, TR_TICK_PHASE_BODY, tr_tick_phase_wall_frame},
     {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_invasion_wrap},
     {"player.ResetEffects", "player.ResetEffects", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_reset_effects},

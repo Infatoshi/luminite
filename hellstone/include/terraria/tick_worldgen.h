@@ -10,12 +10,24 @@
 
 int tr_tick_wg_attach(tr_tick_sim_t *sim);
 void tr_tick_wg_detach(tr_tick_sim_t *sim);
+int tr_tick_wg_is_attached(const tr_tick_sim_t *sim);
 
 /* WorldGen.SquareTileFrame resetFrame true. WorldGen.cs:59379. */
 int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 /* WorldGen.TileFrame resetFrame true. WorldGen.cs:60252. */
 int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
+/* WorldGen.TileFrame with explicit resetFrame. WorldGen.cs:60252. */
+int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                          int reset_frame);
+
+/* Framing.WallFrame. Framing.cs:320. */
+int tr_tick_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                       int reset_frame);
+
+/* WorldGen.SquareWallFrame resetFrame true. WorldGen.cs:59392. */
+int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 /* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y);

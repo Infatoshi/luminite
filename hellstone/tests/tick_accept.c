@@ -1103,6 +1103,7 @@ int main(int argc, char **argv)
         if (strcmp(cfg.phase, "player") == 0
             || strncmp(cfg.phase, "player.", 7) == 0
             || strcmp(cfg.phase, "world") == 0
+            || strncmp(cfg.phase, "world.", 6) == 0
             || strcmp(cfg.phase, "spawn_npc") == 0
             || strcmp(cfg.phase, "npc-spawn") == 0
             || strcmp(cfg.phase, "player.GrabItems") == 0
@@ -1128,7 +1129,8 @@ int main(int argc, char **argv)
                after_digests[TR_TICK_SEC_COLLECTIONS], TR_CK_DIGEST_LEN);
         if (cfg.inspect)
             memset(skip_after[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
-        if (strcmp(cfg.phase, "world") == 0)
+        if (strcmp(cfg.phase, "world") == 0
+            || strncmp(cfg.phase, "world.", 6) == 0)
             memset(skip_after[TR_TICK_SEC_TILES], 0, TR_CK_DIGEST_LEN);
         rc = tr_tick_checkpoint_load_sections(after_path, &arena_after, &ck_after,
                                               TR_TICK_MASK_ALL, &skip_after[0][0],
