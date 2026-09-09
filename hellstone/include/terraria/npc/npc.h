@@ -44,7 +44,8 @@
  * aiStyle 50 spores (types 261, 265). Lane npc_style55 owns
  * aiStyle 55 Creeper (type 267). Lane npc_style56 owns
  * aiStyle 56 dungeon spirit (type 288). Lane npc_style57 owns
- * aiStyle 57 Mourning Wood / Everscream (types 325, 344). Lane npc_style61 owns
+ * aiStyle 57 Mourning Wood / Everscream (types 325, 344). Lane npc_style58 owns
+ * aiStyle 58 Pumpking (type 327). Lane npc_style61 owns
  * aiStyle 61 Santa-NK1 (type 346). Lane npc_style62 owns
  * aiStyle 62 Elf Copter (type 347). Lane npc_style63 owns
  * aiStyle 63 Flocko (type 352). Lane npc_style64 owns
@@ -186,6 +187,9 @@ int tr_npc_style56_supported_type(int32_t type);
 
 int tr_npc_style57_supported_type(int32_t type);
 
+
+
+int tr_npc_style58_supported_type(int32_t type);
 
 int tr_npc_style61_supported_type(int32_t type);
 
@@ -378,6 +382,9 @@ int tr_npc_find_frame_style49(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style50(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style56(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+
+int tr_npc_find_frame_style58(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style62(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

@@ -44,6 +44,7 @@ NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_000.c src/npc/ai_style_00
 	src/npc/ai_style_055.c \
 	src/npc/ai_style_056.c \
 	src/npc/ai_style_057.c \
+	src/npc/ai_style_058.c \
 	src/npc/ai_style_061.c \
 	src/npc/ai_style_062.c \
 	src/npc/ai_style_063.c \
@@ -262,6 +263,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style55.mk
 -include tick/npc-style56.mk
 -include tick/npc-style57.mk
+-include tick/npc-style58.mk
 -include tick/npc-style61.mk
 -include tick/npc-style62.mk
 -include tick/npc-style63.mk
