@@ -424,6 +424,10 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_sticky_movement(sim, slot);
     if (strcmp(name, "player.UpdateBiomes") == 0)
         return tr_tick_player_update_biomes(sim, slot);
+    if (strcmp(name, "player.UpdateEquips") == 0)
+        return tr_tick_player_update_equips(sim, slot);
+    if (strcmp(name, "player.UpdateArmorSets") == 0)
+        return tr_tick_player_update_armor_sets(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

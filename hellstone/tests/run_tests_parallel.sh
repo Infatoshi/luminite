@@ -326,6 +326,7 @@ cases=(
     "player_grapple|hellstone|player_grapple_test"
     "player_life_regen|hellstone|player_life_regen_test"
     "player_touching_tiles|hellstone|player_touching_tiles_test"
+    "player_update_equips|hellstone|player_update_equips_test"
     "item_update|hellstone|item_update_test"
     "update_world|hellstone|update_world_test"
     "projectile_update|hellstone|projectile_update_test"

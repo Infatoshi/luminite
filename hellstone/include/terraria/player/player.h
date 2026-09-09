@@ -35,6 +35,8 @@ int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene);
+int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);

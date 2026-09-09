@@ -1100,7 +1100,9 @@ int main(int argc, char **argv)
         if (strcmp(cfg.phase, "world") == 0
             || strcmp(cfg.phase, "spawn_npc") == 0
             || strcmp(cfg.phase, "npc-spawn") == 0
-            || strcmp(cfg.phase, "player.GrabItems") == 0)
+            || strcmp(cfg.phase, "player.GrabItems") == 0
+            || strcmp(cfg.phase, "player.UpdateEquips") == 0
+            || strcmp(cfg.phase, "player.UpdateArmorSets") == 0)
             memset(skip_before[TR_TICK_SEC_COLLECTIONS], 0, TR_CK_DIGEST_LEN);
         tr_tick_checkpoint_release(&after_meta);
         tr_ck_arena_reset(&arena_after);
