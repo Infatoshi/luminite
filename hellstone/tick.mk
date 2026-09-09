@@ -275,6 +275,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-minion-target.mk
 -include tick/player-debuffs.mk
 -include tick/npc-buffs.mk
+-include tick/player-lava-honey.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk

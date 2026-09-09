@@ -467,6 +467,10 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_update_visible_accessories(sim, slot);
     if (strcmp(name, "player.ResetVisibleAccessories") == 0)
         return tr_tick_player_reset_visible_accessories(sim, slot);
+    if (strcmp(name, "player.LavaHoney") == 0)
+        return tr_player_lava_honey(sim, slot);
+    if (strcmp(name, "player.HoneyCollision") == 0)
+        return tr_player_honey_collision(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
