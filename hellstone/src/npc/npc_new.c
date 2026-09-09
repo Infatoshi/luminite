@@ -302,8 +302,8 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * NPC when one exists (worm segments). Empty-world SpawnNPC has no
      * sample, so apply the same 0x the fixtures capture.
      * NeedsExpertScaling (ProjectileNPC plus Moon Lord parts) continues
-     * even when lifeMax <= 5. NPC.cs 11692, NPCID.cs 5239. */
-    if (!(npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type))
+     * even when lifeMax <= 5 or damage == 0. NPC.cs 11692, NPCID.cs 5239. */
+    if (!(npc->type >= 0 && tr_npc_sets_needs_expert_scaling(npc->type))
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
             || npc->town_npc))
         return;
