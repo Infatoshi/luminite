@@ -1159,4 +1159,12 @@ int tr_projectile_ai_style_158(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_164(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/*
+ * VanillaAI dispatch for aiStyle 162 (ProjAIStyleID.TigerPounce).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=162
+ * method=AI_162_TigerPounce. Projectile.cs 28719-28721 and body 33446-33507.
+ * This lane names WhiteTigerPounce (818).
+ */
+int tr_projectile_ai_style_162(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif

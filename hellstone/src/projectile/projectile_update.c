@@ -399,6 +399,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_158(sim, proj);
     if (proj->ai_style == 164)
         return tr_projectile_ai_style_164(sim, proj);
+    if (proj->ai_style == 162)
+        return tr_projectile_ai_style_162(sim, proj);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented VanillaAI aiStyle=%d Projectile.cs 16716",
                             (int)proj->ai_style);
@@ -2866,6 +2868,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
          * Dust and sound are skipped under Main.dedServ. */
     } else if (tr_projectile_style164_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-831/970 Kill visual body. */
+    } else if (tr_projectile_style162_supported_type(proj->type)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill type 818 Projectile.cs 51305");
     } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -3520,6 +3525,9 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* vanillaCanDamage=false. Projectile.cs 10188. Type 460 is on that list;
      * type 615 is not and still runs CutTiles. */
     if (proj->type == 460)
+        return TR_TICK_OK;
+    /* vanillaCanDamage=false while ai[0] < 1. Projectile.cs 10188. */
+    if (proj->type == 818 && proj->ai[0] < 1.0f)
         return TR_TICK_OK;
     if (proj->friendly && proj->owner == sim->world.my_player && !proj->npc_proj) {
         rc = bombs_hurt_players(sim, proj);
