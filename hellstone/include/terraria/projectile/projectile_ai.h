@@ -1201,18 +1201,28 @@ int tr_projectile_ai_style_187(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Types 983, 984, and 997 stay fail-closed.
  */
 int tr_projectile_ai_style_190(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 191 (True Night's Edge swing).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=191
  * method=AI_191_TrueNightsEdge. Projectile.cs 28807-28809 and body
  * 29446-29598. This lane names True Night's Edge (973) and Terra Blade
  * shot (985).
+ */
 int tr_projectile_ai_style_191(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 int tr_projectile_ai_style_191_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 182 (Zenith / FinalFractal).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=182
  * method=AI_182_FinalFractal. Projectile.cs 28779-28782 and body
  * 30444-30507. This lane names FinalFractal (933).
+ */
 int tr_projectile_ai_style_182(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 165 (whips).
  * Census: ProjectileID.Sets.IsAWhip; DefaultToWhip Projectile.cs 9089-9105.
  * method=AI_165_Whip. Projectile.cs 28729-28730 and body 34159-34368.
@@ -1220,6 +1230,7 @@ int tr_projectile_ai_style_182(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * This lane names Leather Whip (841), Firecracker (847), Cool Whip (848),
  * Durendal (849), Snapthorn (912), Kaleidoscope (913), Spinal Tap (914),
  * Morning Star (915), and Dark Harvest (952).
+ */
 int tr_projectile_ai_style_165(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_style165_fill_whip_control_points(tr_tick_sim_t *sim,
                                                     tr_tick_projectile_t *proj,

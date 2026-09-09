@@ -216,7 +216,9 @@ int tr_npc_style31_supported_type(int32_t type);
 int tr_npc_style32_supported_type(int32_t type);
 int tr_npc_style37_supported_type(int32_t type);
 int tr_npc_style33_supported_type(int32_t type);
+int tr_npc_style34_supported_type(int32_t type);
 int tr_npc_style35_supported_type(int32_t type);
+int tr_npc_style36_supported_type(int32_t type);
 int tr_npc_style28_supported_type(int32_t type);
 int tr_npc_style29_supported_type(int32_t type);
 int tr_npc_style27_supported_type(int32_t type);
@@ -238,6 +240,8 @@ int tr_npc_style44_supported_type(int32_t type);
 
 int tr_npc_style45_supported_type(int32_t type);
 int tr_npc_style46_supported_type(int32_t type);
+int tr_npc_style47_supported_type(int32_t type);
+int tr_npc_style48_supported_type(int32_t type);
 
 int tr_npc_style49_supported_type(int32_t type);
 
@@ -294,6 +298,7 @@ int tr_npc_style74_supported_type(int32_t type);
 
 int tr_npc_style75_supported_type(int32_t type);
 int tr_npc_style76_supported_type(int32_t type);
+int tr_npc_style77_supported_type(int32_t type);
 int tr_npc_style78_supported_type(int32_t type);
 int tr_npc_style79_supported_type(int32_t type);
 
@@ -465,6 +470,7 @@ int tr_npc_find_frame_style37(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style33(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style34(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style35(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style36(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style28(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style29(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style27(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
@@ -528,6 +534,8 @@ int tr_npc_find_frame_style74(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style76(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style77(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style78(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_find_frame_style79(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style80(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

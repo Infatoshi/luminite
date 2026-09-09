@@ -23,6 +23,7 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_053 hydra bolts 309, 378, 967.
      * NPC AI_046 Golem head fires 258 (Eye Fire) and 259 (Eye Laser).
      * NPC.cs 22141 / 22187 / 22226 / 22248.
+     * NPC AI_048 free Golem head fires Eye Beam (258) and Eye Fire (259).
      * NPC AI_028 Wall of Flesh eye fires 83 (Death Laser). NPC.cs 18039.
      * NPC AI_062 Elf Copter fires 180 (BulletDeadeye). NPC.cs 24505.
      * AI_062 minion shots: Hornet 374, Imp 376, Tempest 408, UFO 433,
@@ -39,11 +40,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_101 Ancient Doom fires Ancient Doom (type 593). NPC.cs 31229.
      * AI_109 Dark Mage bolt is type 675. NPC.cs 49858.
      * AI_111 Etherian Lightning Bug fires 682 (DD2LightningBugZap).
-     * NPC AI_048 free Golem head fires Eye Beam (258) and Eye Fire (259). */
-     * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022. */
      * AI_119 Angry Dandelion fires Dandelion Seed (type 836). NPC.cs 35022.
-     * NPC AI_051 Plantera fires Seed 275, Poison Seed 276, Thorn Ball 277. NPC.cs 22789. */
-     * NPC AI_120 Empress of Light spawn-in prism (type 874). NPC.cs 34137. */
+     * NPC AI_051 Plantera fires Seed 275, Poison Seed 276, Thorn Ball 277. NPC.cs 22789.
+     * NPC AI_120 Empress of Light spawn-in prism (type 874). NPC.cs 34137.
      * NPC AI_030 Retinazer fires Death Laser (type 83). NPC.cs 18390.
      * NPC AI_031 Spazmatism fires CursedFlameHostile (type 96). NPC.cs 18891.
      * NPC AI_057 Mourning Wood fires GreekFire1 (type 325). NPC.cs 23564.
