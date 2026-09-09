@@ -174,6 +174,34 @@ static void liquid_merge_types(int this_type, int water_n, int lava_n, int honey
     }
 }
 
+/* PlaceTile default WorldGen.cs:43604-43609 for merge tiles 56/229/230/659
+ * (forced, mute), including ResetsHalfBrickPlacementAttempt frame/half
+ * reset, then PlaceTile's SquareTileFrame at 43621. LiquidCheck calls
+ * SquareTileFrame again at 1023 / 1085. Sound is culled under dedServ. */
+static int place_liquid_merge_tile(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                   int merge_tile)
+{
+    tr_world_t *w = wu_w(sim);
+    size_t id;
+    int rc;
+
+    if (merge_tile != 56 && merge_tile != 229 && merge_tile != 230
+        && merge_tile != 659)
+        return WU_UNIMP_LIQ(sim, 1022, "PlaceTile merge type %d at %d,%d",
+                            merge_tile, x, y);
+    id = wu_id(w, x, y);
+    w->state[id].bits |= TR_STATE_ACTIVE;
+    w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+    w->state[id].frame_x = 0;
+    w->state[id].frame_y = 0;
+    w->tile_type[id] = (uint16_t)merge_tile;
+    tr_tick_dirty_xy(x, y);
+    rc = tr_tick_square_tile_frame(sim, x, y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_tick_square_tile_frame(sim, x, y);
+}
+
 int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_type)
 {
     tr_world_t *w;
@@ -227,9 +255,8 @@ int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_ty
         wu_set_liq(w, x, y, 0);
         if (this_type == 1 || this_type == 2 || this_type == 3)
             wu_set_liq_type(w, x, y, 0);
-        wu_set_active(w, x, y, 1);
-        wu_set_type(w, x, y, (uint16_t)merge_tile);
-        return TR_TICK_OK;
+        /* PlayLiquidChangeSound is presentation; skipped under dedServ. */
+        return place_liquid_merge_tile(sim, x, y, merge_tile);
     }
     if (down) {
         int flag = 0;
@@ -267,9 +294,8 @@ int tr_liquid_liquid_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int this_ty
         if (this_type == 1 || this_type == 2 || this_type == 3)
             wu_set_liq_type(w, x, y, 0);
         wu_set_liq(w, x, y + 1, 0);
-        wu_set_active(w, x, y + 1, 1);
-        wu_set_type(w, x, y + 1, (uint16_t)merge_tile);
-        return TR_TICK_OK;
+        /* PlayLiquidChangeSound is presentation; skipped under dedServ. */
+        return place_liquid_merge_tile(sim, x, y + 1, merge_tile);
     }
     return TR_TICK_OK;
 }
