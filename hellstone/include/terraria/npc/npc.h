@@ -52,7 +52,8 @@
  * aiStyle 74 corites (types 388, 418). Lane npc_style80 owns
  * aiStyle 80 Martian Probe (type 399). Lane npc_style82 owns
  * aiStyle 82 Moon Leech Clot (type 401). Lane npc_style85 owns
- * aiStyle 85 star cells (types 405, 421, 467). Lane npc_style89 owns
+ * aiStyle 85 star cells (types 405, 421, 467). Lane npc_style86 owns
+ * aiStyle 86 ancient vision (types 472, 521). Lane npc_style89 owns
  * aiStyle 89 mothron egg (type 478). Lane npc_style91 owns
  * aiStyle 91 granite elemental (type 483). Lane npc_style92 owns
  * aiStyle 92 target dummy (type 488). Lane npc_style95 owns
@@ -180,6 +181,9 @@ int tr_npc_style80_supported_type(int32_t type);
 int tr_npc_style82_supported_type(int32_t type);
 
 int tr_npc_style85_supported_type(int32_t type);
+
+
+int tr_npc_style86_supported_type(int32_t type);
 
 int tr_npc_style89_supported_type(int32_t type);
 
