@@ -209,6 +209,15 @@ static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *np
     /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
     if (npc->ai_style == 22)
         return 1;
+    /* Queen Slime falls through when the target is below. NPC.cs 75841. */
+    if (type == 657 && npc->target >= 0) {
+        ti = npc->target;
+        if (ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        pl = &sim->players[ti];
+        if (pl->position.y > npc->position.y + (float)npc->height)
+            return 1;
+    }
     /* aiStyle 26 falls through when the target is below. NPC.cs 75844. */
     if (npc->ai_style == 26 && npc->target >= 0) {
         ti = npc->target;
