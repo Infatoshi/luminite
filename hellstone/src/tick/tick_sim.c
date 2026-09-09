@@ -809,6 +809,27 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "object array %s", row->name);
                 continue;
             }
+            if (row->kind == TSB_ITEM_LAYOUT) {
+                if (v->kind == TR_CK_KIND_NULL)
+                    continue;
+                if (v->kind == TR_CK_KIND_ARRAY) {
+                    int rc = load_layout(sim, v->u.seq.items, v->n, (int32_t)row->count,
+                                         (char *)slot + row->offset, sizeof(tr_tick_item_t),
+                                         k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    continue;
+                }
+                if (v->kind == TR_CK_KIND_OBJECT) {
+                    int rc = load_layout(sim, v, 1, 1,
+                                         (char *)slot + row->offset, sizeof(tr_tick_item_t),
+                                         k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    continue;
+                }
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "item layout %s", row->name);
+            }
             if (row->kind == TSB_SEQ_COUNT) {
                 if (v->kind == TR_CK_KIND_NULL)
                     *(int32_t *)((char *)slot + row->offset) = 0;
@@ -855,6 +876,27 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
                 if (object_array_out(sim, v, (const char *)slot + row->offset, row->elem_kind, row->count) != 0)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store object array %s", row->name);
                 continue;
+            }
+            if (row->kind == TSB_ITEM_LAYOUT) {
+                if (v->kind == TR_CK_KIND_NULL)
+                    continue;
+                if (v->kind == TR_CK_KIND_ARRAY) {
+                    int rc = store_layout(sim, v->u.seq.items, v->n,
+                                          (const char *)slot + row->offset, sizeof(tr_tick_item_t),
+                                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    continue;
+                }
+                if (v->kind == TR_CK_KIND_OBJECT) {
+                    int rc = store_layout(sim, v, 1,
+                                          (const char *)slot + row->offset, sizeof(tr_tick_item_t),
+                                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    continue;
+                }
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store item layout %s", row->name);
             }
             if (row->kind == TSB_SEQ_COUNT)
                 continue;

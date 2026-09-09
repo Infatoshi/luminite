@@ -688,6 +688,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_grapple_movement(sim, slot);
     if (strcmp(name, "player.GrabItems") == 0)
         return tr_tick_player_grab_items(sim, slot);
+    if (strcmp(name, "player.ItemCheck") == 0)
+        return tr_tick_player_item_check(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);

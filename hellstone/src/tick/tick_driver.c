@@ -74,6 +74,8 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_invasion_wrap},
     {"player.UpdateBuffs", "player.UpdateBuffs", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_buffs},
+    {"player.ItemCheck", "player.ItemCheck", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_item_check},
     {"player.UpdateHairDyeDust", "player.UpdateHairDyeDust", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateMiscCounter", "player.UpdateMiscCounter", TR_TICK_SLOT_REQUIRED,

@@ -53,6 +53,16 @@ PLAYER_FLATTEN_CLR = {
     "Terraria.Mount",
 }
 
+# Player.inventory is Item[59]; lastVisualizedSelectedItem is a nested Item.
+# Bind through TSB_ITEM_LAYOUT using the pool Item rows. Do not emit a second
+# tr_tick_item_t.
+PLAYER_ITEM_ARRAY_FIELDS = {
+    "inventory",
+}
+PLAYER_NESTED_ITEM_FIELDS = {
+    "lastVisualizedSelectedItem",
+}
+
 SCALAR_KINDS = {
     1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 20, 21, 22, 23, 24, 25, 28, 29
 }
@@ -607,6 +617,7 @@ def classify_array(
     clr: str,
     harvest: tuple[int, list[int]] | None,
     layouts: dict[str, dict],
+    name: str = "",
 ) -> tuple[str, str]:
     elem, rank = peel_array(clr)
     ek = kind_from_clr(elem)
@@ -620,6 +631,8 @@ def classify_array(
     if ek in SCALAR_KINDS or ek == 12:
         return "array", ""
     if ek == 19:
+        if name in PLAYER_ITEM_ARRAY_FIELDS and elem == "Terraria.Item":
+            return "item_array", ""
         lay = layouts.get(elem)
         if lay and is_value_layout(lay) and n <= MAX_VALUE_ARRAY and lay.get("field_count", 0) > 0:
             return "value_array", ""
@@ -740,7 +753,7 @@ def plan_layout(
                     )
                 )
                 continue
-            mode, reason = classify_array(clr, hv, layouts)
+            mode, reason = classify_array(clr, hv, layouts, name)
             if mode == "array" and hv is not None:
                 elem, _rank = peel_array(clr)
                 ek = kind_from_clr(elem)
@@ -760,6 +773,22 @@ def plan_layout(
                     )
                 )
                 continue
+            if mode == "item_array" and hv is not None:
+                n, lens = hv
+                plan.members.append(Member(member_ident, "tr_tick_item_t", lens, path))
+                plan.binds.append(
+                    BindRow(
+                        section,
+                        name,
+                        None,
+                        "TSB_ITEM_LAYOUT",
+                        0,
+                        n,
+                        member_ident,
+                        idx,
+                    )
+                )
+                continue
             if mode == "value_array":
                 plan.unbound.append(
                     UnboundRow(wire, name, "array of value-type objects not flattened")
@@ -768,6 +797,23 @@ def plan_layout(
             plan.unbound.append(UnboundRow(wire, name, reason or "array not flattened"))
             continue
         if kind == 19:
+            if name in PLAYER_NESTED_ITEM_FIELDS and clr == "Terraria.Item":
+                plan.members.append(
+                    Member(member_ident, "tr_tick_item_t", [], path)
+                )
+                plan.binds.append(
+                    BindRow(
+                        section,
+                        name,
+                        None,
+                        "TSB_ITEM_LAYOUT",
+                        0,
+                        1,
+                        member_ident,
+                        idx,
+                    )
+                )
+                continue
             ok, reason = flattenable_object(clr, layouts, allow_world_flatten and depth == 0)
             if not ok:
                 plan.unbound.append(UnboundRow(wire, name, reason))
@@ -986,7 +1032,7 @@ def emit_files(
     used = set(world.used_nested)
     for p in (player, npc, proj, item):
         used |= p.used_nested
-    nested_order = topo_nested(nested_plans, used)
+    nested_order = topo_nested(nested_plans, used - {"Terraria.Item"})
 
     stats_lines = [
         "#define TR_TICK_SIM_WORLD_BOUND %d" % len(world.binds),
@@ -1050,8 +1096,8 @@ typedef struct { uint8_t pool; int32_t slot; } tr_tick_slot_t;
         "\n".join(stats_lines),
         helper,
         "\n".join(nested_txt),
-        struct_txt(world, "tr_tick_world_t"),
         struct_txt(item, "tr_tick_item_t"),
+        struct_txt(world, "tr_tick_world_t"),
         struct_txt(player, "tr_tick_player_t"),
         struct_txt(npc, "tr_tick_npc_t"),
         struct_txt(proj, "tr_tick_projectile_t"),
@@ -1117,7 +1163,8 @@ enum {
     TSB_SLOT = 30,
     TSB_ARRAY = 40,
     TSB_SEQ_COUNT = 41,
-    TSB_OBJECT_ARRAY = 42
+    TSB_OBJECT_ARRAY = 42,
+    TSB_ITEM_LAYOUT = 43
 };
 
 enum {

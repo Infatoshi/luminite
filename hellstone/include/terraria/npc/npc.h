@@ -152,6 +152,21 @@
 
 int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot);
 
+/* NPC.StrikeNPC HitInfo. Melee ItemCheck. Body lives in combat.c. */
+typedef struct {
+    int32_t source_damage;
+    int32_t damage;
+    int crit;
+    float knockback;
+    int32_t hit_direction;
+    int instant_kill;
+    int hide_combat_text;
+} tr_npc_hit_info_t;
+
+int tr_npc_strike_npc_hit(tr_tick_sim_t *sim, int32_t npc_slot,
+                          const tr_npc_hit_info_t *hit, int from_net,
+                          int no_player_interaction, int32_t *dmg_done);
+
 int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_npc_style0_supported_type(int32_t type);

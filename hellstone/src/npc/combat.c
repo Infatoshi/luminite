@@ -747,3 +747,31 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
     }
     return TR_TICK_OK;
 }
+
+int tr_npc_strike_npc_hit(tr_tick_sim_t *sim, int32_t npc_slot,
+                          const tr_npc_hit_info_t *hit, int from_net,
+                          int no_player_interaction, int32_t *dmg_done)
+{
+    tr_tick_npc_t *npc;
+    int rc;
+    int32_t dealt = 0;
+
+    /* NPC.StrikeNPC(HitInfo). Player.ItemCheck melee. Body is strike_npc. */
+    (void)from_net;
+    if (!sim || !hit)
+        return TR_TICK_ERR_ARG;
+    if (npc_slot < 0 || npc_slot >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "slot %d is out of range for npc", (int)npc_slot);
+    npc = &sim->npcs[npc_slot];
+    if (hit->instant_kill)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED StrikeNPC InstantKill NPC.cs:65726");
+    rc = strike_npc(sim, npc, hit->damage, hit->crit, hit->hit_direction,
+                    hit->knockback, no_player_interaction, &dealt);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (dmg_done)
+        *dmg_done = dealt;
+    return TR_TICK_OK;
+}
