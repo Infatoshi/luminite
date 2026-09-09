@@ -71,7 +71,7 @@ void tr_item_construct_new(tr_tick_item_t *it)
     it->eclipse_mothron_price = 625000;
 }
 
-static int item_apply_defaults(tr_tick_item_t *it, uint32_t id)
+int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
 {
     /* Item.SetDefaults dump. Item.cs 48324. Prefix(0) is a no-op. */
     memset(it, 0, sizeof(*it));
@@ -301,7 +301,7 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
     /* Item.cs 50531: Main.item[num] = new Item() then SetDefaults. */
     it = &sim->items[slot];
-    item_apply_defaults(it, (uint32_t)type);
+    tr_item_apply_defaults(it, (uint32_t)type);
     /* Item.Prefix Item.cs 1013. 0 is a no-op. -1 skips RNG when maxStack>1. */
     if (pfix != 0 && !(pfix == -1 && it->max_stack > 1)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

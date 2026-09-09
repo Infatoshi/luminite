@@ -1244,6 +1244,7 @@ typedef struct { uint8_t pool; int32_t slot; } tr_tick_slot_t;
         "\n".join(nested_txt),
         struct_txt(item, "tr_tick_item_t"),
         struct_txt(world, "tr_tick_world_t"),
+        struct_txt(item, "tr_tick_item_t"),
         struct_txt(player, "tr_tick_player_t"),
         struct_txt(npc, "tr_tick_npc_t"),
         struct_txt(proj, "tr_tick_projectile_t"),

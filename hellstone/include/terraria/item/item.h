@@ -28,6 +28,16 @@ int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 /* Item() field initializers. Item.cs 36-694. */
 void tr_item_construct_new(tr_tick_item_t *it);
 
+/* Item.SetDefaults from the generated table. Item.cs 48324. */
+int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id);
+
+/* Item.NewItem for coin types 71-74. DropMoney (NPC.cs 60760) splits
+ * platinum stacks above 999 before calling NewItem; NewItem itself
+ * assigns stack as-is (Item.cs 50543). */
+int tr_item_new_coin(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                     int32_t width, int32_t height, int32_t type,
+                     int32_t stack, int32_t *out_slot);
+
 /* Item.NewItem_Inner Item.cs 50475. pfix 0 is a no-op; pfix -1 skips
  * Prefix RNG when maxStack > 1. reverseLookup and the 400-slot overflow
  * eviction stay UNIMPLEMENTED. netMode 0 does not write noGrabDelay;

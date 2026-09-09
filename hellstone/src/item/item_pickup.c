@@ -4,6 +4,7 @@
  */
 
 #include "terraria/item/item.h"
+#include "terraria/player/player.h"
 
 #include "terraria/player_helper.h"
 #include "terraria/tables/item_sets.h"
@@ -408,14 +409,8 @@ static int recipe_find(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 static int do_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int i)
 {
-    /* Player.cs 32376. Fixtures keep coin stacks below 100. */
-    if (p->inventory[i].stack == 100
-        && (p->inventory[i].type == 71 || p->inventory[i].type == 72
-            || p->inventory[i].type == 73)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.DoCoins Player.cs:32376");
-    }
-    return TR_TICK_OK;
+    /* Player.cs 32376. Body lives in coins.c. */
+    return tr_player_do_coins(sim, p, i);
 }
 
 int tr_item_player_item_space(tr_tick_sim_t *sim, int32_t player_slot,
