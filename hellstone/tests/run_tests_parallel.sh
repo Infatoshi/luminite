@@ -323,6 +323,7 @@ cases=(
     "player_movement|hellstone|player_movement_test"
     "player_buffs|hellstone|player_buffs_test"
     "player_npc_collision|hellstone|player_npc_collision_test"
+    "player_grapple|hellstone|player_grapple_test"
     "item_update|hellstone|item_update_test"
     "update_world|hellstone|update_world_test"
     "projectile_update|hellstone|projectile_update_test"

@@ -145,7 +145,9 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"player.UpdateReleaseUseTile", "player.UpdateReleaseUseTile", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.UpdateAdvancedShadows", "player.UpdateAdvancedShadows", TR_TICK_SLOT_REQUIRED,
-     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL}
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
+    {"player.GrappleMovement", "player.GrappleMovement", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_grapple_movement}
 };
 
 const tr_tick_phase_info_t *tr_tick_phase_table(size_t *count)
