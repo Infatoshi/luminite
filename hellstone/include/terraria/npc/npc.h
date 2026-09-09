@@ -370,6 +370,8 @@ int tr_npc_style102_supported_type(int32_t type);
 
 int tr_npc_style103_supported_type(int32_t type);
 
+int tr_npc_style104_supported_type(int32_t type);
+
 
 int tr_npc_style105_supported_type(int32_t type);
 
@@ -591,6 +593,8 @@ int tr_npc_find_frame_style100(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style101(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style103(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style104(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_find_frame_style105(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
