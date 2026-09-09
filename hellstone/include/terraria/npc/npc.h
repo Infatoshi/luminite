@@ -104,6 +104,9 @@
  * aiStyle 121 Queen Slime (type 657). Lane npc_style122 owns
  * aiStyle 120 Empress of Light (type 636). Lane npc_style122 owns
  * aiStyle 122 Pirate's Curse (type 662). Lane npc_style125 owns
+ * aiStyle 119 angry dandelion (type 628). Lane npc_style122 owns
+ * aiStyle 122 Pirate's Curse (type 662). Lane npc_style123 owns
+ * aiStyle 123 Deerclops (type 668). Lane npc_style125 owns
  * aiStyle 125 clumsy slime balloon (type 686).
  * Unknown type or aiStyle fail closed.
  */
@@ -319,6 +322,8 @@ int tr_npc_style120_supported_type(int32_t type);
 
 int tr_npc_style122_supported_type(int32_t type);
 
+int tr_npc_style123_supported_type(int32_t type);
+
 int tr_npc_style125_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
@@ -509,6 +514,8 @@ int tr_npc_find_frame_style121(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style120(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style122(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_find_frame_style123(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 

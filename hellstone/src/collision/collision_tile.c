@@ -561,6 +561,58 @@ int tr_collision_solid_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
     return 0;
 }
 
+int tr_collision_solid_collision_top(tr_collision_ctx_t *ctx, tr_vec2_t pos,
+                                     int32_t width, int32_t height, int accept_top)
+{
+    int32_t value;
+    int32_t value2;
+    int32_t value3;
+    int32_t value4;
+    int32_t num;
+    int32_t i;
+    int32_t j;
+    float fw = (float)width;
+    float fh = (float)height;
+
+    /* Collision.SolidCollision 4-arg. Collision.cs 1871-1908. */
+    value = f32_to_i32(pos.x / 16.0f) - 1;
+    value2 = f32_to_i32((pos.x + fw) / 16.0f) + 2;
+    value3 = f32_to_i32(pos.y / 16.0f) - 1;
+    value4 = f32_to_i32((pos.y + fh) / 16.0f) + 2;
+    num = cs_clamp_i32(value, 0, ctx->max_tiles_x - 1);
+    value2 = cs_clamp_i32(value2, 0, ctx->max_tiles_x - 1);
+    value3 = cs_clamp_i32(value3, 0, ctx->max_tiles_y - 1);
+    value4 = cs_clamp_i32(value4, 0, ctx->max_tiles_y - 1);
+    for (i = num; i < value2; i++) {
+        for (j = value3; j < value4; j++) {
+            int32_t type;
+            float vx;
+            float vy;
+            int32_t num2;
+            int flag;
+
+            if (!tile_in(ctx, i, j) || !tile_active(ctx, i, j) || tile_actuated(ctx, i, j))
+                continue;
+            type = (int32_t)tile_type(ctx, i, j);
+            flag = tbl_solid(type) && !tbl_solid_top(type);
+            if (accept_top)
+                flag = flag || (tbl_solid_top(type) && tile_frame_y(ctx, i, j) == 0);
+            if (!flag)
+                continue;
+            vx = (float)(i * 16);
+            vy = (float)(j * 16);
+            num2 = 16;
+            if (tile_half(ctx, i, j)) {
+                vy += 8.0f;
+                num2 -= 8;
+            }
+            if (pos.x + fw > vx && pos.x < vx + 16.0f && pos.y + fh > vy && pos.y < vy + (float)num2)
+                return 1;
+        }
+    }
+    return 0;
+}
+
 int tr_collision_wet_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                int32_t width, int32_t height)
 {

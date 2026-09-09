@@ -58,6 +58,11 @@ tr_vec2_t tr_collision_advanced_tile_collision(tr_collision_ctx_t *ctx, tr_vec2_
 int tr_collision_solid_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                  int32_t width, int32_t height);
 
+/* Collision.SolidCollision(Position, Width, Height, acceptTopSurfaces).
+ * Collision.cs 1871-1908. Platforms with frameY == 0 count when accept_top. */
+int tr_collision_solid_collision_top(tr_collision_ctx_t *ctx, tr_vec2_t pos,
+                                     int32_t width, int32_t height, int accept_top);
+
 tr_vec4_t tr_collision_slope_collision(tr_collision_ctx_t *ctx, tr_vec2_t pos,
                                        tr_vec2_t vel, int32_t width, int32_t height,
                                        float gravity, int fall);
