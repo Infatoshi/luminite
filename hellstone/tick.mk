@@ -24,7 +24,7 @@ TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/check_3x2.c src/worldgen/grow_tree.c \
 	src/worldgen/minecart_track.c src/worldgen/worldgen_water_plants.c \
 	src/worldgen/worldgen_convert.c
-NPC_TICK_SRCS := src/npc/npc_update.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
+NPC_TICK_SRCS := src/npc/npc_update.c src/npc/buffs.c src/npc/ai_style_000.c src/npc/ai_style_001.c src/npc/ai_style_002.c \
 	src/npc/ai_style_004.c \
 	src/npc/ai_style_003.c src/npc/ai_style_005.c src/npc/ai_style_006.c \
 	src/npc/ai_style_007.c src/npc/ai_style_008.c src/npc/ai_style_009.c \
@@ -267,6 +267,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-wings.mk
 -include tick/player-mounts.mk
 -include tick/player-minion-target.mk
+-include tick/npc-buffs.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk

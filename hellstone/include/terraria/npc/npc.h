@@ -166,6 +166,15 @@ typedef struct {
 int tr_npc_strike_npc_hit(tr_tick_sim_t *sim, int32_t npc_slot,
                           const tr_npc_hit_info_t *hit, int from_net,
                           int no_player_interaction, int32_t *dmg_done);
+/* NPC buff block. Lane npc-buffs owns hellstone/src/npc/buffs.c. */
+void tr_npc_buff_flags_reset(tr_tick_npc_t *npc);
+int tr_npc_buff_set_flags(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int lower_buff_time);
+int tr_npc_buff_clear_expired(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_add_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type,
+                    int32_t time, int quiet);
+int tr_npc_del_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t buff_index);
 
 int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot);
 

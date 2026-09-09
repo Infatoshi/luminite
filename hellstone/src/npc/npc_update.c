@@ -847,107 +847,6 @@ int tr_npc_find_frame_style65(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static void buff_flags_reset(tr_tick_npc_t *npc)
-{
-    /* UpdateNPC_BuffFlagsReset. NPC.cs 75119-75151. */
-    npc->life_regen = 0;
-    npc->soul_drain = 0;
-    npc->poisoned = 0;
-    npc->venom = 0;
-    npc->shadow_flame = 0;
-    npc->on_fire = 0;
-    npc->midas = 0;
-    npc->ichor = 0;
-    npc->on_frost_burn = 0;
-    npc->on_frost_burn2 = 0;
-    npc->on_fire2 = 0;
-    npc->on_fire3 = 0;
-    npc->confused = 0;
-    npc->love_struck = 0;
-    npc->dryad_ward = 0;
-    npc->stinky = 0;
-    npc->dripping = 0;
-    npc->dripping_slime = 0;
-    npc->dripping_sparkle_slime = 0;
-    npc->daybreak = 0;
-    npc->javelined = 0;
-    npc->tentacle_spiked = 0;
-    npc->blood_butchered = 0;
-    npc->celled = 0;
-    npc->dryad_bane = 0;
-    npc->betsys_curse = 0;
-    npc->oiled = 0;
-    npc->marked_by_scythe_whip = 0;
-    npc->shimmering = 0;
-    npc->life_regen_expected_loss_per_second = -1;
-}
-
-static int buff_set_flags(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    int i;
-    /* UpdateNPC_BuffSetFlags. NPC.cs 75016-75116. */
-    for (i = 0; i < 20; i++) {
-        if (npc->buff_type[i] <= 0 || npc->buff_time[i] <= 0)
-            continue;
-        npc->buff_time[i]--;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC buff apply NPC.cs 75021");
-    }
-    return TR_TICK_OK;
-}
-
-static int buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    /* UpdateNPC_BuffApplyDOTs. NPC.cs 74680-74965. No buffs: lifeRegen stays 0. */
-    if (npc->dont_take_damage)
-        return TR_TICK_OK;
-    if (npc->poisoned || npc->on_fire || npc->on_fire2 || npc->on_fire3
-        || npc->on_frost_burn || npc->on_frost_burn2 || npc->venom
-        || npc->shadow_flame || npc->soul_drain || npc->daybreak
-        || npc->oiled || npc->betsys_curse) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC buff DOT NPC.cs 74686");
-    }
-    npc->life_regen_count += npc->life_regen;
-    while (npc->life_regen_count >= 120) {
-        npc->life_regen_count -= 120;
-        if (!npc->immortal) {
-            if (npc->life < npc->life_max)
-                npc->life++;
-            if (npc->life > npc->life_max)
-                npc->life = npc->life_max;
-        }
-    }
-    while (npc->life_regen_count <= -120) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC negative lifeRegen NPC.cs 74945");
-    }
-    return TR_TICK_OK;
-}
-
-static int buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    /* UpdateNPC_BuffApplyVFX. NPC.cs 74322. */
-    if (!npc->can_display_buffs)
-        return TR_TICK_OK;
-    npc->position.x += npc->net_offset.x;
-    npc->position.y += npc->net_offset.y;
-    if (npc->marked_by_scythe_whip || npc->poisoned || npc->venom || npc->shadow_flame
-        || npc->on_fire || npc->on_fire3 || npc->daybreak || npc->betsys_curse
-        || npc->oiled || npc->dryad_ward || npc->dryad_bane || npc->love_struck
-        || npc->stinky || npc->dripping || npc->dripping_slime
-        || npc->dripping_sparkle_slime) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC buff VFX RNG NPC.cs 74328");
-    }
-    npc->position.x -= npc->net_offset.x;
-    npc->position.y -= npc->net_offset.y;
-    (void)sim;
-    return TR_TICK_OK;
-}
-
 static void update_gravity(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                            float *gravity, float *max_fall)
 {
@@ -1414,17 +1313,19 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
                                 "unimplemented client section load NPC.cs 73717");
     }
 
-    buff_flags_reset(npc);
+    tr_npc_buff_flags_reset(npc);
     update_gravity(sim, npc, &gravity, &max_fall);
-    rc = buff_set_flags(sim, npc);
+    rc = tr_npc_buff_set_flags(sim, npc, 1);
     if (rc != TR_TICK_OK) return rc;
     if (npc->soul_drain) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdateNPC_SoulDrainDebuff NPC.cs 74197");
     }
-    rc = buff_apply_dots(sim, npc);
+    rc = tr_npc_buff_clear_expired(sim, npc);
     if (rc != TR_TICK_OK) return rc;
-    rc = buff_apply_vfx(sim, npc);
+    rc = tr_npc_buff_apply_dots(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    rc = tr_npc_buff_apply_vfx(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     if (sim->world.net_mode != 1 && sim->world.blood_moon) {
         int32_t t = npc->type;
