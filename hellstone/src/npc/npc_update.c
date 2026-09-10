@@ -558,10 +558,34 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int town_shooting_frame(int32_t type, float circle_y)
+{
+    /* NPC.GetShootingFrame. NPC.cs 50352-50376. */
+    int32_t n = -4;
+    if (circle_y < -0.3f)
+        n = 1;
+    if (circle_y < -0.1f)
+        n = 0;
+    if (circle_y > 0.1f)
+        n = 2;
+    if (circle_y > 0.3f)
+        n = 3;
+    if (type == 228 || type == 229 || type == 209 || type == 22 || type == 368) {
+        if (n == -4)
+            n = 1;
+        if (circle_y >= -0.1f)
+            n++;
+    }
+    return n;
+}
+
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
+    int32_t type;
+    int32_t num237;
     /* VanillaFindFrame type 37 idle. NPC.cs 52073 and 52794-52817.
+     * Types 19/22 are the town-attack lane (Guide, Arms Dealer).
      * Types 107/108/124 share the standing idle path after AI_000 Transform.
      * dedServ keeps frame height 1. NPC.cs 50537-50544. */
     npc->position.x += npc->net_offset.x;
@@ -572,8 +596,9 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    if (npc->type != 37 && npc->type != 107 && npc->type != 108
-        && npc->type != 124) {
+    type = npc->type;
+    if (type != 37 && type != 19 && type != 22 && type != 107 && type != 108
+        && type != 124) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -581,8 +606,9 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     if (npc->velocity.y != 0.0f) {
         /* Airborne town frames. NPC.cs 52884-52928. Town slimes stay
-         * fail-closed. Types 107/108/124 take the else branch. */
-        if (npc->type != 107 && npc->type != 108 && npc->type != 124) {
+         * fail-closed. Types 19/22/107/108/124 take the else branch. */
+        if (type != 19 && type != 22 && type != 107 && type != 108
+            && type != 124) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -599,7 +625,27 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->sprite_direction = 1;
     if (npc->direction == -1)
         npc->sprite_direction = -1;
-    if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f) {
+    num237 = tr_npc_sets_main_npc_frame_count(type)
+        - tr_npc_sets_attack_frame_count(type);
+    if (npc->ai[0] == 12.0f) {
+        /* Shooting frames. NPC.cs 52550-52560. */
+        int32_t num262;
+        int32_t num17;
+        int32_t num263;
+        npc->frame_counter += 1.0;
+        num262 = npc->frame.y / num;
+        num17 = num262 - num237;
+        if ((uint32_t)num17 > 4u && num262 != 0) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        }
+        num263 = num237 + town_shooting_frame(type, npc->ai[2]);
+        npc->frame.y = num * num263;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
+    if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f && npc->ai[0] != 2.0f) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -2065,6 +2111,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style6_supported_type(npc->type) && npc->ai_style == 6)
         return update_inner(sim, npc, slot);
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_town_attack_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_style8_supported_type(npc->type) && npc->ai_style == 8)
         return update_inner(sim, npc, slot);

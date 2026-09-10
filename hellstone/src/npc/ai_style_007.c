@@ -88,11 +88,6 @@ static float npc_center_x(const tr_tick_npc_t *npc)
     return npc->position.x + (float)(npc->width / 2);
 }
 
-static float npc_center_y(const tr_tick_npc_t *npc)
-{
-    return npc->position.y + (float)(npc->height / 2);
-}
-
 static int in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     return tr_worldgen_in_world(x, y, 0, sim->world.max_tiles_x,
@@ -107,12 +102,13 @@ static int is_like_town(const tr_tick_npc_t *npc)
 }
 
 /* Player.talkNPC is schema-skipped (compiler-generated backing field).
- * Restore without SetDefaults leaves the int at 0, so an active player
- * talks to slot 0. Matches this fixture. */
-static int32_t player_talk_npc(const tr_tick_player_t *pl)
+ * GetUninitializedObject restore leaves the int at 0. tick_accept may
+ * override sim->player_talk_npc[i] from talk_npc. */
+static int32_t player_talk_npc(const tr_tick_sim_t *sim, int32_t i)
 {
-    (void)pl;
-    return 0;
+    if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
+        return 0;
+    return sim->player_talk_npc[i];
 }
 
 static int expert_mode(const tr_tick_sim_t *sim)
@@ -250,7 +246,7 @@ static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
-static int apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+static int apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float *out_num2)
 {
     float num2 = 1.0f;
     /* NPC.cs 39977-39982. */
@@ -261,8 +257,11 @@ static int apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     else
         npc->defense = npc->dryad_ward ? (npc->def_defense + 6) : npc->def_defense;
 
-    if (!is_like_town(npc))
+    if (!is_like_town(npc)) {
+        if (out_num2)
+            *out_num2 = num2;
         return TR_TICK_OK;
+    }
 
     if (sim->world.npc_combat_book_was_used) {
         num2 += 0.2f;
@@ -324,33 +323,8 @@ static int apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num2 += 0.15f;
         npc->defense += 8;
     }
-    (void)num2;
-    return TR_TICK_OK;
-}
-
-static int danger_scan(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num8,
-                       int *flag13)
-{
-    int32_t m;
-    int32_t n;
-    *flag13 = 0;
-    n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
-    for (m = 0; m < n && m < 200; m++) {
-        tr_tick_npc_t *other = &sim->npcs[m];
-        float dx;
-        float dy;
-        float dist;
-        if (!other->active || other->friendly || other->damage <= 0)
-            continue;
-        dx = npc_center_x(other) - npc_center_x(npc);
-        dy = npc_center_y(other) - npc_center_y(npc);
-        dist = sqrtf(dx * dx + dy * dy);
-        if (dist >= num8)
-            continue;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 hostile nearby NPC.cs 40343");
-    }
+    if (out_num2)
+        *out_num2 = num2;
     return TR_TICK_OK;
 }
 
@@ -369,14 +343,20 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int flag8;
     int flag9;
     int flag13 = 0;
+    int flag14 = 0;
     int rc;
     int32_t type;
+    int32_t num = 300;
     int32_t num6;
     int32_t num7;
+    int32_t num11 = 0;
+    int32_t num12 = -1;
+    int32_t num13 = -1;
     int32_t floor_x = 0;
     int32_t floor_y = 0;
     int32_t j;
     int32_t pn;
+    float num2 = 1.0f;
     float num8;
 
     if (!sim || !npc)
@@ -384,9 +364,11 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_007 has no checkpoint");
     type = npc->type;
-    if (type != 37 && type != 22)
+    if (type != 37 && !tr_npc_town_attack_supported_type(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
+    if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))
+        num = 0;
 
     flag = sim->world.raining ? 1 : 0;
     if (!sim->world.day_time)
@@ -402,7 +384,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             (npc->town_npc_variation_index == 1
              && tr_npc_sets_shimmer_town_transform(type)) ? 1u : 0u;
 
-    rc = apply_defense(sim, npc);
+    rc = apply_defense(sim, npc, &num2);
     if (rc != TR_TICK_OK) return rc;
 
     if (type == 142 && sim->world.net_mode != 1 && !sim->world.x_mas)
@@ -443,7 +425,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         for (j = 0; j < pn && j < 255; j++) {
             tr_tick_player_t *pl = &sim->players[j];
             if (!pl->active) continue;
-            if (player_talk_npc(pl) != npc->who_am_i) continue;
+            if (player_talk_npc(sim, j) != npc->who_am_i) continue;
             flag3 = 1;
             if (npc->ai[0] != 0.0f)
                 npc->net_update = 1;
@@ -496,11 +478,9 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num8 = (float)tr_npc_sets_danger_detect_range(type);
 
     if (!flag6 && sim->world.net_mode != 1 && !flag3) {
-        rc = danger_scan(sim, npc, num8, &flag13);
+        rc = tr_npc_ai_007_search_hostiles(sim, npc, num8, &flag13, &flag14,
+                                           &num11, &num12, &num13);
         if (rc != TR_TICK_OK) return rc;
-        if (flag13)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_007 flee from danger NPC.cs 40378");
     }
 
     if (npc->ai[0] == 0.0f) {
@@ -591,6 +571,11 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->net_update = 1;
             }
         }
+    } else if (npc->ai[0] == 10.0f || npc->ai[0] == 12.0f || npc->ai[0] == 13.0f
+               || npc->ai[0] == 14.0f || npc->ai[0] == 15.0f) {
+        rc = tr_npc_ai_007_attack_state(sim, npc, num2, flag13, num11, num12,
+                                        num13);
+        if (rc != TR_TICK_OK) return rc;
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 ai[0]=%g NPC.cs 40565",
@@ -604,9 +589,9 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 frog/goldfish wet NPC.cs 41816");
 
-    if (sim->world.net_mode != 1 && is_like_town(npc) && !flag3)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 social/attack RNG NPC.cs 41847");
+    rc = tr_npc_ai_007_social_attack(sim, npc, flag3, flag13, flag14, num,
+                                     num11, num12, num13);
+    if (rc != TR_TICK_OK) return rc;
 
     if (type == 681 || type == 683 || type == 687)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

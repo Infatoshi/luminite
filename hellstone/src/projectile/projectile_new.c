@@ -61,9 +61,10 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443.
      * Player.UpdateBuffs bunny pet re-summon is type 111. Player.cs 9275. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
-     * Type 1 is Wooden Arrow from Player.ItemCheck_Shoot (bow).
+     * Type 1 is Wooden Arrow from Player.ItemCheck_Shoot (bow) and the
+     * Guide wooden arrow. NPC.cs 41295 / 41440.
      * Type 14 is the musket-ball ammo Xenopopper fires when localAI[0] is 14,
-     * and Flintlock Pistol ammo.
+     * Flintlock Pistol ammo, and the Arms Dealer flintlock shot. NPC.cs 41217.
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;

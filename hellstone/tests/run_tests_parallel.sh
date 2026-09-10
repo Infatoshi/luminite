@@ -203,6 +203,7 @@ cases=(
     "npc_style5|hellstone|npc_style5_test"
     "npc_style6|hellstone|npc_style6_test"
     "npc_style7|hellstone|npc_style7_test"
+    "npc_town_attack|hellstone|npc_town_attack_test"
     "npc_style8|hellstone|npc_style8_test"
     "npc_style9|hellstone|npc_style9_test"
     "npc_style10|hellstone|npc_style10_test"

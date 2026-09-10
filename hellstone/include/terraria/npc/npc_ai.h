@@ -153,6 +153,22 @@ int tr_npc_style7_supported_type(int32_t type);
 
 int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+/* Town NPC combat. hellstone/src/npc/town_attack.c. NPC.cs 40334-42150. */
+int tr_npc_town_attack_supported_type(int32_t type);
+
+int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                  float danger_range, int *flag13, int *flag14,
+                                  int32_t *num11, int32_t *num12, int32_t *num13);
+
+int tr_npc_ai_007_attack_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                               float num2, int flag13, int32_t num11,
+                               int32_t num12, int32_t num13);
+
+int tr_npc_ai_007_social_attack(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                int flag3, int flag13, int flag14,
+                                int32_t sit_chance, int32_t num11,
+                                int32_t num12, int32_t num13);
+
 int tr_npc_style8_supported_type(int32_t type);
 
 int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
