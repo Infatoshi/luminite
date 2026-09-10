@@ -437,6 +437,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 
 -include tick/item-update.mk
 -include tick/item-prefix.mk
+-include tick/item-monster-pickup-despawn.mk
 -include tick/npc-death-loot.mk
 -include tick/npc-death-events.mk
 -include tick/npc-drop-money-banners.mk

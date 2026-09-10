@@ -77,6 +77,9 @@ int main(void)
     check(!tr_item_sets_is_lava_immune_regardless_of_rarity(2), "dirt burns");
     check(!tr_item_sets_is_lava_immune_regardless_of_rarity(23), "gel burns");
     check(!tr_item_sets_item_no_gravity(2), "dirt has gravity");
+    check(tr_item_sets_item_no_gravity(3456), "solar fragment no gravity");
+    check(tr_item_is_a_coin(72), "silver coin");
+    check(tr_item_sets_shimmer_transform_to_item(12) > 0, "copper ore shimmers");
     check(!tr_item_sets_nebula_pickup(2), "dirt not nebula");
     check_i32(tr_item_sets_item_spawn_decay_speed(2), 1, "dirt decay 1");
 

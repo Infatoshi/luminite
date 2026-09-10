@@ -10,17 +10,42 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
+#include "terraria/world.h"
 
 #include <math.h>
 #include <stdint.h>
 #include <string.h>
 
+#ifndef TR_STATE_HALF_BLOCK
+#define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)
+#define TR_STATE_SLOPE_SHIFT 25
+#define TR_STATE_SLOPE_MASK  UINT32_C(0x0e000000)
+#endif
+
 #define REQ(expr, msg) do { \
     if (!(expr)) return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "%s", (msg)); \
 } while (0)
+
+static int rect_intersects(int32_t x1, int32_t y1, int32_t w1, int32_t h1,
+                           int32_t x2, int32_t y2, int32_t w2, int32_t h2);
+static int money_ping_dummy(tr_tick_sim_t *sim);
+static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type);
+static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim);
+static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
+                              uint32_t site);
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
+static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y);
+static int aabb_v_line2(float ax, float ay, float aw, float ah,
+                        float x0, float y0, float x1, float y1);
+static int i32_sign(int32_t v);
+static int tile_shimmer_liquid(const tr_world_t *w, int32_t x, int32_t y);
+static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it);
 
 enum { TR_ITEM_MAX = 400 };
 
@@ -266,19 +291,64 @@ int tr_item_try_combining_into_nearby(tr_tick_sim_t *sim, int32_t i)
 static int despawn_if(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_item_t *it = &sim->items[i];
-    /* Item.cs 49475-49521. Dust/gore consume Main.rand. */
+    int k;
+    int rc;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+
+    /* Item.cs 49475-49521. NewDust culls off-screen. Gore.NewGore runs. */
     if (it->type == 75 && sim->world.day_time && !sim->world.remix_world
         && !it->shimmered && !it->being_grabbed) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.DespawnIfMeetingConditions type 75 Item.cs:49477");
+        for (k = 0; k < 3; k++) {
+            int32_t gtype = tr_rng_next_range(&sim->main_rand, 16, 18, 49483u);
+            rc = gore_new(sim, it->position.x, it->position.y,
+                          it->velocity.x, it->velocity.y, gtype);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        it->active = 0;
+        it->type = 0;
+        it->stack = 0;
     }
     if (it->type == 4143 && it->time_since_item_spawned > 300) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.DespawnIfMeetingConditions type 4143 Item.cs:49493");
+        for (k = 0; k < 20; k++) {
+            /* Color.Lerp argument is evaluated before the culled NewDust. */
+            (void)tr_rng_next_double(&sim->main_rand, 49495u);
+        }
+        it->active = 0;
+        it->type = 0;
+        it->stack = 0;
     }
-    if (it->type == 3822) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.DespawnIfMeetingConditions type 3822 Item.cs:49505");
+    if (it->type == 3822 && !sim->world.dd2_event_ongoing) {
+        int32_t num = tr_rng_next_range(&sim->main_rand, 18, 24, 49506u);
+        float cx = it->position.x + (float)(it->width / 2);
+        float cy = it->position.y + (float)(it->height / 2);
+        slot = dust_dummy(sim);
+        if (!slot)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000] missing Item.cs 49508");
+        for (k = 0; k < num; k++) {
+            f = ck_obj_field(slot, "velocity");
+            if (f && f->kind == TR_CK_KIND_VEC2) {
+                f->u.vec2.x *= 8.0f;
+                f->u.vec2.y *= 8.0f;
+                f->u.vec2.y -= 1.0f;
+            }
+            f = ck_obj_field(slot, "position");
+            if (f && f->kind == TR_CK_KIND_VEC2) {
+                f->u.vec2.x = (f->u.vec2.x + cx) * 0.5f;
+                f->u.vec2.y = (f->u.vec2.y + cy) * 0.5f;
+            }
+            f = ck_obj_field(slot, "noGravity");
+            if (f && f->kind == TR_CK_KIND_BOOL)
+                f->b = 1u;
+            f = ck_obj_field(slot, "noLight");
+            if (f && f->kind == TR_CK_KIND_BOOL)
+                f->b = 1u;
+        }
+        it->active = 0;
+        it->type = 0;
+        it->stack = 0;
     }
     return TR_TICK_OK;
 }
@@ -286,27 +356,117 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
 static int monsters_special(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_item_t *it = &sim->items[i];
-    /* Item.cs 49871-49882. Copper slime conversion. */
-    if (it->type == 89 || it->type == 3507) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.GetPickedUpByMonsters_Special Item.cs:49876");
+    int flag = 0;
+    int32_t j;
+    int32_t n;
+    int32_t ix, iy, iw, ih;
+
+    /* Item.cs 49871-49899. Copper helmet conversion. */
+    if ((it->type == 89 || it->type == 3507)
+        && !sim->world.npc_unlocked_slime_copper_spawn)
+        flag = 1;
+    if (!flag)
+        return TR_TICK_OK;
+    ix = tr_f32_to_i32(it->position.x);
+    iy = tr_f32_to_i32(it->position.y);
+    iw = it->width;
+    ih = it->height;
+    n = sim->npc_count;
+    if (n > 200)
+        n = 200;
+    for (j = 0; j < n; j++) {
+        tr_tick_npc_t *npc = &sim->npcs[j];
+        if (!npc->active || !flag || npc->type < 0)
+            continue;
+        if (!tr_npc_sets_can_convert_into_copper_slime_town_npc(npc->type))
+            continue;
+        if (rect_intersects(ix, iy, iw, ih,
+                            tr_f32_to_i32(npc->position.x),
+                            tr_f32_to_i32(npc->position.y),
+                            npc->width, npc->height)) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented NPC.TransformCopperSlime Item.cs:49890");
+        }
     }
     return TR_TICK_OK;
 }
 
 static int monsters_money(tr_tick_sim_t *sim, int32_t i)
 {
+    tr_tick_item_t *it = &sim->items[i];
     int32_t j;
     int32_t n;
-    (void)i;
+    int32_t ix, iy, iw, ih;
+
+    ix = tr_f32_to_i32(it->position.x);
+    iy = tr_f32_to_i32(it->position.y);
+    iw = it->width;
+    ih = it->height;
     n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP)
-        n = TR_TICK_SIM_NPC_CAP;
+    if (n > 200)
+        n = 200;
     for (j = 0; j < n; j++) {
-        if (sim->npcs[j].active) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.GetPickedUpByMonsters_Money Item.cs:49902");
+        tr_tick_npc_t *npc = &sim->npcs[j];
+        float num;
+        float num2;
+        float num3;
+        int32_t num4;
+        float num5;
+        int32_t num6;
+        int32_t num7;
+        int rc;
+
+        if (!npc->active || npc->life_max <= 5 || npc->friendly
+            || npc->immortal || npc->dont_take_damage
+            || tr_npc_sets_cant_take_lunch_money(npc->type))
+            continue;
+        num = (float)it->stack;
+        num2 = 1.0f;
+        if (it->type == 72)
+            num2 = 100.0f;
+        if (it->type == 73)
+            num2 = 10000.0f;
+        if (it->type == 74)
+            num2 = 1000000.0f;
+        num *= num2;
+        num3 = (float)npc->extra_value;
+        num4 = npc->real_life;
+        if (num4 >= 0 && num4 < n && sim->npcs[num4].active)
+            num3 = (float)sim->npcs[num4].extra_value;
+        else
+            num4 = -1;
+        if (!(num3 < num) || !(num3 + num < 999000000.0f))
+            continue;
+        if (!rect_intersects(ix, iy, iw, ih,
+                             tr_f32_to_i32(npc->position.x),
+                             tr_f32_to_i32(npc->position.y),
+                             npc->width, npc->height))
+            continue;
+        num5 = (float)tr_rng_next_range(&sim->main_rand, 50, 76, 49934u) * 0.01f;
+        if (it->type == 71)
+            num5 += (float)tr_rng_next_max(&sim->main_rand, 51, 49936u) * 0.01f;
+        if (it->type == 72)
+            num5 += (float)tr_rng_next_max(&sim->main_rand, 26, 49939u) * 0.01f;
+        if (num5 > 1.0f)
+            num5 = 1.0f;
+        num6 = (int32_t)((float)it->stack * num5);
+        if (num6 < 1)
+            num6 = 1;
+        if (num6 > it->stack)
+            num6 = it->stack;
+        it->stack -= num6;
+        num7 = (int32_t)((float)num6 * num2);
+        npc->extra_value += num7;
+        if (sim->world.net_mode == 0) {
+            rc = money_ping_dummy(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
+        if (it->stack <= 0) {
+            set_defaults_zero(sim, it);
+            it->active = 0;
+        }
+        (void)num4;
     }
     return TR_TICK_OK;
 }
@@ -328,6 +488,652 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
             return &sec->fields[i].value;
     }
     return NULL;
+}
+
+static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+    if (!sec || !name)
+        return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_BOOL)
+        return -1;
+    f->b = v ? 1u : 0u;
+    return 0;
+}
+
+static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_I32)
+        return -1;
+    f->u.i32 = v;
+    return 0;
+}
+
+static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
+        return -1;
+    if (f->kind == TR_CK_KIND_U8)
+        f->u8v = v;
+    else
+        f->i8v = (int8_t)v;
+    return 0;
+}
+
+static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_F32)
+        return -1;
+    f->u.f32 = v;
+    return 0;
+}
+
+static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+    if (!f || f->kind != TR_CK_KIND_VEC2)
+        return -1;
+    f->u.vec2.x = x;
+    f->u.vec2.y = y;
+    return 0;
+}
+
+static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
+                        uint8_t a)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, "color");
+    if (!f || f->kind != TR_CK_KIND_COLOR)
+        return -1;
+    f->u.color.r = r;
+    f->u.color.g = g;
+    f->u.color.b = b;
+    f->u.color.a = a;
+    return 0;
+}
+
+static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *dusts;
+
+    if (!sim->ck)
+        return NULL;
+    dusts = ck_named(&sim->ck->bin_section[3], "Main.dust");
+    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        || dusts->n < 6001 || !dusts->u.seq.items)
+        return NULL;
+    return &dusts->u.seq.items[6000];
+}
+
+static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
+                              uint32_t site)
+{
+    int32_t pick;
+
+    pick = tr_rng_next_max(&sim->main_rand, 6, site);
+    switch (pick) {
+    case 0:
+        return ck_set_color(slot, 255, 255, 210, 255);
+    case 1:
+        return ck_set_color(slot, 190, 245, 255, 255);
+    case 2:
+        return ck_set_color(slot, 255, 150, 255, 255);
+    default:
+        return ck_set_color(slot, 190, 175, 255, 255);
+    }
+}
+
+static int i32_sign(int32_t v)
+{
+    if (v > 0)
+        return 1;
+    if (v < 0)
+        return -1;
+    return 0;
+}
+
+static int rect_intersects(int32_t x1, int32_t y1, int32_t w1, int32_t h1,
+                           int32_t x2, int32_t y2, int32_t w2, int32_t h2)
+{
+    return x1 < x2 + w2 && x1 + w1 > x2 && y1 < y2 + h2 && y1 + h1 > y2;
+}
+
+static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && x >= 0 && y >= 0 && x < w->width && y < w->height;
+}
+
+static int tile_shimmer_liquid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    size_t id;
+
+    if (!tile_in_world(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (w->liquid[id].amount <= 0)
+        return 0;
+    return (w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == 3;
+}
+
+static int32_t shimmer_equiv_type(int32_t type)
+{
+    int32_t eq;
+
+    eq = tr_item_sets_shimmer_counts_as_item(type);
+    if (eq != -1)
+        return eq;
+    return type;
+}
+
+static int set_defaults_keep_pose(tr_tick_sim_t *sim, tr_tick_item_t *it,
+                                  uint32_t id)
+{
+    tr_tick_vec2_t pos;
+    tr_tick_vec2_t vel;
+    int32_t who;
+    uint8_t new_and_shiny;
+    int32_t no_grab;
+    int32_t spawned;
+    int rc;
+
+    /* ResetStats does not clear position, velocity, whoAmI, or newAndShiny. */
+    pos = it->position;
+    vel = it->velocity;
+    who = it->who_am_i;
+    new_and_shiny = it->new_and_shiny;
+    no_grab = it->no_grab_delay;
+    spawned = it->time_since_item_spawned;
+    rc = tr_item_apply_defaults(it, id);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it->position = pos;
+    it->velocity = vel;
+    it->who_am_i = who;
+    it->new_and_shiny = new_and_shiny;
+    it->no_grab_delay = no_grab;
+    it->time_since_item_spawned = spawned;
+    if (sim->world.net_mode == 1 || sim->world.net_mode == 2)
+        it->player_index_the_item_is_reserved_for = 255;
+    else
+        it->player_index_the_item_is_reserved_for = sim->world.my_player;
+    return TR_TICK_OK;
+}
+
+static int can_shimmer(tr_tick_sim_t *sim, const tr_tick_item_t *it)
+{
+    int32_t eq;
+
+    eq = shimmer_equiv_type(it->type);
+    /* ShimmerTransforms.IsItemTransformLocked Item.cs 48953. PostSkeletron
+     * / PostGolem recipe sets are unbound; a decraft recipe is fail-closed. */
+    if (tr_item_sets_crafting_recipe_indices_count(eq) > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.CanShimmer IsItemTransformLocked Item.cs:48953");
+    }
+    if ((it->type == 1326 || it->type == 779 || it->type == 3031
+         || it->type == 5364) && sim->world.npc_downed_moonlord) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.CanShimmer moonlord Item.cs:48957");
+    }
+    if (it->type == 4986 && !sim->world.npc_unlocked_slime_rainbow_spawn) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.CanShimmer type 4986 Item.cs:48960");
+    }
+    if (it->type == 3461 || it->create_tile == 139) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.CanShimmer music box Item.cs:48963");
+    }
+    if (tr_item_sets_shimmer_transform_to_item(eq) > 0)
+        return 1;
+    if (tr_item_sets_coin_luck_value(it->type) > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.CanShimmer coin luck Item.cs:48966");
+    }
+    if (it->make_npc > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.CanShimmer makeNPC Item.cs:48967");
+    }
+    return 0;
+}
+
+static int shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
+{
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+    int i;
+
+    /* Item.ShimmerEffect Item.cs 49263. PlaySound skipped under dedServ.
+     * NewDust culls off-screen; dummy slot 6000 still takes scale and color. */
+    (void)cx;
+    (void)cy;
+    slot = dust_dummy(sim);
+    if (!slot)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] missing for ShimmerEffect Item.cs 49267");
+    for (i = 0; i < 20; i++) {
+        f = ck_obj_field(slot, "scale");
+        if (f && f->kind == TR_CK_KIND_F32)
+            f->u.f32 *= 1.2f;
+        if (shimmer_dust_color(sim, slot, 49269u) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000].color missing Item.cs 49269");
+    }
+    return TR_TICK_OK;
+}
+
+static int get_shimmered(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    int32_t eq;
+    int32_t dest;
+    int32_t stack_size;
+    int rc;
+
+    eq = shimmer_equiv_type(it->type);
+    if (tr_item_sets_coin_luck_value(eq) > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.GetShimmered coin luck Item.cs:49021");
+    }
+    if ((eq == 1326 || eq == 779 || eq == 3031 || eq == 5364)
+        && sim->world.npc_downed_moonlord) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.GetShimmered moonlord Item.cs:49045");
+    }
+    if (eq == 3461) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.GetShimmered type 3461 Item.cs:49069");
+    }
+    if (it->create_tile == 139) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.GetShimmered music box Item.cs:49103");
+    }
+    dest = tr_item_sets_shimmer_transform_to_item(eq);
+    if (dest <= 0) {
+        if (it->type == 4986) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Item.GetShimmered type 4986 Item.cs:49139");
+        }
+        if (it->make_npc > 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Item.GetShimmered makeNPC Item.cs:49159");
+        }
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.GetShimmered decraft Item.cs:49179");
+    }
+    /* Item.cs 49109-49137. Fixture types 12 and 67 stay in one stack. */
+    stack_size = it->stack;
+    rc = set_defaults_keep_pose(sim, it, (uint32_t)dest);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it->stack = stack_size;
+    if (it->stack > it->max_stack)
+        it->stack = it->max_stack;
+    stack_size -= it->stack;
+    it->shimmered = 1;
+    if (stack_size > 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Item.GetShimmered extra NewItem Item.cs:49120");
+    }
+    if (it->stack > 0)
+        it->shimmer_time = 1.0f;
+    else
+        it->shimmer_time = 0.0f;
+    it->shimmer_wet = 1;
+    it->wet = 1;
+    it->velocity.x *= 0.1f;
+    it->velocity.y *= 0.1f;
+    if (sim->world.net_mode == 0) {
+        rc = shimmer_effect(sim, it->position.x + (float)(it->width / 2),
+                            it->position.y + (float)(it->height / 2));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (it->stack == 0) {
+        it->make_npc = -1;
+        it->active = 0;
+    }
+    return TR_TICK_OK;
+}
+
+static int item_shimmering(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    int can;
+    int32_t tx;
+    int32_t ty;
+
+    can = can_shimmer(sim, it);
+    if (can < 0)
+        return can;
+    if (can) {
+        tx = tr_f32_to_i32((it->position.x + (float)(it->width / 2)) / 16.0f);
+        ty = tr_f32_to_i32(it->position.y / 16.0f - 1.0f);
+        if (!tile_in_world(&sim->ck->world, tx, ty)
+            || !tile_shimmer_liquid(&sim->ck->world, tx, ty))
+            return TR_TICK_OK;
+        if (it->player_index_the_item_is_reserved_for == sim->world.my_player
+            && sim->world.net_mode != 1) {
+            it->shimmer_time += 0.01f;
+            if (it->shimmer_time > 0.9f) {
+                it->shimmer_time = 0.9f;
+                return get_shimmered(sim, it);
+            }
+        } else {
+            it->shimmer_time += 0.01f;
+            if (it->shimmer_time > 1.0f)
+                it->shimmer_time = 1.0f;
+        }
+        return TR_TICK_OK;
+    }
+    if (it->shimmer_time > 0.0f) {
+        it->shimmer_time -= 0.01f;
+        if (it->shimmer_time < 0.0f)
+            it->shimmer_time = 0.0f;
+    }
+    return TR_TICK_OK;
+}
+
+static int money_ping_dummy(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+    int i;
+
+    /* NPC.moneyPing NPC.cs 73505. Sound skipped under dedServ. NewDust
+     * culls; dummy velocity writes still land. */
+    slot = dust_dummy(sim);
+    if (!slot)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] missing for moneyPing NPC.cs 73517");
+    for (i = 0; i < 20; i++) {
+        f = ck_obj_field(slot, "velocity");
+        if (f && f->kind == TR_CK_KIND_VEC2) {
+            f->u.vec2.x *= 0.2f;
+            f->u.vec2.y *= 0.2f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type)
+{
+    tr_ck_value_t *arr;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *frame;
+    int32_t i;
+    int32_t num;
+    int32_t dy;
+    int32_t dx;
+
+    /* Gore.NewGore Gore.cs 1092-1163. netMode 0 runs the body.
+     * ChildSafety.Disabled is true. Types 16/17 from Fallen Star. */
+    if (type <= 0)
+        return TR_TICK_OK;
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "gore has no checkpoint");
+    arr = ck_named(&sim->ck->bin_section[3], "Main.gore");
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore missing Item.cs 49483");
+    num = 600;
+    for (i = 0; i < arr->n && i < 600; i++) {
+        tr_ck_value_t *active;
+        obj = &arr->u.seq.items[i];
+        active = ck_obj_field(obj, "active");
+        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+            num = i;
+            break;
+        }
+    }
+    if (num == 600)
+        return TR_TICK_OK;
+    obj = &arr->u.seq.items[num];
+    frame = ck_obj_field(obj, "Frame");
+    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+        ck_set_i32(frame, "PaddingX", 2);
+        ck_set_i32(frame, "PaddingY", 2);
+        ck_set_u8(frame, "ColumnCount", 1);
+        ck_set_u8(frame, "RowCount", 1);
+        ck_set_u8(frame, "_currentColumn", 0);
+        ck_set_u8(frame, "_currentRow", 0);
+    }
+    ck_set_u8(obj, "frameCounter", 0);
+    ck_set_bool(obj, "behindTiles", 0);
+    ck_set_f32(obj, "light", 0.0f);
+    ck_set_vec2(obj, "position", x, y);
+    dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
+    dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
+    vy -= (float)dy * 0.1f;
+    vx += (float)dx * 0.1f;
+    ck_set_vec2(obj, "velocity", vx, vy);
+    ck_set_i32(obj, "type", type);
+    ck_set_bool(obj, "active", 1);
+    ck_set_i32(obj, "alpha", 0);
+    ck_set_f32(obj, "rotation", 0.0f);
+    ck_set_f32(obj, "scale", 1.0f);
+    if (sim->world.gore_gore_time == 0 || type == 11 || type == 12
+        || type == 13 || type == 16 || type == 17 || type == 61
+        || type == 62 || type == 63 || type == 99 || type == 220
+        || type == 221 || type == 222 || type == 435 || type == 436
+        || type == 437 || (type >= 861 && type <= 862)) {
+        ck_set_bool(obj, "sticky", 0);
+    } else if (type >= 375 && type <= 377) {
+        ck_set_bool(obj, "sticky", 0);
+        ck_set_i32(obj, "alpha", 100);
+    } else {
+        ck_set_bool(obj, "sticky", 1);
+        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+    }
+    if (type == 16 || type == 17) {
+        ck_set_i32(obj, "alpha", 100);
+        ck_set_f32(obj, "scale", 0.7f);
+        ck_set_f32(obj, "light", 1.0f);
+    }
+    return TR_TICK_OK;
+}
+
+static int vec_between(float x, float y, float minx, float miny,
+                       float maxx, float maxy)
+{
+    if (x >= minx && x <= maxx && y >= miny)
+        return y <= maxy;
+    return 0;
+}
+
+static void closest_on_line(float px, float py, float ax, float ay,
+                            float bx, float by, float *ox, float *oy)
+{
+    float vx = px - ax;
+    float vy = py - ay;
+    float lx = bx - ax;
+    float ly = by - ay;
+    float num = lx * lx + ly * ly;
+    float num2;
+
+    num2 = (vx * lx + vy * ly) / num;
+    if (num2 < 0.0f) {
+        *ox = ax;
+        *oy = ay;
+        return;
+    }
+    if (num2 > 1.0f) {
+        *ox = bx;
+        *oy = by;
+        return;
+    }
+    *ox = ax + lx * num2;
+    *oy = ay + ly * num2;
+}
+
+static int rect_line_collision(float r0x, float r0y, float r1x, float r1y,
+                               float x0, float y0, float x1, float y1)
+{
+    float cx, cy;
+    float vx = r0x;
+    float vy = r1y;
+
+    if (vec_between(x0, y0, r0x, r0y, r1x, r1y)
+        || vec_between(x1, y1, r0x, r0y, r1x, r1y))
+        return 1;
+    closest_on_line(r0x, r0y, x0, y0, x1, y1, &cx, &cy);
+    /* Utils.RectangleLineCollision Utils.cs 1070. The loop always tests
+     * array[0] against (rectTopLeft, left-bottom). Port that compare. */
+    if (vec_between(cx, cy, r0x, r0y, vx, vy))
+        return 1;
+    return 0;
+}
+
+static int aabb_aabb(float x1, float y1, float w1, float h1,
+                     float x2, float y2, float w2, float h2)
+{
+    if (x1 < x2 + w2 && y1 < y2 + h2 && x1 + w1 > x2)
+        return y1 + h1 > y2;
+    return 0;
+}
+
+static void vec_rotated_by(float x, float y, float radians, float *ox, float *oy)
+{
+    float c = (float)cos((double)radians);
+    float s = (float)sin((double)radians);
+    *ox = x * c - y * s;
+    *oy = x * s + y * c;
+}
+
+static int aabb_line_width(float ox, float oy, float ow, float oh,
+                           float x0, float y0, float x1, float y1,
+                           float line_width)
+{
+    float num = line_width * 0.5f;
+    float px = x0;
+    float py = y0;
+    float dw = x1 - x0;
+    float dh = y1 - y0;
+    float vx, vy, sx, sy, s2x, s2y, s3x, s3y;
+    float lx, ly, nlen, n3;
+    float ax[4], ay[4];
+    float collision_point;
+    int result;
+    int i;
+
+    if (dw > 0.0f) {
+        dw += line_width;
+        px -= num;
+    } else {
+        px += dw - num;
+        dw = 0.0f - dw + line_width;
+    }
+    if (dh > 0.0f) {
+        dh += line_width;
+        py -= num;
+    } else {
+        py += dh - num;
+        dh = 0.0f - dh + line_width;
+    }
+    if (!aabb_aabb(ox, oy, ow, oh, px, py, dw, dh))
+        return 0;
+    vx = ox - x0;
+    vy = oy - y0;
+    sx = vx + ow;
+    sy = vy + oh;
+    s2x = vx;
+    s2y = sy;
+    s3x = sx;
+    s3y = vy;
+    lx = x1 - x0;
+    ly = y1 - y0;
+    nlen = (float)sqrt((double)(lx * lx + ly * ly));
+    n3 = (float)atan2((double)ly, (double)lx);
+    vec_rotated_by(vx, vy, 0.0f - n3, &ax[0], &ay[0]);
+    vec_rotated_by(s3x, s3y, 0.0f - n3, &ax[1], &ay[1]);
+    vec_rotated_by(sx, sy, 0.0f - n3, &ax[2], &ay[2]);
+    vec_rotated_by(s2x, s2y, 0.0f - n3, &ax[3], &ay[3]);
+    collision_point = nlen;
+    result = 0;
+    for (i = 0; i < 4; i++) {
+        if (fabsf(ay[i]) < num && ax[i] < collision_point && ax[i] >= 0.0f) {
+            collision_point = ax[i];
+            result = 1;
+        }
+    }
+    {
+        float v3x = 0.0f, v3y = num;
+        float v4x = nlen, v4y = num;
+        float v5x = 0.0f, v5y = 0.0f - num;
+        float v6x = nlen, v6y = 0.0f - num;
+        int j;
+        for (j = 0; j < 4; j++) {
+            int num4 = (j + 1) % 4;
+            float v7x = v4x - v3x;
+            float v7y = v4y - v3y;
+            float v8x = ax[num4] - ax[j];
+            float v8y = ay[num4] - ay[j];
+            float num5 = v7x * v8y - v7y * v8x;
+            if (num5 != 0.0f) {
+                float v9x = ax[j] - v3x;
+                float v9y = ay[j] - v3y;
+                float num6 = (v9x * v8y - v9y * v8x) / num5;
+                if (num6 >= 0.0f && num6 <= 1.0f) {
+                    float num7 = (v9x * v7y - v9y * v7x) / num5;
+                    if (num7 >= 0.0f && num7 <= 1.0f) {
+                        result = 1;
+                        if (v3x + num6 * v7x < collision_point)
+                            collision_point = v3x + num6 * v7x;
+                    }
+                }
+            }
+            v7x = v6x - v5x;
+            v7y = v6y - v5y;
+            num5 = v7x * v8y - v7y * v8x;
+            if (num5 == 0.0f)
+                continue;
+            {
+                float v10x = ax[j] - v5x;
+                float v10y = ay[j] - v5y;
+                float num8 = (v10x * v8y - v10y * v8x) / num5;
+                if (num8 >= 0.0f && num8 <= 1.0f) {
+                    float num9 = (v10x * v7y - v10y * v7x) / num5;
+                    if (num9 >= 0.0f && num9 <= 1.0f) {
+                        result = 1;
+                        if (v5x + num8 * v7x < collision_point)
+                            collision_point = v5x + num8 * v7x;
+                    }
+                }
+            }
+        }
+    }
+    (void)collision_point;
+    return result;
+}
+
+static int aabb_v_line2(float ax, float ay, float aw, float ah,
+                        float x0, float y0, float x1, float y1)
+{
+    if (!rect_line_collision(ax, ay, ax + aw, ay + ah, x0, y0, x1, y1))
+        return aabb_line_width(ax, ay, aw, ah, x0, y0, x1, y1, 0.0001f);
+    return 1;
 }
 
 static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
@@ -382,20 +1188,114 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
     sim->world.collision_cache_for_conveyor_belts = n;
 
     w = &sim->ck->world;
-    for (i = 0; i < n; i++) {
-        int32_t tx = g_edge_pts[i].u.point.x;
-        int32_t ty = g_edge_pts[i].u.point.y;
-        size_t id;
-        uint16_t type;
-        if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
-            continue;
-        id = tr_tile_id(w, tx, ty);
-        if ((w->state[id].bits & TR_STATE_ACTIVE) == 0)
-            continue;
-        type = w->tile_type[id];
-        if (tr_tile_sets_conveyor_direction((int32_t)type) != 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Collision.StepConveyorBelt Collision.cs:2823");
+    {
+        int32_t acc = 0;
+        int32_t acc2 = 0;
+        int flag = 0;
+        float grav_dir = 1.0f;
+        float vx = 0.0001f;
+        for (i = 0; i < n; i++) {
+            int32_t tx = g_edge_pts[i].u.point.x;
+            int32_t ty = g_edge_pts[i].u.point.y;
+            size_t id;
+            uint16_t type;
+            int32_t dir;
+            uint32_t bits;
+            int32_t slope;
+            int half;
+            float lsx, lsy, lex, ley, ls2x, ls2y, le2x, le2y;
+            int32_t hit;
+            float px, py, sx, sy;
+            if (!tile_in_world(w, tx, ty))
+                continue;
+            id = tr_tile_id(w, tx, ty);
+            bits = w->state[id].bits;
+            if ((bits & TR_STATE_ACTIVE) == 0)
+                continue;
+            if ((bits & TR_STATE_ACTUATED) != 0)
+                continue;
+            type = w->tile_type[id];
+            dir = tr_tile_sets_conveyor_direction((int32_t)type);
+            if (dir == 0)
+                continue;
+            lsx = ls2x = (float)(tx * 16);
+            lex = le2x = (float)(tx * 16 + 16);
+            slope = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+            half = (bits & TR_STATE_HALF_BLOCK) != 0;
+            switch (slope) {
+            case 1:
+                ls2y = (float)(ty * 16);
+                le2y = ley = lsy = (float)(ty * 16 + 16);
+                break;
+            case 2:
+                le2y = (float)(ty * 16);
+                ls2y = ley = lsy = (float)(ty * 16 + 16);
+                break;
+            case 3:
+                ley = ls2y = le2y = (float)(ty * 16);
+                lsy = (float)(ty * 16 + 16);
+                break;
+            case 4:
+                lsy = ls2y = le2y = (float)(ty * 16);
+                ley = (float)(ty * 16 + 16);
+                break;
+            default:
+                if (half)
+                    ls2y = le2y = (float)(ty * 16 + 8);
+                else
+                    ls2y = le2y = (float)(ty * 16);
+                lsy = ley = (float)(ty * 16 + 16);
+                break;
+            }
+            hit = 0;
+            px = it->position.x - vx;
+            py = it->position.y - vx;
+            sx = (float)it->width + vx * 2.0f;
+            sy = (float)it->height + vx * 2.0f;
+            if (!tr_tile_sets_platforms((int32_t)type)
+                && aabb_v_line2(px, py, sx, sy, lsx, lsy, lex, ley))
+                hit--;
+            if (aabb_v_line2(px, py, sx, sy, ls2x, ls2y, le2x, le2y))
+                hit++;
+            if (hit != 0) {
+                flag = 1;
+                acc += dir * hit * (int32_t)grav_dir;
+                if (slope == 2 || slope == 4)
+                    acc2 += (int32_t)grav_dir * -dir;
+                if (slope == 1 || slope == 3)
+                    acc2 -= (int32_t)grav_dir * -dir;
+            }
+        }
+        if (flag && acc != 0) {
+            tr_collision_ctx_t ctx;
+            tr_vec2_t pos;
+            tr_vec2_t vel;
+            tr_vec2_t clipped;
+            float nx, ny, nlen, scale;
+            acc = i32_sign(acc);
+            acc2 = i32_sign(acc2);
+            nx = (float)acc * grav_dir;
+            ny = (float)acc2;
+            nlen = (float)sqrt((double)(nx * nx + ny * ny));
+            scale = 1.0f / nlen;
+            vel.x = nx * scale * 2.5f;
+            vel.y = ny * scale * 2.5f;
+            init_collision_ctx(sim, &ctx);
+            pos.x = it->position.x;
+            pos.y = it->position.y;
+            clipped = tr_collision_tile_collision(&ctx, pos, vel, it->width,
+                                                  it->height, 0, 0, 1);
+            it->position.x += clipped.x;
+            it->position.y += clipped.y;
+            init_collision_ctx(sim, &ctx);
+            pos.x = it->position.x;
+            pos.y = it->position.y;
+            vel.x = 0.0f;
+            vel.y = 2.5f * grav_dir;
+            clipped = tr_collision_tile_collision(&ctx, pos, vel, it->width,
+                                                  it->height, 0, 0, 1);
+            it->position.x += clipped.x;
+            it->position.y += clipped.y;
         }
     }
     return TR_TICK_OK;
@@ -413,21 +1313,77 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
 
     REQ(sim->ck && sim->ck->world_owned && sim->ck->world.tile_type,
         "tick world tiles missing");
-    if (it->shimmered) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.MoveInWorld shimmered Item.cs:49631");
+    if (!it->shimmered && tr_item_sets_item_no_gravity(it->type)) {
+        /* Item.cs 49620-49627 */
+        it->velocity.x *= 0.95f;
+        if ((double)it->velocity.x < 0.1 && (double)it->velocity.x > -0.1)
+            it->velocity.x = 0.0f;
+        it->velocity.y *= 0.95f;
+        if ((double)it->velocity.y < 0.1 && (double)it->velocity.y > -0.1)
+            it->velocity.y = 0.0f;
+    } else {
+        int flag = 0;
+        int32_t j;
+        int32_t n_items;
+        int32_t num;
+        if (it->shimmered && it->active) {
+            num = 50;
+            n_items = sim->item_count;
+            if (n_items > TR_ITEM_MAX)
+                n_items = TR_ITEM_MAX;
+            for (j = 0; j < n_items; j++) {
+                tr_tick_item_t *other;
+                float num2;
+                float num3;
+                float cx, cy, ocx, ocy;
+                if (i == j)
+                    continue;
+                other = &sim->items[j];
+                if (!other->active || !other->shimmered)
+                    continue;
+                if (num-- <= 0)
+                    break;
+                num2 = (float)((it->width + other->width) / 2);
+                cx = it->position.x + (float)(it->width / 2);
+                cy = it->position.y + (float)(it->height / 2);
+                ocx = other->position.x + (float)(other->width / 2);
+                ocy = other->position.y + (float)(other->height / 2);
+                if (!(fabsf(cx - ocx) <= num2) || !(fabsf(cy - ocy) <= num2))
+                    continue;
+                flag = 1;
+                num3 = (float)sqrt((double)((cx - ocx) * (cx - ocx)
+                                            + (cy - ocy) * (cy - ocy)));
+                num2 /= num3;
+                if (num2 > 10.0f)
+                    num2 = 10.0f;
+                if (cx < ocx) {
+                    if (it->velocity.x > -3.0f * num2)
+                        it->velocity.x -= 0.1f * num2;
+                    if (other->velocity.x < 3.0f)
+                        other->velocity.x += 0.1f * num2;
+                } else if (cx > ocx) {
+                    if (it->velocity.x < 3.0f * num2)
+                        it->velocity.x += 0.1f * num2;
+                    if (other->velocity.x > -3.0f)
+                        other->velocity.x -= 0.1f * num2;
+                } else if (i < j) {
+                    if (it->velocity.x > -3.0f * num2)
+                        it->velocity.x -= 0.1f * num2;
+                    if (other->velocity.x < 3.0f * num2)
+                        other->velocity.x += 0.1f * num2;
+                }
+            }
+        }
+        /* Item.cs 49674-49683 */
+        it->velocity.y += gravity;
+        if (it->velocity.y > max_fall)
+            it->velocity.y = max_fall;
+        it->velocity.x *= 0.95f;
+        if ((double)it->velocity.x < 0.1 && (double)it->velocity.x > -0.1)
+            it->velocity.x = 0.0f;
+        if (flag)
+            it->velocity.x *= 0.8f;
     }
-    if (tr_item_sets_item_no_gravity(it->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.MoveInWorld ItemNoGravity Item.cs:49620");
-    }
-    /* Item.cs 49674-49680 */
-    it->velocity.y += gravity;
-    if (it->velocity.y > max_fall)
-        it->velocity.y = max_fall;
-    it->velocity.x *= 0.95f;
-    if ((double)it->velocity.x < 0.1 && (double)it->velocity.x > -0.1)
-        it->velocity.x = 0.0f;
 
     rc = tr_item_liquids_detect(sim, it);
     if (rc != TR_TICK_OK)
@@ -519,11 +1475,64 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
 
     if (!it->being_grabbed) {
         if (it->shimmered) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.UpdateItem shimmered Item.cs:49367");
+            tr_ck_value_t *slot;
+            tr_ck_value_t *f;
+            int32_t pick;
+            /* Item.cs 49367-49415. Lighting.AddLight skipped under TerraRL. */
+            pick = tr_rng_next_max(&sim->main_rand, 30, 49368u);
+            if (pick == 0) {
+                int32_t dx, dy;
+                slot = dust_dummy(sim);
+                if (!slot)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Main.dust[6000] missing Item.cs 49369");
+                dx = tr_rng_next_range(&sim->main_rand, -8, 5, 49370u);
+                dy = tr_rng_next_range(&sim->main_rand, -8, 5, 49371u);
+                f = ck_obj_field(slot, "position");
+                if (f && f->kind == TR_CK_KIND_VEC2) {
+                    f->u.vec2.x += (float)dx;
+                    f->u.vec2.y += (float)dy;
+                }
+                f = ck_obj_field(slot, "scale");
+                if (f && f->kind == TR_CK_KIND_F32)
+                    f->u.f32 *= 1.1f;
+                f = ck_obj_field(slot, "velocity");
+                if (f && f->kind == TR_CK_KIND_VEC2) {
+                    f->u.vec2.x *= 0.3f;
+                    f->u.vec2.y *= 0.3f;
+                }
+                if (shimmer_dust_color(sim, slot, 49374u) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Main.dust[6000].color missing Item.cs 49374");
+            }
+            gravity = 0.0f;
+            if (it->shimmer_wet) {
+                if (it->velocity.y > -4.0f)
+                    it->velocity.y -= 0.05f;
+            } else {
+                int32_t num4 = 2;
+                int32_t num5 = tr_f32_to_i32((it->position.x
+                                              + (float)(it->width / 2)) / 16.0f);
+                int32_t num6 = tr_f32_to_i32((it->position.y
+                                              + (float)(it->height / 2)) / 16.0f);
+                int flag = 0;
+                int32_t j;
+                for (j = num6; j < num6 + num4; j++) {
+                    if (tile_shimmer_liquid(&sim->ck->world, num5, j)) {
+                        flag = 1;
+                        break;
+                    }
+                }
+                if (flag) {
+                    if (it->velocity.y > -4.0f)
+                        it->velocity.y -= 0.05f;
+                } else {
+                    it->velocity.y *= 0.9f;
+                }
+            }
         }
         if (it->shimmer_wet && !it->shimmered) {
-            rc = tr_item_shimmering(sim, i);
+            rc = item_shimmering(sim, it);
             if (rc != TR_TICK_OK)
                 return rc;
         } else if (it->shimmer_time > 0.0f) {
