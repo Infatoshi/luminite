@@ -17,6 +17,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
 	src/world/hardmode_spread.c \
 	src/world/tile_frame.c \
+	src/world/tile_fall.c \
 	src/world/time_events.c \
 	src/world/wiring.c \
 	src/world/town_npc.c \
@@ -435,6 +436,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-liquid-flow.mk
 -include tick/world-tile-growth.mk
 -include tick/world-tile-frame.mk
+-include tick/world-tile-fall.mk
 -include tick/world-wiring-mech.mk
 -include tick/projectile-update.mk
 -include tick/projectile-shell.mk

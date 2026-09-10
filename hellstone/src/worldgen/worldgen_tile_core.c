@@ -413,6 +413,23 @@ static int allows_sandfall(const tr_world_t *w, int32_t i, int32_t j)
     return 1;
 }
 
+/* WorldGen.cs 64430. Strong definition in src/world/tile_fall.c. */
+int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
+                                               int32_t i, int32_t j,
+                                               int32_t type);
+
+__attribute__((weak))
+int tr_worldgen_spawn_falling_block_projectile(tr_worldgen_sim_t *sim,
+                                               int32_t i, int32_t j,
+                                               int32_t type)
+{
+    (void)sim;
+    (void)i;
+    (void)j;
+    (void)type;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 static int is_vine(int32_t type)
 {
     return type == 52 || type == 382 || type == 62 || type == 115
@@ -8394,12 +8411,16 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         ry = (int32_t)w->state[id].frame_y;
     }
     /* WorldGen.cs 64377-64379: SpawnFallingBlockProjectile then still
-     * maybe_reframe_cardinals at 64381. Projectile spawn is unimplemented;
-     * the no-op path (BlockBelowMakesSandFall false) must reframe. */
+     * maybe_reframe_cardinals at 64381. The inner BlockBelowMakesSandFall /
+     * AllowsSandfall no-op is inlined here so worldgen tests that do not
+     * link tile_fall.c still reframe when the tile would not fall. */
     if (!sim->no_tile_actions && active_at(w, id) && tr_tile_sets_falling(num)
         && block_below_makes_sand_fall(sim, i, j)
-        && allows_sandfall(w, i, j))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        && allows_sandfall(w, i, j)) {
+        rc = tr_worldgen_spawn_falling_block_projectile(sim, i, j, num);
+        if (rc < 0)
+            return rc;
+    }
     if ((num >= 255 && num <= 268) || num == 385
         || (num >= 446 && num <= 448))
         return TR_WG_OK;

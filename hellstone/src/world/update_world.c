@@ -5,6 +5,7 @@
 
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
+#include "terraria/projectile/projectile.h"
 
 #include "terraria/tick_profile.h"
 
@@ -666,6 +667,32 @@ static int tick_wg_unlinked(tr_tick_sim_t *sim)
 
 __attribute__((weak)) int tr_tick_wg_attach(tr_tick_sim_t *sim)
 {
+    return tick_wg_unlinked(sim);
+}
+
+__attribute__((weak)) tr_tick_sim_t *tr_tick_wg_current(void)
+{
+    return NULL;
+}
+
+__attribute__((weak)) int tr_projectile_new(tr_tick_sim_t *sim, float x, float y,
+                                            float vx, float vy, int32_t type,
+                                            int32_t damage, float knock_back,
+                                            int32_t owner, float ai0, float ai1,
+                                            float ai2, int32_t *out_slot)
+{
+    (void)x;
+    (void)y;
+    (void)vx;
+    (void)vy;
+    (void)type;
+    (void)damage;
+    (void)knock_back;
+    (void)owner;
+    (void)ai0;
+    (void)ai1;
+    (void)ai2;
+    (void)out_slot;
     return tick_wg_unlinked(sim);
 }
 

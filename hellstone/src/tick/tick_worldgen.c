@@ -186,6 +186,7 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.identity.for_the_worthy = sim->world.get_good_world ? true : false;
     s_wg.identity.zenith = sim->world.zenith_world ? true : false;
     s_wg.gen = sim->world.world_gen_gen ? true : false;
+    s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
     s_wg.generating_world = sim->world.world_gen_generating_world ? true : false;
     s_wg.skip_framing_during_gen = sim->world.world_gen_skip_framing_during_gen ? true : false;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
@@ -214,11 +215,17 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     return TR_TICK_OK;
 }
 
+tr_tick_sim_t *tr_tick_wg_current(void)
+{
+    return s_attached ? s_tick : NULL;
+}
+
 void tr_tick_wg_detach(tr_tick_sim_t *sim)
 {
     if (!s_attached || !sim)
         return;
     sim->world.world_gen_destroy_object = s_wg.destroy_object ? 1u : 0u;
+    sim->world.world_gen_no_tile_actions = s_wg.no_tile_actions ? 1u : 0u;
     sim->world.world_gen_merge_up = s_wg.merge_up ? 1u : 0u;
     sim->world.world_gen_merge_down = s_wg.merge_down ? 1u : 0u;
     sim->world.world_gen_merge_left = s_wg.merge_left ? 1u : 0u;
@@ -233,6 +240,7 @@ static void sync_rng_in(tr_tick_sim_t *sim)
     s_wg.gen_rand = sim->gen_rand;
     s_wg.main_rand = sim->main_rand;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
+    s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
     s_wg.merge_up = sim->world.world_gen_merge_up ? true : false;
     s_wg.merge_down = sim->world.world_gen_merge_down ? true : false;
     s_wg.merge_left = sim->world.world_gen_merge_left ? true : false;
@@ -244,6 +252,7 @@ static void sync_rng_out(tr_tick_sim_t *sim)
     sim->gen_rand = s_wg.gen_rand;
     sim->main_rand = s_wg.main_rand;
     sim->world.world_gen_destroy_object = s_wg.destroy_object ? 1u : 0u;
+    sim->world.world_gen_no_tile_actions = s_wg.no_tile_actions ? 1u : 0u;
     sim->world.world_gen_merge_up = s_wg.merge_up ? 1u : 0u;
     sim->world.world_gen_merge_down = s_wg.merge_down ? 1u : 0u;
     sim->world.world_gen_merge_left = s_wg.merge_left ? 1u : 0u;

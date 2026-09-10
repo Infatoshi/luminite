@@ -11,6 +11,7 @@
 int tr_tick_wg_attach(tr_tick_sim_t *sim);
 void tr_tick_wg_detach(tr_tick_sim_t *sim);
 int tr_tick_wg_is_attached(const tr_tick_sim_t *sim);
+tr_tick_sim_t *tr_tick_wg_current(void);
 
 /* WorldGen.SquareTileFrame resetFrame true. WorldGen.cs:59379. */
 int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);

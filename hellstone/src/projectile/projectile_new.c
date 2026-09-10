@@ -98,6 +98,11 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Grave markers from Player.DropTombstone Player.cs:32261. */
     if (tr_projectile_style17_supported_type(type))
         return 1;
+    /* Falling-tile projectiles from WorldGen.SpawnFallingBlockProjectile.
+     * Sand 31 is also in the list above; silt 71, slush 179, pearlsand 67
+     * come through style 10. Overlap with ai_style_010.c. */
+    if (tr_projectile_style10_supported_type(type))
+        return 1;
     return tr_projectile_style4_supported_type(type);
 }
 
