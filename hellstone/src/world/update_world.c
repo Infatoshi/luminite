@@ -704,6 +704,16 @@ __attribute__((weak)) int tr_tick_square_tile_frame(tr_tick_sim_t *sim,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_square_tile_frame_reset(tr_tick_sim_t *sim,
+                                                          int32_t i, int32_t j,
+                                                          int reset_frame)
+{
+    (void)i;
+    (void)j;
+    (void)reset_frame;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i,
                                              int32_t j)
 {

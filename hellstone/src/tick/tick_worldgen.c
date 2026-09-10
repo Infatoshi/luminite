@@ -8,7 +8,9 @@
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
+#include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
 #include "terraria/tile_query.h"
@@ -275,7 +277,8 @@ static void sync_rng_out(tr_tick_sim_t *sim)
     sim->world.world_gen_merge_right = s_wg.merge_right ? 1u : 0u;
 }
 
-int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
+int tr_tick_square_tile_frame_reset(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                    int reset_frame)
 {
     int rc;
     int attached_here = 0;
@@ -293,12 +296,17 @@ int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
      * neighborhood TileFrame can write for merge/large frames. */
     mark_radius(sim, i, j, 2);
     tprof_begin(TPROF_SQFRAME);
-    rc = tr_worldgen_square_tile_frame(&s_wg, i, j, 1);
+    rc = tr_worldgen_square_tile_frame(&s_wg, i, j, reset_frame ? 1 : 0);
     tprof_end(TPROF_SQFRAME);
     sync_rng_out(sim);
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 59379, "SquareTileFrame", i, j);
+}
+
+int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return tr_tick_square_tile_frame_reset(sim, i, j, 1);
 }
 
 int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
@@ -491,20 +499,72 @@ static int count_npc_type(const tr_tick_sim_t *sim, int32_t type)
     return n;
 }
 
+static int drop_bait_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int32_t slot;
+    int rc;
+    tr_tick_npc_t *n;
+
+    /* KillTile_DropBait NPC.NewNPC WorldGen.cs 48871 / 48884. */
+    rc = tr_npc_new(sim, x * 16 + 10, y * 16, type, 0, 0.0f, 0.0f, 0.0f, 0.0f,
+                    255, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+        return TR_TICK_OK;
+    n = &sim->npcs[slot];
+    rc = tr_npc_target_closest(sim, n, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    n->velocity.y = (float)wu_gen_range(sim, -50, -21, 48873u) * 0.1f;
+    n->velocity.x = (float)wu_gen_range(sim, 0, 26, 48874u) * 0.1f
+        * (float)(-n->direction);
+    n->direction = -n->direction;
+    n->net_update = 1;
+    return TR_TICK_OK;
+}
+
+static int player_has_drop_seed_item(const tr_tick_sim_t *sim, int32_t slot)
+{
+    int32_t i;
+    const tr_tick_player_t *p;
+
+    /* Player.HasItem(ItemID.Sets.DropSeedsIfInInventory) Player.TML.cs 683. */
+    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
+        return 0;
+    p = &sim->players[slot];
+    for (i = 0; i < 58; i++) {
+        if (p->inventory[i].stack > 0
+            && tr_item_sets_drop_seeds_if_in_inventory(p->inventory[i].type))
+            return 1;
+    }
+    return 0;
+}
+
 static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
                               int32_t type)
 {
     /* KillTile_DropBait WorldGen.cs 48789. Type 62 sets num3=250 then
-     * genRand.Next(num3) for jungle grub. Other bait types stay closed. */
+     * genRand.Next(num3) for jungle grub. Type 3 grass draws worm and
+     * grasshopper chances. Other bait types stay closed. */
+    int32_t num = -1;
+    int32_t num2 = -1;
     int32_t num3 = -1;
+    int32_t num6;
+    int32_t closest;
     int n_grub;
-    (void)x;
-    (void)y;
+    int rc;
+    const tr_world_t *w;
+    int32_t frame_x;
+
     switch (type) {
     case 62:
         num3 = 250;
         break;
     case 3:
+        num = 400;
+        num2 = 100;
+        break;
     case 61:
     case 73:
     case 74:
@@ -518,6 +578,46 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
                                 (int)type);
     default:
         return TR_TICK_OK;
+    }
+    closest = player_for_tile(sim, x, y);
+    if (closest < 0)
+        closest = 0;
+    if (closest < TR_TICK_SIM_PLAYER_CAP
+        && sim->players[closest].flower_boots) {
+        w = wu_wc(sim);
+        frame_x = wu_in_array(w, x, y) ? wu_frame_x(w, x, y) : 0;
+        if (frame_x >= 108)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillTile_DropBait flowerBoots WorldGen.cs:48799");
+    }
+    if (closest < TR_TICK_SIM_PLAYER_CAP
+        && (sim->players[closest].zone4.value & (uint8_t)(1u << 6)) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED KillTile_DropBait ZoneGraveyard WorldGen.cs:48861");
+    num6 = 357;
+    if (num > 0 && count_npc_type(sim, num6) < 5
+        && wu_gen(sim, num, 48866u) == 0) {
+        int32_t spawn = num6;
+        if (sim->players[closest < TR_TICK_SIM_PLAYER_CAP ? closest : 0].luck != 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48868");
+        if (wu_main(sim, sim->world.npc_gold_critter_chance, 48868u) == 0)
+            spawn = 448;
+        rc = drop_bait_spawn(sim, x, y, spawn);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (num2 > 0 && count_npc_type(sim, 377) < 5
+        && wu_gen(sim, num2, 48879u) == 0) {
+        int32_t spawn = 377;
+        if (sim->players[closest < TR_TICK_SIM_PLAYER_CAP ? closest : 0].luck != 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48881");
+        if (wu_main(sim, sim->world.npc_gold_critter_chance, 48881u) == 0)
+            spawn = 446;
+        rc = drop_bait_spawn(sim, x, y, spawn);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     n_grub = count_npc_type(sim, 485) + count_npc_type(sim, 486)
         + count_npc_type(sim, 487);
@@ -1056,6 +1156,19 @@ static int get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
     case 664:
     case 665:
         /* 1x1 KillTile drops nothing. WorldGen.cs 48340-48641. */
+        return TR_TICK_OK;
+    case 3:
+        /* WorldGen.cs 47509-47514. Mushroom on bloom frame, else seeds. */
+        (void)y;
+        if (frame_x == 144) {
+            *drop_item = 5;
+            return TR_TICK_OK;
+        }
+        if (wu_main(sim, 2, 48697u) == 0) {
+            int32_t slot = player_for_tile(sim, x, y);
+            if (player_has_drop_seed_item(sim, slot))
+                *drop_item = 283;
+        }
         return TR_TICK_OK;
     case 52:
     case 62:
