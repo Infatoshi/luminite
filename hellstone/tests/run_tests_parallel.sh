@@ -331,6 +331,7 @@ cases=(
     "player_buffs|hellstone|player_buffs_test"
     "player_reset_effects|hellstone|player_reset_effects_test"
     "player_npc_collision|hellstone|player_npc_collision_test"
+    "player_hurt_modifiers|hellstone|player_hurt_modifiers_test"
     "player_grapple|hellstone|player_grapple_test"
     "player_life_regen|hellstone|player_life_regen_test"
     "player_touching_tiles|hellstone|player_touching_tiles_test"
