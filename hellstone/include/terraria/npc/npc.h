@@ -667,6 +667,19 @@ int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* NPC.CheckActive. NPC.cs 59222-59326. Lane npc-despawn owns despawn.c. */
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+/* NPC.UpdateNPC shell residues (IdleSounds, CheckDrowning, BloodMoon,
+ * BeHurtByOtherNPC, extraValue, SwitchTiles, portal jump). npc_shell.c. */
+int tr_npc_shell_supported_type(int32_t type);
+int tr_npc_idle_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_check_drowning(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_blood_moon_transformations(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_get_hurt_by_other_npcs(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                  int hurting_bees);
+int tr_npc_extra_value_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_switch_tiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_try_portal_jumping(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_soul_drain_debuff(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
 /* NPC.checkDead / NPCLoot. NPC.cs 59362 / 60119.
  * Overlap with npc-combat-strike combat.c: tr_npc_strike_npc and
  * tr_npc_projectile_try_hit. Integrator keeps one copy. */

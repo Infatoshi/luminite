@@ -340,6 +340,44 @@ static int spider_ground_find_frame(tr_tick_npc_t *npc, int32_t num)
     return TR_TICK_OK;
 }
 
+static int bunny_find_frame(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num)
+{
+    /* VanillaFindFrame bunny family. NPC.cs 58329-58375. */
+    int32_t count;
+
+    if (npc->velocity.y == 0.0f) {
+        if (npc->direction == 1)
+            npc->sprite_direction = 1;
+        if (npc->direction == -1)
+            npc->sprite_direction = -1;
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += (double)fabsf(npc->velocity.x) * 1.0;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        count = 0;
+        if (npc->type >= 0 && npc->type < 688)
+            count = sim->world.npc_frame_count[npc->type];
+        if (num != 0 && npc->frame.y / num >= count)
+            npc->frame.y = 0;
+        return TR_TICK_OK;
+    }
+    if (npc->velocity.y < 0.0f) {
+        npc->frame_counter = 0.0;
+        npc->frame.y = num * 4;
+    } else if (npc->velocity.y > 0.0f) {
+        npc->frame_counter = 0.0;
+        npc->frame.y = num * 6;
+    }
+    return TR_TICK_OK;
+}
+
 static int wall_creeper_ground_find_frame(tr_tick_npc_t *npc, int32_t num)
 {
     /* VanillaFindFrame type 163. NPC.cs 55625-55648. */
@@ -416,6 +454,10 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 239:
     case 530:
         rc = spider_ground_find_frame(npc, num);
+        break;
+    case 47:
+    case 464:
+        rc = bunny_find_frame(sim, npc, num);
         break;
     default:
         npc->position.x -= npc->net_offset.x;
@@ -1219,67 +1261,6 @@ static int check_life_regen(tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int check_drowning(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    tr_collision_query_t cq;
-    int drown;
-    int rc;
-
-    /* CheckDrowning. NPC.cs 77773-77813. Dust.NewDust is behind flag. */
-    tr_collision_query_init(&cq, &sim->ck->world);
-    cq.max_tiles_x = sim->world.max_tiles_x;
-    cq.max_tiles_y = sim->world.max_tiles_y;
-    cq.tile_solid = sim->world.tile_solid;
-    cq.tile_solid_len = 699;
-    cq.tile_solid_top = sim->world.tile_solid_top;
-    cq.tile_solid_top_len = 699;
-    rc = tr_collision_drown_collision(&cq, npc->position.x, npc->position.y,
-                                      npc->width, npc->height, 1.0f, 0, &drown);
-    if (rc != TR_CQ_OK)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "CheckDrowning DrownCollision NPC.cs 77775");
-    if (sim->world.net_mode != 1) {
-        if (drown) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CheckDrowning breath NPC.cs 77777");
-        }
-        npc->breath += 3;
-        if (npc->breath > 200)
-            npc->breath = 200;
-        npc->breath_counter = 0;
-    }
-    if (drown && !npc->lava_wet && !npc->honey_wet && !npc->shimmer_wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented CheckDrowning dust RNG NPC.cs 77806");
-    }
-    return TR_TICK_OK;
-}
-
-static int get_hurt_by_other_npcs(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    int32_t i;
-    int32_t n;
-    /* GetHurtByOtherNPCs(AllNPCs). NPC.cs 75350-75375. */
-    if (npc->dont_take_damage || npc->dont_take_damage_from_hostiles || npc->immortal)
-        return TR_TICK_OK;
-    if (npc->immune[255] != 0)
-        return TR_TICK_OK;
-    n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
-    for (i = 0; i < n && i < 200; i++) {
-        tr_tick_npc_t *other = &sim->npcs[i];
-        if (other->type < 0 || other->type >= 688)
-            continue;
-        if (!tr_npc_sets_all_npcs(other->type))
-            continue;
-        if (!other->active || other->friendly || other->damage <= 0)
-            continue;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented BeHurtByOtherNPC NPC.cs 75369");
-    }
-    return TR_TICK_OK;
-}
-
 static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
 {
     float gravity;
@@ -1322,7 +1303,9 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     if (npc->type == 368)
         sim->world.npc_travel_npc = 1;
     if (sim->world.net_mode != 2) {
-        /* UpdateNPC_CastLights. NPC.cs 75273-75348. */
+        /* UpdateNPC_CastLights. NPC.cs 75273-75348. Lighting.AddLight is
+         * presentation. Type 627 GetColor is Vector3.Zero off-screen on
+         * dedServ so Next(300) does not run. */
         if (npc->type == 627) {
             /* Lighting.GetColor is Vector3.Zero outside the processed area
              * on dedServ fixtures, so RGB is 0 and Next(300) does not run.
@@ -1344,6 +1327,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
     if (npc->teleport_time > 0.0f) {
+        /* UpdateNPC_TeleportVisuals. NPC.cs 75153-75192. teleportTime == 0
+         * (default) is a true no-op. Dust paths have RNG. */
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented UpdateNPC_TeleportVisuals NPC.cs 75153");
     }
@@ -1363,26 +1348,16 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     update_gravity(sim, npc, &gravity, &max_fall);
     rc = tr_npc_buff_set_flags(sim, npc, 1);
     if (rc != TR_TICK_OK) return rc;
-    if (npc->soul_drain) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateNPC_SoulDrainDebuff NPC.cs 74197");
-    }
+    rc = tr_npc_soul_drain_debuff(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
     rc = tr_npc_buff_clear_expired(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     rc = tr_npc_buff_apply_dots(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     rc = tr_npc_buff_apply_vfx(sim, npc);
     if (rc != TR_TICK_OK) return rc;
-    if (sim->world.net_mode != 1 && sim->world.blood_moon) {
-        int32_t t = npc->type;
-        /* AttemptToConvertNPCToEvil only transforms listed critters.
-         * NPC.cs 74981-75013. Other types are a no-op. */
-        if (t == 46 || t == 303 || t == 337 || t == 443 || t == 540
-            || t == 55 || t == 230 || t == 592 || t == 593
-            || t == 148 || t == 149)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BloodMoonTransformations NPC.cs 74981");
-    }
+    rc = tr_npc_blood_moon_transformations(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
     if (npc->sound_delay > 0)
         npc->sound_delay--;
     if (npc->life <= 0) {
@@ -1396,80 +1371,10 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     npc->old_direction = npc->direction;
     npc->old_direction_y = npc->direction_y;
     gfx_off(npc);
-    if (npc->town_npc && sim->world.net_mode != 1) {
-        int32_t pi;
-        int32_t pc;
-        /* TryPortalJumping / PortalHelper.TryGoingThroughPortals.
-         * PortalHelper.cs 84-86: no type-602 pair is a no-op. */
-        pc = sim->projectile_count;
-        if (pc > TR_TICK_SIM_PROJECTILE_CAP) pc = TR_TICK_SIM_PROJECTILE_CAP;
-        for (pi = 0; pi < pc; pi++) {
-            if (sim->projectiles[pi].active && sim->projectiles[pi].type == 602)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented portal jump NPC.cs 77819");
-        }
-    }
-    /* IdleSounds. NPC.cs 73522. Type 1, 2, 3, 6, 23, and 37 are no-ops.
-     * Jellyfish 63/64/103 roll Next(1000) while wet. NPC.cs 73535.
-     * Type 82 / 253 draw Next(700); PlaySound is presentation.
-     * Other listed types that roll Main.rand stay fail-closed. */
-    if (npc->shimmer_transparency <= 0.0f) {
-        int32_t t = npc->type;
-        if (npc->wet && (t == 63 || t == 64 || t == 103)) {
-            if (tr_rng_next_max(&sim->main_rand, 1000, 73535u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 34, 36, 73536u);
-        } else if (t == 82 || t == 253) {
-            /* IdleSounds. NPC.cs 73583-73584. */
-            if (tr_rng_next_max(&sim->main_rand, 700, 73583u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 81, 84, 73584u);
-        } else if (t == 153) {
-            /* IdleSounds. NPC.cs 73533-73534. PlaySound is presentation. */
-            (void)tr_rng_next_max(&sim->main_rand, 1000, 73533u);
-        } else if (t == 177) {
-            /* IdleSounds. NPC.cs 73529-73530. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 600, 73529u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 30, 32, 73530u);
-        } else if (t == 581) {
-            /* IdleSounds. NPC.cs 73547-73548. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 800, 73547u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 44, 47, 73548u);
-        } else if (t == 509) {
-            /* IdleSounds. NPC.cs 73551-73552. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 800, 73551u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 44, 47, 73552u);
-        } else if (t == 467) {
-            /* IdleSounds. NPC.cs 73555-73556. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 700, 73555u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 48, 50, 73556u);
-        } else if (t == 288) {
-            /* IdleSounds. NPC.cs 73559-73560. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 400, 73559u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 53, 55, 73560u);
-        } else if (t == 496 || t == 497) {
-            /* IdleSounds. NPC.cs 73563-73564. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 600, 73563u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 57, 59, 73564u);
-        } else if (t == 388) {
-            /* IdleSounds. NPC.cs 73571-73572. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 700, 73571u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 66, 69, 73572u);
-        } else if (t == 250) {
-            /* IdleSounds. NPC.cs 73541-73542. PlaySound is presentation. */
-            if (tr_rng_next_max(&sim->main_rand, 700, 73541u) == 0)
-                (void)tr_rng_next_range(&sim->main_rand, 41, 44, 73542u);
-        } else if (t == 477) {
-            /* IdleSounds. NPC.cs 73575-73576. PlaySound is presentation. */
-            (void)tr_rng_next_max(&sim->main_rand, 600, 73575u);
-        } else if (t == 239 || t == 240 || t == 198 || t == 199 || t == 258
-            || t == 389 || t == 471 || t == 482 || t == 508 || t == 524
-            || t == 525 || t == 526 || t == 527 || t == 580 || t == 582
-            || t == 494 || t == 468 || t == 391 || t == 520
-            || t == 62 || t == 156 || t == 226
-            || (t >= 498 && t <= 506)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented IdleSounds RNG NPC.cs 73525");
-        }
-    }
+    rc = tr_npc_try_portal_jumping(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
+    rc = tr_npc_idle_sounds(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
 
     if (npc->ai_style == 0)
         rc = tr_npc_ai_style_000(sim, npc);
@@ -1739,10 +1644,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         if (num_friendly != (npc->friendly ? 1 : 0))
             npc->net_update = 1;
     }
-    if (sim->world.net_mode != 2 && npc->extra_value > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented extraValue dust RNG NPC.cs 73794");
-    }
+    rc = tr_npc_extra_value_dust(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
     for (i = 0; i < 256; i++) {
         if (npc->immune[i] > 0)
             npc->immune[i]--;
@@ -1766,23 +1669,23 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     if (sim->world.net_mode != 1 && npc->type != 37
         && (npc->friendly
             || tr_npc_sets_takes_damage_from_hostiles_without_being_friendly(npc->type))) {
-        /* NPC.cs 73842-73848. */
+        /* NPC.cs 73842-73848. CheckDrowning is townNPC-only; CheckLifeRegen
+         * and GetHurtByOtherNPCs still run. */
         if (npc->town_npc) {
-            rc = check_drowning(sim, npc);
-            if (rc != TR_TICK_OK) return rc;
-        } else {
-            rc = check_life_regen(npc);
-            if (rc != TR_TICK_OK) return rc;
-            rc = get_hurt_by_other_npcs(sim, npc);
+            rc = tr_npc_check_drowning(sim, npc);
             if (rc != TR_TICK_OK) return rc;
         }
+        rc = check_life_regen(npc);
+        if (rc != TR_TICK_OK) return rc;
+        rc = tr_npc_get_hurt_by_other_npcs(sim, npc, 0);
+        if (rc != TR_TICK_OK) return rc;
     }
     if (sim->world.net_mode != 1
         && (sim->world.npc_npcs_found_for_check_active[210]
             || sim->world.npc_npcs_found_for_check_active[211])
         && !tr_npc_sets_hurting_bees(npc->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HurtingBees GetHurtByOtherNPCs NPC.cs 73850");
+        rc = tr_npc_get_hurt_by_other_npcs(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
     }
 
     if (!npc->no_tile_collide) {
@@ -1795,25 +1698,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         npc->position.y += npc->velocity.y;
     }
 
-    if (sim->world.net_mode != 1 && !npc->no_tile_collide && npc->life_max > 1) {
-        tr_collision_ctx_t ctx;
-        tr_vec2_t pos;
-        tr_vec2_t oldp;
-        int hit;
-        memset(&ctx, 0, sizeof(ctx));
-        ctx.world = &sim->ck->world;
-        ctx.max_tiles_x = sim->world.max_tiles_x;
-        ctx.max_tiles_y = sim->world.max_tiles_y;
-        pos.x = npc->position.x;
-        pos.y = npc->position.y;
-        oldp.x = npc->old_position.x;
-        oldp.y = npc->old_position.y;
-        hit = tr_collision_switch_tiles(&ctx, pos, npc->width, npc->height, oldp, 2);
-        if (hit) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Collision.SwitchTiles hit NPC.cs 73868");
-        }
-    }
+    rc = tr_npc_switch_tiles(sim, npc);
+    if (rc != TR_TICK_OK) return rc;
 
     if (tr_npc_find_frame_owned(npc->type))
         rc = tr_npc_find_frame(sim, npc);
@@ -2070,6 +1956,8 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
     else
         rc = tr_npc_find_frame_style1(sim, npc);
     if (rc != TR_TICK_OK) return rc;
+    /* UpdateNPC_UpdateTrails. NPC.cs 74022-74108. Writes oldPos/oldRot
+     * (simulation). TrailingMode < 0 is a no-op. */
     rc = update_trails(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     /* UpdateNetworkCode: netMode != 2 returns after inactive netUpdate. NPC.cs 73912. */
@@ -2113,6 +2001,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_town_attack_supported_type(npc->type) && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    if (tr_npc_shell_supported_type(npc->type))
         return update_inner(sim, npc, slot);
     if (tr_npc_style8_supported_type(npc->type) && npc->ai_style == 8)
         return update_inner(sim, npc, slot);

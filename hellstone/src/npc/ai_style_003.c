@@ -318,14 +318,34 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43754);
     if (type == 109)
         return fail_line(sim, 43770);
+    if (type == 47 || type == 464) {
+        /* NPC.cs 43786-43859. num80 = 1.5f; no remix/scale extras. */
+        float num80 = 1.5f;
+
+        if (npc->velocity.x < 0.0f - num80 || npc->velocity.x > num80) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < num80 && npc->direction == 1) {
+            npc->velocity.x += 0.07f;
+            if (npc->velocity.x > num80)
+                npc->velocity.x = num80;
+        } else if (npc->velocity.x > 0.0f - num80 && npc->direction == -1) {
+            npc->velocity.x -= 0.07f;
+            if (npc->velocity.x < 0.0f - num80)
+                npc->velocity.x = 0.0f - num80;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 21 || type == 26 || type == 31 || type == 294 || type == 295
-        || type == 296 || type == 47 || type == 73 || type == 140 || type == 164
+        || type == 296 || type == 73 || type == 140 || type == 164
         || type == 239 || type == 167 || type == 168 || type == 185
         || type == 198 || type == 201 || type == 202 || type == 203
         || type == 217 || type == 218 || type == 219 || type == 226
         || type == 181 || type == 254 || type == 338 || type == 339
         || type == 340 || type == 342 || type == 385 || type == 389
-        || type == 462 || type == 463 || type == 466 || type == 464
+        || type == 462 || type == 463 || type == 466
         || type == 469 || type == 470 || type == 480 || type == 482
         || type == 425 || type == 429 || type == 586 || type == 631
         || type == 635)
@@ -680,12 +700,39 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
         }
     }
 
-    if ((type == 31 || type == 294 || type == 295 || type == 296 || type == 47
+    if ((type == 31 || type == 294 || type == 295 || type == 296
          || type == 77 || type == 104 || type == 168 || type == 196
-         || type == 385 || type == 389 || type == 464 || type == 470
+         || type == 385 || type == 389 || type == 470
          || (type >= 524 && type <= 527))
         && npc->velocity.y == 0.0f)
         return fail_line(sim, 45717);
+    if ((type == 47 || type == 464) && npc->velocity.y == 0.0f) {
+        /* NPC.cs 45717-45757. Hop when close to the player and |vx| >= 1. */
+        int32_t num204 = 100;
+        int32_t num205 = 50;
+        float dx;
+        float dy;
+
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented hop player NPC.cs 45725");
+        dx = fabsf(npc->position.x + (float)(npc->width / 2)
+                   - (pl->position.x + (float)(pl->width / 2)));
+        dy = fabsf(npc->position.y + (float)(npc->height / 2)
+                   - (pl->position.y + (float)(pl->height / 2)));
+        if (dx < (float)num204 && dy < (float)num205
+            && ((npc->direction > 0 && npc->velocity.x >= 1.0f)
+                || (npc->direction < 0 && npc->velocity.x <= -1.0f))) {
+            npc->velocity.x *= 2.0f;
+            if (npc->velocity.x > 3.0f)
+                npc->velocity.x = 3.0f;
+            if (npc->velocity.x < -3.0f)
+                npc->velocity.x = -3.0f;
+            npc->velocity.y = -4.0f;
+            npc->net_update = 1;
+        }
+    }
     if (type == 120 && npc->velocity.y < 0.0f)
         return fail_line(sim, 45760);
     if (type == 287)

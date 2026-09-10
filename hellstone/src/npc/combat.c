@@ -55,6 +55,27 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
+static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
+{
+    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
+    int32_t num;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t vx;
+    int32_t vy;
+
+    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
+    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
+    rw = sim->world.screen_width + num * 2;
+    rh = sim->world.screen_height + num * 2;
+    vx = tr_f32_to_i32(pos.x);
+    vy = tr_f32_to_i32(pos.y);
+    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
+}
+
 static int32_t npc_banner_id(const tr_tick_npc_t *npc)
 {
     /* NPC.BannerID. NPC.cs 1895-1900. */
@@ -233,23 +254,6 @@ static int apply_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             npc->last_interaction = player;
     }
     return TR_TICK_OK;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx, ry, rw, rh;
-    int32_t vx, vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -687,6 +691,22 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return gore_new(sim, npc->position.x, npc->position.y + 34.0f,
                             npc->velocity.x, npc->velocity.y, 5, scale);
         }
+    }
+    if (npc->type == 46 || npc->type == 55 || npc->type == 230
+        || npc->type == 67 || npc->type == 74 || npc->type == 102
+        || npc->type == 224 || npc->type == 297 || npc->type == 298
+        || npc->type == 299 || npc->type == 300 || npc->type == 303
+        || npc->type == 337 || npc->type == 538 || npc->type == 540
+        || npc->type == 587 || npc->type == 610 || npc->type == 614
+        || npc->type == 616 || npc->type == 617 || npc->type == 625
+        || npc->type == 626 || npc->type == 627 || npc->type == 615
+        || npc->type == 671 || npc->type == 672 || npc->type == 673
+        || npc->type == 674 || npc->type == 675) {
+        /* VanillaHitEffect living dust. NPC.cs 69725-69729. */
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust.NewDust on-screen NPC.cs 69728");
+        return TR_TICK_OK;
     }
     if (npc->type == 2 || npc->type == 6 || npc->type == 21 || npc->type == 49) {
         int rc;
