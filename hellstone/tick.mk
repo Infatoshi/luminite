@@ -276,6 +276,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-grapple.mk
 -include tick/player-item-swing.mk
 -include tick/player-buckets-cut-tiles.mk
+-include tick/player-melee-hit-effects.mk
 -include tick/player-life-regen.mk
 -include tick/player-touching-tiles.mk
 -include tick/player-add-buff-arms.mk

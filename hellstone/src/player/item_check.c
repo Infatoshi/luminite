@@ -5,6 +5,7 @@
 
 #include "terraria/player/player.h"
 #include "terraria/player/fishing.h"
+#include "terraria/player/melee_hit.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/item/item.h"
@@ -490,6 +491,7 @@ static int get_melee_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t w;
     int32_t h;
     float scale;
+    int rc;
 
     /* ItemCheck_GetMeleeHitbox Player.cs 37609. */
     *dont_attack = 0;
@@ -525,8 +527,10 @@ static int get_melee_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
             h = tr_f64_to_i32((double)h * 1.4);
         }
     } else if (it->use_style == 3) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetMeleeHitbox useStyle 3 Player.cs:37665");
+        rc = tr_player_melee_use_style_3_hitbox(sim, p, it, dont_attack,
+                                                &x, &y, &w, &h);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (it->type == 1450)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -685,6 +689,7 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t varied;
     int32_t defense;
     float damage;
+    float scaling_bonus;
     tr_npc_hit_info_t hit;
     int32_t dmg_done;
     int rc;
@@ -715,27 +720,31 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     weapon_crit = get_weapon_crit(it);
     if (tr_rng_next_range(&sim->main_rand, 1, 101, 36891u) <= weapon_crit)
         flag3 = 1;
-    if (p->parry_damage_buff && it->damage > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED parryDamageBuff Player.cs:36903");
+    scaling_bonus = 0.0f;
+    rc = tr_player_melee_apply_parry(sim, p, it, &scaling_bonus);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (it->type == 426 || it->type == 5096 || it->type == 671
         || it->type == 5129 || it->type == 3258 || it->type == 5382)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED special melee type Player.cs:36909");
-    if (p->melee_enchant > 0 || p->frost_burn || p->magma_stone)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StatusToNPC enchant Player.cs:4622");
+    rc = tr_player_melee_status_to_npc(sim, p, it->type, npc_index);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (n->life > 5) {
-        if (p->on_hit_titanium_storm || p->on_hit_dodge || p->on_hit_regen
-            || p->on_hit_petal)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED OnHit Player.cs:4905");
+        rc = tr_player_melee_on_hit(sim, p,
+                                    n->position.x + (float)n->width * 0.5f,
+                                    n->position.y + (float)n->height * 0.5f, n);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    /* ToHitInfo GetDamage NPC.TML.Hit.cs 203. */
+    /* ToHitInfo GetDamage NPC.TML.Hit.cs 203. ScalingBonusDamage is
+     * applied before DamageVar. Player.cs 36904 / Hit.cs 214. */
     source = (float)original_damage;
     if (source < 1.0f)
         source = 1.0f;
     damage = source;
+    damage = damage + scaling_bonus * damage;
     varied = damage_var(sim, damage, 15);
     damage = (float)varied;
     defense = n->defense;
@@ -760,35 +769,20 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = tr_npc_strike_npc_hit(sim, npc_index, &hit, 0, 0, &dmg_done);
     if (rc != TR_TICK_OK)
         return rc;
-    if (it->type == 3211 || it->type == 3106 || it->type == 5094
-        || it->type == 795 || it->type == 121 || it->type == 5097
-        || it->type == 1123 || it->type == 155)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyNPCOnHitEffects Player.cs:37031");
-    if (p->beetle_offense || p->has_lucky_coin)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyNPCOnHitEffects extra Player.cs:37042");
-    banner = 0;
-    if (n->net_id >= -10)
-        banner = n->net_id;
-    else
-        banner = n->type;
-    /* Item.NPCtoBanner Item.cs 1897. Blue Slime netID 1 -> banner 69.
-     * Slime netID variants (-1..-10) fall through to default 0. */
-    if (banner == 1 || banner == 302 || banner == 333 || banner == 334
-        || banner == 335 || banner == 336)
-        banner = 69;
-    else if (n->type == 1)
-        banner = 0;
-    else if (banner != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NPCtoBanner %d Item.cs:1897",
-                                (int)banner);
+    rc = tr_player_melee_apply_npc_on_hit_effects(sim, p, it, rx, ry, rw, rh,
+                                                  hit.source_damage, hit.knockback,
+                                                  npc_index, hit.source_damage,
+                                                  dmg_done);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_player_melee_npc_to_banner(sim, n, &banner);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (banner >= 0)
         p->last_creature_hit = banner;
-    if (p->acc_dream_catcher)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED addDPS Player.cs:37009");
+    rc = tr_player_melee_add_dps(sim, p, n, dmg_done);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* SetMeleeHitCooldown Player.cs 36817. */
     p->melee_npc_hit_cooldown[npc_index] = p->item_animation;
     /* ApplyAttackCooldown Player.cs 37019. */
@@ -1218,6 +1212,9 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return rc;
     if (dont_attack)
         return TR_TICK_OK;
+    rc = tr_player_melee_emit_use_visuals(sim, p, it, rx, ry, rw, rh);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (it->type == 989)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED EmitUseVisuals 989 Player.cs:37312");
