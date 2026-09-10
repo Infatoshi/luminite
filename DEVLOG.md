@@ -1788,3 +1788,70 @@ lanes exited clean) and sat idle for six hours.
 In flight: wave 40 gate run on d27c1764 (266 lane targets expected),
 integ-w41 on its existing-lane run, lanes for boss summon, explosions on
 tiles, sandstorm, fishing catch, crafting, coins.
+
+## 2026-09-10 (early): waves 40 and 41 promoted, wave 42 candidate green, RL action lanes
+
+Promotions. Wave 40 landed as 9f9cdca (35 commits over 014c5f2: NPC AI
+styles 4, 11, 12, 15, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 43, 45,
+46, 47, 48, 51, 52, 53, 54, 55, 57, 58, 59, 60, 61, 69, 72, 75, 76, 77,
+78, 79, 81, 82, 83, 84, 86, 87, 88, 90, 93, 94, 97, 102, 105, 106, 110,
+117, 120, 121, 123, projectile styles 156, 158, 162, 164, 165, 168, 174,
+182, 183, 187, 190, 191, the time transitions lane and the registration
+extras). Wave 41 landed as c92e18c (17 commits: NPC combat strike, death
+loot, player NPC collision, grapple, item pickup, item swing, life and
+mana regen, touching tiles, biomes, equips, invasion active, hardmode
+spread, liquid flow, tile growth, projectile style 170, NPC style 104,
+plus a HitEffect death no-op for screen-culled slime dust). Both gate runs
+were fully clean (266 and 282 lane targets, tapes, step confs, rewrite
+check, test suite, tables, worldgen fast/exact/prefix) and both promotes
+passed the canonical test suite before the push. Mac and gamer are at
+c92e18c.
+
+Wave 42 candidate. integ-w42 (aafbe908, 21 commits over b878cc5a) stacks
+the twenty 82de336-based lanes: item new item, immunity, projectile
+shell, reset effects, jump height, NPC slot reuse, item consume, shoot,
+tile frame, time events, wings, mounts, minion target, NPC buffs, wiring
+mech, spawn underground, item place, dyes, item liquids, debuffs. The
+integrator ran every make in the foreground this time and finished with
+all gates green. Conflicts it resolved: one ItemCheck entry (swing's
+item_check.c) with consume, shoot and place exported as helpers; one
+TileFrame (world-tile-frame) with the liquid and growth pieces calling
+it; one DelBuff (debuffs.c) used by consume, mounts and minions; one
+UpdateMech (wiring.c); one set of time event helpers (time_events.c) with
+the duplicates in phase_time.c deleted. Its scripted gate run starts now
+on aafbe908 (302 lane targets expected) chained on the wave 41 promote.
+
+Lanes finished since the last entry, all green on 82de336 and queued for
+wave 43 or 44: NPC find frame, spawn boss, death events (downed flags for
+EoC, King Slime, EoW/BoC, Skeletron; StartHardmode stays fail-closed),
+despawn (checkActive); player fall damage, water breath, quick actions,
+lava honey, crafting (Recipe.FindRecipes/Create), fishing catch, mana
+regen, death and respawn (KillMe, UpdateDead, Spawn), item drop, rope
+climb, chest open/close, recall mirrors, bed spawn, permanent upgrades
+(life/mana crystal, life fruit), bug net (running); projectile hostile
+hit (Damage on the player, Hurt), explosion tiles; world town NPC spawn,
+sandstorm, doors, housing check (StartRoomCheck/RoomNeeds/ScoreRoom),
+tile fall (sand/silt/slush/pearlsand), shadow orb and crimson heart
+smash, meteor drop (running); item coins. Two overlaps to unify at
+integration: the mana regen lane duplicates UpdateManaRegen already in
+wave 41's regen.c, and the hostile hit lane carries its own Hurt piece.
+
+Harness. Strip patches 0056, 0057 and 0058 were cut and verified by
+replay (post-N reconstruction plus patch is byte-identical to the live
+LuminiteTick*.cs) and copied to the private archive. Keys since 0055:
+fall, breath, town NPC spawn, quick actions, sandstorm, craft,
+projectile.localAI/wet, statManaMax and manaRegenBuff, tile.door with
+control.useTile and the LookForTileInteractions phase, InvokeKillMe with
+a saveToonWhilePlaying guard, control.throw with dropItemCheck,
+tile.house, tile.rope with the pulley keys and a Rope phase, tile.chest
+with the chest keys and HandleBeingInChestRange, tile.bed and
+player.spawn, statLifeMax/statManaMax consumed counts with dummy
+completed achievements, npc.dontTakeDamage. Owed to 0059: npc.townNPC
+and npc.despawnEncouraged, tile.orb with the shadow orb counters, and
+whatever the meteor and bug net lanes add.
+
+Disk. /home stayed at 96 to 97% (106G to 169G free) all evening. Scenario
+archive passes and hardlink dedupe kept it there; lane count was held at
+three to five plus one integrator. The Mac slept again from 23:03 to
+02:09 MDT; Anvil finished the wave 41 gates, the promote and integ-w42 on
+its own.
