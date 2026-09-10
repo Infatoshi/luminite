@@ -11,6 +11,7 @@ TICK_SCHEMA_INC := src/tick/tick_schema_header.inc src/tick/tick_schema_fields.i
 TICK_SIM_INC := src/tick/tick_sim_layout.inc src/tick/tick_sim_bind.inc
 TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
+	src/tick/phase_weather.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/item/prefix.c \
@@ -447,6 +448,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/item-update-liquids.mk
 -include tick/world-update.mk
 -include tick/world-time-transitions.mk
+-include tick/world-weather-lightning.mk
 -include tick/world-invasion-active.mk
 -include tick/world-hardmode-spread.mk
 -include tick/world-hardmode-start.mk

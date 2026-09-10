@@ -3,6 +3,7 @@
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
 #include "terraria/tick_sim.h"
+#include "terraria/tick_weather.h"
 #include "terraria/world/time_events.h"
 #include "terraria/world/update_world.h"
 
@@ -168,8 +169,8 @@ static int birthday_update_time(tr_tick_sim_t *sim)
     int up = party_up(sim);
     if (was != up) {
         if (sim->world.birthday_party_celebrating_npcs > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BirthdayParty celebrating NPC prune");
+            int prc = tr_tick_time_birthday_celebrating_prune(sim);
+            if (prc != TR_TICK_OK) return prc;
         }
     }
     sim->world.birthday_party_was_celebrating = up ? 1u : 0u;
@@ -530,7 +531,8 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     }
 
     if (sim->world.npc_tax_collector && sim->world.net_mode != 2 && !sim->world.game_menu) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "unimplemented taxCollector");
+        rc = tr_tick_time_tax_collector(sim);
+        if (rc != TR_TICK_OK) return rc;
     }
 
     if (sim->world.net_mode != 1) {
@@ -542,15 +544,15 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     if (sim->world.net_mode != 1) {
         if (sim->world.npc_travel_npc) {
             if (!sim->world.day_time || time > 48600.0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented WorldGen.UnspawnTravelNPC");
+                rc = tr_tick_time_unspawn_travel_npc(sim);
+                if (rc != TR_TICK_OK) return rc;
             }
         } else if (!ff && sim->world.day_time && time < 27000.0) {
             if (tr_rng_next_double(&sim->main_rand, 56420u) < (day_rate / (27000.0 * 4.0))) {
                 int ntown = town_npc_count(sim, 1);
                 if (ntown >= 2) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented WorldGen.SpawnTravelNPC");
+                    rc = tr_tick_time_spawn_travel_npc(sim);
+                    if (rc != TR_TICK_OK) return rc;
                 }
             }
         }
@@ -630,39 +632,51 @@ int tr_tick_phase_weather(tr_tick_sim_t *sim)
     float num8;
     int32_t mp;
     int wind_counter_before;
+    int extreme_before;
+    int rc;
     /* Main.UpdateWeather Main.cs:50995 plus UpdateWindyDayState. */
 
     if (!sim || !sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "weather phase has no sim");
 
     wind_counter_before = sim->world.wind_counter;
+    extreme_before = sim->world.extreme_wind_counter;
 
     if (sim->world.net_mode != 2) {
         if (sim->world.thunder_delay > 0) {
             sim->world.thunder_delay--;
             if (sim->world.thunder_delay == 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented UpdateWeather thunderDelay==0 Main.cs:51001");
+                rc = tr_tick_weather_on_thunder_zero(sim);
+                if (rc != TR_TICK_OK) return rc;
             }
         }
         if (sim->world.lightning_speed > 0.f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateWeather lightningSpeed Main.cs:51017");
+            rc = tr_tick_weather_lightning_speed(sim);
+            if (rc != TR_TICK_OK) return rc;
         } else if (sim->world.lightning > 0.f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateWeather lightning decay Main.cs:51027");
+            rc = tr_tick_weather_lightning_decay(sim);
+            if (rc != TR_TICK_OK) return rc;
         } else if (sim->world.thunder_delay <= 0 && !sim->world.remix_world) {
+            float py = 0.f;
             mp = sim->world.my_player;
-            if (mp >= 0 && mp < sim->player_count && mp < TR_TICK_SIM_PLAYER_CAP
-                && sim->world.atmo == 1.f
-                && (double)sim->players[mp].position.y < sim->world.rock_layer * 16.0) {
+            if (mp < 0)
+                mp = 0;
+            if (mp < sim->player_count && mp < TR_TICK_SIM_PLAYER_CAP) {
+                py = sim->players[mp].position.y;
+            } else if (sim->ck && sim->ck->players.position_y
+                       && mp < sim->ck->players.count) {
+                size_t idx = tr_tick_entity_index(mp, sim->ck->players.count);
+                if (idx != (size_t)-1)
+                    py = sim->ck->players.position_y[idx];
+            }
+            if (sim->world.atmo == 1.f
+                && (double)py < sim->world.rock_layer * 16.0) {
                 if (sim->world.should_use_storm_music) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented UpdateWeather IsItStorming lightning Main.cs:51033");
-                }
-                if (sim->world.graveyard_visual_intensity >= 0.9f) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented UpdateWeather graveyard lightning Main.cs:51072");
+                    rc = tr_tick_weather_storming(sim);
+                    if (rc != TR_TICK_OK) return rc;
+                } else if (sim->world.graveyard_visual_intensity >= 0.9f) {
+                    rc = tr_tick_weather_graveyard(sim);
+                    if (rc != TR_TICK_OK) return rc;
                 }
             }
         }
@@ -710,10 +724,11 @@ int tr_tick_phase_weather(tr_tick_sim_t *sim)
                     (float)tr_rng_next_range(&sim->main_rand, -100, 101, 51113u) * 0.001f;
             sim->world.extreme_wind_counter--;
             if (sim->world.extreme_wind_counter <= 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented UpdateWeather ResetWindCounter extreme Main.cs:51116");
+                rc = tr_tick_weather_reset_wind_extreme(sim);
+                if (rc != TR_TICK_OK) return rc;
+            } else {
+                reset_wind_counter(sim, 0);
             }
-            reset_wind_counter(sim, 0);
             if (tr_rng_next_max(&sim->main_rand, 3, 51147u) != 0
                 && ((num9 < 0.f && sim->world.wind_speed_target > 0.f)
                     || (num9 > 0.f && sim->world.wind_speed_target < 0.f)))
@@ -749,8 +764,8 @@ int tr_tick_phase_weather(tr_tick_sim_t *sim)
         sim->world.num_clouds_temp = -20;
     if (sim->world.cloud_alpha > 0.f
         && (float)sim->world.num_clouds < 200.f * sim->world.cloud_alpha) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateWeather numClouds catch-up Main.cs:51185");
+        rc = tr_tick_weather_num_clouds_catchup(sim);
+        if (rc != TR_TICK_OK) return rc;
     }
 
     sim->world.weather_counter--;
@@ -771,6 +786,8 @@ int tr_tick_phase_weather(tr_tick_sim_t *sim)
 
     if (wind_counter_before <= 1)
         sim->world.wind_counter = 0;
+    if (wind_counter_before <= 1 && extreme_before <= 1)
+        sim->world.extreme_wind_counter = 0;
 
     update_windy_day_state(sim);
     return TR_TICK_OK;

@@ -26,6 +26,11 @@ static const char *const k_slime_names_blue[] = {
     "Sonic", "Sputnik", "Smoof", "Spetch", "Stevenson"
 };
 
+static const char *const k_travel_names[] = {
+    "Abraham", "Bohemas", "Eladon", "Aphraim", "Gallius", "Llewellyn",
+    "Riley", "Rawleigh", "Shipton", "Romeo", "Aedan", "Mercer", "Willy"
+};
+
 static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
 {
     const char *const *names;
@@ -41,6 +46,9 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     if (type == 22) {
         names = k_guide_names;
         count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
+    } else if (type == 368) {
+        names = k_travel_names;
+        count = (int32_t)(sizeof(k_travel_names) / sizeof(k_travel_names[0]));
     } else if (type == 670) {
         names = k_slime_names_blue;
         count = (int32_t)(sizeof(k_slime_names_blue) / sizeof(k_slime_names_blue[0]));
