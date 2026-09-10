@@ -669,6 +669,8 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
  * tr_npc_projectile_try_hit. Integrator keeps one copy. */
 int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                           tr_tick_player_t *pl);
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,
                       int no_player_interaction);

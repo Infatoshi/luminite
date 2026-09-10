@@ -18,6 +18,14 @@ static const char *const k_guide_names[] = {
     "Kevin", "Brian", "Colin", "Jan"
 };
 
+/* SlimeNames_Blue. Localization/Content/en-US/Town.json. Insertion order. */
+static const char *const k_slime_names_blue[] = {
+    "Steve", "Seymour", "Simon", "Sheldon", "Sam", "Samson", "Sid", "Sigvard",
+    "Stein", "Sean", "Samwise", "Snoot", "Swotty", "Stuart", "Stratford",
+    "Saliva", "Sherman", "Stiltskin", "Shibboleet", "Sine", "Spock", "Smarty",
+    "Sonic", "Sputnik", "Smoof", "Spetch", "Stevenson"
+};
+
 static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type)
 {
     const char *const *names;
@@ -30,13 +38,17 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     if (!(npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))
           || (type >= 0 && tr_npc_sets_acts_like_town_npc(type))))
         return TR_TICK_OK;
-    if (type != 22) {
+    if (type == 22) {
+        names = k_guide_names;
+        count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
+    } else if (type == 670) {
+        names = k_slime_names_blue;
+        count = (int32_t)(sizeof(k_slime_names_blue) / sizeof(k_slime_names_blue[0]));
+    } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
                                 (int)type);
     }
-    names = k_guide_names;
-    count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
     /* getNewNPCName. NPC.cs 1466-1478. Then GetNameForVariant calls it again
      * (LegacyNPCProfile.cs 70). StackedNPCProfile.RollVariation is 0. */
     idx = tr_rng_next_max(&sim->gen_rand, count, 1477u);

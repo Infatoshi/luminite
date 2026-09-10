@@ -511,8 +511,8 @@ static int mouse_over_bed(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                        int32_t my_x, int32_t my_y)
+int tr_player_bed_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             int32_t my_x, int32_t my_y)
 {
     const tr_world_t *w;
     uint16_t type;
@@ -577,214 +577,18 @@ static int bed_use_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
     return TR_TICK_OK;
 }
 
-static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                 int32_t slot, int32_t my_x, int32_t my_y)
-{
-    const tr_world_t *w;
-    uint16_t type;
-    int flag;
-    int flag2 = 0;
-    int rc;
-
-    w = &sim->ck->world;
-    if (p->owned_projectile_counts[TR_PROJ_WIRE_KITE] > 0)
-        return TR_TICK_OK;
-    flag = p->release_use_tile;
-    if (!p->tile_interact_attempted)
-        return TR_TICK_OK;
-    if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
-        return TR_TICK_OK;
-    type = tile_type_at(w, my_x, my_y);
-    if (type == 212)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED snowball launcher TileInteractionsUse Player.cs:25989");
-    if (!flag)
-        return TR_TICK_OK;
-
-    if (type == 10 || type == 11)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED door arm TileInteractionsUse Player.cs:26522 (overlap world-doors/door.c)");
-    if (type == 21 || type == 467 || type == 29 || type == 97
-        || type == 463 || type == 491 || type == 88)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED container arm TileInteractionsUse Player.cs:26748 (overlap player-chest-open/chest.c)");
-    if (type == TR_TILE_BED) {
-        rc = bed_use_arm(sim, p, slot, my_x, my_y, &flag2);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (type == 314) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED minecart TileInteractionsUse Player.cs:26923");
-    }
-
-    if (flag2)
-        p->tile_interaction_happened = 1;
-    return TR_TICK_OK;
-}
-
-static int tile_interactions_check(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t slot, int32_t my_x, int32_t my_y)
-{
-    const tr_world_t *w;
-    int rc;
-
-    w = &sim->ck->world;
-    if (!tile_in(w, my_x, my_y))
-        return TR_TICK_OK;
-    if (!tile_active(w, my_x, my_y))
-        return TR_TICK_OK;
-    rc = tile_interactions_mouse_over(sim, p, my_x, my_y);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return tile_interactions_use(sim, p, slot, my_x, my_y);
-}
-
-static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                        int32_t my_x, int32_t my_y)
+int tr_player_bed_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
+                           int32_t my_x, int32_t my_y, int *flag2)
 {
     const tr_world_t *w;
     uint16_t type;
 
-    (void)p;
-    if (!tr_worldgen_in_world(my_x, my_y, 10, sim->world.max_tiles_x,
-                              sim->world.max_tiles_y))
-        return TR_TICK_OK;
     w = &sim->ck->world;
     if (!tile_in(w, my_x, my_y) || !tile_active(w, my_x, my_y))
         return TR_TICK_OK;
     type = tile_type_at(w, my_x, my_y);
-    if (type < TR_TILE_SETS_COUNT && tr_tile_sets_basic_chest((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance BasicChest Player.cs:25917 (overlap player-chest-open/chest.c)");
-    if (type == 88)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
-    if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance sign Player.cs:25957");
-    return TR_TICK_OK;
+    if (type != TR_TILE_BED)
+        return TR_TICK_OK;
+    return bed_use_arm(sim, p, slot, my_x, my_y, flag2);
 }
 
-static int try_minecart_nearby(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                               int32_t selected_x, int32_t selected_y)
-{
-    const tr_world_t *w;
-    int32_t i;
-    int32_t j;
-    int32_t num;
-
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED minecart mount LookForTileInteractions Player.cs:25821");
-    if (!p->bother_with_unaimed_minecart_tracks)
-        return TR_TICK_OK;
-    if (p->tile_interaction_happened)
-        return TR_TICK_OK;
-    if (sim->world.smart_interact_showing_genuine)
-        return TR_TICK_OK;
-    if (sim->world.smart_interact_npc != -1)
-        return TR_TICK_OK;
-    if (sim->world.smart_interact_proj != -1)
-        return TR_TICK_OK;
-    if (!tr_worldgen_in_world(selected_x, selected_y, 10,
-                              sim->world.max_tiles_x, sim->world.max_tiles_y))
-        return TR_TICK_OK;
-    if (p->grav_dir != 1.0f)
-        return TR_TICK_OK;
-    w = &sim->ck->world;
-    num = 2;
-    for (i = selected_x - num; i <= selected_x + num; i++) {
-        for (j = selected_y - num; j <= selected_y + num; j++) {
-            if (!tile_in(w, i, j) || !tile_active(w, i, j))
-                continue;
-            if (tile_type_at(w, i, j) == 314)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED minecart track tile Player.cs:25834");
-        }
-    }
-    return TR_TICK_OK;
-}
-
-static int in_tile_interaction_range(const tr_tick_sim_t *sim,
-                                     const tr_tick_player_t *p, int32_t target_x,
-                                     int32_t target_y)
-{
-    int32_t x;
-    int32_t y;
-    int32_t limit = 20;
-
-    x = sim->world.player_tile_range_x;
-    y = sim->world.player_tile_range_y;
-    if (x > limit)
-        x = limit;
-    if (y > limit)
-        y = limit;
-    if (p->position.x / 16.0f - (float)x <= (float)target_x
-        && (p->position.x + (float)p->width) / 16.0f + (float)x - 1.0f
-               >= (float)target_x
-        && p->position.y / 16.0f - (float)y <= (float)target_y)
-        return (p->position.y + (float)p->height) / 16.0f + (float)y - 2.0f
-               >= (float)target_y;
-    return 0;
-}
-
-int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot)
-{
-    tr_tick_player_t *p;
-    int32_t sx;
-    int32_t sy;
-    int flag;
-    int rc;
-
-    if (!sim)
-        return TR_TICK_ERR_ARG;
-    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "slot %d is out of range for player", (int)slot);
-    p = &sim->players[slot];
-    /* Player.cs:25775. Isolated phase skips InGameUI when it is null. */
-    if (sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    if (sim->world.my_player != p->who_am_i)
-        return TR_TICK_OK;
-    if (sim->world.map_fullscreen)
-        return TR_TICK_OK;
-
-    sx = sim->world.player_tile_target_x;
-    sy = sim->world.player_tile_target_y;
-    if (sim->world.smart_interact_showing_genuine
-        && sim->world.smart_interact_npc == -1
-        && sim->world.smart_interact_proj == -1) {
-        sx = sim->world.smart_interact_x;
-        sy = sim->world.smart_interact_y;
-    }
-
-    flag = p->control_use_tile;
-    if (sim->world.game_paused)
-        flag = 0;
-    if (p->release_use_tile)
-        p->tile_interaction_happened = 0;
-    p->tile_interact_attempted = flag ? 1 : 0;
-    if (p->tile_interact_attempted && p->release_use_tile) {
-        if (sim->world.has_interactible_object_that_is_not_a_tile) {
-            p->tile_interact_attempted = 1;
-            p->release_use_tile = 0;
-        }
-    }
-
-    if (in_tile_interaction_range(sim, p, sx, sy)) {
-        rc = tile_interactions_check_long(sim, p,
-                                          sim->world.player_tile_target_x,
-                                          sim->world.player_tile_target_y);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = tile_interactions_check(sim, p, slot, sx, sy);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else {
-        rc = tile_interactions_check_long(sim, p, sx, sy);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    return try_minecart_nearby(sim, p, sx, sy);
-}

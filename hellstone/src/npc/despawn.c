@@ -251,15 +251,21 @@ int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t r2y;
     int32_t r2w;
     int32_t r2h;
-    int32_t ax = sim->world.npc_active_range_x;
-    int32_t ay = sim->world.npc_active_range_y;
-    int32_t sw = sim->world.npc_s_width;
-    int32_t sh = sim->world.npc_s_height;
+    int32_t ax;
+    int32_t ay;
+    int32_t sw;
+    int32_t sh;
 
     /* CheckActive. NPC.cs 59222-59326.
      * TerraRL_Headless.BenchmarkFixtureActive is bench-only; tick step
      * leaves it false, so this body runs. NPCLoader.CheckActive is a
      * no-op without mods. */
+    if (!sim || !npc)
+        return TR_TICK_ERR_ARG;
+    ax = sim->world.npc_active_range_x;
+    ay = sim->world.npc_active_range_y;
+    sw = sim->world.npc_s_width;
+    sh = sim->world.npc_s_height;
     if (!npc->active)
         return TR_TICK_OK;
     if (doesnt_despawn_to_inactivity(sim, npc->type))

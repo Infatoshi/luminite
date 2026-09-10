@@ -77,6 +77,14 @@ static int expert_mode(const tr_tick_sim_t *sim)
     return 0;
 }
 
+static int master_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.masterMode. Classic fixtures: false. */
+    if (sim->world.override_for_master_mode)
+        return 1;
+    return 0;
+}
+
 static int32_t find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                             int32_t width, int32_t height)
 {
@@ -135,6 +143,18 @@ static int any_interactions(const tr_tick_npc_t *npc, int32_t my_player)
     if (my_player >= 0 && my_player < 256)
         return npc->player_interaction[my_player] ? 1 : 0;
     return 0;
+}
+
+static int32_t npc_to_banner(int32_t id)
+{
+    /* Item.NPCtoBanner Item.cs 1897. Unlisted ids return 0. */
+    if (id == 1 || id == 302 || id == 333 || id == 334 || id == 335
+        || id == 336)
+        return 69;
+    if (id == 4 || id == 13 || id == 14 || id == 15 || id == 35
+        || id == 50 || id == 266)
+        return 0;
+    return -1;
 }
 
 static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -257,13 +277,51 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     if (strcmp(cls, "Conditions.SoulOfLight") == 0
         || strcmp(cls, "Conditions.SoulOfNight") == 0) {
-        /* SoulOfWhateverConditionCanDrop Conditions.cs 804. */
-        if (tr_npc_sets_cannot_drop_souls(npc->type)) {
+        /* SoulOfWhateverConditionCanDrop Conditions.cs 804-830. */
+        if (npc->boss || tr_npc_sets_cannot_drop_souls(npc->type)) {
+            *can = 0;
+            return TR_TICK_OK;
+        }
+        if (sim->world.remix_world)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented remix SoulOfWhatever Conditions.cs 822");
+        if (!sim->world.hard_mode || npc->life_max <= 1 || npc->friendly
+            || npc->value < 1.0f) {
             *can = 0;
             return TR_TICK_OK;
         }
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented SoulOfWhatever CanDrop Conditions.cs 821");
+    }
+    if (strcmp(cls, "Conditions.LegacyHack_IsABoss") == 0) {
+        /* Conditions.cs 356-358. */
+        *can = npc->boss ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.NotExpert") == 0) {
+        /* Conditions.cs 254. */
+        *can = expert_mode(sim) ? 0 : 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsMasterMode") == 0) {
+        /* Conditions.cs 379. */
+        *can = master_mode(sim) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsCrimsonAndNotExpert") == 0) {
+        /* Conditions.cs 400-405. */
+        *can = (sim->world.world_gen_crimson && !expert_mode(sim)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsCorruptionAndNotExpert") == 0) {
+        /* Conditions.cs 422-425. */
+        *can = (!sim->world.world_gen_crimson && !expert_mode(sim)) ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.LegacyHack_IsBossAndNotExpert") == 0) {
+        /* Conditions.cs 345-349. */
+        *can = (npc->boss && !expert_mode(sim)) ? 1 : 0;
+        return TR_TICK_OK;
     }
     (void)pl;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -306,6 +364,41 @@ static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (roll < num) {
         stack = tr_rng_next_range(&sim->main_rand, amin, amax + 1, 36u);
         rc = drop_item_from_npc(sim, npc, item, stack);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *state = DROP_SUCCESS;
+        return TR_TICK_OK;
+    }
+    *state = DROP_FAILED_ROLL;
+    return TR_TICK_OK;
+}
+
+static int try_one_from_options(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                const tr_tick_player_t *pl, int32_t rule,
+                                int *state)
+{
+    int32_t den;
+    int32_t num;
+    int32_t nids;
+    int32_t roll = 0;
+    int32_t pick;
+    int32_t item;
+    int rc;
+
+    /* OneFromOptionsDropRule.TryDroppingItem OneFromOptionsDropRule.cs 23. */
+    den = tr_npc_drops_rule_chance_denominator(rule);
+    num = tr_npc_drops_rule_chance_numerator(rule);
+    nids = tr_npc_drops_rule_drop_ids_count(rule);
+    if (den <= 0 || nids <= 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented OneFromOptions den OneFromOptionsDropRule.cs 26");
+    rc = roll_luck(sim, pl, den, 26u, &roll);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (roll < num) {
+        pick = tr_rng_next_max(&sim->main_rand, nids, 27u);
+        item = tr_npc_drops_rule_drop_ids_at(rule, pick);
+        rc = drop_item_from_npc(sim, npc, item, 1);
         if (rc != TR_TICK_OK)
             return rc;
         *state = DROP_SUCCESS;
@@ -405,6 +498,38 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
         return resolve_chains(sim, npc, pl, rule, *state);
     }
+    if (strcmp(cls, "CommonDropNotScalingWithLuck") == 0) {
+        /* CommonDropNotScalingWithLuck.TryDroppingItem uses Next, not
+         * RollLuck. CommonDropNotScalingWithLuck.cs 18. */
+        rc = try_common_drop(sim, npc, pl, rule, 0, state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "OneFromOptionsDropRule") == 0) {
+        rc = try_one_from_options(sim, npc, pl, rule, state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "DropNothing") == 0) {
+        /* DropNothing.CanDrop is false. DropNothing.cs 14. */
+        *state = DROP_DOESNT_FILL;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "LeadingConditionRule") == 0) {
+        /* LeadingConditionRule.cs 21-33. CanDrop is the condition;
+         * TryDroppingItem is Success with no item. */
+        rc = condition_can_drop(sim, npc, pl, rule, &can);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!can) {
+            *state = DROP_DOESNT_FILL;
+            return resolve_chains(sim, npc, pl, rule, *state);
+        }
+        *state = DROP_SUCCESS;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
     if (strcmp(cls, "DropBasedOnExpertMode") == 0) {
         int32_t child;
 
@@ -417,6 +542,19 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             child = expert_mode(sim)
                 ? tr_npc_drops_rule_rule_for_expertmode(rule)
                 : child;
+        rc = resolve_rule(sim, npc, pl, child, state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "DropBasedOnMasterMode") == 0) {
+        int32_t child;
+
+        /* DropBasedOnMasterMode.cs 35-39. */
+        if (master_mode(sim))
+            child = tr_npc_drops_rule_rule_for_master_mode(rule);
+        else
+            child = tr_npc_drops_rule_rule_for_default(rule);
         rc = resolve_rule(sim, npc, pl, child, state);
         if (rc != TR_TICK_OK)
             return rc;
@@ -612,26 +750,27 @@ int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "FindClosest out of range NPC.cs 60124");
     pl = &sim->players[closest];
     if (any_interactions(npc, sim->world.my_player)) {
+        int32_t banner_id;
         int32_t banner;
-        /* CountKillForBannersAndDropThem NPC.cs 60868.
-         * NPCtoBanner(1) is 69. Item.cs 2079-2085. */
+        /* CountKillForBannersAndDropThem NPC.cs 60868. */
         if (npc->real_life >= 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented realLife banners NPC.cs 60910");
         if (npc->net_id >= -10)
-            banner = npc->net_id;
+            banner_id = npc->net_id;
         else
-            banner = npc->type;
-        if (banner != 1)
+            banner_id = npc->type;
+        banner = npc_to_banner(banner_id);
+        if (banner < 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented NPCtoBanner id=%d Item.cs 1897",
-                                    (int)banner);
-        /* Item.cs 2079: type 1 -> banner 69. BannerToItem 1615+69-1=1683. */
-        banner = 69;
-        if (banner > 0 && banner < 688) {
+                                    (int)banner_id);
+        if (banner > 0
+            && !tr_npc_sets_positive_npctypes_excluded_from_death_tally(banner_id)
+            && !tr_npc_sets_projectile_npc(banner_id)) {
             int32_t need;
             sim->world.npc_kill_count[banner]++;
-            need = tr_item_sets_kills_to_banner(1683);
+            need = tr_item_sets_kills_to_banner(1615 + banner - 1);
             if (need > 0 && sim->world.npc_kill_count[banner] % need == 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented banner item drop NPC.cs 60879");
@@ -651,15 +790,9 @@ int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = drop_items(sim, npc, pl);
     if (rc != TR_TICK_OK)
         return rc;
-    if (sim->world.slime_rain)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented slimeRain DoDeathEvents NPC.cs 60321");
-    if (sim->world.remix_world)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented remix DoDeathEvents NPC.cs 60418");
-    if (sim->world.hard_mode)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented hardMode DungeonSpirit NPC.cs 60309");
+    rc = tr_npc_do_death_events(sim, npc, pl);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = drop_money(sim, npc, pl);
     if (rc != TR_TICK_OK)
         return rc;

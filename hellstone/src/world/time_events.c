@@ -7,6 +7,7 @@
  * shells. This file owns the blood-moon, eclipse, and slime-rain arms. */
 
 #include "terraria/world/time_events.h"
+#include "terraria/world/meteor.h"
 
 #include "world_update_priv.h"
 
@@ -391,12 +392,8 @@ static int angler_quest_swap(tr_tick_sim_t *sim)
 
 int tr_tick_time_handle_meteor_fall(tr_tick_sim_t *sim)
 {
-    /* Main.HandleMeteorFall Main.cs:56790. _canShowMeteorFall is presentation. */
-    if (sim->world.time > 16200.0 && sim->world.world_gen_spawn_meteor) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented WorldGen.dropMeteor Main.cs:56808");
-    }
-    return TR_TICK_OK;
+    /* Main.HandleMeteorFall Main.cs:56790. dropMeteor lives in meteor.c. */
+    return tr_tick_world_handle_meteor_fall(sim);
 }
 
 int tr_tick_time_night_event_spawns(tr_tick_sim_t *sim, double num4, double time)

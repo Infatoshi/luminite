@@ -767,7 +767,9 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
             && (it->type == 508 || it->type == 507))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED PlayInstruments harp Player.cs:38860");
-        if (p->item_animation > 0 && !p->mouse_interface) {
+        /* Player.cs 38888-38913. Sound path only if mouseLeft && mouseLeftRelease. */
+        if (p->item_animation > 0 && !p->mouse_interface
+            && sim->world.mouse_left && sim->world.mouse_left_release) {
             if (it->type == 1305 || it->type == 4057 || it->type == 4372
                 || it->type == 4715 || it->type == 4673)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -795,9 +797,11 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 1326 || it->type == 5335)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseTeleportRod Player.cs:38011");
-    if (it->type == 29 || it->type == 109 || it->type == 1291)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseLife/ManaCrystal Player.cs:37808");
+    if (it->type == 29 || it->type == 109 || it->type == 1291) {
+        rc = tr_player_item_check_use_life_mana_crystals(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (it->type == 361 || it->type == 602 || it->type == 1315 || it->type == 1844
         || it->type == 1958 || it->type == 2767 || it->type == 4271)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -828,9 +832,12 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 989)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED EmitUseVisuals 989 Player.cs:37312");
-    if (tr_item_sets_catching_tool(it->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CatchCritters Player.cs:36364");
+    if (tr_item_sets_catching_tool(it->type)) {
+        rc = tr_player_item_check_catch_critters(sim, p, it, rx, ry, rw, rh);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return TR_TICK_OK;
+    }
     if (it->type == 3183 || it->type == 4821)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CutTiles bug net Player.cs:36367");
@@ -1063,9 +1070,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             || item->type == 3199 || item->type == 5358 || item->type == 4263
             || item->type == 5360 || item->type == 4819 || item->type == 5361
             || item->type == 5359 || item->type == 2350 || item->type == 4870
-            || item->type == 2351 || item->type == 2756)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED recall/conch item Player.cs:35811");
+            || item->type == 2351 || item->type == 2756) {
+            rc = tr_player_item_check_recall(sim, p, p->who_am_i, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (p->who_am_i == sim->world.my_player) {
             if ((p->item_time_max != 0 && p->item_time == p->item_time_max)
                 || (!item_is_air(item)

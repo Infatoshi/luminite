@@ -5,6 +5,7 @@
 
 #include "terraria/world/door.h"
 
+#include "terraria/player/player.h"
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -645,6 +646,7 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     const tr_world_t *w;
     uint16_t type;
+    int rc;
 
     if (my_x != sim->world.player_tile_target_x
         || my_y != sim->world.player_tile_target_y)
@@ -655,11 +657,14 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     type = tile_type_at(w, my_x, my_y);
     if (type == TR_DOOR_CLOSED || type == TR_DOOR_OPEN)
         return mouse_over_door(p, w, my_x, my_y);
-    return TR_TICK_OK;
+    rc = tr_player_chest_mouse_over(sim, p, my_x, my_y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_player_bed_mouse_over(sim, p, my_x, my_y);
 }
 
 static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                 int32_t my_x, int32_t my_y)
+                                 int32_t slot, int32_t my_x, int32_t my_y)
 {
     const tr_world_t *w;
     uint16_t type;
@@ -714,6 +719,13 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
                                 (int)type);
+    } else {
+        rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_player_bed_tile_use(sim, p, slot, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (flag2)
@@ -722,7 +734,7 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
 }
 
 static int tile_interactions_check(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t my_x, int32_t my_y)
+                                   int32_t slot, int32_t my_x, int32_t my_y)
 {
     const tr_world_t *w;
     int rc;
@@ -735,7 +747,7 @@ static int tile_interactions_check(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = tile_interactions_mouse_over(sim, p, my_x, my_y);
     if (rc != TR_TICK_OK)
         return rc;
-    return tile_interactions_use(sim, p, my_x, my_y);
+    return tile_interactions_use(sim, p, slot, my_x, my_y);
 }
 
 static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -744,7 +756,6 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
     const tr_world_t *w;
     uint16_t type;
 
-    (void)p;
     if (!tr_worldgen_in_world(my_x, my_y, 10, sim->world.max_tiles_x,
                               sim->world.max_tiles_y))
         return TR_TICK_OK;
@@ -753,8 +764,7 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     type = tile_type_at(w, my_x, my_y);
     if (type < 693 && tr_tile_sets_basic_chest((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance BasicChest Player.cs:25917");
+        return tr_player_chest_check_long(sim, p, my_x, my_y);
     if (type == 88)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
@@ -864,7 +874,7 @@ int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot)
                                           sim->world.player_tile_target_y);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = tile_interactions_check(sim, p, sx, sy);
+        rc = tile_interactions_check(sim, p, slot, sx, sy);
         if (rc != TR_TICK_OK)
             return rc;
     } else {

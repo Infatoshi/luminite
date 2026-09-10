@@ -38,17 +38,6 @@ enum {
     TR_EXTRA_JUMP_CLOUD = 9
 };
 
-static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
-{
-    if (!sim || !out)
-        return TR_TICK_ERR_ARG;
-    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "slot %d is out of range for player", (int)slot);
-    *out = &sim->players[slot];
-    return TR_TICK_OK;
-}
-
 static int extra_jump_n(const tr_tick_player_t *p)
 {
     return (int)(sizeof(p->extra_jumps) / sizeof(p->extra_jumps[0]));
@@ -80,37 +69,6 @@ static int extra_can_start(const tr_tick_player_t *p, int idx)
         return p->wet;
     (void)p;
     return 1;
-}
-
-static int any_extra_jump_usable(const tr_tick_player_t *p)
-{
-    int i;
-    int n;
-
-    /* Player.AnyExtraJumpUsable Player.TML.cs:645. */
-    if (p->block_extra_jumps)
-        return 0;
-    n = extra_jump_n(p);
-    for (i = 0; i < n; i++) {
-        if (extra_available(&p->extra_jumps[i]) && extra_can_start(p, i))
-            return 1;
-    }
-    return 0;
-}
-
-static void refresh_extra_jumps(tr_tick_player_t *p)
-{
-    int i;
-    int n;
-
-    /* ExtraJumpLoader.RefreshJumps ExtraJumpLoader.cs:157.
-     * Vanilla OnRefreshed is empty. PlayerLoader.OnExtraJumpRefreshed is
-     * empty without mods. */
-    n = extra_jump_n(p);
-    for (i = 0; i < n; i++) {
-        if (extra_enabled(&p->extra_jumps[i]))
-            p->extra_jumps[i].available = 1;
-    }
 }
 
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
@@ -428,7 +386,7 @@ static float extra_duration(int idx)
     return 0.0f;
 }
 
-static int process_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
+int tr_player_process_extra_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int i;
     int n;
@@ -492,78 +450,3 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
     return TR_TICK_OK;
 }
 
-int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
-{
-    tr_tick_player_t *p = NULL;
-    int rc;
-    int flag;
-
-    rc = require_slot(sim, slot, &p);
-    if (rc != TR_TICK_OK)
-        return rc;
-
-    /* Player.JumpMovement Player.cs:17368. */
-    if (p->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount.Active JumpMovement Player.cs:17370");
-    }
-
-    if (p->control_jump) {
-        if (p->sliding)
-            p->auto_jump = 0;
-
-        flag = 0;
-        /* wetSlime slime-mount branch skipped: mount.Active is false. */
-
-        if (p->jump > 0) {
-            if (p->velocity.y == 0.0f) {
-                p->jump = 0;
-            } else {
-                p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
-                if (p->merman) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED merman JumpMovement Player.cs:17456");
-                }
-                p->jump--;
-            }
-        } else if ((p->sliding || p->velocity.y == 0.0f || flag
-                    || any_extra_jump_usable(p))
-                   && (p->release_jump
-                       || (p->auto_jump && (p->velocity.y == 0.0f || p->sliding)))) {
-            if (p->sliding || p->velocity.y == 0.0f)
-                p->just_jumped = 1;
-
-            p->can_rocket = 0;
-            p->rocket_release = 0;
-            if (p->velocity.y == 0.0f || p->sliding
-                || (p->auto_jump && p->just_jumped))
-                refresh_extra_jumps(p);
-
-            if (p->velocity.y == 0.0f || p->sliding || flag) {
-                p->velocity.y = (0.0f - sim->world.player_jump_speed) * p->grav_dir;
-                p->jump = sim->world.player_jump_height;
-                if (p->portable_stool_info.is_in_use) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED portableStoolInfo.IsInUse JumpMovement Player.cs:17543");
-                }
-                if (p->sliding)
-                    p->velocity.x = (float)(3 * -p->slide_dir);
-            } else if (!flag && !p->block_extra_jumps) {
-                rc = process_jumps(sim, p);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
-        }
-        p->release_jump = 0;
-    } else {
-        p->jump = 0;
-        p->release_jump = 1;
-        p->rocket_release = 1;
-    }
-    return TR_TICK_OK;
-}
-
-int tr_tick_player_jump_movement(tr_tick_sim_t *sim, int32_t slot)
-{
-    return tr_player_jump_movement(sim, slot);
-}

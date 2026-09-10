@@ -691,10 +691,37 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
     hit_id = ht_hit_object(x, y, 1);
     if (sim->world.tile_no_fail[type])
         dmg = 100;
-    if (sim->world.tile_hammer[type])
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED hammer tile %d Player.cs:38164",
-                                (int)type);
+    if (sim->world.tile_hammer[type]) {
+        /* Player.cs 38164-38201. Type 31 is world-orb-smash.
+         * Other hammer tiles stay fail-closed. */
+        *can_hit_walls = 0;
+        if (it->hammer <= 0)
+            return try_pound(sim, p, it, hit_id, can_hit_walls, x, y);
+        if (type != 31)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED hammer tile %d Player.cs:38164",
+                                    (int)type);
+        dmg += it->hammer;
+        rc = can_kill_tile(sim, x, y, &can);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!can)
+            dmg = 0;
+        if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
+            ht_clear(hit_id);
+            rc = tr_tick_kill_tile(sim, x, y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else {
+            rc = tr_tick_kill_tile_fail(sim, x, y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = apply_item_time(sim, p, it, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return try_pound(sim, p, it, hit_id, can_hit_walls, x, y);
+    }
     if (sim->world.tile_axe[type]) {
         if (type == 80)
             dmg += tr_f32_to_i32((float)(it->axe * 3) * 1.2f);

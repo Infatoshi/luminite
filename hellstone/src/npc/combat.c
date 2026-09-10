@@ -17,6 +17,7 @@
 
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 static int32_t cs_math_round(double x)
 {
@@ -79,7 +80,11 @@ static int combat_supported_proj(int32_t type)
 
 static int combat_supported_npc(int32_t type)
 {
-    return type == 1;
+    /* Wooden-arrow fixtures: slime (1) plus the pre-hardmode bosses the
+     * npc-death-events projectile[0] tapes kill. HitEffect for those
+     * types lives below; other ids stay fail-closed. */
+    return type == 1 || type == 4 || type == 35 || type == 50
+        || type == 266;
 }
 
 static int player_on_hit_armed(const tr_tick_player_t *pl)
@@ -137,8 +142,7 @@ static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     if (npc->type == 13 || npc->type == 14 || npc->type == 15
         || npc->type == 134 || npc->type == 135 || npc->type == 136
-        || npc->type == 35 || npc->type == 36 || npc->type == 113
-        || npc->type == 114
+        || npc->type == 113 || npc->type == 114
         || (npc->type >= 127 && npc->type <= 131)
         || (npc->type >= 245 && npc->type <= 249)
         || npc->type == 396 || npc->type == 397 || npc->type == 393
@@ -147,6 +151,29 @@ static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented PlayerInteraction type=%d NPC.cs 61035",
                                 (int)npc->type);
+    }
+    if (npc->type == 35 || npc->type == 36) {
+        int32_t k;
+        int32_t n;
+
+        /* NPC.cs 61049-61054. ApplyInteraction on other Skeletron parts. */
+        n = sim->npc_count;
+        if (n > TR_TICK_SIM_NPC_CAP)
+            n = TR_TICK_SIM_NPC_CAP;
+        for (k = 0; k < n && k < 200; k++) {
+            tr_tick_npc_t *other = &sim->npcs[k];
+
+            if (k == npc->who_am_i)
+                continue;
+            if (!other->active || (other->type != 35 && other->type != 36))
+                continue;
+            if (player < 0 || player >= 256)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented PlayerInteraction player NPC.cs 61096");
+            other->player_interaction[player] = 1u;
+            if (player < 255)
+                other->last_interaction = player;
+        }
     }
     if (npc->real_life >= 0) {
         if (npc->real_life >= sim->npc_count)
@@ -163,33 +190,374 @@ static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
+{
+    /* Dust.NewDust Dust.cs 161-165. */
+    int32_t num;
+    int32_t rx, ry, rw, rh;
+    int32_t vx, vy;
+
+    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
+    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
+    rw = sim->world.screen_width + num * 2;
+    rh = sim->world.screen_height + num * 2;
+    vx = tr_f32_to_i32(pos.x);
+    vy = tr_f32_to_i32(pos.y);
+    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
+}
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+
+    if (!sec || !name)
+        return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i];
+    }
+    return NULL;
+}
+
+static void ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = v ? 1u : 0u;
+}
+
+static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static void ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (!f)
+        return;
+    if (f->kind == TR_CK_KIND_U8)
+        f->u8v = v;
+    else if (f->kind == TR_CK_KIND_I8)
+        f->i8v = (int8_t)v;
+}
+
+static void ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = v;
+}
+
+static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x = x;
+        f->u.vec2.y = y;
+    }
+}
+
+static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *frame;
+    int32_t i;
+    int32_t num;
+    int32_t dy;
+    int32_t dx;
+    int32_t tx;
+    int32_t ty;
+
+    /* Gore.NewGore Gore.cs 1092-1260. From npc-death-events HitEffect.
+     * netMode 2 returns 600 before RNG; identity netMode is 0. */
+    if (sim->world.net_mode == 2 || sim->world.game_paused
+        || sim->world.world_gen_gen)
+        return TR_TICK_OK;
+    if (type <= 0)
+        return TR_TICK_OK;
+    if (type == 860 || type == 892 || type == 893 || type == 825
+        || type == 826 || type == 827 || type == 1014 || type == 1015
+        || type == 1016 || (type >= 910 && type <= 925)
+        || (type >= 1113 && type <= 1121)
+        || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
+        || type == 1007 || type == 1008 || (type >= 1087 && type <= 1093)
+        || (type >= 1202 && type <= 1204) || type == 1225
+        || (type >= 706 && type <= 717) || type == 943 || type == 1147
+        || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
+        || (type >= 907 && type <= 909) || type == 1201 || type == 1208
+        || type == 1217 || type == 1218)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Gore.NewGore extra type=%d Gore.cs 1153",
+                                (int)type);
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore missing Gore.cs 1110");
+    arr = &f->value;
+    num = 600;
+    for (i = 0; i < arr->n && i < 600; i++) {
+        tr_ck_value_t *active;
+
+        obj = &arr->u.seq.items[i];
+        active = ck_obj_field(obj, "active");
+        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+            num = i;
+            break;
+        }
+    }
+    if (num == 600)
+        return TR_TICK_OK;
+    obj = &arr->u.seq.items[num];
+    frame = ck_obj_field(obj, "Frame");
+    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+        ck_set_i32(frame, "PaddingX", 2);
+        ck_set_i32(frame, "PaddingY", 2);
+        ck_set_u8(frame, "ColumnCount", 1);
+        ck_set_u8(frame, "RowCount", 1);
+        ck_set_u8(frame, "_currentColumn", 0);
+        ck_set_u8(frame, "_currentRow", 0);
+    }
+    ck_set_u8(obj, "frameCounter", 0);
+    ck_set_bool(obj, "behindTiles", 0);
+    ck_set_f32(obj, "light", 0.0f);
+    ck_set_vec2(obj, "position", x, y);
+    {
+        float orig_vx = vx;
+        float orig_vy = vy;
+
+        dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
+        dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
+        vy -= (float)dy * 0.1f;
+        vx += (float)dx * 0.1f;
+        ck_set_vec2(obj, "velocity", vx, vy);
+        if (type >= 570 && type <= 572)
+            ck_set_vec2(obj, "velocity", orig_vx, orig_vy);
+    }
+    ck_set_i32(obj, "type", type);
+    ck_set_bool(obj, "active", 1);
+    ck_set_i32(obj, "alpha", 0);
+    ck_set_f32(obj, "rotation", 0.0f);
+    ck_set_f32(obj, "scale", scale);
+    if (sim->world.gore_gore_time == 0 || type == 11 || type == 12
+        || type == 13 || type == 16 || type == 17 || type == 61
+        || type == 62 || type == 63 || type == 99 || type == 220
+        || type == 221 || type == 222 || type == 435 || type == 436
+        || type == 437 || (type >= 861 && type <= 862)) {
+        ck_set_bool(obj, "sticky", 0);
+    } else if (type >= 375 && type <= 377) {
+        ck_set_bool(obj, "sticky", 0);
+        ck_set_i32(obj, "alpha", 100);
+    } else {
+        ck_set_bool(obj, "sticky", 1);
+        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+    }
+    if (type == 16 || type == 17) {
+        ck_set_i32(obj, "alpha", 100);
+        ck_set_f32(obj, "scale", 0.7f);
+        ck_set_f32(obj, "light", 1.0f);
+    }
+    ck_set_i32(obj, "realType", 0);
+    ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
+    tx = (int32_t)(x / 16.0f);
+    ty = (int32_t)(y / 16.0f);
+    if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
+        || ty >= sim->world.max_tiles_y)
+        ck_set_bool(obj, "active", 0);
+    return TR_TICK_OK;
+}
+
+static int hit_effect_eoc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int i;
+    int rc;
+
+    /* VanillaHitEffect type 4 NPC.cs 70863-70883. Dust is screen-culled. */
+    if (dust_on_screen(sim, npc->position))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect Dust on-screen NPC.cs 70866");
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    for (i = 0; i < 2; i++) {
+        float vx;
+        float vy;
+
+        vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70877u) * 0.2f;
+        vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70877u) * 0.2f;
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy, 2, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70878u) * 0.2f;
+        vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70878u) * 0.2f;
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy, 7, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70879u) * 0.2f;
+        vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70879u) * 0.2f;
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy, 9, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70881u) * 0.2f;
+        vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70881u) * 0.2f;
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy, 10, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int hit_effect_boc(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int i;
+    int rc;
+    static const int32_t gore_ids[] = { 396, 397, 398, 399, 400, 401 };
+
+    /* VanillaHitEffect type 266 NPC.cs 70828-70846. Dust is screen-culled. */
+    if (dust_on_screen(sim, npc->position))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect Dust on-screen NPC.cs 70831");
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    for (i = 0; i < 6; i++) {
+        float vx;
+        float vy;
+
+        vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70841u) * 0.2f;
+        vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70841u) * 0.2f;
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy,
+                      gore_ids[i], 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int hit_effect_skeletron(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int rc;
+
+    /* VanillaHitEffect type 35/36 NPC.cs 72654-72677. Dust is screen-culled. */
+    if (dust_on_screen(sim, npc->position))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect Dust on-screen NPC.cs 72657");
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    if (npc->type == 35) {
+        rc = gore_new(sim, npc->position.x, npc->position.y,
+                      npc->velocity.x, npc->velocity.y, 54, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y,
+                        npc->velocity.x, npc->velocity.y, 55, 1.0f);
+    }
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented HitEffect type 36 NPC.cs 72673");
+}
+
+static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int rc;
+    int32_t n;
+    int32_t i;
+    int32_t slot;
+
+    /* VanillaHitEffect type 50 NPC.cs 69476-69505. Dust is screen-culled. */
+    if (dust_on_screen(sim, npc->position))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect Dust on-screen NPC.cs 69479");
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    rc = gore_new(sim,
+                  npc->position.x + (float)(npc->width / 2) - 40.0f,
+                  npc->position.y,
+                  npc->velocity.x, npc->velocity.y, 734, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    n = tr_rng_next_max(&sim->main_rand, 4, 69493u) + 4;
+    for (i = 0; i < n; i++) {
+        int32_t x;
+        int32_t y;
+
+        x = tr_f32_to_i32(npc->position.x)
+            + tr_rng_next_max(&sim->main_rand, npc->width - 32, 69495u);
+        y = tr_f32_to_i32(npc->position.y)
+            + tr_rng_next_max(&sim->main_rand, npc->height - 32, 69496u);
+        slot = -1;
+        rc = tr_npc_new(sim, x, y, 1, npc->who_am_i + 1,
+                        0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP || slot >= 200)
+            continue;
+        rc = tr_npc_set_defaults_keep_place(sim, &sim->npcs[slot], 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->npcs[slot].velocity.x =
+            (float)tr_rng_next_range(&sim->main_rand, -15, 16, 69499u) * 0.1f;
+        sim->npcs[slot].velocity.y =
+            (float)tr_rng_next_range(&sim->main_rand, -30, 1, 69500u) * 0.1f;
+        sim->npcs[slot].ai[0] =
+            (float)(-1000 * tr_rng_next_max(&sim->main_rand, 3, 69501u));
+        sim->npcs[slot].ai[1] = 0.0f;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* VanillaHitEffect. NPC.cs 66064. Type 1 slime dust is NewDust, culled
-     * off-screen before RNG (Dust.cs 161-165). Death is another lane. */
+     * off-screen before RNG (Dust.cs 161-165). Boss death gore comes from
+     * npc-death-events. */
     if (!npc->active)
         return TR_TICK_OK;
-    if (npc->life <= 0) {
-        /* VanillaHitEffect death. NPC.cs 68748. Type-1 slime Dust is
-         * screen-culled; type 16 babies stay fail-closed. Owned with loot.c. */
-        if (npc->type != 1 && npc->type != 16 && npc->type != 71
-            && npc->type != 244 && npc->type != 535)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect death type=%d NPC.cs 66064",
-                                    (int)npc->type);
-        if (npc->type == 16)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect type 16 babies NPC.cs 68752");
+    if (npc->type == 1 || npc->type == 16 || npc->type == 71
+        || npc->type == 244 || npc->type == 535) {
+        if (npc->life <= 0) {
+            if (npc->type == 16)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented HitEffect type 16 babies NPC.cs 68752");
+            return TR_TICK_OK;
+        }
+        (void)sim;
         return TR_TICK_OK;
     }
-    if (!combat_supported_npc(npc->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect type=%d NPC.cs 66064",
-                                (int)npc->type);
-    }
-    /* type 1, life > 0: Dust.NewDust loop. NPC.cs 68741-68745. Culled. */
-    (void)sim;
-    return TR_TICK_OK;
+    if (npc->type == 4)
+        return hit_effect_eoc(sim, npc);
+    if (npc->type == 50)
+        return hit_effect_king_slime(sim, npc);
+    if (npc->type == 35 || npc->type == 36)
+        return hit_effect_skeletron(sim, npc);
+    if (npc->type == 266)
+        return hit_effect_boc(sim, npc);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented HitEffect type=%d NPC.cs 66064",
+                            (int)npc->type);
 }
 
 static int check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

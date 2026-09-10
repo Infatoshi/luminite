@@ -366,6 +366,42 @@ int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return map_rc(sim, rc, 59392, "SquareWallFrame", i, j);
 }
 
+int tr_tick_range_frame(tr_tick_sim_t *sim, int32_t start_x, int32_t start_y,
+                        int32_t end_x, int32_t end_y)
+{
+    int rc;
+    int attached_here = 0;
+    int32_t x;
+    int32_t y;
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    x0 = start_x < end_x ? start_x : end_x;
+    x1 = start_x > end_x ? start_x : end_x;
+    y0 = start_y < end_y ? start_y : end_y;
+    y1 = start_y > end_y ? start_y : end_y;
+    for (x = x0 - 1; x <= x1 + 1; x++) {
+        for (y = y0 - 1; y <= y1 + 1; y++)
+            tr_tick_mark_tile_dirty(sim->ck, x, y);
+    }
+    rc = tr_worldgen_range_frame(&s_wg, start_x, start_y, end_x, end_y);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return map_rc(sim, rc, 59551, "RangeFrame", start_x, start_y);
+}
+
 int tr_tick_kill_tile_noitem(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;

@@ -17,7 +17,9 @@
 enum {
     TR_NPC_SLOTS = 200,
     TR_NPC_EYE = 4,
-    TR_NPC_KING_SLIME = 50
+    TR_NPC_EATER = 13,
+    TR_NPC_KING_SLIME = 50,
+    TR_NPC_BRAIN = 266
 };
 
 static const tr_world_t *tiles(const tr_tick_sim_t *sim)
@@ -206,7 +208,10 @@ int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type)
     if (type == 398)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnOnPlayer Moon Lord NPC.cs:65028");
-    if (type != TR_NPC_EYE && type != TR_NPC_KING_SLIME)
+    /* npc-spawn-boss ports 4 and 50. world-orb-smash adds Eater of Worlds
+     * 13 and Brain of Cthulhu 266 for the third smash. */
+    if (type != TR_NPC_EYE && type != TR_NPC_KING_SLIME
+        && type != TR_NPC_EATER && type != TR_NPC_BRAIN)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnOnPlayer type=%d NPC.cs:65040",
                                 (int)type);
