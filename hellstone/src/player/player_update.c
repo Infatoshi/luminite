@@ -528,6 +528,10 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_kill_me(sim, slot);
     if (strcmp(name, "player.dropItemCheck") == 0)
         return tr_tick_player_drop_item_check(sim, slot);
+    if (strcmp(name, "player.DashMovement") == 0)
+        return tr_player_dash_movement(sim, slot);
+    if (strcmp(name, "player.DoubleTap") == 0)
+        return tr_player_double_tap(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
