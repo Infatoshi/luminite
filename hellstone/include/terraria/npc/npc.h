@@ -426,6 +426,9 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
                float ai0, float ai1, float ai2, float ai3, int32_t target,
                int32_t *out_slot);
 
+/* NPC.CanReleaseNPCs. NPC.cs 61111. 1 if a release is allowed. */
+int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who);
+
 int32_t tr_npc_get_available_slot(tr_tick_sim_t *sim, int32_t type, int32_t start_index);
 
 void tr_npc_encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time);

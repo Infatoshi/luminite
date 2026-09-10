@@ -21,41 +21,6 @@ int tr_projectile_style49_supported_type(int32_t type)
     return type == 281;
 }
 
-static int can_release_npcs(tr_tick_sim_t *sim, int32_t who)
-{
-    /* NPC.CanReleaseNPCs. NPC.cs 61111-61137. */
-    float num;
-    int32_t num2;
-    int32_t num3;
-    int32_t num4;
-    int32_t num5;
-    int32_t i;
-
-    num = 0.7f;
-    if (sim->world.net_mode != 1)
-        num += 0.05f;
-    num2 = 0;
-    num3 = 0;
-    for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
-        if (i < sim->npc_count && sim->npcs[i].active) {
-            num3++;
-            if (sim->npcs[i].release_owner == (int16_t)who)
-                num2++;
-        }
-    }
-    num4 = 0;
-    for (i = 0; i < 255 && i < TR_TICK_SIM_PLAYER_CAP; i++) {
-        if (i < sim->player_count && sim->players[i].active)
-            num4++;
-    }
-    if (num4 == 0)
-        return 0;
-    num5 = (int32_t)(200.0f * num / (float)num4);
-    if ((float)num3 < 200.0f * num && num2 < num5)
-        return 1;
-    return 0;
-}
-
 int tr_projectile_ai_style_049_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last)
@@ -96,7 +61,7 @@ int tr_projectile_ai_style_049_on_tile_collide(tr_tick_sim_t *sim,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented ReleaseNPC netMode 1 NPC.cs 61143");
             }
-            if (!can_release_npcs(sim, proj->owner))
+            if (!tr_npc_can_release_npcs(sim, proj->owner))
                 return TR_TICK_OK;
             x = tr_f32_to_i32(proj->position.x
                               + (float)(proj->width / 2));

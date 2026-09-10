@@ -429,6 +429,43 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->def_defense = npc->defense;
 }
 
+int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who)
+{
+    /* NPC.CanReleaseNPCs. NPC.cs 61111-61137. */
+    float num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t i;
+
+    if (!sim)
+        return 0;
+    num = 0.7f;
+    if (sim->world.net_mode != 1)
+        num += 0.05f;
+    num2 = 0;
+    num3 = 0;
+    for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (i < sim->npc_count && sim->npcs[i].active) {
+            num3++;
+            if (sim->npcs[i].release_owner == (int16_t)who)
+                num2++;
+        }
+    }
+    num4 = 0;
+    for (i = 0; i < 255 && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        if (i < sim->player_count && sim->players[i].active)
+            num4++;
+    }
+    if (num4 == 0)
+        return 0;
+    num5 = (int32_t)(200.0f * num / (float)num4);
+    if ((float)num3 < 200.0f * num && num2 < num5)
+        return 1;
+    return 0;
+}
+
 int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
                float ai0, float ai1, float ai2, float ai3, int32_t target,
                int32_t *out_slot)

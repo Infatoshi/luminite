@@ -1002,36 +1002,12 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
 {
     int32_t slot;
     int rc;
-    int32_t i;
-    int32_t n_active;
-    int32_t n_owned;
-    int32_t n_players;
-    int32_t cap;
-    float num;
 
     /* NPC.ReleaseNPC NPC.cs 61140 / CanReleaseNPCs 61111. netMode 0. */
     (void)style;
     if (type < 0)
         return TR_TICK_OK;
-    num = 0.75f;
-    n_active = 0;
-    n_owned = 0;
-    n_players = 0;
-    for (i = 0; i < TR_NPC_SLOTS && i < sim->npc_count; i++) {
-        if (sim->npcs[i].active) {
-            n_active++;
-            if (sim->npcs[i].release_owner == p->who_am_i)
-                n_owned++;
-        }
-    }
-    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
-        if (sim->players[i].active)
-            n_players++;
-    }
-    if (n_players < 1)
-        n_players = 1;
-    cap = (int32_t)(200.0f * num / (float)n_players);
-    if (!((float)n_active < 200.0f * num && n_owned < cap))
+    if (!tr_npc_can_release_npcs(sim, p->who_am_i))
         return TR_TICK_OK;
     if (type == 583 || type == 584 || type == 585 || type == 356
         || type == 148 || type == 614)

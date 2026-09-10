@@ -177,9 +177,8 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         flag = 0;
     if (p->wet && (it->shoot == 85 || it->shoot == 15 || it->shoot == 34))
         flag = 0;
-    if (it->make_npc > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse makeNPC Player.cs:42716");
+    if (it->make_npc > 0 && !tr_npc_can_release_npcs(sim, p->who_am_i))
+        flag = 0;
     if (it->type == 603)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse 603 Player.cs:42719");
