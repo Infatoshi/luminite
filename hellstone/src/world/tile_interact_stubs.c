@@ -1,0 +1,64 @@
+/* Weak stand-ins for chest.c / bed_spawn.c so libhellstone.a (worldgen)
+ * can link door.c. Tick binaries provide the strong copies. */
+
+#include "terraria/player/player.h"
+
+__attribute__((weak)) int tr_player_chest_mouse_over(tr_tick_sim_t *sim,
+                                                     tr_tick_player_t *p,
+                                                     int32_t my_x, int32_t my_y)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented chest mouse-over without chest.c");
+}
+
+__attribute__((weak)) int tr_player_chest_tile_use(tr_tick_sim_t *sim,
+                                                   tr_tick_player_t *p,
+                                                   int32_t my_x, int32_t my_y,
+                                                   int *flag2)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    (void)flag2;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented chest tile use without chest.c");
+}
+
+__attribute__((weak)) int tr_player_chest_check_long(tr_tick_sim_t *sim,
+                                                     tr_tick_player_t *p,
+                                                     int32_t my_x, int32_t my_y)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented chest long check without chest.c");
+}
+
+__attribute__((weak)) int tr_player_bed_mouse_over(tr_tick_sim_t *sim,
+                                                   tr_tick_player_t *p,
+                                                   int32_t my_x, int32_t my_y)
+{
+    (void)p;
+    (void)my_x;
+    (void)my_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented bed mouse-over without bed_spawn.c");
+}
+
+__attribute__((weak)) int tr_player_bed_tile_use(tr_tick_sim_t *sim,
+                                                 tr_tick_player_t *p,
+                                                 int32_t slot, int32_t my_x,
+                                                 int32_t my_y, int *flag2)
+{
+    (void)p;
+    (void)slot;
+    (void)my_x;
+    (void)my_y;
+    (void)flag2;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented bed tile use without bed_spawn.c");
+}
