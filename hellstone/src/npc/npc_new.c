@@ -4,6 +4,7 @@
 #include "terraria/npc/npc.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tables/npc_defaults.h"
 #include "terraria/tables/npc_sets.h"
 

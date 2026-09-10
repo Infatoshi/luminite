@@ -30,5 +30,9 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
 int tr_world_hard_update_world(tr_tick_sim_t *sim, int32_t i, int32_t j);
 int tr_world_try_spawning_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim);
+/* Housing decision. WorldGen.cs StartRoomCheck 2111, CheckRoom 2149,
+ * RoomNeeds 1774, ScoreRoom 1945, SpawnTownNPC 1559, QuickFindHome 1816,
+ * TrySpawningTownNPC 55294. Owned by world-housing-check. */
+int tr_world_quick_find_home(tr_tick_sim_t *sim, int32_t npc);
 
 #endif
