@@ -9,6 +9,7 @@
 #include "world_update_priv.h"
 #include "terraria/world/sandstorm.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <string.h>
 

@@ -98,15 +98,14 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
     return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
-static int32_t damage_var(tr_tick_sim_t *sim, float dmg, float luck)
+int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site)
 {
     /* Main.DamageVar Main.cs:57320-57341. percent = 15. */
     float num;
     int32_t roll;
 
     roll = tr_rng_next_range(&sim->main_rand, -TR_PLAYER_DAMAGE_VAR_PERCENT,
-                             TR_PLAYER_DAMAGE_VAR_PERCENT + 1,
-                             TR_PLAYER_HURT_KNOCKBACK_SITE);
+                             TR_PLAYER_DAMAGE_VAR_PERCENT + 1, site);
     num = dmg * (1.0f + (float)roll * 0.01f);
     if (luck > 0.0f || luck < 0.0f) {
         /* luck extra NextFloat / Next draws. Player.cs:25284. */
@@ -477,7 +476,8 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
             if (p->luck != 0.0f)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED DamageVar luck Player.cs:25284");
-            num4 = damage_var(sim, (float)n->damage * damage_mul, 0.0f - p->luck);
+            num4 = tr_main_damage_var(sim, (float)n->damage * damage_mul, 0.0f - p->luck,
+                                 TR_PLAYER_HURT_KNOCKBACK_SITE);
             if (num4 < 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED DamageVar luck Player.cs:25284");

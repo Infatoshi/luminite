@@ -240,7 +240,7 @@ static int explode_tiles(tr_tick_sim_t *sim, float cx, float cy, int32_t radius,
                 for (k = i - 1; k <= i + 1; k++) {
                     for (l = j - 1; l <= j + 1; l++) {
                         if (tile_in_world(w, k, l) && tile_wall_at(w, k, l) > 0) {
-                            rc = tr_tick_kill_wall(sim, k, l);
+                            rc = tr_tick_kill_wall(sim, k, l, 0);
                             if (rc != TR_TICK_OK)
                                 return rc;
                         }

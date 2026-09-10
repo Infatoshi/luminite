@@ -2,8 +2,8 @@
  * schema_sha256 c95613712fdc0c2e94b178ce67f5c46c8175274072629062d052483a68a243e0
  * Do not hand-edit.
  */
-#define TR_TICK_SIM_WORLD_BOUND 1297
-#define TR_TICK_SIM_WORLD_UNBOUND 93
+#define TR_TICK_SIM_WORLD_BOUND 1298
+#define TR_TICK_SIM_WORLD_UNBOUND 92
 #define TR_TICK_SIM_PLAYER_BOUND 1077
 #define TR_TICK_SIM_PLAYER_UNBOUND 33
 #define TR_TICK_SIM_NPC_BOUND 165
@@ -1610,146 +1610,6 @@ typedef struct {
     uint8_t world_gen_world_backup; /* WorldGen.worldBackup */
     uint8_t world_gen_world_cleared; /* WorldGen.worldCleared */
 } tr_tick_world_t;
-
-typedef struct {
-    uint8_t active; /* Terraria.Item.active */
-    int32_t direction; /* Terraria.Item.direction */
-    int64_t entity_id; /* Terraria.Item.entityId */
-    int32_t height; /* Terraria.Item.height */
-    uint8_t honey_wet; /* Terraria.Item.honeyWet */
-    uint8_t lava_wet; /* Terraria.Item.lavaWet */
-    int32_t old_direction; /* Terraria.Item.oldDirection */
-    tr_tick_vec2_t old_position; /* Terraria.Item.oldPosition */
-    tr_tick_vec2_t old_velocity; /* Terraria.Item.oldVelocity */
-    tr_tick_vec2_t position; /* Terraria.Item.position */
-    uint8_t shimmer_wet; /* Terraria.Item.shimmerWet */
-    tr_tick_vec2_t velocity; /* Terraria.Item.velocity */
-    uint8_t wet; /* Terraria.Item.wet */
-    uint8_t wet_count; /* Terraria.Item.wetCount */
-    int32_t who_am_i; /* Terraria.Item.whoAmI */
-    int32_t width; /* Terraria.Item.width */
-    int32_t bestiary_notes; /* Terraria.Item.BestiaryNotes string pool index */
-    uint8_t dd2_summon; /* Terraria.Item.DD2Summon */
-    int32_t armor_penetration; /* Terraria.Item._armorPenetration */
-    int32_t name_override; /* Terraria.Item._nameOverride string pool index */
-    uint8_t accessory; /* Terraria.Item.accessory */
-    int32_t alpha; /* Terraria.Item.alpha */
-    int32_t ammo; /* Terraria.Item.ammo */
-    uint8_t auto_reuse; /* Terraria.Item.autoReuse */
-    int32_t axe; /* Terraria.Item.axe */
-    int32_t back_slot; /* Terraria.Item.backSlot */
-    int32_t bait; /* Terraria.Item.bait */
-    int32_t balloon_slot; /* Terraria.Item.balloonSlot */
-    int32_t beard_slot; /* Terraria.Item.beardSlot */
-    uint8_t being_grabbed; /* Terraria.Item.beingGrabbed */
-    int32_t body_slot; /* Terraria.Item.bodySlot */
-    int32_t buff_time; /* Terraria.Item.buffTime */
-    int32_t buff_type; /* Terraria.Item.buffType */
-    uint8_t buy; /* Terraria.Item.buy */
-    uint8_t buy_once; /* Terraria.Item.buyOnce */
-    uint8_t cart_track; /* Terraria.Item.cartTrack */
-    uint8_t channel; /* Terraria.Item.channel */
-    uint8_t chlorophyte_extractinator_consumable; /* Terraria.Item.chlorophyteExtractinatorConsumable */
-    tr_tick_color_t color; /* Terraria.Item.color */
-    uint8_t consumable; /* Terraria.Item.consumable */
-    int32_t create_tile; /* Terraria.Item.createTile */
-    int32_t create_wall; /* Terraria.Item.createWall */
-    int32_t crit; /* Terraria.Item.crit */
-    int32_t current_use_animation_compensation; /* Terraria.Item.currentUseAnimationCompensation */
-    int32_t damage; /* Terraria.Item.damage */
-    int32_t defense; /* Terraria.Item.defense */
-    int32_t dungeon_price; /* Terraria.Item.dungeonPrice */
-    int32_t dye; /* Terraria.Item.dye */
-    int32_t eclipse_mothron_price; /* Terraria.Item.eclipseMothronPrice */
-    int32_t eclipse_post_plantera_price; /* Terraria.Item.eclipsePostPlanteraPrice */
-    int32_t eclipse_price; /* Terraria.Item.eclipsePrice */
-    uint8_t expert; /* Terraria.Item.expert */
-    uint8_t expert_only; /* Terraria.Item.expertOnly */
-    int32_t face_slot; /* Terraria.Item.faceSlot */
-    uint8_t favorited; /* Terraria.Item.favorited */
-    int32_t fishing_pole; /* Terraria.Item.fishingPole */
-    uint8_t flame; /* Terraria.Item.flame */
-    int32_t front_slot; /* Terraria.Item.frontSlot */
-    int16_t glow_mask; /* Terraria.Item.glowMask */
-    int32_t hair_dye; /* Terraria.Item.hairDye */
-    int32_t hammer; /* Terraria.Item.hammer */
-    int32_t hand_off_slot; /* Terraria.Item.handOffSlot */
-    int32_t hand_on_slot; /* Terraria.Item.handOnSlot */
-    uint8_t has_vanity_effects; /* Terraria.Item.hasVanityEffects */
-    int32_t head_slot; /* Terraria.Item.headSlot */
-    int32_t heal_life; /* Terraria.Item.healLife */
-    int32_t heal_mana; /* Terraria.Item.healMana */
-    int32_t hell_price; /* Terraria.Item.hellPrice */
-    int32_t hold_style; /* Terraria.Item.holdStyle */
-    uint8_t instanced; /* Terraria.Item.instanced */
-    int32_t keep_time; /* Terraria.Item.keepTime */
-    float knock_back; /* Terraria.Item.knockBack */
-    int32_t leg_slot; /* Terraria.Item.legSlot */
-    int32_t life_regen; /* Terraria.Item.lifeRegen */
-    int32_t make_npc; /* Terraria.Item.makeNPC */
-    int32_t mana; /* Terraria.Item.mana */
-    int32_t mana_increase; /* Terraria.Item.manaIncrease */
-    uint8_t master; /* Terraria.Item.master */
-    uint8_t master_only; /* Terraria.Item.masterOnly */
-    uint8_t material; /* Terraria.Item.material */
-    int32_t max_stack; /* Terraria.Item.maxStack */
-    uint8_t mech; /* Terraria.Item.mech */
-    int32_t mount_type; /* Terraria.Item.mountType */
-    int32_t neck_slot; /* Terraria.Item.neckSlot */
-    int32_t net_id; /* Terraria.Item.netID */
-    uint8_t new_and_shiny; /* Terraria.Item.newAndShiny */
-    int32_t no_grab_delay; /* Terraria.Item.noGrabDelay */
-    uint8_t no_melee; /* Terraria.Item.noMelee */
-    uint8_t no_use_graphic; /* Terraria.Item.noUseGraphic */
-    uint8_t no_wet; /* Terraria.Item.noWet */
-    uint8_t not_ammo; /* Terraria.Item.notAmmo */
-    int32_t own_ignore; /* Terraria.Item.ownIgnore */
-    int32_t own_time; /* Terraria.Item.ownTime */
-    uint8_t paint; /* Terraria.Item.paint */
-    uint8_t paint_coating; /* Terraria.Item.paintCoating */
-    int32_t pick; /* Terraria.Item.pick */
-    int32_t place_style; /* Terraria.Item.placeStyle */
-    int32_t player_index_the_item_is_reserved_for; /* Terraria.Item.playerIndexTheItemIsReservedFor */
-    uint8_t potion; /* Terraria.Item.potion */
-    int32_t prefix; /* Terraria.Item.prefix */
-    int32_t queen_bee_price; /* Terraria.Item.queenBeePrice */
-    uint8_t quest_item; /* Terraria.Item.questItem */
-    int32_t rare; /* Terraria.Item.rare */
-    int32_t reuse_delay; /* Terraria.Item.reuseDelay */
-    float scale; /* Terraria.Item.scale */
-    uint8_t sentry; /* Terraria.Item.sentry */
-    int32_t shadow_orb_price; /* Terraria.Item.shadowOrbPrice */
-    int32_t shield_slot; /* Terraria.Item.shieldSlot */
-    float shimmer_time; /* Terraria.Item.shimmerTime */
-    uint8_t shimmered; /* Terraria.Item.shimmered */
-    int32_t shoe_slot; /* Terraria.Item.shoeSlot */
-    int32_t shoot; /* Terraria.Item.shoot */
-    float shoot_speed; /* Terraria.Item.shootSpeed */
-    uint8_t shoots_every_use; /* Terraria.Item.shootsEveryUse */
-    int32_t shop_custom_price; /* Terraria.Item.shopCustomPrice */
-    int32_t shop_special_currency; /* Terraria.Item.shopSpecialCurrency */
-    uint8_t social; /* Terraria.Item.social */
-    int32_t stack; /* Terraria.Item.stack */
-    int32_t string_color; /* Terraria.Item.stringColor */
-    int32_t tile_boost; /* Terraria.Item.tileBoost */
-    int32_t tile_wand; /* Terraria.Item.tileWand */
-    int32_t time_left_in_which_the_item_cannot_be_taken_by_enemies; /* Terraria.Item.timeLeftInWhichTheItemCannotBeTakenByEnemies */
-    int32_t time_since_item_spawned; /* Terraria.Item.timeSinceItemSpawned */
-    int32_t time_since_the_item_has_been_reserved_for_someone; /* Terraria.Item.timeSinceTheItemHasBeenReservedForSomeone */
-    int32_t tooltip_context; /* Terraria.Item.tooltipContext */
-    int32_t type; /* Terraria.Item.type */
-    uint8_t unique_stack; /* Terraria.Item.uniqueStack */
-    int32_t use_ammo; /* Terraria.Item.useAmmo */
-    int32_t use_animation; /* Terraria.Item.useAnimation */
-    int32_t use_style; /* Terraria.Item.useStyle */
-    int32_t use_time; /* Terraria.Item.useTime */
-    uint8_t use_turn; /* Terraria.Item.useTurn */
-    int32_t value; /* Terraria.Item.value */
-    uint8_t vanity; /* Terraria.Item.vanity */
-    int32_t waist_slot; /* Terraria.Item.waistSlot */
-    int32_t wing_slot; /* Terraria.Item.wingSlot */
-    uint8_t worn_armor; /* Terraria.Item.wornArmor */
-} tr_tick_item_t;
 
 typedef struct {
     uint8_t active; /* Terraria.Player.active */

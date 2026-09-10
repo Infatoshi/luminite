@@ -754,7 +754,7 @@ static int player_in_safe(const tr_tick_sim_t *sim, int32_t tile_x, int32_t tile
 }
 
 /* WorldGen.SpawnTownNPC WorldGen.cs:1559. */
-static int spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
+static int __attribute__((unused)) spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = wu_wc(sim);
     int num;
@@ -915,33 +915,6 @@ static int spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
         /* CheckAchievement_RealEstateAndTownSlimes is achievement-only. */
         sim->world.world_gen_prioritized_town_npc_type = 0;
     }
-    return TR_TICK_OK;
-}
-
-/* WorldGen.TrySpawningTownNPC WorldGen.cs:55294. */
-int tr_world_try_spawning_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    uint8_t flag;
-    int32_t prio;
-    int rc;
-
-    flag = sim->world.tile_solid[379];
-    sim->world.tile_solid[379] = 1;
-    prio = sim->world.world_gen_prioritized_town_npc_type;
-    if (prio > 0) {
-        if (wu_wall(wu_w(sim), x, y) == 34) {
-            if (wu_main(sim, 4, 55300u) == 0) {
-                rc = spawn_town_npc(sim, x, y);
-                sim->world.tile_solid[379] = flag;
-                return rc;
-            }
-        } else {
-            rc = spawn_town_npc(sim, x, y);
-            sim->world.tile_solid[379] = flag;
-            return rc;
-        }
-    }
-    sim->world.tile_solid[379] = flag;
     return TR_TICK_OK;
 }
 

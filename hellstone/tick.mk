@@ -18,10 +18,10 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/hardmode_spread.c \
 	src/world/tile_frame.c \
 	src/world/time_events.c \
-	src/world/wiring.c
-	src/world/town_npc.c
-	src/world/sandstorm.c
-	src/world/door.c
+	src/world/wiring.c \
+	src/world/town_npc.c \
+	src/world/sandstorm.c \
+	src/world/door.c \
 	src/world/housing.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
@@ -103,12 +103,8 @@ src/npc/ai_style_067.c src/npc/ai_style_068.c src/npc/ai_style_069.c src/npc/ai_
 src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_style_125.c \
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/npc_slots.c src/npc/spawn_npc.c \
 	src/npc/npc_spawn_tables.c \
-	src/npc/combat.c src/npc/loot.c
-	src/npc/ai_style_122.c src/npc/ai_style_125.c \
-	src/npc/npc_collision.c src/npc/npc_new.c src/npc/spawn_npc.c \
+	src/npc/combat.c src/npc/loot.c \
 	src/npc/spawn_boss.c
-PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/ai_style_010.c \
-	src/npc/npc_collision.c src/npc/npc_new.c src/npc/spawn_npc.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \

@@ -597,7 +597,7 @@ static const tr_tick_sim_bind_row_t k_tick_sim_world_bind[] = {
     {0, TSB_STRING, 0, 1, -1, TSB_OFF_WORLD(motd), "Main.motd", NULL},
     {0, TSB_COLOR, 0, 1, -1, TSB_OFF_WORLD(mouse_color), "Main.mouseColor", NULL},
     {0, TSB_BOOL, 0, 1, -1, TSB_OFF_WORLD(mouse_exit), "Main.mouseExit", NULL},
-    {0, TSB_OBJECT, 11, 1, -1, TSB_OFF_WORLD(mouse_item), "Main.mouseItem", NULL},
+    {0, TSB_ITEM_LAYOUT, 0, 1, -1, TSB_OFF_WORLD(mouse_item), "Main.mouseItem", NULL},
     {0, TSB_BOOL, 0, 1, -1, TSB_OFF_WORLD(mouse_left), "Main.mouseLeft", NULL},
     {0, TSB_BOOL, 0, 1, -1, TSB_OFF_WORLD(mouse_left_release), "Main.mouseLeftRelease", NULL},
     {0, TSB_BOOL, 0, 1, -1, TSB_OFF_WORLD(mouse_middle), "Main.mouseMiddle", NULL},
@@ -2982,7 +2982,7 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "voidLensChest", "empty object layout"},
     {"Terraria.Projectile", "WhipPointsForCollision", "collection elements remain in checkpoint tree"},
 };
-enum { k_tick_sim_unbound_count = 127 };
+enum { k_tick_sim_unbound_count = 126 };
 
 #undef TSB_OFF_WORLD
 #undef TSB_OFF_PLAYER

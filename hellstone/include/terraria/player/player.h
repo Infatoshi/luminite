@@ -66,6 +66,7 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out);
+int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -110,10 +111,9 @@ int tr_tick_player_quick_mount(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_actions(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_craft(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_drop_item_check(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
-int tr_player_lava_honey(tr_tick_sim_t *sim, int32_t slot);
-int tr_player_honey_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_check_drowning(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_water(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_water_collision(tr_tick_sim_t *sim, int32_t slot);

@@ -40,10 +40,8 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* WorldGen.KillTile(i, j, fail: true). WorldGen.cs:46387. */
 int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
-/* WorldGen.KillWall. WorldGen.cs:43656. */
+/* WorldGen.KillWall. WorldGen.cs:43656. fail 0 drops, fail 1 is the miss arm. */
 int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
-/* WorldGen.KillWall(i, j). WorldGen.cs:43656. Dust/sound skipped under dedServ. */
-int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
 /* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
