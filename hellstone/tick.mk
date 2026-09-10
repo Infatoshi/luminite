@@ -299,6 +299,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-recall-mirror.mk
 -include tick/player-bed-spawn.mk
 -include tick/player-permanent-upgrades.mk
+-include tick/player-bug-net.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk

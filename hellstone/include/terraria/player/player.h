@@ -130,5 +130,10 @@ int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_item_check_catch_critters(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                        tr_tick_item_t *item,
+                                        int32_t rx, int32_t ry, int32_t rw,
+                                        int32_t rh);
+int tr_npc_catch_npc(tr_tick_sim_t *sim, int32_t npc_slot, int32_t player_slot);
 
 #endif
