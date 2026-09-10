@@ -8,6 +8,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/prefix.h"
 
 #include <math.h>
 #include <string.h>

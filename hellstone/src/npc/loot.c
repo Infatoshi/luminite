@@ -1,11 +1,10 @@
-/* NPC.checkDead, NPCLoot, drop tables, and a minimal StrikeNPC for the
- * type-1 Blue Slime death fixtures. Oracle: NPC.cs 59362-59588 / 60119-60815,
- * GameContent/ItemDropRules, Item.NewItem_Inner Item.cs 50475, Projectile.Damage
- * NPC loop Projectile.cs 10313-11620.
+/* NPC.checkDead, NPCLoot, drop tables. Oracle: NPC.cs 59362-59588 /
+ * 60119-60815, Item.NPCtoBanner Item.cs 1897, Item.BannerToItem Item.cs 1850,
+ * GameContent/ItemDropRules, Item.NewItem_Inner Item.cs 50475.
  *
- * Overlap with npc-combat-strike combat.c: tr_npc_strike_npc and
- * tr_npc_projectile_try_hit. This tree has no combat.c; the integrator
- * keeps one copy of those two symbols. */
+ * This lane owns loot.c. Overlap with npc-combat-strike combat.c: HitEffect
+ * death gore for types 2/3/6/21/49 and last_creature_hit banner ids. */
+
 
 #include "terraria/npc/npc.h"
 
@@ -24,6 +23,129 @@ enum {
     DROP_FAILED_ROLL = 1,
     DROP_SUCCESS = 2
 };
+
+/* Item.NPCtoBanner Item.cs 1897-2641. Unlisted vanilla ids return 0. */
+static const int16_t k_npc_to_banner[688] = {
+    0, 69, 25, 87, 0, 0, 27, 104, 104, 104, 84, 84, 84, 0, 0, 0,
+    146, 0, 0, 0, 0, 67, 0, 55, 50, 50, 40, 38, 42, 39, 39, 247,
+    68, 68, 102, 0, 0, 0, 0, 13, 13, 13, 47, 54, 178, 177, 14, 18,
+    44, 7, 0, 130, 106, 176, 0, 43, 168, 19, 61, 135, 45, 79, 24, 51,
+    243, 66, 24, 20, 0, 4, 0, 107, 0, 41, 8, 63, 0, 6, 57, 245,
+    246, 99, 85, 23, 28, 16, 77, 86, 86, 86, 86, 86, 86, 114, 100, 84,
+    84, 84, 83, 83, 83, 96, 1, 244, 81, 0, 0, 0, 0, 17, 164, 118,
+    100, 0, 0, 0, 0, 0, 0, 0, 15, 167, 37, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 87, 288, 0, 0, 0, 128, 129, 0, 153, 75, 0, 170,
+    145, 169, 0, 126, 150, 150, 124, 134, 116, 74, 248, 82, 242, 5, 78, 78,
+    0, 29, 34, 9, 71, 71, 73, 179, 98, 48, 60, 60, 160, 21, 46, 88,
+    287, 26, 0, 22, 60, 30, 31, 101, 171, 70, 87, 87, 87, 87, 25, 25,
+    25, 25, 25, 80, 80, 89, 53, 53, 87, 67, 67, 67, 172, 56, 49, 0,
+    0, 0, 0, 0, 62, 239, 238, 240, 237, 97, 103, 133, 250, 174, 0, 64,
+    32, 76, 33, 0, 0, 0, 43, 47, 47, 47, 47, 47, 52, 52, 9, 12,
+    12, 10, 11, 125, 157, 0, 0, 0, 0, 0, 2, 111, 59, 65, 72, 72,
+    36, 3, 58, 35, 35, 35, 0, 0, 0, 0, 0, 0, 127, 161, 161, 161,
+    161, 91, 91, 91, 91, 121, 121, 121, 121, 156, 156, 147, 147, 105, 105, 95,
+    108, 115, 149, 166, 175, 165, 247, 247, 247, 0, 0, 0, 0, 158, 69, 14,
+    123, 162, 162, 162, 162, 162, 162, 162, 162, 162, 162, 120, 113, 25, 25, 87,
+    87, 87, 67, 67, 67, 0, 173, 0, 0, 122, 152, 87, 87, 69, 69, 69,
+    69, 14, 185, 185, 185, 154, 117, 184, 0, 0, 0, 110, 148, 148, 109, 132,
+    112, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 17, 92, 180, 136, 142, 141,
+    141, 140, 138, 144, 137, 139, 143, 163, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 217, 217, 217, 221, 220, 218, 218, 219, 219, 216, 224, 224, 224, 226,
+    225, 223, 222, 227, 230, 229, 0, 231, 228, 236, 233, 234, 232, 235, 87, 29,
+    87, 87, 87, 87, 87, 0, 93, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 67, 67, 67, 67, 0, 0, 0, 0, 0, 0, 0, 196, 191, 190, 199,
+    281, 282, 197, 198, 192, 195, 283, 186, 186, 284, 285, 286, 0, 193, 193, 193,
+    201, 202, 204, 203, 0, 0, 0, 0, 0, 205, 206, 0, 0, 0, 189, 189,
+    188, 188, 187, 187, 187, 187, 187, 187, 187, 187, 187, 0, 210, 209, 208, 208,
+    208, 207, 207, 207, 226, 0, 225, 0, 241, 0, 0, 0, 211, 211, 211, 211,
+    212, 212, 215, 215, 214, 213, 0, 0, 267, 249, 0, 0, 14, 251, 252, 253,
+    254, 255, 256, 0, 0, 0, 0, 0, 258, 258, 258, 257, 257, 257, 264, 264,
+    264, 265, 265, 265, 0, 0, 259, 259, 263, 263, 260, 260, 262, 262, 261, 261,
+    0, 0, 266, 0, 210, 209, 280, 0, 0, 0, 268, 269, 0, 0, 87, 87,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 273, 270, 272, 271, 271, 271,
+    275, 0, 0, 0, 274, 16, 277, 276, 87, 0, 279, 278, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 177, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 289, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+};
+
+int32_t tr_item_npc_to_banner(int32_t npc_id)
+{
+    /* Item.NPCtoBanner Item.cs 1897. Negative netIDs have named cases. */
+    switch (npc_id) {
+    case -1:
+        return 99;
+    case -2:
+        return 167;
+    case -3:
+        return 119;
+    case -4:
+        return 151;
+    case -5:
+        return 146;
+    case -6:
+        return 90;
+    case -7:
+        return 155;
+    case -8:
+        return 159;
+    case -9:
+        return 183;
+    case -10:
+        return 131;
+    default:
+        break;
+    }
+    if (npc_id < 0 || npc_id >= 688)
+        return 0;
+    return (int32_t)k_npc_to_banner[npc_id];
+}
+
+int32_t tr_item_banner_to_item(int32_t banner)
+{
+    /* Item.BannerToItem Item.cs 1850-1889. NPCLoader.bannerToItem is empty. */
+    if (banner == 289)
+        return 5352;
+    if (banner >= 276)
+        return 4965 + banner - 276;
+    if (banner >= 274)
+        return 4687 + banner - 274;
+    if (banner == 273)
+        return 4602;
+    if (banner >= 267)
+        return 4541 + banner - 267;
+    if (banner >= 257)
+        return 3837 + banner - 257;
+    if (banner >= 252)
+        return 3789 + banner - 252;
+    if (banner == 251)
+        return 3780;
+    if (banner >= 249)
+        return 3593 + banner - 249;
+    if (banner >= 186)
+        return 3390 + banner - 186;
+    if (banner >= 88)
+        return 2897 + banner - 88;
+    return 1615 + banner - 1;
+}
+
+static int excluded_from_death_tally(const tr_tick_npc_t *npc)
+{
+    /* NPC.ExcludedFromDeathTally NPC.cs 60854-60865. */
+    int32_t id;
+
+    if (npc->net_id < 0) {
+        if (npc->net_id != -5)
+            return npc->net_id == -1;
+        return 1;
+    }
+    id = npc->net_id;
+    if (!tr_npc_sets_projectile_npc(id))
+        return tr_npc_sets_positive_npctypes_excluded_from_death_tally(id);
+    return 1;
+}
 
 static int32_t cs_math_round(double x)
 {
@@ -242,7 +364,55 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (!cls)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented drop condition class NPC.cs 60187");
-    /* Conditions.cs. Unreached true-arms stay fail-closed. */
+    /* Conditions.cs. True-arms this lane does not own stay fail-closed. */
+    if (strcmp(cls, "Conditions.NotExpert") == 0) {
+        *can = !expert_mode(sim);
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsExpert") == 0) {
+        *can = expert_mode(sim);
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsHardmode") == 0) {
+        *can = sim->world.hard_mode ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.NotFromStatue") == 0) {
+        *can = npc->spawned_from_statue ? 0 : 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsCrimson") == 0) {
+        *can = sim->world.world_gen_crimson ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.IsCorruption") == 0) {
+        *can = sim->world.world_gen_crimson ? 0 : 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.DownedPlantera") == 0) {
+        *can = 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.LegacyHack_IsABoss") == 0) {
+        *can = npc->boss ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.NotRemixSeed") == 0) {
+        *can = sim->world.remix_world ? 0 : 1;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.RemixSeed") == 0) {
+        *can = sim->world.remix_world ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.DontStarveIsUp") == 0) {
+        *can = sim->world.dont_starve_world ? 1 : 0;
+        return TR_TICK_OK;
+    }
+    if (strcmp(cls, "Conditions.DontStarveIsNotUp") == 0) {
+        *can = sim->world.dont_starve_world ? 0 : 1;
+        return TR_TICK_OK;
+    }
     if (strcmp(cls, "Conditions.HalloweenWeapons") == 0
         || strcmp(cls, "Conditions.JungleKeyCondition") == 0
         || strcmp(cls, "Conditions.CorruptKeyCondition") == 0
@@ -254,7 +424,6 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         || strcmp(cls, "Conditions.XmasPresentDrop") == 0
         || strcmp(cls, "Conditions.LivingFlames") == 0
         || strcmp(cls, "Conditions.PirateMap") == 0
-        || strcmp(cls, "Conditions.YoyoCascade") == 0
         || strcmp(cls, "Conditions.YoyosAmarok") == 0
         || strcmp(cls, "Conditions.YoyosYelets") == 0
         || strcmp(cls, "Conditions.YoyosKraken") == 0
@@ -275,23 +444,39 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         *can = 0;
         return TR_TICK_OK;
     }
+    if (strcmp(cls, "Conditions.YoyoCascade") == 0) {
+        /* Drops after Skeletron, before hardmode. Conditions.cs. */
+        if (sim->world.npc_downed_boss3 && !sim->world.hard_mode)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented YoyoCascade CanDrop Conditions.cs");
+        *can = 0;
+        return TR_TICK_OK;
+    }
     if (strcmp(cls, "Conditions.SoulOfLight") == 0
         || strcmp(cls, "Conditions.SoulOfNight") == 0) {
-        /* SoulOfWhateverConditionCanDrop Conditions.cs 804-830. */
+        /* SoulOfWhateverConditionCanDrop Conditions.cs 804-829. */
         if (npc->boss || tr_npc_sets_cannot_drop_souls(npc->type)) {
             *can = 0;
             return TR_TICK_OK;
         }
-        if (sim->world.remix_world)
+        if (sim->world.remix_world) {
+            if (!sim->world.hard_mode || npc->life_max <= 1 || npc->friendly
+                || npc->value < 1.0f) {
+                *can = 0;
+                return TR_TICK_OK;
+            }
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented remix SoulOfWhatever Conditions.cs 822");
+                                    "unimplemented remix SoulOfWhatever CanDrop Conditions.cs 822");
+        }
         if (!sim->world.hard_mode || npc->life_max <= 1 || npc->friendly
-            || npc->value < 1.0f) {
+            || npc->value < 1.0f
+            || (double)npc->position.y
+                <= sim->world.rock_layer * 16.0) {
             *can = 0;
             return TR_TICK_OK;
         }
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SoulOfWhatever CanDrop Conditions.cs 821");
+                                "unimplemented SoulOfWhatever CanDrop Conditions.cs 829");
     }
     if (strcmp(cls, "Conditions.LegacyHack_IsABoss") == 0) {
         /* Conditions.cs 356-358. */
@@ -375,29 +560,38 @@ static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
 static int try_one_from_options(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                 const tr_tick_player_t *pl, int32_t rule,
-                                int *state)
+                                int scale_luck, int *state)
 {
     int32_t den;
     int32_t num;
-    int32_t nids;
+    int nopt;
     int32_t roll = 0;
     int32_t pick;
     int32_t item;
     int rc;
 
-    /* OneFromOptionsDropRule.TryDroppingItem OneFromOptionsDropRule.cs 23. */
+    /* OneFromOptionsDropRule.TryDroppingItem OneFromOptionsDropRule.cs 26. */
     den = tr_npc_drops_rule_chance_denominator(rule);
     num = tr_npc_drops_rule_chance_numerator(rule);
-    nids = tr_npc_drops_rule_drop_ids_count(rule);
-    if (den <= 0 || nids <= 0)
+    nopt = tr_npc_drops_rule_drop_ids_count(rule);
+    if (nopt <= 0)
+        nopt = tr_npc_drops_rule_options_count(rule);
+    if (den <= 0 || nopt <= 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented OneFromOptions den OneFromOptionsDropRule.cs 26");
-    rc = roll_luck(sim, pl, den, 26u, &roll);
-    if (rc != TR_TICK_OK)
-        return rc;
+                                "unimplemented OneFromOptions DropRule.cs 26");
+    if (scale_luck) {
+        rc = roll_luck(sim, pl, den, 26u, &roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        roll = tr_rng_next_max(&sim->main_rand, den, 26u);
+    }
     if (roll < num) {
-        pick = tr_rng_next_max(&sim->main_rand, nids, 27u);
-        item = tr_npc_drops_rule_drop_ids_at(rule, pick);
+        pick = tr_rng_next_max(&sim->main_rand, nopt, 27u);
+        if (tr_npc_drops_rule_drop_ids_count(rule) > 0)
+            item = tr_npc_drops_rule_drop_ids_at(rule, pick);
+        else
+            item = tr_npc_drops_rule_options_at(rule, pick);
         rc = drop_item_from_npc(sim, npc, item, 1);
         if (rc != TR_TICK_OK)
             return rc;
@@ -507,7 +701,13 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return resolve_chains(sim, npc, pl, rule, *state);
     }
     if (strcmp(cls, "OneFromOptionsDropRule") == 0) {
-        rc = try_one_from_options(sim, npc, pl, rule, state);
+        rc = try_one_from_options(sim, npc, pl, rule, 1, state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "OneFromOptionsNotScaledWithLuckDropRule") == 0) {
+        rc = try_one_from_options(sim, npc, pl, rule, 0, state);
         if (rc != TR_TICK_OK)
             return rc;
         return resolve_chains(sim, npc, pl, rule, *state);
@@ -608,10 +808,10 @@ static int drop_money(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         num2 = 2;
     for (i = 0; i < num2; i++) {
         float num3 = npc->value;
-        if (npc->midas) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented midas DropMoney NPC.cs 60723");
-        }
+        if (npc->midas)
+            num3 *= 1.0f
+                + (float)tr_rng_next_range(&sim->main_rand, 10, 51, 60723u)
+                    * 0.01f;
         num3 *= 1.0f
             + (float)tr_rng_next_range(&sim->main_rand, -20, 76, 60725u) * 0.01f;
         if (tr_rng_next_max(&sim->main_rand, 2, 60726u) == 0)
@@ -647,14 +847,36 @@ static int drop_money(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     num += (float)npc->extra_value;
     while (tr_f32_to_i32(num) > 0) {
         if (num > 1000000.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DropMoney platinum NPC.cs 60761");
-        }
-        if (num > 10000.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DropMoney gold NPC.cs 60778");
-        }
-        if (num > 100.0f) {
+            int32_t num4 = tr_f32_to_i32(num / 1000000.0f);
+            int32_t num5;
+
+            if (num4 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60763u) == 0)
+                num4 /= tr_rng_next_max(&sim->main_rand, 3, 60764u) + 1;
+            if (tr_rng_next_max(&sim->main_rand, 5, 60766u) == 0)
+                num4 /= tr_rng_next_max(&sim->main_rand, 3, 60767u) + 1;
+            num5 = num4;
+            while (num5 > 999) {
+                num5 -= 999;
+                rc = drop_item_npc_rect(sim, npc, 74, 999);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            num -= (float)(1000000 * num4);
+            rc = drop_item_npc_rect(sim, npc, 74, num5);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (num > 10000.0f) {
+            int32_t num6 = tr_f32_to_i32(num / 10000.0f);
+
+            if (num6 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60780u) == 0)
+                num6 /= tr_rng_next_max(&sim->main_rand, 3, 60781u) + 1;
+            if (tr_rng_next_max(&sim->main_rand, 5, 60783u) == 0)
+                num6 /= tr_rng_next_max(&sim->main_rand, 3, 60784u) + 1;
+            num -= (float)(10000 * num6);
+            rc = drop_item_npc_rect(sim, npc, 73, num6);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (num > 100.0f) {
             int32_t num7 = tr_f32_to_i32(num / 100.0f);
             if (num7 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60791u) == 0)
                 num7 /= tr_rng_next_max(&sim->main_rand, 3, 60791u) + 1;
@@ -718,11 +940,100 @@ static int drop_heals(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     switch (npc->type) {
     case 305: case 306: case 307: case 308: case 309:
     case 310: case 311: case 312: case 313: case 314:
-    case 315: case 325: case 326: case 327: case 329:
-    case 330: case 338: case 339: case 340: case 341:
-    case 342: case 344: case 345: case 346:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DropHeals type NPC.cs 60338");
+    case 329: case 330:
+        rc = roll_luck(sim, pl, 4, 60350u, &roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (roll == 0) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 326:
+        rc = roll_luck(sim, pl, 6, 60354u, &roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (roll == 0) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 315:
+        rc = drop_item_npc_rect(sim, npc, 58, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 341: {
+        int32_t n = tr_rng_next_range(&sim->main_rand, 5, 11, 60361u);
+        int32_t j;
+
+        for (j = 0; j < n; j++) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    }
+    case 338: case 339: case 340:
+        rc = roll_luck(sim, pl, 5, 60371u, &roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (roll == 0) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 342:
+        if (tr_rng_next_max(&sim->main_rand, 3, 60376u) != 0) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 325: case 327: case 344: case 345: case 346: {
+        int32_t n = tr_rng_next_max(&sim->main_rand, 6, 60383u) + 6;
+        int32_t i;
+
+        for (i = 0; i < n; i++) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    }
+    case 267:
+        if (tr_rng_next_max(&sim->main_rand, 2, 60391u) == 0
+            && pl->stat_life < pl->stat_life_max2) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 13: case 14: case 15:
+        if (tr_rng_next_max(&sim->main_rand, 4, 60397u) == 0
+            && pl->stat_life < pl->stat_life_max2) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 116: case 117: case 118: case 119:
+        if (!expert_mode(sim) || tr_rng_next_max(&sim->main_rand, 5, 60404u) == 0) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    case 139:
+        if (tr_rng_next_max(&sim->main_rand, 2, 60408u) == 0) {
+            rc = drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
     default:
         break;
     }
@@ -751,29 +1062,54 @@ int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     pl = &sim->players[closest];
     if (any_interactions(npc, sim->world.my_player)) {
         int32_t banner_id;
-        int32_t banner;
-        /* CountKillForBannersAndDropThem NPC.cs 60868. */
+        int32_t banner_npc_id;
+        int32_t item;
+        int32_t need;
+        int32_t who;
+        int32_t x;
+        int32_t y;
+
+        /* CountKillForBannersAndDropThem NPC.cs 60868-60900. */
         if (npc->real_life >= 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented realLife banners NPC.cs 60910");
         if (npc->net_id >= -10)
-            banner_id = npc->net_id;
+            banner_npc_id = npc->net_id;
         else
-            banner_id = npc->type;
-        banner = npc_to_banner(banner_id);
-        if (banner < 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPCtoBanner id=%d Item.cs 1897",
-                                    (int)banner_id);
-        if (banner > 0
-            && !tr_npc_sets_positive_npctypes_excluded_from_death_tally(banner_id)
-            && !tr_npc_sets_projectile_npc(banner_id)) {
-            int32_t need;
-            sim->world.npc_kill_count[banner]++;
-            need = tr_item_sets_kills_to_banner(1615 + banner - 1);
-            if (need > 0 && sim->world.npc_kill_count[banner] % need == 0)
+            banner_npc_id = npc->type;
+        banner_id = tr_item_npc_to_banner(banner_npc_id);
+        if (banner_id > 0 && !excluded_from_death_tally(npc)) {
+            if (banner_id >= 688)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented banner item drop NPC.cs 60879");
+                                        "unimplemented killCount banner=%d NPC.cs 60874",
+                                        (int)banner_id);
+            sim->world.npc_kill_count[banner_id]++;
+            item = tr_item_banner_to_item(banner_id);
+            if (item <= 0 || item >= TR_ITEM_SETS_COUNT)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented BannerToItem %d Item.cs 1850",
+                                        (int)banner_id);
+            need = tr_item_sets_kills_to_banner(item);
+            if (need > 0 && sim->world.npc_kill_count[banner_id] % need == 0
+                && banner_id > 0) {
+                /* Announcement is presentation (Main.NewText). */
+                who = npc->last_interaction;
+                if (who < 0 || who >= TR_TICK_SIM_PLAYER_CAP
+                    || !sim->players[who].active || sim->players[who].dead)
+                    who = find_closest(sim, npc->position, npc->width,
+                                       npc->height);
+                if (who >= 0 && who < 255 && who < TR_TICK_SIM_PLAYER_CAP) {
+                    x = tr_f32_to_i32(sim->players[who].position.x);
+                    y = tr_f32_to_i32(sim->players[who].position.y);
+                } else {
+                    x = tr_f32_to_i32(npc->position.x);
+                    y = tr_f32_to_i32(npc->position.y);
+                }
+                rc = drop_item_box(sim, npc, x, y, npc->width, npc->height,
+                                   item, 1, 0, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
     }
     if ((npc->type == 23 && sim->world.hard_mode)

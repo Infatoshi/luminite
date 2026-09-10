@@ -65,20 +65,8 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
 
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner. Item.cs 1897-2638. Type 1/302/333-336 -> 69.
-     * Zombie family Item.cs 2136-2158 -> 87. Default 0. */
-    if (id == 1 || id == 302 || id == 333 || id == 334 || id == 335
-        || id == 336)
-        return 69;
-    if (id == 3 || id == 132 || id == 186 || id == 187 || id == 188
-        || id == 189 || id == 200 || id == 319 || id == 320 || id == 321
-        || id == 331 || id == 332 || id == 430 || id == 432 || id == 433
-        || id == 434 || id == 435 || id == 436 || id == 590 || id == 591
-        || id == 632)
-        return 87;
-    if (id >= 0 && id < TR_NPC_SETS_COUNT)
-        return 0;
-    return -1;
+    /* Item.NPCtoBanner. Item.cs 1897. Body lives in loot.c. */
+    return tr_item_npc_to_banner(id);
 }
 
 static int combat_supported_proj(int32_t type)
@@ -90,11 +78,11 @@ static int combat_supported_npc(int32_t type)
 {
     /* Wooden-arrow fixtures: slime (1) plus the pre-hardmode bosses the
      * npc-death-events projectile[0] tapes kill. Strike-modifiers adds
-     * zombie (3), EoW (13-15), and Guide (22). HitEffect for those types
-     * lives below; other ids stay fail-closed. */
-    return type == 1 || type == 3 || type == 4 || type == 13 || type == 14
-        || type == 15 || type == 22 || type == 35 || type == 50
-        || type == 266;
+     * zombie (3), EoW (13-15), and Guide (22). Drop-money adds demon eye
+     * (2), eater (6), skeleton (21), cave bat (49). */
+    return type == 1 || type == 2 || type == 3 || type == 4 || type == 6
+        || type == 13 || type == 14 || type == 15 || type == 21 || type == 22
+        || type == 35 || type == 49 || type == 50 || type == 266;
 }
 
 enum { TR_NPC_MAX_BUFFS = 20 };
@@ -674,6 +662,60 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         || npc->type == 22) {
         /* Dust.NewDust loops. NPC.cs 70563 / 71194 / 71476. Culled. */
         return TR_TICK_OK;
+    }
+    if (npc->type == 2 || npc->type == 6 || npc->type == 21 || npc->type == 49) {
+        int rc;
+        float scale = npc->scale;
+
+        /* Drop-money death HitEffect. Living dust is NewDust, culled. */
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        if (npc->type == 2) {
+            /* NPC.cs 70140-70184. Gore 1 then 2 then 5. */
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 1, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 2, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return gore_new(sim, npc->position.x, npc->position.y,
+                            npc->velocity.x, npc->velocity.y, 5, scale);
+        }
+        if (npc->type == 6) {
+            /* NPC.cs 71082-71111. Gore 14 then 15. */
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 14, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return gore_new(sim, npc->position.x, npc->position.y,
+                            npc->velocity.x, npc->velocity.y, 15, scale);
+        }
+        if (npc->type == 21) {
+            /* NPC.cs 72035-72143. Gore 42 / 43 / 43 / 44 / 44. */
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 42, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                          npc->velocity.x, npc->velocity.y, 43, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                          npc->velocity.x, npc->velocity.y, 43, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                          npc->velocity.x, npc->velocity.y, 44, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                            npc->velocity.x, npc->velocity.y, 44, scale);
+        }
+        /* type 49 NPC.cs 69594-69630. Gore 82. */
+        return gore_new(sim, npc->position.x, npc->position.y,
+                        npc->velocity.x, npc->velocity.y, 82, 1.0f);
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented HitEffect type=%d NPC.cs 66064",
