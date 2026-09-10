@@ -661,6 +661,7 @@ int tr_npc_find_frame_style123(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+/* NPC.CheckActive. NPC.cs 59222-59326. Lane npc-despawn owns despawn.c. */
 int tr_npc_check_active(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 /* NPC.checkDead / NPCLoot. NPC.cs 59362 / 60119.
