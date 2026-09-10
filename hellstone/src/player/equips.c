@@ -4,11 +4,14 @@
  * Player.armor[] is an Item[] and stays unbound in the typed sim; this
  * body reads the retained checkpoint objects. DefenseStat is an empty
  * layout, so statDefense writes are not stored. extraJumps is a value
- * array and is written back on the checkpoint tree.
+ * array and is written back on the checkpoint tree. Player.damageData is
+ * skipped as tmodloader_hook, so GetDamage / GetCritChance /
+ * GetAttackSpeed / GetKnockback writes are not stored.
  */
 
 #include "terraria/player/player.h"
 
+#include "terraria/tables/item_sets.h"
 #include "terraria/tick_checkpoint.h"
 
 #include <stddef.h>
@@ -16,6 +19,7 @@
 
 enum {
     TR_PLAYER_MAX_BUFFS = 44,
+    TR_EXTRA_JUMP_FLIPPER = 0,
     TR_EXTRA_JUMP_CLOUD = 9
 };
 
@@ -166,14 +170,17 @@ static int intern_set_bonus(tr_tick_sim_t *sim, tr_tick_player_t *p, const char 
     return TR_TICK_OK;
 }
 
-static int extra_jump_enable(tr_tick_sim_t *sim, int32_t slot, int32_t idx)
+static int extra_jump_enable(tr_tick_sim_t *sim, int32_t slot, int32_t idx,
+                             int set_available)
 {
     tr_ck_value_t *player;
     tr_ck_value_t *arr;
     tr_ck_value_t *st;
     tr_ck_value_t *en;
+    tr_ck_value_t *av;
 
-    /* ExtraJumpState.Enable ExtraJumpState.cs:54 via hasJumpOption_Cloud. */
+    /* ExtraJumpState.Enable ExtraJumpState.cs:54. accFlipper also sets
+     * Available Player.cs:1856. */
     player = player_object(sim, slot);
     if (!player)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -197,6 +204,17 @@ static int extra_jump_enable(tr_tick_sim_t *sim, int32_t slot, int32_t idx)
     if (idx < (int32_t)(sizeof(sim->players[slot].extra_jumps)
                         / sizeof(sim->players[slot].extra_jumps[0])))
         sim->players[slot].extra_jumps[idx].enabled = 1;
+    if (set_available) {
+        av = ck_obj_field(st, "_available");
+        if (!av || av->kind != TR_CK_KIND_BOOL)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "extraJumps[%d]._available Player.cs:1861",
+                                    (int)idx);
+        av->b = 1u;
+        if (idx < (int32_t)(sizeof(sim->players[slot].extra_jumps)
+                            / sizeof(sim->players[slot].extra_jumps[0])))
+            sim->players[slot].extra_jumps[idx].available = 1;
+    }
     return TR_TICK_OK;
 }
 
@@ -271,24 +289,53 @@ static int refresh_accs(tr_tick_sim_t *sim, int32_t type, const char *site)
 static int grant_prefix_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  int32_t prefix)
 {
-    /* Player.GrantPrefixBenefits Player.cs:11551. */
+    /* Player.GrantPrefixBenefits Player.cs:11551. PrefixID 62-80. */
     if (prefix == 0)
         return TR_TICK_OK;
-    if (prefix == 62 || prefix == 63 || prefix == 64 || prefix == 65) {
-        /* statDefense is DefenseStat and stays unbound. */
+    if (prefix == 62) {
+        /* statDefense++: DefenseStat empty layout. Player.cs:11553. */
         return TR_TICK_OK;
     }
-    if (prefix == 66)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrantPrefixBenefits prefix 66 Player.cs:11565");
-    if (prefix == 67 || prefix == 68)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrantPrefixBenefits prefix %d Player.cs:11568",
-                                (int)prefix);
-    if (prefix == 69 || prefix == 70 || prefix == 71 || prefix == 72)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrantPrefixBenefits prefix %d Player.cs:11586",
-                                (int)prefix);
+    if (prefix == 63) {
+        /* statDefense += 2. Player.cs:11556. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 64) {
+        /* statDefense += 3. Player.cs:11559. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 65) {
+        /* statDefense += 4. Player.cs:11562. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 66) {
+        p->stat_mana_max2 += 20;
+        return TR_TICK_OK;
+    }
+    if (prefix == 67) {
+        /* allCrit += 2: GetCritChance Generic, damageData skipped. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 68) {
+        /* allCrit += 4. Player.cs:11577. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 69) {
+        /* allDamage += 0.01f: GetDamage Generic, damageData skipped. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 70) {
+        /* allDamage += 0.02f. Player.cs:11596. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 71) {
+        /* allDamage += 0.03f. Player.cs:11606. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 72) {
+        /* allDamage += 0.04f. Player.cs:11616. */
+        return TR_TICK_OK;
+    }
     if (prefix == 73) {
         p->move_speed += 0.01f;
         return TR_TICK_OK;
@@ -305,10 +352,23 @@ static int grant_prefix_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed += 0.04f;
         return TR_TICK_OK;
     }
-    if (prefix == 77 || prefix == 78 || prefix == 79 || prefix == 80)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrantPrefixBenefits prefix %d Player.cs:11638",
-                                (int)prefix);
+    if (prefix == 77) {
+        /* meleeSpeed += 0.01f: GetAttackSpeed Melee, damageData skipped. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 78) {
+        /* meleeSpeed += 0.02f. Player.cs:11641. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 79) {
+        /* meleeSpeed += 0.03f. Player.cs:11644. */
+        return TR_TICK_OK;
+    }
+    if (prefix == 80) {
+        /* meleeSpeed += 0.04f. Player.cs:11647. */
+        return TR_TICK_OK;
+    }
+    /* PrefixLoader.ApplyAccessoryEffects: no ModPrefix. Player.cs:11650. */
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED GrantPrefixBenefits prefix %d Player.cs:11551",
                             (int)prefix);
@@ -330,12 +390,20 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = refresh_accs(sim, type, "GrantArmorBenefits Player.cs:10662");
     if (rc != TR_TICK_OK)
         return rc;
-    if (type == 3017 || type == 3993)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrantArmorBenefits flowerBoots Player.cs:10664");
-    if (type == 5001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrantArmorBenefits moonLordLegs Player.cs:10670");
+    if (type == 3017 || type == 3993) {
+        p->flower_boots = 1;
+        if (p->who_am_i == sim->world.my_player) {
+            /* DoBootsEffect Player.cs:11680. Standing still is a no-op. */
+            if ((p->misc_counter % 2) == 0 && p->velocity.y == 0.0f
+                && p->grappling[0] == -1 && p->velocity.x != 0.0f)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED DoBootsEffect_PlaceFlowersOnTile Player.cs:11700");
+        }
+    }
+    if (type == 5001) {
+        p->move_speed += 0.25f;
+        p->moon_lord_legs = 1;
+    }
     if (item_i32(item, "defense", &defense) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "armor defense Player.cs:10675");
@@ -349,7 +417,10 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 "armor shieldSlot Player.cs:10677");
     if (shield > 0)
         p->has_raisable_shield = 1;
+    if (type == 4404)
+        p->can_float_in_water = 1;
     switch (type) {
+    case 49:
     case 53:
     case 54:
     case 76:
@@ -358,6 +429,23 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     case 81:
     case 89:
     case 90:
+    case 156:
+    case 158:
+    case 187:
+    case 193:
+    case 211:
+    case 212:
+    case 216:
+    case 285:
+    case 536:
+    case 2214:
+    case 2215:
+    case 2217:
+    case 3017:
+    case 3993:
+    case 4056:
+    case 4404:
+    case 5001:
         return TR_TICK_OK;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -415,17 +503,26 @@ static int cancel_boot_visuals(tr_tick_player_t *p)
 
 static int update_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type)
 {
-    /* Player.UpdateBootVisualEffects Player.cs:30317. */
+    /* Player.UpdateBootVisualEffects Player.cs:30317. Default is a no-op. */
     switch (type) {
     case 54:
         return cancel_boot_visuals(p);
-    case 0:
-    case 53:
-        return TR_TICK_OK;
-    default:
+    case 128:
+    case 405:
+    case 898:
+    case 1579:
+    case 1862:
+    case 3200:
+    case 3990:
+    case 3993:
+    case 4055:
+    case 4874:
+    case 5000:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UpdateBootVisualEffects type %d Player.cs:30317",
                                 (int)type);
+    default:
+        return TR_TICK_OK;
     }
 }
 
@@ -464,10 +561,40 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     "UNIMPLEMENTED UpdateFishingBobber type %d Player.cs:30287",
                                     (int)type);
     }
-    if (type != 0 && type != 53 && type != 54)
+    /* ApplyEquipFunctional switch Player.cs:11894. */
+    switch (type) {
+    case 4056:
+        p->chisel_speed = 1;
+        break;
+    default:
+        break;
+    }
+    switch (type) {
+    case 0:
+    case 49:
+    case 53:
+    case 54:
+    case 156:
+    case 158:
+    case 187:
+    case 193:
+    case 211:
+    case 212:
+    case 216:
+    case 285:
+    case 536:
+    case 2214:
+    case 2215:
+    case 2217:
+    case 3017:
+    case 4056:
+    case 4404:
+        break;
+    default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ApplyEquipFunctional type %d Player.cs:11894",
                                 (int)type);
+    }
     if (item_i32(item, "stringColor", &string_color) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "stringColor Player.cs:12084");
@@ -475,12 +602,43 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED yoyoString Player.cs:12085");
     if (type == 53) {
-        rc = extra_jump_enable(sim, slot, TR_EXTRA_JUMP_CLOUD);
+        rc = extra_jump_enable(sim, slot, TR_EXTRA_JUMP_CLOUD, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (type == 54)
         p->acc_run_speed = 6.0f;
+    if (type == 156)
+        p->no_knockback = 1;
+    if (type == 158) {
+        p->no_fall_dmg = 1;
+        p->has_luck_lucky_horseshoe = 1;
+    }
+    if (type == 187) {
+        rc = extra_jump_enable(sim, slot, TR_EXTRA_JUMP_FLIPPER, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (type == 211) {
+        p->auto_reuse_glove = 1;
+        /* meleeSpeed += 0.12f: GetAttackSpeed Melee, damageData skipped. */
+    }
+    if (type == 285)
+        p->move_speed += 0.05f;
+    if (type == 212)
+        p->move_speed += 0.1f;
+    if (type == 193)
+        p->fire_walk = 1;
+    if (type == 2214)
+        p->equipped_any_tile_speed_acc = 1;
+    if (type == 2215)
+        p->equipped_any_tile_range_acc = 1;
+    if (type == 2217)
+        p->equipped_any_wall_speed_acc = 1;
+    if (type == 536) {
+        p->kb_glove = 1;
+        p->melee_scale_glove = 1;
+    }
     if (item_i32(item, "wingSlot", &wing) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "wingSlot Player.cs:12859");
@@ -681,9 +839,29 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
             return rc;
     }
 
-    if (flag)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED void bag WorksInVoidBag Player.cs:10533");
+    if (flag) {
+        tr_ck_value_t *bank4;
+        int32_t l;
+        int32_t type2 = 0;
+
+        /* Player.UpdateEquips void vault Player.cs:10533. */
+        bank4 = ck_obj_field(player, "bank4");
+        if (!bank4 || bank4->kind != TR_CK_KIND_OBJECT)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "bank4 missing WorksInVoidBag Player.cs:10533");
+        for (l = 0; l < 40; l++) {
+            item = item_at(bank4, "item", l);
+            if (item_i32(item, "type", &type2) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "bank4.item[%d].type Player.cs:10535",
+                                        (int)l);
+            if (!tr_item_sets_works_in_void_bag(type2))
+                continue;
+            rc = refresh_accs(sim, type2, "WorksInVoidBag Player.cs:10536");
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
 
     p->equipped_any_wall_speed_acc = 0;
     p->equipped_any_tile_speed_acc = 0;
@@ -704,15 +882,16 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     }
 
     /* PlayerLoader.UpdateEquips: no ModPlayer. */
-    if (p->kb_glove)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED kbGlove GetKnockback Player.cs:10559");
+    /* kbGlove GetKnockback(Melee) *= 2f: damageData skipped. Player.cs:10559. */
     if (p->acc_fishing_bobber)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED accFishingBobber Player.cs:10562");
-    if (p->sky_stone_effects)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED skyStoneEffects Player.cs:10565");
+        p->fishing_skill += 10;
+    if (p->sky_stone_effects) {
+        p->life_regen += 2;
+        /* statDefense += 4: DefenseStat unbound. Player.cs:10567. */
+        /* meleeSpeed += 0.1f / allDamage / allCrit: damageData skipped. */
+        p->pick_speed -= 0.15f;
+        /* minionKB += 0.5f: GetKnockback Summon, damageData skipped. */
+    }
     if (p->dd2_accessory)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED dd2Accessory Player.cs:10586");
@@ -726,22 +905,39 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
             return rc;
     }
 
-    if (p->wet)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED wet ShouldFloatInWater Player.cs:10608");
+    if (p->wet && p->can_float_in_water && !p->control_down) {
+        /* ShouldFloatInWater Player.cs:2700. */
+        if (p->mount.active) {
+            if (p->mount.type == 37) {
+                rc = extra_jump_enable(sim, slot, TR_EXTRA_JUMP_FLIPPER, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            rc = extra_jump_enable(sim, slot, TR_EXTRA_JUMP_FLIPPER, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     /* SceneMetrics.HasClock is a skipped auto-property and restores at 0. */
-    if (p->equipped_any_tile_speed_acc)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED equippedAnyTileSpeedAcc Player.cs:10614");
+    {
+        int32_t create_tile = 0;
+
+        item = item_at(player, "inventory", p->selected_item);
+        if (item_i32(item, "createTile", &create_tile) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "HeldItem createTile Player.cs:10614");
+        if (p->equipped_any_tile_speed_acc && create_tile != 4)
+            p->tile_speed += 0.5f;
+    }
     if (p->chisel_speed)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED chiselSpeed Player.cs:10617");
+        p->pick_speed -= 0.25f;
     if (p->equipped_any_wall_speed_acc)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED equippedAnyWallSpeedAcc Player.cs:10620");
-    if (p->equipped_any_tile_range_acc && p->who_am_i == sim->world.my_player)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED equippedAnyTileRangeAcc Player.cs:10623");
+        p->wall_speed += 0.5f;
+    if (p->equipped_any_tile_range_acc && p->who_am_i == sim->world.my_player) {
+        sim->world.player_tile_range_x += 3;
+        sim->world.player_tile_range_y += 2;
+    }
     if (!p->acc_third_eye)
         p->acc_third_eye_counter = 0;
     /* RefreshInfoAccsFromTeamPlayers: netMode != 1 returns. Player.cs:10317. */
