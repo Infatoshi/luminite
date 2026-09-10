@@ -660,8 +660,33 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return hit_effect_boc(sim, npc);
     if (npc->type == 3 || npc->type == 13 || npc->type == 14 || npc->type == 15
         || npc->type == 22) {
-        /* Dust.NewDust loops. NPC.cs 70563 / 71194 / 71476. Culled. */
-        return TR_TICK_OK;
+        /* Living Dust.NewDust loops. NPC.cs 70563 / 71194 / 71476. Culled. */
+        if (npc->life > 0 || npc->type != 3)
+            return TR_TICK_OK;
+        {
+            /* Type 3 death gore. NPC.cs 70562-70746. */
+            int rc;
+            float scale = npc->scale;
+
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 3, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                          npc->velocity.x, npc->velocity.y, 4, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                          npc->velocity.x, npc->velocity.y, 4, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                          npc->velocity.x, npc->velocity.y, 5, scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                            npc->velocity.x, npc->velocity.y, 5, scale);
+        }
     }
     if (npc->type == 2 || npc->type == 6 || npc->type == 21 || npc->type == 49) {
         int rc;
@@ -671,17 +696,13 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->life > 0)
             return TR_TICK_OK;
         if (npc->type == 2) {
-            /* NPC.cs 70140-70184. Gore 1 then 2 then 5. */
+            /* NPC.cs 70140-70184. Gore 1 then 2. */
             rc = gore_new(sim, npc->position.x, npc->position.y,
                           npc->velocity.x, npc->velocity.y, 1, scale);
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = gore_new(sim, npc->position.x, npc->position.y,
-                          npc->velocity.x, npc->velocity.y, 2, scale);
-            if (rc != TR_TICK_OK)
-                return rc;
-            return gore_new(sim, npc->position.x, npc->position.y,
-                            npc->velocity.x, npc->velocity.y, 5, scale);
+            return gore_new(sim, npc->position.x + 14.0f, npc->position.y,
+                            npc->velocity.x, npc->velocity.y, 2, scale);
         }
         if (npc->type == 6) {
             /* NPC.cs 71082-71111. Gore 14 then 15. */
