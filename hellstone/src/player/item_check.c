@@ -174,6 +174,29 @@ static int check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tr_player_item_check_can_use(sim, p, it, out);
 }
 
+static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *it)
+{
+    int32_t max_value;
+    int32_t draw;
+
+    /* ItemCheck_EmitHeldItemLight Player.cs 41164. Dust.NewDust is
+     * presentation; the Next(maxValue) gate still runs on netMode 0. */
+    if (!((tr_item_sets_torches(it->type) && !p->wet)
+          || tr_item_sets_water_torches(it->type)))
+        return TR_TICK_OK;
+    if (p->pulley || p->happy_fun_torch_time)
+        return TR_TICK_OK;
+    max_value = 30;
+    if (p->item_animation > 0)
+        max_value = 7;
+    draw = tr_rng_next_max(&sim->main_rand, max_value, 41221u);
+    if (draw == 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED EmitHeldItemLight Dust Player.cs:41222");
+    return TR_TICK_OK;
+}
+
 static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                             tr_tick_item_t *it)
 {
@@ -920,7 +943,8 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        if (item->mana > 0 && can_use)
+        if (item->mana > 0 && can_use && p->who_am_i == sim->world.my_player
+            && item->buff_type != 0 && item->buff_time != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED item mana buff Player.cs:35699");
         if (item->shoot > 0
@@ -977,10 +1001,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                 "UNIMPLEMENTED ApplyHoldStyle petting Player.cs:41487");
     }
     if (!p->just_dropped_an_item) {
-        if (tr_item_sets_torches(item->type)
-            || tr_item_sets_water_torches(item->type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED EmitHeldItemLight torch Player.cs:41167");
+        rc = emit_held_item_light(sim, p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (tr_item_sets_is_food(item->type) && p->item_animation >= 1)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED EmitFoodParticles Player.cs:36397");

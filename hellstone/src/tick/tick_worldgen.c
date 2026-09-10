@@ -270,12 +270,6 @@ int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
 int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
                           int reset_frame)
 {
-    return tr_tick_tile_frame_ex(sim, i, j, 1);
-}
-
-int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
-                          int reset_frame)
-{
     int rc;
     int attached_here = 0;
 

@@ -194,6 +194,9 @@ static int extra_jump_enable(tr_tick_sim_t *sim, int32_t slot, int32_t idx)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "extraJumps[%d]._enabled Player.cs:1897", (int)idx);
     en->b = 1u;
+    if (idx < (int32_t)(sizeof(sim->players[slot].extra_jumps)
+                        / sizeof(sim->players[slot].extra_jumps[0])))
+        sim->players[slot].extra_jumps[idx].enabled = 1;
     return TR_TICK_OK;
 }
 
