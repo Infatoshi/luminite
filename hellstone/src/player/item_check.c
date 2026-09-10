@@ -187,7 +187,7 @@ static int put_item_from_usage(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (selected >= 0 && (p->inventory[selected].type == 0
                           || p->inventory[selected].stack <= 0)) {
-        rc = tr_item_set_defaults(&p->inventory[selected], (uint32_t)type);
+        rc = tr_item_set_defaults(&p->inventory[selected], type);
         if (rc != TR_TICK_OK)
             return tr_tick_sim_fail(sim, rc,
                                     "UNIMPLEMENTED SetDefaults type %d Item.cs:48324",

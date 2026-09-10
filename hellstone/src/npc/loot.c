@@ -267,18 +267,6 @@ static int any_interactions(const tr_tick_npc_t *npc, int32_t my_player)
     return 0;
 }
 
-static int32_t npc_to_banner(int32_t id)
-{
-    /* Item.NPCtoBanner Item.cs 1897. Unlisted ids return 0. */
-    if (id == 1 || id == 302 || id == 333 || id == 334 || id == 335
-        || id == 336)
-        return 69;
-    if (id == 4 || id == 13 || id == 14 || id == 15 || id == 35
-        || id == 50 || id == 266)
-        return 0;
-    return -1;
-}
-
 static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                               int32_t player)
 {
