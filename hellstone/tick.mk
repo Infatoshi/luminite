@@ -19,6 +19,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/tile_frame.c \
 	src/world/tile_fall.c \
 	src/world/orb_smash.c \
+	src/world/meteor.c \
 	src/world/time_events.c \
 	src/world/wiring.c \
 	src/world/town_npc.c \
@@ -439,6 +440,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-tile-frame.mk
 -include tick/world-tile-fall.mk
 -include tick/world-wiring-mech.mk
+-include tick/world-meteor-drop.mk
 -include tick/projectile-update.mk
 -include tick/projectile-shell.mk
 -include tick/projectile-tile-collide.mk

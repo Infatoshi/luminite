@@ -16,6 +16,13 @@ tr_tick_sim_t *tr_tick_wg_current(void);
 /* WorldGen.SquareTileFrame resetFrame true. WorldGen.cs:59379. */
 int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
+/* WorldGen.SquareWallFrame resetFrame true. WorldGen.cs:59392. */
+int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
+/* WorldGen.RangeFrame. WorldGen.cs:59551. */
+int tr_tick_range_frame(tr_tick_sim_t *sim, int32_t start_x, int32_t start_y,
+                        int32_t end_x, int32_t end_y);
+
 /* WorldGen.TileFrame resetFrame true. WorldGen.cs:60252. */
 int tr_tick_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
