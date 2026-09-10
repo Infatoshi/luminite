@@ -6,9 +6,8 @@
  * still draws Main.rand (CombatText.cs 67-68). Dust.NewDust screen-culls
  * before its own RNG (Dust.cs 161-165); the NextFloat in the NewDust
  * argument still runs. SoundEngine.PlaySound is a no-op. combatText and
- * Main.gore/Main.dust are schema-skipped presentation. Death (KillMe) is
- * owned by the death-respawn lane; the lethal arm fail-closes at the
- * call Player.cs:31972.
+ * Main.gore/Main.dust are schema-skipped presentation. Lethal Hurt calls
+ * death.c KillMe (Player.cs:31972).
  */
 
 #include "terraria/player/player.h"
@@ -945,10 +944,13 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
             return rc;
     } else {
         p->stat_life = 0;
-        if (p->who_am_i == sim->world.my_player)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt KillMe Player.cs:31972 "
-                                    "(overlap death-respawn lane)");
+        if (p->who_am_i == sim->world.my_player) {
+            /* Player.KillMe(damageSource, num2, hitDirection, pvp)
+             * Player.cs:31972. death.c owns the body. */
+            rc = tr_player_kill_me(sim, p->who_am_i, hit_direction);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     if (damage_out)

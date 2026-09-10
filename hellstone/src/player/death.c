@@ -1109,7 +1109,12 @@ int tr_tick_player_update_dead(tr_tick_sim_t *sim, int32_t slot)
     return update_dead(sim, slot);
 }
 
+int tr_player_kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
+{
+    return kill_me(sim, slot, hit_direction);
+}
+
 int tr_tick_player_kill_me(tr_tick_sim_t *sim, int32_t slot)
 {
-    return kill_me(sim, slot, 1);
+    return tr_player_kill_me(sim, slot, 1);
 }
