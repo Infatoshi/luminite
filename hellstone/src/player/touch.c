@@ -14,6 +14,7 @@
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/tile_sets.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -40,7 +41,9 @@ enum {
     TR_PLAYER_HURT_COMBAT_Y_SITE = 31768u,
     TR_PLAYER_HURT_DUST_SITE = 31951u,
     TR_PLAYER_STICKY_DUST_SITE = 2427u,
-    TR_PLAYER_STICKY_BREAK_SITE = 19068u
+    TR_PLAYER_STICKY_BREAK_SITE = 19068u,
+    TR_PLAYER_HONEY_DUST_SITE = 19119u,
+    TR_PLAYER_HONEY_DUST_SCALE_SITE = 19124u
 };
 
 typedef struct {
@@ -775,14 +778,248 @@ static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32_t time)
+static int identity_game_mode(const tr_tick_sim_t *sim)
 {
-    /* Player.AddBuff Player.cs:3711. Empty copper loadout, no existing buff. */
-    int32_t row;
+    const tr_ck_json_t *id;
     int32_t i;
+
+    /* identity.game_mode is the live Main.GameMode the oracle captured.
+     * GameModeData is an empty schema layout, so restore leaves
+     * GameModeInfo unbound; the identity integer is the stand-in. */
+    if (!sim || !sim->ck || !sim->ck->identity.json)
+        return 0;
+    id = sim->ck->identity.json;
+    if (id->kind != TR_CK_JSON_OBJECT)
+        return 0;
+    for (i = 0; i < id->count; i++) {
+        if (!id->keys[i] || strcmp(id->keys[i], "game_mode") != 0)
+            continue;
+        if (id->items[i].kind == TR_CK_JSON_I64)
+            return (int)id->items[i].i64;
+        return 0;
+    }
+    return 0;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode Main.cs:2661. */
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (sim->world.get_good_world)
+        return 1;
+    if (identity_game_mode(sim) >= 1)
+        return 1;
+    return 0;
+}
+
+int tr_player_del_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t b)
+{
+    int32_t num;
+    int32_t i;
+
+    /* Player.DelBuff Player.cs:3850. */
+    (void)sim;
+    if (!p || b < 0 || b >= TR_PLAYER_MAX_BUFFS)
+        return TR_TICK_ERR_ARG;
+    p->buff_time[b] = 0;
+    p->buff_type[b] = 0;
+    num = 0;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
+        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
+            if (num < i) {
+                p->buff_time[num] = p->buff_time[i];
+                p->buff_type[num] = p->buff_type[i];
+                p->buff_time[i] = 0;
+                p->buff_type[i] = 0;
+            }
+            num++;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int determine_buff_time_to_add(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                      int32_t type, int32_t time1, int32_t row,
+                                      int32_t *out)
+{
+    int32_t num = time1;
+    int gm;
+    float mul;
+
+    /* AddBuff_DetermineBuffTimeToAdd Player.cs:3825. */
+    (void)type;
+    if (expert_mode(sim) && p->who_am_i == sim->world.my_player
+        && tr_buff_sets_longer_expert_debuff(row)) {
+        gm = identity_game_mode(sim);
+        if (gm == 3)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED AddBuff LongerExpertDebuff journey Player.cs:3833");
+        if (gm == 2)
+            mul = 2.5f;
+        else if (gm == 1)
+            mul = 2.0f;
+        else
+            mul = 1.0f;
+        num = (int32_t)(mul * (float)num);
+    }
+    *out = num;
+    return TR_TICK_OK;
+}
+
+static int try_updating_existing_buff_time(tr_tick_player_t *p, int32_t type,
+                                           int32_t time, int32_t mana_sick_time_max,
+                                           int *updated)
+{
+    int32_t i;
+
+    /* AddBuff_TryUpdatingExistingBuffTime Player.cs:3801.
+     * BuffLoader.ReApply is a no-op without ModBuff. */
+    *updated = 0;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] != type)
+            continue;
+        if (type == 94) {
+            p->buff_time[i] += time;
+            if (p->buff_time[i] > mana_sick_time_max)
+                p->buff_time[i] = mana_sick_time_max;
+        } else if (p->buff_time[i] < time) {
+            p->buff_time[i] = time;
+        }
+        *updated = 1;
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
+static int remove_old_pet_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t row)
+{
+    int32_t i;
+    int32_t erow;
+    int rc;
+
+    /* AddBuff_RemoveOldPetBuffsOfMatchingType Player.cs:3783. */
+    if (tr_buff_main_light_pet(row)) {
+        for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+            if (p->buff_type[i] <= 0)
+                continue;
+            erow = tr_buff_find(p->buff_type[i]);
+            if (erow < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED AddBuff pet existing type %d Player.cs:3787",
+                                        (int)p->buff_type[i]);
+            if (tr_buff_main_light_pet(erow)) {
+                rc = tr_player_del_buff(sim, p, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (!tr_buff_main_vanity_pet(row))
+        return TR_TICK_OK;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] <= 0)
+            continue;
+        erow = tr_buff_find(p->buff_type[i]);
+        if (erow < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED AddBuff vanity existing type %d Player.cs:3796",
+                                    (int)p->buff_type[i]);
+        if (tr_buff_main_vanity_pet(erow)) {
+            rc = tr_player_del_buff(sim, p, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int remove_old_melee_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                  int32_t type, int32_t row)
+{
+    int32_t i;
+    int32_t erow;
+    int rc;
+
+    /* AddBuff_RemoveOldMeleeBuffsOfMatchingType Player.cs:3770. */
+    if (!tr_buff_main_melee_buff(row))
+        return TR_TICK_OK;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] == type || p->buff_type[i] <= 0)
+            continue;
+        erow = tr_buff_find(p->buff_type[i]);
+        if (erow < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED AddBuff melee existing type %d Player.cs:3776",
+                                    (int)p->buff_type[i]);
+        if (tr_buff_main_melee_buff(erow)) {
+            rc = tr_player_del_buff(sim, p, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            i--;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int actually_try_to_add_the_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                        int32_t type, int32_t time)
+{
     int32_t num;
     int32_t num2;
+    int32_t i;
+    int32_t erow;
+    int rc;
 
+    /* AddBuff_ActuallyTryToAddTheBuff Player.cs:3739. */
+    num = -1;
+    while (num == -1) {
+        num2 = -1;
+        for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+            if (p->buff_type[i] > 0) {
+                erow = tr_buff_find(p->buff_type[i]);
+                if (erow < 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED AddBuff existing type %d Player.cs:3745",
+                                            (int)p->buff_type[i]);
+                if (tr_buff_main_debuff(erow))
+                    continue;
+            }
+            num2 = i;
+            break;
+        }
+        if (num2 == -1)
+            return TR_TICK_OK;
+        for (i = num2; i < TR_PLAYER_MAX_BUFFS; i++) {
+            if (p->buff_type[i] == 0) {
+                num = i;
+                break;
+            }
+        }
+        if (num == -1) {
+            rc = tr_player_del_buff(sim, p, num2);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    p->buff_type[num] = type;
+    p->buff_time[num] = time;
+    return TR_TICK_OK;
+}
+
+int tr_player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                       int32_t time_to_add)
+{
+    int32_t row;
+    int32_t i;
+    int32_t erow;
+    int32_t num = 0;
+    int updated;
+    int rc;
+
+    /* Player.AddBuff Player.cs:3711. quiet defaults true; netMode 0. */
+    if (!sim || !p)
+        return TR_TICK_ERR_ARG;
     if (type < 0 || type >= 355)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED AddBuff type %d Player.cs:3713", (int)type);
@@ -793,60 +1030,39 @@ static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED AddBuff unknown type %d Player.cs:3711",
                                 (int)type);
-    if (tr_buff_sets_is_fed_state(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff IsFedState type %d Player.cs:3717",
-                                (int)type);
-    if (sim->world.override_for_expert_mode && p->who_am_i == sim->world.my_player
-        && tr_buff_sets_longer_expert_debuff(row)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff LongerExpertDebuff type %d Player.cs:3831",
-                                (int)type);
-    }
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] != type)
-            continue;
-        /* AddBuff_TryUpdatingExistingBuffTime Player.cs:3802. type 94 is
-         * mana sickness; ReApply is a no-op without ModBuff. */
-        if (type == 94)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AddBuff type 94 Player.cs:3809");
-        if (p->buff_time[i] < time)
-            p->buff_time[i] = time;
-        return TR_TICK_OK;
-    }
-    if (tr_buff_main_light_pet(row) || tr_buff_main_vanity_pet(row)
-        || tr_buff_main_melee_buff(row)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff pet/melee type %d Player.cs:3771",
-                                (int)type);
-    }
-    num = -1;
-    while (num == -1) {
-        num2 = -1;
+    if (tr_buff_sets_is_fed_state(row)) {
         for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-            int32_t erow = tr_buff_find(p->buff_type[i]);
-
-            if (p->buff_type[i] <= 0 || (erow >= 0 && !tr_buff_main_debuff(erow))) {
-                num2 = i;
-                break;
+            if (p->buff_type[i] <= 0)
+                continue;
+            erow = tr_buff_find(p->buff_type[i]);
+            if (erow < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED AddBuff IsFedState existing %d Player.cs:3719",
+                                        (int)p->buff_type[i]);
+            if (tr_buff_sets_is_fed_state(erow)) {
+                rc = tr_player_del_buff(sim, p, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
-        if (num2 == -1)
-            return TR_TICK_OK;
-        for (i = num2; i < TR_PLAYER_MAX_BUFFS; i++) {
-            if (p->buff_type[i] == 0) {
-                num = i;
-                break;
-            }
-        }
-        if (num == -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AddBuff DelBuff full Player.cs:3762");
     }
-    p->buff_type[num] = type;
-    p->buff_time[num] = time;
-    return TR_TICK_OK;
+    rc = determine_buff_time_to_add(sim, p, type, time_to_add, row, &num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = try_updating_existing_buff_time(p, type, num,
+                                         sim->world.player_mana_sick_time_max,
+                                         &updated);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (updated)
+        return TR_TICK_OK;
+    rc = remove_old_pet_buffs(sim, p, row);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = remove_old_melee_buffs(sim, p, type, row);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return actually_try_to_add_the_buff(sim, p, type, num);
 }
 
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
@@ -891,21 +1107,28 @@ static int apply_touch_damage(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int rc;
 
     if (tr_tile_sets_touch_damage_hot(tile_id)) {
-        rc = add_buff(sim, p, 67, 20);
+        rc = tr_player_add_buff(sim, p, 67, 20);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (tr_tile_sets_suffocate(tile_id)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyTouchDamage Suffocate Player.cs:23642");
+        /* Player.cs:23642. */
+        if (p->suffocate_delay < 5)
+            p->suffocate_delay++;
+        else {
+            rc = tr_player_add_buff(sim, p, 68, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else {
+        p->suffocate_delay = 0;
     }
-    p->suffocate_delay = 0;
 
     if (tr_tile_sets_touch_damage_bleeding(tile_id)) {
         int32_t t;
 
         t = tr_rng_next_range(&sim->main_rand, 240, 600, TR_PLAYER_HURT_BLEED_SITE);
-        rc = add_buff(sim, p, 30, t);
+        rc = tr_player_add_buff(sim, p, 30, t);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -928,11 +1151,11 @@ static int apply_touch_damage(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
     }
     if (tr_tile_sets_touch_damage_destroy_tile(tile_id)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyTouchDamage KillTile Player.cs:23662");
+        /* WorldGen.KillTile Player.cs:23662. netMode 0 skips SendData. */
+        rc = tr_tick_kill_tile(sim, x, y);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    (void)x;
-    (void)y;
     return TR_TICK_OK;
 }
 
@@ -1023,10 +1246,29 @@ static int sticky_tiles(tr_tick_sim_t *sim, tr_vec2_t position, tr_vec2_t veloci
                     return TR_TICK_OK;
                 }
             } else {
+                int32_t num6;
+                float num7;
+
                 if (type != TR_TILE_HONEY_BLOCK || tile_slope_at(sim, i, j) != 0)
                     continue;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED StickyTiles honey block Collision.cs:2434");
+                /* Collision.StickyTiles honey Collision.cs:2434. The
+                 * copied type==51 dust arm is dead for honey. */
+                num6 = 1;
+                vx = (float)(i * 16);
+                vy = (float)(j * 16);
+                num7 = 16.01f;
+                if (tile_half_at(sim, i, j)) {
+                    vy += 8.0f;
+                    num7 -= 8.0f;
+                }
+                if (position.x + fw > vx - (float)num6
+                    && position.x < vx + 16.0f + (float)num6
+                    && position.y + fh > vy
+                    && position.y < vy + num7) {
+                    out->x = (float)i;
+                    out->y = (float)j;
+                    return TR_TICK_OK;
+                }
             }
         }
     }
@@ -1072,8 +1314,16 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         p->sticky_break++;
         lim = tr_rng_next_range(&sim->main_rand, 20, 100, TR_PLAYER_STICKY_BREAK_SITE);
         if (p->sticky_break > lim) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED StickyMovement KillTile Player.cs:19070");
+            int32_t tx;
+            int32_t ty;
+
+            p->sticky_break = 0;
+            tx = tr_f32_to_i32(hit.x);
+            ty = tr_f32_to_i32(hit.y);
+            /* WorldGen.KillTile Player.cs:19070. netMode 0 skips SendData. */
+            rc = tr_tick_kill_tile(sim, tx, ty);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
 
@@ -1103,8 +1353,29 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
     else
         p->velocity.y *= 0.3f;
 
-    if (type == TR_TILE_HONEY_BLOCK)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StickyMovement honey dust Player.cs:19119");
+    if (type != TR_TILE_HONEY_BLOCK
+        || tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_HONEY_DUST_SITE) != 0
+        || (!((double)p->velocity.y > 0.15) && !(p->velocity.y < 0.0f)))
+        return TR_TICK_OK;
+    {
+        tr_tick_vec2_t dpos;
+        int32_t num3 = tr_f32_to_i32(hit.x);
+        int32_t num4 = tr_f32_to_i32(hit.y);
+
+        if ((float)(num3 * 16) < p->position.x + (float)(p->width / 2)) {
+            dpos.x = p->position.x - 4.0f;
+            dpos.y = (float)(num4 * 16);
+        } else {
+            dpos.x = p->position.x + (float)p->width - 2.0f;
+            dpos.y = (float)(num4 * 16);
+        }
+        /* Dust.NewDust Dust.cs:161-165. Screen cull before NewDust RNG.
+         * Main.dust is 6001 slots so a culled index 6000 is in range;
+         * Next(0,6) still runs. Player.cs:19124. */
+        if (sim->world.net_mode != 2 && dust_on_screen(sim, dpos))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED StickyMovement honey dust Player.cs:19119");
+        (void)tr_rng_next_range(&sim->main_rand, 0, 6, TR_PLAYER_HONEY_DUST_SCALE_SITE);
+    }
     return TR_TICK_OK;
 }
