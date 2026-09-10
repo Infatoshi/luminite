@@ -16,6 +16,9 @@
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_rules.h"
 
+int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
+                                int32_t origin_y, int crimson);
+
 /* Strong definition is tick_worldgen.c. Worldgen-only links use the weak
  * stub in pass_015_support.c. */
 void tr_tick_dirty_xy(int32_t x, int32_t y);
@@ -2139,6 +2142,7 @@ static int check_orb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     int32_t k;
     int32_t l;
     int broken = 0;
+    int crimson = 0;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -2147,6 +2151,9 @@ static int check_orb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     id = tr_tile_id(w, i, j);
     fx = (int32_t)w->state[id].frame_x;
     fy = (int32_t)w->state[id].frame_y;
+    /* WorldGen.cs 38967-38969. */
+    if (fx >= 36)
+        crimson = 1;
     num = (fx != 0 && fx != 36) ? (i - 1) : i;
     num2 = (fy != 0) ? (j - 1) : j;
     for (k = 0; k < 2; k++) {
@@ -2176,10 +2183,35 @@ static int check_orb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     sim->destroy_object = true;
     for (k = num; k < num + 2; k++) {
         for (l = num2; l < num2 + 2; l++) {
-            int krc = kill_type_cell(sim, k, l, type);
+            int krc;
 
+            /* WorldGen.cs 39003-39007. Full KillTile so type 31 dust RNG
+             * (MakeTileDust genRand.Next(2)) runs on the remaining cells.
+             * Worldgen gen=true keeps the noItem basic path. */
+            if (type == 31 && !sim->gen) {
+                if (!in_array(w, k, l))
+                    continue;
+                id = tr_tile_id(w, k, l);
+                if (!active_at(w, id) || (int32_t)w->tile_type[id] != type)
+                    continue;
+                krc = tr_worldgen_kill_tile(sim, k, l);
+            } else {
+                krc = kill_type_cell(sim, k, l, type);
+            }
             if (krc < 0)
                 return restore_destroy_object(sim, krc);
+        }
+    }
+    /* WorldGen.cs 39011-39106. Drops run while destroyObject is still true. */
+    if (!sim->gen && !sim->no_tile_actions) {
+        int drc;
+
+        if (type == 12 || type == 639)
+            return restore_destroy_object(sim, TR_WG_ERR_UNIMPLEMENTED);
+        if (type == 31) {
+            drc = tr_worldgen_orb_smash_drops(sim, num, num2, crimson);
+            if (drc < 0)
+                return restore_destroy_object(sim, drc);
         }
     }
     sim->destroy_object = false;

@@ -7,6 +7,7 @@
 #include "terraria/tick_profile.h"
 
 #include "terraria/item/item.h"
+#include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
@@ -20,6 +21,7 @@
 #include "terraria/worldgen_convert.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_place_wall.h"
+#include "terraria/world/orb_smash.h"
 
 #include <string.h>
 
@@ -701,6 +703,7 @@ static int get_item_drops(tr_tick_sim_t *sim, int32_t x, int32_t y,
     case 646:
         *drop_item = 5322;
         return TR_TICK_OK;
+    case 31:
     case 42:
     case 55:
     case 69:
@@ -1278,18 +1281,27 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
         return TR_TICK_OK;
     }
     type = (int32_t)wu_type(w, x, y);
-    rc = dust_on_screen(sim, x, y, &on_screen);
-    if (rc != TR_TICK_OK) {
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
-    if (on_screen) {
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillTile fail Dust.NewDust WorldGen.cs:46380");
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
+    if (type == 31) {
+        rc = tr_tick_orb_kill_tile_dust(sim, x, y, 1);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    } else {
+        rc = dust_on_screen(sim, x, y, &on_screen);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        if (on_screen) {
+            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED KillTile fail Dust.NewDust WorldGen.cs:46380");
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
     }
     if (tr_tile_sets_is_shakeable(type)) {
         rc = shake_tree_or_unimp(sim, x, y);
@@ -1318,6 +1330,27 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (attached_here)
         tr_tick_wg_detach(sim);
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
+}
+
+int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
+                                int32_t origin_y, int crimson)
+{
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    /* Drops write sim streams. KillTile then copies s_wg back onto sim. */
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_tick_orb_smash_drops(s_tick, origin_x, origin_y, crimson);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
 }
 
 static int wall_drop_item(int32_t wall)
@@ -1457,7 +1490,6 @@ int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_ERR_INVAL;
 }
-
 
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
                                uint16_t type, int32_t style_x, int32_t style_y)

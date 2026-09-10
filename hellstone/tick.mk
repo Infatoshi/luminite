@@ -18,6 +18,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/hardmode_spread.c \
 	src/world/tile_frame.c \
 	src/world/tile_fall.c \
+	src/world/orb_smash.c \
 	src/world/time_events.c \
 	src/world/wiring.c \
 	src/world/town_npc.c \
@@ -595,6 +596,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/projectile-hostile-hit.mk
 -include tick/world-doors.mk
 -include tick/world-housing-check.mk
+-include tick/world-orb-smash.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

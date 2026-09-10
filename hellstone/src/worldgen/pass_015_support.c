@@ -2484,6 +2484,19 @@ __attribute__((weak)) int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim,
     return tr_worldgen_kill_tile_basic(sim, x, y);
 }
 
+/* Strong definition is tick_worldgen.c. Same-TU calls from tile_core
+ * must not bind a local weak body. */
+__attribute__((weak))
+int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
+                                int32_t origin_y, int crimson)
+{
+    (void)sim;
+    (void)origin_x;
+    (void)origin_y;
+    (void)crimson;
+    return TR_WG_OK;
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
