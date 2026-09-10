@@ -583,10 +583,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     case 216:
     case 285:
     case 536:
+    case 977:
+    case 984:
     case 2214:
     case 2215:
     case 2217:
     case 3017:
+    case 3097:
     case 4056:
     case 4404:
         break;
@@ -639,6 +642,8 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->melee_scale_glove = 1;
     }
+    /* Tabi / Shield of Cthulhu / Master Ninja Gear. dash.c owns dashType. */
+    tr_player_apply_dash_item(p, type);
     if (item_i32(item, "wingSlot", &wing) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "wingSlot Player.cs:12859");
