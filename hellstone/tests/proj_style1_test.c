@@ -20,9 +20,9 @@ int main(void)
     int rc;
 
     check(tr_projectile_style1_supported_type(1), "wooden arrow");
+    check(tr_projectile_style1_supported_type(2), "flaming arrow");
     check(tr_projectile_style1_supported_type(14), "musket ball");
     check(!tr_projectile_style1_supported_type(0), "type 0 closed");
-    check(!tr_projectile_style1_supported_type(2), "type 2 closed");
     check(!tr_projectile_style1_supported_type(10), "type 10 closed");
     check(!tr_projectile_style1_supported_type(-1), "type -1 closed");
     check(!tr_projectile_style1_supported_type(1021), "type 1021 closed");
@@ -37,6 +37,6 @@ int main(void)
         fprintf(stderr, "FAIL proj_style1_test %d\n", g_fails);
         return 1;
     }
-    printf("PASS proj_style1_test types=2\n");
+    printf("PASS proj_style1_test types=3\n");
     return 0;
 }

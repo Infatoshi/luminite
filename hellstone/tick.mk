@@ -610,6 +610,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-doors.mk
 -include tick/world-housing-check.mk
 -include tick/world-orb-smash.mk
+-include tick/npc-strike-modifiers.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

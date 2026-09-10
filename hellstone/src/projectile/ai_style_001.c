@@ -1,9 +1,10 @@
 /* Exact port of Projectile.AI_001 for wooden arrow and musket ball.
  * Oracle: Projectile.cs 38211-41241. Census ai_styles.json projectile style=1.
  *
- * Supported types: 1 (wooden arrow), 14 (musket ball). Other AI_001 types
- * fail closed. Dust, lighting, and sound are presentation; dedServ plus the
- * Dust.NewDust screen cull skip them before RNG.
+ * Supported types: 1 (wooden arrow), 2 (flaming arrow), 14 (musket ball).
+ * Other AI_001 types fail closed. Type 2 has no extra AI_001 arm; its
+ * Update dust is screen-culled. Dust, lighting, and sound are presentation;
+ * dedServ plus the Dust.NewDust screen cull skip them before RNG.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -12,7 +13,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 14 };
+static const int32_t k_style1_types[] = { 1, 2, 14 };
 
 int tr_projectile_style1_supported_type(int32_t type)
 {
@@ -38,8 +39,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 38213-39514: type-specific dust/sound/kill. Types 1 and
-     * 14 take none of those branches. */
+    /* Projectile.cs 38213-39514: type-specific dust/sound/kill. Types 1, 2,
+     * and 14 take none of those branches. */
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
     if (proj->type == 14) {

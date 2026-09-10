@@ -2760,8 +2760,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_player_fishing_bobber_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-
-    } else if (proj->type != 1 && proj->type != 24 && proj->type != 50
+    } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
+               && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style7_supported_type(proj->type)
@@ -2812,7 +2812,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-        } else if (proj->type != 1 && proj->type != 9 && proj->type != 12
+        } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
+                   && proj->type != 12
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
                    && !tr_projectile_style3_supported_type(proj->type)
@@ -4560,7 +4561,12 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->extra_updates = 1;
     }
 
-    if (proj->type == 2 || proj->type == 82 || proj->type == 172
+    if (proj->type == 2) {
+        /* Projectile.cs 13319. Dust.NewDust is screen-culled before RNG. */
+        if (dust_on_screen(sim, proj->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Update dust type=2 on-screen Projectile.cs 13319");
+    } else if (proj->type == 82 || proj->type == 172
         || proj->type == 103 || proj->type == 278 || proj->type == 4
         || proj->type == 5) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
