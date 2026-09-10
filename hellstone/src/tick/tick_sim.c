@@ -657,6 +657,23 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
 static int scalar_out(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim)
 {
     if (!v || !src) return -1;
+    if (kind == TSB_STRING) {
+        int32_t idx = *(const int32_t *)src;
+        if (v->kind == TR_CK_KIND_NULL) {
+            if (idx >= 0 && sim && idx < sim->str_n) {
+                v->kind = TR_CK_KIND_STRING;
+                v->u.str.ptr = sim->str_buf + sim->str_off[idx];
+                v->u.str.len = sim->str_len[idx];
+            }
+            return 0;
+        }
+        if (v->kind != TR_CK_KIND_STRING) return -1;
+        if (idx < 0) return 0;
+        if (!sim || idx >= sim->str_n) return -1;
+        v->u.str.ptr = sim->str_buf + sim->str_off[idx];
+        v->u.str.len = sim->str_len[idx];
+        return 0;
+    }
     if (v->kind == TR_CK_KIND_NULL) return 0;
     switch (kind) {
     case TSB_BOOL:
@@ -707,15 +724,6 @@ static int scalar_out(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_
         if (v->kind != TR_CK_KIND_ENUM) return -1;
         v->u.enumv.raw = *(const int32_t *)src;
         return 0;
-    case TSB_STRING: {
-        int32_t idx = *(const int32_t *)src;
-        if (v->kind != TR_CK_KIND_STRING) return -1;
-        if (idx < 0) return 0;
-        if (!sim || idx >= sim->str_n) return -1;
-        v->u.str.ptr = sim->str_buf + sim->str_off[idx];
-        v->u.str.len = sim->str_len[idx];
-        return 0;
-    }
     case TSB_POINT:
         if (v->kind != TR_CK_KIND_POINT) return -1;
         v->u.point.x = ((const tr_tick_point_t *)src)->x;

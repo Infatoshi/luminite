@@ -292,6 +292,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-rope-climb.mk
 -include tick/player-chest-open.mk
 -include tick/player-recall-mirror.mk
+-include tick/player-bed-spawn.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk
