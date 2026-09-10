@@ -49,6 +49,15 @@ static int phase_spawn_npc_wrap(tr_tick_sim_t *sim, int32_t slot)
     return tr_tick_phase_spawn_npc(sim, slot);
 }
 
+static int phase_item_prefix_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (slot < 0 || slot >= TR_TICK_CS_MAX_ITEMS)
+        return TR_TICK_ERR_SLOT;
+    return tr_item_prefix(sim, &sim->items[slot], -1);
+}
+
 static int phase_invasion_wrap(tr_tick_sim_t *sim, int32_t slot)
 {
     (void)slot;
@@ -68,6 +77,8 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_TICK_PHASE_BODY, phase_projectile_wrap},
     {"item", "item[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,
      TR_TICK_PHASE_BODY, tr_tick_phase_item},
+    {"item.Prefix", "item.Prefix", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,
+     TR_TICK_PHASE_BODY, phase_item_prefix_wrap},
     {"dust", "dust", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, tr_tick_phase_dust},
     {"popup", "popup", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_NOOP, tr_tick_phase_popup},
     {"time", "time", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_time_wrap},

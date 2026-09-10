@@ -39,6 +39,9 @@ int tr_item_new_coin(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t stack, int32_t *out_slot);
 int tr_item_set_defaults(tr_tick_item_t *it, int32_t type);
 
+/* Item.Prefix Item.cs 1013. 0 is a no-op. -1 rolls with Next(4)/Next(3). */
+int tr_item_prefix(tr_tick_sim_t *sim, tr_tick_item_t *it, int32_t prefix_we_want);
+
 /* Item.NewItem_Inner Item.cs 50475. pfix 0 is a no-op; pfix -1 skips
  * Prefix RNG when maxStack > 1. reverseLookup and the 400-slot overflow
  * eviction stay UNIMPLEMENTED. netMode 0 does not write noGrabDelay;

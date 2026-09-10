@@ -625,28 +625,11 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     /* Item.cs 50531: Main.item[num] = new Item() then SetDefaults. */
     it = &sim->items[slot];
     tr_item_apply_defaults(it, (uint32_t)type);
-    /* Item.Prefix Item.cs 1013-1029. 0 is a no-op. -1 on maxStack>1 returns
-     * before RNG. Prefix(-1) on unique prefixable drops is item_prefix_minus_one
-     * until item-prefix owns Item.Prefix. */
-    if (pfix == -1 && it->max_stack <= 1) {
-        rc = item_prefix_minus_one(sim, it);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else if (pfix != 0 && !(pfix == -1 && it->max_stack > 1)) {
-        int can;
-
-        can = it->type != 0 && tr_item_sets_can_get_prefixes(it->type)
-            && (it->max_stack == 1
-                || tr_item_defaults_allow_reforge_for_stackable_item((uint32_t)it->type))
-            && it->ammo == 0
-            && (it->damage > 0
-                || (it->accessory && !it->vanity
-                    && tr_item_sets_can_get_prefixes(it->type)));
-        if (can) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.Prefix pfix=%d type=%d Item.cs 1013",
-                                    (int)pfix, (int)type);
-        }
+    /* Item.Prefix Item.cs 50542. Owned by prefix.c. */
+    {
+        int prc = tr_item_prefix(sim, it, pfix);
+        if (prc != TR_TICK_OK)
+            return prc;
     }
     it->stack = stack;
     it->position.x = (float)(x + width / 2 - it->width / 2);

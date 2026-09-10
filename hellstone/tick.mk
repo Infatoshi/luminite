@@ -13,6 +13,7 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
+	src/item/prefix.c \
 	src/item/item_liquids.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
 	src/world/hardmode_spread.c \
@@ -429,6 +430,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-find-frame.mk
 
 -include tick/item-update.mk
+-include tick/item-prefix.mk
 -include tick/npc-death-loot.mk
 -include tick/npc-death-events.mk
 -include tick/item-pickup.mk
