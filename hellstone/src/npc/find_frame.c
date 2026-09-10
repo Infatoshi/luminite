@@ -118,6 +118,27 @@ static int frame_zombie(tr_tick_npc_t *npc, int32_t num)
     return TR_TICK_OK;
 }
 
+static int town_shooting_frame(int32_t type, float circle_y)
+{
+    /* NPC.GetShootingFrame. NPC.cs 50352-50376. */
+    int32_t n = -4;
+    if (circle_y < -0.3f)
+        n = 1;
+    if (circle_y < -0.1f)
+        n = 0;
+    if (circle_y > 0.1f)
+        n = 2;
+    if (circle_y > 0.3f)
+        n = 3;
+    if (type == 228 || type == 229 || type == 209 || type == 22 || type == 368) {
+        if (n == -4)
+            n = 1;
+        if (circle_y >= -0.1f)
+            n++;
+    }
+    return n;
+}
+
 static int frame_guide(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num)
 {
     int32_t type = npc->type;
@@ -143,9 +164,23 @@ static int frame_guide(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num)
                                     "unimplemented FindFrame type NPC.cs 52175");
         num237 = sim->world.npc_frame_count[type]
             - tr_npc_sets_attack_frame_count(type);
-        (void)num237;
-        /* Idle / walk uses ai[0] 0 or 1. Other ai[0] arms stay closed. */
-        if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f)
+        if (npc->ai[0] == 12.0f) {
+            /* Shooting frames. NPC.cs 52550-52560. Town-attack Guide. */
+            int32_t num262;
+            int32_t num17;
+            int32_t num263;
+            npc->frame_counter += 1.0;
+            num262 = npc->frame.y / num;
+            num17 = num262 - num237;
+            if ((uint32_t)num17 > 4u && num262 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            num263 = num237 + town_shooting_frame(type, npc->ai[2]);
+            npc->frame.y = num * num263;
+            return TR_TICK_OK;
+        }
+        if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f && npc->ai[0] != 2.0f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FindFrame town ai[0] NPC.cs 52176");
         if (npc->velocity.x == 0.0f) {
