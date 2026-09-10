@@ -1113,7 +1113,8 @@ int main(int argc, char **argv)
          * blood moon roll (Main.cs:56677). */
         /* Player phases read Main.player even when they only write
          * world_globals (UpdateJumpHeight) or leave collections bytes
-         * unchanged. SpawnNPC / world also read Main.player. */
+         * unchanged. SpawnNPC / world also read Main.player.
+         * player.SwitchTiles is covered by the player. prefix. */
         if (strcmp(cfg.phase, "player") == 0
             || strncmp(cfg.phase, "player.", 7) == 0
             || strcmp(cfg.phase, "world") == 0

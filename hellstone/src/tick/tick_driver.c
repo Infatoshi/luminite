@@ -6,6 +6,7 @@
 #include "terraria/world/door.h"
 #include "terraria/world/update_world.h"
 #include "terraria/world/tile_frame.h"
+#include "terraria/world/pressure_plate.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,6 +194,8 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_player_position},
     {"player.Rope", "player.Rope", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_update_rope},
+    {"player.SwitchTiles", "player.SwitchTiles", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_switch_tiles},
     {"player.UpdateReleaseUseTile", "player.UpdateReleaseUseTile", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_STUB, NULL},
     {"player.LookForTileInteractions", "player.LookForTileInteractions",

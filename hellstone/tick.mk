@@ -446,6 +446,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-tile-fall.mk
 -include tick/world-wiring-mech.mk
 -include tick/world-meteor-drop.mk
+-include tick/world-pressure-plates.mk
 -include tick/projectile-update.mk
 -include tick/projectile-shell.mk
 -include tick/projectile-tile-collide.mk

@@ -19,9 +19,9 @@
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
-
 #include "terraria/world.h"
 #include "terraria/world/door.h"
+#include "terraria/world/pressure_plate.h"
 
 #include <string.h>
 
@@ -440,6 +440,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_reset_effects(sim, slot);
     if (strcmp(name, "player.Rope") == 0)
         return tr_player_update_rope(sim, slot);
+    if (strcmp(name, "player.SwitchTiles") == 0)
+        return tr_player_switch_tiles(sim, slot);
     if (strcmp(name, "player.UpdateBuffs") == 0)
         return tr_tick_player_update_buffs(sim, slot);
     if (strcmp(name, "player.UpdateLifeRegen") == 0)
