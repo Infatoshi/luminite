@@ -438,6 +438,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_player_update_sitting(sim, slot);
     if (strcmp(name, "player.ResetEffects") == 0)
         return tr_tick_player_reset_effects(sim, slot);
+    if (strcmp(name, "player.Rope") == 0)
+        return tr_player_update_rope(sim, slot);
     if (strcmp(name, "player.UpdateBuffs") == 0)
         return tr_tick_player_update_buffs(sim, slot);
     if (strcmp(name, "player.UpdateLifeRegen") == 0)

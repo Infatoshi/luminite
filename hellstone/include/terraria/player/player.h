@@ -2,6 +2,7 @@
  * Phase "player" runs Player.Update. Movement sub-phases live in movement.c.
  * Update_NPCCollision / Hurt live in hurt.c.
  * Water / breath live in water.c (CheckDrowning, Water, WaterCollision).
+ * Rope / pulley (Player.cs:21784-22088) lives in rope.c as player.Rope.
  * Every other player.* name reports TR_TICK_ERR_UNIMPLEMENTED.
  */
 
@@ -126,5 +127,7 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
+int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 
 #endif

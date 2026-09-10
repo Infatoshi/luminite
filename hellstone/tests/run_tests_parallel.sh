@@ -337,6 +337,7 @@ cases=(
     "player_water_breath|hellstone|player_water_breath_test"
     "item_coins_inventory|hellstone|item_coins_inventory_test"
     "player_mana_regen|hellstone|player_mana_regen_test"
+    "player_rope_climb|hellstone|player_rope_climb_test"
     "item_update|hellstone|item_update_test"
     "item_new|hellstone|item_new_test"
     "item_update_liquids|hellstone|item_update_liquids_test"
