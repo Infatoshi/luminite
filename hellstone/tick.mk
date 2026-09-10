@@ -291,6 +291,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-fishing-catch.mk
 -include tick/player-mana-regen.mk
 -include tick/player-death-respawn.mk
+-include tick/player-item-drop.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk

@@ -1120,3 +1120,54 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     pack_fp_mark(sim, checkpoint);
     return TR_TICK_OK;
 }
+
+tr_ck_value_t *tr_tick_sim_world_field(tr_tick_sim_t *sim, const char *name)
+{
+    tr_ck_field_t *f;
+    if (!sim || !sim->ck || !name)
+        return NULL;
+    f = find_field_mut(&sim->ck->bin_section[0], name);
+    if (!f)
+        return NULL;
+    return &f->value;
+}
+
+tr_ck_value_t *tr_tick_sim_player_inventory_item(tr_tick_sim_t *sim, int32_t player_slot,
+                                                int32_t inv_slot)
+{
+    tr_ck_value_t *pl;
+    tr_ck_value_t *inv;
+    if (!sim || !sim->ck || !sim->ck->players.objects)
+        return NULL;
+    if (player_slot < 0 || player_slot >= sim->player_count
+        || player_slot >= TR_TICK_SIM_PLAYER_CAP)
+        return NULL;
+    pl = &sim->ck->players.objects[player_slot];
+    inv = obj_field_mut(pl, "inventory");
+    if (!inv || (inv->kind != TR_CK_KIND_ARRAY && inv->kind != TR_CK_KIND_LIST))
+        return NULL;
+    if (inv_slot < 0 || inv_slot >= inv->n)
+        return NULL;
+    return &inv->u.seq.items[inv_slot];
+}
+
+int tr_tick_sim_load_item_object(tr_tick_sim_t *sim, tr_ck_value_t *obj, tr_tick_item_t *dst)
+{
+    if (!sim || !obj || !dst)
+        return TR_TICK_ERR_ARG;
+    if (obj->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "item object is not an object");
+    memset(dst, 0, sizeof(*dst));
+    return load_layout(sim, obj, 1, 1, dst, sizeof(*dst),
+                       k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+}
+
+int tr_tick_sim_store_item_object(tr_tick_sim_t *sim, const tr_tick_item_t *src, tr_ck_value_t *obj)
+{
+    if (!sim || !src || !obj)
+        return TR_TICK_ERR_ARG;
+    if (obj->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "item object is not an object");
+    return store_layout(sim, obj, 1, src, sizeof(*src),
+                        k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+}

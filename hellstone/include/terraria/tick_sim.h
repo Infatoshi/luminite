@@ -85,6 +85,11 @@ int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t
 
 /* Write one Item object in the checkpoint tree from a typed item. */
 int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick_item_t *it);
+tr_ck_value_t *tr_tick_sim_world_field(tr_tick_sim_t *sim, const char *name);
+tr_ck_value_t *tr_tick_sim_player_inventory_item(tr_tick_sim_t *sim, int32_t player_slot,
+                                                int32_t inv_slot);
+int tr_tick_sim_load_item_object(tr_tick_sim_t *sim, tr_ck_value_t *obj, tr_tick_item_t *dst);
+int tr_tick_sim_store_item_object(tr_tick_sim_t *sim, const tr_tick_item_t *src, tr_ck_value_t *obj);
 
 int tr_tick_phase_time(tr_tick_sim_t *sim);
 int tr_tick_phase_weather(tr_tick_sim_t *sim);

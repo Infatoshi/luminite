@@ -522,6 +522,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_look_for_tile_interactions(sim, slot);
     if (strcmp(name, "player.KillMe") == 0)
         return tr_tick_player_kill_me(sim, slot);
+    if (strcmp(name, "player.dropItemCheck") == 0)
+        return tr_tick_player_drop_item_check(sim, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED phase=%s (Player.cs census player.*)",
                             name);
