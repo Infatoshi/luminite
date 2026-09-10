@@ -147,6 +147,7 @@ static int drop_selected_item_slot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = tr_tick_sim_store_item_object(sim, &empty, inv_obj);
     if (rc != TR_TICK_OK)
         return rc;
+    p->inventory[inv_slot] = empty;
     if (inv_slot == TR_PLAYER_MOUSE_SLOT)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED DropSelectedItem mouseItem reset Player.cs:3636");
@@ -209,6 +210,7 @@ static int drop_item_check(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t play
         rc = tr_tick_sim_store_item_object(sim, &mouse, mouse_slot);
         if (rc != TR_TICK_OK)
             return rc;
+        p->inventory[TR_PLAYER_MOUSE_SLOT] = mouse;
     }
     if (mouse.type > 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

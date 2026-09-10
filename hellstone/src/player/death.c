@@ -570,6 +570,8 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         if (inv_set_stack(inv, i, stack) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "DropCoins set stack Player.cs:44659");
+        if (i >= 0 && i < TR_PLAYER_INV)
+            p->inventory[i].stack = stack;
         if (type == 71)
             num += num3;
         if (type == 72)

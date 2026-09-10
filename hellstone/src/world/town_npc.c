@@ -236,7 +236,7 @@ static void check_room(tr_tick_sim_t *sim, int32_t x, int32_t y)
     if (!sim->world.world_gen_can_spawn) return;
     if (x < 10 || y < 10 || x >= sim->world.max_tiles_x - 10
         || y >= last_max_y(sim) - 10) {
-        sim->world.world_gen_room_check_failure_reason = 5; /* TooCloseToWorldEdge */
+        sim->world.world_gen_room_check_failure_reason = 1; /* TooCloseToWorldEdge */
         sim->world.world_gen_can_spawn = 0;
         return;
     }
@@ -314,7 +314,7 @@ static void check_room(tr_tick_sim_t *sim, int32_t x, int32_t y)
             flag3 = 1;
     }
     if (!flag2 || !flag3) {
-        sim->world.world_gen_room_check_failure_reason = 1; /* HoleInWallIsTooBig */
+        sim->world.world_gen_room_check_failure_reason = 4; /* HoleInWallIsTooBig */
         sim->world.world_gen_can_spawn = 0;
         return;
     }
@@ -342,7 +342,7 @@ static int start_room_check(tr_tick_sim_t *sim, int32_t x, int32_t y)
         sim->world.world_gen_house_tile[i] = 0;
     sim->world.world_gen_can_spawn = 1;
     if (wu_nactive(w, x, y) && wu_solid(sim, wu_type(w, x, y))) {
-        sim->world.world_gen_room_check_failure_reason = 4; /* RoomCheckStartedInASolidTile */
+        sim->world.world_gen_room_check_failure_reason = 5; /* RoomCheckStartedInASolidTile */
         sim->world.world_gen_can_spawn = 0;
         return 0;
     }

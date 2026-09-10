@@ -121,9 +121,16 @@ static int copy_liquids_out(tr_tick_sim_t *sim)
 {
     int32_t n = s_wg.liquid.num_liquid;
     int32_t i;
+    tr_ck_section_t *sec;
 
     if (n < 0)
         n = 0;
+    /* Projectile/item phases skip work.bin when the after digest matches.
+     * AddWater is then a no-op on an empty queue; do not fail-close a
+     * missing Liquid.numLiquid field. */
+    sec = (sim && sim->ck) ? &sim->ck->bin_section[TR_WU_WORK_SEC] : NULL;
+    if (!sec || sec->field_count <= TR_WU_FLD_NUM_LIQUID)
+        return TR_TICK_OK;
     if (wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID, n) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "numLiquid store");
     wu_set_work_i32(sim, TR_WU_FLD_CUR_MAX, s_wg.liquid.cur_max_liquid);
@@ -1081,7 +1088,7 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
     int rc;
     int attached_here = 0;
     const tr_world_t *w;
-    int32_t type;
+    int32_t type = -1;
     int32_t drop_item;
     int32_t drop_stack;
     int32_t secondary_item;
@@ -1306,23 +1313,34 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
 
 static int wall_drop_item(int32_t wall)
 {
-    /* WorldGen.KillWall_GetItemDrops WorldGen.cs 43730. Dirt wall 16. */
+    /* KillWall_GetItemDrops WorldGen.cs 43730 / 43872-44385.
+     * Wall 1 stone -> item 26. Wall 2 dirt drops nothing. Wall 16 dirt -> 30. */
+    if (wall == 1)
+        return 26;
+    if (wall == 2)
+        return 0;
     if (wall == 16)
         return 30;
     return -1;
 }
+
+#define TR_KILL_WALL_COLOR_MASK UINT32_C(0x00001f00)
 
 int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
 {
     int rc;
     int attached_here = 0;
     tr_world_t *w;
+    size_t id;
     int32_t wall;
     int32_t drop;
-    int32_t slot;
+    int32_t t;
     int on_screen = 0;
 
-    /* WorldGen.KillWall WorldGen.cs 43656. Sounds culled under dedServ. */
+    /* WorldGen.KillWall WorldGen.cs 43656-43696.
+     * PlaySound skipped under Main.dedServ. KillWall_MakeWallDust for walls
+     * 1 and 2 draws no genRand; 10 NewDust calls are culled. Other walls
+     * whose dust arm draws genRand stay fail-closed when on-screen. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -1341,23 +1359,26 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
             tr_tick_wg_detach(sim);
         return TR_TICK_OK;
     }
+    id = wu_id(w, x, y);
     wall = (int32_t)wu_wall(w, x, y);
     if (tr_wall_sets_main_wall_dungeon(wall) && !sim->world.npc_downed_boss3)
         fail = 1;
     if (wall == 87 && !sim->world.npc_downed_golem_boss)
         fail = 1;
-    rc = dust_on_screen(sim, x, y, &on_screen);
-    if (rc != TR_TICK_OK) {
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
-    }
-    if (on_screen) {
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillWall Dust.NewDust WorldGen.cs:43681");
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
+    if (wall != 1 && wall != 2) {
+        rc = dust_on_screen(sim, x, y, &on_screen);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        if (on_screen) {
+            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED KillWall Dust.NewDust WorldGen.cs:43681");
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
     }
     if (fail) {
         mark_radius(sim, x, y, 2);
@@ -1376,30 +1397,40 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
             tr_tick_wg_detach(sim);
         return rc;
     }
-    if (drop > 0) {
-        rc = tr_item_new_item(sim, x * 16, y * 16, 16, 16, drop, 1, 0, &slot);
-        if (rc != TR_TICK_OK) {
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
-        s_wg.main_rand = sim->main_rand;
-    }
-    wu_set_wall(w, x, y, 0);
-    if (wu_active(w, x, y)
-        && tr_tile_sets_frames_on_kill_wall((int32_t)wu_type(w, x, y))) {
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillWall TileFrame WorldGen.cs:43695");
+    rc = drop_kill_item(sim, x, y, drop, 1);
+    if (rc != TR_TICK_OK) {
         if (attached_here)
             tr_tick_wg_detach(sim);
         return rc;
     }
+    s_wg.main_rand = sim->main_rand;
+    wu_set_wall(w, x, y, 0);
+    w->state[id].bits &= ~TR_KILL_WALL_COLOR_MASK;
+    w->visibility[id] = (uint8_t)(w->visibility[id]
+        & (uint8_t)~(TR_VIS_WALL_FULLBRIGHT | TR_VIS_WALL_INVISIBLE));
     mark_radius(sim, x, y, 2);
-    rc = tr_worldgen_square_wall_frame(&s_wg, x, y, 1);
+    s_wg.gen_rand = sim->gen_rand;
+    s_wg.main_rand = sim->main_rand;
+    rc = tr_worldgen_square_wall_frame(&s_wg, x, y, true);
     sync_rng_out(sim);
+    if (rc != TR_WG_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return map_rc(sim, rc, 43693, "KillWall SquareWallFrame", x, y);
+    }
+    t = (int32_t)wu_type(w, x, y);
+    if (tr_tile_sets_frames_on_kill_wall(t) && wu_active(w, x, y)) {
+        rc = tr_worldgen_tile_frame(&s_wg, x, y, 1);
+        sync_rng_out(sim);
+        if (rc != TR_WG_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, rc, 60252, "TileFrame", x, y);
+        }
+    }
     if (attached_here)
         tr_tick_wg_detach(sim);
-    return map_rc(sim, rc, 43693, "KillWall SquareWallFrame", x, y);
+    return TR_TICK_OK;
 }
 
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
