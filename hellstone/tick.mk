@@ -104,7 +104,8 @@ src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_
 	src/npc/npc_collision.c src/npc/npc_new.c src/npc/npc_slots.c src/npc/spawn_npc.c \
 	src/npc/npc_spawn_tables.c \
 	src/npc/combat.c src/npc/loot.c \
-	src/npc/spawn_boss.c
+	src/npc/spawn_boss.c \
+	src/npc/death_events.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
@@ -422,6 +423,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 
 -include tick/item-update.mk
 -include tick/npc-death-loot.mk
+-include tick/npc-death-events.mk
 -include tick/item-pickup.mk
 -include tick/item-new-item.mk
 -include tick/item-update-liquids.mk

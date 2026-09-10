@@ -311,11 +311,24 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     /* Item.cs 50531: Main.item[num] = new Item() then SetDefaults. */
     it = &sim->items[slot];
     tr_item_apply_defaults(it, (uint32_t)type);
-    /* Item.Prefix Item.cs 1013. 0 is a no-op. -1 skips RNG when maxStack>1. */
-    if (pfix != 0 && !(pfix == -1 && it->max_stack > 1)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.Prefix pfix=%d type=%d Item.cs 1013",
-                                (int)pfix, (int)type);
+    /* Item.Prefix Item.cs 1013-1029. 0 is a no-op. CanHavePrefixes false
+     * and (pfix==-1 && maxStack>1) return before RNG. Natural rolls on
+     * prefixable unique drops stay fail-closed. */
+    if (pfix != 0) {
+        int can;
+
+        can = it->type != 0 && tr_item_sets_can_get_prefixes(it->type)
+            && (it->max_stack == 1
+                || tr_item_defaults_allow_reforge_for_stackable_item((uint32_t)it->type))
+            && it->ammo == 0
+            && (it->damage > 0
+                || (it->accessory && !it->vanity
+                    && tr_item_sets_can_get_prefixes(it->type)));
+        if (can && !(pfix == -1 && it->max_stack > 1)) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Item.Prefix pfix=%d type=%d Item.cs 1013",
+                                    (int)pfix, (int)type);
+        }
     }
     it->stack = stack;
     it->position.x = (float)(x + width / 2 - it->width / 2);

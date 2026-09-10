@@ -320,6 +320,7 @@ cases=(
     "npc_style123|hellstone|npc_style123_test"
     "npc_style125|hellstone|npc_style125_test"
     "npc_spawn|hellstone|npc_spawn_test"
+    "npc_death_events|hellstone|npc_death_events_test"
     "npc_slot_reuse|hellstone|npc_slot_reuse_test"
     "npc_spawn_underground|hellstone|npc_spawn_underground_test"
     "npc_find_frame|hellstone|npc_find_frame_test"
