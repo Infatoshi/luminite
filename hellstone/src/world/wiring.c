@@ -200,30 +200,61 @@ static int wr_skip_wire(int32_t x, int32_t y)
     return map_add(&s_wire_skip, (int16_t)x, (int16_t)y, 1);
 }
 
+static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
+                        int32_t width, int32_t height);
+
 static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
-    /* Wiring.HitSwitch Wiring.cs:220. Only timer 144 is reached. */
+    /* Wiring.HitSwitch Wiring.cs:220. Pressure plates 135/136 trip;
+     * timer 144 is the UpdateMech arm. */
     tr_world_t *w = wu_w(sim);
     uint16_t type;
     if (!wu_in_array(w, i, j))
         return TR_TICK_OK;
     type = wu_type(w, i, j);
+    /* TileLoader.HitSwitch: vanilla returns true. */
     if (type == 135 || type == 314 || type == 423 || type == 428
-        || type == 442 || type == 476 || type == 440 || type == 136
-        || type == 443 || type == 441 || type == 468 || type == 467
-        || type == 132 || type == 411)
-        return WR_UNIMP(sim, 228, "HitSwitch type %u", (unsigned)type);
-    if (type != 144)
-        return TR_TICK_OK;
-    if (wu_frame_y(w, i, j) == 0) {
-        wu_set_frame_y(w, i, j, 18);
-        if (sim->world.net_mode != 1)
-            wr_check_mech(sim, i, j, 18000);
-    } else {
-        wu_set_frame_y(w, i, j, 0);
+        || type == 442 || type == 476) {
+        /* SoundEngine.PlaySound skipped: dedServ. Wiring.cs:229. */
+        return wr_trip_wire(sim, i, j, 1, 1);
     }
-    /* SoundEngine.PlaySound skipped: dedServ. */
-    return TR_TICK_OK;
+    if (type == 440)
+        return WR_UNIMP(sim, 232, "HitSwitch gem lock 440");
+    if (type == 136) {
+        if (wu_frame_y(w, i, j) == 0)
+            wu_set_frame_y(w, i, j, 18);
+        else
+            wu_set_frame_y(w, i, j, 0);
+        /* SoundEngine.PlaySound skipped: dedServ. Wiring.cs:242. */
+        return wr_trip_wire(sim, i, j, 1, 1);
+    }
+    if (type == 443)
+        return WR_UNIMP(sim, 246, "HitSwitch GeyserTrap");
+    if (type == 144) {
+        if (wu_frame_y(w, i, j) == 0) {
+            wu_set_frame_y(w, i, j, 18);
+            if (sim->world.net_mode != 1)
+                wr_check_mech(sim, i, j, 18000);
+        } else {
+            wu_set_frame_y(w, i, j, 0);
+        }
+        /* SoundEngine.PlaySound skipped: dedServ. */
+        return TR_TICK_OK;
+    }
+    if (type == 441 || type == 468)
+        return WR_UNIMP(sim, 260, "HitSwitch chest %u", (unsigned)type);
+    if (type == 467)
+        return WR_UNIMP(sim, 272, "HitSwitch 467");
+    if (type != 132 && type != 411)
+        return TR_TICK_OK;
+    return WR_UNIMP(sim, 287, "HitSwitch lever/detonator %u", (unsigned)type);
+}
+
+int tr_wiring_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    return wr_hit_switch(sim, i, j);
 }
 
 static void wr_toggle_torch(tr_world_t *w, int32_t i, int32_t j)
