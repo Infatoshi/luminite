@@ -8193,6 +8193,51 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                              &down_left, &down_right);
         if (rc < 0)
             return rc;
+    } else if (num == 398) {
+        /* WorldGen.cs 61870-61872 corrupt hardened sand. */
+        merge_eight_val(-2, 112, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, 400, &up, &down, &left,
+                             &right, &up_left, &up_right, &down_left,
+                             &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 400) {
+        /* WorldGen.cs 61874-61876 corrupt sandstone. */
+        merge_eight_val(-2, 398, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+        merge_eight_val(-2, 112, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+    } else if (num == 399) {
+        /* WorldGen.cs 61878-61880 crimson hardened sand. */
+        merge_eight_val(-2, 234, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, 401, &up, &down, &left,
+                             &right, &up_left, &up_right, &down_left,
+                             &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 401) {
+        /* WorldGen.cs 61882-61884 crimson sandstone. */
+        merge_eight_val(-2, 399, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+        merge_eight_val(-2, 234, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+    } else if (num == 402) {
+        /* WorldGen.cs 61886-61888 hallowed hardened sand. */
+        merge_eight_val(-2, 116, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+        rc = merge_frametest(sim, ctx, i, j, num, 403, &up, &down, &left,
+                             &right, &up_left, &up_right, &down_left,
+                             &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 403) {
+        /* WorldGen.cs 61890-61892 hallowed sandstone. */
+        merge_eight_val(-2, 402, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
+        merge_eight_val(-2, 116, &up, &down, &left, &right, &up_left,
+                        &up_right, &down_left, &down_right);
     } else if (num == TR_TILE_CORE_CLOUD) {
         rc = merge_frametest_clouds(sim, ctx, i, j, num, &up, &down, &left,
                                     &right, &up_left, &up_right, &down_left,

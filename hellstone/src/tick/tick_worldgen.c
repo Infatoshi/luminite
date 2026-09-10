@@ -110,6 +110,12 @@ static void copy_liquids_in(tr_tick_sim_t *sim)
         s_wg.num_liquid_buffer = 0;
     if (s_wg.num_liquid_buffer > TR_WG_LIQUID_BUFFER_CAP)
         s_wg.num_liquid_buffer = TR_WG_LIQUID_BUFFER_CAP;
+    memset(s_lbuf, 0, sizeof(s_lbuf));
+    for (i = 0; i < s_wg.num_liquid_buffer; i++) {
+        tr_ck_value_t *obj = wu_lbuf_obj(sim, i);
+        s_lbuf[i].x = wu_liq_field(obj, TR_WU_BUF_X);
+        s_lbuf[i].y = wu_liq_field(obj, TR_WU_BUF_Y);
+    }
     for (i = 0; i < n; i++) {
         tr_ck_value_t *obj = wu_liq_obj(sim, i);
         s_liquids[i].delay = wu_liq_field(obj, TR_WU_LIQ_DELAY);
@@ -148,6 +154,14 @@ static int copy_liquids_out(tr_tick_sim_t *sim)
     wu_set_work_bool(sim, TR_WU_FLD_PANIC_MODE, s_wg.liquid.panic_mode ? 1 : 0);
     wu_set_work_i32(sim, TR_WU_FLD_PANIC_Y, s_wg.liquid.panic_y);
     wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, s_wg.num_liquid_buffer);
+    for (i = 0; i < s_wg.num_liquid_buffer; i++) {
+        tr_ck_value_t *obj = wu_lbuf_obj(sim, i);
+        if (!obj)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.liquidBuffer[%d] missing", i);
+        wu_set_liq_field(obj, TR_WU_BUF_X, s_lbuf[i].x);
+        wu_set_liq_field(obj, TR_WU_BUF_Y, s_lbuf[i].y);
+    }
     for (i = 0; i < n; i++) {
         tr_ck_value_t *obj = wu_liq_obj(sim, i);
         if (!obj)
@@ -191,6 +205,7 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
     s_wg.generating_world = sim->world.world_gen_generating_world ? true : false;
     s_wg.skip_framing_during_gen = sim->world.world_gen_skip_framing_during_gen ? true : false;
+    s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
     s_wg.merge_up = sim->world.world_gen_merge_up ? true : false;
     s_wg.merge_down = sim->world.world_gen_merge_down ? true : false;

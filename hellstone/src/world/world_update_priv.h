@@ -379,6 +379,14 @@ static inline tr_ck_value_t *wu_liq_obj(tr_tick_sim_t *sim, int32_t slot)
     return &arr->u.seq.items[slot];
 }
 
+static inline tr_ck_value_t *wu_lbuf_obj(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *arr = wu_work(sim, TR_WU_FLD_MAIN_LIQUID_BUFFER);
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY) return NULL;
+    if (slot < 0 || slot >= arr->n) return NULL;
+    return &arr->u.seq.items[slot];
+}
+
 static inline int32_t wu_liq_field(tr_ck_value_t *obj, int field)
 {
     if (!obj || obj->kind != TR_CK_KIND_OBJECT) return 0;
