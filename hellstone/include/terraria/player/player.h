@@ -128,6 +128,7 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot);

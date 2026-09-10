@@ -179,15 +179,12 @@ int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot)
     int rc;
 
     /* ExtraJumpLoader.UpdateHorizontalSpeeds ExtraJumpLoader.cs:125
-     * invoked from Player.cs:22196.
-     * extraJumps is bound. ExtraJumpState default Active is false. A scenario
-     * `new Player()` starts at that default, so no vanilla jump can multiply
-     * runAcceleration / maxRunSpeed from bound state. */
+     * invoked from Player.cs:22196. extraJumps is bound; Active bottle
+     * jumps multiply runAcceleration / maxRunSpeed in extra_jumps.c. */
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
         return rc;
-    (void)p;
-    return TR_TICK_OK;
+    return tr_player_extra_jump_horizontal_speeds(sim, p);
 }
 
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot)
