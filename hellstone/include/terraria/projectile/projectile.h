@@ -254,6 +254,14 @@ int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim);
 
 int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/* Projectile.CutTiles / CutTilesAt / HandleMovement KillTile of cuttable
+ * tiles. Projectile.cs 12057-12128 and 14131-14186. Cracked dungeon bricks
+ * 481-483 spawn debris projectiles and stay fail-closed. */
+int tr_projectile_tiles_kill_cut(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
+/* WorldGen.SlopeTile from Projectile.Kill aiStyle 10. Projectile.cs 57298. */
+int tr_projectile_tiles_slope(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
 int tr_projectile_new_supported_type(int32_t type);
 
 int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,

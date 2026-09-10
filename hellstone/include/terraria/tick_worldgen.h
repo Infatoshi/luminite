@@ -52,6 +52,9 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* WorldGen.KillWall. WorldGen.cs:43656. fail 0 drops, fail 1 is the miss arm. */
 int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
 
+/* WorldGen.SlopeTile default slope 0. WorldGen.cs:59808. */
+int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
 /* WorldGen.PlaceJunglePlant. WorldGen.cs:33078. */
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
                                uint16_t type, int32_t style_x, int32_t style_y);

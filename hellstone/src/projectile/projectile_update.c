@@ -2164,8 +2164,9 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (tile_in_world(w, num1022, num1023 + 1)
                 && (tile_half_at(w, num1022, num1023 + 1)
                     || tile_slope_at(w, num1022, num1023 + 1) != 0)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Kill SlopeTile Projectile.cs 57298");
+                rc = tr_projectile_tiles_slope(sim, num1022, num1023 + 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         } else if (!flag5 && num1025 > 0) {
             rc = item_new_item(sim, tr_f32_to_i32(proj->position.x),
@@ -3001,6 +3002,7 @@ static int cut_neighborhood(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int32_t num9, num10, num11, num12, i, j;
 
     /* Projectile.cs 14132-14157 and 14161-14186. */
+    (void)line;
     w = &sim->ck->world;
     num9 = tr_f32_to_i32(proj->position.x + proj->velocity.x - 1.0f) / 16;
     num10 = tr_f32_to_i32((proj->position.x + (float)proj->width
@@ -3027,14 +3029,15 @@ static int cut_neighborhood(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             if (cut_ignore(sim, proj, (int32_t)t))
                 continue;
             if (want_484 && t == 484 && can_cut_tile(sim, i, j)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented HandleMovement KillTile 484 Projectile.cs %d",
-                                        (int)line);
+                int krc = tr_projectile_tiles_kill_cut(sim, i, j);
+                if (krc != TR_TICK_OK)
+                    return krc;
             }
             if (want_cracked && tr_tile_sets_cracked_bricks((int32_t)t)
                 && can_cut_tile(sim, i, j)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented HandleMovement cut cracked brick Projectile.cs 14160");
+                int krc = tr_projectile_tiles_kill_cut(sim, i, j);
+                if (krc != TR_TICK_OK)
+                    return krc;
             }
         }
     }
@@ -3085,9 +3088,11 @@ static int cut_tiles_at(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 continue;
             if (!can_cut_tile(sim, i, j))
                 continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CutTilesAt tile=%d Projectile.cs 12128",
-                                    (int)t);
+            {
+                int krc = tr_projectile_tiles_kill_cut(sim, i, j);
+                if (krc != TR_TICK_OK)
+                    return krc;
+            }
         }
     }
     return TR_TICK_OK;
@@ -3158,7 +3163,12 @@ static int plot_cut_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return 1;
     if (!can_cut_tile(sim, x, y))
         return 1;
-    return -1;
+    {
+        int krc = tr_projectile_tiles_kill_cut(sim, x, y);
+        if (krc != TR_TICK_OK)
+            return -1;
+    }
+    return 1;
 }
 
 static int plot_line_cut(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -3285,10 +3295,8 @@ static int plot_tile_line_seg(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (x0 == x1 && y0 == y1) {
         pr = plot_line_cut(sim, proj, x0 + minx, y0 + miny, x0 + maxx,
                            y0 + maxy, 0);
-        if (pr < 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CutTiles KillTile Projectile.cs 12057");
-        }
+        if (pr < 0)
+            return TR_TICK_ERR_UNIMPLEMENTED;
         return TR_TICK_OK;
     }
     flag = abs_i32(y1 - y0) > abs_i32(x1 - x0);
@@ -3314,10 +3322,8 @@ static int plot_tile_line_seg(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         pr = plot_line_cut(sim, proj, px0 + minx, py0 + miny, px0 + maxx,
                            py0 + maxy, 0);
-        if (pr < 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented CutTiles KillTile Projectile.cs 12057");
-        }
+        if (pr < 0)
+            return TR_TICK_ERR_UNIMPLEMENTED;
         if (pr == 0)
             return TR_TICK_OK;
         n3 -= n2;

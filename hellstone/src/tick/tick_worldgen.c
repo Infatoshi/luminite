@@ -576,7 +576,7 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillTile_DropBait type=%d WorldGen.cs:48789",
                                 (int)type);
-    default:
+    } else {
         return TR_TICK_OK;
     }
     closest = player_for_tile(sim, x, y);
@@ -1652,6 +1652,83 @@ int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     if (rc == TR_TICK_ERR_UNIMPLEMENTED)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_ERR_INVAL;
+}
+
+int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    int rc;
+    int can;
+    int attached_here = 0;
+    tr_world_t *w;
+    size_t id;
+    int32_t k;
+    int32_t rx;
+    int32_t ry;
+
+    /* WorldGen.SlopeTile. WorldGen.cs 59808-59833. Default slope 0.
+     * KillTile fail+effectOnly is dust; Dust.NewDust culls off-screen
+     * before RNG. SoundEngine is skipped under Main.dedServ. */
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+    }
+    sync_rng_in(sim);
+    can = tr_worldgen_can_pound_tile(&s_wg, i, j);
+    if (can < 0) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return map_rc(sim, can, 59808, "SlopeTile", i, j);
+    }
+    if (!can) {
+        sync_rng_out(sim);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
+    }
+    w = wu_w(sim);
+    if (!wu_in_array(w, i, j)) {
+        sync_rng_out(sim);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "SlopeTile out of world WorldGen.cs:59808");
+    }
+    id = wu_id(w, i, j);
+    w->state[id].bits &= ~TR_STATE_HALF_BLOCK;
+    w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
+    tr_tick_dirty_xy(i, j);
+    mark_radius(sim, i, j, 2);
+    rc = tr_worldgen_square_tile_frame(&s_wg, i, j, 1);
+    sync_rng_out(sim);
+    if (rc != TR_WG_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return map_rc(sim, rc, 59820, "SlopeTile SquareTileFrame", i, j);
+    }
+    rx = i * 16;
+    ry = j * 16;
+    for (k = 0; k < sim->player_count && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+        tr_tick_player_t *pl = &sim->players[k];
+        int32_t px;
+        int32_t py;
+
+        if (!pl->active || pl->dead)
+            continue;
+        px = tr_f32_to_i32(pl->position.x);
+        py = tr_f32_to_i32(pl->position.y);
+        if (px >= rx + 16 || rx >= px + pl->width
+            || py >= ry + 16 || ry >= py + pl->height)
+            continue;
+        pl->gfx_off_y += pl->position.y + (float)pl->height - (float)ry;
+        pl->position.y = (float)ry - (float)pl->height;
+    }
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
 }
 
 int tr_tick_place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
