@@ -16,7 +16,8 @@ tr_tick_sim_t *tr_tick_wg_current(void);
 /* WorldGen.SquareTileFrame resetFrame true. WorldGen.cs:59379. */
 int tr_tick_square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
-/* WorldGen.SquareWallFrame resetFrame true. WorldGen.cs:59392. */
+/* WorldGen.SquareWallFrame resetFrame true. WorldGen.cs:59392.
+ * OOB center is a Framing no-op. */
 int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
 /* WorldGen.RangeFrame. WorldGen.cs:59551. */
@@ -33,10 +34,6 @@ int tr_tick_tile_frame_ex(tr_tick_sim_t *sim, int32_t i, int32_t j,
 /* Framing.WallFrame. Framing.cs:320. */
 int tr_tick_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j,
                        int reset_frame);
-
-/* WorldGen.SquareWallFrame resetFrame true. WorldGen.cs:59392. */
-int tr_tick_square_wall_frame(tr_tick_sim_t *sim, int32_t i, int32_t j);
-
 
 /* WorldGen.TileFrame with explicit resetFrame. OpenDoor/CloseDoor pass false. */
 /* WorldGen.KillTile(i, j, noItem: true). WorldGen.cs:46207. */
@@ -119,8 +116,13 @@ int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i, int32_t j,
                              int32_t conversion_type, int32_t size);
 
 /* WorldGen.Convert with explicit tiles/walls flags. WorldGen.cs:39908.
- * SpreadInfectionToNearbyTile uses size 0, tiles true, walls false. */
+ * SpreadInfectionToNearbyTile uses size 0, tiles true, walls false.
+ * WallLoader.Convert fallback uses size 0, tiles false; TileLoader.Convert
+ * fallback uses walls false. convert_parts is the hardmode-start name. */
 int tr_tick_worldgen_convert_flags(tr_tick_sim_t *sim, int32_t i, int32_t j,
+                                   int32_t conversion_type, int32_t size,
+                                   int tiles, int walls);
+int tr_tick_worldgen_convert_parts(tr_tick_sim_t *sim, int32_t i, int32_t j,
                                    int32_t conversion_type, int32_t size,
                                    int tiles, int walls);
 

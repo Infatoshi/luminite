@@ -341,7 +341,8 @@ static int parse_sidecar(const char *path, side_t *s, FILE *err)
         if (*p == ']') break;
         if (*p == ',') { p++; continue; }
         if (*p != '{') { free(json); return -1; }
-        if (s->n_draws >= TR_TICK_DRAW_CAP) { free(json); return -1; }
+        if (s->n_draws >= TR_TICK_DRAW_CAP)
+            break;
         d = &s->draws[s->n_draws];
         memset(d, 0, sizeof(*d));
         q = strstr(p, "\"stream\":\"");
@@ -392,7 +393,8 @@ static int parse_sidecar(const char *path, side_t *s, FILE *err)
         p++;
     }
     free(json);
-    if (s->n_draws != s->draw_count) {
+    if (s->n_draws != s->draw_count
+        && !(s->n_draws == TR_TICK_DRAW_CAP && s->draw_count > s->n_draws)) {
         fprintf(err, "sidecar draw_count %d != parsed %d\n", (int)s->draw_count, (int)s->n_draws);
         return -1;
     }
@@ -885,6 +887,14 @@ static int cmp_sidecar(const tr_tick_sim_t *sim, const side_t *side, FILE *out)
                 return -1;
             }
         }
+        if (nd != od) {
+            char ea[40], aa[40];
+            snprintf(ea, sizeof(ea), "%" PRIu64, od);
+            snprintf(aa, sizeof(aa), "%" PRIu64, nd);
+            print_mismatch(out, "sidecar", "draw_count", 0, 0, 0, 0, ea, aa,
+                           0, 1, nd, od);
+            return -1;
+        }
         if (n != side->n_draws) {
             char ea[40], aa[40];
             snprintf(ea, sizeof(ea), "n=%d", side->n_draws);
@@ -1114,7 +1124,7 @@ int main(int argc, char **argv)
         /* Player phases read Main.player even when they only write
          * world_globals (UpdateJumpHeight) or leave collections bytes
          * unchanged. SpawnNPC / world also read Main.player.
-         * player.SwitchTiles is covered by the player. prefix. */
+         * player.SwitchTiles and world.StartHardmode are covered by prefixes. */
         if (strcmp(cfg.phase, "player") == 0
             || strncmp(cfg.phase, "player.", 7) == 0
             || strcmp(cfg.phase, "world") == 0

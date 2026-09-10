@@ -345,6 +345,7 @@ cases=(
     "item_new|hellstone|item_new_test"
     "item_update_liquids|hellstone|item_update_liquids_test"
     "update_world|hellstone|update_world_test"
+    "hardmode_start|hellstone|hardmode_start_test"
     "projectile_update|hellstone|projectile_update_test"
     "projectile_shell|hellstone|projectile_shell_test"
     "projectile_hostile_hit|hellstone|projectile_hostile_hit_test"

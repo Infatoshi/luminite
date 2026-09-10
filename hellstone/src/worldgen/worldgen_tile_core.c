@@ -520,7 +520,16 @@ static int is_desert_frame_type(int32_t type)
     case 460:
     case 396:
     case 397:
+    case 398:
+    case 399:
+    case 400:
+    case 401:
+    case 402:
+    case 403:
     case 404:
+    case 112:
+    case 116:
+    case 234:
     case 484:
     case 485:
         return 1;
@@ -8069,6 +8078,36 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         if (rc < 0)
             return rc;
         rc = merge_frametest(sim, ctx, i, j, num, 396, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 234) {
+        /* WorldGen.cs 61729-61730. */
+        rc = merge_frametest(sim, ctx, i, j, num, 399, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        rc = merge_frametest(sim, ctx, i, j, num, 401, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 112) {
+        /* WorldGen.cs 61732-61734. */
+        rc = merge_frametest(sim, ctx, i, j, num, 398, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        rc = merge_frametest(sim, ctx, i, j, num, 400, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+    } else if (num == 116) {
+        /* WorldGen.cs 61737-61738. */
+        rc = merge_frametest(sim, ctx, i, j, num, 402, &up, &down, &left, &right,
+                             &up_left, &up_right, &down_left, &down_right);
+        if (rc < 0)
+            return rc;
+        rc = merge_frametest(sim, ctx, i, j, num, 403, &up, &down, &left, &right,
                              &up_left, &up_right, &down_left, &down_right);
         if (rc < 0)
             return rc;

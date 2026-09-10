@@ -17,6 +17,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/item/item_liquids.c \
 	src/world/update_world.c src/world/liquid.c src/world/tile_growth.c \
 	src/world/hardmode_spread.c \
+	src/world/hardmode_start.c \
 	src/world/tile_frame.c \
 	src/world/tile_fall.c \
 	src/world/orb_smash.c \
@@ -441,6 +442,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-time-transitions.mk
 -include tick/world-invasion-active.mk
 -include tick/world-hardmode-spread.mk
+-include tick/world-hardmode-start.mk
 -include tick/world-liquid-flow.mk
 -include tick/world-tile-growth.mk
 -include tick/world-tile-frame.mk

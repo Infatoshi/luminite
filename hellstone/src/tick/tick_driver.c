@@ -7,6 +7,7 @@
 #include "terraria/world/update_world.h"
 #include "terraria/world/tile_frame.h"
 #include "terraria/world/pressure_plate.h"
+#include "terraria/world/hardmode_start.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -38,6 +39,12 @@ static int phase_world_wrap(tr_tick_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return tr_tick_phase_world(sim);
+}
+
+static int phase_world_start_hardmode_wrap(tr_tick_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return tr_tick_phase_world_start_hardmode(sim);
 }
 
 static int phase_projectile_wrap(tr_tick_sim_t *sim, int32_t slot)
@@ -93,6 +100,8 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_WORLD_FRAME_SLOT_LIMIT, TR_TICK_PHASE_BODY, tr_tick_phase_square_wall_frame},
     {"world.WallFrame", "world.WallFrame", TR_TICK_SLOT_REQUIRED,
      TR_WORLD_FRAME_SLOT_LIMIT, TR_TICK_PHASE_BODY, tr_tick_phase_wall_frame},
+    {"world.StartHardmode", "world.StartHardmode", TR_TICK_SLOT_FORBIDDEN, 0,
+     TR_TICK_PHASE_BODY, phase_world_start_hardmode_wrap},
     {"invasion", "invasion", TR_TICK_SLOT_FORBIDDEN, 0, TR_TICK_PHASE_BODY, phase_invasion_wrap},
     {"player.ResetEffects", "player.ResetEffects", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_reset_effects},

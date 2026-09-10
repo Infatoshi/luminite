@@ -941,6 +941,16 @@ __attribute__((weak)) int tr_tick_worldgen_convert_flags(tr_tick_sim_t *sim,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_worldgen_convert_parts(tr_tick_sim_t *sim,
+                                                         int32_t i, int32_t j,
+                                                         int32_t conversion_type,
+                                                         int32_t size,
+                                                         int tiles, int walls)
+{
+    return tr_tick_worldgen_convert_flags(sim, i, j, conversion_type, size,
+                                          tiles, walls);
+}
+
 __attribute__((weak)) int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i,
                                                    int32_t j,
                                                    int32_t conversion_type,
