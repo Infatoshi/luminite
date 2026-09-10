@@ -522,6 +522,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_craft(sim, slot);
     if (strcmp(name, "player.LookForTileInteractions") == 0)
         return tr_tick_player_look_for_tile_interactions(sim, slot);
+    if (strcmp(name, "player.HandleBeingInChestRange") == 0)
+        return tr_tick_player_handle_being_in_chest_range(sim, slot);
     if (strcmp(name, "player.KillMe") == 0)
         return tr_tick_player_kill_me(sim, slot);
     if (strcmp(name, "player.dropItemCheck") == 0)
