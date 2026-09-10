@@ -205,7 +205,6 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
     s_wg.generating_world = sim->world.world_gen_generating_world ? true : false;
     s_wg.skip_framing_during_gen = sim->world.world_gen_skip_framing_during_gen ? true : false;
-    s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
     s_wg.merge_up = sim->world.world_gen_merge_up ? true : false;
     s_wg.merge_down = sim->world.world_gen_merge_down ? true : false;
