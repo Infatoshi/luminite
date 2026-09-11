@@ -253,6 +253,11 @@ int tr_projectile_style165_supported_type(int32_t type);
 
 int tr_projectile_style170_supported_type(int32_t type);
 
+int tr_projectile_style73_supported_type(int32_t type);
+int tr_projectile_style92_supported_type(int32_t type);
+int tr_projectile_style117_supported_type(int32_t type);
+int tr_projectile_style144_supported_type(int32_t type);
+
 int tr_projectile_dust_dummy_no_gravity(tr_tick_sim_t *sim);
 
 int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
@@ -277,6 +282,7 @@ int tr_projectile_find_oldest(const tr_tick_sim_t *sim);
 int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
                                         tr_tick_projectile_t *proj);
 int tr_projectile_damage_hostile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 void tr_projectile_resize(tr_tick_projectile_t *proj, int32_t nw, int32_t nh);
 

@@ -170,6 +170,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_070.c \
 	src/projectile/ai_style_071.c \
 	src/projectile/ai_style_072.c \
+	src/projectile/ai_style_073.c \
 	src/projectile/ai_style_075.c \
 	src/projectile/ai_style_076.c \
 	src/projectile/ai_style_077.c \
@@ -179,12 +180,14 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_086.c \
 	src/projectile/ai_style_087.c \
 	src/projectile/ai_style_091.c \
+	src/projectile/ai_style_092.c \
 	src/projectile/ai_style_093.c src/projectile/ai_style_095.c \
 	src/projectile/ai_style_096.c \
 	src/projectile/ai_style_099.c \
 	src/projectile/ai_style_100.c \
 	src/projectile/ai_style_111.c \
 	src/projectile/ai_style_113.c \
+	src/projectile/ai_style_117.c \
 	src/projectile/ai_style_120.c \
 	src/projectile/ai_style_121.c \
 	src/projectile/ai_style_124.c \
@@ -195,6 +198,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_159.c \
 	src/projectile/ai_style_160.c \
 	src/projectile/ai_style_149.c \
+	src/projectile/ai_style_144.c \
 	src/projectile/ai_style_145.c \
 	src/projectile/ai_style_155.c \
 	src/projectile/ai_style_161.c \
@@ -539,6 +543,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/proj-style70.mk
 -include tick/proj-style71.mk
 -include tick/proj-style72.mk
+-include tick/proj-style73-92-117-144.mk
 -include tick/proj-style75.mk
 -include tick/proj-style76.mk
 -include tick/proj-style77.mk

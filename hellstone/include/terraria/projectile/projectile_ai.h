@@ -712,6 +712,36 @@ int tr_projectile_ai_style_087(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_091(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 73 (firework fountain).
+ * Census: projectile_defaults.aiStyle types 419, 420, 421, 422.
+ * method=inline. Projectile.cs 23223-23356. Kill has no type-local arm.
+ */
+int tr_projectile_ai_style_073(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 92 (toxic cloud / gas trap).
+ * Census: projectile_defaults.aiStyle types 511, 512, 513, 1007.
+ * method=inline. Projectile.cs 24991-25103.
+ */
+int tr_projectile_ai_style_092(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 117 (daybreak / solar explosion /
+ * stardust cell / helfire). Census types 608, 612, 624, 953.
+ * method=inline. Projectile.cs 26762-26918 and Kill type 608 at 51885.
+ */
+int tr_projectile_ai_style_117(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_117_kill_visuals(tr_tick_sim_t *sim,
+                                            tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 144 (DD2 pets).
+ * Census: projectile_defaults.aiStyle types 701, 702, 703, 764.
+ * method=AI_144_DD2Pet. Projectile.cs 28666-28667 and body 50303-50470.
+ */
+int tr_projectile_ai_style_144(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 93 (Nail).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=93
  * method=inline. Projectile.cs 25103-25156, OnTileCollide 14700-14710,

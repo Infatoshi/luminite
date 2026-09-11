@@ -284,6 +284,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_071(sim, proj);
     if (proj->ai_style == 72)
         return tr_projectile_ai_style_072(sim, proj);
+    if (proj->ai_style == 73)
+        return tr_projectile_ai_style_073(sim, proj);
     if (proj->ai_style == 75)
         return tr_projectile_ai_style_075(sim, proj);
     if (proj->ai_style == 76)
@@ -302,6 +304,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_087(sim, proj);
     if (proj->ai_style == 91)
         return tr_projectile_ai_style_091(sim, proj);
+    if (proj->ai_style == 92)
+        return tr_projectile_ai_style_092(sim, proj);
     if (proj->ai_style == 93)
         return tr_projectile_ai_style_093(sim, proj);
     if (proj->ai_style == 95)
@@ -316,6 +320,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_111(sim, proj);
     if (proj->ai_style == 113)
         return tr_projectile_ai_style_113(sim, proj);
+    if (proj->ai_style == 117)
+        return tr_projectile_ai_style_117(sim, proj);
     if (proj->ai_style == 120)
         return tr_projectile_ai_style_120(sim, proj);
     if (proj->ai_style == 121)
@@ -356,6 +362,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_189(sim, proj);
     if (proj->ai_style == 194)
         return tr_projectile_ai_style_194(sim, proj);
+    if (proj->ai_style == 144)
+        return tr_projectile_ai_style_144(sim, proj);
     if (proj->ai_style == 145)
         return tr_projectile_ai_style_145(sim, proj);
     if (proj->ai_style == 152)
@@ -2495,6 +2503,26 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style182_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. Type 933 has no Kill visual body. */
+    } else if (tr_projectile_style73_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Types 419-422 have no Kill visual arm. */
+    } else if (tr_projectile_style92_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Types 511-513 and 1007 have no Kill
+         * visual arm. Sound skipped under Main.dedServ. */
+    } else if (tr_projectile_style117_supported_type(proj->type)) {
+        /* Projectile.cs 51885-51936. Type 608 resizes via Damage then dust
+         * and gore. Types 612, 624, 953 have no Kill visual arm. */
+        if (proj->type == 608) {
+            proj->max_penetrate = -1;
+            proj->penetrate = -1;
+            rc = projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_projectile_ai_style_117_kill_visuals(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (tr_projectile_style144_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. DD2 pets have no Kill visual arm. */
     } else if (proj->bobber || proj->ai_style == 61) {
         /* Projectile.cs 51702. PlaySound/PopupText skipped under dedServ. */
         rc = tr_player_fishing_bobber_kill(sim, proj);
@@ -2687,6 +2715,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style58_supported_type(proj->type)
                    && !tr_projectile_style165_supported_type(proj->type)
                    && !tr_projectile_style170_supported_type(proj->type)
+                   && !tr_projectile_style73_supported_type(proj->type)
+                   && !tr_projectile_style92_supported_type(proj->type)
+                   && !tr_projectile_style117_supported_type(proj->type)
+                   && !tr_projectile_style144_supported_type(proj->type)
                    && !proj->bobber
                    && !tr_projectile_style61_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -3252,6 +3284,11 @@ static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     /* Hostile player-hit arm. Projectile.cs 11767-11874. */
     return tr_projectile_damage_hostile(sim, proj);
+}
+
+int tr_projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    return projectile_damage(sim, proj);
 }
 
 static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
