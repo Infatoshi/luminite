@@ -310,6 +310,18 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_099(sim, proj);
     if (proj->ai_style == 100)
         return tr_projectile_ai_style_100(sim, proj);
+    if (proj->ai_style == 66)
+        return tr_projectile_ai_style_066(sim, proj);
+    if (proj->ai_style == 88)
+        return tr_projectile_ai_style_088(sim, proj);
+    if (proj->ai_style == 102)
+        return tr_projectile_ai_style_102(sim, proj);
+    if (proj->ai_style == 106)
+        return tr_projectile_ai_style_106(sim, proj);
+    if (proj->ai_style == 108)
+        return tr_projectile_ai_style_108(sim, proj);
+    if (proj->ai_style == 112)
+        return tr_projectile_ai_style_112(sim, proj);
     if (proj->ai_style == 111)
         return tr_projectile_ai_style_111(sim, proj);
     if (proj->ai_style == 113)
@@ -2318,6 +2330,31 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style0_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-0/457/458/832/874/924/925
          * Kill visual body. SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style066_supported_type(proj->type)
+               || tr_projectile_style106_supported_type(proj->type)
+               || tr_projectile_style108_supported_type(proj->type)
+               || tr_projectile_style088_supported_type(proj->type)) {
+        /* Projectile.cs 50708. No type-local Kill visual body for styles
+         * 66/88/106/108. SoundEngine is skipped under Main.dedServ. */
+    } else if (tr_projectile_style102_supported_type(proj->type)) {
+        if (proj->type == 539) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill type=539 Projectile.cs 52279");
+        }
+        /* Types 573/574 have no type-local Kill visual body. */
+    } else if (tr_projectile_style112_supported_type(proj->type)) {
+        if (proj->type == 590) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill type=590 Projectile.cs 52330");
+        }
+        if (proj->type == 644) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill type=644 Projectile.cs 51864");
+        }
+        if (proj->type == 836) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill type=836 Projectile.cs 53437");
+        }
     } else if (tr_projectile_style137_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Sound skipped under dedServ. */
     } else if (tr_projectile_style138_supported_type(proj->type)) {
@@ -2727,6 +2764,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style117_supported_type(proj->type)
                    && !tr_projectile_style144_supported_type(proj->type)
                    && !tr_projectile_style0_supported_type(proj->type)
+                   && !tr_projectile_style066_supported_type(proj->type)
+                   && !tr_projectile_style088_supported_type(proj->type)
+                   && !tr_projectile_style102_supported_type(proj->type)
+                   && !tr_projectile_style106_supported_type(proj->type)
+                   && !tr_projectile_style108_supported_type(proj->type)
+                   && !tr_projectile_style112_supported_type(proj->type)
                    && !proj->bobber
                    && !tr_projectile_style61_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

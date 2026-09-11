@@ -1315,4 +1315,53 @@ int tr_projectile_ai_style_170_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
 
+/*
+ * VanillaAI dispatch for aiStyle 66 (Optic Staff twins / Deadly Sphere).
+ * Census: Retanimini 387, Spazmamini 388, DeadlySphere 533.
+ * Oracle: Projectile.cs 22473-22935 and AI_066_TryInterceptingTarget
+ * 29823-29854.
+ */
+int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 88 (cultist / vortex lightning).
+ * Census: CultistBossLightningOrb 465, CultistBossLightningOrbArc 466,
+ * VortexLightning 580. Oracle: Projectile.cs 24468-24747.
+ */
+int tr_projectile_ai_style_088(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_088_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+int tr_projectile_ai_style_088_trailing_mode1(tr_tick_sim_t *sim,
+                                              tr_tick_projectile_t *proj,
+                                              int32_t slot);
+
+/*
+ * VanillaAI dispatch for aiStyle 102 (stardust jellyfish / nebula).
+ * Census: StardustJellyfishSmall 539, NebulaBolt 573, NebulaEye 574.
+ * Oracle: Projectile.cs 25436-25640.
+ */
+int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 106 (spore gas).
+ * Census: SporeGas 569, SporeGas2 570, SporeGas3 571. Shared arm.
+ * Oracle: Projectile.cs 25809-25833.
+ */
+int tr_projectile_ai_style_106(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 108 (vortex portal / blood nautilus).
+ * Census: VortexVortexLightning 578, VortexVortexPortal 579,
+ * BloodNautilusTears 813. Oracle: Projectile.cs 25934-26247.
+ */
+int tr_projectile_ai_style_108(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
+ * VanillaAI dispatch for aiStyle 112 (truffle spore / rainbow crystal /
+ * dandelion seed). Census: TruffleSpore 590, RainbowCrystalExplosion 644,
+ * DandelionSeed 836. Oracle: Projectile.cs 26323-26541.
+ */
+int tr_projectile_ai_style_112(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
 #endif
