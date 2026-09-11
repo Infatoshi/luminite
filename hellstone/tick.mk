@@ -116,7 +116,7 @@ src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_
 	src/npc/spawn_boss.c \
 	src/npc/death_events.c \
 	src/npc/despawn.c
-PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/projectile_tiles.c src/projectile/ai_style_010.c \
+PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/projectile_tiles.c src/projectile/projectile_switch_tiles.c src/projectile/ai_style_010.c \
 	src/projectile/ai_style_001.c src/projectile/ai_style_002.c \
 	src/projectile/ai_style_003.c src/projectile/ai_style_004.c \
 	src/projectile/ai_style_005.c src/projectile/ai_style_006.c \
@@ -474,6 +474,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/projectile-shell.mk
 -include tick/projectile-tile-collide.mk
 -include tick/projectile-kill-tiles.mk
+-include tick/projectile-switch-tiles.mk
 -include tick/proj-style1.mk
 -include tick/proj-style2.mk
 -include tick/proj-style3.mk

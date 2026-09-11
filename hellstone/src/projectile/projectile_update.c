@@ -6,6 +6,7 @@
 
 #include "terraria/projectile/projectile.h"
 #include "terraria/projectile/explosion.h"
+#include "terraria/projectile/projectile_switch_tiles.h"
 
 #include "terraria/player/fishing.h"
 #include "terraria/collision_tile.h"
@@ -3298,16 +3299,15 @@ static int apply_slope_sized(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 static int switch_tiles_proj(tr_tick_sim_t *sim, tr_vec2_t pos, int32_t w,
                              int32_t h, tr_vec2_t old, int32_t obj)
 {
-    tr_collision_ctx_t ctx;
-    int hit;
+    tr_tick_vec2_t p;
+    tr_tick_vec2_t o;
 
-    fill_ctx(sim, &ctx);
-    hit = tr_collision_switch_tiles(&ctx, pos, w, h, old, obj);
-    if (hit) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Collision.SwitchTiles Projectile.cs 14038");
-    }
-    return TR_TICK_OK;
+    /* Projectile.cs 14038 / 15143 / 13370. Collision.SwitchTiles. */
+    p.x = pos.x;
+    p.y = pos.y;
+    o.x = old.x;
+    o.y = old.y;
+    return tr_projectile_switch_tiles(sim, p, w, h, o, obj);
 }
 
 static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

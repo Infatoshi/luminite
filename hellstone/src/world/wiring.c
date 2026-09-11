@@ -51,6 +51,9 @@ static int wr_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
 
 #define WR_UNIMP wr_unimp
 
+static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
+                        int32_t width, int32_t height);
+
 static void deq_clear(wr_deq_t *d)
 {
     d->head = 0;
@@ -206,9 +209,14 @@ static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
 static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     /* Wiring.HitSwitch Wiring.cs:220. Pressure plates 135/136 trip;
-     * timer 144 is the UpdateMech arm. */
-    tr_world_t *w = wu_w(sim);
+     * timer 144 is the UpdateMech arm. Projectile SwitchTiles calls the
+     * public wrapper. */
+    tr_world_t *w;
     uint16_t type;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    w = wu_w(sim);
     if (!wu_in_array(w, i, j))
         return TR_TICK_OK;
     type = wu_type(w, i, j);
@@ -238,7 +246,7 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         } else {
             wu_set_frame_y(w, i, j, 0);
         }
-        /* SoundEngine.PlaySound skipped: dedServ. */
+        /* SoundEngine.PlaySound skipped: dedServ. Wiring.cs:258. */
         return TR_TICK_OK;
     }
     if (type == 441 || type == 468)
@@ -426,7 +434,7 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     /* TileLoader.PreHitWire: vanilla hooks empty, returns true. */
     switch (type) {
     case 144:
-        rc = wr_hit_switch(sim, i, j);
+        rc = tr_wiring_hit_switch(sim, i, j);
         if (rc != TR_TICK_OK)
             return rc;
         return tr_tick_square_tile_frame(sim, i, j);
