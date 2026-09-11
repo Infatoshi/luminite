@@ -29,18 +29,11 @@ enum {
     TR_PLAYER_INVENTORY = 59,
     TR_NPC_SLOTS = 200,
     TR_ITEM_COOKED_FISH = 2427,
-    TR_ITEM_LESSER_MANA = 110,
     TR_PLAYER_FOOD_PARTICLE_SITE = 36403u,
     TR_PLAYER_FOOD_SQUARE_SITE = 36406u,
     TR_PLAYER_FOOD_DIR_SITE = 36408u,
     TR_PLAYER_FOOD_COLOR_SITE = 36409u,
-    TR_PLAYER_FOOD_SCALE_SITE = 36410u,
-    TR_PLAYER_DRINK_SQUARE_SITE = 36422u,
-    TR_PLAYER_DRINK_DIR_SITE = 36423u,
-    TR_PLAYER_DRINK_COLOR_SITE = 36424u,
-    TR_PLAYER_DRINK_SCALE_SITE = 36425u,
-    TR_PLAYER_MANA_COMBAT_X_SITE = 67u,
-    TR_PLAYER_MANA_COMBAT_Y_SITE = 68u
+    TR_PLAYER_FOOD_SCALE_SITE = 36410u
 };
 
 static int32_t cs_math_round(double x)
@@ -1291,58 +1284,6 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
     return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
 }
 
-static int combat_text_rand(tr_tick_sim_t *sim, const tr_tick_player_t *p)
-{
-    /* CombatText.NewText CombatText.cs:67-68. netMode 0 still draws. */
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    xmin = -tr_f64_to_i32((double)p->width * 0.5);
-    xmax = tr_f64_to_i32((double)p->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)p->height * 0.5);
-    ymax = tr_f64_to_i32((double)p->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PLAYER_MANA_COMBAT_X_SITE);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PLAYER_MANA_COMBAT_Y_SITE);
-    return TR_TICK_OK;
-}
-
-static int apply_pet_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                           const tr_tick_item_t *it)
-{
-    int32_t row;
-
-    /* ItemCheck_ApplyPetBuffs Player.cs:43450. Overlap with the consume
-     * lane: food 2427 and mana 110 miss every type arm. */
-    (void)p;
-    if (it->buff_type <= 0)
-        return TR_TICK_OK;
-    row = tr_buff_find(it->buff_type);
-    if (row >= 0 && (tr_buff_main_light_pet(row) || tr_buff_main_vanity_pet(row)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyPetBuffs type %d Player.cs:43450",
-                                (int)it->type);
-    if (it->type == 425)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyPetBuffs 425 Player.cs:43473");
-    return TR_TICK_OK;
-}
-
-static int apply_item_time(tr_tick_player_t *p, const tr_tick_item_t *it)
-{
-    int32_t frames;
-
-    /* Player.ApplyItemTime / SetItemTime Player.cs:3082 / 3058.
-     * CombinedHooks.TotalUseTime with no mods is useTime. */
-    frames = it->use_time;
-    if (frames < 1)
-        frames = 1;
-    p->item_time = frames;
-    p->item_time_max = frames;
-    return TR_TICK_OK;
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     int32_t i;
@@ -1495,88 +1436,6 @@ static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return emit_mouth_particles(sim, p, ncolors, 0, TR_PLAYER_FOOD_SQUARE_SITE,
                                 TR_PLAYER_FOOD_DIR_SITE, TR_PLAYER_FOOD_COLOR_SITE,
                                 TR_PLAYER_FOOD_SCALE_SITE);
-}
-
-static int emit_drink_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                const tr_tick_item_t *it)
-{
-    int32_t ncolors;
-
-    /* ItemCheck_EmitDrinkParticles Player.cs:36413. Overlap with consume. */
-    if (p->item_animation < 1)
-        return TR_TICK_OK;
-    if (it->type == TR_ITEM_LESSER_MANA)
-        ncolors = 3;
-    else
-        return TR_TICK_OK;
-    return emit_mouth_particles(sim, p, ncolors, 1, TR_PLAYER_DRINK_SQUARE_SITE,
-                                TR_PLAYER_DRINK_DIR_SITE, TR_PLAYER_DRINK_COLOR_SITE,
-                                TR_PLAYER_DRINK_SCALE_SITE);
-}
-
-static int apply_life_and_or_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                  const tr_tick_item_t *it)
-{
-    int32_t heal;
-    int32_t mana;
-    int rc;
-
-    /* Player.ApplyLifeAndOrMana Player.cs:42612. No ModItem. */
-    if (it->type == 3001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyLifeAndOrMana 3001 Player.cs:42620");
-    heal = it->heal_life > 0 ? it->heal_life : 0;
-    mana = it->heal_mana > 0 ? it->heal_mana : 0;
-    p->stat_life += heal;
-    p->stat_mana += mana;
-    if (p->stat_life > p->stat_life_max2)
-        p->stat_life = p->stat_life_max2;
-    if (p->stat_mana > p->stat_mana_max2)
-        p->stat_mana = p->stat_mana_max2;
-    if (heal > 0 && p->who_am_i == sim->world.my_player) {
-        rc = combat_text_rand(sim, p);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    if (mana > 0) {
-        rc = tr_player_add_buff(sim, p, 94, sim->world.player_mana_sick_time);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (p->who_am_i == sim->world.my_player) {
-            rc = combat_text_rand(sim, p);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-    }
-    return TR_TICK_OK;
-}
-
-static int apply_buff_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                           const tr_tick_item_t *it)
-{
-    int rc;
-
-    /* Player.cs:35804. */
-    if (p->who_am_i == sim->world.my_player && it->buff_type != 90
-        && it->buff_type != 27) {
-        rc = tr_player_add_buff(sim, p, it->buff_type, it->buff_time);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    return apply_item_time(p, it);
-}
-
-static int consume_item_stack(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                              tr_tick_item_t *it)
-{
-    /* Player.cs:36142. Ranged/throwing ammo-cost RNG is unbound; food and
-     * mana potions are not ranged. ForceConsumption is null. */
-    (void)sim;
-    if (it->stack > 0)
-        it->stack--;
-    if (it->stack <= 0)
-        p->item_time = p->item_animation;
-    return TR_TICK_OK;
 }
 
 static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)

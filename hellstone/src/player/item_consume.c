@@ -540,12 +540,8 @@ int tr_player_item_emit_drink_particles(tr_tick_sim_t *sim, const tr_tick_player
     if (p->item_animation < 1)
         return TR_TICK_OK;
     n = drink_particle_count(it->type);
-    if (n <= 0) {
-        if (tr_item_sets_is_food(it->type) && it->type != TR_ITEM_MUSHROOM)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED EmitFoodParticles Player.cs:36397");
+    if (n <= 0)
         return TR_TICK_OK;
-    }
     if (p->mount.active)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED MouthPosition mount Player.cs:2886");

@@ -6,9 +6,34 @@
 
 #include "terraria/tables/buff.h"
 
+#include <string.h>
+
 enum {
     TR_PLAYER_BUFF_CAP = 44
 };
+
+static int identity_game_mode(const tr_tick_sim_t *sim)
+{
+    const tr_ck_json_t *id;
+    int32_t i;
+
+    /* identity.game_mode is the live Main.GameMode the oracle captured.
+     * GameModeData is an empty schema layout, so restore leaves
+     * GameModeInfo unbound; the identity integer is the stand-in. */
+    if (!sim || !sim->ck || !sim->ck->identity.json)
+        return 0;
+    id = sim->ck->identity.json;
+    if (id->kind != TR_CK_JSON_OBJECT)
+        return 0;
+    for (i = 0; i < id->count; i++) {
+        if (!id->keys[i] || strcmp(id->keys[i], "game_mode") != 0)
+            continue;
+        if (id->items[i].kind == TR_CK_JSON_I64)
+            return (int)id->items[i].i64;
+        return 0;
+    }
+    return 0;
+}
 
 void tr_player_del_buff(tr_tick_player_t *p, int32_t b)
 {
@@ -40,6 +65,8 @@ static int expert_mode(const tr_tick_sim_t *sim)
     if (sim->world.override_for_expert_mode)
         return 1;
     if (sim->world.get_good_world)
+        return 1;
+    if (identity_game_mode(sim) >= 1)
         return 1;
     return 0;
 }
@@ -179,8 +206,21 @@ static int add_buff_determine_time(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return row;
     if (expert_mode(sim) && p->who_am_i == sim->world.my_player
         && tr_buff_sets_longer_expert_debuff(row)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff GameModeInfo.DebuffTimeMultiplier Player.cs:3831");
+        int gm;
+        float mul;
+
+        gm = identity_game_mode(sim);
+        if (gm == 3)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED AddBuff LongerExpertDebuff journey Player.cs:3833");
+        if (gm == 2)
+            mul = 2.5f;
+        else if (gm == 1)
+            mul = 2.0f;
+        else
+            mul = 1.0f;
+        *out = (int32_t)(mul * (float)time1);
+        return TR_TICK_OK;
     }
     return TR_TICK_OK;
 }
