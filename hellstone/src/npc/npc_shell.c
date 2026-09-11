@@ -14,10 +14,8 @@
  * a no-op set lookup. SoundEngine.PlaySound is skipped under dedServ after
  * argument Next draws. Dust.NewDust screen-culls before RNG (Dust.cs 161-165).
  *
- * Wiring.HitSwitch / TripWire overlap the wiring-mech (wave 42) and
- * pressure-plates (wave 45) lanes. An unwired plate is a captured-state
- * no-op (running true then false, empty wire list). A wired plate stays
- * fail-closed. */
+ * Collision.SwitchTiles for NPCs calls Wiring.HitSwitch through wiring.c
+ * the same way pressure_plate.c does. */
 
 #include "terraria/npc/npc.h"
 
@@ -27,17 +25,10 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tile_query.h"
+#include "terraria/world/wiring.h"
 
 #include <math.h>
 #include <string.h>
-
-#define TR_NPC_SHELL_WIRE_RED    (UINT32_C(1) << 28)
-#define TR_NPC_SHELL_WIRE_BLUE   (UINT32_C(1) << 29)
-#define TR_NPC_SHELL_WIRE_GREEN  (UINT32_C(1) << 30)
-#define TR_NPC_SHELL_WIRE_YELLOW (UINT32_C(1) << 31)
-#define TR_NPC_SHELL_WIRE_ANY \
-    (TR_NPC_SHELL_WIRE_RED | TR_NPC_SHELL_WIRE_BLUE \
-     | TR_NPC_SHELL_WIRE_GREEN | TR_NPC_SHELL_WIRE_YELLOW)
 
 static int32_t cs_math_round(double x)
 {
@@ -637,36 +628,6 @@ static int tile_in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
-static uint32_t tile_bits(const tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    const tr_world_t *w = &sim->ck->world;
-
-    return w->state[tr_tile_id(w, x, y)].bits;
-}
-
-static int hit_switch_unwired(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type)
-{
-    uint32_t bits;
-
-    /* Wiring.HitSwitch. Wiring.cs 220-315. Sound is presentation.
-     * TripWire with no wires is a captured-state no-op (running true then
-     * false, empty lists). Wired tiles overlap wiring-mech wave 42 and
-     * pressure-plates wave 45. */
-    if (type != 135 && type != 314 && type != 423 && type != 428
-        && type != 442 && type != 476)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Wiring.HitSwitch type=%d Wiring.cs 220",
-                                (int)type);
-    if (!tile_in_world(sim, i, j))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Wiring.HitSwitch OOB Wiring.cs 222");
-    bits = tile_bits(sim, i, j);
-    if (bits & TR_NPC_SHELL_WIRE_ANY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Wiring.HitSwitch TripWire Wiring.cs 230 (overlap wiring-mech wave 42 / pressure-plates wave 45)");
-    return TR_TICK_OK;
-}
-
 int tr_npc_switch_tiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     tr_vec2_t pos;
@@ -755,7 +716,7 @@ int tr_npc_switch_tiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 flag2 = 0;
             if (!flag2)
                 continue;
-            rc = hit_switch_unwired(sim, i, j, type);
+            rc = tr_wiring_hit_switch(sim, i, j);
             if (rc != TR_TICK_OK)
                 return rc;
             if (num5 == 7)
