@@ -1,16 +1,23 @@
-/* NPC.UpdateCollision and Collision.WalkDownSlope for the slime path.
- * Oracle: NPC.cs 75460-76117, Collision.cs 1235-1320. */
+/* NPC.UpdateCollision, liquid entry, and Collision.StepConveyorBelt.
+ * Oracle: NPC.cs 75460-76117, Collision.cs 1235-1320 / 2782-2925. */
 
 #include "terraria/npc/npc.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 
 #include <math.h>
 #include <string.h>
+
+enum {
+    TR_NPC_MAX_BUFFS = 20,
+    TR_BUFF_ON_FIRE = 24,
+    TR_BUFF_SHIMMER = 353
+};
 
 static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
 {
@@ -77,6 +84,519 @@ static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tile_in(w, x, y)) return 0;
     return w->tile_type[tid(w, x, y)];
+}
+
+static int tile_left_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint8_t s = tile_slope(w, x, y);
+    return s == 2 || s == 4;
+}
+
+static int tile_right_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint8_t s = tile_slope(w, x, y);
+    return s == 1 || s == 3;
+}
+
+static int i32_sign(int32_t v)
+{
+    if (v > 0) return 1;
+    if (v < 0) return -1;
+    return 0;
+}
+
+static int vec2_between(tr_vec2_t v, tr_vec2_t min, tr_vec2_t max)
+{
+    /* Utils.Between. Utils.cs 1005-1010. */
+    return v.x >= min.x && v.x <= max.x && v.y >= min.y && v.y <= max.y;
+}
+
+static tr_vec2_t closest_point_on_line(tr_vec2_t p, tr_vec2_t a, tr_vec2_t b)
+{
+    /* Utils.ClosestPointOnLine. Utils.cs 1055-1068. */
+    tr_vec2_t value;
+    tr_vec2_t vector;
+    tr_vec2_t out;
+    float num;
+    float num2;
+
+    value.x = p.x - a.x;
+    value.y = p.y - a.y;
+    vector.x = b.x - a.x;
+    vector.y = b.y - a.y;
+    num = vector.x * vector.x + vector.y * vector.y;
+    if (num == 0.0f)
+        return a;
+    num2 = (value.x * vector.x + value.y * vector.y) / num;
+    if (num2 < 0.0f)
+        return a;
+    if (num2 > 1.0f)
+        return b;
+    out.x = a.x + vector.x * num2;
+    out.y = a.y + vector.y * num2;
+    return out;
+}
+
+static int rectangle_line_collision(tr_vec2_t tl, tr_vec2_t br, tr_vec2_t ls,
+                                    tr_vec2_t le)
+{
+    /* Utils.RectangleLineCollision. Utils.cs 1070-1089. The loop tests
+     * array[0] on every iteration; that is the oracle. */
+    tr_vec2_t p;
+    tr_vec2_t vector;
+    tr_vec2_t arr[4];
+    int i;
+
+    if (vec2_between(ls, tl, br) || vec2_between(le, tl, br))
+        return 1;
+    p.x = br.x;
+    p.y = tl.y;
+    vector.x = tl.x;
+    vector.y = br.y;
+    arr[0] = closest_point_on_line(tl, ls, le);
+    arr[1] = closest_point_on_line(p, ls, le);
+    arr[2] = closest_point_on_line(vector, ls, le);
+    arr[3] = closest_point_on_line(br, ls, le);
+    for (i = 0; i < 4; i++) {
+        if (vec2_between(arr[0], tl, vector))
+            return 1;
+    }
+    return 0;
+}
+
+static int aabb_aabb(tr_vec2_t p1, tr_vec2_t d1, tr_vec2_t p2, tr_vec2_t d2)
+{
+    /* Collision.CheckAABBvAABBCollision. Collision.cs 153-159. */
+    return p1.x < p2.x + d2.x && p1.y < p2.y + d2.y
+        && p1.x + d1.x > p2.x && p1.y + d1.y > p2.y;
+}
+
+static tr_vec2_t vec2_rotated_by(tr_vec2_t v, float radians)
+{
+    /* Utils.RotatedBy center default. Utils.cs 966-974. */
+    float c = cosf(radians);
+    float s = sinf(radians);
+    tr_vec2_t r;
+    r.x = v.x * c - v.y * s;
+    r.y = v.x * s + v.y * c;
+    return r;
+}
+
+static int aabb_line_width(tr_vec2_t obj_pos, tr_vec2_t obj_dim,
+                           tr_vec2_t line_start, tr_vec2_t line_end,
+                           float line_width)
+{
+    /* Collision.CheckAABBvLineCollision width overload. Collision.cs 224-310. */
+    float num = line_width * 0.5f;
+    tr_vec2_t position = line_start;
+    tr_vec2_t dimensions;
+    tr_vec2_t vector;
+    tr_vec2_t spinningpoint;
+    tr_vec2_t spinningpoint2;
+    tr_vec2_t spinningpoint3;
+    tr_vec2_t vector2;
+    tr_vec2_t array[4];
+    tr_vec2_t vector3;
+    tr_vec2_t vector4;
+    tr_vec2_t vector5;
+    tr_vec2_t vector6;
+    float num2;
+    float num3;
+    float collision_point;
+    int result;
+    int i;
+    int j;
+
+    dimensions.x = line_end.x - line_start.x;
+    dimensions.y = line_end.y - line_start.y;
+    if (dimensions.x > 0.0f) {
+        dimensions.x += line_width;
+        position.x -= num;
+    } else {
+        position.x += dimensions.x - num;
+        dimensions.x = 0.0f - dimensions.x + line_width;
+    }
+    if (dimensions.y > 0.0f) {
+        dimensions.y += line_width;
+        position.y -= num;
+    } else {
+        position.y += dimensions.y - num;
+        dimensions.y = 0.0f - dimensions.y + line_width;
+    }
+    if (!aabb_aabb(obj_pos, obj_dim, position, dimensions))
+        return 0;
+
+    vector.x = obj_pos.x - line_start.x;
+    vector.y = obj_pos.y - line_start.y;
+    spinningpoint.x = vector.x + obj_dim.x;
+    spinningpoint.y = vector.y + obj_dim.y;
+    spinningpoint2.x = vector.x;
+    spinningpoint2.y = spinningpoint.y;
+    spinningpoint3.x = spinningpoint.x;
+    spinningpoint3.y = vector.y;
+    vector2.x = line_end.x - line_start.x;
+    vector2.y = line_end.y - line_start.y;
+    num2 = sqrtf(vector2.x * vector2.x + vector2.y * vector2.y);
+    num3 = (float)atan2((double)vector2.y, (double)vector2.x);
+    array[0] = vec2_rotated_by(vector, 0.0f - num3);
+    array[1] = vec2_rotated_by(spinningpoint3, 0.0f - num3);
+    array[2] = vec2_rotated_by(spinningpoint, 0.0f - num3);
+    array[3] = vec2_rotated_by(spinningpoint2, 0.0f - num3);
+    collision_point = num2;
+    result = 0;
+    for (i = 0; i < 4; i++) {
+        if (fabsf(array[i].y) < num && array[i].x < collision_point
+            && array[i].x >= 0.0f) {
+            collision_point = array[i].x;
+            result = 1;
+        }
+    }
+    vector3.x = 0.0f;
+    vector3.y = num;
+    vector4.x = num2;
+    vector4.y = num;
+    vector5.x = 0.0f;
+    vector5.y = 0.0f - num;
+    vector6.x = num2;
+    vector6.y = 0.0f - num;
+    for (j = 0; j < 4; j++) {
+        int num4 = (j + 1) % 4;
+        tr_vec2_t vector7;
+        tr_vec2_t vector8;
+        tr_vec2_t vector9;
+        tr_vec2_t vector10;
+        float num5;
+        float num6;
+        float num7;
+        float num8;
+        float num9;
+
+        vector7.x = vector4.x - vector3.x;
+        vector7.y = vector4.y - vector3.y;
+        vector8.x = array[num4].x - array[j].x;
+        vector8.y = array[num4].y - array[j].y;
+        num5 = vector7.x * vector8.y - vector7.y * vector8.x;
+        if (num5 != 0.0f) {
+            vector9.x = array[j].x - vector3.x;
+            vector9.y = array[j].y - vector3.y;
+            num6 = (vector9.x * vector8.y - vector9.y * vector8.x) / num5;
+            if (num6 >= 0.0f && num6 <= 1.0f) {
+                num7 = (vector9.x * vector7.y - vector9.y * vector7.x) / num5;
+                if (num7 >= 0.0f && num7 <= 1.0f) {
+                    result = 1;
+                    num8 = vector3.x + num6 * vector7.x;
+                    if (num8 < collision_point)
+                        collision_point = num8;
+                }
+            }
+        }
+        vector7.x = vector6.x - vector5.x;
+        vector7.y = vector6.y - vector5.y;
+        num5 = vector7.x * vector8.y - vector7.y * vector8.x;
+        if (num5 == 0.0f)
+            continue;
+        vector10.x = array[j].x - vector5.x;
+        vector10.y = array[j].y - vector5.y;
+        num8 = (vector10.x * vector8.y - vector10.y * vector8.x) / num5;
+        if (num8 >= 0.0f && num8 <= 1.0f) {
+            num9 = (vector10.x * vector7.y - vector10.y * vector7.x) / num5;
+            if (num9 >= 0.0f && num9 <= 1.0f) {
+                result = 1;
+                num6 = vector5.x + num8 * vector7.x;
+                if (num6 < collision_point)
+                    collision_point = num6;
+            }
+        }
+    }
+    (void)collision_point;
+    return result;
+}
+
+static int aabb_line2(tr_vec2_t pos, tr_vec2_t dim, tr_vec2_t ls, tr_vec2_t le)
+{
+    /* Collision.CheckAABBvLineCollision2. Collision.cs 215-222. */
+    tr_vec2_t br;
+    br.x = pos.x + dim.x;
+    br.y = pos.y + dim.y;
+    if (!rectangle_line_collision(pos, br, ls, le))
+        return aabb_line_width(pos, dim, ls, le, 0.0001f);
+    return 1;
+}
+
+static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+{
+    int32_t i;
+
+    if (!sec || !name)
+        return NULL;
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static int dust_on_screen(const tr_tick_sim_t *sim, float pos_x, float pos_y)
+{
+    int32_t num;
+    int32_t rx, ry, rw, rh;
+    int32_t vx, vy;
+
+    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
+        || sim->world.net_mode == 2)
+        return 0;
+    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
+    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
+    rw = sim->world.screen_width + num * 2;
+    rh = sim->world.screen_height + num * 2;
+    vx = tr_f32_to_i32(pos_x);
+    vy = tr_f32_to_i32(pos_y);
+    return !(vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10);
+}
+
+static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
+{
+    tr_ck_value_t *dusts;
+    int sec;
+
+    *out = NULL;
+    if (!sim->ck)
+        return TR_TICK_OK;
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
+    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+    if (!dusts)
+        return TR_TICK_OK;
+    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
+    if (dusts->n < 6001 || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
+    *out = &dusts->u.seq.items[6000];
+    return TR_TICK_OK;
+}
+
+static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, name);
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = v ? 1u : 0u;
+}
+
+static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, name);
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = v;
+}
+
+static void dust_set_i32(tr_ck_value_t *slot, const char *name, int32_t v)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static void dust_mul_velocity_x(tr_ck_value_t *slot, float scale)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2)
+        f->u.vec2.x *= scale;
+}
+
+static void dust_add_velocity_y(tr_ck_value_t *slot, float dy)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2)
+        f->u.vec2.y += dy;
+}
+
+static void dust_mul_scale(tr_ck_value_t *slot, float scale)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, "scale");
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 *= scale;
+}
+
+static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, "color");
+    if (f && f->kind == TR_CK_KIND_COLOR) {
+        f->u.color.r = r;
+        f->u.color.g = g;
+        f->u.color.b = b;
+        f->u.color.a = 255;
+    }
+}
+
+static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                              int lava, int leaving)
+{
+    tr_ck_value_t *slot;
+    int rc;
+    int32_t i;
+    int32_t n;
+    int shimmer;
+    int honey;
+
+    /* Collision_WaterCollision splash. NPC.cs 75926-75996 / 76007-76077.
+     * NewDust is screen-culled before RNG; slot 6000 still receives the
+     * post-spawn field writes. Type 1 / aiStyle 1 skip PlaySound. */
+    if (dust_on_screen(sim, npc->position.x - 6.0f,
+                       npc->position.y + (float)(npc->height / 2) - 8.0f)) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented splash Dust.NewDust on-screen NPC.cs 75932");
+    }
+    rc = dust_slot6000(sim, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+
+    shimmer = npc->shimmer_wet ? 1 : 0;
+    honey = npc->honey_wet ? 1 : 0;
+    if (leaving)
+        lava = npc->lava_wet ? 1 : 0;
+
+    if (!lava && shimmer) {
+        if (npc->type == 617 || npc->type == 616 || npc->type == 625)
+            return TR_TICK_OK;
+        for (i = 0; i < 30; i++) {
+            int32_t pick;
+            dust_add_velocity_y(slot, -4.0f);
+            dust_mul_velocity_x(slot, 2.5f);
+            dust_set_f32(slot, "scale", 0.8f);
+            dust_set_bool(slot, "noGravity", 1);
+            pick = tr_rng_next_max(&sim->main_rand, 6, 75937u);
+            switch (pick) {
+            case 0:
+                dust_set_color(slot, 255, 255, 210);
+                break;
+            case 1:
+                dust_set_color(slot, 190, 245, 255);
+                break;
+            case 2:
+                dust_set_color(slot, 255, 150, 255);
+                break;
+            default:
+                dust_set_color(slot, 190, 175, 255);
+                break;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (!lava && honey) {
+        for (i = 0; i < 10; i++) {
+            dust_add_velocity_y(slot, -1.0f);
+            dust_mul_velocity_x(slot, 2.5f);
+            dust_set_f32(slot, "scale", 1.3f);
+            dust_set_i32(slot, "alpha", 100);
+            dust_set_bool(slot, "noGravity", 1);
+        }
+        return TR_TICK_OK;
+    }
+    if (!lava) {
+        if (npc->type == 617 || npc->type == 616 || npc->type == 625)
+            return TR_TICK_OK;
+        for (i = 0; i < 30; i++) {
+            dust_add_velocity_y(slot, -4.0f);
+            dust_mul_velocity_x(slot, 2.5f);
+            dust_mul_scale(slot, 0.8f);
+            dust_set_i32(slot, "alpha", 100);
+            dust_set_bool(slot, "noGravity", 1);
+        }
+        return TR_TICK_OK;
+    }
+    n = 10;
+    for (i = 0; i < n; i++) {
+        dust_add_velocity_y(slot, -1.5f);
+        dust_mul_velocity_x(slot, 2.5f);
+        dust_set_f32(slot, "scale", 1.3f);
+        dust_set_i32(slot, "alpha", 100);
+        dust_set_bool(slot, "noGravity", 1);
+    }
+    return TR_TICK_OK;
+}
+
+static int lava_strike(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int rc;
+    int32_t dealt = 0;
+    tr_npc_hit_info_t hit;
+    float damage;
+    float defense;
+
+    /* Collision_LavaCollision. NPC.cs 76092-76102. */
+    npc->immune[255] = 30;
+    if (sim->world.remix_world && !npc->friendly) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented remix lava AddBuff NPC.cs 76095");
+    }
+    rc = tr_npc_add_buff(sim, npc, TR_BUFF_ON_FIRE, 420, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* StrikeNPCNoInteraction(50, 0, 0). NPC.cs 76099 / 65569.
+     * GetIncomingStrikeModifiers ignoreArmorDebuffs, no variation. */
+    defense = (float)npc->defense;
+    if (defense < 0.0f)
+        defense = 0.0f;
+    damage = 50.0f - defense * 0.5f;
+    if (damage < 1.0f)
+        damage = 1.0f;
+    damage *= npc->taken_damage_multiplier;
+    memset(&hit, 0, sizeof(hit));
+    hit.source_damage = 50;
+    hit.damage = (int32_t)damage;
+    if (hit.damage < 1)
+        hit.damage = 1;
+    hit.crit = 0;
+    hit.knockback = 0.0f;
+    hit.hit_direction = 0;
+    hit.instant_kill = 0;
+    hit.hide_combat_text = 0;
+    rc = tr_npc_strike_npc_hit(sim, npc->who_am_i, &hit, 0, 1, &dealt);
+    (void)dealt;
+    return rc;
 }
 
 /* Collision.WalkDownSlope. Collision.cs 1235-1320. */
@@ -262,6 +782,8 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                            tr_collision_ctx_t *ctx, int lava)
 {
     int flag;
+    int rc;
+    int32_t i;
     tr_vec2_t pos;
     /* Collision_WaterCollision. NPC.cs 75896-76082. */
     if (npc->type == 72 || npc->ai_style == 21 || npc->ai_style == 67
@@ -277,20 +799,29 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         npc->honey_wet = 1;
     if (ctx->shimmer) {
         npc->shimmer_wet = 1;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC.AddBuff Shimmer NPC.cs 75911");
+        rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (npc->ai_style == 116)
         npc->wet_count = 10;
     if (flag) {
         if (npc->on_fire && !npc->lava_wet && sim->world.net_mode != 1) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented wet onFire DelBuff NPC.cs 75919");
+            /* DelBuff of buffType 24 (onFire). onFire3 is not this arm.
+             * NPC.cs 75919-75923. */
+            for (i = 0; i < TR_NPC_MAX_BUFFS; i++) {
+                if (npc->buff_type[i] == TR_BUFF_ON_FIRE) {
+                    rc = tr_npc_del_buff(sim, npc, i);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
         }
         if (!npc->wet && npc->wet_count == 0) {
             npc->wet_count = 10;
-            /* Splash dust and sound are presentation. dedServ skips them
-             * before RNG (GOAL.md D2). Type 1 / aiStyle 1 skips the sound. */
+            rc = splash_dust_writes(sim, npc, lava, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         npc->wet = 1;
     } else if (npc->wet) {
@@ -300,10 +831,13 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented type 620 leave-water NPC.cs 76004");
         }
-        if (npc->wet_count == 0)
+        if (npc->wet_count == 0) {
             npc->wet_count = 10;
+            rc = splash_dust_writes(sim, npc, lava, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
-    (void)lava;
     return TR_TICK_OK;
 }
 
@@ -321,8 +855,8 @@ static int lava_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         npc->lava_wet = 1;
         if (!npc->lava_immune && !npc->dont_take_damage && sim->world.net_mode != 1
             && npc->immune[255] == 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented lava StrikeNPC NPC.cs 76092");
+            *lava_out = flag;
+            return lava_strike(sim, npc);
         }
     }
     *lava_out = flag;
@@ -460,12 +994,26 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 
 /* Collision.StepConveyorBelt. Collision.cs 2823. Hitbox.Inflate copies a
  * value Rectangle. GetEntityEdgeTiles with left=false, right=false fills
- * the cache even when no belt is present. */
+ * the cache even when no belt is present. gravDir is 1f for NPCs. */
 static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num, num2, num3, num4, num5, num6, i, n;
+    int32_t acc;
+    int32_t acc2;
+    int flag;
     tr_ck_value_t *list;
     tr_world_t *w;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t line_start;
+    tr_vec2_t line_start2;
+    tr_vec2_t line_end;
+    tr_vec2_t line_end2;
+    tr_vec2_t vector;
+    tr_vec2_t aabb_pos;
+    tr_vec2_t aabb_dim;
+    tr_vec2_t vel;
+    tr_vec2_t pos;
+    float grav_dir = 1.0f;
 
     num = tr_f32_to_i32(npc->position.x);
     num2 = tr_f32_to_i32(npc->position.y);
@@ -509,12 +1057,30 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     list->u.seq.items = g_npc_edge_pts;
     sim->world.collision_cache_for_conveyor_belts = n;
 
+    acc = 0;
+    acc2 = 0;
+    flag = 0;
+    vector.x = 0.0001f;
+    vector.y = 0.0001f;
+    aabb_pos.x = npc->position.x - vector.x;
+    aabb_pos.y = npc->position.y - vector.y;
+    aabb_dim.x = (float)npc->width + vector.x * 2.0f;
+    aabb_dim.y = (float)npc->height + vector.y * 2.0f;
+    memset(&line_start, 0, sizeof(line_start));
+    memset(&line_start2, 0, sizeof(line_start2));
+    memset(&line_end, 0, sizeof(line_end));
+    memset(&line_end2, 0, sizeof(line_end2));
+
     w = &sim->ck->world;
     for (i = 0; i < n; i++) {
         int32_t tx = g_npc_edge_pts[i].u.point.x;
         int32_t ty = g_npc_edge_pts[i].u.point.y;
         size_t id;
         uint16_t type;
+        int32_t num4d;
+        int32_t num5d;
+        uint8_t slope;
+
         if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
             continue;
         id = tr_tile_id(w, tx, ty);
@@ -523,10 +1089,100 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if ((w->state[id].bits & TR_STATE_ACTUATED) != 0)
             continue;
         type = w->tile_type[id];
-        if (tr_tile_sets_conveyor_direction((int32_t)type) != 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StepConveyorBelt NPC.cs 75502");
+        num4d = tr_tile_sets_conveyor_direction((int32_t)type);
+        if (num4d == 0)
+            continue;
+
+        line_start.x = (float)(tx * 16);
+        line_start2.x = line_start.x;
+        line_end.x = (float)(tx * 16 + 16);
+        line_end2.x = line_end.x;
+        slope = tile_slope(w, tx, ty);
+        switch (slope) {
+        case 1:
+            line_start2.y = (float)(ty * 16);
+            line_end2.y = (float)(ty * 16 + 16);
+            line_end.y = line_end2.y;
+            line_start.y = line_end2.y;
+            break;
+        case 2:
+            line_end2.y = (float)(ty * 16);
+            line_start2.y = (float)(ty * 16 + 16);
+            line_end.y = line_start2.y;
+            line_start.y = line_start2.y;
+            break;
+        case 3:
+            line_end.y = (float)(ty * 16);
+            line_start2.y = line_end.y;
+            line_end2.y = line_end.y;
+            line_start.y = (float)(ty * 16 + 16);
+            break;
+        case 4:
+            line_start.y = (float)(ty * 16);
+            line_start2.y = line_start.y;
+            line_end2.y = line_start.y;
+            line_end.y = (float)(ty * 16 + 16);
+            break;
+        default:
+            if (tile_half(w, tx, ty)) {
+                line_start2.y = (float)(ty * 16 + 8);
+                line_end2.y = line_start2.y;
+            } else {
+                line_start2.y = (float)(ty * 16);
+                line_end2.y = line_start2.y;
+            }
+            line_start.y = (float)(ty * 16 + 16);
+            line_end.y = line_start.y;
+            break;
         }
+
+        num5d = 0;
+        if (!tr_tile_sets_platforms((int32_t)type)
+            && aabb_line2(aabb_pos, aabb_dim, line_start, line_end))
+            num5d--;
+        if (aabb_line2(aabb_pos, aabb_dim, line_start2, line_end2))
+            num5d++;
+        if (num5d != 0) {
+            flag = 1;
+            acc += num4d * num5d * (int32_t)grav_dir;
+            if (tile_left_slope(w, tx, ty))
+                acc2 += (int32_t)grav_dir * -num4d;
+            if (tile_right_slope(w, tx, ty))
+                acc2 -= (int32_t)grav_dir * -num4d;
+        }
+    }
+
+    if (flag && acc != 0) {
+        float nx;
+        float ny;
+        float len;
+
+        acc = i32_sign(acc);
+        acc2 = i32_sign(acc2);
+        nx = (float)acc * grav_dir;
+        ny = (float)acc2;
+        len = sqrtf(nx * nx + ny * ny);
+        if (len != 0.0f) {
+            nx = nx / len * 2.5f;
+            ny = ny / len * 2.5f;
+        }
+        fill_ctx(sim, &ctx);
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        vel.x = nx;
+        vel.y = ny;
+        vel = tr_collision_tile_collision(&ctx, pos, vel, npc->width, npc->height,
+                                          0, 0, (int32_t)grav_dir);
+        npc->position.x += vel.x;
+        npc->position.y += vel.y;
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        vel.x = 0.0f;
+        vel.y = 2.5f * grav_dir;
+        vel = tr_collision_tile_collision(&ctx, pos, vel, npc->width, npc->height,
+                                          0, 0, (int32_t)grav_dir);
+        npc->position.x += vel.x;
+        npc->position.y += vel.y;
     }
     return TR_TICK_OK;
 }
@@ -585,6 +1241,9 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     if (rc != TR_TICK_OK) return rc;
     rc = water_collision(sim, npc, &ctx, lava);
     if (rc != TR_TICK_OK) return rc;
+    /* WetCollision writes Collision.honey / Collision.shimmer. Collision.cs 1139. */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     if (!npc->wet) {
         npc->lava_wet = 0;
         npc->honey_wet = 0;

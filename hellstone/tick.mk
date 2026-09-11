@@ -296,6 +296,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-debuffs.mk
 -include tick/npc-buffs.mk
 -include tick/npc-buff-dots.mk
+-include tick/npc-water-collision.mk
 -include tick/player-lava-honey.mk
 -include tick/player-fall-damage.mk
 -include tick/player-water-breath.mk
