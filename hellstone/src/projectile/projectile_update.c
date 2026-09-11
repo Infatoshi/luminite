@@ -568,13 +568,6 @@ int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
-static float f32_from_bits(uint32_t bits)
-{
-    float v;
-    memcpy(&v, &bits, sizeof(v));
-    return v;
-}
-
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
                            int32_t bx, int32_t by, int32_t bw, int32_t bh)
 {
@@ -1309,241 +1302,24 @@ static int new_dust_perfect_unity_y(tr_tick_sim_t *sim, tr_tick_vec2_t center,
     return TR_TICK_OK;
 }
 
-static int item_apply_defaults(tr_tick_item_t *it, uint32_t id)
-{
-    /* Item.SetDefaults dump. Item.cs 48324. Prefix(0) is a no-op. */
-    memset(it, 0, sizeof(*it));
-    it->active = tr_item_defaults_active(id) ? 1 : 0;
-    it->direction = tr_item_defaults_direction(id);
-    it->entity_id = tr_item_defaults_entity_id(id);
-    it->height = tr_item_defaults_height(id);
-    it->honey_wet = tr_item_defaults_honey_wet(id) ? 1 : 0;
-    it->lava_wet = tr_item_defaults_lava_wet(id) ? 1 : 0;
-    it->old_direction = tr_item_defaults_old_direction(id);
-    it->old_position.x = f32_from_bits(tr_item_defaults_old_position_x_bits(id));
-    it->old_position.y = f32_from_bits(tr_item_defaults_old_position_y_bits(id));
-    it->old_velocity.x = f32_from_bits(tr_item_defaults_old_velocity_x_bits(id));
-    it->old_velocity.y = f32_from_bits(tr_item_defaults_old_velocity_y_bits(id));
-    it->position.x = f32_from_bits(tr_item_defaults_position_x_bits(id));
-    it->position.y = f32_from_bits(tr_item_defaults_position_y_bits(id));
-    it->shimmer_wet = tr_item_defaults_shimmer_wet(id) ? 1 : 0;
-    it->velocity.x = f32_from_bits(tr_item_defaults_velocity_x_bits(id));
-    it->velocity.y = f32_from_bits(tr_item_defaults_velocity_y_bits(id));
-    it->wet = tr_item_defaults_wet(id) ? 1 : 0;
-    it->wet_count = (uint8_t)tr_item_defaults_wet_count(id);
-    it->who_am_i = tr_item_defaults_who_am_i(id);
-    it->width = tr_item_defaults_width(id);
-    it->bestiary_notes = -1;
-    it->dd2_summon = tr_item_defaults_dd2_summon(id) ? 1 : 0;
-    it->armor_penetration = tr_item_defaults_armor_penetration(id);
-    it->name_override = -1;
-    it->accessory = tr_item_defaults_accessory(id) ? 1 : 0;
-    it->alpha = tr_item_defaults_alpha(id);
-    it->ammo = tr_item_defaults_ammo(id);
-    it->auto_reuse = tr_item_defaults_auto_reuse(id) ? 1 : 0;
-    it->axe = tr_item_defaults_axe(id);
-    it->back_slot = tr_item_defaults_back_slot(id);
-    it->bait = tr_item_defaults_bait(id);
-    it->balloon_slot = tr_item_defaults_balloon_slot(id);
-    it->beard_slot = tr_item_defaults_beard_slot(id);
-    it->being_grabbed = tr_item_defaults_being_grabbed(id) ? 1 : 0;
-    it->body_slot = tr_item_defaults_body_slot(id);
-    it->buff_time = (int32_t)tr_item_defaults_buff_time(id);
-    it->buff_type = tr_item_defaults_buff_type(id);
-    it->buy = tr_item_defaults_buy(id) ? 1 : 0;
-    it->buy_once = tr_item_defaults_buy_once(id) ? 1 : 0;
-    it->cart_track = tr_item_defaults_cart_track(id) ? 1 : 0;
-    it->channel = tr_item_defaults_channel(id) ? 1 : 0;
-    it->chlorophyte_extractinator_consumable =
-        tr_item_defaults_chlorophyte_extractinator_consumable(id) ? 1 : 0;
-    it->color.r = (uint8_t)tr_item_defaults_color_r(id);
-    it->color.g = (uint8_t)tr_item_defaults_color_g(id);
-    it->color.b = (uint8_t)tr_item_defaults_color_b(id);
-    it->color.a = (uint8_t)tr_item_defaults_color_a(id);
-    it->consumable = tr_item_defaults_consumable(id) ? 1 : 0;
-    it->create_tile = tr_item_defaults_create_tile(id);
-    it->create_wall = tr_item_defaults_create_wall(id);
-    it->crit = tr_item_defaults_crit(id);
-    it->current_use_animation_compensation =
-        tr_item_defaults_current_use_animation_compensation(id);
-    it->damage = tr_item_defaults_damage(id);
-    it->defense = tr_item_defaults_defense(id);
-    it->dungeon_price = (int32_t)tr_item_defaults_dungeon_price(id);
-    it->dye = tr_item_defaults_dye(id);
-    it->eclipse_mothron_price = (int32_t)tr_item_defaults_eclipse_mothron_price(id);
-    it->eclipse_post_plantera_price =
-        (int32_t)tr_item_defaults_eclipse_post_plantera_price(id);
-    it->eclipse_price = (int32_t)tr_item_defaults_eclipse_price(id);
-    it->expert = tr_item_defaults_expert(id) ? 1 : 0;
-    it->expert_only = tr_item_defaults_expert_only(id) ? 1 : 0;
-    it->face_slot = tr_item_defaults_face_slot(id);
-    it->favorited = tr_item_defaults_favorited(id) ? 1 : 0;
-    it->fishing_pole = tr_item_defaults_fishing_pole(id);
-    it->flame = tr_item_defaults_flame(id) ? 1 : 0;
-    it->front_slot = tr_item_defaults_front_slot(id);
-    it->glow_mask = tr_i32_to_i16(tr_item_defaults_glow_mask(id));
-    it->hair_dye = tr_item_defaults_hair_dye(id);
-    it->hammer = tr_item_defaults_hammer(id);
-    it->hand_off_slot = tr_item_defaults_hand_off_slot(id);
-    it->hand_on_slot = tr_item_defaults_hand_on_slot(id);
-    it->has_vanity_effects = tr_item_defaults_has_vanity_effects(id) ? 1 : 0;
-    it->head_slot = tr_item_defaults_head_slot(id);
-    it->heal_life = tr_item_defaults_heal_life(id);
-    it->heal_mana = tr_item_defaults_heal_mana(id);
-    it->hell_price = (int32_t)tr_item_defaults_hell_price(id);
-    it->hold_style = tr_item_defaults_hold_style(id);
-    it->instanced = tr_item_defaults_instanced(id) ? 1 : 0;
-    it->keep_time = tr_item_defaults_keep_time(id);
-    it->knock_back = f32_from_bits(tr_item_defaults_knock_back_bits(id));
-    it->leg_slot = tr_item_defaults_leg_slot(id);
-    it->life_regen = tr_item_defaults_life_regen(id);
-    it->make_npc = tr_item_defaults_make_npc(id);
-    it->mana = tr_item_defaults_mana(id);
-    it->mana_increase = tr_item_defaults_mana_increase(id);
-    it->master = tr_item_defaults_master(id) ? 1 : 0;
-    it->master_only = tr_item_defaults_master_only(id) ? 1 : 0;
-    it->material = tr_item_defaults_material(id) ? 1 : 0;
-    it->max_stack = tr_item_defaults_max_stack(id);
-    it->mech = tr_item_defaults_mech(id) ? 1 : 0;
-    it->mount_type = tr_item_defaults_mount_type(id);
-    it->neck_slot = tr_item_defaults_neck_slot(id);
-    it->net_id = tr_item_defaults_net_id(id);
-    it->new_and_shiny = tr_item_defaults_new_and_shiny(id) ? 1 : 0;
-    it->no_grab_delay = tr_item_defaults_no_grab_delay(id);
-    it->no_melee = tr_item_defaults_no_melee(id) ? 1 : 0;
-    it->no_use_graphic = tr_item_defaults_no_use_graphic(id) ? 1 : 0;
-    it->no_wet = tr_item_defaults_no_wet(id) ? 1 : 0;
-    it->not_ammo = tr_item_defaults_not_ammo(id) ? 1 : 0;
-    it->own_ignore = tr_item_defaults_own_ignore(id);
-    it->own_time = tr_item_defaults_own_time(id);
-    it->paint = (uint8_t)tr_item_defaults_paint(id);
-    it->paint_coating = (uint8_t)tr_item_defaults_paint_coating(id);
-    it->pick = tr_item_defaults_pick(id);
-    it->place_style = tr_item_defaults_place_style(id);
-    it->player_index_the_item_is_reserved_for =
-        tr_item_defaults_player_index_the_item_is_reserved_for(id);
-    it->potion = tr_item_defaults_potion(id) ? 1 : 0;
-    it->prefix = tr_item_defaults_prefix(id);
-    it->queen_bee_price = (int32_t)tr_item_defaults_queen_bee_price(id);
-    it->quest_item = tr_item_defaults_quest_item(id) ? 1 : 0;
-    it->rare = tr_item_defaults_rare(id);
-    it->reuse_delay = tr_item_defaults_reuse_delay(id);
-    it->scale = f32_from_bits(tr_item_defaults_scale_bits(id));
-    it->sentry = tr_item_defaults_sentry(id) ? 1 : 0;
-    it->shadow_orb_price = (int32_t)tr_item_defaults_shadow_orb_price(id);
-    it->shield_slot = tr_item_defaults_shield_slot(id);
-    it->shimmer_time = f32_from_bits(tr_item_defaults_shimmer_time_bits(id));
-    it->shimmered = tr_item_defaults_shimmered(id) ? 1 : 0;
-    it->shoe_slot = tr_item_defaults_shoe_slot(id);
-    it->shoot = tr_item_defaults_shoot(id);
-    it->shoot_speed = f32_from_bits(tr_item_defaults_shoot_speed_bits(id));
-    it->shoots_every_use = tr_item_defaults_shoots_every_use(id) ? 1 : 0;
-    it->shop_custom_price = 0;
-    it->shop_special_currency = tr_item_defaults_shop_special_currency(id);
-    it->social = tr_item_defaults_social(id) ? 1 : 0;
-    it->stack = tr_item_defaults_stack(id);
-    it->string_color = tr_item_defaults_string_color(id);
-    it->tile_boost = tr_item_defaults_tile_boost(id);
-    it->tile_wand = tr_item_defaults_tile_wand(id);
-    it->time_left_in_which_the_item_cannot_be_taken_by_enemies =
-        tr_item_defaults_time_left_in_which_the_item_cannot_be_taken_by_enemies(id);
-    it->time_since_item_spawned = tr_item_defaults_time_since_item_spawned(id);
-    it->time_since_the_item_has_been_reserved_for_someone =
-        tr_item_defaults_time_since_the_item_has_been_reserved_for_someone(id);
-    it->tooltip_context = tr_item_defaults_tooltip_context(id);
-    it->type = tr_item_defaults_type(id);
-    it->unique_stack = tr_item_defaults_unique_stack(id) ? 1 : 0;
-    it->use_ammo = tr_item_defaults_use_ammo(id);
-    it->use_animation = tr_item_defaults_use_animation(id);
-    it->use_style = tr_item_defaults_use_style(id);
-    it->use_time = tr_item_defaults_use_time(id);
-    it->use_turn = tr_item_defaults_use_turn(id) ? 1 : 0;
-    it->value = (int32_t)tr_item_defaults_value(id);
-    it->vanity = tr_item_defaults_vanity(id) ? 1 : 0;
-    it->waist_slot = tr_item_defaults_waist_slot(id);
-    it->wing_slot = tr_item_defaults_wing_slot(id);
-    it->worn_armor = tr_item_defaults_worn_armor(id) ? 1 : 0;
-    return TR_TICK_OK;
-}
-
-static void construct_new_item(tr_tick_item_t *it);
-
 static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                          int32_t width, int32_t height, int32_t type,
                          int32_t stack, int clear_grab)
 {
-    tr_tick_item_t *it;
-    tr_collision_ctx_t ctx;
-    tr_vec2_t pos;
-    int32_t slot;
-    int32_t n;
-    int found;
+    int32_t slot = 0;
+    int rc;
 
-    /* Item.NewItem_Inner Item.cs 50476-50572. Prefix(0) returns false. */
-    if (sim->world.item_new_item_disabled)
+    /* Item.NewItem is owned by item_new.c. clear_grab is the local
+     * HighlightNewItems / noGrabDelay arm from Projectile.Kill drops. */
+    rc = tr_item_new_item(sim, x, y, width, height, type, stack, 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
         return TR_TICK_OK;
-    if (type <= 0 || type >= TR_ITEM_DEFAULTS_COUNT) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.NewItem type=%d Item.cs 50470",
-                                (int)type);
-    }
-    if (sim->world.item_cached_item_spawns_by_type[type] != -1) {
-        sim->world.item_cached_item_spawns_by_type[type] += stack;
-        return TR_TICK_OK;
-    }
-    /* Item.cs 50525. Dummy slot is replaced with `new Item()` first. */
-    if (sim->item_count > 400)
-        construct_new_item(&sim->items[400]);
-    n = sim->item_count;
-    if (n > 400)
-        n = 400;
-    found = 0;
-    for (slot = 0; slot < n; slot++) {
-        if (!sim->items[slot].active
-            && sim->world.time_item_slot_cannot_be_reused_for[slot] == 0) {
-            found = 1;
-            break;
-        }
-    }
-    if (!found) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.NewItem no free slot Item.cs 50575");
-    }
-    sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
-    it = &sim->items[slot];
-    item_apply_defaults(it, (uint32_t)type);
-    /* ResetStats leftovers SetDefaults dump does not always capture.
-     * Item.cs 48573-48632. */
-    it->tooltip_context = -1;
-    it->bestiary_notes = -1;
-    it->name_override = -1;
-    it->shop_special_currency = -1;
-    it->hair_dye = -1;
-    it->tile_wand = -1;
-    it->mount_type = -1;
-    it->own_ignore = -1;
-    it->who_am_i = 0;
-    it->stack = stack;
-    it->position.x = (float)(x + width / 2 - it->width / 2);
-    it->position.y = (float)(y + height / 2 - it->height / 2);
-    fill_ctx(sim, &ctx);
-    pos.x = it->position.x;
-    pos.y = it->position.y;
-    it->wet = tr_collision_wet_collision(&ctx, pos, it->width, it->height)
-        ? 1 : 0;
-    it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 50549u)
-        * 0.1f;
-    it->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -40, -15, 50550u)
-        * 0.1f;
-    it->active = 1;
-    it->time_since_item_spawned = tr_item_sets_overflow_protection_time_offset(type);
-    sim->world.item_number_of_new_items++;
-    if (clear_grab && !tr_item_sets_never_appears_as_new_in_inventory(type))
-        it->new_and_shiny = 1;
-    if (sim->world.net_mode == 0)
-        it->player_index_the_item_is_reserved_for = sim->world.my_player;
-    if (clear_grab)
-        it->no_grab_delay = 0;
+    if (!clear_grab)
+        sim->items[slot].new_and_shiny = 0;
+    else
+        sim->items[slot].no_grab_delay = 0;
     return TR_TICK_OK;
 }
 
@@ -1635,50 +1411,6 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
     return TR_TICK_OK;
-}
-
-static void construct_new_item(tr_tick_item_t *it)
-{
-    /* `new Item()` field initializers. Entity.cs 16-68, Item.cs 156-705.
-     * Not SetDefaults(0): ResetStats is not run. */
-    memset(it, 0, sizeof(*it));
-    it->direction = 1;
-    it->own_ignore = -1;
-    it->hair_dye = -1;
-    it->tile_wand = -1;
-    it->tooltip_context = -1;
-    it->mount_type = -1;
-    it->shop_special_currency = -1;
-    it->player_index_the_item_is_reserved_for = 255;
-    it->bestiary_notes = -1;
-    it->name_override = -1;
-    it->create_tile = -1;
-    it->create_wall = -1;
-    it->head_slot = -1;
-    it->body_slot = -1;
-    it->leg_slot = -1;
-    it->hand_on_slot = -1;
-    it->hand_off_slot = -1;
-    it->back_slot = -1;
-    it->front_slot = -1;
-    it->shoe_slot = -1;
-    it->waist_slot = -1;
-    it->wing_slot = -1;
-    it->shield_slot = -1;
-    it->neck_slot = -1;
-    it->face_slot = -1;
-    it->balloon_slot = -1;
-    it->beard_slot = -1;
-    it->fishing_pole = 1;
-    it->scale = 1.0f;
-    /* sellPrice(plat, gold, silver, copper) * 5. Item.cs 36-42, 48948. */
-    it->shadow_orb_price = 75000;
-    it->dungeon_price = 87500;
-    it->queen_bee_price = 100000;
-    it->hell_price = 125000;
-    it->eclipse_price = 375000;
-    it->eclipse_post_plantera_price = 500000;
-    it->eclipse_mothron_price = 625000;
 }
 
 static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
