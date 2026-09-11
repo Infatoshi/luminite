@@ -9,6 +9,7 @@
 #include "terraria/item/item.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
 
 #include <string.h>
@@ -96,6 +97,37 @@ static int splash_dummy_dust(tr_tick_sim_t *sim, int loops, float dy,
     return TR_TICK_OK;
 }
 
+static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
+                        uint8_t a)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, "color");
+    if (!f || f->kind != TR_CK_KIND_COLOR)
+        return -1;
+    f->u.color.r = r;
+    f->u.color.g = g;
+    f->u.color.b = b;
+    f->u.color.a = a;
+    return 0;
+}
+
+static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
+                              uint32_t site)
+{
+    int32_t pick;
+
+    pick = tr_rng_next_max(&sim->main_rand, 6, site);
+    switch (pick) {
+    case 0:
+        return ck_set_color(slot, 255, 255, 210, 255);
+    case 1:
+        return ck_set_color(slot, 190, 245, 255, 255);
+    case 2:
+        return ck_set_color(slot, 255, 150, 255, 255);
+    default:
+        return ck_set_color(slot, 190, 175, 255, 255);
+    }
+}
+
 static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
                                  int lava_flag, int leaving)
 {
@@ -107,8 +139,43 @@ static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
     if (use_lava)
         return splash_dummy_dust(sim, 5, 1.5f, 1, 1.3f);
     if (it->shimmer_wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.MoveInWorld shimmer splash Item.cs:49702");
+        tr_ck_value_t *dusts;
+        tr_ck_value_t *slot;
+        tr_ck_value_t *f;
+        int k;
+        int sec;
+
+        /* Item.cs 49702-49723. NewDust culls; Next(6) and dummy writes run. */
+        if (!sim->ck)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000] missing Item.cs 49704");
+        sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+        if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000] missing Item.cs 49704");
+        dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+        if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+            || dusts->n < 6001 || !dusts->u.seq.items)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000] missing Item.cs 49704");
+        slot = &dusts->u.seq.items[6000];
+        for (k = 0; k < 10; k++) {
+            f = ck_obj_field(slot, "velocity");
+            if (f && f->kind == TR_CK_KIND_VEC2) {
+                f->u.vec2.y -= 4.0f;
+                f->u.vec2.x *= 2.5f;
+            }
+            f = ck_obj_field(slot, "scale");
+            if (f && f->kind == TR_CK_KIND_F32)
+                f->u.f32 = 0.8f;
+            f = ck_obj_field(slot, "noGravity");
+            if (f && f->kind == TR_CK_KIND_BOOL)
+                f->b = 1u;
+            if (shimmer_dust_color(sim, slot, 49709u) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.dust[6000].color missing Item.cs 49709");
+        }
+        return TR_TICK_OK;
     }
     if (it->honey_wet)
         return splash_dummy_dust(sim, 5, 1.0f, 1, 1.3f);
