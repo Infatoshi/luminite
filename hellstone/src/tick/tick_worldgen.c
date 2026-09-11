@@ -576,7 +576,7 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillTile_DropBait type=%d WorldGen.cs:48789",
                                 (int)type);
-    } else {
+    default:
         return TR_TICK_OK;
     }
     closest = player_for_tile(sim, x, y);
