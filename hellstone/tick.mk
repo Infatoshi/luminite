@@ -24,6 +24,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/orb_smash.c \
 	src/world/meteor.c \
 	src/world/time_events.c \
+	src/world/boss_night_spawn.c \
 	src/world/wiring.c \
 	src/world/town_npc.c \
 	src/world/sandstorm.c \
@@ -624,6 +625,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-orb-smash.mk
 -include tick/npc-strike-modifiers.mk
 -include tick/npc-update-residues.mk
+-include tick/world-boss-night-spawn.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

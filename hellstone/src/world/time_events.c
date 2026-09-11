@@ -4,9 +4,11 @@
  * HandleMeteorFall 56790, night event block 56438-56494.
  * Overlap with world-time-transitions: Star.NightSetup, NPC.setFireFlyChance,
  * AnglerQuestSwap, MysticLogFairiesEvent.StartNight, and the StartDay/StartNight
- * shells. This file owns the blood-moon, eclipse, and slime-rain arms. */
+ * shells. This file owns the blood-moon, eclipse, and slime-rain arms.
+ * spawnEye / spawnHardBoss / Deerclops live in boss_night_spawn.c. */
 
 #include "terraria/world/time_events.h"
+#include "terraria/world/boss_night_spawn.h"
 #include "terraria/world/meteor.h"
 
 #include "world_update_priv.h"
@@ -398,25 +400,9 @@ int tr_tick_time_handle_meteor_fall(tr_tick_sim_t *sim)
 
 int tr_tick_time_night_event_spawns(tr_tick_sim_t *sim, double num4, double time)
 {
-    /* Main.UpdateTime night event block Main.cs:56438-56494. */
-    if (sim->world.world_gen_spawn_eye && sim->world.net_mode != 1 && time > 4860.0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented night spawnEye Main.cs:56439");
-    }
-    if (sim->world.world_gen_spawn_hard_boss > 0 && sim->world.net_mode != 1
-        && time > 4860.0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented night spawnHardBoss Main.cs:56449");
-    }
-    if (sim->world.net_mode != 1) {
-        double num9 = 16200.0;
-        int num10 = (num4 < num9 && time >= num9) ? 1 : 0;
-        if (num10 && sim->world.raining) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented night deerclops spawn Main.cs:56485");
-        }
-    }
-    return TR_TICK_OK;
+    /* Main.UpdateTime night event block Main.cs:56438-56494.
+     * Body lives in boss_night_spawn.c (this lane). */
+    return tr_tick_boss_night_event_spawns(sim, num4, time);
 }
 
 int tr_tick_time_start_night(tr_tick_sim_t *sim, int *stop_events)
@@ -455,24 +441,8 @@ int tr_tick_time_start_night(tr_tick_sim_t *sim, int *stop_events)
         *stop_events = 1;
     sim->world.eclipse = 0;
     if (!is_fast_forward(sim) && !*stop_events) {
-        if (!sim->world.npc_downed_boss1 && sim->world.net_mode != 1) {
-            n = sim->player_count;
-            if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
-            for (i = 0; i < n; i++) {
-                if (!sim->players[i].active) continue;
-                if (sim->players[i].consumed_life_crystals >= 5) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented UpdateTime_StartNight spawnEye player check Main.cs:56591");
-                }
-            }
-        }
-        if (sim->world.net_mode != 1 && !sim->world.pumpkin_moon
-            && !sim->world.dd2_event_ongoing && !sim->world.snow_moon
-            && sim->world.world_gen_altar_count > 0 && sim->world.hard_mode
-            && !sim->world.world_gen_spawn_eye) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateTime_StartNight spawnHardBoss roll Main.cs:56614");
-        }
+        rc = tr_tick_boss_night_start_night_rolls(sim);
+        if (rc != TR_TICK_OK) return rc;
         max_value = sim->world.tenth_anniversary_world ? 6 : 9;
         if (!sim->world.world_gen_spawn_eye && sim->world.moon_phase != 4
             && tr_rng_next_max(&sim->main_rand, max_value, 56672u) == 0

@@ -5,6 +5,7 @@
 #include "terraria/tick_sim.h"
 #include "terraria/tick_weather.h"
 #include "terraria/world/time_events.h"
+#include "terraria/world/boss_night_spawn.h"
 #include "terraria/world/update_world.h"
 
 #include "world_update_priv.h"
@@ -563,7 +564,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     if (!sim->world.day_time) {
         sim->world.eclipse = 0;
         if (!ff && !stop_events) {
-            rc = tr_tick_time_night_event_spawns(sim, num4, time);
+            rc = tr_tick_boss_night_event_spawns(sim, num4, time);
             if (rc != TR_TICK_OK) return rc;
         }
         if (time > 32400.0) {

@@ -1,5 +1,7 @@
-/* NPC.SpawnOnPlayer and NPC.SpawnBoss for Eye of Cthulhu (4) and
- * King Slime (50). Oracle: NPC.cs 64951-65221. This lane owns this file.
+/* NPC.SpawnOnPlayer and NPC.SpawnBoss for Eye of Cthulhu (4), King Slime
+ * (50), Eater (13), Brain (266), mechanical bosses (125/126/127/134), and
+ * Deerclops (668). Oracle: NPC.cs 64951-65221. npc-spawn-boss owns this
+ * file; world-boss-night-spawn adds the mech and Deerclops types.
  * Announcements (Main.NewText / NetMessage) are culled at netMode 0:
  * NewText is chat plus PlaySound, and dedServ PlaySound returns before RNG.
  */
@@ -19,8 +21,24 @@ enum {
     TR_NPC_EYE = 4,
     TR_NPC_EATER = 13,
     TR_NPC_KING_SLIME = 50,
-    TR_NPC_BRAIN = 266
+    TR_NPC_RETINAZER = 125,
+    TR_NPC_SPAZMATISM = 126,
+    TR_NPC_PRIME = 127,
+    TR_NPC_DESTROYER = 134,
+    TR_NPC_BRAIN = 266,
+    TR_NPC_DEERCLOPS = 668
 };
+
+static int spawn_on_player_type_ok(int32_t type)
+{
+    /* npc-spawn-boss: 4 and 50. world-orb-smash: 13 and 266.
+     * world-boss-night-spawn: 125, 126, 127, 134, 668. */
+    return type == TR_NPC_EYE || type == TR_NPC_KING_SLIME
+        || type == TR_NPC_EATER || type == TR_NPC_BRAIN
+        || type == TR_NPC_RETINAZER || type == TR_NPC_SPAZMATISM
+        || type == TR_NPC_PRIME || type == TR_NPC_DESTROYER
+        || type == TR_NPC_DEERCLOPS;
+}
 
 static const tr_world_t *tiles(const tr_tick_sim_t *sim)
 {
@@ -135,17 +153,16 @@ int tr_npc_spawn_boss(tr_tick_sim_t *sim, int32_t spawn_x, int32_t spawn_y,
     npc = &sim->npcs[num];
     npc->target = target;
     npc->time_left = (int32_t)((uint32_t)npc->time_left * 20u);
-    /* netMode 2 SendData culled. NPC.cs 65185. */
-    if (type == 134 || type == 127 || type == 126 || type == 125)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckMechaMayhem NPC.cs:65189");
+    /* netMode 2 SendData culled. NPC.cs 65185.
+     * AchievementsHelper.CheckMechaMayhem for 134/127/126/125. NPC.cs:65189.
+     * Static mayhem flags are not in the tick schema and there is no RNG. */
     if (type == 127 && sim->world.npc_mech_queen == num)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnBoss mechQueen text NPC.cs:65191");
     switch (type) {
     case 125:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnBoss twins text NPC.cs:65201");
+        /* NewText Lang.misc[48] culled. NPC.cs 65201. */
+        return TR_TICK_OK;
     case 50:
     case 82:
     case 126:
@@ -208,10 +225,7 @@ int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type)
     if (type == 398)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnOnPlayer Moon Lord NPC.cs:65028");
-    /* npc-spawn-boss ports 4 and 50. world-orb-smash adds Eater of Worlds
-     * 13 and Brain of Cthulhu 266 for the third smash. */
-    if (type != TR_NPC_EYE && type != TR_NPC_KING_SLIME
-        && type != TR_NPC_EATER && type != TR_NPC_BRAIN)
+    if (!spawn_on_player_type_ok(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnOnPlayer type=%d NPC.cs:65040",
                                 (int)type);
