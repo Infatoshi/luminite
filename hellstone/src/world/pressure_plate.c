@@ -27,9 +27,9 @@ static int float_intersect(float r1x, float r1y, float r1w, float r1h,
         && r1y + r1h > r2y;
 }
 
-static int pp_switch_tiles(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                           int32_t width, int32_t height,
-                           tr_tick_vec2_t old_pos, int32_t obj_type)
+int tr_world_switch_tiles(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
+                          int32_t width, int32_t height,
+                          tr_tick_vec2_t old_pos, int32_t obj_type)
 {
     /* Collision.SwitchTiles Collision.cs:2250. */
     const tr_world_t *w = wu_wc(sim);
@@ -182,8 +182,8 @@ int tr_player_switch_tiles(tr_tick_sim_t *sim, int32_t slot)
         return TR_TICK_OK;
     /* Player.cs:23460. Isolated because phase player aborts in UpdateBiomes. */
     if (p->who_am_i == sim->world.my_player && !p->shimmering)
-        return pp_switch_tiles(sim, p->position, p->width, p->height,
-                               p->old_position, 1);
+        return tr_world_switch_tiles(sim, p->position, p->width, p->height,
+                                     p->old_position, 1);
     return TR_TICK_OK;
 }
 
