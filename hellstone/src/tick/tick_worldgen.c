@@ -463,6 +463,43 @@ static int count_npc_type(const tr_tick_sim_t *sim, int32_t type)
     return n;
 }
 
+static int32_t player_for_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Player.FindClosest Player.cs:3342. Manhattan from tile center. */
+    int32_t result = 0;
+    int32_t i;
+    float best = -1.0f;
+    float cx = (float)(x * 16 + 8);
+    float cy = (float)(y * 16 + 8);
+
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        if (sim->players[i].active) {
+            result = i;
+            break;
+        }
+    }
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+        float d;
+        if (!p->active || p->dead)
+            continue;
+        d = (p->position.x + (float)(p->width / 2) - cx);
+        if (d < 0.0f)
+            d = -d;
+        {
+            float dy = p->position.y + (float)(p->height / 2) - cy;
+            if (dy < 0.0f)
+                dy = -dy;
+            d += dy;
+        }
+        if (best < 0.0f || d < best) {
+            best = d;
+            result = i;
+        }
+    }
+    return result;
+}
+
 static int drop_bait_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
 {
     int32_t slot;
@@ -486,23 +523,6 @@ static int drop_bait_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t typ
     n->direction = -n->direction;
     n->net_update = 1;
     return TR_TICK_OK;
-}
-
-static int player_has_drop_seed_item(const tr_tick_sim_t *sim, int32_t slot)
-{
-    int32_t i;
-    const tr_tick_player_t *p;
-
-    /* Player.HasItem(ItemID.Sets.DropSeedsIfInInventory) Player.TML.cs 683. */
-    if (slot < 0 || slot >= TR_TICK_SIM_PLAYER_CAP)
-        return 0;
-    p = &sim->players[slot];
-    for (i = 0; i < 58; i++) {
-        if (p->inventory[i].stack > 0
-            && tr_item_sets_drop_seeds_if_in_inventory(p->inventory[i].type))
-            return 1;
-    }
-    return 0;
 }
 
 static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,

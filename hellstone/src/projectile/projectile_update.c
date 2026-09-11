@@ -35,14 +35,6 @@ static int proj_type_ok(int32_t type)
     return type >= 0 && type < TR_PROJ_SETS_COUNT;
 }
 
-static void fill_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
-{
-    memset(ctx, 0, sizeof(*ctx));
-    ctx->world = &sim->ck->world;
-    ctx->max_tiles_x = sim->world.max_tiles_x;
-    ctx->max_tiles_y = sim->world.max_tiles_y;
-}
-
 static float vec_len(tr_tick_vec2_t v)
 {
     return (float)sqrt((double)(v.x * v.x + v.y * v.y));
