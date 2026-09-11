@@ -117,6 +117,7 @@ int tr_tick_player_drop_item_check(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_player_update(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_update_teleport_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_tick_player_check_drowning(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_water(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_water_collision(tr_tick_sim_t *sim, int32_t slot);

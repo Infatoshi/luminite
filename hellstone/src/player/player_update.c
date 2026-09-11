@@ -98,15 +98,6 @@ static void update_social_shadow(tr_tick_player_t *p)
     }
 }
 
-static int update_teleport_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
-{
-    /* Player.UpdateTeleportVisuals Player.cs:13869. */
-    if (!(p->teleport_time > 0.0f))
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED UpdateTeleportVisuals teleportTime Player.cs:13871");
-}
-
 static int player_update(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_player_t *p = NULL;
@@ -348,7 +339,7 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->max_regen_delay *= 0.7f;
 
     update_social_shadow(p);
-    rc = update_teleport_visuals(sim, p);
+    rc = tr_player_update_teleport_visuals(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
     p->who_am_i = i;
