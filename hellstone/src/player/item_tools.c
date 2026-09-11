@@ -659,9 +659,11 @@ static int try_pound(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (can_slope && (vanilla || tr_tile_sets_can_be_sloped((int32_t)type)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TryPoundingTile Player.cs:38427");
+    /* Player.cs 38685. Pickaxe hammer is 0 so canTrySloping is false.
+     * tape-e3 first copper-pickaxe swing (record tick 276). */
+    p->pound_release = 0;
     (void)hit_id;
     (void)can_hit_walls;
-    (void)p;
     return TR_TICK_OK;
 }
 
@@ -784,8 +786,11 @@ int tr_tick_player_item_check_use_mining_tools(tr_tick_sim_t *sim,
     int32_t w_y;
     int rc;
 
-    /* Player.ItemCheck_UseMiningTools Player.cs 38092. */
-    ht_reset();
+    /* Player.ItemCheck_UseMiningTools Player.cs 38092. Isolated steps
+     * start with an empty HitTile (schema-skipped). In-world tape keeps
+     * the accumulator across ticks. tape-e3 tick 291. */
+    if (!sim->in_world_tick)
+        ht_reset();
     if (sitem->type == 4711)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED shovel 4711 Player.cs:38095");

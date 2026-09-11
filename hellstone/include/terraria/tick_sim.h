@@ -72,6 +72,14 @@ typedef struct tr_tick_sim {
     uint64_t pack_fp_proj[TR_TICK_SIM_PROJECTILE_CAP];
     uint64_t pack_fp_item[TR_TICK_SIM_ITEM_CAP];
     int pack_fp_ready;
+    /* 1 while tr_tick_run_in_world is on the stack. Isolated projectile
+     * steps emulate the DamageType NRE wipe at Projectile.cs 13552;
+     * in-world tape RepairMinionRuntimeState so Update continues. */
+    int in_world_tick;
+    /* 1 when PinTickIdentity nulls _projectilesToInteractWith so
+     * Player.Update aborts at 21230. Skip ResetEffects writes that
+     * only run after that site. */
+    int player_update_abort;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

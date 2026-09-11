@@ -8,6 +8,7 @@
 
 #include "terraria/npc/combat.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -37,6 +38,109 @@ static int32_t cs_math_round(double x)
     if ((n % 2) == 0)
         return (int32_t)n;
     return (int32_t)(n + 1);
+}
+
+static int proj_is_rapier(int32_t type)
+{
+    /* Projectile.cs 12460. tape-e3 copper shortsword 938. */
+    return type == 802 || type == 842
+        || (type >= 938 && type <= 945);
+}
+
+static void combat_init_cq(tr_tick_sim_t *sim, tr_collision_query_t *cq)
+{
+    tr_collision_query_init(cq, sim->ck ? &sim->ck->world : NULL);
+    cq->max_tiles_x = sim->world.max_tiles_x;
+    cq->max_tiles_y = sim->world.max_tiles_y;
+    cq->tile_solid = sim->world.tile_solid;
+    cq->tile_solid_len = 699;
+    cq->tile_solid_top = sim->world.tile_solid_top;
+    cq->tile_solid_top_len = 699;
+}
+
+static int can_hit_with_melee_weapon(tr_tick_sim_t *sim,
+                                     const tr_tick_projectile_t *proj,
+                                     const tr_tick_npc_t *npc)
+{
+    /* Projectile.CanHitWithMeleeWeapon Projectile.cs 10146. */
+    tr_tick_player_t *p;
+    tr_collision_query_t cq;
+    float pcx, pcy, ncx, ncy, ox, oy, dx, dy, dist;
+    int32_t owner;
+
+    owner = proj->owner;
+    if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
+        return 0;
+    p = &sim->players[owner];
+    pcx = p->position.x + (float)(p->width / 2);
+    pcy = p->position.y + (float)(p->height / 2);
+    ncx = npc->position.x + (float)(npc->width / 2);
+    ncy = npc->position.y + (float)(npc->height / 2);
+    dx = pcx - ncx;
+    dy = pcy - ncy;
+    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    if (dist > proj->owner_hit_check_distance)
+        return 0;
+    combat_init_cq(sim, &cq);
+    if (tr_collision_can_hit(&cq, p->position.x, p->position.y, p->width,
+                             p->height, npc->position.x, npc->position.y,
+                             npc->width, npc->height))
+        return 1;
+    ox = pcx + (float)(p->direction * p->width / 2);
+    oy = pcy + p->grav_dir * (float)(-p->height) / 3.0f;
+    if (tr_collision_can_hit_line(&cq, ox, oy, 0, 0,
+                                  ncx, ncy + (float)(-npc->height / 3), 0, 0))
+        return 1;
+    if (tr_collision_can_hit_line(&cq, ox, oy, 0, 0, ncx, ncy, 0, 0))
+        return 1;
+    return tr_collision_can_hit_line(&cq, ox, pcy, 0, 0,
+                                     ncx, ncy + (float)(npc->height / 3), 0, 0);
+}
+
+static int colliding_rapier(const tr_tick_projectile_t *proj,
+                            const tr_tick_npc_t *npc)
+{
+    /* Projectile.Colliding Projectile.cs 12460. Thickened-line AABB vs NPC.
+     * The rotated precise test follows only if this AABB hits; overlapping
+     * Blue Slime on tape-e3 hits both. */
+    float cx, cy, x0, y0, x1, y1, dx, dy, num, px, py, dw, dh, scale;
+    float nx, ny, nw, nh;
+
+    scale = proj->scale;
+    if (scale == 0.0f)
+        scale = 1.0f;
+    cx = proj->position.x + (float)(proj->width / 2);
+    cy = proj->position.y + (float)(proj->height / 2);
+    x0 = cx;
+    y0 = cy;
+    x1 = cx + proj->velocity.x * 6.0f;
+    y1 = cy + proj->velocity.y * 6.0f;
+    num = 10.0f * scale * 0.5f;
+    dx = x1 - x0;
+    dy = y1 - y0;
+    px = x0;
+    py = y0;
+    if (dx > 0.0f) {
+        dw = dx + 10.0f * scale;
+        px -= num;
+    } else {
+        px += dx - num;
+        dw = -dx + 10.0f * scale;
+    }
+    if (dy > 0.0f) {
+        dh = dy + 10.0f * scale;
+        py -= num;
+    } else {
+        py += dy - num;
+        dh = -dy + 10.0f * scale;
+    }
+    nx = npc->position.x;
+    ny = npc->position.y;
+    nw = (float)npc->width;
+    nh = (float)npc->height;
+    if (nx + nw <= px || nx >= px + dw || ny + nh <= py || ny >= py + dh)
+        return 0;
+    return 1;
 }
 
 static int npc_type_ok(int32_t type)
@@ -92,6 +196,9 @@ static int32_t npc_to_banner(int32_t id)
 
 static int combat_supported_proj(int32_t type)
 {
+    /* tape-e3 copper shortsword stab 938 (aiStyle 161). */
+    if (tr_projectile_style161_supported_type(type))
+        return 1;
     return type == 1 || type == 2 || type == 3;
 }
 
@@ -1060,6 +1167,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
         return TR_TICK_OK;
     }
+    /* tape-e3 copper shortsword 938. StatusNPC type list has no 802/938-945
+     * arm; meleeEnchant/frostBurn/magmaStone already fail-closed above. */
+    if (tr_projectile_style161_supported_type(proj->type))
+        return TR_TICK_OK;
     if (proj->type != 1 && proj->type != 3)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
@@ -1399,9 +1510,11 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             npc->position.y -= npc->net_offset.y;
             continue;
         }
-        if (!(npc->no_tile_collide || !proj->owner_hit_check)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented ownerHitCheck Projectile.cs 10370");
+        if (!(npc->no_tile_collide || !proj->owner_hit_check
+              || can_hit_with_melee_weapon(sim, proj, npc))) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            continue;
         }
 
         nx = tr_f32_to_i32(npc->position.x);
@@ -1410,7 +1523,15 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Colliding type 414 Projectile.cs 10372");
         }
-        if (!rect_intersects(hx, hy, hw, hh, nx, ny, npc->width, npc->height)) {
+        if (proj_is_rapier(proj->type)) {
+            int hit = colliding_rapier(proj, npc);
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (!rect_intersects(hx, hy, hw, hh, nx, ny, npc->width,
+                                    npc->height)) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
             continue;

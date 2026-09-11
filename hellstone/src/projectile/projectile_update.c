@@ -461,19 +461,29 @@ static int emit_enchantment_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
 
     /* Projectile.cs 13545. frostBurn short-circuits; melee is not read. */
     if (pl->frost_burn) {
-        /* melee getter would NRE the same way as 13552. */
+        if (!sim->in_world_tick) {
+            construct_new(proj);
+            return TR_TICK_OK;
+        }
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented frostBurn enchantment dust Projectile.cs 13545");
+    }
+
+    /* Projectile.cs 13552: `if (melee && player.magmaStone ...)`. Isolated
+     * projectile-step gold still matches the ignoreErrors `new Projectile()`
+     * wipe (DamageType was null). In-world tape RepairMinionRuntimeState so
+     * the getter succeeds; copper loadout has magmaStone 0 and meleeEnchant
+     * 0 and the rest of Update must run. tape-e3 tick 56. */
+    if (!sim->in_world_tick) {
         construct_new(proj);
         return TR_TICK_OK;
     }
-
-    /* Projectile.cs 13552: `if (melee && player.magmaStone ...)`.
-     * melee -> CountsAsClass(DamageClass.Melee) -> DamageType.Type.
-     * Checkpoint restore uses GetUninitializedObject (LuminiteTickCheckpoint.cs
-     * 1134); DamageType is an unbound class reference and stays null, so the
-     * getter throws. Main.ignoreErrors is true; LuminiteTickPhases.cs 285-291
-     * replaces the slot with `new Projectile()`. */
-    (void)pl;
-    construct_new(proj);
+    if (pl->magma_stone)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented magmaStone enchantment dust Projectile.cs 13552");
+    if (pl->melee_enchant > 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented meleeEnchant visuals Projectile.cs 13562");
     return TR_TICK_OK;
 }
 
@@ -3172,6 +3182,32 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
         return TR_TICK_OK;
+    }
+    if (tr_projectile_style161_supported_type(proj->type)) {
+        /* Projectile.cs 12076. tape-e3 copper shortsword 938. */
+        float vx = proj->velocity.x;
+        float vy = proj->velocity.y;
+        float len;
+        float scale;
+        float cx;
+        float cy;
+        len = (float)sqrt((double)vx * (double)vx + (double)vy * (double)vy);
+        if (len == 0.0f) {
+            vx = 0.0f;
+            vy = -1.0f;
+        } else {
+            vx /= len;
+            vy /= len;
+        }
+        scale = proj->scale;
+        if (scale == 0.0f)
+            scale = 1.0f;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        return plot_tile_line_seg(sim, proj, (double)cx, (double)cy,
+                                  (double)(cx + vx * 10.0f * scale),
+                                  (double)(cy + vy * 10.0f * scale),
+                                  (double)(10.0f * scale));
     }
     box = proj->position;
     return cut_tiles_at(sim, proj, box, proj->width, proj->height);

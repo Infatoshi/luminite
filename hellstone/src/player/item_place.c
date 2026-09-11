@@ -559,10 +559,13 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED SlopeTile above Player.cs:33431");
     }
-    /* KillGrassForSolids Player.cs 33437. */
+    /* KillGrassForSolids Player.cs 33437. tape-e3 dirt place tick 506. */
     if (type_solid(sim, it->create_tile)) {
         for (x = tx - 1; x <= tx + 1; x++) {
             for (y = ty - 1; y <= ty + 1; y++) {
+                int32_t k;
+                int32_t l;
+                int flag;
                 if (!tile_in(sim, x, y) || !tile_active(sim, x, y))
                     continue;
                 t = (int32_t)tile_type(sim, x, y);
@@ -571,8 +574,23 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 if (t != 2 && t != 23 && t != 60 && t != 70 && t != 109
                     && t != 199 && t != 477 && t != 492 && t != 633)
                     continue;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED KillGrassForSolids Player.cs:33445");
+                flag = 1;
+                for (k = x - 1; k <= x + 1; k++) {
+                    for (l = y - 1; l <= y + 1; l++) {
+                        /* WorldGen.SolidTile WorldGen.cs 51917. */
+                        if (!tile_in(sim, k, l) || !tile_nactive(sim, k, l)
+                            || !type_solid(sim, (int32_t)tile_type(sim, k, l))
+                            || type_solid_top(sim, (int32_t)tile_type(sim, k, l))
+                            || tile_half(sim, k, l)
+                            || tile_slope(sim, k, l) != 0)
+                            flag = 0;
+                    }
+                }
+                if (flag) {
+                    rc = tr_tick_kill_tile_fail(sim, x, y);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
         }
     }

@@ -1,0 +1,28 @@
+# Type E tape-e3 gate (play-1024 slime combat / mine / place).
+# Included from tick.mk. Does not edit hellstone/Makefile.
+
+TAPE_E3_CONF_DIR := tick/confs/tape-e3
+TAPE_E3_CONFS := $(sort $(wildcard $(TAPE_E3_CONF_DIR)/*.conf))
+TAPE_E3_TAPE_CONFS := $(filter-out $(TAPE_E3_CONF_DIR)/play-1024.conf,$(TAPE_E3_CONFS))
+
+.PHONY: tick-accept-tape-e3 tick-tape-e3
+
+tick-tape-e3: $(TICK_TAPE)
+	@if [ ! -f tick/confs/tape-e3/play-1024.conf ]; then echo "FAIL no tape-e3 play-1024 conf"; exit 2; fi
+	@here=`pwd`; \
+	c=tick/confs/tape-e3/play-1024.conf; \
+	case "$$c" in /*) abs="$$c" ;; *) abs="$$here/$$c" ;; esac; \
+	echo "tick-tape-fast $$abs"; \
+	$(TICK_TAPE) --conf "$$abs" || exit 1; \
+	echo "PASS tick-tape-e3"
+
+tick-accept-tape-e3: $(TICK_ACCEPT) tick-tape-e3
+	@if [ -z "$(TAPE_E3_CONFS)" ]; then echo "FAIL no tape-e3 confs"; exit 2; fi
+	@here=`pwd`; \
+	for c in $(TAPE_E3_CONFS); do \
+		case "$$c" in *play-1024.conf) continue ;; esac; \
+		case "$$c" in /*) abs="$$c" ;; *) abs="$$here/$$c" ;; esac; \
+		echo "tick-accept-fast $$abs"; \
+		$(TICK_ACCEPT) --conf "$$abs" || exit 1; \
+	done
+	@echo "PASS tick-accept-tape-e3"

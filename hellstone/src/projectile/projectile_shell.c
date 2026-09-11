@@ -326,12 +326,11 @@ int tr_projectile_find_oldest(const tr_tick_sim_t *sim)
     num = 9999999;
     if (!sim)
         return result;
-    n = sim->projectile_count;
-    if (n > TR_PROJ_POOL)
-        n = TR_PROJ_POOL;
+    /* Projectile.cs 9126-9137. Always scan the 1000 live slots. */
+    n = TR_PROJ_POOL;
     if (n > TR_TICK_SIM_PROJECTILE_CAP)
         n = TR_TICK_SIM_PROJECTILE_CAP;
-    for (i = 0; i < TR_PROJ_POOL && i < n; i++) {
+    for (i = 0; i < n; i++) {
         const tr_tick_projectile_t *p = &sim->projectiles[i];
         if (!p->net_important && p->time_left < num) {
             result = i;

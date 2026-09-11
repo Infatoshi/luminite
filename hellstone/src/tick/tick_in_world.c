@@ -162,6 +162,7 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
 
     if (!sim)
         return TR_TICK_ERR_ARG;
+    sim->in_world_tick = 1;
 
     /* UpdateParticleSystems skipped under TerraRL_Headless; tick oracle does
      * not set that flag, but the method is presentation. tileSolid[379] is
@@ -219,48 +220,54 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
                     v = 1.0f;
                 p->storm_shader_obstruction = v;
             }
-            /* Player.ResetEffects Player.cs:15517. extraAccessory is false. */
-            p->extra_accessory_slots = 0;
-            /* Player.UpdateImmunity Player.cs:16041. */
-            if (p->immune) {
-                p->immune_time--;
-                if (p->immune_time <= 0) {
-                    p->immune = 0;
-                    p->immune_no_blink = 0;
-                }
-                if (p->immune_no_blink)
-                    p->immune_alpha = 0;
-                else {
-                    p->immune_alpha += p->immune_alpha_direction * 50;
-                    if (p->immune_alpha <= 50)
-                        p->immune_alpha_direction = 1;
-                    else if (p->immune_alpha >= 205)
-                        p->immune_alpha_direction = -1;
-                }
-            } else {
-                p->immune_alpha = 0;
-            }
-            {
-                int32_t hi;
-                for (hi = 0; hi < 5; hi++) {
-                    if (p->hurt_cooldowns[hi] > 0)
-                        p->hurt_cooldowns[hi]--;
-                }
-            }
-            /* Player.cs 21244-21254. */
-            if (p->petal_timer > 0)
-                p->petal_timer--;
-            if (p->shadow_dodge_timer > 0)
-                p->shadow_dodge_timer--;
-            if (p->bone_glove_timer > 0)
-                p->bone_glove_timer--;
-            if (p->crystal_leaf_cooldown > 0)
-                p->crystal_leaf_cooldown--;
-            /* Player.cs 21262-21264. */
-            p->potion_delay_time = sim->world.item_potion_delay;
-            p->restoration_delay_time = sim->world.item_restoration_delay;
-            p->mushroom_delay_time = sim->world.item_mushroom_delay;
+            /* lastChest is Player.cs 21187, before the 21230 abort. */
             p->last_chest = p->chest;
+            /* Player.ResetEffects / UpdateImmunity / 21244-21264 run after
+             * UpdateNearbyInteractibleProjectilesList. Aimed tapes abort
+             * there; idle e0 tapes continue. */
+            if (!sim->player_update_abort) {
+                /* Player.ResetEffects Player.cs:15517. extraAccessory is false. */
+                p->extra_accessory_slots = 0;
+                /* Player.UpdateImmunity Player.cs:16041. */
+                if (p->immune) {
+                    p->immune_time--;
+                    if (p->immune_time <= 0) {
+                        p->immune = 0;
+                        p->immune_no_blink = 0;
+                    }
+                    if (p->immune_no_blink)
+                        p->immune_alpha = 0;
+                    else {
+                        p->immune_alpha += p->immune_alpha_direction * 50;
+                        if (p->immune_alpha <= 50)
+                            p->immune_alpha_direction = 1;
+                        else if (p->immune_alpha >= 205)
+                            p->immune_alpha_direction = -1;
+                    }
+                } else {
+                    p->immune_alpha = 0;
+                }
+                {
+                    int32_t hi;
+                    for (hi = 0; hi < 5; hi++) {
+                        if (p->hurt_cooldowns[hi] > 0)
+                            p->hurt_cooldowns[hi]--;
+                    }
+                }
+                /* Player.cs 21244-21254. */
+                if (p->petal_timer > 0)
+                    p->petal_timer--;
+                if (p->shadow_dodge_timer > 0)
+                    p->shadow_dodge_timer--;
+                if (p->bone_glove_timer > 0)
+                    p->bone_glove_timer--;
+                if (p->crystal_leaf_cooldown > 0)
+                    p->crystal_leaf_cooldown--;
+                /* Player.cs 21262-21264. */
+                p->potion_delay_time = sim->world.item_potion_delay;
+                p->restoration_delay_time = sim->world.item_restoration_delay;
+                p->mushroom_delay_time = sim->world.item_mushroom_delay;
+            }
         }
     }
 
@@ -394,5 +401,28 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
 
     /* Chest.UpdateChestFrames: closed chests with frameCounter 0 are a no-op.
      * cameraLerp / renderers are presentation. */
+
+    /* tape-e3: Player.Update aborts at Player.cs:21230. ItemCheck (35545)
+     * and GrabItems (28725) run after DoUpdateInWorld in
+     * LuminiteTickTape.RunTicks. Skip ItemCheck when idle so e0 music_dist
+     * stays 0. */
+    {
+        int32_t slot = sim->world.my_player;
+        if (slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP) {
+            tr_tick_player_t *p = &sim->players[slot];
+            if (p->active) {
+                if (p->control_use_item || p->item_animation > 0
+                    || sim->world.mouse_x != 0 || sim->world.mouse_y != 0) {
+                    rc = tr_tick_player_item_check(sim, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                rc = tr_tick_player_grab_items(sim, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     return TR_TICK_OK;
 }

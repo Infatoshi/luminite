@@ -104,6 +104,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * come through style 10. Overlap with ai_style_010.c. */
     if (tr_projectile_style10_supported_type(type))
         return 1;
+    /* tape-e3 copper shortsword 3507 fires CopperShortswordStab (938). */
+    if (tr_projectile_style161_supported_type(type))
+        return 1;
     return tr_projectile_style4_supported_type(type);
 }
 
@@ -316,13 +319,14 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                                 "unimplemented NewProjectile type=%d Projectile.cs 9159",
                                 (int)type);
 
-    n = sim->projectile_count;
-    if (n > 1000)
-        n = 1000;
+    /* Projectile.cs 9164-9173. Scan the 1000 live slots even when the
+     * checkpoint prefix count is 0 (inactive slots stay zeroed). tape-e3
+     * shortsword spawn was landing on dummy slot 1000 and never Updating. */
+    n = 1000;
     if (n > TR_TICK_SIM_PROJECTILE_CAP)
         n = TR_TICK_SIM_PROJECTILE_CAP;
     num = 1000;
-    for (i = 0; i < 1000 && i < n; i++) {
+    for (i = 0; i < n; i++) {
         if (!sim->projectiles[i].active) {
             num = i;
             break;
@@ -336,9 +340,25 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         sim->projectile_count = num + 1;
 
     proj = &sim->projectiles[num];
-    rc = apply_set_defaults(sim, proj, type);
-    if (rc != TR_TICK_OK)
-        return rc;
+    {
+        /* SetDefaults does not assign direction, oldDirection, oldPosition,
+         * or oldVelocity. Projectile.cs 630-670. Reuse keeps the previous
+         * slot values; a fresh slot uses Entity.direction = 1. tape-e3
+         * tick 128. */
+        int32_t saved_dir = proj->direction;
+        int32_t saved_old_dir = proj->old_direction;
+        tr_tick_vec2_t saved_old_pos = proj->old_position;
+        tr_tick_vec2_t saved_old_vel = proj->old_velocity;
+        rc = apply_set_defaults(sim, proj, type);
+        if (rc != TR_TICK_OK)
+            return rc;
+        proj->direction = saved_dir;
+        if (proj->direction == 0)
+            proj->direction = 1;
+        proj->old_direction = saved_old_dir;
+        proj->old_position = saved_old_pos;
+        proj->old_velocity = saved_old_vel;
+    }
     proj->position.x = x - (float)proj->width * 0.5f;
     proj->position.y = y - (float)proj->height * 0.5f;
     proj->owner = owner;

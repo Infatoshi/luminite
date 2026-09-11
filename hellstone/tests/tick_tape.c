@@ -1148,6 +1148,47 @@ int main(int argc, char **argv)
     sim->world.wave_quality = 0;
     sim->world.use_heat_distortion = 0;
     sim->world.use_storm_effects = 0;
+    /* Aimed tapes (non-zero mouse) match PinTickIdentity setting
+     * releaseUseItem true. Idle e0 tapes keep the restored 0. */
+    {
+        int32_t ai;
+        int aimed = 0;
+        for (ai = 0; ai < run_ticks; ai++) {
+            if (actions[ai].mouse_x != 0 || actions[ai].mouse_y != 0) {
+                aimed = 1;
+                break;
+            }
+        }
+        if (aimed) {
+            int32_t pi;
+            int32_t fi;
+            sim->player_update_abort = 1;
+            /* LuminiteTickTape.PinTickIdentity LuminiteTickTape.cs:269.
+             * releaseUseItem true on every slot. */
+            for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP;
+                 pi++)
+                sim->players[pi].release_use_item = 1;
+            /* LuminiteTickTape.PinTickIdentity LuminiteTickTape.cs:259.
+             * Null the interact list so Player.Update still aborts at
+             * 21230. Idle e0 gold keeps the restored List. Also set
+             * releaseUseItem on every serialized slot. */
+            for (pi = 0; pi < ck.players.count; pi++) {
+                tr_ck_value_t *obj = &ck.players.objects[pi];
+                if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                    continue;
+                for (fi = 0; fi < obj->n; fi++) {
+                    if (!obj->u.object.names[fi])
+                        continue;
+                    if (strcmp(obj->u.object.names[fi],
+                               "_projectilesToInteractWith") == 0)
+                        obj->u.object.fields[fi].kind = TR_CK_KIND_NULL;
+                    if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                        && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL)
+                        obj->u.object.fields[fi].b = 1;
+                }
+            }
+        }
+    }
 
     for (t = 0; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];

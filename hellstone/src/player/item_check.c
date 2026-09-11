@@ -1489,11 +1489,33 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
 
-    /* ReuseDelayAndAnimationStart Player.cs 35650. */
+    /* ReuseDelayAndAnimationStart Player.cs 35650. SmartSelectLookup
+     * Player.cs 14802. tape-e3: selectedItem != 58, controlTorch 0,
+     * Dpad/Circular radials unbound (SelectedItem -1), nonTorch -1. */
     if (p->item_animation == 0 && p->reuse_delay == 0
-        && (!p->control_use_item || p->select_item_on_next_use))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SmartSelectLookup Player.cs:35653");
+        && (!p->control_use_item || p->select_item_on_next_use)) {
+        int32_t old_select;
+
+        p->select_item_on_next_use = 0;
+        old_select = p->selected_item;
+        if (p->selected_item != 58) {
+            if (p->mouse_interface)
+                p->control_torch = 0;
+            if (p->control_torch && p->item_animation == 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED SmartSelectLookup controlTorch Player.cs:14812");
+            /* DpadRadial.SelectedItem / CircularRadial.SelectedItem are -1. */
+            if (p->non_torch > -1 && p->item_animation == 0) {
+                p->selected_item = p->non_torch;
+                p->non_torch = -1;
+            }
+        }
+        if (p->selected_item != old_select) {
+            p->release_use_item = 1;
+            p->item_time = 0;
+            p->item_time_max = 0;
+        }
+    }
     if (p->mount.active)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_HandleMount Player.cs:43294");
@@ -1663,7 +1685,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->last_visualized_selected_item = *item;
         }
         if (item->stack <= 0 && p->item_animation == 0)
-            memset(item, 0, sizeof(*item));
+            tr_item_construct_new(item);
         if (p->selected_item == 58 && p->item_animation != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED mouseItem clone Player.cs:36188");

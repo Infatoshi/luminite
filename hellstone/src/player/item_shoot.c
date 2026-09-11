@@ -484,11 +484,12 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     proj_to_shoot = sitem->shoot;
     speed = sitem->shoot_speed;
     if (sitem->type != 39 && sitem->type != 96 && sitem->type != 739) {
-        /* melee inverseMeleeSpeed and throwing velocity cap. */
+        /* melee inverseMeleeSpeed and throwing velocity cap. Player.cs 39268.
+         * inverseMeleeSpeed is 1 after ResetDamageClassData with no melee
+         * speed accessories. tape-e3 copper shortsword 3507 / proj 938. */
         if (tr_item_defaults_damage_class_type_id((uint32_t)sitem->type) == 1
             && !tr_proj_sets_no_melee_speed_velocity_scaling(proj_to_shoot))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED melee shootSpeed Player.cs:39268");
+            speed = speed / 1.0f;
         if (tr_item_defaults_damage_class_type_id((uint32_t)sitem->type) == 5)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED throwing shootSpeed Player.cs:39272");
@@ -622,14 +623,21 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         (double)(num2 * (float)p->direction))
             - p->full_rotation;
     }
-    if (sitem->use_style == 13)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED useStyle 13 Player.cs:39525");
+    if (sitem->use_style == 13) {
+        /* Player.cs 39525. NetMessage.SendData 13/41 is a no-op at netMode 0.
+         * tape-e3 copper shortsword 3507. */
+        p->item_rotation = (float)atan2((double)(num3 * (float)p->direction),
+                                        (double)(num2 * (float)p->direction))
+            - p->full_rotation;
+    }
     /* CombinedHooks.Shoot is true. DirtBallShoot skips type 17. */
     if (proj_to_shoot == 76)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Shoot harp 76 Player.cs:39549");
-    if (sitem->type != 39 && sitem->type != 96 && sitem->type != 739)
+    /* Default NewProjectile Player.cs 40874. Types 39/96/739 are the shoot-lane
+     * bows; 3507 is the tape-e3 copper shortsword (proj 938, aiStyle 161). */
+    if (sitem->type != 39 && sitem->type != 96 && sitem->type != 739
+        && sitem->type != 3507)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
                                 (int)sitem->type);
