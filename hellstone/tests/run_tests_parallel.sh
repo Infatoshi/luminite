@@ -444,6 +444,7 @@ cases=(
     "proj_style156|hellstone|proj_style156_test"
     "proj_style158|hellstone|proj_style158_test"
     "proj_style159|hellstone|proj_style159_test"
+    "proj_style160|hellstone|proj_style160_test"
     "proj_style149|hellstone|proj_style149_test"
     "proj_style145|hellstone|proj_style145_test"
     "proj_style155|hellstone|proj_style155_test"

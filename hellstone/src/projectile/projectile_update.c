@@ -345,6 +345,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_148(sim, proj);
     if (proj->ai_style == 159)
         return tr_projectile_ai_style_159(sim, proj);
+    if (proj->ai_style == 160)
+        return tr_projectile_ai_style_160(sim, proj);
     if (proj->ai_style == 153)
         return tr_projectile_ai_style_153(sim, proj);
     if (proj->ai_style == 149)
@@ -2341,6 +2343,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
 
+    } else if (tr_projectile_style160_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57042. Kites have no Kill visual body.
+         * SoundEngine is skipped under Main.dedServ. */
+
     } else if (tr_projectile_style153_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-733 Kill visual body. */
 
@@ -2637,6 +2643,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style147_supported_type(proj->type)
                    && !tr_projectile_style148_supported_type(proj->type)
                    && !tr_projectile_style159_supported_type(proj->type)
+                   && !tr_projectile_style160_supported_type(proj->type)
                    && !tr_projectile_style153_supported_type(proj->type)
                    && !tr_projectile_style149_supported_type(proj->type)
                    && !tr_projectile_style189_supported_type(proj->type)
@@ -3309,6 +3316,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int flag = 0;
     int override_width = -1;
     int override_height = -1;
+    float hitbox_frac_x = 0.5f;
+    float hitbox_frac_y = 0.5f;
     int flag2 = 0;
     int flag4 = 0;
     int flag5 = 0;
@@ -3396,6 +3405,37 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->decides_manual_fall_through)
             flag6 = proj->should_fall_through ? 1 : 0;
 
+        /* Projectile.cs 13737-13764. Kite collide boxes and hitboxCenterFrac
+         * (0.75, 0.75). Separate ifs, not the else-if chain at 13766. */
+        if (proj->type == 771 || proj->type == 822 || proj->type == 823
+            || proj->type == 843 || proj->type == 846 || proj->type == 845
+            || proj->type == 852) {
+            override_width = proj->width;
+            override_height = 34;
+            hitbox_frac_x = 0.75f;
+            hitbox_frac_y = 0.75f;
+        }
+        if (proj->type == 824 || proj->type == 839 || proj->type == 840
+            || proj->type == 850 || proj->type == 853) {
+            override_width = proj->width;
+            override_height = 58;
+            hitbox_frac_x = 0.75f;
+            hitbox_frac_y = 0.75f;
+        }
+        if (proj->type == 826 || proj->type == 830 || proj->type == 838) {
+            override_width = proj->width;
+            override_height = 38;
+            hitbox_frac_x = 0.75f;
+            hitbox_frac_y = 0.75f;
+        }
+        if (proj->type == 828 || proj->type == 829 || proj->type == 827
+            || proj->type == 844) {
+            override_width = proj->width;
+            override_height = 22;
+            hitbox_frac_x = 0.75f;
+            hitbox_frac_y = 0.75f;
+        }
+
         /* Projectile.cs 13766-13836. Collision hitbox override. */
         if (proj->ai_style == 29 || proj->type == 28 || proj->ai_style == 49
             || proj->type == 906 || proj->type == 903 || proj->type == 904
@@ -3476,12 +3516,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
         num2 = (override_width != -1) ? override_width : proj->width;
         num3 = (override_height != -1) ? override_height : proj->height;
-        /* hitboxCenterFrac default (0.5, 0.5) => vector2 == position when
-         * override equals width/height. Type 3 uses a smaller box. */
+        /* hitboxCenterFrac default (0.5, 0.5); kites use (0.75, 0.75).
+         * Projectile.cs 13855-13863. Type 3 uses a smaller box. */
         vector2.x = proj->position.x + (float)proj->width * 0.5f
-            - (float)num2 * 0.5f;
+            - (float)num2 * hitbox_frac_x;
         vector2.y = proj->position.y + (float)proj->height * 0.5f
-            - (float)num3 * 0.5f;
+            - (float)num3 * hitbox_frac_y;
         if (proj->type == 688 || proj->type == 689 || proj->type == 690) {
             /* Center - (num2, num3) * (0.5, 1). Projectile.cs 13785 / 13895. */
             vector2.x = proj->position.x + (float)(proj->width / 2)
@@ -3713,9 +3753,10 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if ((proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))
-                       || proj->type == 820) {
-                /* Projectile.cs 14427: pets and type 820 (Chum) skip default
-                 * OnTileCollide Kill. Velocity is already clipped. */
+                       || proj->type == 820 || proj->ai_style == 160) {
+                /* Projectile.cs 14427: pets, type 820 (Chum), and kites
+                 * (aiStyle 160) skip default OnTileCollide Kill. Velocity
+                 * is already clipped. */
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {

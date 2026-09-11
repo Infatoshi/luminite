@@ -856,6 +856,14 @@ int tr_projectile_ai_style_139(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_ai_style_159(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /*
+ * VanillaAI dispatch for aiStyle 160 (ProjAIStyleID.Kite).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=160
+ * method=AI_160_Kites. Projectile.cs 28714-28716 and body 34469-34649.
+ * This lane names kites 766-771, 822-824, 826-830, 838-840, 843-846,
+ * 850, 852-853.
+ */
+int tr_projectile_ai_style_160(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/*
  * VanillaAI dispatch for aiStyle 149 (ProjAIStyleID.GolfBall).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=149
  * method=AI_149_GolfBall. Projectile.cs 28680-28682 and body 15160-15195.
