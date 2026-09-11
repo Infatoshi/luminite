@@ -1930,3 +1930,76 @@ Disk. /home ranged 90G to 162G free. Freed by idle build dirs, scenario
 archives and hardlink dedupe; lanes held at two to six plus one
 integrator. The Mac slept 13:55 to 00:58 MDT and Anvil finished the wave
 43 promote, the wave 44 gates, integ-w45 and the weather lane on its own.
+
+## 2026-09-11 (evening): waves 45 and 46 promoted, first gameplay tape exact, wave 47 integrating
+
+Promotions. Wave 45 landed as e06ca93 (17 commits over b8ad1ac: pressure
+plates, town NPC attacks, hardmode start, hurt modifiers, accessory prefix
+benefits, strike modifiers, money and banner drops, buckets and cut
+tiles, plus the integrator's fixes: NPCtoBanner via the tables, Guide
+shooting frames, zombie death gore, CheckCanUse makeNPC via
+NPC.CanReleaseNPCs). Wave 46 landed as 05efa53 (12 commits over e06ca93:
+remaining Player.AddBuff arms with sticky KillTile and suffocate,
+Projectile.CutTiles and Kill tile arms, remaining Item.UpdateItem arms and
+the shimmer splash, NPC.UpdateNPC shell residues, remaining ItemCheck
+melee hit arms, UpdateWeather lightning, storm, wind and clouds with the
+Traveling Merchant and tax collector hooks; and the unify commits that
+route AddBuff through debuffs.c, projectile Kill drops through item_new.c,
+melee StatusToNPC through npc/buffs.c, NPC SwitchTiles through wiring.c,
+and restore the KillTile DropBait switch default). Both scripted gate runs
+were clean (348 and 353 lane targets, tapes, step confs, rewrite check,
+test suite, worldgen fast/exact/prefix) and both promotes passed the
+canonical test suite before the push. Mac and gamer are at 05efa53.
+
+First gameplay tape. tape-e3 captured play-1024 (1024 ticks in the
+scenario-slime world: walk, jump, kill the slimes with the copper
+shortsword, pick up the gel and coins, mine a column of dirt and stone,
+place the dirt back; checkpoint every 64, digest every tick) and the
+native runner replays it exactly, after porting the shortsword projectile
+938 path (Player.cs 39268, 39525, 40874), rapier Colliding and
+CanHitWithMeleeWeapon, CutTiles PlotTileLine, TryPoundingTile,
+KillGrassForSolids, the last-dirt construct and the 1000-slot
+NewProjectile scan. It ran at 6.2 ticks per second. tape-e3-perf
+profiled it: simulation about 1 s, the per-tick SHA-256 of the 252 MB
+collections blob 100 s, the per-tick slot store 50 s. A 16-way fork
+copy-on-write hash, dirty-slot store, splice skip and cached world bind
+pointers bring it to 17.9 ticks per second (57 s) with byte-identical
+digests, and idle-4096 to 2.7 s from 4.1 s. The 2.5 s budget is not
+reachable while every tick hashes the whole blob, so tape-e3-thin is
+recapturing the same tape with a digest every 32 ticks (play-1024-d32)
+as the default tick-tape-e3 target, keeping the per-tick gold as
+tick-tape-e3-dense.
+
+Wave 47 integrating. integ-w47 branches at the wave 46 candidate and
+stacks twelve lanes (NPC find frame per-type styles, fishing bobber AI
+style 61, item pickup specials with the void vault, boss night spawn
+rolls, buff DOTs, invasion start and end flags, NPC water collision and
+conveyor belts, projectile styles 160 and 73/92/117/144, remaining
+KillTile drop tables, teleport visuals, projectile SwitchTiles) plus four
+unify commits (bobber FishingCheck onto fishing.c, projectile SwitchTiles
+onto pressure_plate.c, DropBait player_for_tile restored, Guide FindFrame
+through the town helper); its own serial gate loop is past 246 of about
+362 lane targets. Queued for wave 48: tape-e3 and tape-e3-perf
+(80d0a2bab), projectile style 0 (fa9a28647: the six spawnable types share
+an empty AI body; type 0 cannot spawn). Running: tape-e3-thin, a bundle
+lane for projectile styles 66, 88, 102, 106, 108 and 112.
+
+Harness. Strip patches 0062 to 0065 carry the lanes' LuminiteTick*.cs
+edits (NPC shell, melee, weather, void vault, boss and invasion keys,
+teleport keys, and the tape harness change that injects ItemCheck and
+GrabItems after DoUpdateInWorld, pins _projectilesToInteractWith and
+releaseUseItem, and adds Tape.cs to the identity hash, so
+tick_source_sha256 is now nine files, 4da61a97 at the play-1024
+capture). A fresh empty-tree replay of 0040 through 0065 reproduces the
+live files byte for byte.
+
+Incidents. A first pass of the tape chain archiver would have packed the
+tape-e2-v1 save and store directories; it was killed mid-run, the
+partial archive removed with the directory intact, and the script now
+skips save, store, schema-v3 and tape files (it then freed 17G of
+unreferenced chain and probe captures). The wave 44 autopromote line-3
+bug did not recur: the derivation note is followed for every wave.
+
+Disk. /home ranged 49G to 99G free. The six unreferenced tape-e3 smoke
+captures (16G) are archived; idle build dirs, scenario archives and
+hardlink dedupe as before. Lanes held at one to six plus one integrator.
