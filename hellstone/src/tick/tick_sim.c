@@ -833,28 +833,39 @@ static int load_world(tr_tick_sim_t *sim)
     tr_ck_section_t *sec;
     if (!sim->ck) return TR_TICK_ERR_ARG;
     sec = &sim->ck->bin_section[0];
+    if (k_tick_sim_world_bind_count > TR_TICK_SIM_WORLD_BOUND)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "world bind wider than layout");
     for (i = 0; i < k_tick_sim_world_bind_count; i++) {
         const tr_tick_sim_bind_row_t *row = &k_tick_sim_world_bind[i];
         tr_ck_field_t *f = find_field_mut(sec, row->name);
         if (!f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing bound field %s", row->name);
+        sim->world_bind_fp[i] = f;
         if (bind_in(sim, &sim->world, row, &f->value) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot bind %s", row->name);
     }
+    sim->world_proj_id_fp = pack_fp64(sim->world.projectile_identity,
+                                      sizeof(sim->world.projectile_identity));
+    sim->world_proj_id_fp_ready = 1;
     return TR_TICK_OK;
 }
 
 static int store_world(tr_tick_sim_t *sim)
 {
     int i;
-    tr_ck_section_t *sec;
     if (!sim->ck) return TR_TICK_ERR_ARG;
-    sec = &sim->ck->bin_section[0];
     for (i = 0; i < k_tick_sim_world_bind_count; i++) {
         const tr_tick_sim_bind_row_t *row = &k_tick_sim_world_bind[i];
-        tr_ck_field_t *f = find_field_mut(sec, row->name);
+        tr_ck_field_t *f = sim->world_bind_fp[i];
         if (!f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing bound field %s", row->name);
+        if (row->name && strcmp(row->name, "Main.projectileIdentity") == 0) {
+            uint64_t fp = pack_fp64(sim->world.projectile_identity,
+                                    sizeof(sim->world.projectile_identity));
+            if (sim->world_proj_id_fp_ready && fp == sim->world_proj_id_fp)
+                continue;
+            sim->world_proj_id_fp = fp;
+        }
         if (bind_out(sim, &sim->world, row, &f->value) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot store %s", row->name);
     }
@@ -958,13 +969,20 @@ static int load_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count
 }
 
 static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t count,
-                        const void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow)
+                        const void *base, size_t stride, const tr_tick_sim_bind_row_t *rows, int nrow,
+                        const uint8_t *only_dirty, int32_t only_dirty_n)
 {
     int32_t i;
     int j;
     for (i = 0; i < count; i++) {
-        tr_ck_value_t *obj = &objects[i];
-        const void *slot = (const char *)base + (size_t)i * stride;
+        tr_ck_value_t *obj;
+        const void *slot;
+        if (only_dirty) {
+            if (i >= only_dirty_n || !only_dirty[i])
+                continue;
+        }
+        obj = &objects[i];
+        slot = (const char *)base + (size_t)i * stride;
         if (obj->kind != TR_CK_KIND_OBJECT) continue;
         for (j = 0; j < nrow; j++) {
             const tr_tick_sim_bind_row_t *row = &rows[j];
@@ -1003,7 +1021,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
                 if (v->kind == TR_CK_KIND_ARRAY) {
                     int rc = store_layout(sim, v->u.seq.items, v->n,
                                           (const char *)slot + row->offset, sizeof(tr_tick_item_t),
-                                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                                          k_tick_sim_item_bind, k_tick_sim_item_bind_count,
+                                          NULL, 0);
                     if (rc != TR_TICK_OK)
                         return rc;
                     continue;
@@ -1011,7 +1030,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
                 if (v->kind == TR_CK_KIND_OBJECT) {
                     int rc = store_layout(sim, v, 1,
                                           (const char *)slot + row->offset, sizeof(tr_tick_item_t),
-                                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                                          k_tick_sim_item_bind, k_tick_sim_item_bind_count,
+                                          NULL, 0);
                     if (rc != TR_TICK_OK)
                         return rc;
                     continue;
@@ -1092,7 +1112,7 @@ int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick
     if (obj->kind != TR_CK_KIND_OBJECT)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "store item: not an object");
     return store_layout(sim, obj, 1, it, sizeof(*it),
-                        k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                        k_tick_sim_item_bind, k_tick_sim_item_bind_count, NULL, 0);
 }
 
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
@@ -1119,33 +1139,77 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
     if (store_urand(&gr->value, &sim->gen_rand.u) != 0) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot write WorldGen._genRand");
     }
+    pack_fp_mark(sim, checkpoint);
+    {
+        int32_t si;
+        int32_t sn;
+        sn = sim->player_count;
+        if (sn > TR_TICK_SIM_PLAYER_CAP) sn = TR_TICK_SIM_PLAYER_CAP;
+        if (sn > (int32_t)sizeof(checkpoint->player_slot_dirty))
+            sn = (int32_t)sizeof(checkpoint->player_slot_dirty);
+        for (si = 0; si < sn; si++) {
+            if (sim->players[si].active)
+                checkpoint->player_slot_dirty[si] = 1;
+        }
+        sn = sim->npc_count;
+        if (sn > TR_TICK_SIM_NPC_CAP) sn = TR_TICK_SIM_NPC_CAP;
+        if (sn > (int32_t)sizeof(checkpoint->npc_slot_dirty))
+            sn = (int32_t)sizeof(checkpoint->npc_slot_dirty);
+        for (si = 0; si < sn; si++) {
+            if (sim->npcs[si].active)
+                checkpoint->npc_slot_dirty[si] = 1;
+        }
+        sn = sim->projectile_count;
+        if (sn > TR_TICK_SIM_PROJECTILE_CAP) sn = TR_TICK_SIM_PROJECTILE_CAP;
+        if (sn > (int32_t)sizeof(checkpoint->proj_slot_dirty))
+            sn = (int32_t)sizeof(checkpoint->proj_slot_dirty);
+        for (si = 0; si < sn; si++) {
+            if (sim->projectiles[si].active)
+                checkpoint->proj_slot_dirty[si] = 1;
+        }
+        sn = sim->item_count;
+        if (sn > TR_TICK_SIM_ITEM_CAP) sn = TR_TICK_SIM_ITEM_CAP;
+        if (sn > (int32_t)sizeof(checkpoint->item_slot_dirty))
+            sn = (int32_t)sizeof(checkpoint->item_slot_dirty);
+        for (si = 0; si < sn; si++) {
+            if (sim->items[si].active)
+                checkpoint->item_slot_dirty[si] = 1;
+        }
+    }
     rc = store_world(sim);
     if (rc != TR_TICK_OK) return rc;
     if (checkpoint->players.objects) {
         rc = store_layout(sim, checkpoint->players.objects, sim->player_count,
                           sim->players, sizeof(sim->players[0]),
-                          k_tick_sim_player_bind, k_tick_sim_player_bind_count);
+                          k_tick_sim_player_bind, k_tick_sim_player_bind_count,
+                          checkpoint->player_slot_dirty,
+                          (int32_t)sizeof(checkpoint->player_slot_dirty));
         if (rc != TR_TICK_OK) return rc;
     }
     if (checkpoint->npcs.objects) {
         rc = store_layout(sim, checkpoint->npcs.objects, sim->npc_count,
                           sim->npcs, sizeof(sim->npcs[0]),
-                          k_tick_sim_npc_bind, k_tick_sim_npc_bind_count);
+                          k_tick_sim_npc_bind, k_tick_sim_npc_bind_count,
+                          checkpoint->npc_slot_dirty,
+                          (int32_t)sizeof(checkpoint->npc_slot_dirty));
         if (rc != TR_TICK_OK) return rc;
     }
     if (checkpoint->projectiles.objects) {
         rc = store_layout(sim, checkpoint->projectiles.objects, sim->projectile_count,
                           sim->projectiles, sizeof(sim->projectiles[0]),
-                          k_tick_sim_proj_bind, k_tick_sim_proj_bind_count);
+                          k_tick_sim_proj_bind, k_tick_sim_proj_bind_count,
+                          checkpoint->proj_slot_dirty,
+                          (int32_t)sizeof(checkpoint->proj_slot_dirty));
         if (rc != TR_TICK_OK) return rc;
     }
     if (checkpoint->items.objects) {
         rc = store_layout(sim, checkpoint->items.objects, sim->item_count,
                           sim->items, sizeof(sim->items[0]),
-                          k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                          k_tick_sim_item_bind, k_tick_sim_item_bind_count,
+                          checkpoint->item_slot_dirty,
+                          (int32_t)sizeof(checkpoint->item_slot_dirty));
         if (rc != TR_TICK_OK) return rc;
     }
-    pack_fp_mark(sim, checkpoint);
     return TR_TICK_OK;
 }
 
@@ -1197,5 +1261,5 @@ int tr_tick_sim_store_item_object(tr_tick_sim_t *sim, const tr_tick_item_t *src,
     if (obj->kind != TR_CK_KIND_OBJECT)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "item object is not an object");
     return store_layout(sim, obj, 1, src, sizeof(*src),
-                        k_tick_sim_item_bind, k_tick_sim_item_bind_count);
+                        k_tick_sim_item_bind, k_tick_sim_item_bind_count, NULL, 0);
 }

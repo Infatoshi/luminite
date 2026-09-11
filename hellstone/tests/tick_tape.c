@@ -5,8 +5,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
+#include <sys/prctl.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
+#include <unistd.h>
+
+#include <openssl/crypto.h>
 
 #include "terraria/tick_driver.h"
 #include "terraria/tick_profile.h"
@@ -1031,6 +1037,171 @@ static void compare_oracle_checkpoint(const char *tick_dir,
     free(mem);
 }
 
+enum { COL_HASH_JOBS = 16 };
+enum { COL_HASH_FORK = 1 }; /* COW snapshot of pack_retain for parallel SHA-256 */
+
+typedef struct {
+    pid_t pid;
+    int fd;
+    int32_t tick;
+    char want[65];
+    uint8_t section_digest[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN];
+    int live;
+} col_hash_job;
+
+static col_hash_job g_col_jobs[COL_HASH_JOBS];
+static int g_col_njobs;
+static int g_col_hash_fail;
+
+static int col_hash_root_hex(uint8_t sec[TR_CK_SECTION_COUNT][TR_CK_DIGEST_LEN],
+                             const uint8_t col[TR_CK_DIGEST_LEN], char hex[65])
+{
+    uint8_t cat[TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN];
+    uint8_t root[TR_CK_DIGEST_LEN];
+    int i;
+    for (i = 0; i < TR_CK_SECTION_COUNT; i++) {
+        const uint8_t *src = (i == TR_TICK_SEC_COLLECTIONS) ? col : sec[i];
+        memcpy(cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN, src, TR_CK_DIGEST_LEN);
+    }
+    tr_ck_sha256(cat, sizeof(cat), root);
+    tr_ck_hex32(root, hex);
+    return 0;
+}
+
+static int col_hash_collect_one(col_hash_job *j, char *got_hex, size_t hex_cap)
+{
+    uint8_t col[TR_CK_DIGEST_LEN];
+    ssize_t n;
+    int st;
+    if (!j || !j->live)
+        return -1;
+    n = read(j->fd, col, sizeof(col));
+    close(j->fd);
+    j->fd = -1;
+    if (waitpid(j->pid, &st, 0) != j->pid)
+        st = 0;
+    j->live = 0;
+    g_col_njobs--;
+    if (n != (ssize_t)sizeof(col) || !WIFEXITED(st) || WEXITSTATUS(st) != 0)
+        return -1;
+    col_hash_root_hex(j->section_digest, col, got_hex);
+    (void)hex_cap;
+    return 0;
+}
+
+static int col_hash_drain_cmp(FILE *err)
+{
+    int i;
+    for (i = 0; i < COL_HASH_JOBS; i++) {
+        char got[65];
+        col_hash_job *j = &g_col_jobs[i];
+        if (!j->live)
+            continue;
+        if (col_hash_collect_one(j, got, sizeof(got)) != 0) {
+            fprintf(err, "FAIL tick=%d collections-hash child\n", (int)j->tick);
+            return -1;
+        }
+        if (j->want[0] && strcmp(got, j->want) != 0) {
+            fprintf(err, "FAIL tick=%d digest expected=%s actual=%s\n",
+                    (int)j->tick, j->want, got);
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static void col_hash_drain_hook(void)
+{
+    if (col_hash_drain_cmp(stderr) != 0)
+        g_col_hash_fail = 1;
+}
+
+static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *want,
+                           FILE *err)
+{
+    int i;
+    int p[2];
+    pid_t pid;
+    col_hash_job *j = NULL;
+
+    if (!COL_HASH_FORK) {
+        uint8_t col[TR_CK_DIGEST_LEN];
+        char got[65];
+        if (tr_tick_checkpoint_hash_collections(ck, col) != TR_CK_OK)
+            return -1;
+        col_hash_root_hex(ck->section_digest, col, got);
+        if (want && strcmp(got, want) != 0) {
+            fprintf(err, "FAIL tick=%d digest expected=%s actual=%s\n",
+                    (int)tick, want, got);
+            return -1;
+        }
+        return 0;
+    }
+
+    if (g_col_njobs >= COL_HASH_JOBS) {
+        int oldest = -1;
+        int32_t ot = 0x7fffffff;
+        char got[65];
+        for (i = 0; i < COL_HASH_JOBS; i++) {
+            if (g_col_jobs[i].live && g_col_jobs[i].tick < ot) {
+                ot = g_col_jobs[i].tick;
+                oldest = i;
+            }
+        }
+        if (oldest < 0)
+            return -1;
+        if (col_hash_collect_one(&g_col_jobs[oldest], got, sizeof(got)) != 0) {
+            fprintf(err, "FAIL tick=%d collections-hash child\n",
+                    (int)g_col_jobs[oldest].tick);
+            return -1;
+        }
+        if (g_col_jobs[oldest].want[0] && strcmp(got, g_col_jobs[oldest].want) != 0) {
+            fprintf(err, "FAIL tick=%d digest expected=%s actual=%s\n",
+                    (int)g_col_jobs[oldest].tick, g_col_jobs[oldest].want, got);
+            return -1;
+        }
+        j = &g_col_jobs[oldest];
+    } else {
+        for (i = 0; i < COL_HASH_JOBS; i++) {
+            if (!g_col_jobs[i].live) {
+                j = &g_col_jobs[i];
+                break;
+            }
+        }
+    }
+    if (!j)
+        return -1;
+    if (pipe(p) != 0)
+        return -1;
+    pid = fork();
+    if (pid < 0) {
+        close(p[0]);
+        close(p[1]);
+        return -1;
+    }
+    if (pid == 0) {
+        uint8_t d[TR_CK_DIGEST_LEN];
+        close(p[0]);
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        tr_ck_sha256(ck->pack_retain, ck->pack_retain_n, d);
+        if (write(p[1], d, sizeof(d)) != (ssize_t)sizeof(d))
+            _exit(1);
+        _exit(0);
+    }
+    close(p[1]);
+    j->pid = pid;
+    j->fd = p[0];
+    j->tick = tick;
+    j->live = 1;
+    if (want)
+        memcpy(j->want, want, 65);
+    else
+        j->want[0] = 0;
+    memcpy(j->section_digest, ck->section_digest, sizeof(j->section_digest));
+    g_col_njobs++;
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     tape_cfg cfg;
@@ -1054,6 +1225,8 @@ int main(int argc, char **argv)
     rc = parse_args(&cfg, argc, argv, stderr);
     if (rc != TR_TICK_TAPE_OK)
         return rc;
+    OPENSSL_init_crypto(OPENSSL_INIT_ATFORK, NULL);
+    tr_tick_set_col_shift_hook(col_hash_drain_hook);
     if (join2(json_path, sizeof(json_path), cfg.tape_dir, "tape.json") != 0) {
         fprintf(stderr, "path too long\n");
         return TR_TICK_TAPE_CONFIG;
@@ -1281,6 +1454,8 @@ int main(int argc, char **argv)
                 goto fail;
             }
             err[0] = 0;
+            if (col_hash_drain_cmp(stderr) != 0)
+                goto fail;
             rc = tr_tick_checkpoint_recompute_root(&ck, &arena, err,
                                                    sizeof(err));
             if (rc != TR_CK_OK) {
@@ -1328,13 +1503,34 @@ int main(int argc, char **argv)
             }
             err[0] = 0;
             tprof_begin(TPROF_DIGEST);
-            rc = tr_tick_checkpoint_recompute_root(&ck, &arena, err,
-                                                   sizeof(err));
-            tprof_end(TPROF_DIGEST);
-            if (rc != TR_CK_OK) {
-                fprintf(stderr, "FAIL tick=%d digest rc=%d %s\n",
-                        (int)tick_number, rc, err);
-                goto fail;
+            if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
+                if (col_hash_drain_cmp(stderr) != 0)
+                    goto fail;
+                rc = tr_tick_checkpoint_recompute_root(&ck, &arena, err,
+                                                       sizeof(err));
+                tprof_end(TPROF_DIGEST);
+                if (rc != TR_CK_OK) {
+                    fprintf(stderr, "FAIL tick=%d digest rc=%d %s\n",
+                            (int)tick_number, rc, err);
+                    goto fail;
+                }
+            } else {
+                rc = tr_tick_checkpoint_prepare_digest(&ck, &arena, err,
+                                                       sizeof(err));
+                if (rc != TR_CK_OK) {
+                    tprof_end(TPROF_DIGEST);
+                    fprintf(stderr, "FAIL tick=%d digest rc=%d %s\n",
+                            (int)tick_number, rc, err);
+                    goto fail;
+                }
+                if (g_col_hash_fail || col_hash_submit(&ck, tick_number, rec->digest, stderr) != 0) {
+                    tprof_end(TPROF_DIGEST);
+                    fprintf(stderr, "FAIL tick=%d collections-hash submit\n",
+                            (int)tick_number);
+                    goto fail;
+                }
+                tprof_end(TPROF_DIGEST);
+                continue;
             }
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
                 char store[TR_TICK_TAPE_PATH];
@@ -1394,6 +1590,8 @@ int main(int argc, char **argv)
             }
         }
     }
+    if (col_hash_drain_cmp(stderr) != 0)
+        goto fail;
 
     elapsed = wall_seconds() - t0;
     tprof_dump(stderr);
@@ -1420,6 +1618,17 @@ int main(int argc, char **argv)
     return TR_TICK_TAPE_OK;
 
 fail:
+    {
+        int ji;
+        for (ji = 0; ji < COL_HASH_JOBS; ji++) {
+            if (!g_col_jobs[ji].live)
+                continue;
+            close(g_col_jobs[ji].fd);
+            (void)waitpid(g_col_jobs[ji].pid, NULL, 0);
+            g_col_jobs[ji].live = 0;
+        }
+        g_col_njobs = 0;
+    }
     elapsed = wall_seconds() - t0;
     fprintf(stderr, "tape_wall_s=%.4f\n", elapsed);
     tr_tick_checkpoint_release(&ck);

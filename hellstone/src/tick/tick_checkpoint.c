@@ -15,6 +15,19 @@ enum { TR_TICK_MAX_DEPTH = 64 };
 enum { TR_TICK_MAX_ARRAY = 16 * 1024 * 1024 };
 enum { TR_TICK_KIND_SLOT = 30 };
 
+static void (*g_col_shift_hook)(void);
+
+void tr_tick_set_col_shift_hook(void (*fn)(void))
+{
+    g_col_shift_hook = fn;
+}
+
+static void col_before_shift(void)
+{
+    if (g_col_shift_hook)
+        g_col_shift_hook();
+}
+
 static const char *const k_section_names[TR_CK_SECTION_COUNT] = {
     "identity",
     "tiles",
@@ -128,6 +141,11 @@ void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck)
     free(ck->pack_scratch);
     ck->pack_scratch = NULL;
     ck->pack_scratch_n = 0;
+    free(ck->col_sha_mids);
+    ck->col_sha_mids = NULL;
+    ck->col_sha_nmid = 0;
+    ck->col_sha_ready_n = 0;
+    ck->col_digest_valid = 0;
 }
 
 size_t tr_tick_entity_index(int32_t slot, int32_t count)
@@ -3205,11 +3223,19 @@ static int collections_splice_slot(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
     at = ck->col_slot_off[field][slot];
     old_n = ck->col_slot_len[field][slot];
     delta = (int64_t)n - (int64_t)old_n;
+    ck->col_splice_any = 1;
+    ck->col_digest_valid = 0;
+    if (at < ck->col_splice_min_off)
+        ck->col_splice_min_off = at;
     if (delta > 0) {
+        col_before_shift();
         if (collections_grow(ctx, ck, ck->pack_retain_n + (size_t)delta) != TR_CK_OK)
             return ctx->err_code;
     }
     if (delta != 0) {
+        col_before_shift();
+        ck->col_splice_shifted = 1;
+        ck->col_sha_ready_n = 0;
         tail = ck->pack_retain_n - (at + old_n);
         memmove(ck->pack_retain + at + n, ck->pack_retain + at + old_n, tail);
         ck->pack_retain_n = (size_t)((int64_t)ck->pack_retain_n + delta);
@@ -3295,11 +3321,19 @@ static int collections_replace_payload(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
     at = ck->col_payload_off[field];
     old_n = ck->col_payload_len[field];
     delta = (int64_t)n - (int64_t)old_n;
+    ck->col_splice_any = 1;
+    ck->col_digest_valid = 0;
+    if (at < ck->col_splice_min_off)
+        ck->col_splice_min_off = at;
     if (delta > 0) {
+        col_before_shift();
         if (collections_grow(ctx, ck, ck->pack_retain_n + (size_t)delta) != TR_CK_OK)
             return ctx->err_code;
     }
     if (delta != 0) {
+        col_before_shift();
+        ck->col_splice_shifted = 1;
+        ck->col_sha_ready_n = 0;
         tail = ck->pack_retain_n - (at + old_n);
         memmove(ck->pack_retain + at + n, ck->pack_retain + at + old_n, tail);
         ck->pack_retain_n = (size_t)((int64_t)ck->pack_retain_n + delta);
@@ -3344,6 +3378,9 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     tr_ck_section_t *sec;
     if (!ck->pack_retain_ready || !ck->col_idx_ready)
         return fail(ctx, TR_CK_ERR_ARG, "collections retain not ready");
+    ck->col_splice_any = 0;
+    ck->col_splice_shifted = 0;
+    ck->col_splice_min_off = (size_t)-1;
     sec = &ck->bin_section[3];
     for (f = 0; f < ck->col_nfields; f++) {
         int8_t pool = ck->col_pool[f];
@@ -3405,14 +3442,64 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
     return TR_CK_OK;
 }
 
-int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
+int tr_tick_checkpoint_collections_changed(const tr_tick_checkpoint_t *ck)
+{
+    return ck && ck->col_splice_any;
+}
+
+int tr_tick_checkpoint_hash_collections(tr_tick_checkpoint_t *ck,
+                                        uint8_t digest[TR_CK_DIGEST_LEN])
+{
+    size_t n;
+
+    if (!ck || !digest || !ck->pack_retain)
+        return TR_CK_ERR_ARG;
+    n = ck->pack_retain_n;
+    if (ck->col_digest_valid && !ck->col_splice_any) {
+        memcpy(digest, ck->col_digest, TR_CK_DIGEST_LEN);
+        return TR_CK_OK;
+    }
+    tprof_begin(TPROF_DIGEST_HASH);
+    tr_ck_sha256(ck->pack_retain, n, digest);
+    tprof_end(TPROF_DIGEST_HASH);
+    memcpy(ck->col_digest, digest, TR_CK_DIGEST_LEN);
+    ck->col_digest_valid = 1;
+    return TR_CK_OK;
+}
+
+int tr_tick_checkpoint_finish_root(tr_tick_checkpoint_t *ck,
+                                   const uint8_t col_digest[TR_CK_DIGEST_LEN])
+{
+    int i;
+    uint8_t root_cat[TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN];
+    tr_ck_section_t *sec;
+
+    if (!ck || !col_digest)
+        return TR_CK_ERR_ARG;
+    memcpy(ck->section_digest[TR_TICK_SEC_COLLECTIONS], col_digest, TR_CK_DIGEST_LEN);
+    tr_ck_hex32(col_digest, ck->section_hex[TR_TICK_SEC_COLLECTIONS]);
+    sec = &ck->bin_section[TR_TICK_SEC_COLLECTIONS - 2];
+    memcpy(sec->digest, col_digest, TR_CK_DIGEST_LEN);
+    tr_ck_hex32(col_digest, sec->digest_hex);
+    if (ck->pack_retain) {
+        sec->bytes = ck->pack_retain;
+        sec->size = ck->pack_retain_n;
+    }
+    for (i = 0; i < TR_CK_SECTION_COUNT; i++)
+        memcpy(root_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN,
+               ck->section_digest[i], TR_CK_DIGEST_LEN);
+    tr_ck_sha256(root_cat, sizeof(root_cat), ck->root);
+    tr_ck_hex32(ck->root, ck->root_hex);
+    return TR_CK_OK;
+}
+
+int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
                                       tr_ck_arena_t *arena,
                                       char *err,
                                       size_t err_cap)
 {
     int i;
     uint8_t got[TR_CK_DIGEST_LEN];
-    uint8_t root_cat[TR_CK_SECTION_COUNT * TR_CK_DIGEST_LEN];
     char local_err[256];
     uint8_t *cat = NULL;
 
@@ -3427,7 +3514,6 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
 
     if (ck->world_owned && ck->chunks && ck->chunk_count > 0
         && ck->world.tile_type) {
-        /* Re-hash dirty 64x64 chunks; clean slots keep the cached hash. */
         size_t cat_n = (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN;
         cat = ck->chunk_digest_cat;
         if (!cat) {
@@ -3478,13 +3564,6 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
                 rc_pack = collections_splice_dirty(&pctx, ck);
             tprof_end(TPROF_DIGEST_PACK);
             if (rc_pack == TR_CK_OK) {
-                tprof_begin(TPROF_DIGEST_HASH);
-                tr_ck_sha256(ck->pack_retain, ck->pack_retain_n, got);
-                tprof_end(TPROF_DIGEST_HASH);
-                memcpy(ck->section_digest[sec_id], got, TR_CK_DIGEST_LEN);
-                tr_ck_hex32(got, ck->section_hex[sec_id]);
-                memcpy(sec->digest, got, TR_CK_DIGEST_LEN);
-                tr_ck_hex32(got, sec->digest_hex);
                 sec->bytes = ck->pack_retain;
                 sec->size = ck->pack_retain_n;
                 continue;
@@ -3504,11 +3583,23 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
         tr_ck_hex32(got, sec->digest_hex);
     }
     tprof_end(TPROF_DIGEST_SECTIONS);
-
-    for (i = 0; i < TR_CK_SECTION_COUNT; i++)
-        memcpy(root_cat + (size_t)i * (size_t)TR_CK_DIGEST_LEN,
-               ck->section_digest[i], TR_CK_DIGEST_LEN);
-    tr_ck_sha256(root_cat, sizeof(root_cat), ck->root);
-    tr_ck_hex32(ck->root, ck->root_hex);
     return TR_CK_OK;
+}
+
+int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
+                                      tr_ck_arena_t *arena,
+                                      char *err,
+                                      size_t err_cap)
+{
+    uint8_t col[TR_CK_DIGEST_LEN];
+    int rc = tr_tick_checkpoint_prepare_digest(ck, arena, err, err_cap);
+    if (rc != TR_CK_OK)
+        return rc;
+    rc = tr_tick_checkpoint_hash_collections(ck, col);
+    if (rc != TR_CK_OK) {
+        if (err && err_cap)
+            snprintf(err, err_cap, "collections sha256 failed");
+        return rc;
+    }
+    return tr_tick_checkpoint_finish_root(ck, col);
 }

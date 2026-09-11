@@ -192,6 +192,14 @@ typedef struct tr_tick_checkpoint {
     uint8_t npc_slot_dirty[201];
     uint8_t proj_slot_dirty[1001];
     uint8_t item_slot_dirty[401];
+    int col_splice_any;
+    int col_splice_shifted;
+    size_t col_splice_min_off;
+    uint8_t col_digest[TR_CK_DIGEST_LEN];
+    int col_digest_valid;
+    void *col_sha_mids;
+    int32_t col_sha_nmid;
+    size_t col_sha_ready_n;
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
@@ -264,6 +272,24 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
                                       tr_ck_arena_t *arena,
                                       char *err,
                                       size_t err_cap);
+
+/* Drain COW collection-hash children before pack_retain is memmoved. */
+void tr_tick_set_col_shift_hook(void (*fn)(void));
+
+/* Tiles + collections splice + non-collections section hashes. Does not
+ * SHA-256 pack_retain. */
+int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
+                                      tr_ck_arena_t *arena,
+                                      char *err,
+                                      size_t err_cap);
+
+int tr_tick_checkpoint_hash_collections(tr_tick_checkpoint_t *ck,
+                                        uint8_t digest[TR_CK_DIGEST_LEN]);
+
+int tr_tick_checkpoint_finish_root(tr_tick_checkpoint_t *ck,
+                                   const uint8_t col_digest[TR_CK_DIGEST_LEN]);
+
+int tr_tick_checkpoint_collections_changed(const tr_tick_checkpoint_t *ck);
 
 /* Mark the 64x64 tile chunk that contains (x, y) dirty so the next
  * recompute_root re-hashes only changed chunks. */

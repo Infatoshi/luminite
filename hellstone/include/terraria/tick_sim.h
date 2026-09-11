@@ -80,6 +80,9 @@ typedef struct tr_tick_sim {
      * Player.Update aborts at 21230. Skip ResetEffects writes that
      * only run after that site. */
     int player_update_abort;
+    tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
+    uint64_t world_proj_id_fp;
+    int world_proj_id_fp_ready;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
