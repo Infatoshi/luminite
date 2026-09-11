@@ -4,6 +4,15 @@
 #include "terraria/tick_sim.h"
 
 /*
+ * VanillaAI dispatch for aiStyle 0 (no AI body).
+ * Census / projectile_defaults.c types 0, 457, 458, 832, 874, 924, 925.
+ * Projectile.VanillaAI (Projectile.cs 16716-28822) has no `aiStyle == 0`
+ * arm; the if/else chain starts at 1 and ends at 195. Type 0 is None and
+ * cannot spawn. Unknown types fail closed.
+ */
+int tr_projectile_ai_style_000(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 10 (falling sand / dungeon debris).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=10
  * method=AI_010. Projectile.cs 18120-18122 and body 41243-41434.

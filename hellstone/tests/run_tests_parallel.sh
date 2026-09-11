@@ -352,6 +352,7 @@ cases=(
     "projectile_shell|hellstone|projectile_shell_test"
     "projectile_hostile_hit|hellstone|projectile_hostile_hit_test"
     "projectile_kill_tiles|hellstone|projectile_kill_tiles_test"
+    "proj_style0|hellstone|proj_style0_test"
     "proj_style1|hellstone|proj_style1_test"
     "proj_style2|hellstone|proj_style2_test"
     "proj_style3|hellstone|proj_style3_test"
