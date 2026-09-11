@@ -10,6 +10,7 @@
 #include "terraria/world/time_events.h"
 #include "terraria/world/boss_night_spawn.h"
 #include "terraria/world/meteor.h"
+#include "terraria/world/invasion_start.h"
 
 #include "world_update_priv.h"
 
@@ -531,29 +532,7 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
     }
     if (sim->world.snow_moon || sim->world.pumpkin_moon || sim->world.dd2_event_ongoing)
         return TR_TICK_OK;
-    if (sim->world.world_gen_shadow_orb_smashed) {
-        if (!sim->world.npc_downed_goblins) {
-            if (tr_rng_next_max(&sim->main_rand, 3, 56777u) == 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented UpdateTime_StartDay StartInvasion goblins Main.cs:56778");
-            }
-        } else if ((sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 60, 56780u) == 0)
-                   || (!sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 30, 56780u) == 0)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateTime_StartDay StartInvasion Main.cs:56780");
-        }
-    }
-    if (sim->world.invasion_type == 0 && sim->world.hard_mode
-        && sim->world.world_gen_altar_count > 0) {
-        int hit;
-        if (sim->world.npc_downed_pirates)
-            hit = tr_rng_next_max(&sim->main_rand, 60, 56785u) == 0;
-        else
-            hit = tr_rng_next_max(&sim->main_rand, 30, 56785u) == 0;
-        if (hit) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateTime_StartDay pirate invasion Main.cs:56785");
-        }
-    }
+    rc = tr_tick_update_time_start_day_invasions(sim);
+    if (rc != TR_TICK_OK) return rc;
     return TR_TICK_OK;
 }

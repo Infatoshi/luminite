@@ -5,6 +5,7 @@
 
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
+#include "terraria/world/invasion_start.h"
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/tick_profile.h"
@@ -563,6 +564,7 @@ int tr_tick_phase_world(tr_tick_sim_t *sim)
 int tr_tick_phase_invasion(tr_tick_sim_t *sim)
 {
     double num;
+    int rc;
 
     if (!sim || !sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "invasion phase has no sim");
@@ -581,18 +583,11 @@ int tr_tick_phase_invasion(tr_tick_sim_t *sim)
             if (!sim->world.npc_downed_goblins)
                 sim->world.lantern_night_next_night_is_lantern_night = 1;
             sim->world.npc_downed_goblins = 1;
-        } else if (sim->world.invasion_type == 2) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED frost invasion end Main.cs:%d",
-                                    55875);
-        } else if (sim->world.invasion_type == 3) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED pirate invasion end Main.cs:%d",
-                                    55879);
-        } else if (sim->world.invasion_type == 4) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED martian invasion end Main.cs:%d",
-                                    55883);
+        } else if (sim->world.invasion_type == 2
+                   || sim->world.invasion_type == 3
+                   || sim->world.invasion_type == 4) {
+            rc = tr_tick_invasion_apply_size_zero_flag(sim);
+            if (rc != TR_TICK_OK) return rc;
         }
         sim->world.invasion_type = 0;
         sim->world.invasion_delay = 0;
