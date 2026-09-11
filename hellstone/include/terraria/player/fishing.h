@@ -13,6 +13,7 @@ int tr_player_fishing_bobber_on_tile_collide(tr_tick_sim_t *sim,
                                              tr_tick_projectile_t *proj,
                                              tr_tick_vec2_t last_velocity);
 int tr_player_fishing_bobber_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_player_fishing_check(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_player_fishing_item_check_bobbers(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                          int can_use, int *out);
 int tr_player_fishing_hack_hold_styles(tr_tick_sim_t *sim, tr_tick_player_t *p,

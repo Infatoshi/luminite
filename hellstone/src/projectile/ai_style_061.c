@@ -15,6 +15,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/player/fishing.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
@@ -90,13 +91,6 @@ static uint8_t tile_liquid_at(const tr_world_t *w, int32_t x, int32_t y)
     if (!tile_in_world(w, x, y) || !w->liquid)
         return 0;
     return w->liquid[tr_tile_id(w, x, y)].amount;
-}
-
-static int tile_liquid_type(const tr_world_t *w, int32_t x, int32_t y)
-{
-    if (!tile_in_world(w, x, y) || !w->liquid)
-        return 0;
-    return (int)(w->liquid[tr_tile_id(w, x, y)].flags & TR_LIQUID_TYPE_MASK);
 }
 
 static int tile_active_at(const tr_world_t *w, int32_t x, int32_t y)
@@ -336,157 +330,12 @@ static void get_fishing_pond_width(const tr_tick_sim_t *sim, int32_t x, int32_t 
     }
 }
 
-static int get_fishing_pond_state(tr_tick_sim_t *sim, int32_t x, int32_t y,
-                                  int *in_lava, int *in_honey,
-                                  int32_t *num_waters, int32_t *chum_count)
-{
-    /* Projectile.GetFishingPondState. Projectile.cs 15937-15963.
-     * ChumBucketProjectileHelper is unbound; GetChumsInLocation is 0 when
-     * no type-820 chum has been recorded. Active chum 820 stays fail-closed. */
-    const tr_world_t *w = &sim->ck->world;
-    int32_t min_x;
-    int32_t max_x;
-    int32_t i;
-    int32_t p;
-
-    *in_lava = 0;
-    *in_honey = 0;
-    *num_waters = 0;
-    *chum_count = 0;
-    for (p = 0; p < sim->projectile_count && p < 1000; p++) {
-        tr_tick_projectile_t *other = &sim->projectiles[p];
-        if (other->active && other->type == 820 && other->time_left > 60)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented GetChumsInLocation Projectile.cs 15957");
-    }
-    get_fishing_pond_width(sim, x, y, &min_x, &max_x);
-    for (i = min_x; i <= max_x; i++) {
-        int32_t num = y;
-        while (tile_in_world(w, i, num) && tile_liquid_at(w, i, num) > 0
-               && !worldgen_solid_tile(sim, i, num)
-               && num < sim->world.max_tiles_y - 10) {
-            (*num_waters)++;
-            num++;
-            if (tile_in_world(w, i, num)) {
-                int lt = tile_liquid_type(w, i, num);
-                if (lt == 1)
-                    *in_lava = 1;
-                else if (lt == 2)
-                    *in_honey = 1;
-            }
-        }
-    }
-    if (*in_honey)
-        *num_waters = (int32_t)((double)(*num_waters) * 1.5);
-    return TR_TICK_OK;
-}
-
 static int fishing_check(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                          tr_tick_player_t *player)
 {
-    /* Projectile.FishingCheck. Projectile.cs 15272-15447.
-     * Catch-table arms stay fail-closed. Overlap with wave-42 fishing catch. */
-    fishing_cond_t cond;
-    int32_t fx;
-    int32_t fy;
-    int in_lava = 0;
-    int in_honey = 0;
-    int32_t water_tiles = 0;
-    int32_t chums = 0;
-    int32_t fishing_level;
-    int32_t water_needed;
-    float atmo;
-    float water_quality;
-    float num;
-    int32_t num2;
-    int rc;
-    char buf[64];
-
-    if (player->wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FishingCheck owner wet Projectile.cs 15275");
-    }
-    fx = tr_f32_to_i32(center_x(proj) / 16.0f);
-    fy = tr_f32_to_i32(center_y(proj) / 16.0f);
-    rc = get_fishing_pond_state(sim, fx, fy, &in_lava, &in_honey,
-                                &water_tiles, &chums);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (sim->world.not_the_bees_world) {
-        if (tr_rng_next_max(&sim->main_rand, 2, 15282u) == 0)
-            in_honey = 0;
-    }
-    if (water_tiles < 75) {
-        return intern_fishing_text(sim, player, "Not Enough Water!");
-    }
-    rc = get_fishing_conditions(sim, player, &cond);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (cond.bait_item_type == 2673) {
-        rc = intern_fishing_text(sim, player, "Warning!");
-        if (rc != TR_TICK_OK)
-            return rc;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FishingCheck truffle worm Projectile.cs 15292");
-    }
-    fishing_level = cond.final_level;
-    if (fishing_level == 0)
-        return TR_TICK_OK;
-    if (chums > 0)
-        fishing_level += 11;
-    if (chums > 1)
-        fishing_level += 6;
-    if (chums > 2)
-        fishing_level += 3;
-    {
-        int n = snprintf(buf, sizeof(buf), "%d Fishing Power", (int)fishing_level);
-        if (n < 0 || n >= (int)sizeof(buf))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "FishingPower format Projectile.cs 15317");
-        rc = intern_fishing_text(sim, player, buf);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    water_needed = 300;
-    num = (float)sim->world.max_tiles_x / 4200.0f;
-    num *= num;
-    atmo = (float)((double)(proj->position.y / 16.0f - (60.0f + 10.0f * num))
-                   / (sim->world.world_surface / 6.0));
-    if ((double)atmo < 0.25)
-        atmo = 0.25f;
-    if (atmo > 1.0f)
-        atmo = 1.0f;
-    water_needed = tr_f32_to_i32((float)water_needed * atmo);
-    water_quality = (float)water_tiles / (float)water_needed;
-    if (water_quality < 1.0f)
-        fishing_level = tr_f32_to_i32((float)fishing_level * water_quality);
-    water_quality = 1.0f - water_quality;
-    if (water_tiles < water_needed) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GameUI.FullFishingPower Projectile.cs 15335");
-    }
-    if (player->luck < 0.0f) {
-        if ((float)tr_rng_next_double(&sim->main_rand, 15338u) < (0.0f - player->luck)) {
-            fishing_level = tr_f64_to_i32(
-                (double)fishing_level
-                * (0.9 - tr_rng_next_double(&sim->main_rand, 15339u) * 0.3));
-        }
-    } else if ((float)tr_rng_next_double(&sim->main_rand, 15341u) < player->luck) {
-        fishing_level = tr_f64_to_i32(
-            (double)fishing_level
-            * (1.1 + tr_rng_next_double(&sim->main_rand, 15342u) * 0.3));
-    }
-    num2 = (fishing_level + 75) / 2;
-    if (tr_rng_next_max(&sim->main_rand, 100, 15346u) > num2)
-        return TR_TICK_OK;
-    if (sim->world.remix_world) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FishingCheck remix height Projectile.cs 15350");
-    }
-    /* heightLevel is assigned with no RNG on the standard path. The next
-     * arm is the catch table. Wave-42 fishing catch owns those rolls. */
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented FishingCheck_RollDropLevels Projectile.cs 15381");
+    /* FishingCheck through RollDropLevels lives in fishing.c. */
+    (void)player;
+    return tr_player_fishing_check(sim, proj);
 }
 
 static int reduce_remaining_chums(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

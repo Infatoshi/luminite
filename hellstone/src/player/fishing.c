@@ -12,6 +12,7 @@
 #include "terraria/player/fishing.h"
 
 #include "terraria/item/item.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -679,7 +680,7 @@ static int roll_item_drop_forest(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
     return TR_TICK_OK;
 }
 
-static int fishing_check(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+int tr_player_fishing_check(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *pl;
     tr_fishing_attempt_t fisher;
@@ -879,13 +880,8 @@ int tr_player_fishing_bobber_on_tile_collide(tr_tick_sim_t *sim,
                                              tr_tick_projectile_t *proj,
                                              tr_tick_vec2_t last_velocity)
 {
-    /* Projectile.cs 15015-15020. */
-    (void)sim;
-    if (proj->velocity.x != last_velocity.x)
-        proj->velocity.x = last_velocity.x * -0.3f;
-    if (proj->velocity.y != last_velocity.y && last_velocity.y > 1.0f)
-        proj->velocity.y = last_velocity.y * -0.3f;
-    return TR_TICK_OK;
+    /* Projectile.cs 15015-15020. Owned by ai_style_061.c. */
+    return tr_projectile_ai_style_061_on_tile_collide(sim, proj, last_velocity);
 }
 
 int tr_player_fishing_bobber_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -1077,7 +1073,7 @@ int tr_player_fishing_bobber_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->local_ai[1] += 60.0f;
         if (proj->local_ai[1] > 660.0f) {
             proj->local_ai[1] = 0.0f;
-            rc = fishing_check(sim, proj);
+            rc = tr_player_fishing_check(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
