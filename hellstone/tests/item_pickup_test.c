@@ -25,6 +25,13 @@ int main(void)
     check(!tr_item_is_a_coin(23), "gel is not coin");
     check(!tr_item_is_a_coin(40), "arrow is not coin");
     check(tr_item_sets_is_apickup(58), "heart is pickup");
+    check(tr_item_sets_is_apickup(184), "star is pickup");
+    check(tr_item_sets_is_apickup(3453), "nebula is pickup");
+    check(!tr_item_sets_is_apickup(4143), "mana clover is not IsAPickup");
+    check(tr_item_sets_nebula_pickup(3453), "3453 nebula");
+    check(tr_item_sets_nebula_pickup(3454), "3454 nebula");
+    check(tr_item_sets_nebula_pickup(3455), "3455 nebula");
+    check(!tr_item_sets_nebula_pickup(58), "heart not nebula");
     check(!tr_item_sets_is_apickup(23), "gel is not pickup");
     check(!tr_item_sets_is_apickup(71), "coin is not pickup");
     check(tr_item_defaults_ammo(40u) > 0, "wooden arrow ammo");

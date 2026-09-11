@@ -1521,6 +1521,7 @@ static const tr_tick_sim_bind_row_t k_tick_sim_player_bind[] = {
     {8, TSB_BOOL, 0, 1, 134, TSB_OFF_PLAYER(ballista_panic), "ballistaPanic", NULL},
     {8, TSB_I32, 0, 1, 135, TSB_OFF_PLAYER(balloon), "balloon", NULL},
     {8, TSB_I32, 0, 1, 136, TSB_OFF_PLAYER(balloon_front), "balloonFront", NULL},
+    {8, TSB_OBJECT_ARRAY, 11, 40, 140, TSB_OFF_PLAYER(bank4_item), "bank4", "item"},
     {8, TSB_I32, 0, 1, 141, TSB_OFF_PLAYER(bartender_quest_log), "bartenderQuestLog", NULL},
     {8, TSB_F32, 0, 1, 142, TSB_OFF_PLAYER(basilisk_charge), "basiliskCharge", NULL},
     {8, TSB_BOOL, 0, 1, 143, TSB_OFF_PLAYER(bats_of_light), "batsOfLight", NULL},
@@ -2957,7 +2958,6 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "bank", "class reference not flattened"},
     {"Terraria.Player", "bank2", "class reference not flattened"},
     {"Terraria.Player", "bank3", "class reference not flattened"},
-    {"Terraria.Player", "bank4", "class reference not flattened"},
     {"Terraria.Player", "boneGloveItem", "entity reference"},
     {"Terraria.Player", "brainOfConfusionItem", "entity reference"},
     {"Terraria.Player", "creativeTracker", "class reference not flattened"},
@@ -2982,7 +2982,7 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "voidLensChest", "empty object layout"},
     {"Terraria.Projectile", "WhipPointsForCollision", "collection elements remain in checkpoint tree"},
 };
-enum { k_tick_sim_unbound_count = 126 };
+enum { k_tick_sim_unbound_count = 125 };
 
 #undef TSB_OFF_WORLD
 #undef TSB_OFF_PLAYER

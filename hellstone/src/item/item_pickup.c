@@ -15,7 +15,14 @@
 
 enum {
     TR_ITEM_WORLD_MAX = 400,
-    TR_OWNED_CAP = 64
+    TR_OWNED_CAP = 64,
+    TR_BANK4_SLOTS = 40,
+    TR_PLAYER_BUFF_CAP = 44,
+    TR_VOID_BAG = 4131,
+    TR_HEART_HEAL = 20,
+    TR_STAR_MANA = 100,
+    TR_CLOVER_MANA = 50,
+    TR_NEBULA_BUFF_TIME = 480
 };
 
 typedef struct {
@@ -201,7 +208,87 @@ static int player_has_item(const tr_tick_player_t *p, int32_t type)
 
 static int void_vault_enabled(const tr_tick_player_t *p)
 {
+    /* Player.IsVoidVaultEnabled Player.cs 2722. */
     return zone_bit(p->void_vault_info, 0);
+}
+
+static int can_void_vault_accept(const tr_tick_item_t *item)
+{
+    /* Player.CanVoidVaultAccept Player.cs 32551. */
+    if (item->quest_item)
+        return 0;
+    if (item->type == 3822)
+        return 0;
+    return 1;
+}
+
+static int combat_text_new(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    int32_t w;
+    int32_t h;
+    int32_t xmin;
+    int32_t xmax;
+    int32_t ymin;
+    int32_t ymax;
+
+    /* CombatText.NewText CombatText.cs 42-68. netMode 2 returns 100 with
+     * no draws. The dedicated-server identity is netMode 0, so the two
+     * Next draws still run. combatText is schema-skipped presentation. */
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    w = p->width;
+    h = p->height;
+    xmin = -(int32_t)((double)w * 0.5);
+    xmax = (int32_t)((double)w * 0.5) + 1;
+    ymin = -(int32_t)((double)h * 0.5);
+    ymax = (int32_t)((double)h * 0.5) + 1;
+    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
+    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    return TR_TICK_OK;
+}
+
+static int32_t clamp_nebula_level(int32_t v)
+{
+    float x;
+
+    /* MathHelper.Clamp(v + 1, 0f, 3f) then (int). Player.cs 47526. */
+    x = (float)(v + 1);
+    if (x < 0.0f)
+        return 0;
+    if (x > 3.0f)
+        return 3;
+    return (int32_t)x;
+}
+
+static int nebula_levelup(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type)
+{
+    int32_t i;
+    int32_t time_to_add;
+
+    /* Player.NebulaLevelup Player.cs 47513. */
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    time_to_add = TR_NEBULA_BUFF_TIME;
+    for (i = 0; i < TR_PLAYER_BUFF_CAP; i++) {
+        if (p->buff_type[i] >= type && p->buff_type[i] < type + 3)
+            tr_player_del_buff(p, i);
+    }
+    switch (type) {
+    case 173:
+        p->nebula_level_life = clamp_nebula_level(p->nebula_level_life);
+        return tr_player_add_buff(sim, p, type + p->nebula_level_life - 1,
+                                  time_to_add, 0);
+    case 176:
+        p->nebula_level_mana = clamp_nebula_level(p->nebula_level_mana);
+        return tr_player_add_buff(sim, p, type + p->nebula_level_mana - 1,
+                                  time_to_add, 0);
+    case 179:
+        p->nebula_level_damage = clamp_nebula_level(p->nebula_level_damage);
+        return tr_player_add_buff(sim, p, type + p->nebula_level_damage - 1,
+                                  time_to_add, 0);
+    default:
+        return TR_TICK_OK;
+    }
 }
 
 static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
@@ -294,10 +381,6 @@ static int recipe_find(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Recipe.FindRecipes open chest Recipe.cs:559");
     }
-    if (player_has_item(p, 4131)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Recipe.FindRecipes void bag Recipe.cs:556");
-    }
     if (!guide_item_is_air(sim)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Recipe.CollectGuideRecipes Recipe.cs:613");
@@ -314,6 +397,19 @@ static int recipe_find(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != 0) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented Recipe.CollectItems overflow Recipe.cs:596");
+            }
+        }
+    }
+    /* Recipe.CollectItemsToCraftWithFrom Recipe.cs 555-556. */
+    if (player_has_item(p, TR_VOID_BAG) && p->chest != -5) {
+        for (i = 0; i < TR_BANK4_SLOTS; i++) {
+            if (p->bank4_item[i].stack > 0) {
+                rc = owned_add(owned, &nowned, p->bank4_item[i].net_id,
+                               p->bank4_item[i].stack);
+                if (rc != 0) {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented Recipe.CollectItems void bag overflow Recipe.cs:556");
+                }
             }
         }
     }
@@ -469,10 +565,15 @@ int tr_item_player_item_space(tr_tick_sim_t *sim, int32_t player_slot,
         }
     }
     if (!take) {
-        /* Player.cs 32336 ItemSpaceForCofveve */
-        if (void_vault_enabled(p)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Player.ItemSpaceForCofveve Player.cs:32336");
+        /* Player.ItemSpaceForCofveve Player.cs 32336. */
+        if (void_vault_enabled(p) && can_void_vault_accept(item)) {
+            for (i = 0; i < TR_BANK4_SLOTS; i++) {
+                if (can_item_slot_accept(&p->bank4_item[i], item)) {
+                    take = 1;
+                    vault = 1;
+                    break;
+                }
+            }
         }
     }
     *can_take = take;
@@ -583,6 +684,86 @@ static int fill_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
     return TR_TICK_OK;
 }
 
+static int fill_into_occupied_void_bag(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       tr_tick_item_t *ret, int i, int *done)
+{
+    int32_t ntrans = 0;
+
+    *done = 0;
+    /* Player.GetItem_FillIntoOccupiedSlot_VoidBag Player.cs 32563. */
+    (void)sim;
+    if (!(p->bank4_item[i].type > 0
+          && p->bank4_item[i].stack < p->bank4_item[i].max_stack
+          && item_is_the_same_as(ret, &p->bank4_item[i])))
+        return TR_TICK_OK;
+    if (!try_stack_items(&p->bank4_item[i], ret, &ntrans))
+        return TR_TICK_OK;
+    /* SoundEngine and PopupText are presentation; PickupItemFromWorld
+     * HandlePostAction is null. No DoCoins / FindRecipes on this arm. */
+    (void)ntrans;
+    if (ret->stack <= 0)
+        *done = 1;
+    return TR_TICK_OK;
+}
+
+static int fill_empty_void_bag(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
+                               tr_tick_item_t *new_item, tr_tick_item_t *ret, int i,
+                               int *done)
+{
+    int rc;
+
+    *done = 0;
+    /* Player.GetItem_FillEmptyInventorySlot_VoidBag Player.cs 32665. */
+    if (p->bank4_item[i].type != 0)
+        return TR_TICK_OK;
+    ret->shimmered = 0;
+    p->bank4_item[i] = *ret;
+    /* DoCoins(i) still indexes inventory, not bank4. Player.cs 32680. */
+    rc = do_coins(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (plr == sim->world.my_player) {
+        rc = recipe_find(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    (void)new_item;
+    *done = 1;
+    return TR_TICK_OK;
+}
+
+static int get_item_void_vault(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
+                               tr_tick_item_t *item, int *done)
+{
+    int32_t i;
+    int rc;
+    int slot_done;
+
+    *done = 0;
+    /* Player.GetItem_VoidVault Player.cs 32533. */
+    if (!can_void_vault_accept(item))
+        return TR_TICK_OK;
+    for (i = 0; i < TR_BANK4_SLOTS; i++) {
+        rc = fill_into_occupied_void_bag(sim, p, item, (int)i, &slot_done);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot_done) {
+            *done = 1;
+            return TR_TICK_OK;
+        }
+    }
+    for (i = 0; i < TR_BANK4_SLOTS; i++) {
+        rc = fill_empty_void_bag(sim, p, plr, item, item, (int)i, &slot_done);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot_done) {
+            *done = 1;
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int get_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
                     tr_tick_item_t *new_item, int *consumed)
 {
@@ -660,9 +841,14 @@ static int get_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
             }
         }
     }
-    if (void_vault_enabled(p)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.GetItem_VoidVault Player.cs:32527");
+    if (void_vault_enabled(p) && can_void_vault_accept(new_item)) {
+        rc = get_item_void_vault(sim, p, plr, new_item, &done);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (done) {
+            *consumed = 1;
+            return TR_TICK_OK;
+        }
     }
     return TR_TICK_OK;
 }
@@ -683,22 +869,57 @@ int tr_item_player_pickup(tr_tick_sim_t *sim, int32_t player_slot, int32_t item_
         return TR_TICK_ERR_SLOT;
     p = &sim->players[player_slot];
     it = &sim->items[item_slot];
-    /* Player.cs 28833 */
+    /* Player.PickupItem Player.cs 28833. SoundEngine is a no-op under
+     * Main.dedServ (SoundEngine.cs 87). The nebula arm replaces the local
+     * item then falls through to the heart/star/clover/GetItem chain. */
     if (tr_item_sets_nebula_pickup(it->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.PickupItem nebula Player.cs:28835");
+        int32_t buff = it->buff_type;
+
+        tr_item_construct_new(it);
+        if (sim->world.net_mode == 1) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Player.PickupItem nebula netMode 1 Player.cs:28839");
+        }
+        rc = nebula_levelup(sim, p, buff);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (it->type == 58 || it->type == 1734 || it->type == 1867) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.PickupItem heart Player.cs:28845");
+        /* Player.Heal Player.cs 28887 then HealEffect 3173. */
+        p->stat_life += TR_HEART_HEAL;
+        if (sim->world.my_player == p->who_am_i) {
+            rc = combat_text_new(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->stat_life > p->stat_life_max2)
+            p->stat_life = p->stat_life_max2;
+        tr_item_construct_new(it);
+        return TR_TICK_OK;
     }
     if (it->type == 184 || it->type == 1735 || it->type == 1868) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.PickupItem star Player.cs:28850");
+        p->stat_mana += TR_STAR_MANA;
+        if (sim->world.my_player == p->who_am_i) {
+            rc = combat_text_new(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->stat_mana > p->stat_mana_max2)
+            p->stat_mana = p->stat_mana_max2;
+        tr_item_construct_new(it);
+        return TR_TICK_OK;
     }
     if (it->type == 4143) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.PickupItem mana clover Player.cs:28861");
+        p->stat_mana += TR_CLOVER_MANA;
+        if (sim->world.my_player == p->who_am_i) {
+            rc = combat_text_new(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->stat_mana > p->stat_mana_max2)
+            p->stat_mana = p->stat_mana_max2;
+        tr_item_construct_new(it);
+        return TR_TICK_OK;
     }
     rc = get_item(sim, p, player_slot, it, &consumed);
     if (rc != TR_TICK_OK)

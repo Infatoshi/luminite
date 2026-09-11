@@ -64,6 +64,12 @@ PLAYER_NESTED_ITEM_FIELDS = {
     "lastVisualizedSelectedItem",
 }
 
+# Player.bank4 is a Chest. Bind Chest.item (40 slots, Chest.maxItems) so
+# GetItem_VoidVault / ItemSpaceForCofveve can read and write the void vault.
+PLAYER_CHEST_ITEM_FIELDS = {
+    "bank4": 40,
+}
+
 # Armor/dye/miscDyes stay Item[] in the checkpoint tree. Bind the scalar
 # fields UpdateDyes and UpdateVisibleAccessories read. Inventory stays a
 # full Item array for ItemCheck.
@@ -952,6 +958,34 @@ def plan_layout(
                         0,
                         1,
                         member_ident,
+                        idx,
+                    )
+                )
+                continue
+            if (
+                wire == "Terraria.Player"
+                and name in PLAYER_CHEST_ITEM_FIELDS
+                and strip_assembly(clr) == "Terraria.Chest"
+            ):
+                n = PLAYER_CHEST_ITEM_FIELDS[name]
+                chest_ident = ident_ok(field_ident(name) + "_item")
+                plan.members.append(
+                    Member(
+                        chest_ident,
+                        "tr_tick_item_t",
+                        [n],
+                        path + ".item",
+                    )
+                )
+                plan.binds.append(
+                    BindRow(
+                        section,
+                        name,
+                        "item",
+                        "TSB_OBJECT_ARRAY",
+                        ITEM_SECTION,
+                        n,
+                        chest_ident,
                         idx,
                     )
                 )

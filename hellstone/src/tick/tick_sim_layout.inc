@@ -4,8 +4,8 @@
  */
 #define TR_TICK_SIM_WORLD_BOUND 1298
 #define TR_TICK_SIM_WORLD_UNBOUND 92
-#define TR_TICK_SIM_PLAYER_BOUND 1077
-#define TR_TICK_SIM_PLAYER_UNBOUND 33
+#define TR_TICK_SIM_PLAYER_BOUND 1078
+#define TR_TICK_SIM_PLAYER_UNBOUND 32
 #define TR_TICK_SIM_NPC_BOUND 165
 #define TR_TICK_SIM_NPC_UNBOUND 0
 #define TR_TICK_SIM_PROJECTILE_BOUND 94
@@ -1763,6 +1763,7 @@ typedef struct {
     uint8_t ballista_panic; /* Terraria.Player.ballistaPanic */
     int32_t balloon; /* Terraria.Player.balloon */
     int32_t balloon_front; /* Terraria.Player.balloonFront */
+    tr_tick_item_t bank4_item[40]; /* Terraria.Player.bank4.item */
     int32_t bartender_quest_log; /* Terraria.Player.bartenderQuestLog */
     float basilisk_charge; /* Terraria.Player.basiliskCharge */
     uint8_t bats_of_light; /* Terraria.Player.batsOfLight */
