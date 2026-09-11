@@ -530,6 +530,19 @@ int tr_projectile_ai_style_058(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_059(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 61 (ProjAIStyleID.Bobber).
+ * Census: out/cs/tick/census-v1/ai_styles.json projectile style=61
+ * method=AI_061_FishingBobber. Projectile.cs 22229-22230 and body
+ * 37913-38078. OnTileCollide 15015-15020. Kill bobber tail 51702-51715.
+ * This lane names Wooden Bobber (360) and the other census bobbers
+ * 361-366, 381, 382, 760, 775, 986-993. Unknown types fail closed.
+ */
+int tr_projectile_ai_style_061(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_061_on_tile_collide(tr_tick_sim_t *sim,
+                                               tr_tick_projectile_t *proj,
+                                               tr_tick_vec2_t last);
+
+/*
  * VanillaAI dispatch for aiStyle 62 (ProjAIStyleID.Hornet).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=62
  * method=AI_062. Projectile.cs 22232-22233 and body 46537-47432.

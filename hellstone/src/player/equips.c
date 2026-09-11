@@ -526,6 +526,40 @@ static int update_boot_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
     }
 }
 
+static int update_fishing_bobber(tr_tick_player_t *p, int32_t type)
+{
+    /* Player.UpdateFishingBobber Player.cs:30287-30315. */
+    switch (type) {
+    case 5139:
+        p->override_fishing_bobber = 986;
+        break;
+    case 5140:
+        p->override_fishing_bobber = 987;
+        break;
+    case 5141:
+        p->override_fishing_bobber = 988;
+        break;
+    case 5142:
+        p->override_fishing_bobber = 989;
+        break;
+    case 5143:
+        p->override_fishing_bobber = 990;
+        break;
+    case 5144:
+        p->override_fishing_bobber = 991;
+        break;
+    case 5145:
+        p->override_fishing_bobber = 992;
+        break;
+    case 5146:
+        p->override_fishing_bobber = 993;
+        break;
+    default:
+        break;
+    }
+    return TR_TICK_OK;
+}
+
 static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   int32_t slot, tr_ck_value_t *item, int hide)
 {
@@ -555,12 +589,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = update_boot_visuals(sim, p, type);
         if (rc != TR_TICK_OK)
             return rc;
-        /* UpdateFishingBobber: types 5139-5146 only. */
-        if (type >= 5139 && type <= 5146)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFishingBobber type %d Player.cs:30287",
-                                    (int)type);
+        rc = update_fishing_bobber(p, type);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
+    if (type == 5139 || type == 5144 || type == 5142 || type == 5141
+        || type == 5146 || type == 5140 || type == 5145 || type == 5143)
+        p->acc_fishing_bobber = 1;
     /* ApplyEquipFunctional switch Player.cs:11894. */
     switch (type) {
     case 4056:
@@ -592,6 +627,14 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     case 3097:
     case 4056:
     case 4404:
+    case 5139:
+    case 5140:
+    case 5141:
+    case 5142:
+    case 5143:
+    case 5144:
+    case 5145:
+    case 5146:
         break;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

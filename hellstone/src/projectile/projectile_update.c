@@ -264,7 +264,7 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->ai_style == 59)
         return tr_projectile_ai_style_059(sim, proj);
     if (proj->ai_style == 61)
-        return tr_player_fishing_bobber_ai(sim, proj);
+        return tr_projectile_ai_style_061(sim, proj);
     if (proj->ai_style == 62)
         return tr_projectile_ai_style_062(sim, proj);
     if (proj->ai_style == 63)
@@ -2514,7 +2514,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style76_supported_type(proj->type)
                    && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
-                   && !tr_projectile_style100_supported_type(proj->type)) {
+                   && !tr_projectile_style100_supported_type(proj->type)
+                   && !tr_projectile_style61_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -2678,7 +2679,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style58_supported_type(proj->type)
                    && !tr_projectile_style165_supported_type(proj->type)
                    && !tr_projectile_style170_supported_type(proj->type)
-                   && !proj->bobber) {
+                   && !proj->bobber
+                   && !tr_projectile_style61_supported_type(proj->type)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
@@ -2688,6 +2690,20 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                     "unimplemented Kill ExplodeTiles type=%d Projectile.cs 57089",
                                     (int)proj->type);
         }
+    }
+    if (proj->owner == sim->world.my_player && proj->bobber) {
+        /* Projectile.cs 51702-51715. PopupText.ClearSonarText is a no-op
+         * when sonarText < 0 or the slot is not sonar. GiveItem stays
+         * fail-closed; this lane's kill fixture has ai[1] == 0. */
+        if (proj->local_ai[2] >= 1.0f) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill bobber sonar popup Projectile.cs 51705");
+        }
+        if (proj->ai[1] > 0.0f) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_061_FishingBobber_GiveItemToPlayer Projectile.cs 51712");
+        }
+        proj->ai[1] = 0.0f;
     }
     proj->active = 0;
     return TR_TICK_OK;
@@ -3903,8 +3919,8 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (proj->ai_style == 61) {
-                rc = tr_player_fishing_bobber_on_tile_collide(sim, proj,
-                                                              last_velocity);
+                rc = tr_projectile_ai_style_061_on_tile_collide(sim, proj,
+                                                                last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if (proj->ai_style == 69 || proj->ai_style == 109) {
