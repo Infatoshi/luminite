@@ -7,21 +7,12 @@
 #include "terraria/npc/npc.h"
 
 #include "terraria/numeric.h"
-#include "terraria/tables/npc_sets.h"
 
 #include <math.h>
 
 int tr_npc_find_frame_owned(int32_t type)
 {
     return type == 1 || type == 2 || type == 3 || type == 22 || type == 49;
-}
-
-static int is_like_town(const tr_tick_npc_t *npc)
-{
-    /* NPC.isLikeATownNPC. NPC.cs 949-955. */
-    if (npc->type >= 0 && tr_npc_sets_acts_like_town_npc(npc->type))
-        return 1;
-    return npc->town_npc ? 1 : 0;
 }
 
 static int frame_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num,
@@ -118,82 +109,11 @@ static int frame_zombie(tr_tick_npc_t *npc, int32_t num)
     return TR_TICK_OK;
 }
 
-static int town_shooting_frame(int32_t type, float circle_y)
-{
-    /* NPC.GetShootingFrame. NPC.cs 50352-50376. */
-    int32_t n = -4;
-    if (circle_y < -0.3f)
-        n = 1;
-    if (circle_y < -0.1f)
-        n = 0;
-    if (circle_y > 0.1f)
-        n = 2;
-    if (circle_y > 0.3f)
-        n = 3;
-    if (type == 228 || type == 229 || type == 209 || type == 22 || type == 368) {
-        if (n == -4)
-            n = 1;
-        if (circle_y >= -0.1f)
-            n++;
-    }
-    return n;
-}
-
 static int frame_guide(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num)
 {
-    int32_t type = npc->type;
-    int like_town = is_like_town(npc);
-    int32_t num236;
-    int flag11;
-    int32_t num237;
-
-    /* VanillaFindFrame town / walker group. NPC.cs 52063-52929. Type 22. */
-    num236 = like_town ? tr_npc_sets_extra_frames_count(type) : 0;
-    flag11 = tr_npc_sets_is_town_slime(type);
-    /* NPC.cs 52156: `if (false && !Main.dedServ && TownNPCProfiles...)`. */
-    (void)num236;
-    if (npc->velocity.y == 0.0f) {
-        if (npc->direction == 1)
-            npc->sprite_direction = 1;
-        if (npc->direction == -1)
-            npc->sprite_direction = -1;
-        if (flag11)
-            npc->sprite_direction *= -1;
-        if (type < 0 || type >= 688)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame type NPC.cs 52175");
-        num237 = sim->world.npc_frame_count[type]
-            - tr_npc_sets_attack_frame_count(type);
-        if (npc->ai[0] == 12.0f) {
-            /* Shooting frames. NPC.cs 52550-52560. Town-attack Guide. */
-            int32_t num262;
-            int32_t num17;
-            int32_t num263;
-            npc->frame_counter += 1.0;
-            num262 = npc->frame.y / num;
-            num17 = num262 - num237;
-            if ((uint32_t)num17 > 4u && num262 != 0) {
-                npc->frame.y = 0;
-                npc->frame_counter = 0.0;
-            }
-            num263 = num237 + town_shooting_frame(type, npc->ai[2]);
-            npc->frame.y = num * num263;
-            return TR_TICK_OK;
-        }
-        if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f && npc->ai[0] != 2.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0] NPC.cs 52176");
-        if (npc->velocity.x == 0.0f) {
-            /* NPC.cs 52794-52817. Type 22 is not 638 / 140 / 489. */
-            npc->frame.y = 0;
-            npc->frame_counter = 0.0;
-            return TR_TICK_OK;
-        }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame town walk NPC.cs 52819");
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented FindFrame town airborne NPC.cs 52165");
+    /* Type 22 shares VanillaFindFrame town-like arms in find_frame_styles.c.
+     * Shooting (ai[0]==12), talk (3/4), idle, walk, and airborne live there. */
+    return tr_npc_find_frame_town_like(sim, npc, num);
 }
 
 static int frame_bat(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num)
