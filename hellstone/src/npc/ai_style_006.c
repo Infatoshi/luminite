@@ -458,8 +458,24 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (!child || !child->active || child->ai_style != npc->ai_style)
                 return worm_die(sim, npc, 38759);
         }
-        if (type == 13 || type == 14 || type == 15)
-            return fail_line(sim, 38770);
+        if (type == 13 || type == 14 || type == 15) {
+            tr_tick_npc_t *n0 = npc_at(sim, tr_f32_to_i32(npc->ai[0]));
+            tr_tick_npc_t *n1 = npc_at(sim, tr_f32_to_i32(npc->ai[1]));
+            int n0_active = (n0 && n0->active) ? 1 : 0;
+            int n1_active = (n1 && n1->active) ? 1 : 0;
+            /* EoW segment liveness. NPC.cs 38770-38824. Death/transform stay
+             * fail-closed. */
+            if (!n1_active && !n0_active)
+                return fail_line(sim, 38771);
+            if (type == 13 && !n0_active)
+                return fail_line(sim, 38780);
+            if (type == 15 && !n1_active)
+                return fail_line(sim, 38789);
+            if (type == 14 && (!n1_active || n1->ai_style != npc->ai_style))
+                return fail_line(sim, 38798);
+            if (type == 14 && (!n0_active || n0->ai_style != npc->ai_style))
+                return fail_line(sim, 38812);
+        }
     }
 
     w = sim->ck ? &sim->ck->world : NULL;
@@ -586,8 +602,13 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num52 = 9.0f;
         num53 = 0.1f;
     }
-    if (type == 13)
-        return fail_line(sim, 38965);
+    if (type == 13) {
+        /* NPC.cs 38965-38977. Overlap: style-6 lane owns this speed table. */
+        num52 = 10.0f;
+        num53 = 0.07f;
+        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            return fail_line(sim, 38968);
+    }
     if (type == 510)
         return fail_line(sim, 38979);
     if (type == 87) {
@@ -877,5 +898,17 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1])) == NULL
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha >= 85)))
         return TR_TICK_OK;
-    return fail_line(sim, 39424);
+    /* NPC.cs 39424-39436. Dust.NewDust is unreached at alpha 0. */
+    if (npc->alpha > 0 && npc->life > 0)
+        return fail_line(sim, 39424);
+    {
+        float dx = npc->position.x - npc->old_position.x;
+        float dy = npc->position.y - npc->old_position.y;
+        if (sqrtf(dx * dx + dy * dy) > 2.0f) {
+            npc->alpha -= 42;
+            if (npc->alpha < 0)
+                npc->alpha = 0;
+        }
+    }
+    return TR_TICK_OK;
 }

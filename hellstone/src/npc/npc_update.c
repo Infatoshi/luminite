@@ -237,6 +237,7 @@ int tr_npc_find_frame_style2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t num = 1;
     int32_t type;
     int32_t count;
+    int rc;
     /* VanillaFindFrame flying-eye cases. NPC.cs 56208-56266.
      * dedServ keeps frame height 1. NPC.cs 50537-50544. */
     npc->position.x += npc->net_offset.x;
@@ -250,10 +251,10 @@ int tr_npc_find_frame_style2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     type = npc->type;
     if (type != 2 && type != 190 && type != 191 && type != 192 && type != 193
         && type != 194 && type != 317 && type != 318) {
+        rc = tr_npc_find_frame_style2_extra(sim, npc, num);
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame style-2 type NPC.cs 56208");
+        return rc;
     }
     if (npc->velocity.x > 0.0f) {
         npc->sprite_direction = 1;
@@ -460,6 +461,10 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = bunny_find_frame(sim, npc, num);
         break;
     default:
+        if (tr_npc_find_frame_is_town_like_type(type)) {
+            rc = tr_npc_find_frame_town_like(sim, npc, num);
+            break;
+        }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -579,7 +584,7 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* VanillaFindFrame has no type 7/8/9 case; dedServ keeps frame height 1.
+    /* VanillaFindFrame has no worm-type case; dedServ keeps frame height 1.
      * NPC.cs 50535-50547 and the switch at 50557. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
@@ -589,7 +594,7 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    if (npc->type != 7 && npc->type != 8 && npc->type != 9) {
+    if (!tr_npc_style6_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -600,35 +605,12 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int town_shooting_frame(int32_t type, float circle_y)
-{
-    /* NPC.GetShootingFrame. NPC.cs 50352-50376. */
-    int32_t n = -4;
-    if (circle_y < -0.3f)
-        n = 1;
-    if (circle_y < -0.1f)
-        n = 0;
-    if (circle_y > 0.1f)
-        n = 2;
-    if (circle_y > 0.3f)
-        n = 3;
-    if (type == 228 || type == 229 || type == 209 || type == 22 || type == 368) {
-        if (n == -4)
-            n = 1;
-        if (circle_y >= -0.1f)
-            n++;
-    }
-    return n;
-}
-
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num = 1;
-    int32_t type;
-    int32_t num237;
-    /* VanillaFindFrame type 37 idle. NPC.cs 52073 and 52794-52817.
-     * Types 19/22 are the town-attack lane (Guide, Arms Dealer).
-     * Types 107/108/124 share the standing idle path after AI_000 Transform.
+    int rc;
+    /* VanillaFindFrame town arms. NPC.cs 52073-52819.
+     * Shooting frames (ai[0]==12) live in tr_npc_find_frame_town_like.
      * dedServ keeps frame height 1. NPC.cs 50537-50544. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
@@ -638,74 +620,10 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    type = npc->type;
-    if (type != 37 && type != 19 && type != 22 && type != 107 && type != 108
-        && type != 124) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame town type NPC.cs 52073");
-    }
-    if (npc->velocity.y != 0.0f) {
-        /* Airborne town frames. NPC.cs 52884-52928. Town slimes stay
-         * fail-closed. Types 19/22/107/108/124 take the else branch. */
-        if (type != 19 && type != 22 && type != 107 && type != 108
-            && type != 124) {
-            npc->position.x -= npc->net_offset.x;
-            npc->position.y -= npc->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town airborne NPC.cs 52165");
-        }
-        npc->frame_counter = 0.0;
-        npc->frame.y = num;
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        (void)num;
-        return TR_TICK_OK;
-    }
-    if (npc->direction == 1)
-        npc->sprite_direction = 1;
-    if (npc->direction == -1)
-        npc->sprite_direction = -1;
-    num237 = tr_npc_sets_main_npc_frame_count(type)
-        - tr_npc_sets_attack_frame_count(type);
-    if (npc->ai[0] == 12.0f) {
-        /* Shooting frames. NPC.cs 52550-52560. */
-        int32_t num262;
-        int32_t num17;
-        int32_t num263;
-        npc->frame_counter += 1.0;
-        num262 = npc->frame.y / num;
-        num17 = num262 - num237;
-        if ((uint32_t)num17 > 4u && num262 != 0) {
-            npc->frame.y = 0;
-            npc->frame_counter = 0.0;
-        }
-        num263 = num237 + town_shooting_frame(type, npc->ai[2]);
-        npc->frame.y = num * num263;
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return TR_TICK_OK;
-    }
-    if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f && npc->ai[0] != 2.0f) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame town ai[0] NPC.cs 52176");
-    }
-    if (npc->velocity.x == 0.0f) {
-        npc->frame.y = 0;
-        npc->frame_counter = 0.0;
-    } else {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame town walk NPC.cs 52819");
-    }
+    rc = tr_npc_find_frame_town_like(sim, npc, num);
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
-    (void)num;
-    return TR_TICK_OK;
+    return rc;
 }
 
 int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -787,10 +705,14 @@ int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->frame_counter = 0.0;
         }
     } else {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame style-16 type NPC.cs 56348");
+        {
+            int rc = tr_npc_find_frame_style16_extra(sim, npc, num);
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+        }
     }
     if (type < 0 || type >= 688) {
         npc->position.x -= npc->net_offset.x;
@@ -808,6 +730,7 @@ int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t num = 1;
     int32_t type;
     int32_t count;
+    int rc;
 
     /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1. */
     npc->position.x += npc->net_offset.x;
@@ -820,10 +743,10 @@ int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     type = npc->type;
     if (type == 611) {
+        rc = tr_npc_find_frame_owl(sim, npc, num);
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame owl NPC.cs 55957");
+        return rc;
     }
     if (type == 74 || type == 297 || type == 298 || type == 442) {
         /* VanillaFindFrame birds. NPC.cs 55908-55930. */
@@ -2001,6 +1924,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style7_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_town_attack_supported_type(npc->type) && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    if (npc->type == 22 && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_shell_supported_type(npc->type))
         return update_inner(sim, npc, slot);

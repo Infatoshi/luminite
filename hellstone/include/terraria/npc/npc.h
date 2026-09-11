@@ -465,6 +465,12 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+int tr_npc_find_frame_is_town_like_type(int32_t type);
+int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
+int tr_npc_find_frame_owl(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
+int tr_npc_find_frame_style2_extra(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
+int tr_npc_find_frame_style16_extra(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num);
+
 int tr_npc_find_frame_style8(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_find_frame_style9(tr_tick_sim_t *sim, tr_tick_npc_t *npc);

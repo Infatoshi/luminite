@@ -364,7 +364,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_007 has no checkpoint");
     type = npc->type;
-    if (type != 37 && !tr_npc_town_attack_supported_type(type))
+    if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
     if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))
@@ -571,6 +571,13 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->net_update = 1;
             }
         }
+    } else if (npc->ai[0] == 3.0f || npc->ai[0] == 4.0f) {
+        /* Talking. NPC.cs 40945-40974. */
+        npc->velocity.x *= 0.8f;
+        npc->ai[1] -= 1.0f;
+        if (npc->ai[1] <= 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_007 talk expire NPC.cs 40967");
     } else if (npc->ai[0] == 10.0f || npc->ai[0] == 12.0f || npc->ai[0] == 13.0f
                || npc->ai[0] == 14.0f || npc->ai[0] == 15.0f) {
         rc = tr_npc_ai_007_attack_state(sim, npc, num2, flag13, num11, num12,

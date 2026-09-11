@@ -318,10 +318,11 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43754);
     if (type == 109)
         return fail_line(sim, 43770);
-    if (type == 47 || type == 464) {
-        /* NPC.cs 43786-43859. num80 = 1.5f; no remix/scale extras. */
+    if (type == 21 || type == 47 || type == 464) {
+        /* NPC.cs 43786-43859. Type 21 scales num80; 47/464 do not. */
         float num80 = 1.5f;
-
+        if (type == 21)
+            num80 *= 1.0f + (1.0f - npc->scale);
         if (npc->velocity.x < 0.0f - num80 || npc->velocity.x > num80) {
             if (npc->velocity.y == 0.0f) {
                 npc->velocity.x *= 0.8f;
