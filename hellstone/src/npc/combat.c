@@ -772,7 +772,7 @@ static int check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       int32_t damage, int crit, int32_t hit_direction,
                       float knockback, int no_player_interaction,
-                      int32_t *out_dealt)
+                      int instant_kill, int32_t *out_dealt)
 {
     /* NPC.StrikeNPC(HitInfo). NPC.cs 65709-65945. */
     int flag;
@@ -786,7 +786,19 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (!npc->active || npc->life <= 0)
         return TR_TICK_OK;
     num = (double)damage;
-    if (npc->life_max > 1) {
+    if (instant_kill) {
+        /* HitInfo.InstantKill. NPC.cs 65726-65727. */
+        if (npc->real_life > 0) {
+            if (npc->real_life >= TR_TICK_SIM_NPC_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "InstantKill realLife NPC.cs 65727");
+            num = (double)sim->npcs[npc->real_life].life;
+        } else {
+            num = (double)npc->life;
+        }
+    }
+    /* CombatText skipped for InstantKill. NPC.cs 65740. */
+    if (!instant_kill && npc->life_max > 1) {
         rc = combat_text_rng(sim, npc, crit);
         if (rc != TR_TICK_OK)
             return rc;
@@ -929,6 +941,10 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if ((npc->type == 113 || npc->type == 114) && npc->life <= 0) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StrikeNPC Wall of Flesh NPC.cs 65924");
+    }
+    if (npc->daybreak && npc->life <= 0) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented daybreak HitEffect NPC.cs 66142");
     }
     rc = hit_effect(sim, npc);
     if (rc != TR_TICK_OK)
@@ -1165,7 +1181,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
      * the accessory fail-closed above. Player.cs 4905. */
 
     rc = strike_npc(sim, npc, hit_damage, crit, hit_dir, hit_knockback,
-                    !flag, &dealt);
+                    !flag, 0, &dealt);
     if (rc != TR_TICK_OK)
         return rc;
 
@@ -1435,11 +1451,9 @@ int tr_npc_strike_npc_hit(tr_tick_sim_t *sim, int32_t npc_slot,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "slot %d is out of range for npc", (int)npc_slot);
     npc = &sim->npcs[npc_slot];
-    if (hit->instant_kill)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StrikeNPC InstantKill NPC.cs:65726");
     rc = strike_npc(sim, npc, hit->damage, hit->crit, hit->hit_direction,
-                    hit->knockback, no_player_interaction, &dealt);
+                    hit->knockback, no_player_interaction, hit->instant_kill,
+                    &dealt);
     if (rc != TR_TICK_OK)
         return rc;
     if (dmg_done)

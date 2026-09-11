@@ -3,9 +3,15 @@
  * BuffApplyDOTs 74680, BuffClearExpiredBuffs 74967, BuffSetFlags 75016,
  * BuffFlagsReset 75119. Dedicated-server netMode 0.
  *
+ * Lane npc-buff-dots owns BuffApplyDOTs (onFire / onFire3 / frostBurn /
+ * venom / shadowFlame / daybreak / oiled / poisoned regen loss) and the
+ * InstantKill StrikeNPCNoInteraction death arm. Remaining DOT/VFX flags
+ * stay fail-closed with cited sites.
+ *
  * Overlap: Dust.NewDust screen-cull + Main.dust[6000] writes follow
  * ai_style_100.c / ai_style_095.c. CombatText.NewText RNG follows
- * projectile ai_style_052.c (schema-skipped slot writes).
+ * projectile ai_style_052.c (schema-skipped slot writes). InstantKill
+ * StrikeNPC lives in combat.c (additive hook).
  */
 
 #include "terraria/npc/npc.h"
@@ -154,6 +160,47 @@ static void dust_mul_scale(tr_ck_value_t *slot, float scale)
         f->u.f32 *= scale;
 }
 
+static void dust_mul_velocity_x(tr_ck_value_t *slot, float scale)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2)
+        f->u.vec2.x *= scale;
+}
+
+static void dust_add_velocity(tr_ck_value_t *slot, float dx, float dy)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x += dx;
+        f->u.vec2.y += dy;
+    }
+}
+
+static void dust_add_i32(tr_ck_value_t *slot, const char *name, int32_t dv)
+{
+    tr_ck_value_t *f;
+
+    if (!slot)
+        return;
+    f = ck_obj_field(slot, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 += dv;
+}
+
+static void vfx_unoffset(tr_tick_npc_t *npc)
+{
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+}
+
 static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     int32_t xmin;
@@ -171,6 +218,53 @@ static int combat_text_dot_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
     ymax = tr_f64_to_i32((double)npc->height * 0.5) + 1;
     (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
     (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+    return TR_TICK_OK;
+}
+
+static int strike_dot_kill(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_npc_hit_info_t hit;
+    int32_t dealt = 0;
+
+    /* StrikeNPCNoInteraction(9999, 0f, 0) InstantKill. NPC.cs 65569 / 74936. */
+    memset(&hit, 0, sizeof(hit));
+    hit.instant_kill = 1;
+    return tr_npc_strike_npc_hit(sim, slot, &hit, 0, 1, &dealt);
+}
+
+static int dot_apply_loss(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t amount)
+{
+    int32_t idx;
+    tr_tick_npc_t *hurt;
+    int rc;
+
+    /* Shared regen-loss body. NPC.cs 74922-74939 / 74946-74963. */
+    idx = npc->who_am_i;
+    if (npc->real_life >= 0)
+        idx = npc->real_life;
+    if (idx < 0 || idx >= TR_TICK_SIM_NPC_CAP) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC DOT realLife %d NPC.cs 74947",
+                                (int)idx);
+    }
+    hurt = &sim->npcs[idx];
+    if (!hurt->immortal)
+        hurt->life -= amount;
+    rc = combat_text_dot_rng(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (hurt->life > 0 || hurt->immortal)
+        return TR_TICK_OK;
+    hurt->life = 1;
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    rc = strike_dot_kill(sim, idx);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode == 2) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DOT NetMessage 28 NPC.cs 74938");
+    }
     return TR_TICK_OK;
 }
 
@@ -419,29 +513,15 @@ int tr_npc_buff_clear_expired(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int dot_unported(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
-{
-    if (npc->on_fire3 || npc->on_frost_burn || npc->on_frost_burn2 || npc->on_fire2
-        || npc->venom || npc->shadow_flame || npc->javelined || npc->tentacle_spiked
-        || npc->blood_butchered || npc->daybreak || npc->celled || npc->dryad_bane
-        || (npc->soul_drain && npc->real_life == -1)
-        || (npc->oiled && (npc->on_fire || npc->on_fire2 || npc->on_fire3
-                           || npc->on_frost_burn || npc->on_frost_burn2
-                           || npc->shadow_flame))) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC buff DOT NPC.cs 74686");
-    }
-    return TR_TICK_OK;
-}
-
 int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t num;
-    int32_t idx;
-    tr_tick_npc_t *hurt;
+    int32_t i;
+    int32_t n;
+    int32_t nproj;
     int rc;
 
-    /* UpdateNPC_BuffApplyDOTs NPC.cs 74680-74965. */
+    /* UpdateNPC_BuffApplyDOTs NPC.cs 74680-74965. Lane npc-buff-dots. */
     if (npc->dont_take_damage)
         return TR_TICK_OK;
 
@@ -456,9 +536,101 @@ int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->life_regen = 0;
         npc->life_regen -= 8;
     }
-    rc = dot_unported(sim, npc);
-    if (rc != TR_TICK_OK)
-        return rc;
+    if (npc->on_fire3) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 30;
+        if (num < 5)
+            num = 5;
+    }
+    if (npc->on_frost_burn) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 16;
+        if (num < 2)
+            num = 2;
+    }
+    if (npc->on_frost_burn2) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 50;
+        if (num < 10)
+            num = 10;
+    }
+    if (npc->on_fire2) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 48;
+        if (num < 10)
+            num = 10;
+    }
+    if (npc->venom) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 60;
+        if (num < 15)
+            num = 15;
+    }
+    if (npc->shadow_flame) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 30;
+        if (num < 5)
+            num = 5;
+    }
+    if (npc->oiled && (npc->on_fire || npc->on_fire2 || npc->on_fire3
+                       || npc->on_frost_burn || npc->on_frost_burn2
+                       || npc->shadow_flame)) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        npc->life_regen -= 50;
+        if (num < 10)
+            num = 10;
+    }
+    if (npc->javelined) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC javelined DOT NPC.cs 74763");
+    }
+    if (npc->tentacle_spiked) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC tentacleSpiked DOT NPC.cs 74779");
+    }
+    if (npc->blood_butchered) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC bloodButchered DOT NPC.cs 74795");
+    }
+    if (npc->daybreak) {
+        if (npc->life_regen > 0)
+            npc->life_regen = 0;
+        n = 0;
+        nproj = sim->projectile_count;
+        if (nproj > TR_TICK_SIM_PROJECTILE_CAP)
+            nproj = TR_TICK_SIM_PROJECTILE_CAP;
+        for (i = 0; i < 1000 && i < nproj; i++) {
+            const tr_tick_projectile_t *proj = &sim->projectiles[i];
+
+            if (proj->active && proj->type == 636 && proj->ai[0] == 1.0f
+                && proj->ai[1] == (float)npc->who_am_i)
+                n++;
+        }
+        if (n == 0)
+            n = 1;
+        npc->life_regen -= n * 2 * 100;
+        if (num < n * 100 / 4)
+            num = n * 100 / 4;
+    }
+    if (npc->celled) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC celled DOT NPC.cs 74830");
+    }
+    if (npc->dryad_bane) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC dryadBane DOT NPC.cs 74845");
+    }
+    if (npc->soul_drain && npc->real_life == -1) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC soulDrain DOT NPC.cs 74893");
+    }
     /* NPCLoader.UpdateLifeRegen is a no-op without ModNPC. NPC.cs 74902. */
     if (npc->life_regen <= -240 && num < 2)
         num = 2;
@@ -475,33 +647,20 @@ int tr_npc_buff_apply_dots(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (num > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC expected-loss lifeRegen NPC.cs 74920");
+        while (npc->life_regen_count <= -120 * num) {
+            npc->life_regen_count += 120 * num;
+            rc = dot_apply_loss(sim, npc, num);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
 
     while (npc->life_regen_count <= -120) {
         npc->life_regen_count += 120;
-        idx = npc->who_am_i;
-        if (npc->real_life >= 0)
-            idx = npc->real_life;
-        if (idx < 0 || idx >= TR_TICK_SIM_NPC_CAP) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NPC DOT realLife %d NPC.cs 74947",
-                                    (int)idx);
-        }
-        hurt = &sim->npcs[idx];
-        if (!hurt->immortal)
-            hurt->life--;
-        rc = combat_text_dot_rng(sim, npc);
+        rc = dot_apply_loss(sim, npc, 1);
         if (rc != TR_TICK_OK)
             return rc;
-        if (hurt->life > 0 || hurt->immortal)
-            continue;
-        hurt->life = 1;
-        if (sim->world.net_mode != 1) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StrikeNPCNoInteraction DOT NPC.cs 74960");
-        }
     }
     return TR_TICK_OK;
 }
@@ -542,11 +701,46 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             dust_set_f32(slot, "fadeIn", 1.9f);
         }
     }
-    if (npc->venom || npc->shadow_flame) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC buff VFX RNG NPC.cs 74341");
+    if (npc->venom) {
+        /* NPC.cs 74341-74344. */
+        if (tr_rng_next_max(&sim->main_rand, 10, 74341u) == 0) {
+            rc = dust_new_culled(sim, npc->position.x, npc->position.y, 74342);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            rc = dust_slot6000(sim, &slot);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            dust_set_bool(slot, "noGravity", 1);
+            dust_set_f32(slot, "fadeIn", 1.5f);
+        }
+    }
+    if (npc->shadow_flame) {
+        /* NPC.cs 74347-74356. */
+        if (tr_rng_next_max(&sim->main_rand, 5, 74347u) < 4) {
+            rc = dust_new_culled(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
+                                 74348);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            rc = dust_slot6000(sim, &slot);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            dust_set_bool(slot, "noGravity", 1);
+            dust_mul_velocity(slot, 0.75f);
+            dust_mul_velocity_x(slot, 0.75f);
+            dust_add_velocity_y(slot, -1.0f);
+            if (tr_rng_next_max(&sim->main_rand, 4, 74353u) == 0) {
+                dust_set_bool(slot, "noGravity", 0);
+                dust_mul_scale(slot, 0.5f);
+            }
+        }
     }
     if (npc->on_fire) {
         /* NPC.cs 74359-74371. Lighting.AddLight is presentation. */
@@ -554,14 +748,12 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             rc = dust_new_culled(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                                  74361);
             if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
+                vfx_unoffset(npc);
                 return rc;
             }
             rc = dust_slot6000(sim, &slot);
             if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
+                vfx_unoffset(npc);
                 return rc;
             }
             dust_set_bool(slot, "noGravity", 1);
@@ -573,20 +765,150 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
     }
-    if (npc->on_fire3 || npc->daybreak || npc->betsys_curse || npc->oiled
-        || npc->dryad_bane || npc->love_struck || npc->stinky || npc->dripping
-        || npc->dripping_slime || npc->dripping_sparkle_slime
-        || npc->on_frost_burn || npc->on_frost_burn2 || npc->on_fire2) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
+    if (npc->on_fire3) {
+        /* NPC.cs 74374-74388. customData is schema-skipped. */
+        if (tr_rng_next_max(&sim->main_rand, 4, 74375u) < 3) {
+            rc = dust_new_culled(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
+                                 74376);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            rc = dust_slot6000(sim, &slot);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            dust_set_bool(slot, "noGravity", 1);
+            dust_mul_velocity(slot, 1.8f);
+            dust_add_velocity_y(slot, -0.5f);
+            if (tr_rng_next_max(&sim->main_rand, 4, 74381u) == 0) {
+                dust_set_bool(slot, "noGravity", 0);
+                dust_mul_scale(slot, 0.5f);
+            }
+        }
+    }
+    if (npc->daybreak) {
+        /* NPC.cs 74391-74403. */
+        if (tr_rng_next_max(&sim->main_rand, 4, 74392u) < 3) {
+            rc = dust_new_culled(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
+                                 74393);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            rc = dust_slot6000(sim, &slot);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            dust_set_bool(slot, "noGravity", 1);
+            dust_mul_velocity(slot, 2.8f);
+            dust_add_velocity_y(slot, -0.5f);
+            if (tr_rng_next_max(&sim->main_rand, 4, 74397u) == 0) {
+                dust_set_bool(slot, "noGravity", 0);
+                dust_mul_scale(slot, 0.5f);
+            }
+        }
+    }
+    if (npc->betsys_curse) {
+        vfx_unoffset(npc);
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC buff VFX RNG NPC.cs 74374");
+                                "unimplemented NPC buff VFX RNG NPC.cs 74406");
+    }
+    if (npc->oiled) {
+        /* NPC.cs 74421-74439. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 74421u) != 0) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 74427u) == 0) {
+                rc = dust_new_culled(sim, npc->position.x - 2.0f,
+                                     npc->position.y - 2.0f, 74428);
+                if (rc != TR_TICK_OK) {
+                    vfx_unoffset(npc);
+                    return rc;
+                }
+                rc = dust_slot6000(sim, &slot);
+                if (rc != TR_TICK_OK) {
+                    vfx_unoffset(npc);
+                    return rc;
+                }
+                if (tr_rng_next_max(&sim->main_rand, 2, 74429u) == 0)
+                    dust_add_i32(slot, "alpha", 25);
+                if (tr_rng_next_max(&sim->main_rand, 2, 74432u) == 0)
+                    dust_add_i32(slot, "alpha", 25);
+                dust_set_bool(slot, "noLight", 1);
+                dust_mul_velocity(slot, 0.2f);
+                dust_add_velocity_y(slot, 0.2f);
+                dust_add_velocity(slot, npc->velocity.x, npc->velocity.y);
+            }
+        }
     }
     if (npc->dryad_ward && npc->velocity.x != 0.0f) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
+        vfx_unoffset(npc);
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented NPC buff VFX RNG NPC.cs 74442");
+    }
+    if (npc->dryad_bane) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74449");
+    }
+    if (npc->love_struck) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74456");
+    }
+    if (npc->stinky) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74466");
+    }
+    if (npc->dripping) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74477");
+    }
+    if (npc->dripping_slime) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74510");
+    }
+    if (npc->dripping_sparkle_slime) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74531");
+    }
+    if (npc->on_frost_burn) {
+        /* NPC.cs 74551-74563. */
+        if (tr_rng_next_max(&sim->main_rand, 4, 74552u) < 3) {
+            rc = dust_new_culled(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
+                                 74553);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            rc = dust_slot6000(sim, &slot);
+            if (rc != TR_TICK_OK) {
+                vfx_unoffset(npc);
+                return rc;
+            }
+            dust_set_bool(slot, "noGravity", 1);
+            dust_mul_velocity(slot, 1.8f);
+            dust_add_velocity_y(slot, -0.5f);
+            if (tr_rng_next_max(&sim->main_rand, 4, 74557u) == 0) {
+                dust_set_bool(slot, "noGravity", 0);
+                dust_mul_scale(slot, 0.5f);
+            }
+        }
+    }
+    if (npc->on_frost_burn2) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74566");
+    }
+    if (npc->on_fire2) {
+        vfx_unoffset(npc);
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented NPC buff VFX RNG NPC.cs 74581");
     }
 
     npc->net_shimmer = 0;
