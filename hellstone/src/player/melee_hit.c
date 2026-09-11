@@ -7,7 +7,9 @@
 
 #include "terraria/player/melee_hit.h"
 
+#include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
 
@@ -15,8 +17,6 @@
 
 enum {
     TR_PLAYER_MAX_BUFFS = 44,
-    TR_NPC_MAX_BUFFS = 20,
-    TR_BUFF_CAP = 355,
     TR_DAMAGE_CLASS_MELEE = 2,
     TR_DAMAGE_CLASS_MELEE_NO_SPEED = 3
 };
@@ -136,118 +136,17 @@ int tr_player_item_counts_as_melee(const tr_tick_item_t *it)
             || dc == TR_DAMAGE_CLASS_MELEE_NO_SPEED) ? 1 : 0;
 }
 
-static int main_debuff(const tr_tick_sim_t *sim, int32_t type)
-{
-    /* Main.debuff. Empty slot type 0 is not a debuff. */
-    if (type < 0 || type >= TR_BUFF_CAP)
-        return 0;
-    return sim->world.debuff[type] ? 1 : 0;
-}
-
-static void player_del_buff(tr_tick_player_t *p, int32_t b)
-{
-    int32_t i;
-    int32_t num;
-
-    /* Player.DelBuff Player.cs 3850. */
-    p->buff_time[b] = 0;
-    p->buff_type[b] = 0;
-    num = 0;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
-        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
-            if (num < i) {
-                p->buff_time[num] = p->buff_time[i];
-                p->buff_type[num] = p->buff_type[i];
-                p->buff_time[i] = 0;
-                p->buff_type[i] = 0;
-            }
-            num++;
-        }
-    }
-}
-
 static void player_clear_buff(tr_tick_player_t *p, int32_t type)
 {
     int32_t i;
 
-    /* Player.ClearBuff Player.cs 3873. */
+    /* Player.ClearBuff Player.cs 3873. DelBuff lives in debuffs.c. */
     if (type == 0)
         return;
     for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
         if (p->buff_type[i] == type)
-            player_del_buff(p, i);
+            tr_player_del_buff(p, i);
     }
-}
-
-static void npc_del_buff(tr_tick_npc_t *npc, int32_t buff_index)
-{
-    int32_t i;
-    int32_t j;
-
-    /* NPC.DelBuff NPC.cs 73461. netMode 0 skips SendData. */
-    npc->buff_time[buff_index] = 0;
-    npc->buff_type[buff_index] = 0;
-    for (i = 0; i < TR_NPC_MAX_BUFFS - 1; i++) {
-        if (npc->buff_time[i] == 0 || npc->buff_type[i] == 0) {
-            for (j = i + 1; j < TR_NPC_MAX_BUFFS; j++) {
-                npc->buff_time[j - 1] = npc->buff_time[j];
-                npc->buff_type[j - 1] = npc->buff_type[j];
-                npc->buff_time[j] = 0;
-                npc->buff_type[j] = 0;
-            }
-        }
-    }
-}
-
-static int npc_add_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type,
-                        int32_t time)
-{
-    int32_t i;
-    int32_t num;
-    int32_t num2;
-    int32_t j;
-    int32_t k;
-
-    /* NPC.AddBuff quiet=false NPC.cs 73387. netMode 0 skips SendData. */
-    if (type < 0 || type >= TR_BUFF_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NPC.AddBuff type=%d NPC.cs:73389",
-                                (int)type);
-    if (npc->buff_immune[type])
-        return TR_TICK_OK;
-    if (sim->world.net_mode == 1 || sim->world.net_mode == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NPC.AddBuff netMode NPC.cs:73392");
-    for (i = 0; i < TR_NPC_MAX_BUFFS; i++) {
-        if (npc->buff_type[i] == type) {
-            if (npc->buff_time[i] < time)
-                npc->buff_time[i] = time;
-            return TR_TICK_OK;
-        }
-    }
-    num = -1;
-    while (num == -1) {
-        num2 = -1;
-        for (j = 0; j < TR_NPC_MAX_BUFFS; j++) {
-            if (!main_debuff(sim, npc->buff_type[j])) {
-                num2 = j;
-                break;
-            }
-        }
-        if (num2 == -1)
-            return TR_TICK_OK;
-        for (k = num2; k < TR_NPC_MAX_BUFFS; k++) {
-            if (npc->buff_type[k] == 0) {
-                num = k;
-                break;
-            }
-        }
-        if (num == -1)
-            npc_del_buff(npc, num2);
-    }
-    npc->buff_type[num] = type;
-    npc->buff_time[num] = time;
-    return TR_TICK_OK;
 }
 
 int tr_player_melee_use_style_3_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -444,59 +343,59 @@ int tr_player_melee_status_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->melee_enchant > 0) {
         if (p->melee_enchant == 1) {
             roll = tr_rng_next_range(&sim->main_rand, 5, 10, 4624u);
-            rc = npc_add_buff(sim, n, 70, 60 * roll);
+            rc = tr_npc_add_buff(sim, n, 70, 60 * roll, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->melee_enchant == 2) {
             roll = tr_rng_next_range(&sim->main_rand, 3, 7, 4627u);
-            rc = npc_add_buff(sim, n, 39, 60 * roll);
+            rc = tr_npc_add_buff(sim, n, 39, 60 * roll, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->melee_enchant == 3) {
             roll = tr_rng_next_range(&sim->main_rand, 3, 7, 4630u);
-            rc = npc_add_buff(sim, n, 24, 60 * roll);
+            rc = tr_npc_add_buff(sim, n, 24, 60 * roll, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->melee_enchant == 5) {
             roll = tr_rng_next_range(&sim->main_rand, 10, 20, 4633u);
-            rc = npc_add_buff(sim, n, 69, 60 * roll);
+            rc = tr_npc_add_buff(sim, n, 69, 60 * roll, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->melee_enchant == 6) {
             roll = tr_rng_next_range(&sim->main_rand, 1, 4, 4636u);
-            rc = npc_add_buff(sim, n, 31, 60 * roll);
+            rc = tr_npc_add_buff(sim, n, 31, 60 * roll, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->melee_enchant == 8) {
             roll = tr_rng_next_range(&sim->main_rand, 5, 10, 4639u);
-            rc = npc_add_buff(sim, n, 20, 60 * roll);
+            rc = tr_npc_add_buff(sim, n, 20, 60 * roll, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->melee_enchant == 4) {
-            rc = npc_add_buff(sim, n, 72, 120);
+            rc = tr_npc_add_buff(sim, n, 72, 120, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
     }
     if (p->frost_burn) {
         roll = tr_rng_next_range(&sim->main_rand, 5, 15, 4646u);
-        rc = npc_add_buff(sim, n, 324, 60 * roll);
+        rc = tr_npc_add_buff(sim, n, 324, 60 * roll, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
     if (p->magma_stone) {
         if (tr_rng_next_max(&sim->main_rand, 4, 4649u) == 0)
-            rc = npc_add_buff(sim, n, 323, 360);
+            rc = tr_npc_add_buff(sim, n, 323, 360, 0);
         else if (tr_rng_next_max(&sim->main_rand, 2, 4651u) == 0)
-            rc = npc_add_buff(sim, n, 323, 240);
+            rc = tr_npc_add_buff(sim, n, 323, 240, 0);
         else
-            rc = npc_add_buff(sim, n, 323, 120);
+            rc = tr_npc_add_buff(sim, n, 323, 120, 0);
         if (rc != TR_TICK_OK)
             return rc;
     }
