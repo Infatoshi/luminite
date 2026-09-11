@@ -1855,3 +1855,78 @@ archive passes and hardlink dedupe kept it there; lane count was held at
 three to five plus one integrator. The Mac slept again from 23:03 to
 02:09 MDT; Anvil finished the wave 41 gates, the promote and integ-w42 on
 its own.
+
+## 2026-09-11 (early): waves 42 to 44 promoted, wave 45 under gates, wave 46 integrating
+
+Promotions. Wave 42 landed as a65ead2 (21 commits over c92e18c: item new
+item, immunity, projectile shell, reset effects, jump height, NPC slot
+reuse, item consume, shoot, tile frame, time events, wings, mounts, minion
+target, NPC buffs, wiring mech, spawn underground, item place, dyes, item
+liquids, debuffs, plus the integrator's unify commit). Wave 43 landed as
+769ef4b (23 commits over a65ead2: NPC find frame, spawn boss, death
+events, despawn; player fall damage, water breath, quick actions, lava
+honey, crafting, fishing catch, mana regen, death and respawn, item drop;
+projectile hostile hit, explosion tiles; world town NPC spawn, sandstorm,
+doors, housing check; item coins; plus the lifecycle helper unify). Wave
+44 landed as 94bdc7f (17 commits over 769ef4b: rope climb, chest open,
+recall mirrors, bed spawn, permanent upgrades, bug net, meteor drop, tile
+fall, orb smash, dash, extra jumps, item prefix, item tools, projectile
+tile collide, a restored tick sim generator, one unify, and weak
+chest/bed stubs). Every gate run was clean (302, 322 and 336 lane
+targets, tapes, step confs, rewrite check, test suite, worldgen
+fast/exact/prefix) and every promote passed the canonical test suite
+before the push. Mac and gamer are at 94bdc7f.
+
+Wave 45 candidate. integ-w45 (13294be1, 17 commits over 42135500) stacks
+pressure plates, town NPC attacks, hardmode start, hurt modifiers,
+accessory prefix benefits, strike modifiers, money and banner drops,
+buckets and cut tiles, and fixes it found on the way: the NPCtoBanner
+copy dropped in favour of the tables, Guide shooting frames in
+find_frame.c, zombie death gore in HitEffect, CheckCanUse makeNPC via
+NPC.CanReleaseNPCs. All gates green in the integrator's own run; the
+scripted independent run (344 lane targets expected) started 01:03 MDT
+chained on the wave 44 promote.
+
+Wave 46 integrating. integ-w46 branches at 13294be1 and stacks the six
+remaining a15de7f lanes: AddBuff and DelBuff arms, projectile tile arms
+(CutTiles, HitTiles, SlopeTile, Kill drops), item monster pickup and
+despawn, NPC shell residues (IdleSounds, CheckDrowning, blood moon
+transformations, BeHurtByOtherNPC), melee hit effects, weather and
+lightning (Main.UpdateWeather, the Traveling Merchant, tax collector,
+birthday prune). Running lanes: projectile fishing bobber (AI style 61),
+NPC find frame per-type arms.
+
+Exception. The hardmode start lane's three fixtures pass exact but run in
+2.83 s (standard) and 3.04 s (crimson) against the 2.0 s phase budget:
+WorldGen.StartHardmode converts the two V stripes over the whole map in
+one tick. Accepted as a documented exception; the tape budgets are
+unaffected because no tape triggers hardmode.
+
+Harness. Strip patches 0059, 0060 and 0061 were cut and verified by
+replay and copied to the private archive. Keys since 0058: npc.townNPC,
+npc.despawnEncouraged, tile.orb and the shadow orb counters, meteor and
+bug net keys; dash, extra jump, prefix, pressure plate and npc.damage
+keys with the hardmode Step sidecar cap; hurt, strike (projectile.crit,
+usesLocalNPCImmunity, localNPCHitCooldown, armorPenetration, npc.defense,
+npc.realLife, player.killGuide), drop (npc.killCount, npc.midas), bucket
+(player.reuseDelay, autoReuseGlove), buff (stickyBreak, suffocateDelay)
+and item monster keys (item.shimmered, shimmerTime, shimmerWet, wet,
+timeSinceItemSpawned, item velocity, main.override_expert). Owed to 0062
+(running): npc.breath, breathCounter, extraValue; player.magmaStone,
+meleeEnchant, kbGlove, parryDamageBuff, frostBurn; the weather keys and
+an InvokeWeather that installs a no-op lighting engine.
+
+Incidents. An unreferenced-capture archive pass normalised fixture
+references wrongly and packed ten referenced first-tick and last-tick
+projectile fixtures; integ-w44 failed on the missing sidecars, the
+archives were restored and the scan fixed (refs now come from canonical,
+promotions/tick-confs and every in-flight integrator). integ-w44 exited
+twice with backgrounded gate loops and was resumed with a foreground-only
+prompt. The wave 44 autopromote script waited on its own empty log
+instead of the wave 43 one and sat idle for ten hours; fixed and
+relaunched, and the derivation note now says which line to rewrite.
+
+Disk. /home ranged 90G to 162G free. Freed by idle build dirs, scenario
+archives and hardlink dedupe; lanes held at two to six plus one
+integrator. The Mac slept 13:55 to 00:58 MDT and Anvil finished the wave
+43 promote, the wave 44 gates, integ-w45 and the weather lane on its own.
