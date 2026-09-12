@@ -7,6 +7,8 @@
 #include "terraria/world/time_events.h"
 #include "terraria/world/boss_night_spawn.h"
 #include "terraria/world/update_world.h"
+#include "terraria/world/pylon_system.h"
+#include "terraria/npc/moon_lord_countdown.h"
 
 #include "world_update_priv.h"
 #include "terraria/world/sandstorm.h"
@@ -267,19 +269,7 @@ static int mystic_update_time(tr_tick_sim_t *sim)
 /* TeleportPylonsSystem.Update. TeleportPylonsSystem.cs 27-37. */
 static int pylon_update(tr_tick_sim_t *sim)
 {
-    int32_t cd;
-    if (sim->world.net_mode == 1) return TR_TICK_OK;
-    cd = sim->world.pylon_system.cooldown_for_updating_pylons_list;
-    if (cd > 0) {
-        sim->world.pylon_system.cooldown_for_updating_pylons_list = cd - 1;
-        return TR_TICK_OK;
-    }
-    sim->world.pylon_system.cooldown_for_updating_pylons_list = INT32_MAX;
-    if (sim->world.pylon_system.pylons > 0 || sim->world.pylon_system.pylons_old > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PylonSystem list rebuild");
-    }
-    return TR_TICK_OK;
+    return tr_pylon_system_update(sim);
 }
 
 static int update_slime_rain_warning(tr_tick_sim_t *sim)
@@ -528,7 +518,8 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK) return rc;
 
     if (sim->world.npc_moon_lord_countdown > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "unimplemented MoonLordCountdown");
+        rc = tr_npc_moon_lord_countdown(sim);
+        if (rc != TR_TICK_OK) return rc;
     }
 
     if (sim->world.npc_tax_collector && sim->world.net_mode != 2 && !sim->world.game_menu) {

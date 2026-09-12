@@ -31,7 +31,8 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/sandstorm.c \
 	src/world/door.c \
 	src/world/housing.c \
-	src/world/tile_drops.c
+	src/world/tile_drops.c \
+	src/world/pylon_system.c
 TICK_TILE_CORE_SRCS := src/worldgen/worldgen_tile_core.c \
 	src/worldgen/pass_015_support.c src/worldgen/pass_085_dye_plants.c \
 	src/worldgen/pass_089_jungle_plants.c \
@@ -114,6 +115,7 @@ src/npc/ai_style_121.c src/npc/ai_style_122.c src/npc/ai_style_123.c src/npc/ai_
 	src/npc/npc_spawn_tables.c \
 	src/npc/combat.c src/npc/loot.c \
 	src/npc/spawn_boss.c \
+	src/npc/moon_lord_countdown.c \
 	src/npc/death_events.c \
 	src/npc/despawn.c
 PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c src/projectile/projectile_tiles.c src/projectile/projectile_switch_tiles.c src/projectile/ai_style_000.c \
@@ -651,6 +653,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-strike-modifiers.mk
 -include tick/npc-update-residues.mk
 -include tick/world-boss-night-spawn.mk
+-include tick/world-pylon-moonlord.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

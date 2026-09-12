@@ -1,9 +1,10 @@
 /* NPC.SpawnOnPlayer and NPC.SpawnBoss for Eye of Cthulhu (4), King Slime
- * (50), Eater (13), Brain (266), mechanical bosses (125/126/127/134), and
- * Deerclops (668). Oracle: NPC.cs 64951-65221. npc-spawn-boss owns this
- * file; world-boss-night-spawn adds the mech and Deerclops types.
- * Announcements (Main.NewText / NetMessage) are culled at netMode 0:
- * NewText is chat plus PlaySound, and dedServ PlaySound returns before RNG.
+ * (50), Eater (13), Brain (266), mechanical bosses (125/126/127/134),
+ * Deerclops (668), and Moon Lord (398). Oracle: NPC.cs 64951-65221.
+ * npc-spawn-boss owns this file; world-boss-night-spawn adds the mech and
+ * Deerclops types; world-pylon-moonlord adds type 398. Announcements
+ * (Main.NewText / NetMessage) are culled at netMode 0: NewText is chat plus
+ * PlaySound, and dedServ PlaySound returns before RNG.
  */
 
 #include "terraria/npc/npc.h"
@@ -222,9 +223,37 @@ int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type)
     if (type == 370)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnOnPlayer Duke Fishron NPC.cs:65008");
-    if (type == 398)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnOnPlayer Moon Lord NPC.cs:65028");
+    if (type == 398) {
+        int32_t i;
+        int32_t npc_n;
+        int32_t cx;
+        int32_t cy;
+        int32_t slot;
+
+        /* NPC.SpawnOnPlayer case 398. NPC.cs 65028-65037. */
+        if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                    "SpawnOnPlayer plr %d NPC.cs:65030", (int)plr);
+        npc_n = sim->npc_count;
+        if (npc_n > TR_NPC_SLOTS)
+            npc_n = TR_NPC_SLOTS;
+        if (npc_n > TR_TICK_SIM_NPC_CAP)
+            npc_n = TR_TICK_SIM_NPC_CAP;
+        for (i = 0; i < npc_n; i++) {
+            if (sim->npcs[i].active && sim->npcs[i].type == 398)
+                return TR_TICK_OK;
+        }
+        p = &sim->players[plr];
+        cx = (int32_t)(p->position.x + (float)(p->width / 2));
+        cy = (int32_t)(p->position.y + (float)(p->height / 2));
+        rc = tr_npc_new(sim, cx, cy - 150, 398, 0, 0.0f, 0.0f, 0.0f, 0.0f,
+                        255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* netMode 0 NewText HasAwoken Enemies.MoonLord. NPC.cs 65032-65035.
+         * Chat plus PlaySound; dedServ PlaySound returns before RNG. Culled. */
+        return TR_TICK_OK;
+    }
     if (!spawn_on_player_type_ok(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED SpawnOnPlayer type=%d NPC.cs:65040",

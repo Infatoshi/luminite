@@ -6,6 +6,7 @@
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/wiring.h"
 #include "terraria/world/invasion_start.h"
+#include "terraria/npc/moon_lord_countdown.h"
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/tick_profile.h"
@@ -135,18 +136,6 @@ static int count_tiles(tr_tick_sim_t *sim, int32_t x)
 
     add_up_alignment_counts(sim);
     return TR_TICK_OK;
-}
-
-static int any_npc_type(const tr_tick_sim_t *sim, int32_t type)
-{
-    int32_t i;
-    int32_t n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
-    for (i = 0; i < n; i++) {
-        if (sim->npcs[i].active && sim->npcs[i].type == type)
-            return 1;
-    }
-    return 0;
 }
 
 static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char *name)
@@ -397,10 +386,8 @@ static int update_world_inner(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK) return rc;
 
     if (sim->world.npc_lunar_apocalypse_is_up) {
-        if (!any_npc_type(sim, 398) || !any_npc_type(sim, 517)
-            || !any_npc_type(sim, 422) || !any_npc_type(sim, 507)
-            || !any_npc_type(sim, 493))
-            return WU_UNIMP(sim, 64987, "UpdateLunarApocalypse towers");
+        rc = tr_world_update_lunar_apocalypse(sim);
+        if (rc != TR_TICK_OK) return rc;
     }
 
     if (sim->world.net_mode != 1) {
@@ -966,4 +953,16 @@ __attribute__((weak)) int tr_tick_worldgen_convert(tr_tick_sim_t *sim, int32_t i
     (void)conversion_type;
     (void)size;
     return tick_wg_unlinked(sim);
+}
+
+/* libhellstone packs src/world sources without moon_lord_countdown.c.
+ * The strong definition wins when the tick driver is linked. */
+__attribute__((weak)) int tr_world_update_lunar_apocalypse(tr_tick_sim_t *sim)
+{
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (!sim->world.npc_lunar_apocalypse_is_up)
+        return TR_TICK_OK;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED UpdateLunarApocalypse WorldGen.cs:64987");
 }
