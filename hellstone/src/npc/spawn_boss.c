@@ -1,10 +1,12 @@
 /* NPC.SpawnOnPlayer and NPC.SpawnBoss for Eye of Cthulhu (4), King Slime
  * (50), Eater (13), Brain (266), mechanical bosses (125/126/127/134),
- * Deerclops (668), and Moon Lord (398). Oracle: NPC.cs 64951-65221.
- * npc-spawn-boss owns this file; world-boss-night-spawn adds the mech and
- * Deerclops types; world-pylon-moonlord adds type 398. Announcements
- * (Main.NewText / NetMessage) are culled at netMode 0: NewText is chat plus
- * PlaySound, and dedServ PlaySound returns before RNG.
+ * Deerclops (668), Plantera (262), Golem (245), Duke Fishron (370), and
+ * Moon Lord (398). Oracle: NPC.cs 64951-65221. npc-spawn-boss owns the
+ * early types; world-boss-night-spawn adds the mech and Deerclops types;
+ * npc-spawn-on-player-bosses owns 245/262/370; world-pylon-moonlord adds
+ * type 398. Announcements (Main.NewText / NetMessage) are culled at
+ * netMode 0: NewText is chat plus PlaySound, and dedServ PlaySound
+ * returns before RNG.
  */
 
 #include "terraria/npc/npc.h"
@@ -13,12 +15,14 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/wall_sets.h"
+#include "terraria/tile_query.h"
 #include "terraria/world.h"
 
 #include <string.h>
 
 enum {
     TR_NPC_SLOTS = 200,
+    TR_PROJ_SLOTS = 1000,
     TR_NPC_EYE = 4,
     TR_NPC_EATER = 13,
     TR_NPC_KING_SLIME = 50,
@@ -26,19 +30,25 @@ enum {
     TR_NPC_SPAZMATISM = 126,
     TR_NPC_PRIME = 127,
     TR_NPC_DESTROYER = 134,
+    TR_NPC_GOLEM = 245,
+    TR_NPC_PLANTERA = 262,
     TR_NPC_BRAIN = 266,
-    TR_NPC_DEERCLOPS = 668
+    TR_NPC_DUKE = 370,
+    TR_NPC_DEERCLOPS = 668,
+    TR_TILE_LIHZAHRD_ALTAR = 237
 };
 
 static int spawn_on_player_type_ok(int32_t type)
 {
     /* npc-spawn-boss: 4 and 50. world-orb-smash: 13 and 266.
-     * world-boss-night-spawn: 125, 126, 127, 134, 668. */
+     * world-boss-night-spawn: 125, 126, 127, 134, 668.
+     * npc-spawn-on-player-bosses: 262 uses the generic search. 245 and 370
+     * have their own switch arms and never reach this whitelist. */
     return type == TR_NPC_EYE || type == TR_NPC_KING_SLIME
         || type == TR_NPC_EATER || type == TR_NPC_BRAIN
         || type == TR_NPC_RETINAZER || type == TR_NPC_SPAZMATISM
         || type == TR_NPC_PRIME || type == TR_NPC_DESTROYER
-        || type == TR_NPC_DEERCLOPS;
+        || type == TR_NPC_DEERCLOPS || type == TR_NPC_PLANTERA;
 }
 
 static const tr_world_t *tiles(const tr_tick_sim_t *sim)
@@ -79,6 +89,204 @@ static uint16_t tile_wall_at(const tr_world_t *w, int32_t x, int32_t y)
     if (!tile_in(w, x, y))
         return 0;
     return w->wall_type[tr_tile_id(w, x, y)];
+}
+
+static int tile_active_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static int16_t tile_frame_x_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_x;
+}
+
+static int16_t tile_frame_y_at(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_y;
+}
+
+static int any_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i;
+    int32_t n;
+
+    /* NPC.AnyNPCs NPC.cs 73327. */
+    n = sim->npc_count;
+    if (n > TR_NPC_SLOTS)
+        n = TR_NPC_SLOTS;
+    if (n > TR_TICK_SIM_NPC_CAP)
+        n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int world_solid_tile(const tr_tick_sim_t *sim, const tr_world_t *w,
+                            int32_t x, int32_t y)
+{
+    uint32_t bits;
+    uint16_t t;
+    int32_t slope;
+
+    /* WorldGen.SolidTile WorldGen.cs 51917. noDoors false. OOB catch false. */
+    if (!tile_in(w, x, y))
+        return 0;
+    bits = w->state[tr_tile_id(w, x, y)].bits;
+    if ((bits & TR_STATE_ACTIVE) == 0)
+        return 0;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if (t >= 699)
+        return 0;
+    if (!sim->world.tile_solid[t] || sim->world.tile_solid_top[t])
+        return 0;
+    if ((bits & TR_STATE_HALF_BLOCK) != 0)
+        return 0;
+    slope = (int32_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+    if (slope != 0)
+        return 0;
+    if ((bits & TR_STATE_ACTUATED) != 0)
+        return 0;
+    return 1;
+}
+
+static int spawn_golem(tr_tick_sim_t *sim, int32_t plr)
+{
+    const tr_world_t *w;
+    const tr_tick_player_t *p;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num6;
+    int32_t num7;
+    int32_t num8;
+    int32_t num9;
+    int32_t j;
+    int32_t k;
+    int32_t l;
+    int rc;
+    tr_tick_npc_t *npc;
+    float cx;
+    float cy;
+
+    /* NPC.SpawnOnPlayer case 245 NPC.cs 64957-65006. The C# arm is wrapped
+     * in try/catch; OOB tile access is a silent return. */
+    if (any_npcs(sim, TR_NPC_GOLEM))
+        return TR_TICK_OK;
+    if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "SpawnOnPlayer Golem plr %d NPC.cs:64961",
+                                (int)plr);
+    p = &sim->players[plr];
+    w = tiles(sim);
+    if (!w)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "SpawnOnPlayer Golem missing tiles NPC.cs:64961");
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    num2 = tr_f32_to_i32(cx) / 16;
+    num3 = tr_f32_to_i32(cy) / 16;
+    num4 = 0;
+    num5 = 0;
+    for (j = num2 - 20; j < num2 + 20; j++) {
+        for (k = num3 - 20; k < num3 + 20; k++) {
+            if (tile_in(w, j, k) && tile_active_at(w, j, k)
+                && (int32_t)tile_type_at(w, j, k) == TR_TILE_LIHZAHRD_ALTAR
+                && tile_frame_x_at(w, j, k) == 18
+                && tile_frame_y_at(w, j, k) == 0) {
+                num4 = j;
+                num5 = k;
+            }
+        }
+    }
+    if (num4 <= 0 || num5 <= 0)
+        return TR_TICK_OK;
+    num6 = num5 - 15;
+    num7 = num5 - 15;
+    for (num8 = num5; num8 > num5 - 50; num8--) {
+        if (world_solid_tile(sim, w, num4, num8)) {
+            num6 = num8;
+            break;
+        }
+    }
+    for (l = num5; l < num5 + 50; l++) {
+        if (world_solid_tile(sim, w, num4, l)) {
+            num7 = l;
+            break;
+        }
+    }
+    num5 = (num6 + num6 + num7) / 3;
+    rc = tr_npc_new(sim, num4 * 16 + 8, num5 * 16, TR_NPC_GOLEM, 0,
+                    0.0f, 0.0f, 0.0f, 0.0f, 255, &num9);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num9 == 200)
+        return TR_TICK_OK;
+    if (num9 < 0 || num9 >= TR_TICK_SIM_NPC_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "SpawnOnPlayer Golem slot %d NPC.cs:64994",
+                                (int)num9);
+    npc = &sim->npcs[num9];
+    npc->target = plr;
+    /* netMode 0 Main.NewText HasAwoken NPC.cs 64997. Chat plus PlaySound;
+     * dedServ PlaySound returns before RNG. Culled. netMode 2
+     * BroadcastChatMessage culled. */
+    (void)npc;
+    return TR_TICK_OK;
+}
+
+static int spawn_duke(tr_tick_sim_t *sim, int32_t plr)
+{
+    const tr_tick_player_t *p;
+    const tr_tick_projectile_t *projectile;
+    int32_t i;
+    int32_t n;
+    int32_t num;
+    int32_t cx;
+    int32_t cy;
+    int rc;
+
+    /* NPC.SpawnOnPlayer case 370 NPC.cs 65008-65026. */
+    if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "SpawnOnPlayer Duke plr %d NPC.cs:65009",
+                                (int)plr);
+    p = &sim->players[plr];
+    if (!p->active || p->dead)
+        return TR_TICK_OK;
+    n = sim->projectile_count;
+    if (n > TR_PROJ_SLOTS)
+        n = TR_PROJ_SLOTS;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP)
+        n = TR_TICK_SIM_PROJECTILE_CAP;
+    for (i = 0; i < 1000; i++) {
+        if (i >= n)
+            continue;
+        projectile = &sim->projectiles[i];
+        if (!projectile->active || !projectile->bobber
+            || projectile->owner != plr)
+            continue;
+        cx = tr_f32_to_i32(projectile->position.x
+                           + (float)(projectile->width / 2));
+        cy = tr_f32_to_i32(projectile->position.y
+                           + (float)(projectile->height / 2));
+        rc = tr_npc_new(sim, cx, cy + 100, TR_NPC_DUKE, 0,
+                        0.0f, 0.0f, 0.0f, 0.0f, 255, &num);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* TypeName + NewText HasAwoken NPC.cs 65016-65020. Culled. */
+        break;
+    }
+    return TR_TICK_OK;
 }
 
 static int tile_solid_id(const tr_tick_sim_t *sim, int32_t type)
@@ -214,15 +422,12 @@ int tr_npc_spawn_on_player(tr_tick_sim_t *sim, int32_t plr, int32_t type)
         return TR_TICK_ERR_ARG;
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
-    if (type == 262)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnOnPlayer Plantera NPC.cs:64953");
-    if (type == 245)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnOnPlayer Golem NPC.cs:64957");
-    if (type == 370)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SpawnOnPlayer Duke Fishron NPC.cs:65008");
+    if (type == TR_NPC_PLANTERA && any_npcs(sim, TR_NPC_PLANTERA))
+        return TR_TICK_OK;
+    if (type == TR_NPC_GOLEM)
+        return spawn_golem(sim, plr);
+    if (type == TR_NPC_DUKE)
+        return spawn_duke(sim, plr);
     if (type == 398) {
         int32_t i;
         int32_t npc_n;

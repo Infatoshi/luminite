@@ -26,6 +26,7 @@
 #include "terraria/world/orb_smash.h"
 #include "terraria/world/tile_drops.h"
 
+#include <math.h>
 #include <string.h>
 
 static tr_worldgen_sim_t s_wg;
@@ -899,6 +900,64 @@ int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
     if (rc == TR_TICK_ERR_UNIMPLEMENTED)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_ERR_INVAL;
+}
+
+int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
+                                    int32_t j)
+{
+    float num6;
+    float num7;
+    float num8;
+    float num9;
+    int32_t plr;
+    int32_t m;
+    int32_t n;
+    int rc;
+
+    /* WorldGen.CheckJunglePlant type 238 NPC.SpawnOnPlayer WorldGen.cs 33244. */
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    num6 = (float)(i * 16);
+    num7 = (float)(j * 16);
+    num8 = -1.0f;
+    plr = 0;
+    n = s_tick->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP)
+        n = TR_TICK_SIM_PLAYER_CAP;
+    if (n > 255)
+        n = 255;
+    for (m = 0; m < 255; m++) {
+        const tr_tick_player_t *p;
+        float px;
+        float py;
+
+        if (m >= n)
+            continue;
+        p = &s_tick->players[m];
+        px = p->position.x;
+        py = p->position.y;
+        num9 = fabsf(px - num6) + fabsf(py - num7);
+        if (num9 < num8 || num8 == -1.0f) {
+            plr = m;
+            num8 = num9;
+        }
+    }
+    if (num8 / 16.0f < 50.0f) {
+        rc = tr_npc_spawn_on_player(s_tick, plr, 262);
+        s_wg.gen_rand = s_tick->gen_rand;
+        s_wg.main_rand = s_tick->main_rand;
+        if (rc == TR_TICK_OK)
+            return TR_WG_OK;
+        if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+            return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_ERR_INVAL;
+    }
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    return TR_WG_OK;
 }
 
 static int wall_drop_item(int32_t wall)

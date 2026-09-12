@@ -148,6 +148,10 @@ int tr_player_bed_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y);
 int tr_player_bed_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
                            int32_t my_x, int32_t my_y, int *flag2);
+int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int32_t my_x, int32_t my_y);
+int tr_player_altar_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot);

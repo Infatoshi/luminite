@@ -2497,6 +2497,18 @@ int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
     return TR_WG_OK;
 }
 
+/* Strong definition is tick_worldgen.c. Worldgen-only links keep type 238
+ * fail-closed (CheckJunglePlant does not call this while gen=true). */
+__attribute__((weak))
+int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
+                                    int32_t j)
+{
+    (void)sim;
+    (void)i;
+    (void)j;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;

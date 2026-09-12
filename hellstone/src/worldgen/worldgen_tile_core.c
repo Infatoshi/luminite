@@ -18,6 +18,8 @@
 
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
                                 int32_t origin_y, int crimson);
+int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
+                                    int32_t j);
 
 /* Strong definition is tick_worldgen.c. Worldgen-only links use the weak
  * stub in pass_015_support.c. */
@@ -6062,9 +6064,17 @@ static int check_jungle_plant(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
             return TR_WG_OK;
 
         /* WorldGen.cs 33244-33264: type 238 NPC.SpawnOnPlayer, type 236
-         * Item.NewItem. Fail closed; pass 89 only places type 233. */
-        if (type == 238 || type == 236)
+         * Item.NewItem. Worldgen gen=true stays fail-closed (pass 89 only
+         * places type 233). Tick KillTile uses the spawn hook. */
+        if (type == 238) {
+            if (sim->gen)
+                return TR_WG_ERR_UNIMPLEMENTED;
+            rc = tr_worldgen_plantera_bulb_spawn(sim, i, j);
+            if (rc < 0)
+                return rc;
+        } else if (type == 236) {
             return TR_WG_ERR_UNIMPLEMENTED;
+        }
 
         sim->destroy_object = true;
         for (k = num; k < num + 2; k++) {

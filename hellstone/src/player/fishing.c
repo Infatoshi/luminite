@@ -14,6 +14,7 @@
 #include "terraria/item/item.h"
 #include "terraria/projectile/projectile_ai.h"
 #include "terraria/numeric.h"
+#include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -1158,8 +1159,11 @@ static int pick_and_consume_bait(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED LadyBugKilled Player.cs:43023");
         item->stack--;
-        if (item->stack <= 0)
-            tr_item_construct_new(item);
+        if (item->stack <= 0) {
+            int src = tr_item_set_defaults(item, 0);
+            if (src != TR_TICK_OK)
+                return src;
+        }
     }
     *pull = 1;
     return TR_TICK_OK;
@@ -1169,10 +1173,19 @@ static int pull_bobber(tr_tick_sim_t *sim, tr_tick_player_t *p,
                        tr_tick_projectile_t *bobber, int32_t bait_type)
 {
     /* Player.ItemCheck_CheckFishingBobber_PullBobber Player.cs 42930. */
-    (void)p;
-    if (bait_type == 2673)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Duke Fishron bait Player.cs:42932");
+    if (bait_type == 2673) {
+        int rc;
+
+        /* Player.cs 42932-42938. netMode 2 SendData 61 culled. */
+        if (sim->world.net_mode != 1) {
+            rc = tr_npc_spawn_on_player(sim, p->who_am_i, 370);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        bobber->ai[0] = 2.0f;
+        bobber->net_update = 1;
+        return TR_TICK_OK;
+    }
     if (bobber->local_ai[1] < 0.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED fished NPC spawn Player.cs:42940");

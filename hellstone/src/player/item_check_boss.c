@@ -1,15 +1,26 @@
 /* Player.ItemCheck_UseBossSpawners for Suspicious Looking Eye (43) and
  * Slime Crown (560). Oracle: Player.cs 36429. ItemCheck entry stays in
  * item_check.c; CheckCanUse lives in item_consume.c.
+ *
+ * Lihzahrd altar (tile 237) TileInteractionsUse / MouseOver lives here
+ * too: Player.cs 26496-26520 and 28417-28421. door.c dispatches to
+ * tr_player_altar_tile_use / tr_player_altar_mouse_over.
  */
 
 #include "terraria/player/player.h"
 
+#include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
+#include "terraria/world.h"
 
 enum {
     TR_ITEM_EYE = 43,
-    TR_ITEM_SLIME_CROWN = 560
+    TR_ITEM_SLIME_CROWN = 560,
+    TR_ITEM_LIHZAHRD_POWER_CELL = 1293,
+    TR_TILE_LIHZAHRD_ALTAR = 237,
+    TR_NPC_GOLEM = 245,
+    TR_PLAYER_INVENTORY_USE = 58,
+    TR_NPC_SLOTS = 200
 };
 
 static int is_it_day(const tr_tick_sim_t *sim)
@@ -64,4 +75,114 @@ int tr_player_item_check_use_boss_spawners(tr_tick_sim_t *sim, tr_tick_player_t 
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseBossSpawners type %d Player.cs:36452",
                             (int)it->type);
+}
+
+static int altar_any_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i;
+    int32_t n;
+
+    /* NPC.AnyNPCs NPC.cs 73327. */
+    n = sim->npc_count;
+    if (n > TR_NPC_SLOTS)
+        n = TR_NPC_SLOTS;
+    if (n > TR_TICK_SIM_NPC_CAP)
+        n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int altar_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->state)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return 1;
+}
+
+static int altar_tile_active(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!altar_tile_in(w, x, y))
+        return 0;
+    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+}
+
+static uint16_t altar_tile_type(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!altar_tile_in(w, x, y))
+        return 0;
+    return w->tile_type[tr_tile_id(w, x, y)];
+}
+
+int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               int32_t my_x, int32_t my_y)
+{
+    const tr_world_t *w;
+
+    /* Player.TileInteractionsMouseOver type 237 Player.cs 28417. */
+    if (!sim || !p)
+        return TR_TICK_ERR_ARG;
+    if (my_x != sim->world.player_tile_target_x
+        || my_y != sim->world.player_tile_target_y)
+        return TR_TICK_OK;
+    w = &sim->ck->world;
+    if (!altar_tile_in(w, my_x, my_y) || !altar_tile_active(w, my_x, my_y))
+        return TR_TICK_OK;
+    if (altar_tile_type(w, my_x, my_y) != TR_TILE_LIHZAHRD_ALTAR)
+        return TR_TICK_OK;
+    p->no_throw = 2;
+    p->cursor_item_icon_enabled = 1;
+    p->cursor_item_icon_id = TR_ITEM_LIHZAHRD_POWER_CELL;
+    return TR_TICK_OK;
+}
+
+int tr_player_altar_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                             int32_t my_x, int32_t my_y, int *flag2)
+{
+    const tr_world_t *w;
+    int32_t m;
+    int flag8;
+    int rc;
+    tr_tick_item_t *it;
+
+    /* Player.TileInteractionsUse type 237 Player.cs 26496-26520. */
+    if (!sim || !p || !flag2)
+        return TR_TICK_ERR_ARG;
+    w = &sim->ck->world;
+    if (!altar_tile_in(w, my_x, my_y) || !altar_tile_active(w, my_x, my_y))
+        return TR_TICK_OK;
+    if (altar_tile_type(w, my_x, my_y) != TR_TILE_LIHZAHRD_ALTAR)
+        return TR_TICK_OK;
+    *flag2 = 1;
+    flag8 = 0;
+    if (!altar_any_npcs(sim, TR_NPC_GOLEM) && sim->world.hard_mode
+        && sim->world.npc_downed_plant_boss) {
+        for (m = 0; m < TR_PLAYER_INVENTORY_USE; m++) {
+            it = &p->inventory[m];
+            if (it->type == TR_ITEM_LIHZAHRD_POWER_CELL) {
+                /* ItemLoader.ConsumeItem Player.cs 26502. Vanilla returns true. */
+                it->stack--;
+                if (it->stack <= 0) {
+                    rc = tr_item_set_defaults(it, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                flag8 = 1;
+                break;
+            }
+        }
+    }
+    if (flag8) {
+        /* SoundEngine.PlaySound 15 culled on dedServ. Player.cs 26515. */
+        if (sim->world.net_mode != 1) {
+            rc = tr_npc_spawn_on_player(sim, p->who_am_i, TR_NPC_GOLEM);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
 }
