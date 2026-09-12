@@ -513,6 +513,8 @@ int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot)
         return tr_tick_player_quick_actions(sim, slot);
     if (strcmp(name, "player.Craft") == 0)
         return tr_tick_player_craft(sim, slot);
+    if (strcmp(name, "player.FindRecipes") == 0)
+        return tr_tick_player_find_recipes(sim, slot);
     if (strcmp(name, "player.LookForTileInteractions") == 0)
         return tr_tick_player_look_for_tile_interactions(sim, slot);
     if (strcmp(name, "player.HandleBeingInChestRange") == 0)

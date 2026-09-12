@@ -10,9 +10,12 @@
  * out-of-reach close rule. The door arm stays fail-closed here. Integrator
  * should keep both arms in one dispatch.
  *
- * Recipe.FindRecipes (Player.cs:26919, 25006) stays fail-closed. The isolated
- * oracle phases snapshot-restore availableRecipe so after-state is the chest
- * fields. SoundEngine / ItemSlot / gamepad writes are dedServ no-ops.
+ * Recipe.FindRecipes (Player.cs:26919, 25006) is skipped here: isolated
+ * LookForTileInteractions / HandleBeingInChestRange snapshot-restore
+ * availableRecipe (LuminiteTickPhases.WithRecipeSnapshot). The body lives in
+ * find_recipes.c and is reached from player.GrabItems, player.Craft, and
+ * player.FindRecipes. SoundEngine / ItemSlot / gamepad writes are dedServ
+ * no-ops.
  */
 
 #include "terraria/player/player.h"

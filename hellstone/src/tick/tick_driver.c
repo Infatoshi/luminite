@@ -247,6 +247,8 @@ static const tr_tick_phase_info_t k_phases[] = {
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_water_collision},
     {"player.Craft", "player.Craft", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_craft},
+    {"player.FindRecipes", "player.FindRecipes", TR_TICK_SLOT_REQUIRED,
+     TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_find_recipes},
     {"player.dropItemCheck", "player.dropItemCheck", TR_TICK_SLOT_REQUIRED,
      TR_TICK_CS_MAX_PLAYERS, TR_TICK_PHASE_BODY, tr_tick_player_drop_item_check}
 };

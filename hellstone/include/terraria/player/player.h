@@ -113,6 +113,8 @@ int tr_tick_player_quick_buff(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_mount(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_quick_actions(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_craft(tr_tick_sim_t *sim, int32_t slot);
+int tr_recipe_find_recipes(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_tick_player_find_recipes(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_drop_item_check(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot);
 

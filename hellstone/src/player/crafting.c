@@ -12,8 +12,9 @@
  *          stack onto Main.mouseItem
  *   Player.GetItem Player.cs:32475 InventoryEntityToPlayerInventorySettings
  *
- * Overlap with item-pickup: GetItem / FindRecipes. This file has the
- * minimal copies this lane needs; item_pickup.c is the other owner.
+ * Overlap with item-pickup: GetItem / FindRecipes. Recipe.FindRecipes lives
+ * in find_recipes.c so chest / void-bag / adj-tile / liquid collection is
+ * shared. Recipe.Create still fail-closes those consume paths.
  */
 
 #include "terraria/player/player.h"
@@ -24,25 +25,11 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/world.h"
 
-#include <string.h>
-
 enum {
     TR_CRAFT_INV = 59,
-    TR_CRAFT_OWNED = 128,
     TR_CRAFT_ADJ = 699,
-    TR_CRAFT_VOID_BAG = 4131,
-    TR_CRAFT_GROUP_FAKE = 1000000
+    TR_CRAFT_VOID_BAG = 4131
 };
-
-typedef struct {
-    int32_t net_id;
-    int32_t stack;
-} tr_craft_owned_t;
-
-static int zone_bit(tr_tick_bits_byte_t b, int bit)
-{
-    return (int)((b.value >> (unsigned)bit) & 1u);
-}
 
 static int item_is_air(const tr_tick_item_t *it)
 {
@@ -105,35 +92,6 @@ static int player_has_item(const tr_tick_player_t *p, int32_t type)
     return 0;
 }
 
-static int owned_add(tr_craft_owned_t *owned, int *n, int32_t net_id, int32_t stack)
-{
-    int i;
-    if (stack <= 0)
-        return 0;
-    for (i = 0; i < *n; i++) {
-        if (owned[i].net_id == net_id) {
-            owned[i].stack += stack;
-            return 0;
-        }
-    }
-    if (*n >= TR_CRAFT_OWNED)
-        return -1;
-    owned[*n].net_id = net_id;
-    owned[*n].stack = stack;
-    (*n)++;
-    return 0;
-}
-
-static int32_t owned_get(const tr_craft_owned_t *owned, int n, int32_t net_id)
-{
-    int i;
-    for (i = 0; i < n; i++) {
-        if (owned[i].net_id == net_id)
-            return owned[i].stack;
-    }
-    return 0;
-}
-
 /* RecipeGroup.ValidItems for the vanilla groups this lane's fixtures reach.
  * Wood is RegisteredId 19 (SetupRecipeGroups Recipe.cs:711). Unknown groups
  * count as zero usable items. */
@@ -178,48 +136,6 @@ static int group_contains(int32_t group_id, int32_t type)
     return 0;
 }
 
-static int32_t group_count_usable(const tr_craft_owned_t *owned, int n, int32_t group_id)
-{
-    static const int32_t wood[] = {9, 619, 620, 621, 911, 1729, 2504, 2503, 5215};
-    static const int32_t sand[] = {169, 408, 1246, 370, 3272, 3338, 3274, 3275};
-    static const int32_t iron[] = {22, 704};
-    static const int32_t frag[] = {3458, 3456, 3457, 3459};
-    static const int32_t plate[] = {852, 543, 542, 541, 1151, 529, 853, 4261};
-    const int32_t *ids = NULL;
-    int count = 0;
-    int i;
-    switch (group_id) {
-    case 19:
-        ids = wood;
-        count = (int)(sizeof(wood) / sizeof(wood[0]));
-        break;
-    case 20:
-        ids = sand;
-        count = (int)(sizeof(sand) / sizeof(sand[0]));
-        break;
-    case 21:
-        ids = iron;
-        count = (int)(sizeof(iron) / sizeof(iron[0]));
-        break;
-    case 22:
-        ids = frag;
-        count = (int)(sizeof(frag) / sizeof(frag[0]));
-        break;
-    case 23:
-        ids = plate;
-        count = (int)(sizeof(plate) / sizeof(plate[0]));
-        break;
-    default:
-        return 0;
-    }
-    {
-        int32_t sum = 0;
-        for (i = 0; i < count; i++)
-            sum += owned_get(owned, n, ids[i]);
-        return sum;
-    }
-}
-
 static int accepted_by_groups(int row, int32_t inv_type, int32_t req_type)
 {
     int i;
@@ -234,207 +150,10 @@ static int accepted_by_groups(int row, int32_t inv_type, int32_t req_type)
     return 0;
 }
 
-static int32_t lookup_need_id(int row, int req_i)
-{
-    /* Recipe.CreateRequiredItemQuickLookups Recipe.cs:14671 */
-    int32_t need = tr_recipes_required_item_type(row, req_i);
-    int i;
-    int n = tr_recipes_accepted_groups_count(row);
-    for (i = 0; i < n; i++) {
-        int32_t g = tr_recipes_accepted_groups_at(row, i);
-        if (g < 0)
-            break;
-        if (group_contains(g, need))
-            return g + TR_CRAFT_GROUP_FAKE;
-    }
-    return need;
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int guide_item_is_air(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *v;
-    tr_ck_value_t *t;
-    if (!sim->ck)
-        return 1;
-    v = ck_named(&sim->ck->bin_section[0], "Main.guideItem");
-    if (!v || v->kind == TR_CK_KIND_NULL)
-        return 1;
-    t = ck_obj_field(v, "type");
-    if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 != 0)
-        return 0;
-    t = ck_obj_field(v, "stack");
-    if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 <= 0)
-        return 1;
-    t = ck_obj_field(v, "type");
-    if (t && t->kind == TR_CK_KIND_I32)
-        return t->u.i32 == 0;
-    return 1;
-}
-
-static int env_ok(tr_tick_sim_t *sim, tr_tick_player_t *p, int row)
-{
-    /* Recipe.PlayerMeetsEnvironmentConditions Recipe.cs:532 */
-    int k;
-    if (tr_recipes_need_water(row) && !p->adj_water)
-        return 0;
-    if (tr_recipes_need_honey(row) && !p->adj_honey)
-        return 0;
-    if (tr_recipes_need_lava(row) && !p->adj_lava)
-        return 0;
-    if (tr_recipes_need_snow_biome(row) && !zone_bit(p->zone1, 5))
-        return 0;
-    if (tr_recipes_need_graveyard_biome(row) && !zone_bit(p->zone4, 6))
-        return 0;
-    for (k = 0; k < tr_recipes_condition_names_count(row); k++) {
-        const char *nm = tr_recipes_condition_names_at(row, k);
-        if (!nm)
-            continue;
-        if (strcmp(nm, "Conditions.WorldZenith") == 0) {
-            if (!(sim->world.remix_world && sim->world.get_good_world))
-                return 0;
-            continue;
-        }
-        if (strcmp(nm, "Conditions.NearWater") == 0
-            || strcmp(nm, "Conditions.NearHoney") == 0
-            || strcmp(nm, "Conditions.NearLava") == 0
-            || strcmp(nm, "Conditions.InSnow") == 0
-            || strcmp(nm, "Conditions.InGraveyard") == 0)
-            continue;
-        return 0;
-    }
-    return 1;
-}
-
 static int recipe_find(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    tr_craft_owned_t owned[TR_CRAFT_OWNED];
-    int nowned = 0;
-    int32_t old_recipe;
-    float focus_y;
-    int32_t i;
-    int32_t j;
-    int g;
-    int rc;
-
-    /* Recipe.FindRecipes Recipe.cs:443 canDelayCheck false */
-    if (p->chest != -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.FindRecipes open chest Recipe.cs:559");
-    }
-    if (player_has_item(p, TR_CRAFT_VOID_BAG)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.FindRecipes void bag Recipe.cs:556");
-    }
-    if (!guide_item_is_air(sim)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Recipe.CollectGuideRecipes Recipe.cs:613");
-    }
-    old_recipe = sim->world.available_recipe[sim->world.focus_recipe];
-    focus_y = sim->world.available_recipe_y[sim->world.focus_recipe];
-    for (i = 0; i < 3000; i++)
-        sim->world.available_recipe[i] = 0;
-    sim->world.num_available_recipes = 0;
-
-    for (i = 0; i < 58; i++) {
-        if (p->inventory[i].stack > 0) {
-            rc = owned_add(owned, &nowned, p->inventory[i].net_id, p->inventory[i].stack);
-            if (rc != 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Recipe.CollectItems overflow Recipe.cs:596");
-            }
-        }
-    }
-    /* Recipe.AddFakeCountsForItemGroups Recipe.cs:582. Wood=19 is the
-     * group the torch/furnace fixtures need. */
-    for (g = 0; g < 32; g++) {
-        int32_t fake = g + TR_CRAFT_GROUP_FAKE;
-        int32_t n = group_count_usable(owned, nowned, g);
-        if (owned_add(owned, &nowned, fake, n < 0 ? 0 : n) != 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Recipe.AddFakeCounts overflow Recipe.cs:582");
-        }
-    }
-
-    for (i = 0; i < TR_RECIPES_COUNT; i++) {
-        int ok;
-        if (tr_recipes_create_item_type(i) == 0)
-            break;
-        if (tr_recipes_disabled(i))
-            continue;
-        ok = 1;
-        for (j = 0; j < tr_recipes_required_tile_count(i); j++) {
-            int32_t tile = tr_recipes_required_tile_at(i, j);
-            if (tile == -1)
-                break;
-            if (tile < 0 || tile >= TR_CRAFT_ADJ || !p->adj_tile[tile]) {
-                ok = 0;
-                break;
-            }
-        }
-        if (!ok)
-            continue;
-        if (!env_ok(sim, p, i))
-            continue;
-        for (j = 0; j < tr_recipes_required_item_count(i); j++) {
-            int32_t need_type = lookup_need_id(i, j);
-            int32_t need_stack = tr_recipes_required_item_stack(i, j);
-            if (tr_recipes_required_item_type(i, j) == 0)
-                break;
-            if (owned_get(owned, nowned, need_type) < need_stack) {
-                ok = 0;
-                break;
-            }
-        }
-        if (!ok)
-            continue;
-        if (sim->world.num_available_recipes >= 3000) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Recipe.AddToAvailableRecipes overflow Recipe.cs:482");
-        }
-        sim->world.available_recipe[sim->world.num_available_recipes] = i;
-        sim->world.num_available_recipes++;
-    }
-
-    for (i = 0; i < sim->world.num_available_recipes; i++) {
-        if (old_recipe == sim->world.available_recipe[i]) {
-            sim->world.focus_recipe = i;
-            break;
-        }
-    }
-    if (sim->world.focus_recipe >= sim->world.num_available_recipes)
-        sim->world.focus_recipe = sim->world.num_available_recipes - 1;
-    if (sim->world.focus_recipe < 0)
-        sim->world.focus_recipe = 0;
-    {
-        float num = sim->world.available_recipe_y[sim->world.focus_recipe] - focus_y;
-        for (i = 0; i < 3000; i++)
-            sim->world.available_recipe_y[i] -= num;
-    }
-    return TR_TICK_OK;
+    /* Recipe.FindRecipes Recipe.cs:443. Body in find_recipes.c. */
+    return tr_recipe_find_recipes(sim, p);
 }
 
 static int tile_at(const tr_tick_sim_t *sim, int32_t x, int32_t y,

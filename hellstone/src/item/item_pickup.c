@@ -8,14 +8,11 @@
 
 #include "terraria/player_helper.h"
 #include "terraria/tables/item_sets.h"
-#include "terraria/tables/recipes.h"
 
 #include <math.h>
-#include <string.h>
 
 enum {
     TR_ITEM_WORLD_MAX = 400,
-    TR_OWNED_CAP = 64,
     TR_BANK4_SLOTS = 40,
     TR_PLAYER_BUFF_CAP = 44,
     TR_VOID_BAG = 4131,
@@ -24,11 +21,6 @@ enum {
     TR_CLOVER_MANA = 50,
     TR_NEBULA_BUFF_TIME = 480
 };
-
-typedef struct {
-    int32_t net_id;
-    int32_t stack;
-} tr_owned_item_t;
 
 int tr_item_is_a_coin(int32_t type)
 {
@@ -291,216 +283,10 @@ static int nebula_levelup(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type)
     }
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int guide_item_is_air(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *v;
-    tr_ck_value_t *t;
-    if (!sim->ck)
-        return 1;
-    v = ck_named(&sim->ck->bin_section[0], "Main.guideItem");
-    if (!v || v->kind == TR_CK_KIND_NULL)
-        return 1;
-    t = ck_obj_field(v, "type");
-    if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 != 0)
-        return 0;
-    t = ck_obj_field(v, "stack");
-    if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 <= 0)
-        return 1;
-    t = ck_obj_field(v, "type");
-    if (t && t->kind == TR_CK_KIND_I32)
-        return t->u.i32 == 0;
-    return 1;
-}
-
-static int owned_add(tr_owned_item_t *owned, int *n, int32_t net_id, int32_t stack)
-{
-    int i;
-    if (stack <= 0)
-        return 0;
-    for (i = 0; i < *n; i++) {
-        if (owned[i].net_id == net_id) {
-            owned[i].stack += stack;
-            return 0;
-        }
-    }
-    if (*n >= TR_OWNED_CAP)
-        return -1;
-    owned[*n].net_id = net_id;
-    owned[*n].stack = stack;
-    (*n)++;
-    return 0;
-}
-
-static int32_t owned_get(const tr_owned_item_t *owned, int n, int32_t net_id)
-{
-    int i;
-    for (i = 0; i < n; i++) {
-        if (owned[i].net_id == net_id)
-            return owned[i].stack;
-    }
-    return 0;
-}
-
 static int recipe_find(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    tr_owned_item_t owned[TR_OWNED_CAP];
-    int nowned = 0;
-    int32_t old_recipe;
-    float focus_y;
-    int32_t i;
-    int32_t j;
-    int rc;
-
-    /* Recipe.FindRecipes Recipe.cs 443. Popup is suppressed; recipes still
-     * rewrite Main.availableRecipe. */
-    if (p->chest != -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Recipe.FindRecipes open chest Recipe.cs:559");
-    }
-    if (!guide_item_is_air(sim)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Recipe.CollectGuideRecipes Recipe.cs:613");
-    }
-    old_recipe = sim->world.available_recipe[sim->world.focus_recipe];
-    focus_y = sim->world.available_recipe_y[sim->world.focus_recipe];
-    for (i = 0; i < 3000; i++)
-        sim->world.available_recipe[i] = 0;
-    sim->world.num_available_recipes = 0;
-
-    for (i = 0; i < 58; i++) {
-        if (p->inventory[i].stack > 0) {
-            rc = owned_add(owned, &nowned, p->inventory[i].net_id, p->inventory[i].stack);
-            if (rc != 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Recipe.CollectItems overflow Recipe.cs:596");
-            }
-        }
-    }
-    /* Recipe.CollectItemsToCraftWithFrom Recipe.cs 555-556. */
-    if (player_has_item(p, TR_VOID_BAG) && p->chest != -5) {
-        for (i = 0; i < TR_BANK4_SLOTS; i++) {
-            if (p->bank4_item[i].stack > 0) {
-                rc = owned_add(owned, &nowned, p->bank4_item[i].net_id,
-                               p->bank4_item[i].stack);
-                if (rc != 0) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented Recipe.CollectItems void bag overflow Recipe.cs:556");
-                }
-            }
-        }
-    }
-
-    for (i = 0; i < TR_RECIPES_COUNT; i++) {
-        int ok;
-        if (tr_recipes_create_item_type(i) == 0)
-            break;
-        if (tr_recipes_disabled(i))
-            continue;
-        ok = 1;
-        for (j = 0; j < tr_recipes_required_tile_count(i); j++) {
-            int32_t tile = tr_recipes_required_tile_at(i, j);
-            if (tile == -1)
-                break;
-            if (tile < 0 || tile >= 699 || !p->adj_tile[tile]) {
-                ok = 0;
-                break;
-            }
-        }
-        if (!ok)
-            continue;
-        if (tr_recipes_need_water(i) && !p->adj_water)
-            continue;
-        if (tr_recipes_need_honey(i) && !p->adj_honey)
-            continue;
-        if (tr_recipes_need_lava(i) && !p->adj_lava)
-            continue;
-        if (tr_recipes_need_snow_biome(i) && !zone_bit(p->zone1, 5))
-            continue;
-        if (tr_recipes_need_graveyard_biome(i) && !zone_bit(p->zone4, 6))
-            continue;
-        if (tr_recipes_condition_names_count(i) > 0) {
-            /* WorldZenith and other named conditions beyond the five
-             * PlayerMeetsEnvironmentConditions flags. Recipe.cs 532. */
-            int k;
-            int extra = 0;
-            for (k = 0; k < tr_recipes_condition_names_count(i); k++) {
-                const char *nm = tr_recipes_condition_names_at(i, k);
-                if (nm && strcmp(nm, "Conditions.WorldZenith") == 0) {
-                    if (!(sim->world.remix_world && sim->world.get_good_world))
-                        extra = 1;
-                    continue;
-                }
-                if (nm && (strcmp(nm, "Conditions.NearWater") == 0
-                           || strcmp(nm, "Conditions.NearHoney") == 0
-                           || strcmp(nm, "Conditions.NearLava") == 0
-                           || strcmp(nm, "Conditions.InSnow") == 0
-                           || strcmp(nm, "Conditions.InGraveyard") == 0))
-                    continue;
-                extra = 1;
-            }
-            if (extra)
-                continue;
-        }
-        for (j = 0; j < tr_recipes_required_item_count(i); j++) {
-            int32_t need_type = tr_recipes_required_item_type(i, j);
-            int32_t need_stack = tr_recipes_required_item_stack(i, j);
-            if (need_type == 0)
-                break;
-            if (owned_get(owned, nowned, need_type) < need_stack) {
-                ok = 0;
-                break;
-            }
-        }
-        if (!ok)
-            continue;
-        if (sim->world.num_available_recipes >= 3000) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Recipe.AddToAvailableRecipes overflow Recipe.cs:482");
-        }
-        sim->world.available_recipe[sim->world.num_available_recipes] = i;
-        sim->world.num_available_recipes++;
-    }
-
-    for (i = 0; i < sim->world.num_available_recipes; i++) {
-        if (old_recipe == sim->world.available_recipe[i]) {
-            sim->world.focus_recipe = i;
-            break;
-        }
-    }
-    if (sim->world.focus_recipe >= sim->world.num_available_recipes)
-        sim->world.focus_recipe = sim->world.num_available_recipes - 1;
-    if (sim->world.focus_recipe < 0)
-        sim->world.focus_recipe = 0;
-    {
-        float num = sim->world.available_recipe_y[sim->world.focus_recipe] - focus_y;
-        for (i = 0; i < 3000; i++)
-            sim->world.available_recipe_y[i] -= num;
-    }
-    return TR_TICK_OK;
+    /* Recipe.FindRecipes Recipe.cs:443. Body in find_recipes.c. */
+    return tr_recipe_find_recipes(sim, p);
 }
 
 static int do_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int i)

@@ -317,6 +317,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-water-breath.mk
 -include tick/player-quick-actions.mk
 -include tick/player-crafting.mk
+-include tick/item-find-recipes-contexts.mk
 -include tick/player-fishing-catch.mk
 -include tick/player-mana-regen.mk
 -include tick/player-death-respawn.mk
