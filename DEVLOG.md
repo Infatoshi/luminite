@@ -2003,3 +2003,49 @@ bug did not recur: the derivation note is followed for every wave.
 Disk. /home ranged 49G to 99G free. The six unreferenced tape-e3 smoke
 captures (16G) are archived; idle build dirs, scenario archives and
 hardlink dedupe as before. Lanes held at one to six plus one integrator.
+
+## 2026-09-12 (morning): waves 47 and 48 promoted, gameplay tape gated, wave 49 under gates
+
+Promotions. Wave 47 landed as 5a30702 (16 commits over db9bcd7: NPC find
+frame per-type styles, fishing bobber AI style 61, item pickup specials
+with the void vault, boss night spawn rolls, buff DOTs, invasion start and
+end flags, NPC water collision and conveyor belts, projectile styles 160
+and 73/92/117/144, the remaining KillTile and KillWall drop tables,
+teleport visuals, projectile SwitchTiles; unify commits route bobber
+FishingCheck onto fishing.c, projectile SwitchTiles onto
+pressure_plate.c and Guide FindFrame through the town helper, and restore
+DropBait player_for_tile). Wave 48 landed as daebc26 (4 commits over
+5a30702: the play-1024 gameplay tape lane, its digest-preserving speedup,
+the thinned play-1024-d32 gold as the default tick-tape-e3 target with
+the per-tick gold as tick-tape-e3-dense, and projectile AI style 0 for
+its six spawnable types). Both scripted gate runs were clean (362 and 364
+lane targets, tapes, step confs, rewrite check, test suite, worldgen
+fast/exact/prefix); from wave 48 on the gate script also replays
+tick-tape-e3 (4.9 s) and tick-tape-e3-dense. Both promotes passed the
+canonical test suite before the push. Mac and gamer are at daebc26.
+
+Incident. The wave 47 gate run finished green but autopromote printed NOT
+PROMOTING: promote-w47.sh had been derived on the Mac and scp'd without
+its execute bit. chmod and a manual promote run landed the wave; every
+derived script is now chmod'd after the copy.
+
+Wave 49 candidate. integ-w49 (e2709db76, 7 commits over the wave 48
+candidate) stacks the six-style projectile lane: AI styles 66 (retanimini,
+spazmamini, deadly sphere idle hover), 88 (cultist orb), 102 (nebula
+bolt, nebula eye, stardust jellyfish), 106 (spore gas), 108 (vortex
+lightning and portal, blood nautilus tears), 112 (truffle spore, rainbow
+crystal, dandelion seed), 29 fixtures, with the charge, fire, NewNPC and
+extra-dust arms left fail-closed and named. All 365 lane targets, tapes,
+step confs, rewrite check, worldgen and the test suite pass in its own
+run; the scripted gate run started 10:3x MDT.
+
+Running: world pylon system and Moon Lord countdown (the two named holes
+left in phase_time.c). Queued candidates: NPC.SpawnOnPlayer for the late
+bosses, Recipe.FindRecipes chest and void-bag contexts, KillTile leftovers
+171/225/423, a per-slot merkle digest for the tapes (the only route to
+1024 ticks under 2.5 s while the collections blob is hashed whole).
+
+Disk. /home ranged 55G to 63G free; unreferenced spawn, tape and probe
+captures under the style lanes archived (11G), idle build dirs removed
+as each tree went idle. New fixture lanes are held to one at a time until
+the owner frees the wave-1 run snapshots or the fixture backup.
