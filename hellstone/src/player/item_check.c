@@ -708,9 +708,12 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     ny = tr_f32_to_i32(n->position.y);
     flag = (rx < nx + n->width && rx + rw > nx && ry < ny + n->height
             && ry + rh > ny) ? 1 : 0;
-    if (it->type == 121)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED volcano melee Player.cs:36865");
+    if (it->type == 121) {
+        rc = tr_player_melee_volcano_hit_flag(sim, p, it, rx, ry, rw, rh, n,
+                                              &flag);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (!flag)
         return TR_TICK_OK;
     if (!n->no_tile_collide && !player_can_hit_npc(sim, p, n))
@@ -725,9 +728,13 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     if (it->type == 426 || it->type == 5096 || it->type == 671
-        || it->type == 5129 || it->type == 3258 || it->type == 5382)
+        || it->type == 3258)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED special melee type Player.cs:36909");
+    if (it->type == 5129 && n->town_npc)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Ham Bat town NPC Player.cs:36944");
+    /* 5382 ParticleOrchestra is presentation Player.cs 36957. */
     rc = tr_player_melee_status_to_npc(sim, p, it->type, npc_index);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1075,10 +1082,21 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
          || it->type == 989 || it->type == 1226 || it->type == 1227)
         && !(p->item_animation == p->item_animation_max && p->item_animation > 0))
         flag = 0;
-    if (it->type == 5097 || it->type == 5094 || it->type == 795
-        || it->type == 121 || it->type == 155)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED OwnerOnly special type Player.cs:36241");
+    if (it->type == 5097 && p->item_animation == p->item_animation_max
+        && p->item_animation > 0)
+        p->batbat_can_heal = 1;
+    if (it->type == 5094 && p->item_animation == p->item_animation_max
+        && p->item_animation > 0)
+        p->spawn_tentacle_spikes = 1;
+    if (it->type == 795 && p->item_animation == p->item_animation_max
+        && p->item_animation > 0)
+        p->spawn_blood_butcherer = 1;
+    if (it->type == 121 && p->item_animation == p->item_animation_max
+        && p->item_animation > 0)
+        p->spawn_volcano_explosion = 1;
+    if (it->type == 155 && p->item_animation == p->item_animation_max
+        && p->item_animation > 0)
+        p->spawn_muramasa_cut = 1;
     if (it->type == 3852 || it->type == 5451)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED OwnerOnly type %d Player.cs:36256",
@@ -1215,9 +1233,6 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = tr_player_melee_emit_use_visuals(sim, p, it, rx, ry, rw, rh);
     if (rc != TR_TICK_OK)
         return rc;
-    if (it->type == 989)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED EmitUseVisuals 989 Player.cs:37312");
     if (tr_item_sets_catching_tool(it->type)) {
         rc = tr_player_item_check_catch_critters(sim, p, it, rx, ry, rw, rh);
         if (rc != TR_TICK_OK)

@@ -44,4 +44,9 @@ int tr_player_melee_npc_to_banner(tr_tick_sim_t *sim, const tr_tick_npc_t *n,
 int tr_player_melee_add_dps(tr_tick_sim_t *sim, tr_tick_player_t *p,
                             const tr_tick_npc_t *n, int32_t dmg_done);
 
+int tr_player_melee_volcano_hit_flag(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                     const tr_tick_item_t *it, int32_t rx,
+                                     int32_t ry, int32_t rw, int32_t rh,
+                                     const tr_tick_npc_t *n, int *flag);
+
 #endif

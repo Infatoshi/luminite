@@ -9,6 +9,89 @@
 
 #include <string.h>
 
+enum { TR_PROJ_TRAIL_POOL = 8, TR_PROJ_TRAIL_MAX = 120 };
+
+static tr_ck_value_t s_trail_pool[TR_PROJ_TRAIL_POOL][TR_PROJ_TRAIL_MAX];
+static int s_trail_pool_used;
+
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want)
+{
+    int32_t i;
+    int slot;
+    tr_ck_value_t *dst;
+
+    /* Projectile.SetDefaults resizes oldPos/oldRot/oldSpriteDirection to
+     * ProjectileID.Sets.TrailCacheLength. Projectile.cs 544-556 / 977=30. */
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+        return 0;
+    if (want < 0 || want > TR_PROJ_TRAIL_MAX)
+        return -1;
+    if (arr->n == want)
+        return 0;
+    if (want < arr->n) {
+        arr->n = want;
+        if (arr->u.seq.lengths)
+            arr->u.seq.lengths[0] = want;
+        return 0;
+    }
+    if (s_trail_pool_used >= TR_PROJ_TRAIL_POOL)
+        return -1;
+    slot = s_trail_pool_used++;
+    dst = s_trail_pool[slot];
+    for (i = 0; i < want; i++) {
+        if (i < arr->n && arr->u.seq.items)
+            dst[i] = arr->u.seq.items[i];
+        else {
+            memset(&dst[i], 0, sizeof(dst[i]));
+            dst[i].kind = kind;
+        }
+    }
+    arr->u.seq.items = dst;
+    arr->n = want;
+    if (arr->u.seq.lengths)
+        arr->u.seq.lengths[0] = want;
+    return 0;
+}
+
+static int apply_trail_cache_length(tr_tick_sim_t *sim, int32_t slot, int32_t type)
+{
+    tr_ck_value_t *obj;
+    int32_t want;
+
+    if (!sim->ck || !sim->ck->projectiles.objects)
+        return TR_TICK_OK;
+    if (slot < 0 || slot >= sim->ck->projectiles.count)
+        return TR_TICK_OK;
+    obj = &sim->ck->projectiles.objects[slot];
+    want = tr_projectile_defaults_oldPos_count(type);
+    if (want <= 0)
+        want = 10;
+    if (resize_trail_array(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "oldPos TrailCacheLength Projectile.cs 544");
+    if (resize_trail_array(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "oldRot TrailCacheLength Projectile.cs 544");
+    if (resize_trail_array(ck_obj_field(obj, "oldSpriteDirection"), TR_CK_KIND_I32,
+                           want) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "oldSpriteDirection TrailCacheLength Projectile.cs 544");
+    return TR_TICK_OK;
+}
+
 int tr_projectile_new_supported_type(int32_t type)
 {
     /* AI_008 casters 24/32 spawn spell NPCs, not projectiles.
@@ -91,6 +174,13 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 675 || type == 680 || type == 682 || type == 694
         || type == 695 || type == 696 || type == 836 || type == 967
         || type == 874)
+        return 1;
+    /* Player melee-hit residues: ApplyNPCOnHitEffects / OnHit projectiles.
+     * 181/566 bees, 221 petal, 289 flask confetti, 524 hive, 908 titanium,
+     * 971 tentacle, 975 blood butcherer, 977 muramasa, 978 volcano. */
+    if (type == 181 || type == 221 || type == 289 || type == 524 || type == 566
+        || type == 908 || type == 971 || type == 975 || type == 977
+        || type == 978)
         return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
@@ -231,6 +321,15 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     proj->restrike_delay = i32_sat(tr_projectile_defaults_restrikeDelay(type));
     proj->rotation = tr_projectile_defaults_rotation(type);
     proj->scale = tr_projectile_defaults_scale(type);
+    /* SetDefaults rolls scale, then SetDefaults_End multiplies width/height.
+     * Projectile.cs 2883 / 8629 / 9071. Body size is 20 for 221 and 977. */
+    if (type == 221 || type == 977) {
+        uint32_t site = (type == 221) ? 2883u : 8629u;
+        proj->scale = 1.0f
+            + (float)tr_rng_next_max(&sim->main_rand, 30, site) * 0.01f;
+        proj->width = (int32_t)(20.0f * proj->scale);
+        proj->height = (int32_t)(20.0f * proj->scale);
+    }
     proj->sentry = tr_projectile_defaults_sentry(type) ? 1u : 0u;
     proj->should_fall_through =
         tr_projectile_defaults_shouldFallThrough(type) ? 1u : 0u;
@@ -353,6 +452,9 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         tr_tick_vec2_t saved_old_pos = proj->old_position;
         tr_tick_vec2_t saved_old_vel = proj->old_velocity;
         rc = apply_set_defaults(sim, proj, type);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = apply_trail_cache_length(sim, num, type);
         if (rc != TR_TICK_OK)
             return rc;
         proj->direction = saved_dir;

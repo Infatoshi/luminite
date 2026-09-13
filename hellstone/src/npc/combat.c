@@ -12,6 +12,7 @@
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
+#include "terraria/player/melee_hit.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -253,12 +254,6 @@ static int npc_add_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 {
     /* NPC.AddBuff quiet=false. NPC.cs 73387-73436. Body lives in buffs.c. */
     return tr_npc_add_buff(sim, npc, type, time, 0);
-}
-
-static int player_on_hit_armed(const tr_tick_player_t *pl)
-{
-    return pl->on_hit_titanium_storm || pl->on_hit_dodge || pl->on_hit_regen
-        || pl->stardust_minion || pl->on_hit_petal || pl->crystal_leaf;
 }
 
 static int damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent,
@@ -1630,10 +1625,6 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 "unimplemented Damage type=%d Projectile.cs 10395",
                                 (int)proj->type);
     }
-    if (player_on_hit_armed(pl)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Player.OnHit accessory Player.cs 4914");
-    }
     if ((pl->set_monk_t2 || pl->set_monk_t3)
         && proj->type >= 688 && proj->type <= 690) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1699,8 +1690,17 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     rc = status_npc(sim, proj, npc, pl);
     if (rc != TR_TICK_OK)
         return rc;
-    /* TryDoingOnHitEffects -> Player.OnHit. Copper loadout is a no-op after
-     * the accessory fail-closed above. Player.cs 4905. */
+    /* TryDoingOnHitEffects -> Player.OnHit. Projectile.cs 11149 / 11992. */
+    if (flag && npc->life > 5
+        && proj->type != 221 && proj->type != 227 && proj->type != 614
+        && proj->type != 729 && proj->type != 908 && proj->type != 977) {
+        rc = tr_player_melee_on_hit(sim, pl,
+                                    npc->position.x + (float)npc->width * 0.5f,
+                                    npc->position.y + (float)npc->height * 0.5f,
+                                    npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     rc = strike_npc(sim, npc, hit_damage, crit, hit_dir, hit_knockback,
                     !flag, 0, &dealt);
