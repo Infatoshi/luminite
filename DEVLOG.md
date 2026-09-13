@@ -2239,3 +2239,39 @@ Traces: the cleaned agent traces are published to the private HF dataset
 (four export files, 12.5G, byte sizes matching the local export); the
 local sync copy is deleted and the redaction report kept under
 ~/tmp/traces-reports on Anvil.
+
+## 2026-09-13 (afternoon): wave 55 promoted, wave 56 integrating, wave 57 lanes, strip 0071
+
+Wave 55 promoted at 3f6be56 (two commits over 67aebea): the ItemCheck_Shoot
+residue arms and PickAmmo remaps in item_shoot.c, item_check.c, mount.c
+and projectile_new.c (player-item-shoot-residues, 30 step confs) and the
+fishing residue catch arms in fishing.c and ai_style_061.c with the
+sitting.details.IsAToilet binding through the schema generator
+(player-fishing-residues, 27 confs). tick_sim_fail sites went from 35
+to 8 in item_shoot.c and 40 to 10 in fishing.c. The scripted gate run
+replayed all 375 lane targets, the five tapes, the seven step confs,
+rewrite check, tables, worldgen fast/exact/prefix and the test suite
+green, and the canonical test suite passed before the push. Mac, gamer
+and Anvil are at 3f6be56.
+
+Wave 56 is integrating on the wave 55 candidate: player-quick-actions-
+residues (QuickHeal, QuickMana, QuickBuff and QuickMount arms in
+quick_actions.c, which now routes its CheckCanUse and AddBuff through
+the item_consume.c and debuffs.c helpers; 15 confs) and player-lava-
+honey-residues (lava, honey, shimmer and water flag arms and
+HoneyCollision in lava_honey.c, lava damage routed through hurt.c; 15
+confs). Both cherry-picks landed with only the tick.mk conflict; the
+380-target loop is past the halfway mark with no failure.
+
+Wave 57 lanes launched on 67aebea: player-update-equips-residues
+(per-type GrantArmorBenefits and ApplyEquipFunctional arms, prefix
+benefits, wings, music boxes, vanity and the Solar, Vortex, Stardust,
+beetle and crystal-leaf set bonuses in equips.c) and player-dash-
+residues (dash 3, 4 and 5 dust, the solar dash hit, SitUp, reversed
+set-bonus keys and Gore.NewGore in dash.c, with its private StrikeNPC
+and OnHit copies routed to combat.c and melee_hit.c).
+
+Strip patch 0071 (quick-action and lava-honey harness keys, plus the
+equips lane's early dps-clock edits, which landed before the snapshot)
+is verified byte-identical against a fresh replay of the series and
+archived under terra-rl/strip.
