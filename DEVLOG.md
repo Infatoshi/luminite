@@ -2097,3 +2097,60 @@ out/agents. The 239G mariokart wave-8 fleet tree is being archived
 tar+zstd) before deletion; agent traces (grok, claude, codex) extracted
 and redacted on Anvil for the private HF dataset, old grok sessions go
 once the verify is clean.
+
+## 2026-09-13 (night): waves 50 and 51 promoted, wave 52 lanes running, gate speedup, wave-8 archive
+
+Wave 50 promoted at 2558955 (one commit over 164abaa): the pylon system
+rebuild, NPC.MoonLordCountdown with the SpawnOnPlayer 398 arm and
+WorldGen.UpdateLunarApocalypse. Wave 51 promoted at a986963 (three
+commits over 2558955): NPC.SpawnOnPlayer for Plantera, Golem and Duke
+Fishron; Recipe.FindRecipes chest, bank and void-bag contexts in
+find_recipes.c; Duke Fishron AI style 69 enrage, phase and attack
+branches. Both scripted gate runs replayed all 369 lane targets, the
+five tapes, the seven step confs, rewrite check, tables, worldgen
+fast/exact/prefix and the test suite green, and the canonical test suite
+passed before each push. Mac, gamer and Anvil are at a986963.
+
+Gate speedup. The lane loop of the scripted gate run now builds every
+test binary once up front (make -k -j16 UV_PYTHON=true test-build) and
+runs each lane target with UV_PYTHON=true, which skips the phony
+tables-*-gen python generators the accept targets depend on (78 s to
+9 s per lane, the whole 369-lane loop about an hour instead of five to
+eight). The gate still runs tapes, rewrite, tables, worldgen and test
+with plain make. Gotcha: the prebuild summary line printed rc=2 (the
+schema checks fail under UV_PYTHON=true when out/tick-schema-* is absent)
+and the autopromote counter treated it as a failed lane, so wave 51 sat
+at NOT PROMOTING with 369 green lanes until the counter was told to skip
+that line; the line now says status=, not rc=.
+
+Incident 2026-09-12 19:40 MDT: site power outage rebooted Anvil and
+gamer; every tmux session and /tmp gate state was lost. Gate state for
+wave 49 was recreated from the pinned promotion sha, wave 50 gates and
+the wave 51 integrator were relaunched from their trees (the three
+cherry-picks were already committed). Incident 23:5x MDT: /home hit zero
+free while the mariokart wave-8 logs were being tarred (189 raw
+framebuffer dumps of 748M each, 141G, inside the logs dir); one lane in
+the wave 51 gate run failed with ENOSPC and the run was restarted.
+
+Wave 52 lanes launched on 2558955 against the remaining 2884 fail-closed
+sites (top files: projectile_update.c 68, loot.c 64, item_check.c 52,
+combat.c 52, melee_hit.c 50, hurt.c 44, lava_honey.c 37, fishing.c 36):
+npc-loot-drop-rules (ItemDropResolver rule classes, Conditions.*,
+per-type NPCLoot rows, checkDead special types, event counters, statue
+loot, Twins BeforeLoot, banners), npc-combat-strike-residues
+(Projectile.Damage immunity kinds, StatusNPC, luck damage variance,
+StrikeNPC, HitEffect, PlayerInteraction and AddBuff arms with the
+dedServ culling) and player-melee-hit-residues (ApplyNPCOnHitEffects,
+Player.OnHit accessory arms, StatusToNPC, addDPS, NPCtoBanner,
+EmitUseVisuals). Ownership of the arms duplicated between loot.c,
+combat.c and melee_hit.c is stated in each prompt.
+
+Disk. The mariokart wave-8 fleet tree (239G) is archived and deleted on
+the owner's go: fleet-20260830-wave8-archive (2.0G) holds one bare
+lanes.git with refs/lanes/<lane>/HEAD and heads for all 1994 lane clones
+(every HEAD and tree verified, fsck clean; four source repos were already
+corrupt and are named in its README), the 90 dirty diffs, the untracked
+files, every non-repo entry byte for byte and the text logs; the raw
+framebuffer dumps were deleted. /home went from 42G free to 305G before
+the wave 52 captures. Agent traces are cleaned on Anvil for the private
+HF dataset; old grok sessions go once verify and export are clean.
