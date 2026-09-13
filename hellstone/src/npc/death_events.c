@@ -684,10 +684,16 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented slimeRain DoDeathEvents NPC.cs 60321");
     /* DoDeathEvents_SummonDungeonSpirit NPC.cs 60307. */
-    if (sim->world.hard_mode)
+    if (npc->life_max > 100 && npc->type != 288 && npc->value > 0.0f
+        && npc->target >= 0 && npc->target < 255 && sim->world.hard_mode
+        && sim->world.npc_downed_plant_boss
+        && npc->target < TR_TICK_SIM_PLAYER_CAP
+        && (sim->players[npc->target].zone1.value & (uint8_t)(1u << 0)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented hardMode DungeonSpirit NPC.cs 60309");
-    if (sim->world.remix_world)
+    /* Remix King Slime spawn NPC.cs 60418. Type 1 only, with Next(200). */
+    if (sim->world.remix_world && !sim->world.npc_downed_slime_king
+        && npc->type == 1)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented remix DoDeathEvents NPC.cs 60418");
     switch (npc->type) {
