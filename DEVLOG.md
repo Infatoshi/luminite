@@ -2275,3 +2275,29 @@ Strip patch 0071 (quick-action and lava-honey harness keys, plus the
 equips lane's early dps-clock edits, which landed before the snapshot)
 is verified byte-identical against a fresh replay of the series and
 archived under terra-rl/strip.
+
+## 2026-09-13 (evening): wave 56 promoted, wave 57 lanes in flight
+
+Wave 56 promoted at c085e77 (two commits over 2d5890b): the QuickHeal,
+QuickMana, QuickBuff and QuickMount residue arms in quick_actions.c,
+which now routes its CheckCanUse and AddBuff through the item_consume.c
+and debuffs.c helpers (player-quick-actions-residues, 15 step confs),
+and the lava, honey, shimmer and water flag arms and HoneyCollision in
+lava_honey.c with lava damage routed through hurt.c
+(player-lava-honey-residues, 15 confs). tick_sim_fail sites went from
+36 to 10 in quick_actions.c and 42 to 12 in lava_honey.c. The scripted
+gate run replayed all 377 lane targets, the five tapes, the seven step
+confs, rewrite check, tables, worldgen fast/exact/prefix and the test
+suite green, and the canonical test suite passed before the push. Mac,
+gamer and Anvil are at c085e77. Four waves (53 to 56) promoted today.
+
+Wave 57 in flight: player-dash-residues is finished (dash 3, 4 and 5
+dust, the solar dash hit with its type 608 spawn, SitUp, reversed
+set-bonus keys and Gore.NewGore in dash.c; 11 confs; private StrikeNPC
+and OnHit copies routed to combat.c and melee_hit.c) and waits for the
+integrator with player-update-equips-residues (equips.c, in its lane
+sweep) and projectile-hostile-hit-residues (the hostile Projectile.Damage
+player-hit arms in projectile_shell.c with its private Hurt copy routed
+to hurt.c; in its lane sweep). Dash, equips and hostile-hit each added
+scenario keys to the harness; strip patch 0072 follows once the last of
+them finishes.
