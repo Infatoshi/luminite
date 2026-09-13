@@ -26,7 +26,8 @@ enum {
     TR_BUFF_MANA_SICKNESS = 94,
     TR_ITEM_MUSHROOM = 5,
     TR_ITEM_RESTORATION = 227,
-    TR_ITEM_STRANGE_BREW = 3001
+    TR_ITEM_STRANGE_BREW = 3001,
+    TR_PLAYER_HURT_COOLDOWNS = 5
 };
 
 static int item_is_air(const tr_tick_item_t *it)
@@ -179,9 +180,9 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         flag = 0;
     if (it->make_npc > 0 && !tr_npc_can_release_npcs(sim, p->who_am_i))
         flag = 0;
-    if (it->type == 603)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse 603 Player.cs:42719");
+    if (p->who_am_i == sim->world.my_player && it->type == 603
+        && !sim->world.running_collectors_edition)
+        flag = 0;
     if (it->type == 1071 || it->type == 1072)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse paint Player.cs:42722");
@@ -463,6 +464,17 @@ static int combat_text_heal(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static void set_immune_time_for_all_types(tr_tick_player_t *p, int32_t time)
+{
+    int32_t i;
+
+    /* Player.SetImmuneTimeForAllTypes Player.cs:31295. */
+    p->immune = 1;
+    p->immune_time = time;
+    for (i = 0; i < TR_PLAYER_HURT_COOLDOWNS; i++)
+        p->hurt_cooldowns[i] = time;
+}
+
 int tr_player_item_apply_life_and_or_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   const tr_tick_item_t *it)
 {
@@ -472,11 +484,29 @@ int tr_player_item_apply_life_and_or_mana(tr_tick_sim_t *sim, tr_tick_player_t *
 
     /* Player.ApplyLifeAndOrMana Player.cs 42612. GetHealLife/GetHealMana
      * are item.heal* with empty TML hooks. */
-    if (it->type == TR_ITEM_STRANGE_BREW)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyLifeAndOrMana 3001 Player.cs:42620");
     num = it->heal_life > 0 ? it->heal_life : 0;
     heal_mana = it->heal_mana > 0 ? it->heal_mana : 0;
+    if (it->type == TR_ITEM_STRANGE_BREW) {
+        int32_t heal_life;
+        float num3;
+        int32_t num4;
+
+        /* Player.cs:42620. */
+        heal_life = it->heal_life;
+        num = tr_rng_next_range(&sim->main_rand, heal_life, 120 + 1, 42623u);
+        if (sim->world.my_player == p->who_am_i) {
+            num3 = (float)tr_rng_next_double(&sim->main_rand, 42625u);
+            num4 = 0;
+            if (num3 <= 0.1f)
+                num4 = 240;
+            else if (num3 <= 0.3f)
+                num4 = 120;
+            else if (num3 <= 0.6f)
+                num4 = 60;
+            if (num4 > 0)
+                set_immune_time_for_all_types(p, num4);
+        }
+    }
     p->stat_life += num;
     p->stat_mana += heal_mana;
     if (p->stat_life > p->stat_life_max2)

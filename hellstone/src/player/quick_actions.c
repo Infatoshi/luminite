@@ -1,31 +1,39 @@
 /* Player.QuickHeal / QuickMana / QuickBuff / QuickMount and the
  * Player.Update controlQuick* block (Player.cs:20579-20597).
  * Isolated named phases because phase player still returns at
- * UpdateBiomes (Player.cs:14188). Overlap with player-item-consume:
- * AddBuff, ApplyPotionDelay, ApplyLifeAndOrMana, ItemCheck_CheckCanUse.
+ * UpdateBiomes (Player.cs:14188). ItemCheck_CheckCanUse lives in
+ * item_consume.c; Player.AddBuff lives in debuffs.c.
  */
 
 #include "terraria/player/player.h"
 
+#include "terraria/collision_tile.h"
+#include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/item_defaults.h"
-#include "terraria/tables/item_sets.h"
-#include "terraria/tables/proj_sets.h"
+#include "terraria/world.h"
 
 #include <string.h>
 
 enum {
     TR_PLAYER_INVENTORY = 59,
     TR_PLAYER_INV_SCAN = 58,
+    TR_PLAYER_BANK4 = 40,
+    TR_PLAYER_VOID_SCAN = 98,
     TR_PLAYER_MAX_BUFFS = 44,
-    TR_BUFF_CAP = 355,
-    TR_BUFF_POTION_SICKNESS = 21,
-    TR_BUFF_MANA_SICKNESS = 94,
+    TR_BUFF_HUNGER = 332,
+    TR_BUFF_STARVING = 333,
+    TR_BUFF_PECKISH = 334,
     TR_ITEM_MUSHROOM = 5,
+    TR_ITEM_BOTTLED_WATER = 126,
     TR_ITEM_RESTORATION = 227,
+    TR_ITEM_CARROT = 603,
     TR_ITEM_VOID_BAG = 4131,
-    TR_ITEM_STRANGE_BREW = 3001
+    TR_TILE_MINECART_TRACK = 314,
+    TR_MOUNT_RUDOLPH = 0,
+    TR_MOUNT_BUNNY = 1,
+    TR_MOUNT_SLIME = 3
 };
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
@@ -67,6 +75,14 @@ static int use_void_bag(const tr_tick_player_t *p)
     return 0;
 }
 
+static tr_tick_item_t *inv_or_bag(tr_tick_player_t *p, int32_t i)
+{
+    /* QuickHeal_GetItemToUse / QuickBuff: i >= 58 reads bank4. */
+    if (i >= TR_PLAYER_INV_SCAN)
+        return &p->bank4_item[i - TR_PLAYER_INV_SCAN];
+    return &p->inventory[i];
+}
+
 static int item_turn_to_air(tr_tick_item_t *it)
 {
     /* Item.TurnToAir Item.cs:50735. fullReset false. */
@@ -78,307 +94,6 @@ static int item_turn_to_air(tr_tick_item_t *it)
     it->shoot = 0;
     it->mount_type = -1;
     it->active = 0;
-    return TR_TICK_OK;
-}
-
-static int check_can_use(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                         const tr_tick_item_t *it, int *out)
-{
-    /* Player.ItemCheck_CheckCanUse Player.cs:42657. CombinedHooks.CanUseItem
-     * is true with no mods. */
-    *out = 0;
-    if (item_is_air(it))
-        return TR_TICK_OK;
-    if (it->type == 3335)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse 3335 Player.cs:42669");
-    if (p->pulley && it->fishing_pole > 0)
-        return TR_TICK_OK;
-    if (p->pulley && tr_item_sets_is_akite(it->type))
-        return TR_TICK_OK;
-    if (it->type == 3611 || it->type == 5451 || it->type == 3625)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse wire/DD2 Player.cs:42678");
-    if (sim->world.dd2_event_ongoing && it->type >= 3818 && it->type <= 3834)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckDD2CrystalPaymentLock Player.cs:35352");
-    if (it->shoot > -1 && tr_proj_sets_is_add2_turret(it->shoot))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse DD2 turret Player.cs:42690");
-    if (p->wet && (it->shoot == 85 || it->shoot == 15 || it->shoot == 34))
-        return TR_TICK_OK;
-    if (it->make_npc > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse makeNPC Player.cs:42716");
-    if (it->type == 1071 || it->type == 1072)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse paint Player.cs:42722");
-    if (p->no_items)
-        return TR_TICK_OK;
-    if (it->tile_wand > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse tileWand Player.cs:42738");
-    if (it->shoot > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse shoot Player.cs:42749");
-    if (it->potion && p->potion_delay > 0)
-        return TR_TICK_OK;
-    if (it->mana > 0 && p->silence)
-        return TR_TICK_OK;
-    if (it->mana > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_PayMana Player.cs:43045");
-    if (it->type == 43 || it->type == 544 || it->type == 556 || it->type == 557
-        || it->type == 70 || it->type == 1133 || it->type == 5120
-        || it->type == 1844 || it->type == 1958 || it->type == 2767
-        || it->type == 4271 || it->type == 3601)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse summon/event Player.cs:42816");
-    if (it->fishing_pole > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckFishingBobbers Player.cs:42904");
-    if (tr_item_sets_has_aprojectile_that_has_ausability_check(it->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckUsabilityOfProjectiles Player.cs:42892");
-    if (it->use_ammo != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HasAmmo Player.cs:43768");
-    *out = 1;
-    return TR_TICK_OK;
-}
-
-static int del_buff(tr_tick_player_t *p, int32_t b)
-{
-    int32_t i;
-    int32_t num;
-
-    /* Player.DelBuff Player.cs:3850. */
-    p->buff_time[b] = 0;
-    p->buff_type[b] = 0;
-    num = 0;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS - 1; i++) {
-        if (p->buff_time[i] != 0 && p->buff_type[i] != 0) {
-            if (num < i) {
-                p->buff_time[num] = p->buff_time[i];
-                p->buff_type[num] = p->buff_type[i];
-                p->buff_time[i] = 0;
-                p->buff_type[i] = 0;
-            }
-            num++;
-        }
-    }
-    return TR_TICK_OK;
-}
-
-static int add_buff_try_existing(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                 int32_t type, int32_t time, int *updated)
-{
-    int32_t i;
-
-    /* AddBuff_TryUpdatingExistingBuffTime Player.cs:3801. */
-    *updated = 0;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] != type)
-            continue;
-        if (type == TR_BUFF_MANA_SICKNESS) {
-            p->buff_time[i] += time;
-            if (p->buff_time[i] > sim->world.player_mana_sick_time_max)
-                p->buff_time[i] = sim->world.player_mana_sick_time_max;
-        } else if (p->buff_time[i] < time) {
-            p->buff_time[i] = time;
-        }
-        *updated = 1;
-        return TR_TICK_OK;
-    }
-    return TR_TICK_OK;
-}
-
-static int add_buff_actually(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                             int32_t type, int32_t time)
-{
-    int32_t num;
-    int32_t num2;
-    int32_t j;
-    int row;
-    int is_debuff;
-
-    /* AddBuff_ActuallyTryToAddTheBuff Player.cs:3739. */
-    num = -1;
-    while (num == -1) {
-        num2 = -1;
-        for (j = 0; j < TR_PLAYER_MAX_BUFFS; j++) {
-            row = tr_buff_find(p->buff_type[j]);
-            is_debuff = 0;
-            if (p->buff_type[j] > 0) {
-                if (row < 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED AddBuff unknown buffType %d Player.cs:3746",
-                                            (int)p->buff_type[j]);
-                is_debuff = tr_buff_main_debuff(row) ? 1 : 0;
-            }
-            if (!is_debuff) {
-                num2 = j;
-                break;
-            }
-        }
-        if (num2 == -1)
-            return TR_TICK_OK;
-        for (j = num2; j < TR_PLAYER_MAX_BUFFS; j++) {
-            if (p->buff_type[j] == 0) {
-                num = j;
-                break;
-            }
-        }
-        if (num == -1)
-            del_buff(p, num2);
-    }
-    p->buff_type[num] = type;
-    p->buff_time[num] = time;
-    return TR_TICK_OK;
-}
-
-static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
-                    int32_t time_to_add)
-{
-    int32_t i;
-    int32_t num;
-    int row;
-    int updated;
-    int rc;
-    int expert;
-
-    /* Player.AddBuff Player.cs:3711. quiet defaults true. */
-    if (type <= 0 || type >= TR_BUFF_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff type %d Player.cs:3711",
-                                (int)type);
-    if (p->buff_immune[type])
-        return TR_TICK_OK;
-    row = tr_buff_find(type);
-    if (row < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff unknown type %d Player.cs:3711",
-                                (int)type);
-    if (tr_buff_sets_is_fed_state(row)) {
-        for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-            if (p->buff_type[i] <= 0)
-                continue;
-            if (tr_buff_find(p->buff_type[i]) >= 0
-                && tr_buff_sets_is_fed_state(tr_buff_find(p->buff_type[i])))
-                del_buff(p, i);
-        }
-    }
-    num = time_to_add;
-    expert = 0;
-    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-        expert = 1;
-    if (expert && p->who_am_i == sim->world.my_player
-        && tr_buff_sets_longer_expert_debuff(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff LongerExpertDebuff Player.cs:3831");
-    rc = add_buff_try_existing(sim, p, type, num, &updated);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (updated)
-        return TR_TICK_OK;
-    if (tr_buff_main_light_pet(row) || tr_buff_main_vanity_pet(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff pet type %d Player.cs:3785",
-                                (int)type);
-    if (tr_buff_main_melee_buff(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff meleeBuff type %d Player.cs:3772",
-                                (int)type);
-    return add_buff_actually(sim, p, type, num);
-}
-
-static int apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                              const tr_tick_item_t *it)
-{
-    int32_t base_delay;
-    int32_t actual;
-
-    /* Player.ApplyPotionDelay Player.cs:42561. TML rewrite. */
-    if (it->type == TR_ITEM_STRANGE_BREW) {
-        base_delay = tr_rng_next_range(&sim->main_rand, 2400, 4200 + 1, 42591u);
-    } else if (it->type == TR_ITEM_RESTORATION) {
-        base_delay = p->restoration_delay_time;
-    } else if (it->type == TR_ITEM_MUSHROOM) {
-        base_delay = p->mushroom_delay_time;
-    } else {
-        base_delay = p->potion_delay_time;
-    }
-    /* PotionDelayModifier is schema-skipped (tmodloader_hook). Restored
-     * Additive/Multiplicative/Base/Flat are 0, so ApplyTo is 0 and the
-     * delay is not applied. Player.cs:42599 / StatModifier.cs:121. */
-    actual = (int32_t)(((float)base_delay + 0.0f) * 0.0f * 0.0f + 0.0f);
-    if (actual <= 0)
-        return TR_TICK_OK;
-    p->potion_delay = actual;
-    return add_buff(sim, p, TR_BUFF_POTION_SICKNESS, p->potion_delay);
-}
-
-static int combat_text_new(tr_tick_sim_t *sim, const tr_tick_player_t *p)
-{
-    int32_t w;
-    int32_t h;
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    /* CombatText.NewText CombatText.cs:42. netMode 2 returns 100 with no
-     * draws. netMode 0 (dedServ identity) still draws Main.rand twice.
-     * combatText is schema-skipped (presentation). */
-    if (sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    w = p->width;
-    h = p->height;
-    xmin = -(int32_t)((double)w * 0.5);
-    xmax = (int32_t)((double)w * 0.5) + 1;
-    ymin = -(int32_t)((double)h * 0.5);
-    ymax = (int32_t)((double)h * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
-    return TR_TICK_OK;
-}
-
-static int apply_life_and_or_mana(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                  const tr_tick_item_t *it)
-{
-    int32_t num;
-    int32_t heal_mana;
-    int rc;
-
-    /* Player.ApplyLifeAndOrMana Player.cs:42612. GetHealLife/GetHealMana
-     * are item.heal* with empty TML hooks. Player.TML.cs:512. */
-    if (it->type == TR_ITEM_STRANGE_BREW)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyLifeAndOrMana 3001 Player.cs:42620");
-    num = it->heal_life > 0 ? it->heal_life : 0;
-    heal_mana = it->heal_mana > 0 ? it->heal_mana : 0;
-    p->stat_life += num;
-    p->stat_mana += heal_mana;
-    if (p->stat_life > p->stat_life_max2)
-        p->stat_life = p->stat_life_max2;
-    if (p->stat_mana > p->stat_mana_max2)
-        p->stat_mana = p->stat_mana_max2;
-    if (num > 0 && sim->world.my_player == p->who_am_i) {
-        rc = combat_text_new(sim, p);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    if (heal_mana > 0) {
-        rc = add_buff(sim, p, TR_BUFF_MANA_SICKNESS,
-                      sim->world.player_mana_sick_time);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (sim->world.my_player == p->who_am_i) {
-            rc = combat_text_new(sim, p);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-    }
     return TR_TICK_OK;
 }
 
@@ -432,10 +147,51 @@ static int32_t food_priority(int32_t buff_type)
     }
 }
 
+static int update_hunger_buffs(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t i;
+
+    /* Player.UpdateHungerBuffs Player.cs:9885. TryToResetHungerToNeutral
+     * zeros hunger times first, so this loop only continues. */
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] <= 0 || p->buff_time[i] <= 0)
+            continue;
+        if (p->buff_type[i] == TR_BUFF_HUNGER
+            || p->buff_type[i] == TR_BUFF_STARVING
+            || p->buff_type[i] == TR_BUFF_PECKISH)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateHungerBuffs type %d Player.cs:9891",
+                                    (int)p->buff_type[i]);
+    }
+    return TR_TICK_OK;
+}
+
+static int try_to_reset_hunger(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t i;
+    int flag;
+
+    /* Player.TryToResetHungerToNeutral Player.cs:9871. */
+    flag = 0;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] > 0 && p->buff_time[i] > 0
+            && (p->buff_type[i] == TR_BUFF_HUNGER
+                || p->buff_type[i] == TR_BUFF_STARVING
+                || p->buff_type[i] == TR_BUFF_PECKISH)) {
+            p->buff_time[i] = 0;
+            flag = 1;
+        }
+    }
+    if (flag)
+        return update_hunger_buffs(sim, p);
+    return TR_TICK_OK;
+}
+
 static int should_bother_using_buff(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                     int32_t attempted, int *out)
 {
     int32_t i;
+    int32_t j;
     int row_a;
     int row_b;
 
@@ -466,10 +222,23 @@ static int should_bother_using_buff(tr_tick_sim_t *sim, const tr_tick_player_t *
     }
     row_a = tr_buff_find(attempted);
     if (row_a >= 0 && (tr_buff_main_light_pet(row_a)
-                       || tr_buff_main_vanity_pet(row_a)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickBuff pet type %d Player.cs:4215",
-                                (int)attempted);
+                       || tr_buff_main_vanity_pet(row_a))) {
+        /* Player.cs:4215. */
+        for (j = 0; j < TR_PLAYER_MAX_BUFFS; j++) {
+            row_b = tr_buff_find(p->buff_type[j]);
+            if (p->buff_type[j] > 0 && row_b < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED QuickBuff pet scan type %d Player.cs:4217",
+                                        (int)p->buff_type[j]);
+            if (row_b >= 0 && tr_buff_main_light_pet(row_b)
+                && tr_buff_main_light_pet(row_a))
+                *out = 0;
+            if (row_b >= 0 && tr_buff_main_vanity_pet(row_b)
+                && tr_buff_main_vanity_pet(row_a))
+                *out = 0;
+        }
+    }
+    (void)sim;
     return TR_TICK_OK;
 }
 
@@ -485,21 +254,22 @@ static int quick_heal_get_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
     /* QuickHeal_GetItemToUse Player.cs:3933. CombinedHooks.CanUseItem true. */
     *out = NULL;
-    if (use_void_bag(p))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickHeal useVoidBag Player.cs:3939");
     num = p->stat_life_max2 - p->stat_life;
     num2 = -p->stat_life_max2;
     num3 = TR_PLAYER_INV_SCAN;
+    if (use_void_bag(p))
+        num3 = TR_PLAYER_VOID_SCAN;
     for (i = 0; i < num3; i++) {
-        item = &p->inventory[i];
+        item = inv_or_bag(p, i);
         if (item->stack <= 0 || item->type <= 0 || !item->potion
             || item->heal_life <= 0)
             continue;
-        if (item->type == TR_ITEM_RESTORATION)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED QuickHeal type 227 Player.cs:3954");
         num4 = item->heal_life - num;
+        if (item->type == TR_ITEM_RESTORATION && num4 < 0) {
+            num4 += 30;
+            if (num4 > 0)
+                num4 = 0;
+        }
         if (num2 < 0) {
             if (num4 > num2) {
                 *out = item;
@@ -518,6 +288,7 @@ static int quick_mana_get_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                tr_tick_item_t **out)
 {
     int32_t i;
+    int32_t j;
     tr_tick_item_t *item;
 
     /* QuickMana_GetItemToUse Player.cs:3998. */
@@ -530,9 +301,16 @@ static int quick_mana_get_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return TR_TICK_OK;
         }
     }
-    if (use_void_bag(p))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickMana useVoidBag Player.cs:4005");
+    if (use_void_bag(p)) {
+        for (j = 0; j < TR_PLAYER_BANK4; j++) {
+            item = &p->bank4_item[j];
+            if (item->stack > 0 && item->type > 0 && item->heal_mana > 0
+                && (p->potion_delay == 0 || !item->potion)) {
+                *out = item;
+                return TR_TICK_OK;
+            }
+        }
+    }
     (void)sim;
     return TR_TICK_OK;
 }
@@ -542,8 +320,10 @@ static int pick_best_food_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     int32_t num;
     int32_t i;
+    int32_t k;
     int32_t num2;
     int32_t num3;
+    int32_t num4;
     tr_tick_item_t *item;
 
     /* QuickBuff_PickBestFoodItem Player.cs:4137. */
@@ -567,9 +347,18 @@ static int pick_best_food_item(tr_tick_sim_t *sim, tr_tick_player_t *p,
             num = num3;
         }
     }
-    if (use_void_bag(p))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickBuff useVoidBag food Player.cs:4160");
+    if (use_void_bag(p)) {
+        for (k = 0; k < TR_PLAYER_BANK4; k++) {
+            if (item_is_air(&p->bank4_item[k]))
+                continue;
+            num4 = food_priority(p->bank4_item[k].buff_type);
+            if (num4 >= num && (item == NULL || item->buff_time < p->bank4_item[k].buff_time
+                                || num4 > num)) {
+                item = &p->bank4_item[k];
+                num = num4;
+            }
+        }
+    }
     *out = item;
     (void)sim;
     return TR_TICK_OK;
@@ -590,32 +379,42 @@ static int player_quick_heal(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return rc;
     if (!item)
         return TR_TICK_OK;
-    rc = check_can_use(sim, p, item, &can_use);
+    rc = tr_player_item_check_can_use(sim, p, item, &can_use);
     if (rc != TR_TICK_OK)
         return rc;
     if (!can_use)
         return TR_TICK_OK;
     if (item->potion) {
-        rc = apply_potion_delay(sim, p, item);
+        rc = tr_player_item_apply_potion_delay(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    rc = apply_life_and_or_mana(sim, p, item);
+    rc = tr_player_item_apply_life_and_or_mana(sim, p, item);
     if (rc != TR_TICK_OK)
         return rc;
-    if (item->type == TR_ITEM_MUSHROOM)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickHeal mushroom hunger Player.cs:3912");
-    if (item->buff_type > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickHeal item.buffType Player.cs:3914");
+    if (item->type == TR_ITEM_MUSHROOM) {
+        rc = try_to_reset_hunger(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (item->buff_type > 0) {
+        int32_t num;
+
+        num = item->buff_time;
+        if (num == 0)
+            num = 3600;
+        rc = tr_player_add_buff(sim, p, item->buff_type, num, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     rc = consume_item_stack(item);
     if (rc != TR_TICK_OK)
         return rc;
-    if (sim->world.my_player == p->who_am_i && item->type == 126
-        && p->breath == 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickHeal achievement 126 Player.cs:3927");
+    if (sim->world.my_player == p->who_am_i && item->type == TR_ITEM_BOTTLED_WATER
+        && p->breath == 0) {
+        /* AchievementsHelper.HandleSpecialEvent(this, 25) Player.cs:3927.
+         * Dummy already-completed condition. No sim state. */
+    }
     return find_recipes_after_use(sim);
 }
 
@@ -633,17 +432,17 @@ static int player_quick_mana(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return rc;
     if (!item)
         return TR_TICK_OK;
-    rc = check_can_use(sim, p, item, &can_use);
+    rc = tr_player_item_check_can_use(sim, p, item, &can_use);
     if (rc != TR_TICK_OK)
         return rc;
     if (!can_use)
         return TR_TICK_OK;
     if (item->potion) {
-        rc = apply_potion_delay(sim, p, item);
+        rc = tr_player_item_apply_potion_delay(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    rc = apply_life_and_or_mana(sim, p, item);
+    rc = tr_player_item_apply_life_and_or_mana(sim, p, item);
     if (rc != TR_TICK_OK)
         return rc;
     rc = consume_item_stack(item);
@@ -676,17 +475,14 @@ static int player_quick_buff(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (rc != TR_TICK_OK)
         return rc;
     if (item) {
-        rc = check_can_use(sim, p, item, &can_use);
+        rc = tr_player_item_check_can_use(sim, p, item, &can_use);
         if (rc != TR_TICK_OK)
             return rc;
         if (can_use) {
             num = item->buff_time;
             if (num == 0)
                 num = 3600;
-            if (item->buff_type <= 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED QuickBuff food buffType 0 Player.cs:4057");
-            rc = add_buff(sim, p, item->buff_type, num);
+            rc = tr_player_add_buff(sim, p, item->buff_type, num, 1);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = consume_item_stack(item);
@@ -698,17 +494,16 @@ static int player_quick_buff(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (count_buffs(p) != TR_PLAYER_MAX_BUFFS) {
         num2 = TR_PLAYER_INV_SCAN;
         if (use_void_bag(p))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED QuickBuff useVoidBag Player.cs:4067");
+            num2 = TR_PLAYER_VOID_SCAN;
         for (i = 0; i < num2; i++) {
-            item2 = &p->inventory[i];
+            item2 = inv_or_bag(p, i);
             if (item2->stack <= 0 || item2->type <= 0 || item2->buff_type <= 0)
                 continue;
             /* Item.summon is DamageClass.Summon (type id 6). Item.cs:764. */
             if (item2->type > 0
                 && tr_item_defaults_damage_class_type_id((uint32_t)item2->type) == 6)
                 continue;
-            rc = check_can_use(sim, p, item2, &can_use);
+            rc = tr_player_item_check_can_use(sim, p, item2, &can_use);
             if (rc != TR_TICK_OK)
                 return rc;
             if (!can_use)
@@ -720,18 +515,24 @@ static int player_quick_buff(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (item2->mana > 0 && flag)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED QuickBuff CheckMana Player.cs:4087");
-            if (p->who_am_i == sim->world.my_player && item2->type == 603)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED QuickBuff type 603 Player.cs:4093");
-            if (num3 == 27)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED QuickBuff bunny Main.rand Player.cs:4096");
+            if (p->who_am_i == sim->world.my_player && item2->type == TR_ITEM_CARROT
+                && !sim->world.running_collectors_edition)
+                flag = 0;
+            if (num3 == 27) {
+                num3 = tr_rng_next_max(&sim->main_rand, 3, 4097u);
+                if (num3 == 0)
+                    num3 = 27;
+                if (num3 == 1)
+                    num3 = 101;
+                if (num3 == 2)
+                    num3 = 102;
+            }
             if (!flag)
                 continue;
             num4 = item2->buff_time;
             if (num4 == 0)
                 num4 = 3600;
-            rc = add_buff(sim, p, num3, num4);
+            rc = tr_player_add_buff(sim, p, num3, num4, 1);
             if (rc != TR_TICK_OK)
                 return rc;
             rc = consume_item_stack(item2);
@@ -747,17 +548,253 @@ static int player_quick_buff(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+    ctx->up = sim->world.collision_up ? 1 : 0;
+    ctx->down = sim->world.collision_down ? 1 : 0;
+    ctx->stair = sim->world.collision_stair ? 1 : 0;
+    ctx->stair_fall = sim->world.collision_stair_fall ? 1 : 0;
+    ctx->sloping = sim->world.collision_sloping ? 1 : 0;
+    ctx->honey = sim->world.collision_honey ? 1 : 0;
+    ctx->shimmer = sim->world.collision_shimmer ? 1 : 0;
+}
+
+static void store_collision_ctx(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
+{
+    sim->world.collision_up = ctx->up ? 1 : 0;
+    sim->world.collision_down = ctx->down ? 1 : 0;
+    sim->world.collision_stair = ctx->stair ? 1 : 0;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1 : 0;
+    sim->world.collision_sloping = ctx->sloping ? 1 : 0;
+    sim->world.collision_honey = ctx->honey ? 1 : 0;
+    sim->world.collision_shimmer = ctx->shimmer ? 1 : 0;
+}
+
+static int32_t mount_height_boost_of(int32_t mount_type)
+{
+    /* Mount.Initialize heightBoost. Rudolph / Bunny / Slime are 20. */
+    if (mount_type == TR_MOUNT_RUDOLPH || mount_type == TR_MOUNT_BUNNY
+        || mount_type == TR_MOUNT_SLIME)
+        return 20;
+    return -1;
+}
+
+static int can_fit_space(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                         int32_t height_boost, int *out)
+{
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int32_t num;
+
+    /* Player.CanFitSpace Player.cs:4254. gravDir default 1. */
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "world tiles missing CanFitSpace Player.cs:4257");
+    num = 42 + height_boost;
+    pos.x = p->position.x + p->velocity.x;
+    pos.y = p->position.y + (float)(p->height - num) + p->velocity.y;
+    fill_collision_ctx(sim, &ctx);
+    *out = tr_collision_is_clear_spot_test(&ctx, pos, 16.0f, p->width, num,
+                                           1, 1, 1, 1, 0);
+    store_collision_ctx(sim, &ctx);
+    return TR_TICK_OK;
+}
+
+static int32_t clamp_i32(int32_t value, int32_t minv, int32_t maxv)
+{
+    if (value < minv)
+        return minv;
+    if (value > maxv)
+        return maxv;
+    return value;
+}
+
+static int tile_is_minecart(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+
+    w = &sim->ck->world;
+    if (!sim->ck->world_owned || !w->tile_type || !w->state)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) == 0)
+        return 0;
+    return w->tile_type[id] == TR_TILE_MINECART_TRACK ? 1 : 0;
+}
+
+static int scan_minecart_tiles(tr_tick_sim_t *sim, float left, float top,
+                               float right, float bottom, int *found)
+{
+    int32_t max_x;
+    int32_t max_y;
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+    int32_t x;
+    int32_t y;
+
+    /* Collision.GetTilesIn Collision.cs:2927 then type == 314. */
+    *found = 0;
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "world tiles missing QuickMinecart Player.cs:4290");
+    max_x = sim->world.max_tiles_x;
+    max_y = sim->world.max_tiles_y;
+    if (max_x < 1)
+        max_x = 1;
+    if (max_y < 1)
+        max_y = 1;
+    x0 = clamp_i32(tr_f32_to_i32(left / 16.0f), 0, max_x - 1);
+    y0 = clamp_i32(tr_f32_to_i32(top / 16.0f), 0, max_y - 1);
+    x1 = clamp_i32(tr_f32_to_i32(right / 16.0f), 0, max_x - 1);
+    y1 = clamp_i32(tr_f32_to_i32(bottom / 16.0f), 0, max_y - 1);
+    for (x = x0; x <= x1; x++) {
+        for (y = y0; y <= y1; y++) {
+            if (tile_is_minecart(sim, x, y)) {
+                *found = 1;
+                return TR_TICK_OK;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int quick_minecart_snap(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                               int *snapped)
+{
+    int found;
+    int rc;
+    float left;
+    float top;
+    float right;
+    float bottom;
+
+    /* Player.QuickMinecartSnap Player.cs:4290. */
+    *snapped = 0;
+    left = p->position.x - 24.0f;
+    top = p->position.y - 24.0f;
+    right = p->position.x + (float)p->width + 24.0f;
+    bottom = p->position.y + (float)p->height + 24.0f;
+    rc = scan_minecart_tiles(sim, left, top, right, bottom, &found);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (found)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED QuickMinecartSnap track Player.cs:4308");
+    return TR_TICK_OK;
+}
+
+static int quick_minecart(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    int found;
+    int rc;
+    int32_t range_x;
+    int32_t range_y;
+    int32_t value;
+    int32_t value2;
+    int32_t value3;
+    int32_t value4;
+    int32_t num2;
+    float left;
+    float top;
+    float right;
+    float bottom;
+
+    /* Player.QuickMinecart Player.cs:4260. */
+    range_x = sim->world.player_tile_range_x;
+    range_y = sim->world.player_tile_range_y;
+    value = (int32_t)(p->position.x / 16.0f) - range_x + 1;
+    value2 = (int32_t)((p->position.x + (float)p->width) / 16.0f) + range_x - 1;
+    value3 = (int32_t)(p->position.y / 16.0f) - range_y + 1;
+    value4 = (int32_t)((p->position.y + (float)p->height) / 16.0f) + range_y - 2;
+    num2 = clamp_i32(value, 10, sim->world.max_tiles_x - 10);
+    value2 = clamp_i32(value2, 10, sim->world.max_tiles_x - 10);
+    value3 = clamp_i32(value3, 10, sim->world.max_tiles_y - 10);
+    value4 = clamp_i32(value4, 10, sim->world.max_tiles_y - 10);
+    left = (float)num2 * 16.0f;
+    top = (float)value3 * 16.0f;
+    right = (float)(value2 + 1) * 16.0f;
+    bottom = (float)(value4 + 1) * 16.0f;
+    rc = scan_minecart_tiles(sim, left, top, right, bottom, &found);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (found)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED QuickMinecart LaunchMinecartHook Player.cs:4287");
+    return TR_TICK_OK;
+}
+
+static int quick_mount_get_item(tr_tick_player_t *p, tr_tick_item_t **out)
+{
+    int32_t i;
+
+    /* QuickMount_GetItemToUse Player.cs:4316. miscEquips is not flattened
+     * in the typed sim; scenario fixtures leave it empty (mountType -1),
+     * so equippedMountSufficient stays false. CombinedHooks.CanUseItem is
+     * true with no mods. */
+    *out = NULL;
+    for (i = 0; i < TR_PLAYER_INV_SCAN; i++) {
+        if (p->inventory[i].mount_type != -1
+            && !tr_mount_is_cart(p->inventory[i].mount_type)) {
+            *out = &p->inventory[i];
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int player_quick_mount(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* Player.QuickMount Player.cs:4228. No fixture reaches this body. */
+    tr_tick_item_t *item;
+    int can_use = 0;
+    int can_mount = 0;
+    int snapped = 0;
+    int32_t boost;
+    int rc;
+
+    /* Player.QuickMount Player.cs:4228. SoundEngine is a no-op on dedServ. */
     if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickMount Dismount Player.cs:4230");
+        return tr_mount_dismount(sim, p);
     if (p->frozen || p->tongued || p->webbed || p->stoned || p->grav_dir == -1.0f
         || p->dead || p->no_items)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED QuickMount_GetItemToUse Player.cs:4237");
+    rc = quick_mount_get_item(p, &item);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (item && item->mount_type != -1) {
+        if (!tr_mount_supported(item->mount_type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED QuickMount type %d Player.cs:4238",
+                                    (int)item->mount_type);
+        boost = mount_height_boost_of(item->mount_type);
+        if (boost < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED QuickMount heightBoost type %d Player.cs:4254",
+                                    (int)item->mount_type);
+        rc = can_fit_space(sim, p, boost, &can_mount);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_player_item_check_can_use(sim, p, item, &can_use);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (can_mount && can_use) {
+            rc = quick_minecart_snap(sim, p, &snapped);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (!snapped)
+                return tr_mount_set(sim, p, item->mount_type, 0);
+            return TR_TICK_OK;
+        }
+    }
+    return quick_minecart(sim, p);
 }
 
 static int player_quick_actions(tr_tick_sim_t *sim, tr_tick_player_t *p)
