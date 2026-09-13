@@ -2049,3 +2049,51 @@ Disk. /home ranged 55G to 63G free; unreferenced spawn, tape and probe
 captures under the style lanes archived (11G), idle build dirs removed
 as each tree went idle. New fixture lanes are held to one at a time until
 the owner frees the wave-1 run snapshots or the fixture backup.
+
+## 2026-09-12 (evening): wave 49 promoted, wave 50 under gates, wave 51 integrating, disk cleanup
+
+Wave 49 promoted at 164abaa (7 commits over 7dd5b4b): projectile AI
+styles 66, 88, 102, 106, 108 and 112 plus the test registration. The
+scripted gate run replayed all 365 lane targets, the five tapes, the
+seven step confs, rewrite check, tables, worldgen fast/exact/prefix and
+the test suite green; the canonical test suite passed before the push.
+Mac, gamer and Anvil are at 164abaa.
+
+Wave 50 candidate. integ-w50 (7f36e23e1, one commit over e2709db76)
+lands the pylon system rebuild (Main.PylonSystem through
+TeleportPylonsSystem.Update), NPC.MoonLordCountdown with the SpawnOnPlayer
+398 arm, and WorldGen.UpdateLunarApocalypse; HandleTeleportRequest's
+NPC-count and biome checks stay fail-closed. Its own run passed all 366
+lane targets, tapes, step confs, rewrite, worldgen and test; the scripted
+gate run started 18:4x MDT.
+
+Wave 51 candidate integrating three lanes written against 7dd5b4b:
+NPC.SpawnOnPlayer for Plantera 262 (CheckJunglePlant KillTile), Golem 245
+(Lihzahrd altar TileInteractionsUse) and Duke Fishron 370 (PullBobber
+truffle worm), 7 fixtures; Recipe.FindRecipes for the open chest, banks
+-2 to -5, the void bag, recipe-group fake counts, AdjTiles and liquid
+checks in a new find_recipes.c, 7 fixtures; Duke Fishron AI style 69
+enrage, phase and attack branches (NPC.cs 36561-36578, 36798-37308),
+24 fixtures. Strip patches 0066 (pylon and Moon Lord keys), 0067
+(npc.downedPlantBoss) and 0068 (chest.item, player.bank..bank4,
+player.chest, isolated player.FindRecipes phase) are in the private
+archive; live harness identity is e9322f9f.
+
+Disk. On the owner's go: uv cache cleaned (58G of hardlinked cache files,
+12G actually freed); out/agents/autopilot/runs cut from 60G to 1.3M after
+a DeepSeek audit, with every git repo under it preserved as a bundle in
+out/agents/autopilot/runs-bundles and the two pass20-recovery4
+tile_merge_rows.json golden files kept in place for
+worldgen_pass_020_trace_golden_test. Incident: 85 type-B wave-1 fixture
+manifests (item-update, player-movement, world-update) name their chunk
+stores by absolute path under runs/typeb-wave1-v1-20260902/snapshots/*/out/cs;
+the audit grepped confs and source, not manifests, so three accept
+targets broke for an hour. The same chunks live in the canonical cache,
+so those snapshot dirs now hold an out/cs symlink to canonical out/cs and
+all three targets pass again (before the gate run reached them). Rule:
+grep manifest.json under out/cs/tick before deleting anything under
+out/agents. The 239G mariokart wave-8 fleet tree is being archived
+(one bare repo with every lane's checked-out branch, dirty diffs, logs
+tar+zstd) before deletion; agent traces (grok, claude, codex) extracted
+and redacted on Anvil for the private HF dataset, old grok sessions go
+once the verify is clean.
