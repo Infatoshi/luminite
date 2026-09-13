@@ -2194,3 +2194,48 @@ becomes a match after export un-escapes it. The export was re-scanned
 with the same rule on un-escaped strings (19 replacements) and the
 republish is running; the fix belongs upstream in the traces CLI (apply
 the URL rules after un-escaping, or scan the export before upload).
+
+## 2026-09-13 (midday): wave 54 promoted, wave 55 integrating, wave 56 lanes, strip 0070, traces published
+
+Wave 54 promoted at 47da776 (one commit over 85640c6): the remaining
+Player.Hurt, Update_NPCCollision, StatusFromNPC and ApplyDamageToNPC
+arms in hurt.c (player-hurt-residues lane, 47 step confs, 51 files);
+tick_sim_fail sites in hurt.c went from 55 to 15. The scripted gate run
+replayed all 373 lane targets, the five tapes, the seven step confs,
+rewrite check, tables, worldgen fast/exact/prefix and the test suite
+green, and the canonical test suite passed before the push. Mac, gamer
+and Anvil are at 47da776.
+
+Wave 55 is integrating on the wave 54 candidate: player-item-shoot-
+residues (ItemCheck_Shoot residue arms and PickAmmo remaps in
+item_shoot.c, item_check.c, mount.c and projectile_new.c; 30 confs) and
+player-fishing-residues (per-biome item and crate rolls, angler quest,
+chum, shimmer-wet bobber, GiveItemToPlayer, bait consume, fished NPC and
+sitting arms in fishing.c and ai_style_061.c; 27 confs; binds
+sitting.details.IsAToilet through the schema generator). Both cherry-
+picks landed on the integrator with the expected tick.mk conflicts and
+the shoot lane's item_check.c and projectile_new.c overlap with the wave
+53 melee lane; its 378-target loop is half way with no failure.
+
+Wave 56 lanes launched: player-quick-actions-residues on 85640c6
+(QuickHeal, QuickMana, QuickBuff and QuickMount arms in quick_actions.c;
+routes that file's private CheckCanUse and AddBuff copies to the
+item_check.c and debuffs.c helpers) and player-lava-honey-residues on
+47da776 (lava, honey, shimmer and water flag arms and HoneyCollision in
+lava_honey.c; routes its private Hurt and AddBuff copies to hurt.c and
+debuffs.c). Next candidates by fail-closed count: equips.c, dash.c,
+ai_style_009.c, npc_update.c, projectile_shell.c, mount.c.
+
+Strip patch 0070 (shoot and fishing harness keys, plus the quick-actions
+lane's first edits, which landed before the snapshot) is written,
+verified byte-identical against a fresh replay of the series, and
+archived under terra-rl/strip. Gotcha: a lane whose log stops growing
+for hours while grok sits idle is usually a stuck shell tool (the zsh
+child waits on the command snapshot pipe with no writer); killing that
+zsh returns a tool error and the lane resumes. The fishing lane lost
+about two and a half hours that way.
+
+Traces: the cleaned agent traces are published to the private HF dataset
+(four export files, 12.5G, byte sizes matching the local export); the
+local sync copy is deleted and the redaction report kept under
+~/tmp/traces-reports on Anvil.
