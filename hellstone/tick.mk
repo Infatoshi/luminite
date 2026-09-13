@@ -336,6 +336,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-permanent-upgrades.mk
 -include tick/player-bug-net.mk
 -include tick/player-dash.mk
+-include tick/player-dash-residues.mk
 -include tick/player-extra-jumps.mk
 -include tick/player-accessory-prefix-benefits.mk
 -include tick/npc-style0.mk

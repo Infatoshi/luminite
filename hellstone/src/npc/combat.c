@@ -205,6 +205,9 @@ static int combat_supported_proj(int32_t type)
      * fire wooden/flaming arrows and shuriken. */
     if (tr_projectile_style161_supported_type(type))
         return 1;
+    /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
+    if (type == 608)
+        return 1;
     return type == 1 || type == 2 || type == 3;
 }
 
@@ -1570,6 +1573,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     if (proj->type == 1 || proj->type == 2 || proj->type == 3
         || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690)
         return TR_TICK_OK;
     if (proj->type != 876)

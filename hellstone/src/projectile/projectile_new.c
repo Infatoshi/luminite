@@ -182,6 +182,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 908 || type == 971 || type == 975 || type == 977
         || type == 978)
         return 1;
+    /* Player.DashMovement solar hit. Player.cs 17886. Type 608 SolarWhipSwordExplosion. */
+    if (type == 608)
+        return 1;
     if (tr_projectile_style50_supported_type(type))
         return 1;
     if (tr_projectile_style64_supported_type(type))
