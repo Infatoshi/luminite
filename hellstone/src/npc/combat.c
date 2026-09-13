@@ -9,13 +9,17 @@
 #include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/proj_sets.h"
+#include "terraria/tables/projectile_defaults.h"
+#include "terraria/tick_checkpoint.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -196,7 +200,8 @@ static int32_t npc_to_banner(int32_t id)
 
 static int combat_supported_proj(int32_t type)
 {
-    /* tape-e3 copper shortsword stab 938 (aiStyle 161). */
+    /* tape-e3 copper shortsword stab 938 (aiStyle 161). Residue fixtures
+     * fire wooden/flaming arrows and shuriken. */
     if (tr_projectile_style161_supported_type(type))
         return 1;
     return type == 1 || type == 2 || type == 3;
@@ -207,93 +212,47 @@ static int combat_supported_npc(int32_t type)
     /* Wooden-arrow fixtures: slime (1) plus the pre-hardmode bosses the
      * npc-death-events projectile[0] tapes kill. Strike-modifiers adds
      * zombie (3), EoW (13-15), and Guide (22). Drop-money adds demon eye
-     * (2), eater (6), skeleton (21), cave bat (49). */
+     * (2), eater (6), skeleton (21), cave bat (49). Residues add Mother
+     * Slime 16, Skeletron hand 36, jellyfish 63, Ice Elemental 185,
+     * bubble 371, cultist 379/438, Gigazapper 414, and slime 535. */
     return type == 1 || type == 2 || type == 3 || type == 4 || type == 6
-        || type == 13 || type == 14 || type == 15 || type == 21 || type == 22
-        || type == 35 || type == 49 || type == 50 || type == 266;
+        || type == 13 || type == 14 || type == 15 || type == 16 || type == 21
+        || type == 22 || type == 35 || type == 36 || type == 49 || type == 50
+        || type == 63 || type == 185 || type == 266 || type == 371
+        || type == 379 || type == 414 || type == 438 || type == 535;
+}
+
+enum {
+    TR_DAMAGE_CLASS_MELEE = 2,
+    TR_DAMAGE_CLASS_MELEE_NO_SPEED = 3,
+    TR_DAMAGE_CLASS_RANGED = 4
+};
+
+static int proj_counts_as_melee(int32_t type)
+{
+    int32_t dc;
+
+    if (!proj_type_ok(type) || type >= TR_PROJECTILE_DEFAULTS_COUNT)
+        return 0;
+    dc = tr_projectile_defaults__damageClass_type_id(type);
+    return dc == TR_DAMAGE_CLASS_MELEE || dc == TR_DAMAGE_CLASS_MELEE_NO_SPEED;
+}
+
+static int proj_counts_as_ranged(int32_t type)
+{
+    if (!proj_type_ok(type) || type >= TR_PROJECTILE_DEFAULTS_COUNT)
+        return 0;
+    return tr_projectile_defaults__damageClass_type_id(type)
+        == TR_DAMAGE_CLASS_RANGED;
 }
 
 enum { TR_NPC_MAX_BUFFS = 20 };
 
-static int main_debuff(int32_t type)
-{
-    int row;
-
-    row = tr_buff_find(type);
-    if (row < 0)
-        return 0;
-    return tr_buff_main_debuff(row) ? 1 : 0;
-}
-
-static void npc_del_buff(tr_tick_npc_t *npc, int32_t buff_index)
-{
-    int32_t i;
-    int32_t j;
-
-    /* NPC.DelBuff. NPC.cs 73461-73474. netMode 0 skips SendData. */
-    npc->buff_time[buff_index] = 0;
-    npc->buff_type[buff_index] = 0;
-    for (i = 0; i < TR_NPC_MAX_BUFFS - 1; i++) {
-        if (npc->buff_time[i] == 0 || npc->buff_type[i] == 0) {
-            for (j = i + 1; j < TR_NPC_MAX_BUFFS; j++) {
-                npc->buff_time[j - 1] = npc->buff_time[j];
-                npc->buff_type[j - 1] = npc->buff_type[j];
-                npc->buff_time[j] = 0;
-                npc->buff_type[j] = 0;
-            }
-        }
-    }
-}
-
 static int npc_add_buff(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                         int32_t type, int32_t time)
 {
-    int32_t i;
-    int32_t num;
-    int32_t num2;
-    int32_t j;
-    int32_t k;
-
-    /* NPC.AddBuff quiet=false. NPC.cs 73387-73436. netMode is 0. */
-    if (type < 0 || type >= TR_BUFF_ROW_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC.AddBuff type=%d NPC.cs 73389",
-                                (int)type);
-    if (type < 355 && npc->buff_immune[type])
-        return TR_TICK_OK;
-    if (sim->world.net_mode == 1 || sim->world.net_mode == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC.AddBuff netMode NPC.cs 73392");
-    for (i = 0; i < TR_NPC_MAX_BUFFS; i++) {
-        if (npc->buff_type[i] == type) {
-            if (npc->buff_time[i] < time)
-                npc->buff_time[i] = time;
-            return TR_TICK_OK;
-        }
-    }
-    num = -1;
-    while (num == -1) {
-        num2 = -1;
-        for (j = 0; j < TR_NPC_MAX_BUFFS; j++) {
-            if (!main_debuff(npc->buff_type[j])) {
-                num2 = j;
-                break;
-            }
-        }
-        if (num2 == -1)
-            return TR_TICK_OK;
-        for (k = num2; k < TR_NPC_MAX_BUFFS; k++) {
-            if (npc->buff_type[k] == 0) {
-                num = k;
-                break;
-            }
-        }
-        if (num == -1)
-            npc_del_buff(npc, num2);
-    }
-    npc->buff_type[num] = type;
-    npc->buff_time[num] = time;
-    return TR_TICK_OK;
+    /* NPC.AddBuff quiet=false. NPC.cs 73387-73436. Body lives in buffs.c. */
+    return tr_npc_add_buff(sim, npc, type, time, 0);
 }
 
 static int player_on_hit_armed(const tr_tick_player_t *pl)
@@ -305,18 +264,30 @@ static int player_on_hit_armed(const tr_tick_player_t *pl)
 static int damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent,
                       float luck, int32_t *out_dmg)
 {
-    /* Main.DamageVar. Main.cs 57325-57341. */
+    /* Main.DamageVar. Main.cs 57325-57341.
+     * NextFloat is (float)NextDouble. Utils.cs 754. */
     int32_t roll;
     float num;
+    float num2;
+    float num3;
 
     roll = tr_rng_next_range(&sim->main_rand, -percent, percent + 1, 57327u);
     num = dmg * (1.0f + (float)roll * 0.01f);
-    if (luck > 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DamageVar luck>0 Main.cs 57328");
-    if (luck < 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DamageVar luck<0 Main.cs 57335");
+    if (luck > 0.0f) {
+        if ((float)tr_rng_next_double(&sim->main_rand, 57329u) < luck) {
+            roll = tr_rng_next_range(&sim->main_rand, -percent, percent + 1,
+                                     57330u);
+            num2 = dmg * (1.0f + (float)roll * 0.01f);
+            if (num2 > num)
+                num = num2;
+        }
+    } else if (luck < 0.0f
+               && (float)tr_rng_next_double(&sim->main_rand, 57335u) < -luck) {
+        roll = tr_rng_next_range(&sim->main_rand, -percent, percent + 1, 57336u);
+        num3 = dmg * (1.0f + (float)roll * 0.01f);
+        if (num3 < num)
+            num = num3;
+    }
     *out_dmg = cs_math_round((double)num);
     return TR_TICK_OK;
 }
@@ -630,8 +601,21 @@ static int hit_effect_skeletron(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 55, 1.0f);
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented HitEffect type 36 NPC.cs 72673");
+    /* type 36 Skeletron hand. NPC.cs 72673-72676. */
+    rc = gore_new(sim, npc->position.x, npc->position.y,
+                  npc->velocity.x, npc->velocity.y, 56, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = gore_new(sim, npc->position.x, npc->position.y,
+                  npc->velocity.x, npc->velocity.y, 57, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = gore_new(sim, npc->position.x, npc->position.y,
+                  npc->velocity.x, npc->velocity.y, 57, 1.0f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return gore_new(sim, npc->position.x, npc->position.y,
+                    npc->velocity.x, npc->velocity.y, 57, 1.0f);
 }
 
 static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -743,6 +727,287 @@ static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return apply_interaction(sim, npc, player);
 }
 
+static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+
+    if (slot_out)
+        *slot_out = NULL;
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "dust dummy has no checkpoint");
+    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_COLLECTIONS],
+                      "Main.dust");
+    if (!f)
+        f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return TR_TICK_OK;
+    arr = &f->value;
+    if (arr->n < 6001)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust missing for NewDust dummy Dust.cs 165");
+    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] not an object");
+    *slot_out = &arr->u.seq.items[6000];
+    return TR_TICK_OK;
+}
+
+static int dust_dummy_mul_vel(tr_tick_sim_t *sim, float mul)
+{
+    tr_ck_value_t *slot;
+    tr_ck_value_t *v;
+    int rc;
+
+    slot = NULL;
+    rc = dust_dummy_slot(sim, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!slot)
+        return TR_TICK_OK;
+    v = ck_obj_field(slot, "velocity");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000].velocity Dust.cs 165");
+    v->u.vec2.x *= mul;
+    v->u.vec2.y *= mul;
+    return TR_TICK_OK;
+}
+
+static int dust_dummy_daybreak(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *slot;
+    tr_ck_value_t *v;
+    int rc;
+
+    /* Culled NewDust returns 6000; later writes still land. NPC.cs 66147. */
+    slot = NULL;
+    rc = dust_dummy_slot(sim, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!slot)
+        return TR_TICK_OK;
+    ck_set_i32(slot, "alpha", 200);
+    v = ck_obj_field(slot, "velocity");
+    if (v && v->kind == TR_CK_KIND_VEC2) {
+        v->u.vec2.x *= 1.4f;
+        v->u.vec2.y *= 1.4f;
+    }
+    v = ck_obj_field(slot, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        v->u.f32 += (float)tr_rng_next_double(&sim->main_rand, 66151u);
+    else
+        (void)tr_rng_next_double(&sim->main_rand, 66151u);
+    return TR_TICK_OK;
+}
+
+static int can_be_reflected(const tr_tick_projectile_t *proj)
+{
+    /* Projectile.CanBeReflected. Projectile.cs 15978-15988. */
+    if (!proj->active || !proj->friendly || proj->hostile || proj->damage <= 0)
+        return 0;
+    if (proj->type == 728 || proj->type == 955)
+        return 1;
+    return proj->ai_style == 1 || proj->ai_style == 2 || proj->ai_style == 8
+        || proj->ai_style == 21 || proj->ai_style == 24 || proj->ai_style == 28
+        || proj->ai_style == 29 || proj->ai_style == 131;
+}
+
+static void vec2_normalize_fna(float *x, float *y)
+{
+    /* Vector2.Normalize. FNA Vector2.cs 198-203. Zero becomes Inf/NaN. */
+    float inv = 1.0f / (float)sqrt((double)((*x * *x) + (*y * *y)));
+
+    *x *= inv;
+    *y *= inv;
+}
+
+static float vec2_length_fna(float x, float y)
+{
+    /* Vector2.Length. FNA Vector2.cs 180. */
+    return (float)sqrt((double)((x * x) + (y * y)));
+}
+
+static int reflect_projectile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    tr_tick_player_t *pl;
+    float vx;
+    float vy;
+    float ox;
+    float oy;
+    float dx;
+    float dy;
+    float want;
+    int i;
+    int rc;
+
+    /* NPC.ReflectProjectile. NPC.cs 50327-50350.
+     * PlaySound is a no-op under dedServ. Dust is culled off-screen. */
+    for (i = 0; i < 3; i++) {
+        if (dust_on_screen(sim, proj->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented ReflectProjectile Dust on-screen NPC.cs 50331");
+        rc = dust_dummy_mul_vel(sim, 0.3f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    proj->reflected = 1u;
+    proj->hostile = 1u;
+    proj->friendly = 0u;
+    if (proj->owner < 0 || proj->owner >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "ReflectProjectile owner NPC.cs 50338");
+    pl = &sim->players[proj->owner];
+    ox = pl->position.x + (float)(pl->width / 2);
+    oy = pl->position.y + (float)(pl->height / 2);
+    dx = ox - (proj->position.x + (float)(proj->width / 2));
+    dy = oy - (proj->position.y + (float)(proj->height / 2));
+    /* vector.Normalize(); vector *= oldVelocity.Length(); NPC.cs 50339-50340. */
+    vec2_normalize_fna(&dx, &dy);
+    want = vec2_length_fna(proj->old_velocity.x, proj->old_velocity.y);
+    dx *= want;
+    dy *= want;
+    vx = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 50341u);
+    vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 50341u);
+    /* velocity.Normalize(); *= vector.Length(); += vector * 20f;
+     * Normalize(); *= vector.Length(). NPC.cs 50342-50346. */
+    vec2_normalize_fna(&vx, &vy);
+    vx *= want;
+    vy *= want;
+    vx += dx * 20.0f;
+    vy += dy * 20.0f;
+    vec2_normalize_fna(&vx, &vy);
+    vx *= want;
+    vy *= want;
+    proj->velocity.x = vx;
+    proj->velocity.y = vy;
+    proj->damage /= 2;
+    proj->damage /= 2;
+    proj->penetrate = 1;
+    return TR_TICK_OK;
+}
+
+static int id_static_can_hit(tr_tick_sim_t *sim, int32_t proj_type,
+                             int32_t npc_index)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *outer;
+    tr_ck_value_t *inner;
+    tr_ck_value_t *cell;
+    uint32_t stored = 0;
+
+    /* Projectile.IsNPCIndexImmuneToProjectileType. Projectile.cs 508.
+     * Missing / zero cells compare as 0 <= GameUpdateCount. */
+    if (!sim->ck || proj_type < 0 || npc_index < 0 || npc_index >= 200)
+        return 1;
+    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_WORLD_GLOBALS],
+                      "Projectile.perIDStaticNPCImmunity");
+    if (!f)
+        return 1;
+    outer = &f->value;
+    if (outer->kind != TR_CK_KIND_ARRAY || proj_type >= outer->n)
+        return 1;
+    inner = &outer->u.seq.items[proj_type];
+    if (inner->kind != TR_CK_KIND_ARRAY || npc_index >= inner->n)
+        return 1;
+    cell = &inner->u.seq.items[npc_index];
+    if (cell->kind == TR_CK_KIND_U32)
+        stored = cell->u.u32;
+    else if (cell->kind == TR_CK_KIND_I32)
+        stored = (uint32_t)cell->u.i32;
+    else if (cell->kind == TR_CK_KIND_U64)
+        stored = (uint32_t)cell->u.u64;
+    return stored <= sim->world.game_update_count;
+}
+
+static int id_static_set(tr_tick_sim_t *sim, int32_t proj_type,
+                         int32_t npc_index, uint32_t value)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *outer;
+    tr_ck_value_t *inner;
+    tr_ck_value_t *cell;
+
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "perIDStaticNPCImmunity missing Projectile.cs 11350");
+    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_WORLD_GLOBALS],
+                      "Projectile.perIDStaticNPCImmunity");
+    if (!f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented perIDStaticNPCImmunity write Projectile.cs 11350");
+    outer = &f->value;
+    if (outer->kind != TR_CK_KIND_ARRAY || proj_type < 0
+        || proj_type >= outer->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "perIDStaticNPCImmunity type Projectile.cs 11350");
+    inner = &outer->u.seq.items[proj_type];
+    if (inner->kind != TR_CK_KIND_ARRAY || npc_index < 0
+        || npc_index >= inner->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "perIDStaticNPCImmunity npc Projectile.cs 11350");
+    cell = &inner->u.seq.items[npc_index];
+    if (cell->kind == TR_CK_KIND_U32)
+        cell->u.u32 = value;
+    else if (cell->kind == TR_CK_KIND_I32)
+        cell->u.i32 = (int32_t)value;
+    else if (cell->kind == TR_CK_KIND_U64)
+        cell->u.u64 = value;
+    else
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "perIDStaticNPCImmunity cell kind Projectile.cs 11350");
+    return TR_TICK_OK;
+}
+
+static int lucky_coin_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                           int32_t hit_dir)
+{
+    int32_t type;
+    int32_t slot;
+    int32_t stack;
+    int rc;
+    tr_tick_item_t *it;
+
+    /* Projectile.cs 11232-11247. */
+    if (tr_rng_next_max(&sim->main_rand, 5, 11232u) != 0)
+        return TR_TICK_OK;
+    type = 71;
+    if (tr_rng_next_max(&sim->main_rand, 10, 11234u) == 0)
+        type = 72;
+    if (tr_rng_next_max(&sim->main_rand, 100, 11237u) == 0)
+        type = 73;
+    rc = tr_item_new_item(sim, tr_f32_to_i32(npc->position.x),
+                          tr_f32_to_i32(npc->position.y), npc->width,
+                          npc->height, type, 1, 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    stack = tr_rng_next_range(&sim->main_rand, 1, 11, 11241u);
+    if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+        return TR_TICK_OK;
+    it = &sim->items[slot];
+    it->stack = stack;
+    it->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -20, 1, 11242u)
+        * 0.2f;
+    it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, 10, 31, 11243u)
+        * 0.2f * (float)hit_dir;
+    it->time_left_in_which_the_item_cannot_be_taken_by_enemies = 60;
+    return TR_TICK_OK;
+}
+
+static void player_clear_buff_type(tr_tick_player_t *pl, int32_t type)
+{
+    int32_t i;
+
+    /* Player.ClearBuff. Player.cs 3873. */
+    if (type == 0)
+        return;
+    for (i = 0; i < 44; i++) {
+        if (pl->buff_type[i] == type)
+            tr_player_del_buff(pl, i);
+    }
+}
+
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* VanillaHitEffect. NPC.cs 66064. Type 1 slime dust is NewDust, culled
@@ -750,6 +1015,59 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * npc-death-events. */
     if (!npc->active)
         return TR_TICK_OK;
+    if (npc->daybreak && npc->life <= 0) {
+        int i;
+        int rc;
+        static const int32_t k_daybreak_dust[3] = { 6, 259, 158 };
+
+        /* VanillaHitEffect daybreak. NPC.cs 66142-66160. */
+        for (i = 0; i < 20; i++) {
+            int32_t idx = tr_rng_next_max(&sim->main_rand, 3, 66145u);
+
+            (void)k_daybreak_dust;
+            if (idx < 0 || idx > 2)
+                idx = 0;
+            if (dust_on_screen(sim, npc->position))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented daybreak Dust on-screen NPC.cs 66146");
+            rc = dust_dummy_daybreak(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.net_mode != 1) {
+            int32_t j;
+            int32_t n;
+            float cx;
+            float cy;
+
+            cx = npc->position.x + (float)(npc->width / 2);
+            cy = npc->position.y + (float)(npc->height / 2);
+            n = sim->npc_count;
+            if (n > TR_TICK_SIM_NPC_CAP)
+                n = TR_TICK_SIM_NPC_CAP;
+            for (j = 0; j < n && j < 200; j++) {
+                tr_tick_npc_t *other = &sim->npcs[j];
+                float ox;
+                float oy;
+                float dx;
+                float dy;
+
+                if (!other->active || other->buff_immune[189]
+                    || other->dont_take_damage || other->life_max <= 5
+                    || other->friendly || other->town_npc)
+                    continue;
+                ox = other->position.x + (float)(other->width / 2);
+                oy = other->position.y + (float)(other->height / 2);
+                dx = cx - ox;
+                dy = cy - oy;
+                if (dx * dx + dy * dy >= 100.0f * 100.0f)
+                    continue;
+                rc = npc_add_buff(sim, other, 189, 300);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     if (npc->type == 1 || npc->type == 16 || npc->type == 71
         || npc->type == 244 || npc->type == 535) {
         if (npc->life <= 0) {
@@ -865,6 +1183,14 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 82, 1.0f);
     }
+    if (combat_supported_npc(npc->type) && npc->life > 0) {
+        /* Living VanillaHitEffect for residue types is Dust.NewDust, culled
+         * off-screen before RNG. Death gore stays fail-closed. */
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 66064");
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented HitEffect type=%d NPC.cs 66064",
                             (int)npc->type);
@@ -924,9 +1250,14 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
     }
     npc->just_hit = 1u;
-    if (npc->type == 438 || npc->type == 379) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPC type 438/379 NPC.cs 65759");
+    if ((npc->type == 438 || npc->type == 379) && sim->world.net_mode != 1) {
+        int32_t num2 = (int32_t)(0.0f - npc->ai[3] - 1.0f);
+
+        /* NPC.cs 65759-65762. */
+        if (num2 > -1 && num2 < sim->npc_count
+            && num2 < TR_TICK_SIM_NPC_CAP
+            && sim->npcs[num2].local_ai[0] == 0.0f)
+            sim->npcs[num2].local_ai[0] = 1.0f;
     }
     if (npc->town_npc) {
         /* NPC.cs 65765-65783. */
@@ -963,12 +1294,24 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StrikeNPC aiStyle 97 NPC.cs 65809");
     }
-    if (npc->type == 371 || npc->type == 346 || npc->type == 184
-        || npc->type == 535 || npc->type == 185) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPC type=%d NPC.cs 65814",
-                                (int)npc->type);
+    if (npc->type == 371) {
+        num = 0.0;
+        npc->ai[0] = 1.0f;
+        npc->ai[1] = 4.0f;
+        npc->dont_take_damage = 1u;
     }
+    if (npc->type == 346) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented StrikeNPC type=346 NPC.cs 65814");
+    }
+    if (npc->type == 184) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented StrikeNPC type=184 NPC.cs 65814");
+    }
+    if (npc->type == 535)
+        npc->local_ai[0] = 60.0f;
+    if (npc->type == 185)
+        npc->local_ai[0] = 1.0f;
     if (!npc->immortal) {
         if (npc->real_life >= 0) {
             tr_tick_npc_t *head;
@@ -1049,10 +1392,6 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StrikeNPC Wall of Flesh NPC.cs 65924");
     }
-    if (npc->daybreak && npc->life <= 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented daybreak HitEffect NPC.cs 66142");
-    }
     rc = hit_effect(sim, npc);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1073,6 +1412,7 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                        tr_tick_projectile_t *proj, int crit,
                        float base_knockback, float luck,
+                       float extra_flat, float scaling_bonus,
                        int32_t *out_damage, float *out_knockback,
                        int32_t *out_dir)
 {
@@ -1087,10 +1427,9 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t percent;
     int rc;
 
-    if (npc->on_fire2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented strike modifiers onFire2 NPC.cs 65633");
     damage = (float)proj->damage;
+    /* HitModifiers.GetDamage. NPC.TML.Hit.cs 213-214. Tag / parry extras. */
+    damage += extra_flat + scaling_bonus * damage;
     flat_bonus = 0.0f;
     defense = 0.0f;
     if (npc->defense >= 0)
@@ -1135,7 +1474,10 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->knock_back_resist == 0.0f)
         *out_knockback = 0.0f;
     else {
-        *out_knockback = base_knockback * npc->knock_back_resist;
+        /* GetIncomingStrikeModifiers. NPC.cs 65633-65636.
+         * onFire2 is Knockback += 0.1f then *= knockBackResist. */
+        *out_knockback = (base_knockback
+            + (npc->on_fire2 ? 0.1f : 0.0f)) * npc->knock_back_resist;
         if (*out_knockback < 0.0f)
             *out_knockback = 0.0f;
     }
@@ -1147,31 +1489,95 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                       tr_tick_npc_t *npc, const tr_tick_player_t *pl)
 {
     int rc;
+    int32_t roll;
+    int melee;
+    int ranged;
+    int whip;
 
     /* Projectile.StatusNPC. Projectile.cs 9427-9756. */
-    if ((proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))
-        && pl->melee_enchant > 0 && !proj->no_enchantments)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusNPC meleeEnchant Projectile.cs 9430");
-    if (pl->frost_burn && !proj->no_enchantments)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusNPC frostBurn Projectile.cs 9638");
-    if (pl->magma_stone && !proj->no_enchantments)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusNPC magmaStone Projectile.cs 9641");
+    melee = proj_counts_as_melee(proj->type);
+    ranged = proj_counts_as_ranged(proj->type);
+    whip = proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type);
+    if ((melee || whip) && pl->melee_enchant > 0 && !proj->no_enchantments) {
+        /* Projectile.cs 9430-9452. */
+        if (pl->melee_enchant == 1) {
+            roll = tr_rng_next_range(&sim->main_rand, 5, 10, 9433u);
+            rc = npc_add_buff(sim, npc, 70, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (pl->melee_enchant == 2) {
+            roll = tr_rng_next_range(&sim->main_rand, 3, 7, 9436u);
+            rc = npc_add_buff(sim, npc, 39, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (pl->melee_enchant == 3) {
+            roll = tr_rng_next_range(&sim->main_rand, 3, 7, 9439u);
+            rc = npc_add_buff(sim, npc, 24, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (pl->melee_enchant == 5) {
+            roll = tr_rng_next_range(&sim->main_rand, 10, 20, 9442u);
+            rc = npc_add_buff(sim, npc, 69, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (pl->melee_enchant == 6) {
+            roll = tr_rng_next_range(&sim->main_rand, 1, 4, 9445u);
+            rc = npc_add_buff(sim, npc, 31, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (pl->melee_enchant == 8) {
+            roll = tr_rng_next_range(&sim->main_rand, 5, 10, 9448u);
+            rc = npc_add_buff(sim, npc, 20, 60 * roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (pl->melee_enchant == 4) {
+            rc = npc_add_buff(sim, npc, 72, 120);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (proj->type == 119) {
+        rc = npc_add_buff(sim, npc, 324, 240);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((melee || ranged) && !proj->npc_proj && pl->frost_burn
+        && !proj->no_enchantments) {
+        roll = tr_rng_next_range(&sim->main_rand, 5, 15, 9639u);
+        rc = npc_add_buff(sim, npc, 324, 60 * roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (melee && pl->magma_stone && !proj->no_enchantments) {
+        if (tr_rng_next_max(&sim->main_rand, 7, 9642u) == 0)
+            rc = npc_add_buff(sim, npc, 323, 360);
+        else if (tr_rng_next_max(&sim->main_rand, 3, 9644u) == 0)
+            rc = npc_add_buff(sim, npc, 323, 120);
+        else
+            rc = npc_add_buff(sim, npc, 323, 60);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 2) {
         if (tr_rng_next_max(&sim->main_rand, 3, 9660u) == 0) {
             rc = npc_add_buff(sim, npc, 24, 180);
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        return TR_TICK_OK;
     }
-    /* tape-e3 copper shortsword 938. StatusNPC type list has no 802/938-945
-     * arm; meleeEnchant/frostBurn/magmaStone already fail-closed above. */
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
-    if (proj->type != 1 && proj->type != 3)
+    if (proj->type == 1 || proj->type == 2 || proj->type == 3
+        || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 688 || proj->type == 689 || proj->type == 690)
+        return TR_TICK_OK;
+    if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
                                 (int)proj->type);
@@ -1211,13 +1617,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 "unimplemented Damage hit npc type=%d Projectile.cs 10385",
                                 (int)npc->type);
     }
-    if (npc_type_ok(npc->type) && tr_npc_sets_zapping_jellyfish(npc->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ZappingJellyfish Projectile.cs 10387");
-    }
-    if (npc->reflects_projectiles) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented reflectsProjectiles Projectile.cs 10467");
+    if (npc->reflects_projectiles && can_be_reflected(proj)) {
+        /* Projectile.cs 10471-10475. Reflect then return from Damage. */
+        rc = reflect_projectile(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *flag4 = 0;
+        return TR_TICK_OK;
     }
     if (proj->type == 876 || proj->type == 604 || proj->type == 442) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1227,15 +1633,6 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (player_on_hit_armed(pl)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Player.OnHit accessory Player.cs 4914");
-    }
-    if (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)
-        && pl->melee_enchant != 0 && !proj->no_enchantments) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusNPC meleeEnchant Projectile.cs 9430");
-    }
-    if (pl->parry_damage_buff && proj->type != 1 && proj->type != 3) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented parryDamageBuff Projectile.cs 11135");
     }
     if ((pl->set_monk_t2 || pl->set_monk_t3)
         && proj->type >= 688 && proj->type <= 690) {
@@ -1258,30 +1655,44 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             crit = 1;
     }
 
-    num3 = proj->knock_back;
-    /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
-    if (flag) {
-        (void)tr_rng_next_double(&sim->main_rand, 761u);
-        (void)tr_rng_next_double(&sim->main_rand, 761u);
-    }
+    {
+        int32_t tag_flat = 0;
+        float scaling = 0.0f;
 
-    banner = npc_to_banner(npc_banner_id(npc));
-    if (banner < 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPCtoBanner id=%d Item.cs 1897",
-                                (int)npc_banner_id(npc));
-    }
-    if (flag && banner >= 0) {
-        int32_t my = sim->world.my_player;
-        if (my >= 0 && my < TR_TICK_SIM_PLAYER_CAP)
-            sim->players[my].last_creature_hit = banner;
-    }
+        if (flag && proj_counts_as_melee(proj->type) && pl->parry_damage_buff
+            && !(proj_type_ok(proj->type)
+                 && tr_proj_sets_dont_apply_parry_damage_buff(proj->type))) {
+            scaling += 4.0f;
+            pl->parry_damage_buff = 0u;
+            player_clear_buff_type(pl, 198);
+        }
 
-    luck = flag ? pl->luck : 0.0f;
-    rc = to_hit_info(sim, npc, proj, crit, num3, luck,
-                     &hit_damage, &hit_knockback, &hit_dir);
-    if (rc != TR_TICK_OK)
-        return rc;
+        num3 = proj->knock_back;
+        /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
+        if (flag) {
+            (void)tr_rng_next_double(&sim->main_rand, 761u);
+            (void)tr_rng_next_double(&sim->main_rand, 761u);
+        }
+
+        banner = npc_to_banner(npc_banner_id(npc));
+        if (banner < 0) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented NPCtoBanner id=%d Item.cs 1897",
+                                    (int)npc_banner_id(npc));
+        }
+        if (flag && banner >= 0) {
+            int32_t my = sim->world.my_player;
+            if (my >= 0 && my < TR_TICK_SIM_PLAYER_CAP)
+                sim->players[my].last_creature_hit = banner;
+        }
+
+        luck = flag ? pl->luck : 0.0f;
+        rc = to_hit_info(sim, npc, proj, crit, num3, luck,
+                         (float)tag_flat, scaling,
+                         &hit_damage, &hit_knockback, &hit_dir);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     /* StatusNPC. Projectile.cs 9427-9756. Type 1/3 with meleeEnchant 0 and
      * frostBurn/magmaStone 0 is a no-op. Type 2 rolls On Fire. */
@@ -1307,8 +1718,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (flag && !npc->immortal) {
         if (pl->has_lucky_coin && npc->value > 0.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented hasLuckyCoin Projectile.cs 11232");
+            rc = lucky_coin_drop(sim, npc, hit_dir);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         if (proj->arrow && proj->type != 631 && pl->phantasm_time > 0) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1323,7 +1735,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
     }
-    if (flag && pl->melee_enchant == 7) {
+    if (flag && (proj_counts_as_melee(proj->type)
+        || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)))
+        && pl->melee_enchant == 7) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented meleeEnchant 7 Projectile.cs 11325");
     }
@@ -1335,10 +1749,16 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     /* Immunity. Projectile.cs 11347-11479. Type 1 uses the default arm.
      * Type 3 shuriken with usesLocalNPCImmunity uses localNPCImmunity. */
     if (proj->uses_id_static_npc_immunity) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented usesIDStaticNPCImmunity Projectile.cs 11347");
-    }
-    if (proj->type == 434 || proj->type == 598 || proj->type == 636
+        if (proj->penetrate != 1 || proj->applies_immunity_time_on_single_hits) {
+            if (owner >= 0 && owner < 256)
+                npc->immune[owner] = 0;
+            rc = id_static_set(sim, proj->type, i,
+                               sim->world.game_update_count
+                               + (uint32_t)proj->id_static_npc_hit_cooldown);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 434 || proj->type == 598 || proj->type == 636
         || proj->type == 614 || proj->type == 632 || proj->type == 514
         || proj->type == 611 || proj->type == 595 || proj->type == 735
         || proj->type == 927 || proj->type == 286 || proj->type == 443
@@ -1351,8 +1771,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
-    }
-    if (proj->uses_local_npc_immunity && proj->local_npc_hit_cooldown != -2) {
+    } else if (proj->uses_local_npc_immunity
+               && proj->local_npc_hit_cooldown != -2) {
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
         if (i >= 0 && i < 200)
@@ -1375,7 +1795,9 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
     }
     proj->num_hits++;
-    (void)i;
+    if (proj->uses_owner_melee_hit_cd && flag && owner < 255 && i >= 0
+        && i < 200)
+        pl->melee_npc_hit_cooldown[i] = pl->item_animation;
     return TR_TICK_OK;
 }
 
@@ -1403,6 +1825,8 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
     hy = tr_f32_to_i32(proj->position.y);
     hw = proj->width;
     hh = proj->height;
+    /* Damage_GetHitbox. Projectile.cs 11877-11896. Type 1/3/938 have no
+     * inflate. Other listed types stay fail-closed. */
     if (proj->type == 101 || proj->type == 85 || proj->type == 188
         || proj->type == 967 || proj->ai_style == 29) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1416,10 +1840,6 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
     flag3 = proj->damage > 0;
     if (!flag3)
         return TR_TICK_OK;
-    if (flag2) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented usesOwnerMeleeHitCD Projectile.cs 10311");
-    }
     if (proj->type == 626 || proj->type == 627 || proj->type == 628) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented stardust dragon immunity Projectile.cs 10315");
@@ -1444,11 +1864,12 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
         flag5 = (!proj->uses_local_npc_immunity
                  && !proj->uses_id_static_npc_immunity)
             || (proj->uses_local_npc_immunity
-                && proj->local_npc_immunity[i] == 0);
-        if (proj->uses_id_static_npc_immunity) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented IsNPCIndexImmuneToProjectileType Projectile.cs 10326");
-        }
+                && proj->local_npc_immunity[i] == 0)
+            || (proj->uses_id_static_npc_immunity
+                && id_static_can_hit(sim, proj->type, i));
+        if (flag2 && owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
+            && sim->players[owner].melee_npc_hit_cooldown[i] > 0)
+            flag5 = 0;
         if (!((!npc->dont_take_damage
                || (npc_type_ok(npc->type)
                    && tr_npc_sets_zapping_jellyfish(npc->type)))
@@ -1520,10 +1941,18 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
         nx = tr_f32_to_i32(npc->position.x);
         ny = tr_f32_to_i32(npc->position.y);
         if (npc->type == 414) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Colliding type 414 Projectile.cs 10372");
-        }
-        if (proj_is_rapier(proj->type)) {
+            int32_t num2 = 8;
+
+            nx -= num2;
+            ny -= num2;
+            if (!rect_intersects(hx, hy, hw, hh, nx, ny,
+                                 npc->width + num2 * 2,
+                                 npc->height + num2 * 2)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj_is_rapier(proj->type)) {
             int hit = colliding_rapier(proj, npc);
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
@@ -1537,6 +1966,34 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             continue;
         }
 
+        if (npc_type_ok(npc->type) && tr_npc_sets_zapping_jellyfish(npc->type)) {
+            int can_hit_player = 1;
+
+            /* Projectile.cs 10387-10392. TakeDamageFromJellyfish stays
+             * fail-closed; a jellyfish that can take damage falls through. */
+            if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
+                && npc_type_ok(npc->type)
+                && tr_npc_sets_counts_as_critter(npc->type)
+                && sim->players[owner].dont_hurt_critters)
+                can_hit_player = 0;
+            if ((npc->dont_take_damage || !can_hit_player)
+                && (proj->ai_style == 19 || proj->ai_style == 161
+                    || proj->ai_style == 75 || proj->ai_style == 140
+                    || (proj_type_ok(proj->type)
+                        && (tr_proj_sets_is_awhip(proj->type)
+                            || tr_proj_sets_allows_contact_damage_from_jellyfish(proj->type))))) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented ZappingJellyfish TakeDamage Projectile.cs 10387");
+            }
+            if (npc->dont_take_damage || !flag6) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        }
+
         rc = apply_hit(sim, proj, npc, i, &flag4);
         if (rc != TR_TICK_OK)
             return rc;
@@ -1545,12 +2002,28 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
         npc->position.y -= npc->net_offset.y;
     }
 
-    if (flag3) {
+    if (flag3 && !proj->reflected) {
         int32_t my = sim->world.my_player;
+        int32_t m;
+
+        /* Projectile.cs 11622-11629. netMode 0 has one player; the body
+         * skips owner and inactive slots, so this is a no-op. */
         if (my >= 0 && my < TR_TICK_SIM_PLAYER_CAP
             && sim->players[my].hostile) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Damage PvP loop Projectile.cs 11622");
+            for (m = 0; m < 255; m++) {
+                tr_tick_player_t *other;
+
+                if (m == owner)
+                    continue;
+                if (m >= sim->player_count || m >= TR_TICK_SIM_PLAYER_CAP)
+                    continue;
+                other = &sim->players[m];
+                if (!other->active || other->dead || other->immune
+                    || !other->hostile)
+                    continue;
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Damage PvP other player Projectile.cs 11622");
+            }
         }
     }
     return TR_TICK_OK;
@@ -1580,4 +2053,15 @@ int tr_npc_strike_npc_hit(tr_tick_sim_t *sim, int32_t npc_slot,
     if (dmg_done)
         *dmg_done = dealt;
     return TR_TICK_OK;
+}
+
+int tr_npc_combat_player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                     int32_t player)
+{
+    return player_interaction(sim, npc, player);
+}
+
+int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    return hit_effect(sim, npc);
 }

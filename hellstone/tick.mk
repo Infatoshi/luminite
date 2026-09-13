@@ -658,6 +658,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-boss-night-spawn.mk
 -include tick/world-pylon-moonlord.mk
 -include tick/npc-spawn-on-player-bosses.mk
+-include tick/npc-combat-strike-residues.mk
 
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))

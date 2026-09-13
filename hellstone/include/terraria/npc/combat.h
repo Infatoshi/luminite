@@ -12,4 +12,9 @@
 int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                                          tr_tick_projectile_t *proj);
 
+/* Shared with loot.c so StrikeNPC / HitEffect / PlayerInteraction exist once. */
+int tr_npc_combat_player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                     int32_t player);
+int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
 #endif

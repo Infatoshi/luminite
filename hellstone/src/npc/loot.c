@@ -9,6 +9,7 @@
 #include "terraria/npc/npc.h"
 
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
@@ -172,23 +173,6 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx, ry, rw, rh;
-    int32_t vx, vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static int expert_mode(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode Main.cs 2661-2672. Classic fixtures: false. */
@@ -339,35 +323,6 @@ static int any_interactions(const tr_tick_npc_t *npc, int32_t my_player)
     if (my_player >= 0 && my_player < 256)
         return npc->player_interaction[my_player] ? 1 : 0;
     return 0;
-}
-
-static int player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                              int32_t player)
-{
-    /* NPC.PlayerInteraction / ApplyInteraction NPC.cs 61029-61107. */
-    if (npc->real_life >= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented realLife PlayerInteraction NPC.cs 61032");
-    if (npc->last_interaction == player)
-        return TR_TICK_OK;
-    if (npc->type == 13 || npc->type == 14 || npc->type == 15
-        || npc->type == 134 || npc->type == 135 || npc->type == 136
-        || npc->type == 35 || npc->type == 36
-        || npc->type == 113 || npc->type == 114
-        || (npc->type >= 127 && npc->type <= 131)
-        || (npc->type >= 245 && npc->type <= 249)
-        || npc->type == 396 || npc->type == 397
-        || npc->type == 393 || npc->type == 394
-        || npc->type == 492 || npc->type == 125 || npc->type == 126)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented multi-segment PlayerInteraction NPC.cs 61035");
-    if (player < 0 || player >= 256)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PlayerInteraction player NPC.cs 61096");
-    npc->player_interaction[player] = 1;
-    if (player < 255)
-        npc->last_interaction = player;
-    return TR_TICK_OK;
 }
 
 static int drop_item_box(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -1823,19 +1778,6 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int hit_effect_type1(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    /* VanillaHitEffect type 1/16/71/244/535 NPC.cs 68741-68767.
-     * Dust.NewDust is screen-culled before RNG. */
-    if (dust_on_screen(sim, npc->position))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect Dust on-screen NPC.cs 68744");
-    if (npc->life <= 0 && npc->type == 16)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect type 16 babies NPC.cs 68752");
-    return TR_TICK_OK;
-}
-
 static int32_t damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent,
                           float luck)
 {
@@ -1868,80 +1810,21 @@ int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,
                       int no_player_interaction)
 {
-    int rc;
-    int32_t num;
-    int flag;
+    tr_npc_hit_info_t hit;
+    int32_t dealt = 0;
+    int32_t slot;
 
-    /* NPC.StrikeNPC NPC.cs 65709-65945. */
-    (void)hit_direction;
-    if (!npc->active || npc->life <= 0)
-        return TR_TICK_OK;
-    num = damage;
-    flag = (sim->world.net_mode == 0) && !no_player_interaction;
-    if (crit)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented crit StrikeNPC NPC.cs 65724");
-    if (npc->life_max > 1) {
-        int32_t hw;
-        int32_t hh;
-        /* CombatText.NewText CombatText.cs 42-68. Slot writes are
-         * presentation (schema-skipped); Next draws still run. */
-        hw = (int32_t)((double)npc->width * 0.5);
-        hh = (int32_t)((double)npc->height * 0.5);
-        (void)tr_rng_next_range(&sim->main_rand, -hw, hw + 1, 67u);
-        (void)tr_rng_next_range(&sim->main_rand, -hh, hh + 1, 68u);
-    }
-    if ((double)num < 1.0)
-        return TR_TICK_OK;
-    if (flag) {
-        rc = player_interaction(sim, npc, sim->world.my_player);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    npc->just_hit = 1;
-    if (npc->type == 438 || npc->type == 379)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented type 438/379 StrikeNPC NPC.cs 65759");
-    if (npc->town_npc)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented town StrikeNPC NPC.cs 65765");
-    if (npc->ai_style == 8 || npc->ai_style == 97)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle StrikeNPC NPC.cs 65786");
-    if (npc->type == 371 || npc->type == 346 || npc->type == 184
-        || npc->type == 535 || npc->type == 185)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented type StrikeNPC NPC.cs 65814");
-    if (!npc->immortal) {
-        if (npc->real_life >= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented realLife StrikeNPC NPC.cs 65834");
-        npc->life -= num;
-    }
-    if (knockback > 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented knockback StrikeNPC NPC.cs 65849");
-    if (npc->type == 113 || npc->type == 114)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented WoF HitEffect NPC.cs 65924");
-    if (npc->daybreak && npc->life <= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented daybreak HitEffect NPC.cs 66142");
-    if (npc->type == 1 || npc->type == 16 || npc->type == 71
-        || npc->type == 244 || npc->type == 535) {
-        rc = hit_effect_type1(sim, npc);
-        if (rc != TR_TICK_OK)
-            return rc;
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect type=%d NPC.cs 66064",
-                                (int)npc->type);
-    }
-    /* HitSound is presentation; PlaySound is a no-op under dedServ. */
-    if (npc->real_life >= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented realLife checkDead NPC.cs 65937");
-    return tr_npc_check_dead(sim, npc);
+    /* NPC.StrikeNPC NPC.cs 65709-65945. Body lives in combat.c. */
+    if (!sim || !npc)
+        return TR_TICK_ERR_ARG;
+    memset(&hit, 0, sizeof(hit));
+    hit.damage = damage;
+    hit.crit = crit;
+    hit.knockback = knockback;
+    hit.hit_direction = hit_direction;
+    slot = npc->who_am_i;
+    return tr_npc_strike_npc_hit(sim, slot, &hit, 0, no_player_interaction,
+                                 &dealt);
 }
 
 int tr_npc_projectile_try_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
