@@ -404,6 +404,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style67.mk
 -include tick/npc-style68.mk
 -include tick/npc-style69.mk
+-include tick/npc-style69-duke-enrage.mk
 -include tick/npc-style70.mk
 -include tick/npc-style71.mk
 -include tick/npc-style72.mk

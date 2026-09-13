@@ -96,6 +96,9 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     if (tr_projectile_style64_supported_type(type))
         return 1;
+    /* NPC AI_069 Duke Fishron fires SharknadoBolt (type 385). NPC.cs 36905 / 37097. */
+    if (tr_projectile_style65_supported_type(type))
+        return 1;
     /* Grave markers from Player.DropTombstone Player.cs:32261. */
     if (tr_projectile_style17_supported_type(type))
         return 1;
