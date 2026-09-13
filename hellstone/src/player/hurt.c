@@ -15,6 +15,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
+#include "terraria/tables/npc_sets.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -25,6 +26,7 @@ enum {
     TR_PLAYER_NPC_NO_AGGRO = 688,
     TR_PLAYER_MAX_BUFFS = 44,
     TR_PLAYER_HURT_COOLDOWNS = 5,
+    TR_PLAYER_INVENTORY = 59,
     TR_PLAYER_HURT_KNOCKBACK_SITE = 25284u,
     TR_PLAYER_HURT_COMBAT_X_SITE = 31767u,
     TR_PLAYER_HURT_COMBAT_Y_SITE = 31768u,
@@ -33,14 +35,29 @@ enum {
     TR_PLAYER_NINJA_DUST_SITE = 31339u,
     TR_PLAYER_NINJA_GORE_SITE = 31350u,
     TR_PLAYER_JUNGLE_DEBUFF_SITE = 18715u,
+    TR_PLAYER_STATUS_SITE = 18624u,
+    TR_PLAYER_DUST_NEW_SITE = 161u,
     TR_PLAYER_EYE_JUST_TOOK_DAMAGE = 3,
     TR_PLAYER_DAMAGE_VAR_PERCENT = 15,
     TR_PLAYER_BUFF_PANIC = 63,
     TR_PLAYER_BUFF_DARKNESS = 22,
+    TR_PLAYER_BUFF_BALLISTA = 205,
+    TR_PLAYER_BUFF_PARRY = 198,
     TR_PLAYER_CACTUS_THORNS_DMG = 15,
+    TR_PLAYER_FOOTBALL_ITEM = 4743,
+    TR_PLAYER_INVIS_BUFF = 10,
     TR_NPC_BANNER_SLIME = 69,
-    TR_NPC_BANNER_JUNGLE_SLIME = 90
+    TR_NPC_BANNER_JUNGLE_SLIME = 90,
+    TR_DUST_DUMMY = 6000
 };
+
+static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                    int32_t height, int32_t type, float speed_x, float speed_y,
+                    int32_t alpha, float scale, int32_t *out_slot);
+static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                    int32_t time);
+static int add_buff_loud(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                         int32_t time);
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -78,17 +95,33 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static int melee_collision_special(int32_t type)
+static int expert_mode(const tr_tick_sim_t *sim)
 {
-    /* NPC.GetMeleeCollisionData NPC.cs:77830. Type 1 takes the empty path. */
-    if ((type >= 430 && type <= 436) || type == 591)
+    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
         return 1;
-    if (type >= 494 && type <= 495)
-        return 1;
-    if (type == 460 || type == 417 || type == 466)
-        return 1;
-    if (type == 576 || type == 577)
-        return 1;
+    return 0;
+}
+
+static int npc_invasion_group(int32_t type)
+{
+    /* NPC.GetNPCInvasionGroup NPC.cs:59625. */
+    if (type >= 0 && type < TR_NPC_SETS_COUNT) {
+        if (tr_npc_sets_belongs_to_invasion_goblin_army(type))
+            return 1;
+        if (tr_npc_sets_belongs_to_invasion_frost_legion(type))
+            return 2;
+        if (tr_npc_sets_belongs_to_invasion_pirate(type))
+            return 3;
+        if (tr_npc_sets_belongs_to_invasion_martian_madness(type))
+            return 4;
+    }
+    if (type >= 338 && type <= 350)
+        return -1;
+    if ((type >= 305 && type <= 315) || type == 325 || type == 326 || type == 327
+        || type == 329 || type == 330)
+        return -2;
+    if (type >= 547 && type <= 578)
+        return -3;
     return 0;
 }
 
@@ -115,16 +148,29 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
 
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site)
 {
-    /* Main.DamageVar Main.cs:57320-57341. percent = 15. */
+    /* Main.DamageVar Main.cs:57325-57341. percent = 15. */
     float num;
+    float extra;
     int32_t roll;
 
     roll = tr_rng_next_range(&sim->main_rand, -TR_PLAYER_DAMAGE_VAR_PERCENT,
                              TR_PLAYER_DAMAGE_VAR_PERCENT + 1, site);
     num = dmg * (1.0f + (float)roll * 0.01f);
-    if (luck > 0.0f || luck < 0.0f) {
-        /* luck extra NextFloat / Next draws. Player.cs:25284. */
-        return -1;
+    if (luck > 0.0f) {
+        if ((float)tr_rng_next_double(&sim->main_rand, site) < luck) {
+            roll = tr_rng_next_range(&sim->main_rand, -TR_PLAYER_DAMAGE_VAR_PERCENT,
+                                     TR_PLAYER_DAMAGE_VAR_PERCENT + 1, site);
+            extra = dmg * (1.0f + (float)roll * 0.01f);
+            if (extra > num)
+                num = extra;
+        }
+    } else if (luck < 0.0f
+               && (float)tr_rng_next_double(&sim->main_rand, site) < 0.0f - luck) {
+        roll = tr_rng_next_range(&sim->main_rand, -TR_PLAYER_DAMAGE_VAR_PERCENT,
+                                 TR_PLAYER_DAMAGE_VAR_PERCENT + 1, site);
+        extra = dmg * (1.0f + (float)roll * 0.01f);
+        if (extra < num)
+            num = extra;
     }
     return cs_math_round((double)num);
 }
@@ -154,8 +200,11 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
     double num24;
     float num25;
     float num26;
+    float speed_x;
     int32_t num27;
-    int culled;
+    int32_t dtype;
+    int32_t slot;
+    int rc;
 
     num24 = num2 / (double)p->stat_life_max2 * 100.0;
     num25 = (float)(2 * hit_direction);
@@ -164,96 +213,37 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
         num24 *= 12.0;
         num26 = 6.0f;
     }
-    culled = 0;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        culled = 1;
-    else if (!dust_on_screen(sim, p->position))
-        culled = 1;
+    if (p->stoned)
+        dtype = 1;
+    else if (p->frost_armor)
+        dtype = 135;
+    else if (p->bone_armor)
+        dtype = 26;
+    else
+        dtype = 5;
     for (num27 = 0; (double)num27 < num24; num27++) {
-        (void)tr_rng_next_double(&sim->main_rand, TR_PLAYER_HURT_DUST_SITE);
-        (void)num25;
-        (void)num26;
-        (void)hit_direction;
-        if (!culled) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt Dust.NewDust on-screen Player.cs:31949");
-        }
+        speed_x = num25
+            + (float)hit_direction * num26
+                * (float)tr_rng_next_double(&sim->main_rand, TR_PLAYER_HURT_DUST_SITE);
+        slot = TR_DUST_DUMMY;
+        rc = dust_new(sim, p->position, p->width, p->height, dtype, speed_x, -2.0f,
+                      0, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
 
 static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32_t time)
 {
-    /* Player.AddBuff Player.cs:3711. Shared with touch.c; kept local so
-     * this lane does not own that file. */
-    int32_t row;
-    int32_t i;
-    int32_t num;
-    int32_t num2;
+    /* Player.AddBuff Player.cs:3711. quiet defaults true. Owned by debuffs.c. */
+    return tr_player_add_buff(sim, p, type, time, 1);
+}
 
-    if (type < 0 || type >= 355)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff type %d Player.cs:3713", (int)type);
-    if (p->buff_immune[type])
-        return TR_TICK_OK;
-    row = tr_buff_find(type);
-    if (row < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff unknown type %d Player.cs:3711",
-                                (int)type);
-    if (tr_buff_sets_is_fed_state(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff IsFedState type %d Player.cs:3717",
-                                (int)type);
-    if (sim->world.override_for_expert_mode && p->who_am_i == sim->world.my_player
-        && tr_buff_sets_longer_expert_debuff(row)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff LongerExpertDebuff type %d Player.cs:3831",
-                                (int)type);
-    }
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] != type)
-            continue;
-        if (type == 94)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AddBuff type 94 Player.cs:3809");
-        if (p->buff_time[i] < time)
-            p->buff_time[i] = time;
-        return TR_TICK_OK;
-    }
-    if (tr_buff_main_light_pet(row) || tr_buff_main_vanity_pet(row)
-        || tr_buff_main_melee_buff(row)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff pet/melee type %d Player.cs:3771",
-                                (int)type);
-    }
-    num = -1;
-    while (num == -1) {
-        num2 = -1;
-        for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-            int32_t erow = tr_buff_find(p->buff_type[i]);
-
-            if (p->buff_type[i] <= 0 || (erow >= 0 && !tr_buff_main_debuff(erow))) {
-                num2 = i;
-                break;
-            }
-        }
-        if (num2 == -1)
-            return TR_TICK_OK;
-        for (i = num2; i < TR_PLAYER_MAX_BUFFS; i++) {
-            if (p->buff_type[i] == 0) {
-                num = i;
-                break;
-            }
-        }
-        if (num == -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AddBuff DelBuff full Player.cs:3762");
-    }
-    p->buff_type[num] = type;
-    p->buff_time[num] = time;
-    return TR_TICK_OK;
+static int add_buff_loud(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                         int32_t time)
+{
+    return tr_player_add_buff(sim, p, type, time, 0);
 }
 
 static void set_immune_time_for_all_types(tr_tick_player_t *p, int32_t time)
@@ -347,27 +337,217 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     return 0;
 }
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
+static int ck_set_rect(tr_ck_value_t *obj, const char *name, int32_t x, int32_t y,
+                       int32_t w, int32_t h)
 {
-    /* Culled NewDust returns 6000; NinjaDodge still writes the dummy. */
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (!f || f->kind != TR_CK_KIND_RECT)
+        return -1;
+    f->u.rect.x = x;
+    f->u.rect.y = y;
+    f->u.rect.w = w;
+    f->u.rect.h = h;
+    return 0;
+}
+
+static int ck_set_color(tr_ck_value_t *obj, const char *name, uint8_t r, uint8_t g,
+                        uint8_t b, uint8_t a)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (!f || f->kind != TR_CK_KIND_COLOR)
+        return -1;
+    f->u.color.r = r;
+    f->u.color.g = g;
+    f->u.color.b = b;
+    f->u.color.a = a;
+    return 0;
+}
+
+static tr_ck_value_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
+{
     tr_ck_field_t *f;
 
-    if (out)
-        *out = NULL;
     if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "NinjaDodge dust dummy has no checkpoint");
+        return NULL;
     f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-    if (!f)
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || !f->value.u.seq.items)
+        return NULL;
+    if (index < 0 || index >= f->value.n)
+        return NULL;
+    if (f->value.u.seq.items[index].kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    return &f->value.u.seq.items[index];
+}
+
+static int dust_is_active(tr_ck_value_t *obj)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, "active");
+
+    return f && f->kind == TR_CK_KIND_BOOL && f->b;
+}
+
+static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
+                          tr_tick_vec2_t pos, int32_t width, int32_t height,
+                          int32_t type, float speed_x, float speed_y,
+                          int32_t alpha, float scale)
+{
+    /* Dust.NewDust Dust.cs:197-272. */
+    int32_t num2 = width;
+    int32_t num3 = height;
+    int32_t num4;
+    int32_t fx;
+    int32_t fy;
+    float vx;
+    float vy;
+    float sc;
+
+    if (num2 < 5)
+        num2 = 5;
+    if (num3 < 5)
+        num3 = 5;
+    ck_set_f32(dust, "fadeIn", 0.0f);
+    ck_set_bool(dust, "active", 1);
+    ck_set_i32(dust, "type", type);
+    ck_set_bool(dust, "noGravity", 0);
+    ck_set_color(dust, "color", 0, 0, 0, 0);
+    ck_set_i32(dust, "alpha", alpha);
+    fx = tr_rng_next_max(&sim->main_rand, num2 - 4, TR_PLAYER_DUST_NEW_SITE);
+    fy = tr_rng_next_max(&sim->main_rand, num3 - 4, TR_PLAYER_DUST_NEW_SITE);
+    ck_set_vec2(dust, "position", pos.x + (float)fx + 4.0f, pos.y + (float)fy + 4.0f);
+    vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_DUST_NEW_SITE) * 0.1f
+        + speed_x;
+    vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_DUST_NEW_SITE) * 0.1f
+        + speed_y;
+    ck_set_vec2(dust, "velocity", vx, vy);
+    fy = 10 * tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_DUST_NEW_SITE);
+    fx = 10 * type;
+    num4 = type;
+    while (num4 >= 100) {
+        num4 -= 100;
+        fx -= 1000;
+        fy += 30;
+    }
+    ck_set_rect(dust, "frame", fx, fy, 8, 8);
+    ck_set_bool(dust, "noLightEmittence", 0);
+    ck_set_f32(dust, "rotation", 0.0f);
+    sc = 1.0f
+        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_DUST_NEW_SITE)
+            * 0.01f;
+    sc *= scale;
+    ck_set_f32(dust, "scale", sc);
+    ck_set_bool(dust, "noLight", 0);
+    ck_set_bool(dust, "firstFrame", 1);
+    ck_set_i32(dust, "dustIndex", index);
+    if (type == 228 || type == 279 || type == 269 || type == 135 || type == 6
+        || type == 242 || type == 75 || type == 169 || type == 29
+        || (type >= 59 && type <= 65) || type == 158 || type == 293 || type == 294
+        || type == 295 || type == 296 || type == 297 || type == 298 || type == 302
+        || type == 307 || type == 310) {
+        vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, TR_PLAYER_DUST_NEW_SITE)
+            * 0.1f;
+        {
+            tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+            tr_ck_value_t *scf = ck_obj_field(dust, "scale");
+
+            if (vel && vel->kind == TR_CK_KIND_VEC2) {
+                vel->u.vec2.x *= 0.3f;
+                vel->u.vec2.y = vy;
+            }
+            if (scf && scf->kind == TR_CK_KIND_F32)
+                scf->u.f32 *= 0.7f;
+        }
+    }
+    if (type == 127 || type == 187) {
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+        tr_ck_value_t *scf = ck_obj_field(dust, "scale");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.3f;
+            vel->u.vec2.y *= 0.3f;
+        }
+        if (scf && scf->kind == TR_CK_KIND_F32)
+            scf->u.f32 *= 0.7f;
+    }
+    if (type == 308) {
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.5f;
+            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
+        }
+    }
+    if (type == 33 || type == 52 || type == 266 || (type >= 98 && type <= 105)) {
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+
+        ck_set_i32(dust, "alpha", 170);
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.5f;
+            vel->u.vec2.y = vel->u.vec2.y * 0.5f + 1.0f;
+        }
+    }
+    if (type == 41)
+        ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
+    if (type == 80)
+        ck_set_i32(dust, "alpha", 50);
+    if (type == 34 || type == 35 || type == 152)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Dust.NewDust type %d WetCollision Dust.cs:265",
+                                (int)type);
+    return TR_TICK_OK;
+}
+
+static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                    int32_t height, int32_t type, float speed_x, float speed_y,
+                    int32_t alpha, float scale, int32_t *out_slot)
+{
+    /* Dust.NewDust Dust.cs:144-273. */
+    int32_t i;
+    int32_t maxd;
+    tr_ck_value_t *dust;
+    int rc;
+
+    if (out_slot)
+        *out_slot = TR_DUST_DUMMY;
+    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
+        || sim->world.net_mode == 2)
         return TR_TICK_OK;
-    if (f->value.kind != TR_CK_KIND_ARRAY || f->value.n < 6001
-        || !f->value.u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NinjaDodge Dust.cs:165");
-    if (f->value.u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] not an object");
-    *out = &f->value.u.seq.items[6000];
+    if (!dust_on_screen(sim, pos))
+        return TR_TICK_OK;
+    maxd = sim->world.max_dust_to_draw;
+    for (i = 0; i < TR_DUST_DUMMY; i++) {
+        dust = dust_array_item(sim, i);
+        if (!dust)
+            break;
+        if (dust_is_active(dust))
+            continue;
+        if (maxd > 0 && (double)i > (double)maxd * 0.9) {
+            if (tr_rng_next_max(&sim->main_rand, 4, TR_PLAYER_DUST_NEW_SITE) != 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.8) {
+            if (tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_DUST_NEW_SITE) != 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.7) {
+            if (tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_DUST_NEW_SITE) == 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.6) {
+            if (tr_rng_next_max(&sim->main_rand, 4, TR_PLAYER_DUST_NEW_SITE) == 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.5) {
+            if (tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_DUST_NEW_SITE) == 0)
+                return TR_TICK_OK;
+        } else {
+            sim->world.dust_d_count = 0.0f;
+        }
+        rc = dust_fill_slot(sim, dust, i, pos, width, height, type, speed_x, speed_y,
+                            alpha, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (out_slot)
+            *out_slot = i;
+        return TR_TICK_OK;
+    }
     return TR_TICK_OK;
 }
 
@@ -469,7 +649,6 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t gtype;
     int32_t nx;
     int32_t ny;
-    int culled;
     float gx;
     float gy;
     float vx;
@@ -481,40 +660,33 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
     time = p->long_invince ? 120 : 80;
     set_immune_time_for_all_types(p, time);
 
-    culled = 0;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        culled = 1;
-    else if (!dust_on_screen(sim, p->position))
-        culled = 1;
-    if (!culled)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED NinjaDodge Dust.NewDust on-screen Player.cs:31338");
-
-    dust = NULL;
-    rc = dust_dummy_slot(sim, &dust);
-    if (rc != TR_TICK_OK)
-        return rc;
     for (i = 0; i < 100; i++) {
+        int32_t dslot = TR_DUST_DUMMY;
+
+        rc = dust_new(sim, p->position, p->width, p->height, 31, 0.0f, 0.0f, 100,
+                      2.0f, &dslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        dust = dust_array_item(sim, dslot);
         nx = tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_NINJA_DUST_SITE);
         ny = tr_rng_next_range(&sim->main_rand, -20, 21, TR_PLAYER_NINJA_DUST_SITE);
         if (dust) {
             f = ck_obj_field(dust, "position");
             if (!f || f->kind != TR_CK_KIND_VEC2)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].position Player.cs:31339");
+                                        "Main.dust position Player.cs:31339");
             f->u.vec2.x += (float)nx;
             f->u.vec2.y += (float)ny;
             f = ck_obj_field(dust, "velocity");
             if (!f || f->kind != TR_CK_KIND_VEC2)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].velocity Player.cs:31341");
+                                        "Main.dust velocity Player.cs:31341");
             f->u.vec2.x *= 0.4f;
             f->u.vec2.y *= 0.4f;
             f = ck_obj_field(dust, "scale");
             if (!f || f->kind != TR_CK_KIND_F32)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].scale Player.cs:31342");
+                                        "Main.dust scale Player.cs:31342");
             f->u.f32 *= 1.0f
                 + (float)tr_rng_next_max(&sim->main_rand, 40,
                                          TR_PLAYER_NINJA_DUST_SITE) * 0.01f;
@@ -530,7 +702,7 @@ static int ninja_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 f = ck_obj_field(dust, "noGravity");
                 if (!f || f->kind != TR_CK_KIND_BOOL)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000].noGravity Player.cs:31346");
+                                            "Main.dust noGravity Player.cs:31346");
                 f->b = 1u;
             }
         }
@@ -607,33 +779,42 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t damage, float knockback, int32_t direction)
 {
     /* Player.ApplyDamageToNPC Player.cs:17284 then StrikeNPCDirect 17311.
-     * damageVariation is false. Overlap with npc-combat-strike combat.c
-     * StrikeNPC via tr_npc_strike_npc_hit. */
+     * GetIncomingStrikeModifiers NPC.cs:65610. damageVariation is false. */
     tr_npc_hit_info_t hit;
     int32_t dealt = 0;
     int32_t banner;
-    float def;
     float dmg;
+    float def;
+    float flat_bonus;
+    float def_base;
+    float def_flat;
     float kb;
+    float kb_add;
     int rc;
 
     if (npc->dont_take_damage)
         return TR_TICK_OK;
-    if (npc->ichor || npc->betsys_curse || npc->on_fire2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC debuff NPC.cs:65625");
-    if (npc->defense < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC negative defense NPC.cs:65622");
     if (player_on_hit_armed(p))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ApplyDamageToNPC OnHit accessory Player.cs:4914");
     if (p->acc_dream_catcher)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyDamageToNPC accDreamCatcher Player.cs:17321");
+                                "UNIMPLEMENTED ApplyDamageToNPC accDreamCatcher DateTime.Now Player.cs:44598");
 
     dmg = (float)damage;
-    def = (float)npc->defense;
+    flat_bonus = 0.0f;
+    def_base = 0.0f;
+    def_flat = 0.0f;
+    if (npc->defense >= 0)
+        def_base += (float)npc->defense;
+    else
+        flat_bonus += (float)(-npc->defense);
+    if (npc->ichor)
+        def_flat -= 15.0f;
+    if (npc->betsys_curse)
+        def_flat -= 40.0f;
+    dmg += flat_bonus;
+    def = def_base + def_flat;
     if (def < 0.0f)
         def = 0.0f;
     dmg = dmg - def * 0.5f;
@@ -650,10 +831,11 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     hit.hit_direction = direction;
     hit.instant_kill = 0;
     hit.hide_combat_text = 0;
+    kb_add = npc->on_fire2 ? 0.1f : 0.0f;
     if (npc->knock_back_resist == 0.0f)
         kb = 0.0f;
     else {
-        kb = knockback * npc->knock_back_resist;
+        kb = knockback * (1.0f + kb_add) * npc->knock_back_resist;
         if (kb < 0.0f)
             kb = 0.0f;
     }
@@ -672,45 +854,279 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int status_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
                            const tr_tick_npc_t *n)
 {
-    /* Player.StatusFromNPC Player.cs:18624-18719. Classic (not expert)
-     * skips the expert-only arms. Type 1 is a no-op unless netID == -6. */
+    /* Player.StatusFromNPC Player.cs:18624-18777. */
     int32_t t;
+    int32_t num;
+    int32_t num3;
+    float num2;
+    int rc;
+    int expert;
 
     t = n->type;
-    if (sim->world.override_for_expert_mode
-        && ((t == 266) || t == 267 || t == 49 || t == 93 || t == 51
-            || t == 152 || t == 634 || t == 222 || t == 210 || t == 211
-            || t == 35 || t == 36 || t == 370)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StatusFromNPC expert type %d Player.cs:18626",
-                                (int)t);
+    expert = expert_mode(sim);
+    if (expert && ((t == 266 && tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_STATUS_SITE) == 0)
+                   || t == 267)) {
+        num = tr_rng_next_max(&sim->main_rand, 9, TR_PLAYER_STATUS_SITE);
+        if (num == 2 || num == 4)
+            num = tr_rng_next_max(&sim->main_rand, 9, TR_PLAYER_STATUS_SITE);
+        num2 = (float)tr_rng_next_range(&sim->main_rand, 75, 150, TR_PLAYER_STATUS_SITE)
+            * 0.01f;
+        switch (num) {
+        case 0:
+            rc = add_buff(sim, p, 20, (int32_t)(60.0f * num2 * 3.5f));
+            break;
+        case 1:
+            rc = add_buff(sim, p, 22, (int32_t)(60.0f * num2 * 2.0f));
+            break;
+        case 2:
+            rc = add_buff(sim, p, 23, (int32_t)(60.0f * num2 * 0.5f));
+            break;
+        case 3:
+            rc = add_buff(sim, p, 30, (int32_t)(60.0f * num2 * 5.0f));
+            break;
+        case 4:
+            rc = add_buff(sim, p, 31, (int32_t)(60.0f * num2 * 1.0f));
+            break;
+        case 5:
+            rc = add_buff(sim, p, 32, (int32_t)(60.0f * num2 * 3.5f));
+            break;
+        case 6:
+            rc = add_buff(sim, p, 33, (int32_t)(60.0f * num2 * 7.5f));
+            break;
+        case 7:
+            rc = add_buff(sim, p, 35, (int32_t)(60.0f * num2 * 1.0f));
+            break;
+        case 8:
+            rc = add_buff(sim, p, 36, (int32_t)((double)(60.0f * num2) * 6.5));
+            break;
+        default:
+            rc = TR_TICK_OK;
+            break;
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    if (t == 530 || t == 531 || t == 159 || t == 158 || t == 525
-        || t == 526 || t == 527)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StatusFromNPC type %d Player.cs:18663",
-                                (int)t);
-    if (t >= 269 && t <= 280)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StatusFromNPC dungeon type %d Player.cs:18693",
-                                (int)t);
-    if (t == 371)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StatusFromNPC type 371 Player.cs:18707");
-    if ((t == 1 && n->net_id == -6) || t == 81 || t == 79 || t == 183
-        || t == 630) {
-        if (tr_rng_next_max(&sim->main_rand, 4, TR_PLAYER_JUNGLE_DEBUFF_SITE) == 0)
-            return add_buff(sim, p, TR_PLAYER_BUFF_DARKNESS, 900);
-        return TR_TICK_OK;
+    if (t == 530 || t == 531) {
+        rc = add_buff(sim, p, 70, tr_rng_next_range(&sim->main_rand, 240, 241,
+                                                    TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-    if (t == 23 || t == 25)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StatusFromNPC meteor head Player.cs:18718");
-    if (t == 1)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED StatusFromNPC type %d Player.cs:18624",
-                            (int)t);
+    if (t == 159 || t == 158) {
+        rc = add_buff(sim, p, 30, tr_rng_next_range(&sim->main_rand, 300, 600,
+                                                    TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 525) {
+        rc = add_buff(sim, p, 39, 240);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 526) {
+        rc = add_buff(sim, p, 69, 420);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 527) {
+        rc = add_buff(sim, p, 31, 840);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (expert && (t == 49 || t == 93 || t == 51 || t == 152 || t == 634)
+        && tr_rng_next_max(&sim->main_rand, 10, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 148, tr_rng_next_range(&sim->main_rand, 1800, 5400,
+                                                     TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (expert && t == 222) {
+        rc = add_buff(sim, p, 20, tr_rng_next_range(&sim->main_rand, 60, 240,
+                                                    TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (expert && (t == 210 || t == 211)) {
+        rc = add_buff(sim, p, 20, tr_rng_next_range(&sim->main_rand, 60, 180,
+                                                    TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (expert && t == 35) {
+        rc = add_buff(sim, p, 30, tr_rng_next_range(&sim->main_rand, 180, 300,
+                                                    TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (expert && t == 36 && tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 32, tr_rng_next_range(&sim->main_rand, 30, 60,
+                                                    TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t >= 269 && t <= 272) {
+        if (tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 30, 600);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 32, 300);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (t >= 273 && t <= 276
+        && tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 36, 600);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t >= 277 && t <= 280) {
+        rc = add_buff(sim, p, 24, 600);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 371) {
+        rc = add_buff(sim, p, 103, 60 * tr_rng_next_range(&sim->main_rand, 3, 8,
+                                                          TR_PLAYER_STATUS_SITE));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 370 && expert) {
+        /* Utils.SelectRandom(Main.rand, 0, 148, 30) Utils.cs:1441. */
+        num = tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_STATUS_SITE);
+        if (num == 0)
+            num3 = 0;
+        else if (num == 1)
+            num3 = 148;
+        else
+            num3 = 30;
+        if (num3 != 0) {
+            rc = add_buff(sim, p, num3,
+                          60 * tr_rng_next_range(&sim->main_rand, 3, 11,
+                                                 TR_PLAYER_STATUS_SITE));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (((t == 1 && n->net_id == -6) || t == 81 || t == 79 || t == 183 || t == 630)
+        && tr_rng_next_max(&sim->main_rand, 4, TR_PLAYER_JUNGLE_DEBUFF_SITE) == 0) {
+        rc = add_buff(sim, p, TR_PLAYER_BUFF_DARKNESS, 900);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 23 || t == 25)
+        && tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 24, 420);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 34 || t == 83 || t == 84 || t == 179 || t == 289)
+        && tr_rng_next_max(&sim->main_rand, 3, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 23, 240);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 104 || t == 102)
+        && tr_rng_next_max(&sim->main_rand, 8, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 30, 2700);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 75 && tr_rng_next_max(&sim->main_rand, 10, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 35, 420);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 163 || t == 238 || t == 236 || t == 237)
+        && tr_rng_next_max(&sim->main_rand, 10, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 70, 240);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 79 || t == 103 || t == 630)
+        && tr_rng_next_max(&sim->main_rand, 5, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 35, 420);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 75 || t == 78 || t == 82)
+        && tr_rng_next_max(&sim->main_rand, 8, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 32, 900);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((t == 93 || t == 109 || t == 80)
+        && tr_rng_next_max(&sim->main_rand, 14, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 31, 300);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t >= 305 && t <= 314
+        && tr_rng_next_max(&sim->main_rand, 10, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 33, 3600);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 77 && tr_rng_next_max(&sim->main_rand, 6, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 36, 7200);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 112 && tr_rng_next_max(&sim->main_rand, 20, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 33, 18000);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 182 && tr_rng_next_max(&sim->main_rand, 25, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 33, 7200);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 141 && tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 20, 600);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 147 && !p->frozen
+        && tr_rng_next_max(&sim->main_rand, 12, TR_PLAYER_STATUS_SITE) == 0) {
+        rc = add_buff(sim, p, 46, 600);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (t == 150) {
+        if (tr_rng_next_max(&sim->main_rand, 2, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 46, 900);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!p->frozen && tr_rng_next_max(&sim->main_rand, 35, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 47, 60);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (!p->frozen && expert
+                   && tr_rng_next_max(&sim->main_rand, 35, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 47, 60);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (t == 184) {
+        rc = add_buff(sim, p, 46, 1200);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!p->frozen && tr_rng_next_max(&sim->main_rand, 15, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 47, 60);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (!p->frozen && expert
+                   && tr_rng_next_max(&sim->main_rand, 25, TR_PLAYER_STATUS_SITE) == 0) {
+            rc = add_buff(sim, p, 47, 60);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
@@ -742,6 +1158,139 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
     return p->immune ? 0 : 1;
 }
 
+static float s_hurt_incoming_mul = 1.0f;
+static const tr_tick_npc_t *s_hurt_npc;
+
+static int allow_shimmer_dodge(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                               int32_t cooldown_counter, int dodgeable)
+{
+    /* Player.AllowShimmerDodge Player.cs:31989. */
+    int32_t type;
+
+    if (!dodgeable)
+        return 0;
+    if (cooldown_counter == 1)
+        return 0;
+    if (!npc)
+        return 1;
+    type = npc->type;
+    if (npc->active && (npc->boss || npc_invasion_group(type) != 0
+                        || (type >= 0 && type < TR_NPC_SETS_COUNT
+                            && tr_npc_sets_can_hit_past_shimmer(type))))
+        return 0;
+    (void)sim;
+    return 1;
+}
+
+static int teammate_has_paladin(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    /* Player.TeammateHasPalidinShieldAndCanTakeDamage Player.cs:31698. */
+    int32_t n;
+    const tr_tick_player_t *o;
+
+    for (n = 0; n < TR_TICK_CS_MAX_PLAYERS && n < TR_TICK_SIM_PLAYER_CAP; n++) {
+        if (n == sim->world.my_player)
+            continue;
+        o = &sim->players[n];
+        if (!o->active || o->dead || o->immune || !o->has_paladin_shield)
+            continue;
+        if (o->team != p->team || p->team == 0)
+            continue;
+        if ((float)o->stat_life > (float)o->stat_life_max2 * 0.25f)
+            return 1;
+    }
+    return 0;
+}
+
+static void stop_vanity_actions(tr_tick_player_t *p)
+{
+    /* Player.StopVanityActions Player.cs:27064. NetMessage is netMode 0 no-op. */
+    p->is_petting_animal = 0;
+    p->is_the_animal_being_pet_small = 0;
+    if (p->sitting.is_sitting) {
+        p->sitting.is_sitting = 0;
+        p->sitting.offset_for_seat.x = 0.0f;
+        p->sitting.offset_for_seat.y = 0.0f;
+        p->sitting.sitting_index = -1;
+    }
+    if (p->sleeping.is_sleeping) {
+        /* SetIsSleepingAndAdjustPlayerRotation(false) PlayerSleepingHelper.cs:52. */
+        p->sleeping.is_sleeping = 0;
+        p->full_rotation = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
+        p->sleeping.time_sleeping = 0;
+        p->sleeping.sleeping_index = -1;
+        p->sleeping.visual_offset_of_bed_base.x = 0.0f;
+        p->sleeping.visual_offset_of_bed_base.y = 0.0f;
+    }
+}
+
+static int shadow_dodge(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.ShadowDodge Player.cs:31304. */
+    int32_t i;
+    int32_t time;
+
+    time = p->long_invince ? 120 : 80;
+    set_immune_time_for_all_types(p, time);
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_time[i] > 0 && p->buff_type[i] == 59)
+            tr_player_del_buff(p, i);
+    }
+    p->shadow_dodge_timer = 1800;
+    return TR_TICK_OK;
+}
+
+static int consume_solar_flare(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.ConsumeSolarFlare Player.cs:47261 then OnHurt_Part2 31611. */
+    int32_t i;
+    int rc;
+
+    if (!p->set_solar || p->solar_shields <= 0)
+        return TR_TICK_OK;
+    p->solar_shields--;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] >= 170 && p->buff_type[i] <= 172)
+            tr_player_del_buff(p, i);
+    }
+    if (p->solar_shields > 0 && p->who_am_i == sim->world.my_player) {
+        rc = add_buff_loud(sim, p, 170 + p->solar_shields - 1, 5);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    p->solar_counter = 0;
+    if (p->who_am_i == sim->world.my_player)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Hurt setSolar NewProjectile 608 Player.cs:31625");
+    return TR_TICK_OK;
+}
+
+static int beetle_on_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* OnHurt_Part2 beetleDefense Player.cs:31631. */
+    int32_t i;
+    int rc;
+
+    if (!p->beetle_defense || p->beetle_orbs <= 0)
+        return TR_TICK_OK;
+    p->beetle_orbs--;
+    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+        if (p->buff_type[i] >= 95 && p->buff_type[i] <= 97)
+            tr_player_del_buff(p, i);
+    }
+    if (p->beetle_orbs > 0) {
+        rc = add_buff_loud(sim, p, 95 + p->beetle_orbs - 1, 5);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    p->beetle_counter = 0.0f;
+    return TR_TICK_OK;
+}
+
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out)
@@ -752,21 +1301,25 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
      * loadout defense is 0 so GetDamage is identity before FinalDamage. */
     int flag;
     int flag2;
+    int i;
     float knockback;
     float info_knockback;
     float final_mul;
+    float incoming;
+    float applied;
     int32_t source_damage;
     int32_t info_damage;
     double num2;
     int32_t immune_time;
     int rc;
+    int solar_rc;
 
     if (damage_out)
         *damage_out = 0.0;
 
-    if (p->shimmering)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt shimmer dodge Player.cs:31435");
+    if (p->shimmering
+        && allow_shimmer_dodge(sim, s_hurt_npc, cooldown_counter, dodgeable))
+        return TR_TICK_OK;
     if (p->creative_god_mode)
         return TR_TICK_OK;
 
@@ -794,26 +1347,30 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     if (final_mul < 0.0f)
         final_mul = 0.0f;
     if (p->set_solar && p->solar_shields > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt setSolar Player.cs:31588");
+        final_mul *= 0.8f;
     if (p->beetle_defense && p->beetle_orbs > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt beetleDefense Player.cs:31591");
-    if (p->defended_by_paladin)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt paladin shield Player.cs:31594");
+        final_mul *= 1.0f - 0.15f * (float)p->beetle_orbs;
+    if (p->defended_by_paladin && p->who_am_i == sim->world.my_player
+        && teammate_has_paladin(sim, p))
+        final_mul *= 0.75f;
 
-    /* ToHurtInfo Player.TML.Hurt.cs:163. defense 0, identity StatModifier
-     * then FinalDamage *= max(1-endurance, 0). */
+    /* CombinedHooks.ModifyHitByNPC IncomingDamageMultiplier CombinedHooks.cs:310. */
+    incoming = s_hurt_incoming_mul;
+    if (incoming <= 0.0f)
+        incoming = 1.0f;
+
+    /* ToHurtInfo Player.TML.Hurt.cs:163. defense 0. GetDamage applies
+     * incoming then FinalDamage. */
     source_damage = damage;
     if (source_damage < 1)
         source_damage = 1;
-    {
-        float applied = (float)source_damage * final_mul;
-        info_damage = (int32_t)applied;
-        if (info_damage < 1)
-            info_damage = 1;
-    }
+    applied = (float)source_damage * incoming;
+    if (applied < 1.0f)
+        applied = 1.0f;
+    applied = applied * final_mul;
+    info_damage = (int32_t)applied;
+    if (info_damage < 1)
+        info_damage = 1;
     knockback = 4.5f;
     if (flag2)
         knockback += 6.0f;
@@ -832,9 +1389,14 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                 return TR_TICK_OK;
             }
         }
-        if (p->who_am_i == sim->world.my_player && p->shadow_dodge)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt shadowDodge Player.cs:31501");
+        if (p->who_am_i == sim->world.my_player && p->shadow_dodge) {
+            rc = shadow_dodge(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (damage_out)
+                *damage_out = 0.0;
+            return TR_TICK_OK;
+        }
         /* brainOfConfusionItem is an unbound entity reference and restores
          * null. Player.cs:31496. */
     }
@@ -845,27 +1407,36 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (p->who_am_i == sim->world.my_player && p->set_squire_t2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt setSquireT2 AddBuff Player.cs:31524");
+    if (p->who_am_i == sim->world.my_player && p->set_squire_t2) {
+        rc = add_buff(sim, p, TR_PLAYER_BUFF_BALLISTA, 300);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     p->stealth = 1.0f;
-    if (p->who_am_i == sim->world.my_player && p->has_football)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt hasFootball Player.cs:31544");
-    /* inventory is bound; InterruptChannelOnHurt / StopAnimationOnHurt are
-     * tMod item flags default false. Copper loadout does not set them. */
-    if (p->channel)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt channel Player.cs:31564");
-    if (p->item_animation > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt itemAnimation Player.cs:31568");
-    if (p->invis)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt invis DelBuff Player.cs:31574");
+    if (p->who_am_i == sim->world.my_player && p->has_football) {
+        for (i = 0; i < TR_PLAYER_INVENTORY; i++) {
+            if (p->inventory[i].stack > 0
+                && p->inventory[i].type == TR_PLAYER_FOOTBALL_ITEM)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED Hurt hasFootball NewProjectile 861 Player.cs:31548");
+        }
+    }
+    /* InterruptChannelOnHurt / StopAnimationOnHurt are tMod item flags
+     * default false and are not bound. Vanilla items skip both bodies. */
+    if (p->invis) {
+        for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
+            if (p->buff_type[i] == TR_PLAYER_INVIS_BUFF)
+                tr_player_del_buff(p, i);
+        }
+    }
 
-    /* OnHurt_Part2 Player.cs:31599. ConsumeSolarFlare is false without
-     * setSolar shields. */
+    /* OnHurt_Part2 Player.cs:31599. */
+    solar_rc = consume_solar_flare(sim, p);
+    if (solar_rc != TR_TICK_OK)
+        return solar_rc;
+    rc = beetle_on_hurt(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->magic_cuffs) {
         int32_t num6 = source_damage;
 
@@ -913,20 +1484,10 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
      * restore null. Player.cs:31822-31889. */
 
     /* StopVanityActions Player.cs:27064. */
-    if (p->is_petting_animal)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt StopPettingAnimal Player.cs:27073");
-    if (p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt SitUp PlayerSittingHelper.cs:69");
-    if (p->sleeping.is_sleeping)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Hurt StopSleeping PlayerSleepingHelper.cs:112");
+    stop_vanity_actions(p);
 
-    if (info_knockback != 0.0f && hit_direction != 0) {
-        if (p->mount.active)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt mount knockback Player.cs:31914");
+    if (info_knockback != 0.0f && hit_direction != 0
+        && (!p->mount.active || !tr_mount_is_cart(p->mount.type))) {
         p->velocity.x = info_knockback * (float)hit_direction;
         p->velocity.y = info_knockback * -7.0f / 9.0f;
         p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
@@ -958,6 +1519,238 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     return TR_TICK_OK;
 }
 
+static int is_damage_dodgeable(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
+{
+    /* NPC.IsDamageDodgeable NPC.cs:60074. */
+    switch (n->type) {
+    case 21:
+    case 68:
+        return n->ai[1] != 2.0f;
+    case 636:
+        return sim->world.day_time ? 0 : 1;
+    default:
+        return 1;
+    }
+}
+
+static void give_immune_time(tr_tick_player_t *p, int32_t time)
+{
+    /* Player.GiveImmuneTimeForCollisionAttack Player.cs:17344. */
+    if (p->time_since_last_immune_get <= 20)
+        p->immune_strikes++;
+    else
+        p->immune_strikes = 1;
+    p->time_since_last_immune_get = 0;
+    if (p->immune_strikes < 3 && (!p->immune || p->immune_time <= time)) {
+        p->immune = 1;
+        p->immune_no_blink = 1;
+        p->immune_time = time;
+    }
+}
+
+static int get_melee_collision_data(const tr_tick_npc_t *n, int32_t px, int32_t py,
+                                    int32_t pw, int32_t ph, int32_t *special,
+                                    float *damage_mul, int32_t *nx, int32_t *ny,
+                                    int32_t *nwidth, int32_t *nheight)
+{
+    /* NPC.GetMeleeCollisionData NPC.cs:77822-77979. */
+    int32_t type = n->type;
+    int32_t extra;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t cx;
+    int32_t cy;
+    int y;
+    int flag;
+
+    if ((type >= 430 && type <= 436) || type == 591) {
+        if (n->ai[2] > 5.0f) {
+            extra = 34;
+            if (n->sprite_direction < 0)
+                *nx -= extra;
+            *nwidth += extra;
+            *damage_mul *= 1.25f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type >= 494 && type <= 495) {
+        if (n->ai[2] > 5.0f) {
+            extra = 18;
+            if (n->sprite_direction < 0)
+                *nx -= extra;
+            *nwidth += extra;
+            *damage_mul *= 1.25f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 460) {
+        rw = 30;
+        rh = 14;
+        rx = tr_f32_to_i32(n->position.x + (float)(n->width / 2));
+        if (n->direction < 0)
+            rx -= rw;
+        ry = tr_f32_to_i32(n->position.y) + n->height - 20;
+        if (rect_intersects(px, py, pw, ph, rx, ry, rw, rh)) {
+            *nx = rx;
+            *ny = ry;
+            *nwidth = rw;
+            *nheight = rh;
+            *damage_mul *= 1.35f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 417 && n->ai[0] == 6.0f && n->ai[3] > 0.0f && n->ai[3] < 4.0f) {
+        cx = tr_f32_to_i32(n->position.x + (float)n->width * 0.5f);
+        cy = tr_f32_to_i32(n->position.y + (float)n->height * 0.5f);
+        rx = cx - 50;
+        ry = cy - 50;
+        rw = 100;
+        rh = 100;
+        if (rect_intersects(px, py, pw, ph, rx, ry, rw, rh)) {
+            *nx = rx;
+            *ny = ry;
+            *nwidth = rw;
+            *nheight = rh;
+            *damage_mul *= 1.35f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 466) {
+        rw = 30;
+        rh = 8;
+        rx = tr_f32_to_i32(n->position.x + (float)(n->width / 2));
+        if (n->direction < 0)
+            rx -= rw;
+        ry = tr_f32_to_i32(n->position.y) + n->height - 32;
+        if (rect_intersects(px, py, pw, ph, rx, ry, rw, rh)) {
+            *nx = rx;
+            *ny = ry;
+            *nwidth = rw;
+            *nheight = rh;
+            *damage_mul *= 1.75f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 576 || type == 577) {
+        y = n->frame.y;
+        extra = 0;
+        rh = 8;
+        rw = 30;
+        flag = 1;
+        switch (y) {
+        case 15:
+            *special = 2;
+            rw = 120;
+            rh = 30;
+            extra = 24;
+            break;
+        case 16:
+            *special = 2;
+            rw = 120;
+            rh = 60;
+            extra = 0;
+            break;
+        case 17:
+            *special = 2;
+            rw = 100;
+            rh = 90;
+            extra = 0;
+            break;
+        case 18:
+            *special = 2;
+            rw = 100;
+            rh = 50;
+            extra = 10;
+            break;
+        default:
+            flag = 0;
+            break;
+        }
+        if (flag) {
+            int32_t num3 = 0;
+            int32_t num4 = extra;
+
+            if (y == 16)
+                num3 = 10;
+            if (y == 17)
+                num3 = 50;
+            if (y == 18) {
+                num3 = 90;
+                num4 = 10;
+            }
+            if (y == 15)
+                num3 = 0;
+            rx = tr_f32_to_i32(n->position.x + (float)n->width * 0.5f)
+                - num3 * n->direction;
+            if (n->direction < 0)
+                rx -= rw;
+            ry = tr_f32_to_i32(n->position.y + (float)n->height * 0.5f) - rh + num4;
+            if (rect_intersects(px, py, pw, ph, rx, ry, rw, rh)) {
+                *nx = rx;
+                *ny = ry;
+                *nwidth = rw;
+                *nheight = rh;
+                *damage_mul *= 1.75f;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if ((type == 552 || type == 553 || type == 554) && n->ai[0] > 0.0f
+        && n->ai[0] < 24.0f) {
+        rw = 34;
+        rh = 14;
+        rx = tr_f32_to_i32(n->position.x + (float)(n->width / 2));
+        if (n->direction < 0)
+            rx -= rw;
+        ry = tr_f32_to_i32(n->position.y) + n->height - 20;
+        if (rect_intersects(px, py, pw, ph, rx, ry, rw, rh)) {
+            *nx = rx;
+            *ny = ry;
+            *nwidth = rw;
+            *nheight = rh;
+            *damage_mul *= 1.35f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 668) {
+        *nheight -= 80;
+        y = n->frame.y;
+        flag = 1;
+        extra = 0;
+        rw = 30;
+        rh = 8;
+        if (y == 15) {
+            rw = 64;
+            rh = 180;
+            extra = 80;
+            if (n->ai[0] == 4.0f)
+                flag = 0;
+        } else {
+            flag = 0;
+        }
+        if (flag) {
+            int32_t num5 = -42;
+
+            rx = tr_f32_to_i32(n->position.x + (float)n->width * 0.5f)
+                - num5 * n->direction;
+            if (n->direction < 0)
+                rx -= rw;
+            ry = tr_f32_to_i32(n->position.y + (float)n->height * 0.5f) - rh + extra;
+            if (rect_intersects(px, py, pw, ph, rx, ry, rw, rh)) {
+                *nx = rx;
+                *ny = ry;
+                *nwidth = rw;
+                *nheight = rh;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    (void)special;
+    return TR_TICK_OK;
+}
+
 int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -966,12 +1759,14 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
     int32_t special;
     int32_t hit_dir;
     int32_t num4;
+    int32_t num6;
     int32_t px;
     int32_t py;
     int32_t nx;
     int32_t ny;
     int32_t nwidth;
     int32_t nheight;
+    int32_t banner;
     float damage_mul;
     float num2;
     float knockback;
@@ -1008,15 +1803,16 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
         case 398:
         case 400:
         case 401:
+            special = 1;
+            break;
         case 636:
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Update_NPCCollision special type %d Player.cs:25237",
-                                    (int)n->type);
+            special = 1;
+            if (n->ai[0] == 0.0f || n->ai[0] == 10.0f)
+                continue;
+            break;
         default:
             break;
         }
-
-        /* CombinedHooks.CanNPCHitPlayer: no mods, always true. */
 
         if (n->type < 0 || n->type >= TR_PLAYER_NPC_NO_AGGRO)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1034,34 +1830,25 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
         ny = tr_f32_to_i32(n->position.y);
         nwidth = n->width;
         nheight = n->height;
-
-        if (melee_collision_special(n->type)) {
+        rc = get_melee_collision_data(n, px, py, p->width, p->height, &special,
+                                      &damage_mul, &nx, &ny, &nwidth, &nheight);
+        if (rc != TR_TICK_OK) {
             n->position.x -= n->net_offset.x;
             n->position.y -= n->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED GetMeleeCollisionData type %d NPC.cs:77830",
-                                    (int)n->type);
+            return rc;
         }
-        /* Type 1 leaves npcRect as the NPC hitbox. NPC.cs:77822. */
 
         if (rect_intersects(px, py, p->width, p->height, nx, ny, nwidth, nheight)) {
-            /* C# continue here skips the netOffset restore. Dead for type 1
-             * because the same check already continued before the add. */
             if (p->npc_type_no_aggro[n->type])
                 continue;
 
             flag = 1;
             flag2 = 0;
             parry = can_parry_against(p, px, py, nx, ny, nwidth, nheight, n->velocity);
-            if (parry)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED CanParryAgainst Player.cs:25337");
-
             num2 = p->thorns;
             knockback = 10.0f;
             if (p->turtle_thorns)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED turtleThorns Player.cs:25270");
+                num2 = 2.0f;
             if (parry) {
                 num2 = 2.0f;
                 knockback = 5.0f;
@@ -1074,14 +1861,8 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                 < p->position.x + (float)(p->width / 2))
                 hit_dir = 1;
 
-            if (p->luck != 0.0f)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED DamageVar luck Player.cs:25284");
-            num4 = tr_main_damage_var(sim, (float)n->damage * damage_mul, 0.0f - p->luck,
-                                 TR_PLAYER_HURT_KNOCKBACK_SITE);
-            if (num4 < 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED DamageVar luck Player.cs:25284");
+            num4 = tr_main_damage_var(sim, (float)n->damage * damage_mul,
+                                      0.0f - p->luck, TR_PLAYER_HURT_KNOCKBACK_SITE);
 
             flag3 = p->immune ? 0 : 1;
             if (special >= 0)
@@ -1089,8 +1870,12 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
 
             if (p->who_am_i == sim->world.my_player && num2 > 0.0f && flag3
                 && !n->dont_take_damage) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED thorns ApplyDamageToNPC Player.cs:25298");
+                num6 = (int32_t)((float)num4 * num2);
+                if (num6 > 1000)
+                    num6 = 1000;
+                rc = apply_damage_to_npc(sim, p, n, i, num6, knockback, -hit_dir);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
 
             if (p->who_am_i == sim->world.my_player && p->cactus_thorns && flag3
@@ -1106,26 +1891,23 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                     return rc;
             }
 
-            /* Banner / resistCold live in CombinedHooks.ModifyHitByNPC.
-             * SceneMetrics.NPCBannerBuff restores empty. resistCold default
-             * false. Player.cs:31468 / CombinedHooks.cs:304. */
+            banner = npc_to_banner(npc_banner_id(n));
+            if (banner > 0 && banner < 688
+                && sim->world.scene_metrics.npc_banner_buff[banner])
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED ApplyBannerDefenseBuff Player.cs:17261");
+
+            s_hurt_incoming_mul = 1.0f;
             if (p->resist_cold && n->cold_damage)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED resistCold ModifyHitByNPC CombinedHooks.cs:310");
+                s_hurt_incoming_mul = 0.7f;
+            s_hurt_npc = n;
 
-            dodgeable = 1;
-            if (n->type == 21 || n->type == 68 || n->type == 636)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED IsDamageDodgeable type %d NPC.cs:60074",
-                                        (int)n->type);
-
-            if (n->type != 1)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Update_NPCCollision type %d Player.cs:25322",
-                                        (int)n->type);
+            dodgeable = is_damage_dodgeable(sim, n);
 
             if (flag) {
                 rc = tr_player_hurt(sim, p, num4, hit_dir, special, dodgeable, &hurt);
+                s_hurt_incoming_mul = 1.0f;
+                s_hurt_npc = NULL;
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (hurt > 0.0 && !p->dead && !flag2) {
@@ -1133,6 +1915,15 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                     if (rc != TR_TICK_OK)
                         return rc;
                 }
+            } else {
+                s_hurt_incoming_mul = 1.0f;
+                s_hurt_npc = NULL;
+            }
+            if (parry) {
+                give_immune_time(p, p->long_invince ? 60 : 30);
+                rc = add_buff_loud(sim, p, TR_PLAYER_BUFF_PARRY, 300);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
 
