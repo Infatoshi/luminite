@@ -178,6 +178,48 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p)
     return d->height_boost;
 }
 
+int32_t tr_mount_player_offset(const tr_tick_player_t *p)
+{
+    /* Mount.PlayerOffset Mount.cs:253. playerYOffsets from Initialize. */
+    static const int32_t k_rudolph_yoff[12] = {
+        30, 32, 30, 30, 30, 30, 30, 30, 30, 30, 30, 32
+    };
+    static const int32_t k_bunny_yoff[7] = { 14, 14, 16, 18, 22, 22, 14 };
+    static const int32_t k_slime_yoff[4] = { 20, 22, 20, 18 };
+    const int32_t *arr;
+    int32_t n;
+    int32_t frame;
+
+    if (!p || !p->mount.active)
+        return 0;
+    if (p->mount.type == TR_MOUNT_RUDOLPH) {
+        arr = k_rudolph_yoff;
+        n = 12;
+    } else if (p->mount.type == TR_MOUNT_BUNNY) {
+        arr = k_bunny_yoff;
+        n = 7;
+    } else if (p->mount.type == TR_MOUNT_SLIME) {
+        arr = k_slime_yoff;
+        n = 4;
+    } else {
+        return 0;
+    }
+    frame = p->mount.frame;
+    if (frame < 0 || frame >= n)
+        return 0;
+    return arr[frame];
+}
+
+int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p)
+{
+    /* Mount.PlayerOffsetHitbox Mount.cs:265. */
+    if (!p || !p->mount.active)
+        return 0;
+    if (!tr_mount_supported(p->mount.type))
+        return 0;
+    return -tr_mount_player_offset(p) + tr_mount_height_boost(p);
+}
+
 static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
 {
     /* Dust.NewDust Dust.cs:161-165. Screen cull before any NewDust RNG. */

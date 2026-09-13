@@ -91,6 +91,32 @@ static int item_not_same(const tr_tick_item_t *a, const tr_tick_item_t *b)
     return 1;
 }
 
+static int ammo_zeros_weapon_damage(int32_t use_ammo)
+{
+    /* AmmoID.Sets.IsArrow / IsBullet / IsSpecialist. Unrestored
+     * CombineWith zeros Additive and Multiplicative. Player.cs 43742. */
+    switch (use_ammo) {
+    case 40:
+    case 1836:
+    case 97:
+    case 771:
+    case 780:
+    case 169:
+    case 75:
+    case 23:
+    case 71:
+    case 283:
+    case 949:
+    case 931:
+    case 1261:
+    case 1785:
+    case 3108:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int32_t get_weapon_damage(const tr_tick_item_t *it)
 {
     /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. */
@@ -99,6 +125,9 @@ static int32_t get_weapon_damage(const tr_tick_item_t *it)
     v = tr_f32_to_i32((float)it->damage + 5.0e-6f);
     if (v < 0)
         v = 0;
+    if (ammo_zeros_weapon_damage(it->use_ammo)
+        || tr_item_sets_is_ranged_specialist_weapon(it->type))
+        return 0;
     return v;
 }
 
@@ -1097,13 +1126,22 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 155 && p->item_animation == p->item_animation_max
         && p->item_animation > 0)
         p->spawn_muramasa_cut = 1;
-    if (it->type == 3852 || it->type == 5451)
+    if (it->type == 3852) {
+        /* Player.cs 36256. ItemUsesThisAnimation is schema-skipped 0. */
+        if (p->alt_function_use == 2
+            && !(p->item_animation == p->item_animation_max
+                 && p->item_animation > 0))
+            flag = 0;
+    }
+    if (it->type == 5451)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED OwnerOnly type %d Player.cs:36256",
                                 (int)it->type);
-    if (!tr_item_defaults_use_limit_per_animation_is_null((uint32_t)it->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED useLimitPerAnimation Player.cs:36283");
+    if (!tr_item_defaults_use_limit_per_animation_is_null((uint32_t)it->type)) {
+        /* ItemUsesThisAnimation restores 0. Player.cs 36283. */
+        if (0 >= tr_item_defaults_use_limit_per_animation((uint32_t)it->type))
+            flag = 0;
+    }
     if (it->shoot > 0 && tr_proj_sets_minion_targetting_feature(it->shoot)
         && p->alt_function_use == 2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1471,21 +1509,49 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                                 "selectedItem out of range Player.cs:35562");
     item = &p->inventory[p->selected_item];
     mount_offset = 0.0f;
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HeightOffsetHitboxCenter mount Player.cs:2241");
-    if (p->portable_stool_info.is_in_use)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HeightOffsetHitboxCenter stool Player.cs:2244");
+    if (p->mount.active) {
+        if (!tr_mount_supported(p->mount.type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED HeightOffsetHitboxCenter mount type %d Player.cs:2241",
+                                    (int)p->mount.type);
+        mount_offset = (float)tr_mount_player_offset_hitbox(p);
+    } else if (p->portable_stool_info.is_in_use) {
+        mount_offset = (float)(p->portable_stool_info.height_boost
+                               - p->portable_stool_info.visual_y_offset);
+    }
     /* PlayerInput.ShouldFastUseItem is false on the dedicated step. */
     if (item->fishing_pole > 0) {
         int frc = tr_player_fishing_cursor_icon(sim, p, item);
         if (frc != TR_TICK_OK)
             return frc;
     }
-    if (item->type == 779 || item->type == 5134)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ammo cursor icon Player.cs:35580");
+    if (item->type == 779 || item->type == 5134) {
+        int32_t ai;
+        int found = 0;
+
+        /* Player.cs 35580. Cursor icon, no RNG. */
+        for (ai = 54; ai < 58; ai++) {
+            if (p->inventory[ai].ammo == item->use_ammo
+                && p->inventory[ai].stack > 0) {
+                p->cursor_item_icon_enabled = 1;
+                p->cursor_item_icon_id = p->inventory[ai].type;
+                p->cursor_item_icon_push = 10;
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            for (ai = 0; ai < 54; ai++) {
+                if (p->inventory[ai].ammo == item->use_ammo
+                    && p->inventory[ai].stack > 0) {
+                    p->cursor_item_icon_enabled = 1;
+                    p->cursor_item_icon_id = p->inventory[ai].type;
+                    p->cursor_item_icon_push = 10;
+                    break;
+                }
+            }
+        }
+    }
 
     /* DecrementItemAnimation Player.cs 35744. TML order. */
     if (p->item_animation > 0) {
@@ -1531,9 +1597,16 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->item_time_max = 0;
         }
     }
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_HandleMount Player.cs:43294");
+    if (p->mount.active) {
+        /* ItemCheck_HandleMount Player.cs 43294. UseAbility is empty.
+         * Type 8 is the Unicorn. Other types return. */
+        if (p->who_am_i == sim->world.my_player && p->grav_dir == -1.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ItemCheck_HandleMount dismount Player.cs:43301");
+        if (p->mount.type == 8)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ItemCheck_HandleMount type 8 Player.cs:43304");
+    }
     weapon_damage = get_weapon_damage(item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
     if (rc != TR_TICK_OK)
@@ -1564,9 +1637,18 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (p->item_animation == 0 && p->alt_function_use == 2)
         p->alt_function_use = 0;
-    if (p->grav_dir == -1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED golf club gravDir Player.cs:35685");
+    {
+        int32_t ht = item->type;
+        int golf_club = 0;
+
+        /* GolfHelper.IsPlayerHoldingClub GolfHelper.cs:286. */
+        if (ht == 4039 || (ht >= 4092 && ht <= 4094)
+            || (ht >= 4587 && ht <= 4598))
+            golf_club = 1;
+        if (p->grav_dir == -1.0f && golf_club)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED golf club gravDir Player.cs:35685");
+    }
     if (p->control_use_item && p->release_use_item && p->item_animation == 0
         && item->use_style != 0) {
         if (p->alt_function_use == 1)

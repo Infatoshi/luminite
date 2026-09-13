@@ -200,6 +200,21 @@ int tr_projectile_new_supported_type(int32_t type)
     /* tape-e3 copper shortsword 3507 fires CopperShortswordStab (938). */
     if (tr_projectile_style161_supported_type(type))
         return 1;
+    /* player-item-shoot-residues spawned types. Named rows only: do not
+     * pull in style1/2/5/21 helpers (style5 would open Starfury star 9). */
+    if (type == 2) /* moltenQuiver wooden-arrow remap. Player.cs 43994. */
+        return 1;
+    if (type == 3) /* Shuriken. Player.cs 39260. */
+        return 1;
+    if (type == 76 || type == 77 || type == 78) /* Magical Harp notes. Player.cs 39549. */
+        return 1;
+    if (type == 42 || type == 51 || type == 65 || type == 68 || type == 93
+        || type == 117 || type == 120 || type == 133 || type == 134
+        || type == 145 || type == 242 || type == 354 || type == 357
+        || type == 359 || type == 360 || type == 439 || type == 469
+        || type == 485 || type == 495 || type == 507 || type == 659
+        || type == 704)
+        return 1;
     return tr_projectile_style4_supported_type(type);
 }
 
