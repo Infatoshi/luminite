@@ -2154,3 +2154,43 @@ files, every non-repo entry byte for byte and the text logs; the raw
 framebuffer dumps were deleted. /home went from 42G free to 305G before
 the wave 52 captures. Agent traces are cleaned on Anvil for the private
 HF dataset; old grok sessions go once verify and export are clean.
+
+## 2026-09-13 (morning): waves 52 and 53 promoted, wave 54 lanes running, traces export fix
+
+Wave 52 promoted at 73bc468 (two commits over bcac490): the remaining
+NPC loot drop rules in loot.c (npc-loot-drop-rules lane, 24 step confs)
+and the Projectile.Damage and StrikeNPC residue arms in combat.c
+(npc-combat-strike-residues, 23 confs). Wave 53 promoted at 5a9259d
+(one commit over 73bc468): the remaining Player melee-hit residue arms
+in melee_hit.c (player-melee-hit-residues, 41 confs, 48 files). Each
+scripted gate run replayed every lane target (371 for wave 52, 372 for
+wave 53), the five tapes, the seven step confs, rewrite check, tables,
+worldgen fast/exact/prefix and the test suite green, and the canonical
+test suite passed before each push. tick_sim_fail sites went from 66 to
+44 in loot.c, 61 to 55 in combat.c and 57 to 23 in melee_hit.c. Mac,
+gamer and Anvil are at 5a9259d. Strip patch 0069 (the harness edits of
+the three lanes) is archived under terra-rl/strip.
+
+Gotcha: the autopromote counter compared the green lane count against
+the number of hellstone/tick/*.mk files, but three of those (tape-e0,
+tape-e0-dense, tape-e1) have no accept target and the lane loop skips
+them, so wave 52 sat at NOT PROMOTING with 371 green lanes until the
+threshold was set to the .mk count minus three.
+
+Wave 54 lanes launched on bcac490: player-hurt-residues (Player.Hurt
+and StatusFromNPC arms in hurt.c), player-item-shoot-residues
+(ItemCheck_Shoot arms in item_shoot.c) and player-fishing-residues
+(fishing.c). Incident: the hurt lane captured one 523M fixture per NPC
+type for its StatusFromNPC arm (281 fixtures, 54G in about half an
+hour); it was killed, its captures pruned, and it was resumed with one
+fixture per arm and a 25G budget. Disk stayed above 170G free after the
+scenario capture archive (33G) and a hardlink dedupe pass (11G).
+
+Traces: the first publish of the cleaned agent traces to the private HF
+dataset was refused by the publish-time scan on six URL leftovers in the
+exported messages.jsonl. The clean pass runs its URL rule on JSON-escaped
+strings, so a URL split by an escape sequence survives cleaning and only
+becomes a match after export un-escapes it. The export was re-scanned
+with the same rule on un-escaped strings (19 replacements) and the
+republish is running; the fix belongs upstream in the traces CLI (apply
+the URL rules after un-escaping, or scan the export before upload).
