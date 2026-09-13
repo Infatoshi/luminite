@@ -23,6 +23,9 @@ int tr_item_player_item_space(tr_tick_sim_t *sim, int32_t player_slot,
                               int *to_void_vault);
 int tr_item_player_pickup(tr_tick_sim_t *sim, int32_t player_slot,
                           int32_t item_slot);
+/* Player.GetItem Player.cs 32475 with default GetItemSettings (void vault
+ * false). A consumed stack is turned to air like C# returning new Item(). */
+int tr_player_get_item(tr_tick_sim_t *sim, int32_t plr, tr_tick_item_t *item);
 int tr_tick_player_grab_items(tr_tick_sim_t *sim, int32_t slot);
 
 /* Item() field initializers. Item.cs 36-694. */

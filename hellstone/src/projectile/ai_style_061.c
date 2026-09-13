@@ -16,6 +16,7 @@
 
 #include "terraria/numeric.h"
 #include "terraria/player/fishing.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
@@ -399,9 +400,9 @@ static int do_a_splash(tr_tick_sim_t *sim)
 {
     /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120.
      * Dust.NewDust at netMode 0 screen-culls before RNG; PlaySound is
-     * skipped under Main.dedServ. Fixtures that reach this arm stay closed. */
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_061_FishingBobber_DoASplash Projectile.cs 38108");
+     * skipped under Main.dedServ. */
+    (void)sim;
+    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_061_on_tile_collide(tr_tick_sim_t *sim,
@@ -547,8 +548,14 @@ int tr_projectile_ai_style_061(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     if (proj->wet) {
         if (proj->shimmer_wet) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_061 shimmerWet Projectile.cs 37985");
+            /* Projectile.cs 37985-37992. PlaySound skipped under dedServ. */
+            if (sim->world.my_player == owner) {
+                rc = tr_player_add_buff(sim, player, 353, 60, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (proj->local_ai[2] == 0.0f)
+                proj->local_ai[2] = 1.0f;
         }
         proj->rotation = 0.0f;
         proj->velocity.x *= 0.9f;

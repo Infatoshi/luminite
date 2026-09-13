@@ -4385,6 +4385,72 @@ static int wet_section(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int projectile_shimmer(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int explosive;
+
+    /* Projectile.Shimmer Projectile.cs 16604-16709. Unmatched styles
+     * including bobber 61 are a no-op; AI_061 handles shimmerWet. */
+    if (proj->hostile)
+        return TR_TICK_OK;
+    if (proj->ai_style == 99 && proj->ai[0] == -1.0f)
+        return TR_TICK_OK;
+    if (proj->ai_style == 15 && (proj->ai[0] == 2.0f || proj->ai[0] == 4.0f))
+        return TR_TICK_OK;
+    explosive = (proj->type >= 0 && proj->type < TR_PROJ_SETS_COUNT
+                 && tr_proj_sets_explosive(proj->type)) ? 1 : 0;
+    if (proj->type == 502 || proj->type == 469 || proj->type == 181)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer type=%d Projectile.cs 16609",
+                                (int)proj->type);
+    if (proj->type == 819 || proj->type == 117 || proj->type == 474
+        || proj->type == 225 || proj->type == 103 || proj->type == 2
+        || proj->type == 82 || proj->type == 120 || proj->type == 172
+        || proj->type == 41 || proj->type == 91 || proj->type == 278
+        || proj->type == 5 || proj->type == 639 || proj->type == 631
+        || proj->type == 495 || proj->type == 4 || proj->type == 282
+        || proj->type == 1 || proj->type == 81)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer type=%d Projectile.cs 16618",
+                                (int)proj->type);
+    if (proj->ai_style == 1 || proj->ai_style == 16 || explosive
+        || proj->ai_style == 40)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle=%d Projectile.cs 16621",
+                                (int)proj->ai_style);
+    if (proj->ai_style == 5 || proj->ai_style == 8 || proj->ai_style == 21
+        || proj->ai_style == 28 || proj->ai_style == 29 || proj->ai_style == 33
+        || proj->ai_style == 36 || proj->ai_style == 47 || proj->ai_style == 93
+        || proj->ai_style == 115 || proj->ai_style == 151 || proj->ai_style == 152)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle=%d Projectile.cs 16638",
+                                (int)proj->ai_style);
+    if (proj->ai_style == 15)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle 15 Projectile.cs 16651");
+    if (proj->ai_style == 99)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle 99 Projectile.cs 16661");
+    if (proj->ai_style == 7 || proj->ai_style == 9 || proj->ai_style == 13
+        || proj->ai_style == 35 || proj->ai_style == 53 || proj->ai_style == 130
+        || proj->ai_style == 134 || proj->ai_style == 137 || proj->ai_style == 138
+        || proj->ai_style == 149 || proj->ai_style == 160)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle=%d Projectile.cs 16672",
+                                (int)proj->ai_style);
+    if (proj->ai_style == 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle 2 Projectile.cs 16675");
+    if (proj->ai_style == 14)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle 14 Projectile.cs 16695");
+    if (proj->ai_style == 25 || proj->ai_style == 17)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Projectile.Shimmer aiStyle=%d Projectile.cs 16701",
+                                (int)proj->ai_style);
+    return TR_TICK_OK;
+}
+
 static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                    tr_tick_vec2_t wet_velocity, int32_t slot, int *stop_update)
 {
@@ -4438,8 +4504,9 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return rc;
 
     if (proj->shimmer_wet) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Projectile.Shimmer Projectile.cs 13299");
+        rc = projectile_shimmer(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     proj->old_position = proj->position;

@@ -59,10 +59,15 @@ static tr_ck_value_t *obj_field_mut(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-/* Nested object field, or ExtraJumpState-style value array at row->count. */
+/* Nested object field, or ExtraJumpState-style value array at row->count.
+ * sub may be dotted (sitting.details.IsAToilet). */
 static tr_ck_value_t *bind_leaf(tr_ck_value_t *root, const tr_tick_sim_bind_row_t *row)
 {
     tr_ck_value_t *v = root;
+    const char *p;
+    char name[128];
+    size_t n;
+
     if (!root || !row) return NULL;
     if (!row->sub) return v;
     if (v->kind == TR_CK_KIND_NULL) return NULL;
@@ -70,9 +75,28 @@ static tr_ck_value_t *bind_leaf(tr_ck_value_t *root, const tr_tick_sim_bind_row_
         if (row->count >= (uint32_t)v->n) return NULL;
         v = &v->u.seq.items[row->count];
         if (v->kind == TR_CK_KIND_NULL) return NULL;
-        return obj_field_mut(v, row->sub);
     }
-    return obj_field_mut(v, row->sub);
+    p = row->sub;
+    while (p && *p) {
+        const char *dot = strchr(p, '.');
+        if (dot)
+            n = (size_t)(dot - p);
+        else
+            n = strlen(p);
+        if (n == 0 || n >= sizeof(name))
+            return NULL;
+        memcpy(name, p, n);
+        name[n] = 0;
+        if (v->kind == TR_CK_KIND_NULL)
+            return NULL;
+        v = obj_field_mut(v, name);
+        if (!v)
+            return NULL;
+        if (!dot)
+            break;
+        p = dot + 1;
+    }
+    return v;
 }
 
 static int store_urand(tr_ck_value_t *v, const tr_unified_random_t *u)

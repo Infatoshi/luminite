@@ -2271,6 +2271,7 @@ static const tr_tick_sim_bind_row_t k_tick_sim_player_bind[] = {
     {8, TSB_BOOL, 0, 1, 813, TSB_OFF_PLAYER(shroomite_stealth), "shroomiteStealth", NULL},
     {8, TSB_I32, 0, 1, 814, TSB_OFF_PLAYER(sign), "sign", NULL},
     {8, TSB_BOOL, 0, 1, 815, TSB_OFF_PLAYER(silence), "silence", NULL},
+    {8, TSB_BOOL, 0, 1, 816, TSB_OFF_PLAYER(sitting.details.is_a_toilet), "sitting", "details.IsAToilet"},
     {8, TSB_BOOL, 0, 1, 816, TSB_OFF_PLAYER(sitting.is_sitting), "sitting", "isSitting"},
     {8, TSB_VEC2, 0, 1, 816, TSB_OFF_PLAYER(sitting.offset_for_seat), "sitting", "offsetForSeat"},
     {8, TSB_I32, 0, 1, 816, TSB_OFF_PLAYER(sitting.sitting_index), "sitting", "sittingIndex"},
@@ -2972,7 +2973,6 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "movementAbilitiesCache.canJumpAgain", "array length not in packed schema evidence"},
     {"Terraria.Player", "piggyBankProjTracker", "empty object layout"},
     {"Terraria.Player", "savedPerPlayerFieldsThatArentInThePlayerClass", "class reference not flattened"},
-    {"Terraria.Player", "sitting.details.IsAToilet", "nested depth"},
     {"Terraria.Player", "starCloakItem", "entity reference"},
     {"Terraria.Player", "starCloakItem_beeCloakOverrideItem", "entity reference"},
     {"Terraria.Player", "starCloakItem_manaCloakOverrideItem", "entity reference"},
@@ -2982,7 +2982,7 @@ static const tr_tick_sim_unbound_row_t k_tick_sim_unbound[] = {
     {"Terraria.Player", "voidLensChest", "empty object layout"},
     {"Terraria.Projectile", "WhipPointsForCollision", "collection elements remain in checkpoint tree"},
 };
-enum { k_tick_sim_unbound_count = 125 };
+enum { k_tick_sim_unbound_count = 124 };
 
 #undef TSB_OFF_WORLD
 #undef TSB_OFF_PLAYER

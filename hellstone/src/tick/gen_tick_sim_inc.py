@@ -1012,8 +1012,19 @@ def plan_layout(
             )
             for brow in nplan.binds:
                 if brow.sub is not None:
-                    plan.unbound.append(
-                        UnboundRow(wire, "%s.%s.%s" % (name, brow.name, brow.sub), "nested depth")
+                    # Two-level nest (sitting.details.IsAToilet). bind_leaf
+                    # walks dotted sub.
+                    plan.binds.append(
+                        BindRow(
+                            section,
+                            name,
+                            "%s.%s" % (brow.name, brow.sub),
+                            brow.kind,
+                            brow.elem_kind,
+                            brow.count,
+                            member_ident + "." + brow.offset_expr,
+                            idx,
+                        )
                     )
                     continue
                 plan.binds.append(

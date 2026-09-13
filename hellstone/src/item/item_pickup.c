@@ -551,7 +551,7 @@ static int get_item_void_vault(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
 }
 
 static int get_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
-                    tr_tick_item_t *new_item, int *consumed)
+                    tr_tick_item_t *new_item, int *consumed, int allow_void_vault)
 {
     int is_coin;
     int32_t num;
@@ -627,7 +627,7 @@ static int get_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
             }
         }
     }
-    if (void_vault_enabled(p) && can_void_vault_accept(new_item)) {
+    if (allow_void_vault && void_vault_enabled(p) && can_void_vault_accept(new_item)) {
         rc = get_item_void_vault(sim, p, plr, new_item, &done);
         if (rc != TR_TICK_OK)
             return rc;
@@ -636,6 +636,28 @@ static int get_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t plr,
             return TR_TICK_OK;
         }
     }
+    return TR_TICK_OK;
+}
+
+int tr_player_get_item(tr_tick_sim_t *sim, int32_t plr, tr_tick_item_t *item)
+{
+    int consumed = 0;
+    int rc;
+    tr_tick_player_t *p;
+
+    /* Player.GetItem default GetItemSettings (NoText false, void vault false).
+     * Player.cs 32475. PopupText is presentation. */
+    if (!sim || !item)
+        return TR_TICK_ERR_ARG;
+    if (plr < 0 || plr >= sim->player_count || plr >= TR_TICK_SIM_PLAYER_CAP)
+        return TR_TICK_ERR_SLOT;
+    p = &sim->players[plr];
+    rc = get_item(sim, p, plr, item, &consumed, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* GetItem returns new Item() when a slot accepted the stack. Player.cs 32503. */
+    if (consumed)
+        tr_item_construct_new(item);
     return TR_TICK_OK;
 }
 
@@ -707,7 +729,7 @@ int tr_item_player_pickup(tr_tick_sim_t *sim, int32_t player_slot, int32_t item_
         tr_item_construct_new(it);
         return TR_TICK_OK;
     }
-    rc = get_item(sim, p, player_slot, it, &consumed);
+    rc = get_item(sim, p, player_slot, it, &consumed, 1);
     if (rc != TR_TICK_OK)
         return rc;
     if (consumed)
