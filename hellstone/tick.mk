@@ -339,6 +339,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-dash-residues.mk
 -include tick/player-extra-jumps.mk
 -include tick/player-accessory-prefix-benefits.mk
+-include tick/player-update-equips-residues.mk
 -include tick/npc-style0.mk
 -include tick/npc-style1.mk
 -include tick/npc-style2.mk
