@@ -2449,3 +2449,40 @@ arms, Projectile.Shimmer per style, trailing modes and the extra-update
 arms in projectile_update.c; 77 cited UNIMPLEMENTED sites before; in
 its full sweep). The wave 60 loot commit touched projectile_update.c
 additively, so the wave 61 integrator should expect a merge there.
+
+## 2026-09-14 (evening): wave 61 promoted, combat lane in flight
+
+Wave 61 promoted at 77cb9ce (one commit over 9b3a1ec): the
+Projectile.Kill and Update tail residue arms in projectile_update.c (the
+wet type 2 conversion, the shimmer enter and leave splashes and
+Projectile.Shimmer, the type 2 Update dust, EmitEnchantmentVisualsAt
+frostBurn, magmaStone and meleeEnchant, the getGoodWorld Kill skip, the
+fallen-star Kill visuals and drop, the style 25 and 49 Kills, the type
+109 FindClosest drop, the type 80 PlaceTile and KillTile, and the type
+590, 818 and 836 Kill visuals), with explosion.c extended additively
+(projectile-kill-update-residues, 19 step confs). tick_sim_fail sites
+in projectile_update.c went from 104 to 83; every remaining site is a
+cited UNIMPLEMENTED for an arm no fixture reaches (the per-type Kill
+catch-alls, HandleMovement and OnTileCollide per type, the client golf
+section load). The cherry-pick merged cleanly over the wave 60 loot
+commit's edit to the same file. The scripted gate run replayed all 385
+lane targets, the five tapes (play-1024-d32 at 4.5 s, play-1024 dense
+at 54.4 s), the seven step confs, rewrite check, tables, worldgen
+fast/exact/prefix and the test suite green, and the canonical test
+suite passed before the push. Ten waves (52 to 61) promoted since
+2026-09-12.
+
+In flight on 9b3a1ec: npc-combat-hit-residues (the per-type HitEffect
+dust and gore, the special StrikeNPC types, PlayerInteraction,
+ReflectProjectile, the per-type StatusNPC and Damage arms, immunity
+bookkeeping, banners and the on-hit accessory arms in combat.c; 37
+cited UNIMPLEMENTED sites before; 36 fixtures captured, in its full
+sweep). Wave 62 integrates it when it finishes.
+
+Anvil disk: lanes since about 2026-09-12 keep the scenario capture
+inline at the fixture root (sections plus manifest.json next to step)
+instead of a scenario subdirectory, so the earlier archive pass missed
+them; replay needs only step, verified by re-running a lane target with
+one fixture's sections archived, and a pass over 131 idle fixtures
+freed 36 G. The store hovers at 80 to 100 G free with two lanes and a
+gate run active.
