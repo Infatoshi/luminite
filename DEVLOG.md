@@ -2409,3 +2409,43 @@ Wave 60 integrates both when they finish; strip patch 0073 (frame lane
 keys plus whatever these two add) follows. Anvil disk sits at 107 G
 free after another scenario archive pass and the removal of the idle
 wave 52 integrator build dir.
+
+## 2026-09-14 (late morning): wave 60 promoted, projectile Kill lane in flight
+
+Wave 60 promoted at 40f72e9 (two commits over f0f9426): the NPC
+checkDead and NPCLoot residue arms (RollLuck, getGoodWorld,
+DD2Event.CheckProgress, the expert Eye of Cthulhu DropLocalPerClient
+loot, CommonDropWithRerolls, FromCertainWave with the pumpkin and frost
+moon wave bookkeeping, the moon trophy gate, the clothier SpawnSkeletron
+and the town NPC skip) in loot.c, whose private Projectile.Damage NPC
+loop now routes through the combat.c helper (npc-death-loot-residues,
+15 step confs), and the Player.ItemCheck residue arms
+(PutItemInInventoryFromItemUsage, the held-item light, GetMeleeHitbox,
+CutTiles sickle, special melee items, buckets, released NPCs and
+critters, OwnerOnly items, minion and turret alt use, wiring tools,
+instruments, event and combat items, mouth and food particles,
+HandleMount, placement preview, hold styles, hair dye, tile wands and
+the mouseItem clone) in item_check.c with additive CheckCanUse and
+tr_mount_can_mount helpers (player-item-check-residues, 35 confs).
+tick_sim_fail sites: loot.c 44 to 32, item_check.c 57 to 38,
+item_consume.c 32 to 29, combat.c 55 to 63 and mount.c 42 to 44 (the
+routed helpers carry the per-type cites the private copies had; every
+remaining site is a cited UNIMPLEMENTED for an arm no fixture reaches).
+The scripted gate run replayed all 384 lane targets, the five tapes
+(play-1024-d32 at 4.4 s, play-1024 dense at 53.6 s), the seven step
+confs, rewrite check, tables, worldgen fast/exact/prefix and the test
+suite green, and the canonical test suite passed before the push.
+
+Strip patch 0073 (the frame, item-check and loot lanes' scenario keys,
+23 KnownConfigKeys names in Oracle and Scenario, plus the projectile
+Kill lane's enchantment keys already live when it was cut) is verified
+byte-identical against a fresh replay of the series and archived under
+terra-rl/strip.
+
+In flight on f0f9426: projectile-kill-update-residues (the per-type
+Projectile.Kill drops, visuals and spawns, the enchantment visuals,
+HandleMovement and OnTileCollide per type, the wet, shimmer and splash
+arms, Projectile.Shimmer per style, trailing modes and the extra-update
+arms in projectile_update.c; 77 cited UNIMPLEMENTED sites before; in
+its full sweep). The wave 60 loot commit touched projectile_update.c
+additively, so the wave 61 integrator should expect a merge there.
