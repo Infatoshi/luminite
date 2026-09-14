@@ -477,6 +477,41 @@ static void store_collision_ctx(tr_tick_sim_t *sim, const tr_collision_ctx_t *ct
     sim->world.collision_shimmer = ctx->shimmer ? 1 : 0;
 }
 
+int tr_mount_can_mount(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                       int32_t type, int *out)
+{
+    const tr_mount_data_t *d;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int32_t num;
+
+    /* Mount.CanMount Mount.cs:4893 = Player.CanFitSpace heightBoost
+     * Player.cs:4254. gravDir default 1. */
+    if (!out)
+        return TR_TICK_ERR_ARG;
+    *out = 0;
+    if (!sim || !p)
+        return TR_TICK_ERR_ARG;
+    if (!tr_mount_supported(type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CanMount type %d Mount.cs:4893",
+                                (int)type);
+    d = mount_data(type);
+    if (!d)
+        return TR_TICK_ERR_STATE;
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "world tiles missing CanFitSpace Player.cs:4257");
+    num = 42 + d->height_boost;
+    pos.x = p->position.x + p->velocity.x;
+    pos.y = p->position.y + (float)(p->height - num) + p->velocity.y;
+    fill_collision_ctx(sim, &ctx);
+    *out = tr_collision_is_clear_spot_test(&ctx, pos, 16.0f, p->width, num,
+                                           1, 1, 1, 1, 0);
+    store_collision_ctx(sim, &ctx);
+    return TR_TICK_OK;
+}
+
 static int new_dust(tr_tick_sim_t *sim, float px, float py, int32_t width,
                     int32_t height, int32_t type, float speed_x, float speed_y,
                     int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca,

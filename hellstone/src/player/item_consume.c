@@ -51,8 +51,8 @@ static int32_t total_use_time(const tr_tick_item_t *it)
 
 static int drink_particle_count(int32_t type)
 {
-    /* ItemID.Sets.DrinkParticleColors dump: 28, 110, 290 length 3. */
-    if (type == 28 || type == 110 || type == 290)
+    /* ItemID.Sets.DrinkParticleColors dump: 28, 110, 290, 1990 length 3. */
+    if (type == 28 || type == 110 || type == 290 || type == 1990)
         return 3;
     return 0;
 }
@@ -166,9 +166,8 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 3611 || it->type == 3625)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CheckCanUse wire tool Player.cs:42678");
-    if (it->type == 5451)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse 5451 Player.cs:42681");
+    if (it->type == 5451 && p->owned_projectile_counts[1020] > 0)
+        flag = 0;
     if (sim->world.dd2_event_ongoing && it->shoot > -1
         && tr_proj_sets_is_add2_turret(it->shoot))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -188,9 +187,16 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 "UNIMPLEMENTED CheckCanUse paint Player.cs:42722");
     if (p->no_items)
         flag = 0;
-    if (it->tile_wand > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse tileWand Player.cs:42738");
+    if (it->tile_wand > 0) {
+        /* Player.cs 42738. */
+        flag = 0;
+        for (i = 0; i < 58; i++) {
+            if (it->tile_wand == p->inventory[i].type && p->inventory[i].stack > 0) {
+                flag = 1;
+                break;
+            }
+        }
+    }
     shoot = it->shoot;
     if (shoot == 6 || shoot == 19 || shoot == 33 || shoot == 52
         || shoot == 113 || shoot == 320 || shoot == 333 || shoot == 383
@@ -671,9 +677,8 @@ int tr_player_item_consume_stack(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* Player.cs 36142. */
     if (p->who_am_i != sim->world.my_player)
         return TR_TICK_OK;
-    if (it->tile_wand > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED tileWand consume Player.cs:36127");
+    /* tileWand consume lives in item_check.c Player.cs 36127, then this
+     * consumable arm. */
     if (!(p->item_time_max != 0 && p->item_time == p->item_time_max
           && it->consumable))
         return TR_TICK_OK;

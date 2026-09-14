@@ -93,6 +93,8 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
+int tr_mount_can_mount(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                       int32_t type, int *out);
 int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int *applied);
 int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot);

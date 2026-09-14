@@ -8,9 +8,11 @@
 #include "terraria/player/melee_hit.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/item_defaults.h"
@@ -20,6 +22,7 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
+#include "terraria/world/invasion_start.h"
 #include "terraria/world/update_world.h"
 #include "world_update_priv.h"
 
@@ -208,6 +211,137 @@ static void item_icon_cache_update(tr_tick_sim_t *sim, tr_tick_player_t *p,
     sim->world.item_icon_cache_time = 10;
 }
 
+static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos);
+static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out);
+static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
+
+static void mouse_world(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                        int32_t *mx, int32_t *my)
+{
+    /* Main.MouseWorld Main.cs 2703. */
+    *mx = (int32_t)((float)sim->world.mouse_x + sim->world.screen_position.x);
+    if (p->grav_dir == -1.0f)
+        *my = (int32_t)(sim->world.screen_position.y
+                        + (float)sim->world.screen_height
+                        - (float)sim->world.mouse_y);
+    else
+        *my = (int32_t)((float)sim->world.mouse_y + sim->world.screen_position.y);
+}
+
+static float get_lerp_value(float from, float to, float t, int clamped)
+{
+    /* Utils.GetLerpValue Utils.cs 198. */
+    float num;
+    float v;
+
+    num = to - from;
+    if (num == 0.0f)
+        return 0.0f;
+    v = (t - from) / num;
+    if (clamped) {
+        if (v < 0.0f)
+            v = 0.0f;
+        if (v > 1.0f)
+            v = 1.0f;
+    }
+    return v;
+}
+
+static int find_buff_index(const tr_tick_player_t *p, int32_t type)
+{
+    int32_t i;
+
+    /* Player.FindBuffIndex Player.cs 3690. */
+    for (i = 0; i < 44; i++) {
+        if (p->buff_type[i] == type)
+            return i;
+    }
+    return -1;
+}
+
+static int food_particle_colors(int32_t type, int32_t *ncolors)
+{
+    /* ItemID.Sets.FoodParticleColors ItemID.cs 589. */
+    switch (type) {
+    case 357:
+    case 2426:
+        *ncolors = 2;
+        return 1;
+    case 1787:
+    case 2267:
+    case 2268:
+    case 2427:
+        *ncolors = 3;
+        return 1;
+    case 1911:
+    case 1919:
+    case 1920:
+    case 2425:
+        *ncolors = 4;
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static int wu_wire_red(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!wu_in_array(w, x, y))
+        return 0;
+    return (w->state[wu_id(w, x, y)].bits & TR_STATE_WIRE_RED) != 0 ? 1 : 0;
+}
+
+static void wu_set_wire_red(tr_world_t *w, int32_t x, int32_t y, int v)
+{
+    size_t id;
+
+    if (!wu_in_array(w, x, y))
+        return;
+    id = wu_id(w, x, y);
+    if (v)
+        w->state[id].bits |= TR_STATE_WIRE_RED;
+    else
+        w->state[id].bits &= ~TR_STATE_WIRE_RED;
+}
+
+static int dust_write_bool(tr_ck_value_t *slot, const char *name, int v)
+{
+    tr_ck_value_t *f;
+
+    f = ck_obj_field(slot, name);
+    if (!f)
+        return 0;
+    if (f->kind == TR_CK_KIND_BOOL)
+        f->b = v ? 1 : 0;
+    return 0;
+}
+
+static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+    ctx->up = sim->world.collision_up ? 1 : 0;
+    ctx->down = sim->world.collision_down ? 1 : 0;
+    ctx->stair = sim->world.collision_stair ? 1 : 0;
+    ctx->stair_fall = sim->world.collision_stair_fall ? 1 : 0;
+    ctx->sloping = sim->world.collision_sloping ? 1 : 0;
+    ctx->honey = sim->world.collision_honey ? 1 : 0;
+    ctx->shimmer = sim->world.collision_shimmer ? 1 : 0;
+}
+
+static void store_collision_ctx(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
+{
+    sim->world.collision_up = ctx->up ? 1 : 0;
+    sim->world.collision_down = ctx->down ? 1 : 0;
+    sim->world.collision_stair = ctx->stair ? 1 : 0;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1 : 0;
+    sim->world.collision_sloping = ctx->sloping ? 1 : 0;
+    sim->world.collision_honey = ctx->honey ? 1 : 0;
+    sim->world.collision_shimmer = ctx->shimmer ? 1 : 0;
+}
+
 static int put_item_from_usage(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t type, int32_t selected)
 {
@@ -234,8 +368,30 @@ static int put_item_from_usage(tr_tick_sim_t *sim, tr_tick_player_t *p,
             sim->world.my_player;
         return TR_TICK_OK;
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED PutItemInInventoryFromItemUsage GetItem Player.cs:35144");
+    {
+        tr_tick_item_t item2;
+        int32_t slot;
+
+        /* Player.cs 35142. GetItemSettings.ItemCreatedFromItemUsage is
+         * default(GetItemSettings). PopupText is presentation. */
+        memset(&item2, 0, sizeof(item2));
+        rc = tr_item_set_defaults(&item2, type);
+        if (rc != TR_TICK_OK)
+            return tr_tick_sim_fail(sim, rc,
+                                    "UNIMPLEMENTED SetDefaults type %d Item.cs:48324",
+                                    (int)type);
+        rc = tr_player_get_item(sim, p->who_am_i, &item2);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (item2.stack > 0) {
+            rc = tr_item_new_item(sim, (int32_t)p->position.x,
+                                  (int32_t)p->position.y, p->width, p->height,
+                                  type, 1, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
 }
 
 static int counts_as_melee_or_whip(const tr_tick_item_t *it)
@@ -323,6 +479,9 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
 {
     int32_t max_value;
     int32_t draw;
+    tr_tick_vec2_t pos;
+    tr_ck_value_t *slot = NULL;
+    int rc;
 
     /* ItemCheck_EmitHeldItemLight Player.cs 41164. Dust.NewDust is
      * presentation; the Next(maxValue) gate still runs on netMode 0. */
@@ -335,9 +494,43 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->item_animation > 0)
         max_value = 7;
     draw = tr_rng_next_max(&sim->main_rand, max_value, 41221u);
-    if (draw == 0)
+    if (draw != 0)
+        return TR_TICK_OK;
+    /* Player.cs 41220 / 41238. NewDust Dust.cs 164 off-screen returns 6000
+     * with no extra RNG, then Next(3) and dummy writes still run. */
+    if (p->direction == -1) {
+        pos.x = p->item_location.x - 16.0f;
+        pos.y = p->item_location.y - 14.0f * p->grav_dir;
+    } else {
+        pos.x = p->item_location.x + 6.0f;
+        pos.y = p->item_location.y - 14.0f * p->grav_dir;
+    }
+    if (dust_on_screen(sim, pos))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED EmitHeldItemLight Dust Player.cs:41222");
+    rc = dust_dummy_slot(sim, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 3, 41223u) != 0)
+        dust_write_bool(slot, "noGravity", 1);
+    {
+        tr_ck_value_t *vel;
+        tr_ck_value_t *dpos;
+
+        vel = ck_obj_field(slot, "velocity");
+        if (!vel || vel->kind != TR_CK_KIND_VEC2)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000].velocity EmitHeldItemLight");
+        vel->u.vec2.x *= 0.3f;
+        vel->u.vec2.y *= 0.3f;
+        vel->u.vec2.y -= 1.5f;
+        /* RotatedRelativePoint identity when fullRotation 0. Player.cs 41229. */
+        dpos = ck_obj_field(slot, "position");
+        if (!dpos || dpos->kind != TR_CK_KIND_VEC2)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "Main.dust[6000].position EmitHeldItemLight");
+        (void)dpos;
+    }
     return TR_TICK_OK;
 }
 
@@ -654,9 +847,45 @@ static int cut_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                 continue;
             if (!can_cut_tile(sim, i, j))
                 continue;
-            if (it->type == 1786)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED ItemCheck_CutTiles sickle Player.cs:37226");
+            if (it->type == 1786) {
+                uint16_t saved;
+                int32_t hay;
+                int32_t slot;
+
+                /* ItemCheck_CutTiles sickle Player.cs 37226. */
+                saved = type;
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (wu_active(w, i, j))
+                    continue;
+                hay = 0;
+                switch (saved) {
+                case 3:
+                case 24:
+                case 61:
+                case 110:
+                case 201:
+                case 529:
+                case 637:
+                    hay = tr_rng_next_range(&sim->main_rand, 1, 3, 37239u);
+                    break;
+                case 73:
+                case 74:
+                case 113:
+                    hay = tr_rng_next_range(&sim->main_rand, 2, 5, 37244u);
+                    break;
+                default:
+                    break;
+                }
+                if (hay > 0) {
+                    rc = tr_item_new_item(sim, i * 16, j * 16, 16, 16, 1727,
+                                          hay, 0, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                continue;
+            }
             rc = tr_tick_kill_tile(sim, i, j);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -756,13 +985,42 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     rc = tr_player_melee_apply_parry(sim, p, it, &scaling_bonus);
     if (rc != TR_TICK_OK)
         return rc;
-    if (it->type == 426 || it->type == 5096 || it->type == 671
-        || it->type == 3258)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED special melee type Player.cs:36909");
-    if (it->type == 5129 && n->town_npc)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Ham Bat town NPC Player.cs:36944");
+    {
+        float special_mul = 1.0f;
+
+        /* Player.cs 36909. num starts 1000; SourceDamage *= num/1000. */
+        if (it->type == 426 && (float)n->life >= (float)n->life_max * 0.9f)
+            special_mul = 2.5f;
+        if (it->type == 5096) {
+            int32_t num3 = 0;
+
+            if (find_buff_index(p, 26) != -1)
+                num3 = 1;
+            if (find_buff_index(p, 206) != -1)
+                num3 = 2;
+            if (find_buff_index(p, 207) != -1)
+                num3 = 3;
+            special_mul = 1.0f + 0.05f * (float)num3;
+        }
+        if (it->type == 671) {
+            float t;
+            float lerp;
+
+            t = (float)n->life / (float)n->life_max;
+            lerp = get_lerp_value(1.0f, 0.1f, t, 1);
+            special_mul = 1.0f + lerp;
+            /* ParticleOrchestrator is net presentation Player.cs 36934. */
+        }
+        /* 3258 Slap Hand ParticleOrchestra is presentation Player.cs 36950. */
+        if (it->type == 5129
+            && (n->town_npc || tr_npc_sets_acts_like_town_npc(n->type))
+            && n->type == 18)
+            special_mul *= 2.0f;
+        source = (float)original_damage;
+        if (source < 1.0f)
+            source = 1.0f;
+        source = source * special_mul;
+    }
     /* 5382 ParticleOrchestra is presentation Player.cs 36957. */
     rc = tr_player_melee_status_to_npc(sim, p, it->type, npc_index);
     if (rc != TR_TICK_OK)
@@ -776,7 +1034,6 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     /* ToHitInfo GetDamage NPC.TML.Hit.cs 203. ScalingBonusDamage is
      * applied before DamageVar. Player.cs 36904 / Hit.cs 214. */
-    source = (float)original_damage;
     if (source < 1.0f)
         source = 1.0f;
     damage = source;
@@ -785,6 +1042,9 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     damage = (float)varied;
     defense = n->defense;
     if (defense < 0)
+        defense = 0;
+    if (it->type == 5129
+        && (n->town_npc || tr_npc_sets_acts_like_town_npc(n->type)))
         defense = 0;
     damage = damage - (float)defense * 0.5f;
     if (damage < 1.0f)
@@ -876,7 +1136,10 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
     tr_world_t *w;
 
     /* Player.ItemCheck_UseBuckets Player.cs 38698. */
-    if (it->type != 205 && it->type != 206 && it->type != 207 && it->type != 1128)
+    if (it->type != 205 && it->type != 206 && it->type != 207 && it->type != 1128
+        && it->type != 3031 && it->type != 3032 && it->type != 4820
+        && it->type != 4872 && it->type != 5302 && it->type != 5303
+        && it->type != 5304 && it->type != 5364)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UseBuckets type %d Player.cs:38698",
                                 (int)it->type);
@@ -894,9 +1157,18 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
     ty = sim->world.player_tile_target_y;
     if (!wu_in_array(w, tx, ty))
         return TR_TICK_OK;
-    if (it->type == 205 && !wu_shimmer(w, tx, ty)) {
+    if ((it->type == 205 && !wu_shimmer(w, tx, ty))
+        || (it->type == 3032 && wu_liq_type(w, tx, ty) == 0)
+        || (it->type == 3032 && wu_shimmer(w, tx, ty))
+        || (it->type == 4872 && wu_lava(w, tx, ty))
+        || (it->type == 5303 && wu_honey(w, tx, ty))
+        || it->type == 5304) {
+        int sponge;
+
         num = wu_liq_type(w, tx, ty);
         num2 = 0;
+        sponge = (it->type == 3032 || it->type == 4872 || it->type == 5303
+                  || it->type == 5304) ? 1 : 0;
         for (i = tx - 1; i <= tx + 1; i++) {
             for (j = ty - 1; j <= ty + 1; j++) {
                 if (!wu_in_array(w, i, j))
@@ -905,26 +1177,28 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
                     num2 += (int32_t)wu_liq(w, i, j);
             }
         }
-        if (wu_liq(w, tx, ty) <= 0 || num2 <= 100)
+        if (wu_liq(w, tx, ty) <= 0 || (num2 <= 100 && !sponge))
             return TR_TICK_OK;
         liquid_type = wu_liq_type(w, tx, ty);
-        if (wu_honey(w, tx, ty) && it->type == 205) {
-            it->stack--;
-            rc = put_item_from_usage(sim, p, 1128, p->selected_item);
-            if (rc != TR_TICK_OK)
-                return rc;
-        } else if (wu_lava(w, tx, ty) && it->type == 205) {
-            it->stack--;
-            rc = put_item_from_usage(sim, p, 207, p->selected_item);
-            if (rc != TR_TICK_OK)
-                return rc;
-        } else {
-            if (wu_shimmer(w, tx, ty) && it->type == 205)
-                return TR_TICK_OK;
-            it->stack--;
-            rc = put_item_from_usage(sim, p, 206, p->selected_item);
-            if (rc != TR_TICK_OK)
-                return rc;
+        if (!sponge) {
+            if (wu_honey(w, tx, ty) && it->type == 205) {
+                it->stack--;
+                rc = put_item_from_usage(sim, p, 1128, p->selected_item);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (wu_lava(w, tx, ty) && it->type == 205) {
+                it->stack--;
+                rc = put_item_from_usage(sim, p, 207, p->selected_item);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else {
+                if (wu_shimmer(w, tx, ty) && it->type == 205)
+                    return TR_TICK_OK;
+                it->stack--;
+                rc = put_item_from_usage(sim, p, 206, p->selected_item);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         /* SoundEngine.PlaySound is culled under Main.dedServ. */
         rc = apply_item_time(p, it);
@@ -980,55 +1254,73 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
     if (wu_nactive(w, tx, ty) && wu_solid(sim, wu_type(w, tx, ty))
         && !wu_solid_top(sim, wu_type(w, tx, ty)) && wu_type(w, tx, ty) != 546)
         return TR_TICK_OK;
-    if (it->type == 207) {
+    if (it->type == 207 || it->type == 4820) {
         if (wu_liq(w, tx, ty) == 0 || wu_liq_type(w, tx, ty) == 1) {
             wu_set_liq_type(w, tx, ty, 1);
             wu_set_liq(w, tx, ty, 255);
             rc = tr_tick_square_tile_frame(sim, tx, ty);
             if (rc != TR_TICK_OK)
                 return rc;
-            it->stack--;
-            rc = put_item_from_usage(sim, p, 205, p->selected_item);
-            if (rc != TR_TICK_OK)
-                return rc;
+            if (it->type != 4820) {
+                it->stack--;
+                rc = put_item_from_usage(sim, p, 205, p->selected_item);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             rc = apply_item_time(p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         return TR_TICK_OK;
     }
-    if (it->type == 206) {
+    if (it->type == 206 || it->type == 3031) {
         if (wu_liq(w, tx, ty) == 0 || wu_liq_type(w, tx, ty) == 0) {
             wu_set_liq_type(w, tx, ty, 0);
             wu_set_liq(w, tx, ty, 255);
             rc = tr_tick_square_tile_frame(sim, tx, ty);
             if (rc != TR_TICK_OK)
                 return rc;
-            it->stack--;
-            rc = put_item_from_usage(sim, p, 205, p->selected_item);
-            if (rc != TR_TICK_OK)
-                return rc;
+            if (it->type != 3031) {
+                it->stack--;
+                rc = put_item_from_usage(sim, p, 205, p->selected_item);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             rc = apply_item_time(p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         return TR_TICK_OK;
     }
-    if (it->type == 1128) {
+    if (it->type == 1128 || it->type == 5302) {
         if (wu_liq(w, tx, ty) == 0 || wu_liq_type(w, tx, ty) == 2) {
             wu_set_liq_type(w, tx, ty, 2);
             wu_set_liq(w, tx, ty, 255);
             rc = tr_tick_square_tile_frame(sim, tx, ty);
             if (rc != TR_TICK_OK)
                 return rc;
-            it->stack--;
-            rc = put_item_from_usage(sim, p, 205, p->selected_item);
-            if (rc != TR_TICK_OK)
-                return rc;
+            if (it->type != 5302) {
+                it->stack--;
+                rc = put_item_from_usage(sim, p, 205, p->selected_item);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             rc = apply_item_time(p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
+        return TR_TICK_OK;
+    }
+    if (it->type == 5364
+        && (wu_liq(w, tx, ty) == 0 || wu_liq_type(w, tx, ty) == 3)) {
+        wu_set_liq_type(w, tx, ty, 3);
+        wu_set_liq(w, tx, ty, 255);
+        rc = tr_tick_square_tile_frame(sim, tx, ty);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
         return TR_TICK_OK;
     }
     return TR_TICK_OK;
@@ -1041,16 +1333,68 @@ static int release_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
     int rc;
 
     /* NPC.ReleaseNPC NPC.cs 61140 / CanReleaseNPCs 61111. netMode 0. */
-    (void)style;
     if (type < 0)
         return TR_TICK_OK;
     if (!tr_npc_can_release_npcs(sim, p->who_am_i))
         return TR_TICK_OK;
-    if (type == 583 || type == 584 || type == 585 || type == 356
-        || type == 148 || type == 614)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ReleaseNPC type %d NPC.cs:61147",
-                                (int)type);
+    if (type == 583 || type == 584 || type == 585) {
+        rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 2.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+            sim->npcs[slot].release_owner = (int16_t)p->who_am_i;
+            rc = tr_npc_target_closest(sim, &sim->npcs[slot], 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            sim->npcs[slot].ai[3] = 0.0f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 356) {
+        rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, (float)style, 0.0f,
+                        255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
+            sim->npcs[slot].release_owner = (int16_t)p->who_am_i;
+        return TR_TICK_OK;
+    }
+    if (type == 148) {
+        int32_t num3;
+
+        num3 = type + tr_rng_next_max(&sim->main_rand, 2, 61164u);
+        rc = tr_npc_new(sim, x, y, num3, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP)
+            sim->npcs[slot].release_owner = (int16_t)p->who_am_i;
+        return TR_TICK_OK;
+    }
+    if (type == 614) {
+        int32_t num2;
+        int32_t st;
+
+        st = style;
+        rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+            return TR_TICK_OK;
+        sim->npcs[slot].release_owner = (int16_t)p->who_am_i;
+        num2 = p->direction;
+        if (st > 2) {
+            st -= 2;
+            sim->npcs[slot].spawned_from_statue = 1;
+            sim->npcs[slot].can_be_replaced_by_other_npcs = 1;
+        }
+        if (st == 1)
+            num2 = 1;
+        if (st == 2)
+            num2 = -1;
+        sim->npcs[slot].direction = num2;
+        sim->npcs[slot].sprite_direction = num2;
+        return TR_TICK_OK;
+    }
     rc = tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1069,16 +1413,20 @@ static int release_critter(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int rc;
 
     /* Player.ItemCheck_ReleaseCritter Player.cs 36649. */
-    if (it->make_npc == 614)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ReleaseCritter 614 Player.cs:36651");
+    if (it->make_npc == 614) {
+        int32_t cx;
+        int32_t by;
+
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        cx = (int32_t)(p->position.x + (float)(p->width / 2));
+        by = (int32_t)(p->position.y + (float)p->height);
+        return release_npc(sim, p, cx, by, it->make_npc, it->place_style);
+    }
     if (!tile_in_item_range(sim, p, it))
         return TR_TICK_OK;
-    mx = (int32_t)((float)sim->world.mouse_x + sim->world.screen_position.x);
-    my = (int32_t)((float)sim->world.mouse_y + sim->world.screen_position.y);
-    if (p->grav_dir == -1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ReleaseCritter gravDir Player.cs:2705");
+    mouse_world(sim, p, &mx, &my);
     i = mx / 16;
     j = my / 16;
     if (!sim->ck)
@@ -1089,6 +1437,555 @@ static int release_critter(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     return release_npc(sim, p, mx, my, it->make_npc, it->place_style);
+}
+
+static int wiring_in_range(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                           const tr_tick_item_t *it)
+{
+    float tx;
+    float ty;
+    float boost;
+    float rx;
+    float ry;
+    float br;
+
+    tx = (float)sim->world.player_tile_target_x;
+    ty = (float)sim->world.player_tile_target_y;
+    boost = (float)it->tile_boost;
+    rx = (float)sim->world.player_tile_range_x;
+    ry = (float)sim->world.player_tile_range_y;
+    br = (float)p->block_range;
+    if (p->position.x / 16.0f - rx - boost - br > tx)
+        return 0;
+    if ((p->position.x + (float)p->width) / 16.0f + rx + boost - 1.0f + br < tx)
+        return 0;
+    if (p->position.y / 16.0f - ry - boost - br > ty)
+        return 0;
+    if ((p->position.y + (float)p->height) / 16.0f + ry + boost - 2.0f + br < ty)
+        return 0;
+    return 1;
+}
+
+static int can_do_wire_here(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+
+    /* Player.CanDoWireStuffHere Player.cs 39202. */
+    if (!sim->ck)
+        return 0;
+    w = &sim->ck->world;
+    if (!wu_in_world(w, x, y, 0))
+        return 0;
+    if (!sim->world.npc_downed_golem_boss && wu_wall(w, x, y) == 87)
+        return 0;
+    return 1;
+}
+
+static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            tr_tick_item_t *it)
+{
+    int32_t tx;
+    int32_t ty;
+    int32_t i;
+    int32_t wire_slot;
+    int rc;
+    tr_world_t *w;
+
+    /* ItemCheck_UseWiringTools Player.cs 39046. */
+    if (it->type != 509 && it->type != 510 && it->type != 849 && it->type != 850
+        && it->type != 851 && it->type != 3612 && it->type != 3620
+        && it->type != 3625)
+        return TR_TICK_OK;
+    if (!wiring_in_range(sim, p, it))
+        return TR_TICK_OK;
+    item_icon_cache_update(sim, p, it->type);
+    tx = sim->world.player_tile_target_x;
+    ty = sim->world.player_tile_target_y;
+    if (!can_do_wire_here(sim, tx, ty) || p->item_animation <= 0
+        || p->item_time != 0 || !p->control_use_item)
+        return TR_TICK_OK;
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    w = wu_w(sim);
+    if (it->type == 509) {
+        wire_slot = -1;
+        for (i = 0; i < 58; i++) {
+            if (p->inventory[i].stack > 0 && p->inventory[i].type == 530) {
+                wire_slot = i;
+                break;
+            }
+        }
+        if (wire_slot >= 0 && !wu_wire_red(w, tx, ty)) {
+            wu_set_wire_red(w, tx, ty, 1);
+            p->inventory[wire_slot].stack--;
+            if (p->inventory[wire_slot].stack <= 0)
+                tr_item_construct_new(&p->inventory[wire_slot]);
+            rc = apply_item_time(p, it);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED UseWiringTools type %d Player.cs:39046",
+                            (int)it->type);
+}
+
+static int use_lawn_mower(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                          tr_tick_item_t *it)
+{
+    int32_t tx;
+    int32_t ty;
+    uint16_t t;
+    uint16_t next;
+    int rc;
+    tr_world_t *w;
+
+    /* ItemCheck_UseLawnMower Player.cs 39213. */
+    if (it->type != 4049)
+        return TR_TICK_OK;
+    if (!wiring_in_range(sim, p, it))
+        return TR_TICK_OK;
+    if (p->item_animation <= 0 || p->item_time != 0 || !p->control_use_item)
+        return TR_TICK_OK;
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    w = wu_w(sim);
+    tx = sim->world.player_tile_target_x;
+    ty = sim->world.player_tile_target_y;
+    /* MowGrassTile Player.cs 17185. Dust on fail:true stays closed. */
+    next = 0;
+    if (wu_in_array(w, tx, ty) && wu_active(w, tx, ty)) {
+        t = wu_type(w, tx, ty);
+        if (t == 2)
+            next = 477;
+        else if (t == 109)
+            next = 492;
+        if (next != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED MowGrassTile dust Player.cs:17202");
+    }
+    rc = apply_item_time(p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return TR_TICK_OK;
+}
+
+static float instrument_pitch(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    float vx;
+    float vy;
+    float dx;
+    float dy;
+    float dist;
+    float denom;
+    double notes;
+
+    vx = p->position.x + (float)p->width * 0.5f;
+    vy = p->position.y + (float)p->height * 0.5f;
+    dx = (float)sim->world.mouse_x + sim->world.screen_position.x - vx;
+    dy = (float)sim->world.mouse_y + sim->world.screen_position.y - vy;
+    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    denom = (float)sim->world.screen_height / 1.0f;
+    dist /= denom / 2.0f;
+    if (dist > 1.0f)
+        dist = 1.0f;
+    dist = dist * 2.0f - 1.0f;
+    if (dist < -1.0f)
+        dist = -1.0f;
+    if (dist > 1.0f)
+        dist = 1.0f;
+    notes = (double)sim->world.player_music_notes;
+    if (notes < 1.0)
+        notes = 6.0;
+    dist = (float)cs_math_round((double)dist * notes);
+    return dist / (float)notes;
+}
+
+static int play_instruments(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            tr_tick_item_t *it)
+{
+    float vx;
+    float vy;
+    float dx;
+    float dy;
+    float dist;
+    float denom;
+    int rc;
+
+    /* ItemCheck_PlayInstruments Player.cs 38846. Headless early-out is
+     * off; Zoom is 1 after the dedicated stub. Writes musicDist. */
+    vx = p->position.x + (float)p->width * 0.5f;
+    vy = p->position.y + (float)p->height * 0.5f;
+    dx = (float)sim->world.mouse_x + sim->world.screen_position.x - vx;
+    dy = (float)sim->world.mouse_y + sim->world.screen_position.y - vy;
+    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    denom = (float)sim->world.screen_height / 1.0f;
+    dist /= denom / 2.0f;
+    if (dist > 1.0f)
+        dist = 1.0f;
+    p->music_dist = dist;
+    if (p->item_animation > 0 && p->item_time == 0
+        && (it->type == 508 || it->type == 507)) {
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.music_pitch = instrument_pitch(sim, p);
+        /* PlaySound / NetMessage are culled under Main.dedServ / netMode 0. */
+    }
+    if (p->item_animation <= 0 || p->mouse_interface)
+        return TR_TICK_OK;
+    if (sim->world.mouse_left && sim->world.mouse_left_release) {
+        if (it->type == 1305) {
+            sim->world.music_pitch = instrument_pitch(sim, p);
+        } else if (it->type == 4057 || it->type == 4372 || it->type == 4715
+                   || it->type == 4673) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED PlayInstruments type %d Player.cs:38891",
+                                    (int)it->type);
+        }
+    }
+    if (it->type == 4715
+        && ((sim->world.mouse_left && sim->world.mouse_left_release)
+            || (p->item_animation == p->item_animation_max
+                && p->item_animation > 0)))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PlayInstruments type 4715 Player.cs:38929");
+    return TR_TICK_OK;
+}
+
+static int use_teleport_rod(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                            tr_tick_item_t *it)
+{
+    tr_tick_vec2_t point;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    int rc;
+
+    /* ItemCheck_UseTeleportRod Player.cs 38011. */
+    if (sim->world.my_player != p->who_am_i)
+        return TR_TICK_OK;
+    if ((it->type != 1326 && it->type != 5335) || p->item_animation <= 0
+        || p->item_time != 0)
+        return TR_TICK_OK;
+    rc = apply_item_time(p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    point.x = (float)sim->world.mouse_x + sim->world.screen_position.x;
+    if (p->grav_dir == 1.0f)
+        point.y = (float)sim->world.mouse_y + sim->world.screen_position.y
+            - (float)p->height;
+    else
+        point.y = sim->world.screen_position.y + (float)sim->world.screen_height
+            - (float)sim->world.mouse_y;
+    point.x -= (float)(p->width / 2);
+    /* LimitPointToPlayerReachableArea Player.cs 37988. */
+    {
+        float cx;
+        float cy;
+        float vx;
+        float vy;
+        float ax;
+        float ay;
+        float scale;
+
+        cx = p->position.x + (float)(p->width / 2);
+        cy = p->position.y + (float)(p->height / 2);
+        vx = point.x - cx;
+        vy = point.y - cy;
+        ax = vx < 0.0f ? -vx : vx;
+        ay = vy < 0.0f ? -vy : vy;
+        scale = 1.0f;
+        if (ax > 960.0f) {
+            float s = 960.0f / ax;
+            if (scale > s)
+                scale = s;
+        }
+        if (ay > 600.0f) {
+            float s = 600.0f / ay;
+            if (scale > s)
+                scale = s;
+        }
+        point.x = cx + vx * scale;
+        point.y = cy + vy * scale;
+    }
+    if (!(point.x > 50.0f)
+        || !(point.x < (float)(sim->world.max_tiles_x * 16 - 50))
+        || !(point.y > 50.0f)
+        || !(point.y < (float)(sim->world.max_tiles_y * 16 - 50)))
+        return TR_TICK_OK;
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    pos.x = point.x;
+    pos.y = point.y;
+    fill_collision_ctx(sim, &ctx);
+    if (tr_collision_solid_collision(&ctx, pos, p->width, p->height)) {
+        store_collision_ctx(sim, &ctx);
+        return TR_TICK_OK;
+    }
+    store_collision_ctx(sim, &ctx);
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED UseTeleportRod Teleport Player.cs:38037");
+}
+
+static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                           tr_tick_item_t *it)
+{
+    int rc;
+
+    /* ItemCheck_UseEventItems Player.cs 36540. Sound/NewText presentation. */
+    if (p->item_time != 0 || p->item_animation <= 0)
+        return TR_TICK_OK;
+    if (it->type == 361) {
+        int32_t n = 0;
+        int32_t i;
+        int32_t cap;
+
+        if (sim->world.invasion_type != 0)
+            return TR_TICK_OK;
+        cap = sim->player_count;
+        if (cap > TR_TICK_SIM_PLAYER_CAP)
+            cap = TR_TICK_SIM_PLAYER_CAP;
+        for (i = 0; i < cap; i++) {
+            if (sim->players[i].active
+                && sim->players[i].consumed_life_crystals >= 5)
+                n++;
+        }
+        if (n <= 0)
+            return TR_TICK_OK;
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sim->world.invasion_type == 0) {
+            sim->world.invasion_delay = 0;
+            return tr_tick_start_invasion(sim, 1);
+        }
+        return TR_TICK_OK;
+    }
+    if (it->type == 2767) {
+        if (!sim->world.day_time || sim->world.eclipse)
+            return TR_TICK_OK;
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.eclipse = 1;
+        return TR_TICK_OK;
+    }
+    if (it->type == 4271) {
+        if (sim->world.day_time || sim->world.blood_moon)
+            return TR_TICK_OK;
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.blood_moon = 1;
+        if (sim->world.moon_phase == 4)
+            sim->world.moon_phase = 5;
+        return TR_TICK_OK;
+    }
+    if (it->type == 602 || it->type == 1315 || it->type == 1844
+        || it->type == 1958 || it->type == 3601)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UseEventItems type %d Player.cs:36540",
+                                (int)it->type);
+    return TR_TICK_OK;
+}
+
+static int use_combat_book(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                           tr_tick_item_t *it)
+{
+    int rc;
+
+    /* ItemCheck_UseCombatBook Player.cs 37888. NewText is presentation. */
+    if (!sim->world.npc_combat_book_was_used && it->type == 4382
+        && p->item_animation > 0 && p->item_time == 0) {
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.npc_combat_book_was_used = 1;
+    }
+    if (!sim->world.npc_combat_book_volume_two_was_used && it->type == 5336
+        && p->item_animation > 0 && p->item_time == 0) {
+        rc = apply_item_time(p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.npc_combat_book_volume_two_was_used = 1;
+    }
+    return TR_TICK_OK;
+}
+
+static int emit_hammush(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                        const tr_tick_item_t *it, int32_t rx, int32_t ry,
+                        int32_t rw, int32_t rh, int32_t damage)
+{
+    int32_t num;
+    int32_t slot;
+    float num2 = 0.0f;
+    float num3 = 0.0f;
+    float num4 = 0.0f;
+    float num5 = 0.0f;
+    float x;
+    float y;
+
+    /* ItemCheck_EmitHammushProjectiles Player.cs 37132. */
+    if (it->type != 787)
+        return TR_TICK_OK;
+    num = p->item_animation_max;
+    if (p->item_animation != (int32_t)((double)num * 0.1)
+        && p->item_animation != (int32_t)((double)num * 0.3)
+        && p->item_animation != (int32_t)((double)num * 0.5)
+        && p->item_animation != (int32_t)((double)num * 0.7)
+        && p->item_animation != (int32_t)((double)num * 0.9))
+        return TR_TICK_OK;
+    if (p->item_animation == (int32_t)((double)num * 0.9))
+        num2 = -7.0f;
+    if (p->item_animation == (int32_t)((double)num * 0.7)) {
+        num2 = -6.0f;
+        num3 = 2.0f;
+    }
+    if (p->item_animation == (int32_t)((double)num * 0.5)) {
+        num2 = -4.0f;
+        num3 = 4.0f;
+    }
+    if (p->item_animation == (int32_t)((double)num * 0.3)) {
+        num2 = -2.0f;
+        num3 = 6.0f;
+    }
+    if (p->item_animation == (int32_t)((double)num * 0.1))
+        num3 = 7.0f;
+    if (p->item_animation == (int32_t)((double)num * 0.7))
+        num5 = 26.0f;
+    if (p->item_animation == (int32_t)((double)num * 0.3)) {
+        num5 -= 4.0f;
+        num4 -= 20.0f;
+    }
+    if (p->item_animation == (int32_t)((double)num * 0.1))
+        num4 += 6.0f;
+    if (p->direction == -1) {
+        if (p->item_animation == (int32_t)((double)num * 0.9))
+            num5 -= 8.0f;
+        if (p->item_animation == (int32_t)((double)num * 0.7))
+            num5 -= 6.0f;
+    }
+    num2 *= 1.5f;
+    num3 *= 1.5f;
+    num5 *= (float)p->direction;
+    num4 *= p->grav_dir;
+    x = (float)(rx + rw / 2) + num5;
+    y = (float)(ry + rh / 2) + num4;
+    if (!tr_projectile_new_supported_type(131))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED EmitHammush NewProjectile 131 Player.cs:37189");
+    return tr_projectile_new(sim, x, y, (float)p->direction * num3,
+                             num2 * p->grav_dir, 131, damage / 2, 0.0f,
+                             p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+}
+
+static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                  tr_tick_item_t *it, int c_shoot)
+{
+    int32_t mx;
+    int32_t my;
+    int32_t i;
+    int32_t best;
+    int32_t n;
+    float best_d;
+    float d;
+    int rc;
+
+    /* ItemCheck_MinionAltFeatureUse Player.cs 41124. */
+    if (!(it->shoot > 0 && tr_proj_sets_minion_targetting_feature(it->shoot)
+          && p->alt_function_use == 2 && c_shoot && p->item_time == 0))
+        return TR_TICK_OK;
+    rc = apply_item_time(p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    mouse_world(sim, p, &mx, &my);
+    best = -1;
+    best_d = 0.0f;
+    n = sim->npc_count;
+    if (n > TR_NPC_SLOTS)
+        n = TR_NPC_SLOTS;
+    for (i = 0; i < n; i++) {
+        const tr_tick_npc_t *npc = &sim->npcs[i];
+        int32_t left;
+        int32_t top;
+        int32_t right;
+        int32_t bottom;
+        float px;
+        float py;
+
+        if (!npc->active || !npc->chaseable || npc->life_max <= 5)
+            continue;
+        if (npc->dont_take_damage || npc->friendly || npc->immortal)
+            continue;
+        left = (int32_t)npc->position.x;
+        top = (int32_t)npc->position.y;
+        right = left + npc->width;
+        bottom = top + npc->height;
+        px = (float)mx;
+        py = (float)my;
+        if (px < (float)left)
+            d = (float)left - px;
+        else if (px > (float)right)
+            d = px - (float)right;
+        else
+            d = 0.0f;
+        {
+            float dy;
+
+            if (py < (float)top)
+                dy = (float)top - py;
+            else if (py > (float)bottom)
+                dy = py - (float)bottom;
+            else
+                dy = 0.0f;
+            d = (float)sqrt((double)d * (double)d + (double)dy * (double)dy);
+        }
+        if (best == -1 || d < best_d) {
+            best = i;
+            best_d = d;
+        }
+    }
+    /* MinionNPCTargetAim Player.cs 47415. */
+    if (p->minion_attack_target_npc == best)
+        p->minion_attack_target_npc = -1;
+    else
+        p->minion_attack_target_npc = best;
+    return TR_TICK_OK;
+}
+
+static int turret_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                  tr_tick_item_t *it, int c_shoot)
+{
+    int32_t i;
+    int32_t n;
+    int rc;
+
+    /* ItemCheck_TurretAltFeatureUse Player.cs 41135. */
+    if (!(it->shoot > 0 && tr_proj_sets_turret_feature(it->shoot)
+          && p->alt_function_use == 2 && c_shoot && p->item_time == 0))
+        return TR_TICK_OK;
+    rc = apply_item_time(p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    n = sim->projectile_count;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP)
+        n = TR_TICK_SIM_PROJECTILE_CAP;
+    for (i = 0; i < n && i < 1000; i++) {
+        tr_tick_projectile_t *proj = &sim->projectiles[i];
+
+        if (proj->active && proj->owner == sim->world.my_player
+            && tr_proj_sets_turret_feature(proj->type)) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1133,23 +2030,19 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
                  && p->item_animation > 0))
             flag = 0;
     }
-    if (it->type == 5451)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED OwnerOnly type %d Player.cs:36256",
-                                (int)it->type);
+    if (it->type == 5451 && p->owned_projectile_counts[1020] > 0)
+        flag = 0;
     if (!tr_item_defaults_use_limit_per_animation_is_null((uint32_t)it->type)) {
         /* ItemUsesThisAnimation restores 0. Player.cs 36283. */
         if (0 >= tr_item_defaults_use_limit_per_animation((uint32_t)it->type))
             flag = 0;
     }
-    if (it->shoot > 0 && tr_proj_sets_minion_targetting_feature(it->shoot)
-        && p->alt_function_use == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MinionAltFeatureUse Player.cs:41124");
-    if (it->shoot > 0 && tr_proj_sets_turret_feature(it->shoot)
-        && p->alt_function_use == 2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TurretAltFeatureUse Player.cs:41135");
+    rc = turret_alt_feature_use(sim, p, it, flag);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = minion_alt_feature_use(sim, p, it, flag);
+    if (rc != TR_TICK_OK)
+        return rc;
     {
         int flag2 = (p->item_animation > 0 && p->item_time == 0 && flag) ? 1 : 0;
         if (it->shoots_every_use)
@@ -1163,48 +2056,15 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (p->who_am_i != sim->world.my_player)
         return TR_TICK_OK;
-    if (it->type == 509 || it->type == 510 || it->type == 849 || it->type == 850
-        || it->type == 851 || it->type == 3612 || it->type == 3620
-        || it->type == 3625)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseWiringTools Player.cs:39046");
-    if (it->type == 4049)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseLawnMower Player.cs:39213");
-    /* ItemCheck_PlayInstruments Player.cs 38846. Headless early-out is
-     * off; Zoom is 1 after the dedicated stub. Writes musicDist. */
-    {
-        float vx;
-        float vy;
-        float dx;
-        float dy;
-        float dist;
-        float denom;
-
-        vx = p->position.x + (float)p->width * 0.5f;
-        vy = p->position.y + (float)p->height * 0.5f;
-        dx = (float)sim->world.mouse_x + sim->world.screen_position.x - vx;
-        dy = (float)sim->world.mouse_y + sim->world.screen_position.y - vy;
-        dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
-        denom = (float)sim->world.screen_height / 1.0f;
-        dist /= denom / 2.0f;
-        if (dist > 1.0f)
-            dist = 1.0f;
-        p->music_dist = dist;
-        if (p->item_animation > 0 && p->item_time == 0
-            && (it->type == 508 || it->type == 507))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PlayInstruments harp Player.cs:38860");
-        /* Player.cs 38888-38913. Sound path only if mouseLeft && mouseLeftRelease. */
-        if (p->item_animation > 0 && !p->mouse_interface
-            && sim->world.mouse_left && sim->world.mouse_left_release) {
-            if (it->type == 1305 || it->type == 4057 || it->type == 4372
-                || it->type == 4715 || it->type == 4673)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED PlayInstruments type %d Player.cs:38891",
-                                        (int)it->type);
-        }
-    }
+    rc = use_wiring_tools(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = use_lawn_mower(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = play_instruments(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
     if ((it->type >= 205 && it->type <= 207) || it->type == 1128
         || it->type == 3031 || it->type == 3032 || it->type == 4820
         || it->type == 4872 || it->type == 5302 || it->type == 5303
@@ -1227,24 +2087,23 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (it->type == 1326 || it->type == 5335)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseTeleportRod Player.cs:38011");
+    rc = use_teleport_rod(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (it->type == 29 || it->type == 109 || it->type == 1291) {
         rc = tr_player_item_check_use_life_mana_crystals(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (it->type == 361 || it->type == 602 || it->type == 1315 || it->type == 1844
-        || it->type == 1958 || it->type == 2767 || it->type == 4271)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseEventItems Player.cs:36540");
+    rc = use_event_items(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = tr_player_item_check_use_boss_spawners(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
-    if (it->type == 4382 || it->type == 5336)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UseCombatBook Player.cs:37888");
+    rc = use_combat_book(sim, p, it);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* PlaceThing Player.cs 32716. Dirt/torch/wall live in item_place.c. */
     rc = tr_player_place_thing(sim, p);
     if (rc != TR_TICK_OK)
@@ -1299,9 +2158,9 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (p->hostile)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED MeleeHitPVP Player.cs:36671");
-        if (it->type == 787)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED EmitHammush Player.cs:37132");
+        rc = emit_hammush(sim, p, it, rx, ry, rw, rh, weapon_damage);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     (void)flag;
     return TR_TICK_OK;
@@ -1402,20 +2261,41 @@ static int emit_mouth_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int rc;
     const double pi = 3.14159265358979323846;
 
-    if (p->mount.active)
+    if (p->mount.active && p->mount.type == 52)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED mouth particles mount Player.cs:36404");
     if (p->full_rotation != 0.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED mouth particles fullRotation Player.cs:2889");
-    if (p->sleeping.is_sleeping || p->sitting.is_sitting)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mouth particles sit/sleep Player.cs:2944");
-    /* MouthPosition: MountedCenter + (direction*8, gravDir*-4). Player.cs:2892.
-     * MountedCenter Player.cs:2306. fullRotation 0 keeps RotatedRelativePoint
-     * as the identity. */
-    mouth.x = p->position.x + (float)(p->width / 2) + (float)p->direction * 8.0f;
-    mouth.y = p->position.y + 21.0f + p->grav_dir * -4.0f;
+    /* MouthPosition Player.cs 2884. Wolf (type 52) has a MouthPosition
+     * delegate; other mounts fall through. MountedCenter Player.cs 2306.
+     * RotatedRelativePoint identity when fullRotation 0. */
+    {
+        float hitbox;
+
+        hitbox = 0.0f;
+        if (p->mount.active)
+            hitbox = (float)tr_mount_player_offset_hitbox(p);
+        else if (p->portable_stool_info.is_in_use)
+            hitbox = (float)(p->portable_stool_info.height_boost
+                             - p->portable_stool_info.visual_y_offset);
+        mouth.x = p->position.x + (float)(p->width / 2)
+            + (float)p->direction * 8.0f;
+        mouth.y = p->position.y + 21.0f + hitbox + p->grav_dir * -4.0f;
+        if (p->sleeping.is_sleeping) {
+            mouth.x += p->sleeping.visual_offset_of_bed_base.x
+                * (float)p->direction;
+            mouth.y += p->sleeping.visual_offset_of_bed_base.y * p->grav_dir
+                + (float)p->sleeping.sleeping_index * p->grav_dir * -4.0f;
+        }
+        if (p->sitting.is_sitting) {
+            mouth.x += (float)(p->sitting.sitting_index * p->direction * 8)
+                + p->sitting.offset_for_seat.x * (float)p->direction;
+            mouth.y += (float)p->sitting.sitting_index * p->grav_dir * -4.0f
+                + -4.0f + p->sitting.offset_for_seat.y
+                + p->sitting.offset_for_seat.y * p->grav_dir;
+        }
+    }
     /* NextVector2Square Utils.cs:760. NextFloatDirection Utils.cs:755. */
     nd0 = tr_rng_next_double(&sim->main_rand, square_site);
     nd1 = tr_rng_next_double(&sim->main_rand, square_site);
@@ -1475,6 +2355,8 @@ static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (it->type == TR_ITEM_COOKED_FISH)
         ncolors = 3;
+    else if (food_particle_colors(it->type, &ncolors))
+        ;
     else if (tr_item_sets_is_food(it->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED EmitFoodParticles type %d Player.cs:36397",
@@ -1486,6 +2368,53 @@ static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return emit_mouth_particles(sim, p, ncolors, 0, TR_PLAYER_FOOD_SQUARE_SITE,
                                 TR_PLAYER_FOOD_DIR_SITE, TR_PLAYER_FOOD_COLOR_SITE,
                                 TR_PLAYER_FOOD_SCALE_SITE);
+}
+
+static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                    const tr_tick_item_t *it)
+{
+    int32_t i;
+    int32_t n;
+    int rc;
+    uint32_t bits;
+    float needed;
+    float num = 0.0f;
+
+    /* Player.FreeUpPetsAndMinions Player.cs 42452. */
+    n = sim->projectile_count;
+    if (n > TR_TICK_SIM_PROJECTILE_CAP)
+        n = TR_TICK_SIM_PROJECTILE_CAP;
+    if (n > 1000)
+        n = 1000;
+    if (tr_proj_sets_minion_sacrificable(it->shoot)) {
+        bits = tr_item_sets_staff_minion_slots_required_bits(it->type);
+        memcpy(&needed, &bits, sizeof(needed));
+        for (i = 0; i < n; i++) {
+            if (sim->projectiles[i].active
+                && sim->projectiles[i].owner == p->who_am_i
+                && sim->projectiles[i].minion)
+                num += sim->projectiles[i].minion_slots;
+        }
+        if (num > 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED FreeUpPetsAndMinions sacrifice Player.cs:42474");
+        (void)needed;
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < n; i++) {
+        tr_tick_projectile_t *proj = &sim->projectiles[i];
+
+        if (!proj->active || proj->owner != p->who_am_i)
+            continue;
+        if (proj->type == it->shoot
+            || (it->shoot == 72 && (proj->type == 86 || proj->type == 87))
+            || (it->type == 5131 && (proj->type == 881 || proj->type == 934))) {
+            rc = tr_projectile_kill(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -1564,9 +2493,35 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->item_time == 0 && p->who_am_i == sim->world.my_player
             && !p->just_dropped_an_item) {
             if (item->type == 65 || item->type == 724 || item->type == 989
-                || item->type == 1226)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED EmitMaxManaEffect Player.cs:35762");
+                || item->type == 1226) {
+                int32_t ei;
+                tr_ck_value_t *slot = NULL;
+                tr_tick_vec2_t dpos;
+                int erc;
+
+                /* EmitMaxManaEffect Player.cs 35762. Sound is culled. */
+                dpos.x = p->position.x;
+                dpos.y = p->position.y;
+                for (ei = 0; ei < 5; ei++) {
+                    (void)tr_rng_next_range(&sim->main_rand, 20, 26, 35757u);
+                    if (dust_on_screen(sim, dpos))
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "UNIMPLEMENTED EmitMaxManaEffect Dust Player.cs:35762");
+                    erc = dust_dummy_slot(sim, &slot);
+                    if (erc != TR_TICK_OK)
+                        return erc;
+                    dust_write_bool(slot, "noLight", 1);
+                    dust_write_bool(slot, "noGravity", 1);
+                    {
+                        tr_ck_value_t *vel = ck_obj_field(slot, "velocity");
+
+                        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+                            vel->u.vec2.x *= 0.5f;
+                            vel->u.vec2.y *= 0.5f;
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -1582,16 +2537,150 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->selected_item != 58) {
             if (p->mouse_interface)
                 p->control_torch = 0;
-            if (p->control_torch && p->item_animation == 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED SmartSelectLookup controlTorch Player.cs:14812");
-            /* DpadRadial.SelectedItem / CircularRadial.SelectedItem are -1. */
-            if (p->non_torch > -1 && p->item_animation == 0) {
+            if (p->control_torch && p->item_animation == 0) {
+                int32_t tX;
+                int32_t tY;
+                int32_t tool_strategy;
+                int wet_tile;
+                int32_t si;
+                int32_t pick_range = -10;
+                int32_t axe_range = -10;
+                int32_t hammer_range = -10;
+                int32_t cannon_range = -10;
+                int32_t extract_range = -10;
+                int32_t scraper_range = -10;
+                int32_t num = 0;
+                int32_t num2 = 0;
+                int flag_s = 0;
+                const tr_world_t *w;
+
+                /* SmartSelectLookup Player.cs 14812 / GetToolStrategy 15034. */
+                tX = (int32_t)(((float)sim->world.mouse_x
+                                + sim->world.screen_position.x) / 16.0f);
+                tY = (int32_t)(((float)sim->world.mouse_y
+                                + sim->world.screen_position.y) / 16.0f);
+                if (p->grav_dir == -1.0f)
+                    tY = (int32_t)((sim->world.screen_position.y
+                                    + (float)sim->world.screen_height
+                                    - (float)sim->world.mouse_y) / 16.0f);
+                if (p->position.x / 16.0f >= (float)tX)
+                    num = (int32_t)(p->position.x / 16.0f) - tX;
+                if ((p->position.x + (float)p->width) / 16.0f <= (float)tX)
+                    num = tX - (int32_t)((p->position.x + (float)p->width)
+                                         / 16.0f);
+                if (p->position.y / 16.0f >= (float)tY)
+                    num2 = (int32_t)(p->position.y / 16.0f) - tY;
+                if ((p->position.y + (float)p->height) / 16.0f <= (float)tY)
+                    num2 = tY - (int32_t)((p->position.y + (float)p->height)
+                                          / 16.0f);
+                for (si = 0; si < 50; si++) {
+                    if (p->inventory[si].pick > 0 && pick_range == -10)
+                        pick_range = p->inventory[si].tile_boost;
+                    if (p->inventory[si].axe > 0 && axe_range == -10)
+                        axe_range = p->inventory[si].tile_boost;
+                    if (p->inventory[si].hammer > 0 && hammer_range == -10)
+                        hammer_range = p->inventory[si].tile_boost;
+                    if ((p->inventory[si].type == 929
+                         || p->inventory[si].type == 1338
+                         || p->inventory[si].type == 1345)
+                        && cannon_range == -10)
+                        cannon_range = p->inventory[si].tile_boost;
+                    if (tr_item_sets_is_paint_scraper(p->inventory[si].type)
+                        && scraper_range == -10)
+                        scraper_range = p->inventory[si].tile_boost;
+                    if (tr_item_sets_extractinator_mode(p->inventory[si].type)
+                        != -1 && extract_range == -10)
+                        extract_range = p->inventory[si].tile_boost;
+                }
+                tool_strategy = 0;
+                wet_tile = 0;
+                w = sim->ck ? &sim->ck->world : NULL;
+                if (w && wu_in_array(w, tX, tY))
+                    wet_tile = wu_liq(w, tX, tY) > 0 ? 1 : 0;
+                if (w && wu_in_array(w, tX, tY) && wu_active(w, tX, tY)) {
+                    int32_t tt = (int32_t)wu_type(w, tX, tY);
+
+                    if ((tt == 219 || tt == 642)
+                        && num <= extract_range + sim->world.player_tile_range_x
+                        && num2 <= extract_range + sim->world.player_tile_range_y) {
+                        tool_strategy = 7;
+                        flag_s = 1;
+                    } else if (tt == 209
+                               && num <= cannon_range + sim->world.player_tile_range_x
+                               && num2 <= cannon_range + sim->world.player_tile_range_y) {
+                        tool_strategy = 6;
+                        flag_s = 1;
+                    } else if (tr_tile_sets_main_tile_hammer(tt)
+                               && num <= hammer_range + sim->world.player_tile_range_x
+                               && num2 <= hammer_range + sim->world.player_tile_range_y) {
+                        tool_strategy = 1;
+                        flag_s = 1;
+                    } else if (tr_tile_sets_main_tile_axe(tt)
+                               && num <= axe_range + sim->world.player_tile_range_x
+                               && num2 <= axe_range + sim->world.player_tile_range_y) {
+                        tool_strategy = 2;
+                        flag_s = 1;
+                    } else if (tt == 184
+                               && num <= scraper_range + sim->world.player_tile_range_x
+                               && num2 <= scraper_range + sim->world.player_tile_range_y) {
+                        tool_strategy = 8;
+                        flag_s = 1;
+                    } else if (num <= pick_range + sim->world.player_tile_range_x
+                               && num2 <= pick_range + sim->world.player_tile_range_y) {
+                        tool_strategy = 3;
+                        flag_s = 1;
+                    }
+                } else if (wet_tile && p->wet) {
+                    tool_strategy = 4;
+                    flag_s = 1;
+                }
+                if (!flag_s && p->wet)
+                    tool_strategy = 4;
+                if (tool_strategy == 0 || tool_strategy == 4) {
+                    float dx;
+                    float dy;
+                    float d;
+
+                    dx = (float)sim->world.mouse_x + sim->world.screen_position.x
+                        - (p->position.x + (float)(p->width / 2));
+                    if (dx < 0.0f)
+                        dx = -dx;
+                    dy = (float)sim->world.mouse_y + sim->world.screen_position.y
+                        - (p->position.y + (float)(p->height / 2));
+                    if (dy < 0.0f)
+                        dy = -dy;
+                    dy *= 1.3f;
+                    d = (float)sqrt((double)dx * (double)dx
+                                    + (double)dy * (double)dy);
+                    if (d > 200.0f)
+                        tool_strategy = 5;
+                }
+                if (tool_strategy != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED SmartSelectLookup strategy %d Player.cs:14812",
+                                            (int)tool_strategy);
+                for (si = 0; si < 50; si++) {
+                    if (tr_item_sets_torches(p->inventory[si].type)) {
+                        if (p->non_torch == -1)
+                            p->non_torch = p->selected_item;
+                        p->selected_item = si;
+                        break;
+                    }
+                    if (tr_item_sets_glowsticks(p->inventory[si].type)) {
+                        if (p->non_torch == -1)
+                            p->non_torch = p->selected_item;
+                        p->selected_item = si;
+                    }
+                }
+                p->last_smart_cursor_tool_strategy = tool_strategy;
+            } else if (p->non_torch > -1 && p->item_animation == 0) {
+                /* DpadRadial / CircularRadial SelectedItem are -1. Player.cs 14833. */
                 p->selected_item = p->non_torch;
                 p->non_torch = -1;
             }
         }
         if (p->selected_item != old_select) {
+            item = &p->inventory[p->selected_item];
             p->release_use_item = 1;
             p->item_time = 0;
             p->item_time_max = 0;
@@ -1600,12 +2689,22 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->mount.active) {
         /* ItemCheck_HandleMount Player.cs 43294. UseAbility is empty.
          * Type 8 is the Unicorn. Other types return. */
-        if (p->who_am_i == sim->world.my_player && p->grav_dir == -1.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ItemCheck_HandleMount dismount Player.cs:43301");
-        if (p->mount.type == 8)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ItemCheck_HandleMount type 8 Player.cs:43304");
+        if (p->who_am_i == sim->world.my_player && p->grav_dir == -1.0f) {
+            rc = tr_mount_dismount(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        } else if (p->mount.type == 8) {
+            p->no_items = 1;
+            if (p->control_use_item || p->control_use_tile) {
+                p->channel = 1;
+                memset(&p->channel_shot_cache, 0, sizeof(p->channel_shot_cache));
+                if (p->release_use_item && p->release_use_tile)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED ItemCheck_HandleMount type 8 UseAbility Player.cs:43311");
+                p->release_use_item = 0;
+                p->release_use_tile = 0;
+            }
+        }
     }
     weapon_damage = get_weapon_damage(item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
@@ -1628,29 +2727,23 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->item_time = p->reuse_delay;
         p->reuse_delay = 0;
     }
-    /* UpdatePlacementPreview Player.cs 36201. Dirt 0 and torch 4 skip. */
+    /* UpdatePlacementPreview Player.cs 36201. TileObject.CanPlace onlyCheck
+     * is a no-op for tiles without TileObjectData.CustomPlace. */
     if (p->who_am_i == sim->world.my_player && p->item_animation == 0) {
-        if (item->create_tile != 0 && item->create_tile != 4
-            && item->create_tile >= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdatePlacementPreview Player.cs:36201");
+        if (item->create_tile >= 0 && item->create_tile != 0
+            && item->create_tile != 4) {
+            /* CustomPlace is false for simple tiles; CanPlace is skipped. */
+            (void)item->create_tile;
+        }
     }
     if (p->item_animation == 0 && p->alt_function_use == 2)
         p->alt_function_use = 0;
-    {
-        int32_t ht = item->type;
-        int golf_club = 0;
-
-        /* GolfHelper.IsPlayerHoldingClub GolfHelper.cs:286. */
-        if (ht == 4039 || (ht >= 4092 && ht <= 4094)
-            || (ht >= 4587 && ht <= 4598))
-            golf_club = 1;
-        if (p->grav_dir == -1.0f && golf_club)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED golf club gravDir Player.cs:35685");
-    }
+    /* GolfHelper.IsPlayerHoldingClub GolfHelper.cs:286. gravDir -1 skips use. */
     if (p->control_use_item && p->release_use_item && p->item_animation == 0
-        && item->use_style != 0) {
+        && item->use_style != 0
+        && !(p->grav_dir == -1.0f && (item->type == 4039
+                                      || (item->type >= 4092 && item->type <= 4094)
+                                      || (item->type >= 4587 && item->type <= 4598)))) {
         if (p->alt_function_use == 1)
             p->alt_function_use = 2;
         if (item->shoot == 0)
@@ -1664,26 +2757,43 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 return rc;
         }
         if (item->mana > 0 && can_use && p->who_am_i == sim->world.my_player
-            && item->buff_type != 0 && item->buff_time != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED item mana buff Player.cs:35699");
-        if (item->shoot > 0
-            && tr_proj_sets_minion_targetting_feature(item->shoot)
-            && p->alt_function_use == 2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED minion targeting Player.cs:35702");
-        rc = tr_player_item_apply_pet_buffs(sim, p, item);
-        if (rc != TR_TICK_OK)
-            return rc;
+            && item->buff_type != 0 && item->buff_time != 0) {
+            rc = tr_player_item_add_buff(sim, p, item->buff_type,
+                                         item->buff_time);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!(item->shoot > 0
+              && tr_proj_sets_minion_targetting_feature(item->shoot)
+              && p->alt_function_use == 2)) {
+            rc = tr_player_item_apply_pet_buffs(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (p->who_am_i == sim->world.my_player && p->grav_dir == 1.0f
-            && item->mount_type != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED mount.SetMount Player.cs:35706");
-        if (item->shoot >= 0
+            && item->mount_type != -1) {
+            int can_mount = 0;
+
+            rc = tr_mount_can_mount(sim, p, item->mount_type, &can_mount);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (can_mount) {
+                rc = tr_mount_set(sim, p, item->mount_type, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (!(item->shoot > 0
+              && tr_proj_sets_minion_targetting_feature(item->shoot)
+              && p->alt_function_use == 2)
+            && can_use && p->who_am_i == sim->world.my_player
+            && item->shoot >= 0
             && (tr_proj_sets_light_pet(item->shoot)
-                || tr_proj_sets_main_proj_pet(item->shoot)))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED FreeUpPetsAndMinions Player.cs:35709");
+                || tr_proj_sets_main_proj_pet(item->shoot))) {
+            rc = free_up_pets_and_minions(sim, p, item);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (can_use) {
             rc = start_actual_use(sim, p, item);
             if (rc != TR_TICK_OK)
@@ -1717,8 +2827,18 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (p->is_petting_animal) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyHoldStyle petting Player.cs:41487");
+        int32_t stretch;
+        float num2;
+        const float pi = 3.14159265358979323846f;
+
+        /* ItemCheck_ApplyHoldStyle_Inner Player.cs 41487. */
+        stretch = 3;
+        if ((p->misc_counter % 14) / 7 == 1)
+            stretch = 0;
+        num2 = p->is_the_animal_being_pet_small ? 0.2f : 0.3f;
+        p->composite_back_arm.enabled = 1;
+        p->composite_back_arm.stretch = stretch;
+        p->composite_back_arm.rotation = pi * -2.0f * num2 * (float)p->direction;
     } else if (item2->hold_style != 0) {
         int frc = tr_player_fishing_apply_hold_style(sim, p, item2, mount_offset);
         if (frc != TR_TICK_OK)
@@ -1737,9 +2857,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = owner_only_code(sim, p, item, weapon_damage);
         if (rc != TR_TICK_OK)
             return rc;
-        if (item->hair_dye >= 0 && p->item_time == 0 && p->item_animation > 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED hairDye Player.cs:35789");
+        if (item->hair_dye >= 0 && p->item_time == 0 && p->item_animation > 0) {
+            tr_player_item_apply_item_time(item, p);
+            if (p->who_am_i == sim->world.my_player)
+                p->hair_dye = item->hair_dye;
+        }
         if ((item->heal_life > 0 || item->heal_mana > 0)
             && p->item_time == 0 && p->item_animation > 0) {
             rc = tr_player_item_apply_life_and_or_mana(sim, p, item);
@@ -1771,10 +2893,21 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 || (!item_is_air(item)
                     && item_not_same(item, &p->last_visualized_selected_item)))
                 p->last_visualized_selected_item = *item;
-            if (p->item_time_max != 0 && p->item_time == p->item_time_max
-                && item->tile_wand > 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED tileWand consume Player.cs:36127");
+            if (!p->dont_consume_wand && p->item_time_max != 0
+                && p->item_time == p->item_time_max && item->tile_wand > 0) {
+                int32_t wi;
+                int32_t wand = item->tile_wand;
+
+                for (wi = 0; wi < 58; wi++) {
+                    if (wand == p->inventory[wi].type
+                        && p->inventory[wi].stack > 0) {
+                        p->inventory[wi].stack--;
+                        if (p->inventory[wi].stack <= 0)
+                            tr_item_construct_new(&p->inventory[wi]);
+                        break;
+                    }
+                }
+            }
             rc = tr_player_item_consume_stack(sim, p, item);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -1784,8 +2917,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (item->stack <= 0 && p->item_animation == 0)
             tr_item_construct_new(item);
         if (p->selected_item == 58 && p->item_animation != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED mouseItem clone Player.cs:36188");
+            sim->world.mouse_item = *item;
     }
     if (p->item_animation == 0)
         p->just_dropped_an_item = 0;
