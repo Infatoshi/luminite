@@ -60,6 +60,54 @@ static int vec2_nonzero(tr_tick_vec2_t v)
     return v.x != 0.0f || v.y != 0.0f;
 }
 
+static float vec2_length(tr_tick_vec2_t v)
+{
+    /* FNA Vector2.Length. Vector2.cs 181-184. */
+    return (float)sqrt((double)(v.x * v.x + v.y * v.y));
+}
+
+static void vec2_normalize(tr_tick_vec2_t *v)
+{
+    /* FNA Vector2.Normalize. Vector2.cs 198-203. */
+    float val = 1.0f / (float)sqrt((double)(v->x * v->x + v->y * v->y));
+
+    v->x *= val;
+    v->y *= val;
+}
+
+static int dust_rect_on_screen(const tr_tick_sim_t *sim, float x, float y)
+{
+    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
+    int32_t num;
+    int32_t rx;
+    int32_t ry;
+    int32_t rw;
+    int32_t rh;
+    int32_t vx;
+    int32_t vy;
+
+    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
+    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
+    rw = sim->world.screen_width + num * 2;
+    rh = sim->world.screen_height + num * 2;
+    vx = tr_f32_to_i32(x);
+    vy = tr_f32_to_i32(y);
+    return vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10;
+}
+
+static int dust_newdust_culled(const tr_tick_sim_t *sim, float x, float y)
+{
+    /* Dust.NewDust Dust.cs 144-165. netMode 2 / paused / gen / off-screen
+     * return 6000 before the spawn RNG. Argument Next still runs. */
+    if (sim->world.game_menu || sim->world.game_paused
+        || sim->world.world_gen_gen || sim->world.net_mode == 2)
+        return 1;
+    if (dust_rect_on_screen(sim, x, y))
+        return 0;
+    return 1;
+}
+
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target)
 {
     float distance = 0.0f;
@@ -96,15 +144,61 @@ int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_targe
         }
         if (pl->tank_pet >= 0 && !(npc->type >= 0 && npc->type < 688
                                    && pl->npc_type_no_aggro[npc->type])) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented tankPet TargetClosest NPC.cs 59061");
+            /* TryTrackingTarget tankPet. NPC.cs 59061-59066. */
+            int32_t tank_pet = pl->tank_pet;
+            tr_tick_projectile_t *proj;
+            float num2;
+            float pcx;
+            float pcy;
+            float ncx;
+            float ncy;
+            tr_collision_query_t cq;
+            int hit;
+
+            if (tank_pet < 0 || tank_pet >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "tankPet slot NPC.cs 59062");
+            proj = &sim->projectiles[tank_pet];
+            pcx = proj->position.x + (float)(proj->width / 2);
+            pcy = proj->position.y + (float)(proj->height / 2);
+            num2 = fabsf(pcx - npc->position.x + (float)(npc->width / 2))
+                + fabsf(pcy - npc->position.y + (float)(npc->height / 2));
+            num2 -= 200.0f;
+            ncx = npc->position.x + (float)(npc->width / 2);
+            ncy = npc->position.y + (float)(npc->height / 2);
+            if (!sim->ck)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "tankPet CanHit has no world NPC.cs 59065");
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            hit = tr_collision_can_hit(&cq, ncx, ncy, 1, 1, pcx, pcy, 1, 1);
+            if (num2 < distance && num2 < 200.0f && hit)
+                tank_target = tank_pet;
         }
     }
     (void)real_dist;
     if (tank_target >= 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented tankTarget SetTargetTrackingValues NPC.cs 59072");
-    }
+        /* SetTargetTrackingValues tankTarget. NPC.cs 59072-59080. */
+        tr_tick_projectile_t *proj;
+
+        if (tank_target >= TR_TICK_SIM_PROJECTILE_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "tankTarget slot NPC.cs 59073");
+        proj = &sim->projectiles[tank_target];
+        npc->target_rect.x = tr_f32_to_i32(proj->position.x);
+        npc->target_rect.y = tr_f32_to_i32(proj->position.y);
+        npc->target_rect.w = proj->width;
+        npc->target_rect.h = proj->height;
+        npc->direction = 1;
+        if ((float)(npc->target_rect.x + npc->target_rect.w / 2)
+            < npc->position.x + (float)(npc->width / 2))
+            npc->direction = -1;
+        npc->direction_y = 1;
+        if ((float)(npc->target_rect.y + npc->target_rect.h / 2)
+            < npc->position.y + (float)(npc->height / 2))
+            npc->direction_y = -1;
+    } else {
     if (npc->target < 0 || npc->target >= 255)
         npc->target = 0;
     {
@@ -138,6 +232,7 @@ int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_targe
                     npc->direction_y = -1;
             }
         }
+    }
     }
     if (npc->confused)
         npc->direction *= -1;
@@ -528,6 +623,117 @@ static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scal
     if (f && f->kind == TR_CK_KIND_VEC2) {
         f->u.vec2.x *= vx_scale;
         f->u.vec2.y *= vy_scale;
+    }
+    return TR_TICK_OK;
+}
+
+static int dust_dummy_scale_nogravity(tr_tick_sim_t *sim, float scale)
+{
+    tr_ck_value_t *f;
+    tr_ck_value_t *dusts;
+    tr_ck_value_t *slot;
+    int sec;
+
+    /* Culled Dust.NewDustDirect still writes Main.dust[6000]. NPC.cs 73628-73631. */
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
+    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+    if (!dusts)
+        return TR_TICK_OK;
+    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
+    if (dusts->n < 6001 || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
+    slot = &dusts->u.seq.items[6000];
+    f = ck_obj_field(slot, "noGravity");
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = 1u;
+    f = ck_obj_field(slot, "scale");
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = scale;
+    return TR_TICK_OK;
+}
+
+static int dust_dummy_teleport(tr_tick_sim_t *sim, float scale)
+{
+    tr_ck_value_t *f;
+    tr_ck_value_t *dusts;
+    tr_ck_value_t *slot;
+    int sec;
+
+    /* Culled Dust.NewDust returns 6000; caller writes scale / noGravity /
+     * velocity *= 1.1. NPC.cs 75160-75163. */
+    if (!sim->ck)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
+    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+    if (!dusts)
+        return TR_TICK_OK;
+    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
+    if (dusts->n < 6001 || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
+    slot = &dusts->u.seq.items[6000];
+    f = ck_obj_field(slot, "scale");
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = scale;
+    f = ck_obj_field(slot, "noGravity");
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = 1u;
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x *= 1.1f;
+        f->u.vec2.y *= 1.1f;
+    }
+    return TR_TICK_OK;
+}
+
+static int should_bestiary_girl_be_lycantrope(const tr_tick_sim_t *sim)
+{
+    /* NPC.ShouldBestiaryGirlBeLycantrope. NPC.cs 76426-76435. */
+    if (!sim->world.blood_moon || sim->world.day_time) {
+        if (sim->world.moon_phase == 0)
+            return sim->world.day_time ? 0 : 1;
+        return 0;
+    }
+    return 1;
+}
+
+static int make_transition_effects(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                   int32_t old_alt, int32_t current)
+{
+    int i;
+
+    /* MakeTransitionEffectsForTextureChanges. NPC.cs 73612-73633. */
+    if (old_alt == 0 && current == 1) {
+        for (i = 0; i < 20; i++) {
+            (void)tr_rng_next_max(&sim->main_rand, 4, 73616u);
+            if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented altTexture Dust.NewDust on-screen NPC.cs 73616");
+        }
+    }
+    if (old_alt == 1 && current == 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented altTexture PoofOfSmoke NPC.cs 73621");
+    if (npc->type != 633)
+        return TR_TICK_OK;
+    if ((old_alt == 0 && current == 2) || (old_alt == 2 && current == 0)) {
+        for (i = 0; i < 20; i++) {
+            if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented BestiaryGirl Dust.NewDust on-screen NPC.cs 73629");
+            {
+                int rc = dust_dummy_scale_nogravity(sim, 2.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
     return TR_TICK_OK;
 }
@@ -1092,6 +1298,21 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->old_rot[0] = npc->rotation;
         return TR_TICK_OK;
     }
+    if (num == 4) {
+        /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082.
+         * Lighting.AddLight is presentation (TerraRL_Headless). */
+        if (old_pos && old_pos->n > 0) {
+            trail_shift_vec2(old_pos);
+            trail_set_head_vec2(old_pos, hx, hy);
+            trail_copy_prefix(npc, old_pos, NULL, 0);
+            return TR_TICK_OK;
+        }
+        for (i = 9; i > 0; i--)
+            npc->old_pos[i] = npc->old_pos[i - 1];
+        npc->old_pos[0].x = hx;
+        npc->old_pos[0].y = hy;
+        return TR_TICK_OK;
+    }
     if (num == 6) {
         /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098.
          * TrailCacheLength can exceed the typed bind cap of 10. */
@@ -1201,8 +1422,53 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         npc->net_offset.x = 0.0f;
         npc->net_offset.y = 0.0f;
     } else if (vec2_nonzero(npc->net_offset)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NPC netOffset smoothing NPC.cs 73666");
+        /* UpdateNPC_Inner netOffset smoothing. NPC.cs 73666-73698. */
+        if (tr_npc_sets_no_multiplayer_smoothing_by_type(npc->type)) {
+            npc->net_offset.x = 0.0f;
+            npc->net_offset.y = 0.0f;
+        } else if (npc->ai_style >= 0 && npc->ai_style < 688
+                   && tr_npc_sets_no_multiplayer_smoothing_by_ai(npc->ai_style)) {
+            npc->net_offset.x = 0.0f;
+            npc->net_offset.y = 0.0f;
+        } else {
+            float num = 2.0f;
+            float num2 = (float)sim->world.multiplayer_npc_smoothing_range;
+            float num3;
+            tr_tick_vec2_t vector;
+
+            num3 = vec2_length(npc->net_offset);
+            if (num3 > num2) {
+                vec2_normalize(&npc->net_offset);
+                npc->net_offset.x *= num2;
+                npc->net_offset.y *= num2;
+                num3 = vec2_length(npc->net_offset);
+            }
+            num += num3 / num2 * num;
+            vector = npc->net_offset;
+            vec2_normalize(&vector);
+            vector.x *= num;
+            vector.y *= num;
+            npc->net_offset.x -= vector.x;
+            npc->net_offset.y -= vector.y;
+            if (vec2_length(npc->net_offset) < num) {
+                npc->net_offset.x = 0.0f;
+                npc->net_offset.y = 0.0f;
+            }
+            if (npc->town_npc) {
+                float hx = (float)(npc->home_tile_x * 16 + 8 - npc->width / 2);
+                float hy = (float)(npc->home_tile_y * 16 - npc->height) - 0.1f;
+                float dx = npc->position.x - hx;
+                float dy = npc->position.y - hy;
+                if ((float)sqrt((double)(dx * dx + dy * dy)) < 1.0f) {
+                    npc->net_offset.x = 0.0f;
+                    npc->net_offset.y = 0.0f;
+                }
+                if (npc->ai[0] == 25.0f) {
+                    npc->net_offset.x = 0.0f;
+                    npc->net_offset.y = 0.0f;
+                }
+            }
+        }
     }
 
     /* UpdateAltTexture. NPC.cs 73592-73609. */
@@ -1216,32 +1482,30 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         npc->alt_texture = 0;
         if (party)
             npc->alt_texture = 1;
-        if (npc->type == 633)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented BestiaryGirl altTexture NPC.cs 73604");
-        if (!npc->force_party_hat_on && old_alt != npc->alt_texture)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented altTexture dust RNG NPC.cs 73612");
+        if (npc->type == 633 && should_bestiary_girl_be_lycantrope(sim))
+            npc->alt_texture = 2;
+        if (!npc->force_party_hat_on) {
+            rc = make_transition_effects(sim, npc, old_alt, npc->alt_texture);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->type == 368)
         sim->world.npc_travel_npc = 1;
     if (sim->world.net_mode != 2) {
         /* UpdateNPC_CastLights. NPC.cs 75273-75348. Lighting.AddLight is
-         * presentation. Type 627 GetColor is Vector3.Zero off-screen on
-         * dedServ so Next(300) does not run. */
-        if (npc->type == 627) {
-            /* Lighting.GetColor is Vector3.Zero outside the processed area
-             * on dedServ fixtures, so RGB is 0 and Next(300) does not run.
-             * netOffset add/subtract cancels. NPC.cs 75275-75293. */
+         * presentation. GetColor is Vector3.Zero off-screen on dedServ so
+         * Next(300) does not run. netOffset add/subtract cancels. */
+        if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
+            || npc->type == 592 || npc->type == 593 || npc->type == 601
+            || npc->type == 605 || npc->type == 627) {
             npc->position.x += npc->net_offset.x;
             npc->position.y += npc->net_offset.y;
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
-        } else if ((npc->type >= 442 && npc->type <= 448) || npc->type == 539
-            || npc->type == 592 || npc->type == 593 || npc->type == 601
-            || npc->type == 605 || npc->type == 160) {
+        } else if (npc->type == 160) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented UpdateNPC_CastLights NPC.cs 75273");
+                                    "unimplemented UpdateNPC_CastLights type 160 NPC.cs 75295");
         }
         if ((npc->type >= 254 && npc->type <= 261) || npc->type == 634
             || npc->type == 635) {
@@ -1250,17 +1514,42 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
         }
     }
     if (npc->teleport_time > 0.0f) {
-        /* UpdateNPC_TeleportVisuals. NPC.cs 75153-75192. teleportTime == 0
-         * (default) is a true no-op. Dust paths have RNG. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented UpdateNPC_TeleportVisuals NPC.cs 75153");
+        /* UpdateNPC_TeleportVisuals. NPC.cs 75153-75192. */
+        if (npc->teleport_style == 0) {
+            int32_t roll = tr_rng_next_max(&sim->main_rand, 100, 75159u);
+
+            if ((float)roll <= 100.0f * npc->teleport_time * 2.0f) {
+                if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented TeleportVisuals Dust.NewDust on-screen NPC.cs 75160");
+                rc = dust_dummy_teleport(sim, npc->teleport_time * 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (npc->teleport_style == 4 || npc->teleport_style == 12
+                   || npc->teleport_style == 13) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented UpdateNPC_TeleportVisuals style NPC.cs 75167");
+        }
+        {
+            float t = npc->teleport_time - 0.005f;
+
+            npc->teleport_time = (t < 0.0f) ? 0.0f : t;
+        }
     }
     rc = update_critter_sounds(sim, npc);
     if (rc != TR_TICK_OK) return rc;
     if (npc->ai_style == 7 && npc->position.y > sim->world.bottom_world - 640.0f
         + (float)npc->height && sim->world.net_mode != 1 && !sim->world.x_mas) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented town NPC world-bottom strike NPC.cs 73711");
+        /* StrikeNPCNoInteraction(9999, 0f, 0) InstantKill. NPC.cs 73711. */
+        tr_npc_hit_info_t hit;
+        int32_t dealt = 0;
+
+        memset(&hit, 0, sizeof(hit));
+        hit.instant_kill = 1;
+        rc = tr_npc_strike_npc_hit(sim, slot, &hit, 0, 1, &dealt);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (sim->world.net_mode == 1) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1926,6 +2215,8 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_town_attack_supported_type(npc->type) && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (npc->type == 22 && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    if (npc->type == 633 && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
     if (tr_npc_shell_supported_type(npc->type))
         return update_inner(sim, npc, slot);

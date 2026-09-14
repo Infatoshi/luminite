@@ -665,6 +665,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/world-orb-smash.mk
 -include tick/npc-strike-modifiers.mk
 -include tick/npc-update-residues.mk
+-include tick/npc-frame-trail-residues.mk
 -include tick/world-boss-night-spawn.mk
 -include tick/world-pylon-moonlord.mk
 -include tick/npc-spawn-on-player-bosses.mk
