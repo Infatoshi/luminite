@@ -42,11 +42,14 @@ int main(void)
         check(rc == TR_TICK_ERR_ARG, "null sim");
     }
 
-    check(tr_mount_supported(0) && tr_mount_supported(1) && tr_mount_supported(3),
+    check(tr_mount_supported(0) && tr_mount_supported(1) && tr_mount_supported(3)
+          && tr_mount_supported(4) && tr_mount_supported(53),
           "supported ids");
-    check(!tr_mount_supported(4) && !tr_mount_is_cart(0) && !tr_mount_is_cart(3),
-          "unsupported / not cart");
-    check(tr_mount_is_cart(6), "minecart id");
+    check(!tr_mount_supported(-1) && !tr_mount_supported(54)
+          && !tr_mount_is_cart(0) && !tr_mount_is_cart(3),
+          "out of range / not cart");
+    check(tr_mount_is_cart(6) && tr_mount_is_cart(16) && tr_mount_is_cart(53),
+          "minecart ids");
 
     if (g_fails) {
         fprintf(stderr, "FAIL player_mounts_test %d\n", g_fails);

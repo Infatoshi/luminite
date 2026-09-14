@@ -25,6 +25,13 @@ static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out
     return TR_TICK_OK;
 }
 
+static void extra_jump_enable_flipper(tr_tick_player_t *p)
+{
+    /* accFlipper setter Player.cs:1856. ExtraJumpState.Enable + Available. */
+    p->extra_jumps[0].enabled = 1;
+    p->extra_jumps[0].available = 1;
+}
+
 static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
 {
     int32_t type;
@@ -101,6 +108,72 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
 
         /* Slime Player.cs:8934. */
         rc = tr_mount_set(sim, p, 3, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->buff_time[idx] = 10;
+        return TR_TICK_OK;
+    }
+    case 129:
+    case 131:
+    case 132:
+    case 141:
+    case 142:
+    case 143:
+    case 162:
+    case 168:
+    case 193:
+    case 212:
+    case 230:
+    case 265:
+    case 275:
+    case 276:
+    case 277:
+    case 278:
+    case 279:
+    case 280:
+    case 281:
+    case 282:
+    case 283:
+    case 305:
+    case 318:
+    case 342: {
+        int rc;
+        int32_t mount_id = -1;
+
+        /* Remaining mount buffs Player.cs:8930-9038. */
+        switch (type) {
+        case 129: mount_id = 2; break;
+        case 131: mount_id = 4; p->ignore_water = 1;
+            extra_jump_enable_flipper(p); break;
+        case 132: mount_id = 5; break;
+        case 141: mount_id = 7; break;
+        case 142: mount_id = 8; break;
+        case 143: mount_id = 9; break;
+        case 162: mount_id = 10; break;
+        case 168: mount_id = 12; p->ignore_water = 1;
+            extra_jump_enable_flipper(p); break;
+        case 193: mount_id = 14; break;
+        case 212: mount_id = 17; break;
+        case 230: mount_id = 23; break;
+        case 265: mount_id = 37; p->can_float_in_water = 1;
+            extra_jump_enable_flipper(p); break;
+        case 275: mount_id = 40; break;
+        case 276: mount_id = 41; break;
+        case 277: mount_id = 42; break;
+        case 278: mount_id = 43; break;
+        case 279: mount_id = 44; p->ignore_water = 1;
+            extra_jump_enable_flipper(p); break;
+        case 280: mount_id = 45; break;
+        case 281: mount_id = 46; break;
+        case 282: mount_id = 47; break;
+        case 283: mount_id = 48; break;
+        case 305: mount_id = 49; p->ignore_water = 1; p->lava_immune = 1;
+            extra_jump_enable_flipper(p); break;
+        case 318: mount_id = 50; break;
+        case 342: mount_id = 52; break;
+        default: break;
+        }
+        rc = tr_mount_set(sim, p, mount_id, 0);
         if (rc != TR_TICK_OK)
             return rc;
         p->buff_time[idx] = 10;

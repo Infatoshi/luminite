@@ -1,13 +1,15 @@
 /* Mount.UpdateEffects / UpdateFrame / SetMount / Dismount / CheckMountBuff
- * and the Player.Update mount run-speed and jump arms for Rudolph (type 0,
- * buff 90), Bunny (type 1, buff 128), and Slime (type 3, buff 130).
+ * / DoSpawnDust and Player.Update mount run-speed, drill, landing, and
+ * jump-height arms. Mount.Initialize table (types 0-53) lives in
+ * mount_data.inc. Player.AddBuff is tr_player_add_buff in debuffs.c.
  *
  * Isolated type-B phases: player.UpdateEffects, player.UpdateFrame,
  * player.MountRunSpeeds, player.CheckMountBuff, player.UpdateJumpHeight,
  * player.JumpMovement. Full Player.Update still returns at UpdateBiomes
  * (Player.cs:14188). Dust.NewDust screen-culls / netMode 2 before RNG
  * (Dust.cs:158-165); post-NewDust dummy writes still draw Main.rand
- * (Mount.cs:4854). Other mount types stay fail-closed.
+ * (Mount.cs:4854). Gore.NewGore runs at netMode 0 (Gore.cs:1092).
+ * Nested arms a fixture does not reach stay fail-closed.
  *
  * Overlap: player-update-jump-height owns the unmounted UpdateJumpHeight /
  * JumpMovement bodies; this file implements the mount.Active arms.
@@ -15,10 +17,12 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/world.h"
 
 #include <math.h>
 #include <string.h>
@@ -26,15 +30,20 @@
 enum {
     TR_PLAYER_MAX_BUFFS = 44,
     TR_MOUNT_COUNT = 54,
-    TR_MOUNT_RUDOLPH = 0,
-    TR_MOUNT_BUNNY = 1,
-    TR_MOUNT_SLIME = 3
+    TR_DUST_DUMMY = 6000,
+    TR_GORE_CAP = 600,
+    TR_EXTRA_JUMP_FLIPPER = 0,
+    TR_EXTRA_JUMP_BASILISK = 1,
+    TR_EXTRA_JUMP_GOAT = 2,
+    TR_EXTRA_JUMP_SANTANK = 3,
+    TR_EXTRA_JUMP_UNICORN = 4
 };
 
 typedef struct {
     int32_t spawn_dust;
     int spawn_dust_no_gravity;
     int32_t buff;
+    int32_t extra_buff;
     int32_t height_boost;
     int32_t flight_time_max;
     float fall_damage;
@@ -43,9 +52,12 @@ typedef struct {
     float acceleration;
     int32_t jump_height;
     float jump_speed;
+    float swim_speed;
     int constant_jump;
     int32_t fatigue_max;
     int32_t ability_charge_max;
+    int32_t ability_cooldown;
+    int32_t ability_duration;
     int32_t standing_frame_start;
     int32_t standing_frame_count;
     int32_t standing_frame_delay;
@@ -65,40 +77,25 @@ typedef struct {
     int32_t swim_frame_start;
     int32_t swim_frame_count;
     int32_t swim_frame_delay;
+    int32_t dashing_frame_start;
+    int32_t dashing_frame_count;
+    int32_t dashing_frame_delay;
+    int minecart;
+    int minecart_directional;
+    int uses_hover;
+    int block_extra_jumps;
+    int emits_light;
+    int32_t x_offset;
+    int32_t y_offset;
+    int32_t player_head_offset;
+    int32_t body_frame;
+    int32_t total_frames;
+    float light_r;
+    float light_g;
+    float light_b;
 } tr_mount_data_t;
 
-static const tr_mount_data_t k_rudolph = {
-    /* Mount.Initialize mounts[0] Mount.cs:432. Rudolph, buff 90. */
-    57, 0, 90, 20, 160, 0.0f, 5.5f, 12.0f, 0.09f, 17, 5.31f, 0, 0, 0,
-    0, 1, 12,
-    6, 6, 12,
-    6, 6, 6,
-    1, 1, 12,
-    2, 4, 30, 1,
-    1, 1, 12
-};
-
-static const tr_mount_data_t k_bunny = {
-    /* Mount.Initialize mounts[1] Mount.cs:538. Bunny, buff 128. */
-    15, 0, 128, 20, 0, 0.8f, 4.0f, 7.8f, 0.13f, 15, 5.01f, 0, 0, 0,
-    0, 1, 12,
-    0, 7, 12,
-    1, 6, 6,
-    5, 1, 12,
-    0, 0, 0, 0,
-    5, 1, 12
-};
-
-static const tr_mount_data_t k_slime = {
-    /* Mount.Initialize mounts[3] Mount.cs:593. Slime, buff 130. */
-    56, 0, 130, 20, 0, 0.5f, 4.0f, 4.0f, 0.18f, 12, 8.25f, 1, 0, 0,
-    0, 1, 12,
-    0, 4, 12,
-    0, 0, 0,
-    1, 1, 12,
-    0, 0, 0, 0,
-    0, 0, 0
-};
+#include "mount_data.inc"
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -113,8 +110,7 @@ static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out
 
 int tr_mount_supported(int32_t type)
 {
-    return type == TR_MOUNT_RUDOLPH || type == TR_MOUNT_BUNNY
-        || type == TR_MOUNT_SLIME;
+    return type >= 0 && type < TR_MOUNT_COUNT;
 }
 
 int tr_mount_is_cart(int32_t type)
@@ -156,13 +152,9 @@ int tr_mount_is_cart(int32_t type)
 
 static const tr_mount_data_t *mount_data(int32_t type)
 {
-    if (type == TR_MOUNT_RUDOLPH)
-        return &k_rudolph;
-    if (type == TR_MOUNT_BUNNY)
-        return &k_bunny;
-    if (type == TR_MOUNT_SLIME)
-        return &k_slime;
-    return NULL;
+    if (!tr_mount_supported(type))
+        return NULL;
+    return &k_mounts[type];
 }
 
 int32_t tr_mount_height_boost(const tr_tick_player_t *p)
@@ -181,33 +173,18 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p)
 int32_t tr_mount_player_offset(const tr_tick_player_t *p)
 {
     /* Mount.PlayerOffset Mount.cs:253. playerYOffsets from Initialize. */
-    static const int32_t k_rudolph_yoff[12] = {
-        30, 32, 30, 30, 30, 30, 30, 30, 30, 30, 30, 32
-    };
-    static const int32_t k_bunny_yoff[7] = { 14, 14, 16, 18, 22, 22, 14 };
-    static const int32_t k_slime_yoff[4] = { 20, 22, 20, 18 };
-    const int32_t *arr;
     int32_t n;
     int32_t frame;
 
     if (!p || !p->mount.active)
         return 0;
-    if (p->mount.type == TR_MOUNT_RUDOLPH) {
-        arr = k_rudolph_yoff;
-        n = 12;
-    } else if (p->mount.type == TR_MOUNT_BUNNY) {
-        arr = k_bunny_yoff;
-        n = 7;
-    } else if (p->mount.type == TR_MOUNT_SLIME) {
-        arr = k_slime_yoff;
-        n = 4;
-    } else {
+    if (!tr_mount_supported(p->mount.type))
         return 0;
-    }
+    n = k_mount_yoff_n[p->mount.type];
     frame = p->mount.frame;
     if (frame < 0 || frame >= n)
         return 0;
-    return arr[frame];
+    return k_mount_yoff[p->mount.type][frame];
 }
 
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p)
@@ -254,6 +231,66 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
+static void ck_set_bool(tr_ck_value_t *obj, const char *name, int b)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = b ? 1u : 0u;
+}
+
+static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t x)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = x;
+}
+
+static void ck_set_f32(tr_ck_value_t *obj, const char *name, float x)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = x;
+}
+
+static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x = x;
+        f->u.vec2.y = y;
+    }
+}
+
+static void ck_set_color(tr_ck_value_t *obj, const char *name,
+                         uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_COLOR) {
+        f->u.color.r = r;
+        f->u.color.g = g;
+        f->u.color.b = b;
+        f->u.color.a = a;
+    }
+}
+
+static void ck_set_rect_xywh(tr_ck_value_t *obj, const char *name,
+                             int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_RECT) {
+        f->u.rect.x = x;
+        f->u.rect.y = y;
+        f->u.rect.w = w;
+        f->u.rect.h = h;
+    }
+}
+
 static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
 {
     tr_ck_section_t *sec;
@@ -283,6 +320,24 @@ static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
     return TR_TICK_OK;
 }
 
+static int dust_array(tr_tick_sim_t *sim, tr_ck_value_t **arr_out)
+{
+    tr_ck_section_t *sec;
+    int32_t i;
+
+    *arr_out = NULL;
+    if (!sim->ck)
+        return TR_TICK_OK;
+    sec = &sim->ck->bin_section[3];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
+            *arr_out = &sec->fields[i].value;
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static void dust_add_scale(tr_ck_value_t *dust, float add)
 {
     tr_ck_value_t *f;
@@ -307,13 +362,7 @@ static void dust_mul_scale(tr_ck_value_t *dust, float mul)
 
 static void dust_set_nogravity(tr_ck_value_t *dust)
 {
-    tr_ck_value_t *f;
-
-    if (!dust)
-        return;
-    f = ck_obj_field(dust, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1;
+    ck_set_bool(dust, "noGravity", 1);
 }
 
 static void dust_mul_add_vel(tr_ck_value_t *dust, float mul, float ax, float ay)
@@ -342,9 +391,391 @@ static void dust_add_vel(tr_ck_value_t *dust, float ax, float ay)
     f->u.vec2.y += ay;
 }
 
+static void dust_mul_vel(tr_ck_value_t *dust, float mul)
+{
+    dust_mul_add_vel(dust, mul, 0.0f, 0.0f);
+}
+
+static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* Utils.NextFloat Utils.cs:754. */
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static int extra_jump_enable(tr_tick_player_t *p, int idx, int set_available)
+{
+    /* ExtraJumpState.Enable ExtraJumpState.cs:54. accFlipper also sets
+     * Available Player.cs:1856. */
+    if (idx < 0 || idx >= 10)
+        return TR_TICK_ERR_STATE;
+    p->extra_jumps[idx].enabled = 1;
+    if (set_available)
+        p->extra_jumps[idx].available = 1;
+    return TR_TICK_OK;
+}
+
+static int mount_fishron_special(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    /* Player.MountFishronSpecial Player.cs:2834. */
+    if (p->stat_life >= p->stat_life_max2 / 2
+        && (!p->wet || p->lava_wet || p->honey_wet)
+        && !p->dripping
+        && !(p->mount_fishron_special_counter > 0.0f)) {
+        if (sim->world.raining)
+            return 1;
+        return 0;
+    }
+    return 1;
+}
+
+static int on_track(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    /* Minecart.OnTrack Minecart.cs:1085. _trackMagnetOffset (25,26). */
+    float vx;
+    float vy;
+    int32_t tx;
+    int32_t ty;
+    const tr_world_t *w;
+    size_t id;
+
+    vx = p->position.x + (float)(p->width / 2);
+    vy = p->position.y + (float)(p->height / 2) + 26.0f;
+    tx = tr_f32_to_i32(vx / 16.0f);
+    ty = tr_f32_to_i32(vy / 16.0f);
+    if (!sim->ck)
+        return 0;
+    w = &sim->ck->world;
+    if (!w->tile_type || tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
+        return 0;
+    id = tr_tile_id(w, tx, ty);
+    return w->tile_type[id] == 314;
+}
+
+static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
+{
+    memset(ctx, 0, sizeof(*ctx));
+    ctx->world = &sim->ck->world;
+    ctx->max_tiles_x = sim->world.max_tiles_x;
+    ctx->max_tiles_y = sim->world.max_tiles_y;
+    ctx->up = sim->world.collision_up ? 1 : 0;
+    ctx->down = sim->world.collision_down ? 1 : 0;
+    ctx->stair = sim->world.collision_stair ? 1 : 0;
+    ctx->stair_fall = sim->world.collision_stair_fall ? 1 : 0;
+    ctx->sloping = sim->world.collision_sloping ? 1 : 0;
+    ctx->honey = sim->world.collision_honey ? 1 : 0;
+    ctx->shimmer = sim->world.collision_shimmer ? 1 : 0;
+}
+
+static void store_collision_ctx(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
+{
+    sim->world.collision_up = ctx->up ? 1 : 0;
+    sim->world.collision_down = ctx->down ? 1 : 0;
+    sim->world.collision_stair = ctx->stair ? 1 : 0;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1 : 0;
+    sim->world.collision_sloping = ctx->sloping ? 1 : 0;
+    sim->world.collision_honey = ctx->honey ? 1 : 0;
+    sim->world.collision_shimmer = ctx->shimmer ? 1 : 0;
+}
+
+static int new_dust(tr_tick_sim_t *sim, float px, float py, int32_t width,
+                    int32_t height, int32_t type, float speed_x, float speed_y,
+                    int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca,
+                    float scale, tr_ck_value_t **dust_out, int32_t *idx_out)
+{
+    /* Dust.NewDust Dust.cs:144-275. */
+    tr_ck_value_t *arr = NULL;
+    tr_ck_value_t *dust;
+    int32_t i;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t result;
+    int32_t max_draw;
+    int rc;
+
+    if (dust_out)
+        *dust_out = NULL;
+    if (idx_out)
+        *idx_out = 6000;
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    if (!dust_on_screen(sim, px, py)) {
+        rc = dust_dummy_slot(sim, &dust);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (dust_out)
+            *dust_out = dust;
+        return TR_TICK_OK;
+    }
+    rc = dust_array(sim, &arr);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust missing Dust.cs:165");
+    max_draw = sim->world.max_dust_to_draw;
+    if (max_draw <= 0)
+        max_draw = 6000;
+    result = 6000;
+    for (i = 0; i < arr->n && i < 6000; i++) {
+        tr_ck_value_t *active;
+
+        dust = &arr->u.seq.items[i];
+        if (dust->kind != TR_CK_KIND_OBJECT)
+            continue;
+        active = ck_obj_field(dust, "active");
+        if (active && active->kind == TR_CK_KIND_BOOL && active->b)
+            continue;
+        if ((double)i > (double)max_draw * 0.9) {
+            if (tr_rng_next_max(&sim->main_rand, 4, 174u) != 0)
+                return TR_TICK_OK;
+        } else if ((double)i > (double)max_draw * 0.8) {
+            if (tr_rng_next_max(&sim->main_rand, 3, 178u) != 0)
+                return TR_TICK_OK;
+        } else if ((double)i > (double)max_draw * 0.7) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 182u) == 0)
+                return TR_TICK_OK;
+        } else if ((double)i > (double)max_draw * 0.6) {
+            if (tr_rng_next_max(&sim->main_rand, 4, 186u) == 0)
+                return TR_TICK_OK;
+        } else if ((double)i > (double)max_draw * 0.5) {
+            if (tr_rng_next_max(&sim->main_rand, 5, 190u) == 0)
+                return TR_TICK_OK;
+        } else {
+            sim->world.dust_d_count = 0.0f;
+        }
+        num2 = width;
+        num3 = height;
+        if (num2 < 5)
+            num2 = 5;
+        if (num3 < 5)
+            num3 = 5;
+        result = i;
+        ck_set_f32(dust, "fadeIn", 0.0f);
+        ck_set_bool(dust, "active", 1);
+        ck_set_i32(dust, "type", type);
+        ck_set_bool(dust, "noGravity", 0);
+        ck_set_color(dust, "color", cr, cg, cb, ca);
+        ck_set_i32(dust, "alpha", alpha);
+        /* Dust.cs:212-215 sequential field writes; C arg order is unspecified. */
+        {
+            int32_t fx = tr_rng_next_max(&sim->main_rand, num2 - 4, 212u);
+            int32_t fy = tr_rng_next_max(&sim->main_rand, num3 - 4, 213u);
+            float vx;
+            float vy;
+            float sc;
+
+            ck_set_vec2(dust, "position", px + (float)fx + 4.0f, py + (float)fy + 4.0f);
+            vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 214u) * 0.1f + speed_x;
+            vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 215u) * 0.1f + speed_y;
+            ck_set_vec2(dust, "velocity", vx, vy);
+            fy = 10 * tr_rng_next_max(&sim->main_rand, 3, 217u);
+            fx = 10 * type;
+            num4 = type;
+            while (num4 >= 100) {
+                num4 -= 100;
+                fx -= 1000;
+                fy += 30;
+            }
+            ck_set_rect_xywh(dust, "frame", fx, fy, 8, 8);
+            ck_set_bool(dust, "noLightEmittence", 0);
+            ck_set_f32(dust, "rotation", 0.0f);
+            sc = 1.0f
+                + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 231u) * 0.01f;
+            sc *= scale;
+            ck_set_f32(dust, "scale", sc);
+        }
+        ck_set_bool(dust, "noLight", 0);
+        ck_set_bool(dust, "firstFrame", 1);
+        ck_set_i32(dust, "dustIndex", i);
+        if (type == 228 || type == 279 || type == 269 || type == 135 || type == 6
+            || type == 242 || type == 75 || type == 169 || type == 29
+            || (type >= 59 && type <= 65) || type == 158 || type == 293
+            || type == 294 || type == 295 || type == 296 || type == 297
+            || type == 298 || type == 302 || type == 307 || type == 310) {
+            tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+            float vy = (float)tr_rng_next_range(&sim->main_rand, -10, 6, 237u) * 0.1f;
+            float vx = vel && vel->kind == TR_CK_KIND_VEC2 ? vel->u.vec2.x * 0.3f : 0.0f;
+
+            ck_set_vec2(dust, "velocity", vx, vy);
+            dust_mul_scale(dust, 0.7f);
+        }
+        if (type == 127 || type == 187) {
+            dust_mul_vel(dust, 0.3f);
+            dust_mul_scale(dust, 0.7f);
+        }
+        if (type == 308) {
+            dust_mul_vel(dust, 0.5f);
+            dust_add_vel(dust, 0.0f, 1.0f);
+        }
+        if (type == 33 || type == 52 || type == 266 || type == 98 || type == 99
+            || type == 100 || type == 101 || type == 102 || type == 103
+            || type == 104 || type == 105) {
+            ck_set_i32(dust, "alpha", 170);
+            dust_mul_vel(dust, 0.5f);
+            dust_add_vel(dust, 0.0f, 1.0f);
+        }
+        if (type == 41)
+            ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
+        if (type == 80)
+            ck_set_i32(dust, "alpha", 50);
+        if (type == 34 || type == 35 || type == 152) {
+            dust_mul_vel(dust, 0.1f);
+            {
+                tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+
+                if (vel && vel->kind == TR_CK_KIND_VEC2)
+                    vel->u.vec2.y = -0.5f;
+            }
+            if (type == 34)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED NewDust type 34 WetCollision Dust.cs:268");
+        }
+        if (dust_out)
+            *dust_out = dust;
+        if (idx_out)
+            *idx_out = result;
+        return TR_TICK_OK;
+    }
+    rc = dust_dummy_slot(sim, &dust);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (dust_out)
+        *dust_out = dust;
+    return TR_TICK_OK;
+}
+
+static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale, int32_t *out_slot)
+{
+    /* Gore.NewGore Gore.cs:1092-1151. netMode 2 returns 600; identity is 0. */
+    tr_ck_section_t *sec;
+    tr_ck_value_t *arr = NULL;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *frame;
+    int32_t i;
+    int32_t num;
+    int32_t dy;
+    int32_t dx;
+
+    if (out_slot)
+        *out_slot = 600;
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    if (type <= 0)
+        return TR_TICK_OK;
+    if (!sim->ck)
+        return TR_TICK_OK;
+    sec = &sim->ck->bin_section[3];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.gore") == 0) {
+            arr = &sec->fields[i].value;
+            break;
+        }
+    }
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore missing Gore.cs:1111");
+    num = 600;
+    for (i = 0; i < arr->n && i < TR_GORE_CAP; i++) {
+        tr_ck_value_t *active;
+
+        obj = &arr->u.seq.items[i];
+        active = ck_obj_field(obj, "active");
+        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
+            num = i;
+            break;
+        }
+    }
+    if (out_slot)
+        *out_slot = num;
+    if (num == 600)
+        return TR_TICK_OK;
+    obj = &arr->u.seq.items[num];
+    frame = ck_obj_field(obj, "Frame");
+    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+        ck_set_i32(frame, "PaddingX", 2);
+        ck_set_i32(frame, "PaddingY", 2);
+        {
+            tr_ck_value_t *f;
+
+            f = ck_obj_field(frame, "ColumnCount");
+            if (f && f->kind == TR_CK_KIND_U8)
+                f->u8v = 1;
+            f = ck_obj_field(frame, "RowCount");
+            if (f && f->kind == TR_CK_KIND_U8)
+                f->u8v = 1;
+            f = ck_obj_field(frame, "_currentColumn");
+            if (f && f->kind == TR_CK_KIND_U8)
+                f->u8v = 0;
+            f = ck_obj_field(frame, "_currentRow");
+            if (f && f->kind == TR_CK_KIND_U8)
+                f->u8v = 0;
+        }
+    }
+    ck_set_i32(obj, "frameCounter", 0);
+    {
+        tr_ck_value_t *f = ck_obj_field(obj, "frameCounter");
+
+        if (f && f->kind == TR_CK_KIND_U8)
+            f->u8v = 0;
+    }
+    ck_set_bool(obj, "behindTiles", 0);
+    ck_set_f32(obj, "light", 0.0f);
+    ck_set_vec2(obj, "position", x, y);
+    dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
+    dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
+    vy -= (float)dy * 0.1f;
+    vx += (float)dx * 0.1f;
+    ck_set_vec2(obj, "velocity", vx, vy);
+    ck_set_i32(obj, "type", type);
+    ck_set_bool(obj, "active", 1);
+    ck_set_i32(obj, "alpha", 0);
+    ck_set_f32(obj, "rotation", 0.0f);
+    ck_set_f32(obj, "scale", scale);
+    if (type == 61 || type == 62 || type == 63 || type == 11 || type == 12
+        || type == 13)
+        ck_set_bool(obj, "sticky", 0);
+    return TR_TICK_OK;
+}
+
+static int gore_set_vel_rot(tr_tick_sim_t *sim, int32_t slot, float mul)
+{
+    tr_ck_section_t *sec;
+    tr_ck_value_t *arr = NULL;
+    tr_ck_value_t *obj;
+    tr_ck_value_t *vel;
+    double ang;
+    int32_t i;
+
+    if (slot == 600)
+        return TR_TICK_OK;
+    if (!sim->ck)
+        return TR_TICK_OK;
+    sec = &sim->ck->bin_section[3];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.gore") == 0) {
+            arr = &sec->fields[i].value;
+            break;
+        }
+    }
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || slot < 0 || slot >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore slot %d Gore.cs:4834", (int)slot);
+    obj = &arr->u.seq.items[slot];
+    ck_set_i32(obj, "alpha", 100);
+    ang = tr_rng_next_double(&sim->main_rand, 4834u) * 6.2831854820251465;
+    vel = ck_obj_field(obj, "velocity");
+    if (!vel || vel->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore[%d].velocity Gore.cs:4834", (int)slot);
+    vel->u.vec2.x = cosf((float)ang) * mul;
+    vel->u.vec2.y = sinf((float)ang) * mul;
+    return TR_TICK_OK;
+}
+
 static void player_del_buff(tr_tick_player_t *p, int32_t b)
 {
-    /* Player.DelBuff is owned by debuffs.c. */
     tr_player_del_buff(p, b);
 }
 
@@ -361,86 +792,6 @@ static void player_clear_buff(tr_tick_player_t *p, int32_t type)
     }
 }
 
-static int player_try_add_buff(tr_tick_player_t *p, int32_t type, int32_t time)
-{
-    int32_t num;
-    int32_t num2;
-    int32_t i;
-    int32_t j;
-    int row;
-
-    /* Player.AddBuff_ActuallyTryToAddTheBuff Player.cs:3739. */
-    num = -1;
-    while (num == -1) {
-        num2 = -1;
-        for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-            row = tr_buff_find(p->buff_type[i]);
-            if (row < 0 || !tr_buff_main_debuff(row)) {
-                num2 = i;
-                break;
-            }
-        }
-        if (num2 == -1)
-            return 0;
-        for (j = num2; j < TR_PLAYER_MAX_BUFFS; j++) {
-            if (p->buff_type[j] == 0) {
-                num = j;
-                break;
-            }
-        }
-        if (num == -1)
-            player_del_buff(p, num2);
-    }
-    p->buff_type[num] = type;
-    p->buff_time[num] = time;
-    return 1;
-}
-
-static int player_add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                           int32_t type, int32_t time_to_add)
-{
-    int32_t i;
-    int row;
-
-    /* Player.AddBuff quiet=true Player.cs:3711. Mount.SetMount uses 3600. */
-    if (type < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff type %d Player.cs:3713",
-                                (int)type);
-    if (type < (int32_t)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0]))
-        && p->buff_immune[type])
-        return TR_TICK_OK;
-    row = tr_buff_find(type);
-    if (row < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff unknown type %d Player.cs:3711",
-                                (int)type);
-    if (tr_buff_sets_is_fed_state(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff IsFedState Player.cs:3717");
-    if (tr_buff_sets_longer_expert_debuff(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff LongerExpertDebuff Player.cs:3831");
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] != type)
-            continue;
-        if (type == 94)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AddBuff mana sickness Player.cs:3809");
-        if (p->buff_time[i] < time_to_add)
-            p->buff_time[i] = time_to_add;
-        return TR_TICK_OK;
-    }
-    if (tr_buff_main_light_pet(row) || tr_buff_main_vanity_pet(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff pet replace Player.cs:3783");
-    if (tr_buff_main_melee_buff(row))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AddBuff melee replace Player.cs:3770");
-    (void)player_try_add_buff(p, type, time_to_add);
-    return TR_TICK_OK;
-}
-
 static int do_spawn_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
                          const tr_mount_data_t *d, int32_t type, int is_dismount)
 {
@@ -449,48 +800,144 @@ static int do_spawn_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
     tr_ck_value_t *dust = NULL;
     float dust_x;
     float dust_y;
+    uint8_t cr = 0, cg = 0, cb = 0, ca = 0;
+    int32_t slot;
 
     /* Mount.DoSpawnDust Mount.cs:4797. netMode 2 returns before RNG;
      * identity netMode is 0. */
     (void)is_dismount;
     if (sim->world.net_mode == 2)
         return TR_TICK_OK;
-    if (type == 52)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoSpawnDust type 52 Mount.cs:4802");
-    if (tr_mount_is_cart(type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoSpawnDust Cart gore Mount.cs:4827");
-    if (type == 40 || type == 41 || type == 42)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoSpawnDust horse Mount.cs:4842");
-    if (type == 23)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoSpawnDust type 23 Mount.cs:4824");
-
     dust_x = p->position.x - 20.0f;
     dust_y = p->position.y;
-    if (dust_on_screen(sim, dust_x, dust_y))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DoSpawnDust NewDust on-screen Mount.cs:4853");
-    rc = dust_dummy_slot(sim, &dust);
-    if (rc != TR_TICK_OK)
-        return rc;
+
+    if (type == 52) {
+        /* Mount.cs:4802. */
+        for (j = 0; j < 100; j++) {
+            int32_t idx;
+
+            rc = new_dust(sim, dust_x, dust_y, p->width + 40, p->height, 267,
+                          0.0f, 0.0f, 60, 130, 60, 255, 70, 1.0f, &dust, &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dust_add_scale(dust, (float)tr_rng_next_range(&sim->main_rand, -10, 21, 4807u)
+                           * 0.01f);
+            dust_set_nogravity(dust);
+            dust_add_vel(dust, p->velocity.x * 0.8f, p->velocity.y * 0.8f);
+            dust_mul_vel(dust, rng_next_float(sim, 4810u));
+            {
+                tr_ck_value_t *vel = dust ? ck_obj_field(dust, "velocity") : NULL;
+                float nd = rng_next_float(sim, 4811u) * 2.0f - 1.0f;
+
+                if (vel && vel->kind == TR_CK_KIND_VEC2)
+                    vel->u.vec2.y += 2.0f * nd;
+            }
+            ck_set_bool(dust, "noLight", 1);
+            if (tr_rng_next_max(&sim->main_rand, 3, 4812u) == 0) {
+                tr_ck_value_t *di = dust ? ck_obj_field(dust, "dustIndex") : NULL;
+                int32_t didx = di && di->kind == TR_CK_KIND_I32 ? di->u.i32 : -1;
+
+                if (didx == sim->world.max_dust_to_draw
+                    || (sim->world.max_dust_to_draw <= 0 && didx == 6000)
+                    || idx == 6000) {
+                    ck_set_color(dust, "color", 255, 255, 255, 255);
+                    dust_mul_scale(dust, 0.5f);
+                    ck_set_i32(dust, "alpha", 0);
+                } else {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED DoSpawnDust CloneDust Mount.cs:4813");
+                }
+            }
+        }
+        return TR_TICK_OK;
+    }
+
+    if (type == 23) {
+        cr = 255;
+        cg = 255;
+        cb = 0;
+        ca = 255;
+    }
 
     for (j = 0; j < 100; j++) {
-        /* Culled NewDust returns 6000; caller still writes dummy scale /
-         * gravity / velocity. Mount.cs:4853-4866. */
-        dust_add_scale(dust, (float)tr_rng_next_range(&sim->main_rand, -10, 21, 4854u)
-                       * 0.01f);
-        if (d->spawn_dust_no_gravity) {
-            dust_set_nogravity(dust);
-        } else if (tr_rng_next_max(&sim->main_rand, 2, 4858u) == 0) {
-            dust_mul_scale(dust, 1.3f);
-            dust_set_nogravity(dust);
-        } else {
-            dust_mul_add_vel(dust, 0.5f, 0.0f, 0.0f);
+        if (tr_mount_is_cart(type)) {
+            if (j % 10 == 0) {
+                int32_t gtype;
+
+                gtype = tr_rng_next_range(&sim->main_rand, 61, 64, 4830u);
+                rc = gore_new(sim, dust_x, dust_y, 0.0f, 0.0f, gtype, 1.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = gore_set_vel_rot(sim, slot, 1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            continue;
         }
-        dust_add_vel(dust, p->velocity.x * 0.8f, p->velocity.y * 0.8f);
+
+        {
+            int32_t type2 = d->spawn_dust;
+            float scale = 1.0f;
+            int32_t alpha = 0;
+            int32_t idx;
+
+            if (type == 40 || type == 41 || type == 42) {
+                type2 = (tr_rng_next_max(&sim->main_rand, 2, 4843u) != 0) ? 16 : 31;
+                scale = 0.9f;
+                alpha = 50;
+                if (type == 42)
+                    type2 = 31;
+                if (type == 41)
+                    type2 = 16;
+            }
+            rc = new_dust(sim, dust_x, dust_y, p->width + 40, p->height, type2,
+                          0.0f, 0.0f, alpha, cr, cg, cb, ca, scale, &dust, &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dust_add_scale(dust, (float)tr_rng_next_range(&sim->main_rand, -10, 21, 4854u)
+                           * 0.01f);
+            if (d->spawn_dust_no_gravity) {
+                dust_set_nogravity(dust);
+            } else if (tr_rng_next_max(&sim->main_rand, 2, 4858u) == 0) {
+                dust_mul_scale(dust, 1.3f);
+                dust_set_nogravity(dust);
+            } else {
+                dust_mul_add_vel(dust, 0.5f, 0.0f, 0.0f);
+            }
+            dust_add_vel(dust, p->velocity.x * 0.8f, p->velocity.y * 0.8f);
+            if (type == 40 || type == 41 || type == 42)
+                dust_mul_vel(dust, rng_next_float(sim, 4868u));
+        }
+    }
+
+    if (type == 40 || type == 41 || type == 42) {
+        for (j = 0; j < 5; j++) {
+            int32_t type3;
+
+            type3 = tr_rng_next_range(&sim->main_rand, 61, 64, 4873u);
+            if (type == 41 || (type == 40 && tr_rng_next_max(&sim->main_rand, 2, 4874u) == 0))
+                type3 = tr_rng_next_range(&sim->main_rand, 11, 14, 4875u);
+            rc = gore_new(sim, p->position.x + (float)(p->direction * 8),
+                          p->position.y + 20.0f, 0.0f, 0.0f, type3, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_set_vel_rot(sim, slot, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (type == 23) {
+        for (j = 0; j < 4; j++) {
+            int32_t type4;
+
+            type4 = tr_rng_next_range(&sim->main_rand, 61, 64, 4885u);
+            rc = gore_new(sim, dust_x, dust_y, 0.0f, 0.0f, type4, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_set_vel_rot(sim, slot, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -521,10 +968,10 @@ static const char k_i32arr_type[] =
     "System.Int32[], System.Private.CoreLib, Version=8.0.0.0, Culture=neutral, PublicKeyToken=7cec85d7bea7798e";
 static const char *k_vec3_names[3] = { "X", "Y", "Z" };
 
-static tr_ck_value_t k_md_fields[3][61];
-static tr_ck_value_t k_md_light[3][3];
-static tr_ck_value_t k_md_yoff_items[3][12];
-static int32_t k_md_yoff_len[3];
+static tr_ck_value_t k_md_fields[TR_MOUNT_COUNT][61];
+static tr_ck_value_t k_md_light[TR_MOUNT_COUNT][3];
+static tr_ck_value_t k_md_yoff_items[TR_MOUNT_COUNT][TR_MOUNT_YOFF_MAX];
+static int32_t k_md_yoff_len[TR_MOUNT_COUNT];
 static tr_ck_value_t k_md_deleg;
 static int k_md_inited;
 
@@ -553,14 +1000,6 @@ static void init_mount_data_templates(void)
 {
     int t;
     int i;
-    const int32_t *yoff[3];
-    int32_t yoff_n[3];
-    static const int32_t y_rudolph[12] = {
-        30, 32, 30, 30, 30, 30, 30, 30, 30, 30, 30, 32
-    };
-    static const int32_t y_bunny[7] = { 14, 14, 16, 18, 22, 22, 14 };
-    static const int32_t y_slime[4] = { 20, 22, 20, 18 };
-    const tr_mount_data_t *ds[3];
 
     if (k_md_inited)
         return;
@@ -570,48 +1009,40 @@ static void init_mount_data_templates(void)
     k_md_deleg.n = 0;
     k_md_deleg.u.object.type_name = k_deleg_type;
     k_md_deleg.u.object.type_len = (int32_t)(sizeof(k_deleg_type) - 1);
-    ds[0] = &k_rudolph;
-    ds[1] = &k_bunny;
-    ds[2] = &k_slime;
-    yoff[0] = y_rudolph;
-    yoff[1] = y_bunny;
-    yoff[2] = y_slime;
-    yoff_n[0] = 12;
-    yoff_n[1] = 7;
-    yoff_n[2] = 4;
-    for (t = 0; t < 3; t++) {
-        const tr_mount_data_t *d = ds[t];
+    for (t = 0; t < TR_MOUNT_COUNT; t++) {
+        const tr_mount_data_t *d = &k_mounts[t];
         tr_ck_value_t *f = k_md_fields[t];
-        int32_t n = yoff_n[t];
+        int32_t n = k_mount_yoff_n[t];
 
         k_md_yoff_len[t] = n;
-        for (i = 0; i < n; i++)
-            ck_i32(&k_md_yoff_items[t][i], yoff[t][i]);
-        for (i = 0; i < 3; i++)
-            ck_f32(&k_md_light[t][i], 1.0f);
+        for (i = 0; i < n && i < TR_MOUNT_YOFF_MAX; i++)
+            ck_i32(&k_md_yoff_items[t][i], k_mount_yoff[t][i]);
+        ck_f32(&k_md_light[t][0], d->light_r);
+        ck_f32(&k_md_light[t][1], d->light_g);
+        ck_f32(&k_md_light[t][2], d->light_b);
         memset(f, 0, sizeof(k_md_fields[t]));
-        ck_bool(&f[0], 0);
-        ck_bool(&f[1], 0);
+        ck_bool(&f[0], d->minecart);
+        ck_bool(&f[1], d->minecart_directional);
         ck_f32(&f[2], 0.1f);
         ck_f32(&f[3], 20.0f);
         ck_i32(&f[4], 15);
         ck_f32(&f[5], 5.15f);
         ck_f32(&f[6], 20.0f);
         ck_i32(&f[7], d->ability_charge_max);
-        ck_i32(&f[8], 0);
-        ck_i32(&f[9], 0);
+        ck_i32(&f[8], d->ability_cooldown);
+        ck_i32(&f[9], d->ability_duration);
         ck_f32(&f[10], d->acceleration);
-        ck_bool(&f[11], 0);
-        ck_i32(&f[12], 3);
+        ck_bool(&f[11], d->block_extra_jumps);
+        ck_i32(&f[12], d->body_frame);
         ck_i32(&f[13], d->buff);
         ck_bool(&f[14], d->constant_jump);
         ck_f32(&f[15], d->dash_speed);
-        ck_i32(&f[16], 0);
-        ck_i32(&f[17], 0);
-        ck_i32(&f[18], 0);
+        ck_i32(&f[16], d->dashing_frame_count);
+        ck_i32(&f[17], d->dashing_frame_delay);
+        ck_i32(&f[18], d->dashing_frame_start);
         f[19] = k_md_deleg;
-        ck_bool(&f[20], 0);
-        ck_i32(&f[21], 0);
+        ck_bool(&f[20], d->emits_light);
+        ck_i32(&f[21], d->extra_buff);
         ck_f32(&f[22], d->fall_damage);
         ck_i32(&f[23], d->fatigue_max);
         ck_i32(&f[24], d->flight_time_max);
@@ -635,7 +1066,7 @@ static void init_mount_data_templates(void)
         f[38].u.object.type_len = (int32_t)(sizeof(k_vec3_type) - 1);
         f[38].u.object.names = k_vec3_names;
         f[38].u.object.fields = k_md_light[t];
-        ck_i32(&f[39], 22);
+        ck_i32(&f[39], d->player_head_offset);
         ck_i32(&f[40], 0);
         memset(&f[41], 0, sizeof(f[41]));
         f[41].kind = TR_CK_KIND_ARRAY;
@@ -657,28 +1088,18 @@ static void init_mount_data_templates(void)
         ck_i32(&f[51], d->swim_frame_count);
         ck_i32(&f[52], d->swim_frame_delay);
         ck_i32(&f[53], d->swim_frame_start);
-        ck_f32(&f[54], 0.0f);
+        ck_f32(&f[54], d->swim_speed);
         ck_i32(&f[55], 0);
         ck_i32(&f[56], 0);
-        ck_i32(&f[57], d == &k_rudolph ? 12 : (d == &k_bunny ? 7 : 4));
-        ck_bool(&f[58], 0);
-        ck_i32(&f[59], d == &k_rudolph ? 13 : 1);
-        ck_i32(&f[60], d == &k_rudolph ? -7 : (d == &k_bunny ? 4 : 11));
+        ck_i32(&f[57], d->total_frames);
+        ck_bool(&f[58], d->uses_hover);
+        ck_i32(&f[59], d->x_offset);
+        ck_i32(&f[60], d->y_offset);
     }
 }
 
-static int md_index_for_type(int32_t type)
-{
-    if (type == TR_MOUNT_RUDOLPH)
-        return 0;
-    if (type == TR_MOUNT_BUNNY)
-        return 1;
-    if (type == TR_MOUNT_SLIME)
-        return 2;
-    return -1;
-}
-
-static tr_ck_value_t *find_mount_data_field(tr_tick_sim_t *sim, int32_t who)
+static tr_ck_value_t *find_mount_field(tr_tick_sim_t *sim, int32_t who,
+                                       const char *name)
 {
     tr_ck_section_t *sec;
     tr_ck_value_t *players = NULL;
@@ -701,22 +1122,18 @@ static tr_ck_value_t *find_mount_data_field(tr_tick_sim_t *sim, int32_t who)
     mount = ck_obj_field(pobj, "mount");
     if (!mount)
         return NULL;
-    return ck_obj_field(mount, "_data");
+    return ck_obj_field(mount, name);
 }
 
 static void install_mount_data(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type)
 {
     tr_ck_value_t *dst;
-    int idx;
 
     init_mount_data_templates();
-    idx = md_index_for_type(type);
-    if (idx < 0)
+    if (!tr_mount_supported(type))
         return;
-    dst = find_mount_data_field(sim, p->who_am_i);
+    dst = find_mount_field(sim, p->who_am_i, "_data");
     if (!dst)
-        return;
-    if (dst->kind == TR_CK_KIND_OBJECT)
         return;
     memset(dst, 0, sizeof(*dst));
     dst->kind = TR_CK_KIND_OBJECT;
@@ -724,7 +1141,7 @@ static void install_mount_data(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
     dst->u.object.type_name = k_md_type;
     dst->u.object.type_len = (int32_t)(sizeof(k_md_type) - 1);
     dst->u.object.names = k_md_names;
-    dst->u.object.fields = k_md_fields[idx];
+    dst->u.object.fields = k_md_fields[type];
 }
 
 static void mount_reset(tr_tick_player_t *p)
@@ -753,21 +1170,26 @@ int tr_mount_dismount(tr_tick_sim_t *sim, tr_tick_player_t *p)
     const tr_mount_data_t *d;
     int32_t type;
     int rc;
+    int cart;
 
     /* Mount.Dismount Mount.cs:4679. */
     if (!p->mount.active)
         return TR_TICK_OK;
-    if (tr_mount_is_cart(p->mount.type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Dismount Cart Mount.cs:4691");
     if (!tr_mount_supported(p->mount.type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Dismount type %d Mount.cs:4679",
                                 (int)p->mount.type);
     d = mount_data(p->mount.type);
+    cart = tr_mount_is_cart(p->mount.type);
     type = p->mount.type;
     p->mount.active = 0;
     player_clear_buff(p, d->buff);
+    if (cart) {
+        player_clear_buff(p, d->extra_buff);
+        p->cart_flip = 0;
+        p->last_boost.x = 0.0f;
+        p->last_boost.y = 0.0f;
+    }
     p->full_rotation = 0.0f;
     p->full_rotation_origin.x = 0.0f;
     p->full_rotation_origin.y = 0.0f;
@@ -788,7 +1210,6 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
     int rc;
 
     /* Mount.SetMount Mount.cs:4715. */
-    (void)face_left;
     if (p->mount.type == type || type <= -1 || type >= TR_MOUNT_COUNT)
         return TR_TICK_OK;
     if (type == 5 && p->wet)
@@ -807,9 +1228,12 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
                                     (int)p->mount.type);
         old = mount_data(p->mount.type);
         player_clear_buff(p, old->buff);
-        if (tr_mount_is_cart(p->mount.type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED SetMount Cart switch Mount.cs:4722");
+        if (tr_mount_is_cart(p->mount.type)) {
+            player_clear_buff(p, old->extra_buff);
+            p->cart_flip = 0;
+            p->last_boost.x = 0.0f;
+            p->last_boost.y = 0.0f;
+        }
         p->full_rotation = 0.0f;
         p->full_rotation_origin.x = 0.0f;
         p->full_rotation_origin.y = 0.0f;
@@ -820,13 +1244,29 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
     p->mount.type = type;
     p->mount.fatigue_max = (float)d->fatigue_max;
     install_mount_data(sim, p, type);
-    if (tr_mount_is_cart(type) && !face_left)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SetMount Cart extraBuff Mount.cs:4740");
-    rc = player_add_buff(sim, p, d->buff, 3600);
-    if (rc != TR_TICK_OK)
-        return rc;
-    p->mount.flip_draw = 0;
+    if (tr_mount_is_cart(type) && !face_left && !d->minecart_directional) {
+        rc = tr_player_add_buff(sim, p, d->extra_buff, 3600, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->mount.flip_draw = 1;
+    } else {
+        rc = tr_player_add_buff(sim, p, d->buff, 3600, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->mount.flip_draw = 0;
+    }
+    if (type == 44) {
+        p->velocity.x *= 0.2f;
+        p->velocity.y *= 0.2f;
+        p->dash = 0;
+        p->dash_type = 0;
+        p->dash_delay = 0;
+        p->dash_time = 0;
+    }
+    if (type == 9 && p->mount.ability_cooldown < 20)
+        p->mount.ability_cooldown = 20;
+    if (type == 46 && p->mount.ability_cooldown < 40)
+        p->mount.ability_cooldown = 40;
     p->position.y += (float)p->height;
     for (i = 0; i < 3; i++)
         p->shadow_pos[i].y += (float)p->height;
@@ -835,10 +1275,16 @@ int tr_mount_set(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int face
     for (i = 0; i < 3; i++)
         p->shadow_pos[i].y -= (float)p->height;
     p->available_advanced_shadows_count = 0;
-    if (type == 7 || type == 8)
+    if (type == 7 || type == 8) {
+        p->full_rotation_origin.x = (float)(p->width / 2);
+        p->full_rotation_origin.y = (float)(p->height / 2);
+    }
+    if (type == 8)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED SetMount type %d rotation Mount.cs:4775",
-                                (int)type);
+                                "UNIMPLEMENTED SetMount DrillMountData Mount.cs:4779");
+    if (type == 35)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED SetMount ExtraFrameMountData Mount.cs:4782");
     return do_spawn_dust(sim, p, d, type, 0);
 }
 
@@ -848,6 +1294,7 @@ int tr_mount_check_buff(tr_tick_sim_t *sim, int32_t slot)
     const tr_mount_data_t *d;
     int32_t i;
     int rc;
+    int cart;
 
     /* Mount.CheckMountBuff Mount.cs:4010. */
     rc = require_slot(sim, slot, &p);
@@ -863,8 +1310,9 @@ int tr_mount_check_buff(tr_tick_sim_t *sim, int32_t slot)
                                 (int)p->mount.type);
     }
     d = mount_data(p->mount.type);
+    cart = tr_mount_is_cart(p->mount.type);
     for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] == d->buff)
+        if (p->buff_type[i] == d->buff || (cart && p->buff_type[i] == d->extra_buff))
             return TR_TICK_OK;
     }
     return tr_mount_dismount(sim, p);
@@ -885,14 +1333,106 @@ static void ability_recovery(tr_tick_player_t *p, const tr_mount_data_t *d)
         p->mount.ability_duration--;
 }
 
+static int update_drill(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    tr_ck_value_t *spec;
+    tr_ck_value_t *beams;
+    tr_ck_value_t *rot;
+    tr_ck_value_t *tgt;
+    tr_ck_value_t *cd;
+    int32_t i;
+
+    /* Mount.UpdateDrill Mount.cs:2329. */
+    spec = find_mount_field(sim, p->who_am_i, "_mountSpecificData");
+    if (!spec || spec->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateDrill _mountSpecificData Mount.cs:2331");
+    beams = ck_obj_field(spec, "beams");
+    if (beams && beams->kind == TR_CK_KIND_ARRAY) {
+        for (i = 0; i < beams->n; i++) {
+            tr_ck_value_t *beam = &beams->u.seq.items[i];
+            tr_ck_value_t *cool;
+            int32_t cooldown;
+
+            if (beam->kind != TR_CK_KIND_OBJECT)
+                continue;
+            cool = ck_obj_field(beam, "cooldown");
+            if (!cool || cool->kind != TR_CK_KIND_I32)
+                continue;
+            cooldown = cool->u.i32;
+            if (cooldown > 1) {
+                cool->u.i32 = cooldown - 1;
+            } else if (cooldown == 1) {
+                tr_ck_value_t *pt;
+
+                cool->u.i32 = 0;
+                pt = ck_obj_field(beam, "curTileTarget");
+                if (pt && pt->kind == TR_CK_KIND_POINT16) {
+                    pt->u.point16.x = -1;
+                    pt->u.point16.y = -1;
+                }
+            }
+        }
+    }
+    rot = ck_obj_field(spec, "diodeRotation");
+    tgt = ck_obj_field(spec, "diodeRotationTarget");
+    if (rot && rot->kind == TR_CK_KIND_F32 && tgt && tgt->kind == TR_CK_KIND_F32)
+        rot->u.f32 = rot->u.f32 * 0.85f + 0.15f * tgt->u.f32;
+    cd = ck_obj_field(spec, "beamCooldown");
+    if (cd && cd->kind == TR_CK_KIND_I32 && cd->u.i32 > 0)
+        cd->u.i32--;
+    return TR_TICK_OK;
+}
+
+static int gem_minecart_effect(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dust_type)
+{
+    /* Mount.DoGemMinecartEffect Mount.cs:3546. */
+    tr_ck_value_t *dust = NULL;
+    int32_t idx = 6000;
+    float ox;
+    float oy;
+    int rc;
+
+    if (tr_rng_next_max(&sim->main_rand, 10, 3548u) != 0)
+        return TR_TICK_OK;
+    /* NextVector2Square(-1,1) * (22,10). Utils.cs:760. */
+    ox = (1.0f - (-1.0f)) * rng_next_float(sim, 3549u) + -1.0f;
+    oy = (1.0f - (-1.0f)) * rng_next_float(sim, 3549u) + -1.0f;
+    ox *= 22.0f;
+    oy *= 10.0f;
+    {
+        float posx = p->position.x + (float)p->width * 0.5f
+            + 0.0f * (float)p->direction + ox;
+        float posy = p->position.y + (float)p->height * 0.5f + 10.0f + oy;
+
+        rc = new_dust(sim, posx, posy, 0, 0, dust_type, 0.0f, 0.0f, 0,
+                      0, 0, 0, 0, 1.0f, &dust, &idx);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (idx != 6000)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED DoGemMinecartEffect on-screen Mount.cs:3553");
+    if (dust) {
+        ck_set_vec2(dust, "position",
+                    p->position.x + (float)p->width * 0.5f + ox,
+                    p->position.y + (float)p->height * 0.5f + 10.0f + oy);
+        dust_set_nogravity(dust);
+        ck_set_f32(dust, "fadeIn", 0.6f);
+        ck_set_f32(dust, "scale", 0.4f);
+        dust_mul_vel(dust, 0.25f);
+    }
+    return TR_TICK_OK;
+}
+
 int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
     const tr_mount_data_t *d;
     int rc;
+    int32_t i;
 
-    /* Mount.UpdateEffects Mount.cs:3641. Player.UpdateEffects harness
-     * calls this even when inactive. */
+    /* Mount.UpdateEffects Mount.cs:3641. */
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
         return rc;
@@ -907,8 +1447,163 @@ int tr_mount_update_effects(tr_tick_sim_t *sim, int32_t slot)
                                 (int)p->mount.type);
     d = mount_data(p->mount.type);
     p->auto_jump = d->constant_jump ? 1 : 0;
-    p->mount.should_super_cart = 0;
-    /* types 0/1/3 have no switch arm. MountLoader.UpdateEffects is empty. */
+    p->mount.should_super_cart = (tr_mount_is_cart(p->mount.type)
+                                  && p->unlocked_super_cart
+                                  && p->enabled_super_cart) ? 1 : 0;
+    if (p->mount.should_super_cart)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED CastSuperCartLaser Mount.cs:3648");
+
+    switch (p->mount.type) {
+    case 23: {
+        int32_t n45;
+
+        /* Lighting is presentation. Next(45) is first RNG. Mount.cs:3660. */
+        n45 = tr_rng_next_max(&sim->main_rand, 45, 3660u);
+        if (n45 == 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateEffects broom dust Mount.cs:3661");
+        (void)rng_next_float(sim, 3674u);
+        {
+            float num13 = 0.1f;
+            float len;
+            float vx = p->velocity.x;
+            float vy = p->velocity.y;
+
+            len = sqrtf(vx * vx + vy * vy);
+            num13 += len / 30.0f;
+            if (!(rng_next_float(sim, 3678u) <= num13))
+                break;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateEffects broom sparkle Mount.cs:3681");
+        }
+    }
+    case 25:
+        return gem_minecart_effect(sim, p, 86);
+    case 26:
+        return gem_minecart_effect(sim, p, 87);
+    case 27:
+        return gem_minecart_effect(sim, p, 88);
+    case 28:
+        return gem_minecart_effect(sim, p, 89);
+    case 29:
+        return gem_minecart_effect(sim, p, 90);
+    case 30:
+        return gem_minecart_effect(sim, p, 91);
+    case 31:
+        return gem_minecart_effect(sim, p, 262);
+    case 9:
+    case 46: {
+        int any = 0;
+
+        if (p->mount.type == 46)
+            extra_jump_enable(p, TR_EXTRA_JUMP_SANTANK, 0);
+        for (i = 0; i < TR_TICK_SIM_NPC_CAP; i++) {
+            if (sim->npcs[i].active) {
+                any = 1;
+                break;
+            }
+        }
+        if (any)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateEffects scutlix chase Mount.cs:3727");
+        p->mount.ability_charging = 0;
+        if (p->mount.aiming) {
+            p->mount.aiming = 0;
+            if (p->mount.type != 46)
+                p->mount.frame_extra = 0;
+            p->mount.flip_draw = 0;
+        }
+        break;
+    }
+    case 10:
+        extra_jump_enable(p, TR_EXTRA_JUMP_UNICORN, 0);
+        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+            p->no_knockback = 1;
+        if (p->item_animation > 0 && p->inventory[p->selected_item].type == 1260)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED Unicorn achievement Mount.cs:3778");
+        break;
+    case 47:
+        extra_jump_enable(p, TR_EXTRA_JUMP_GOAT, 0);
+        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+            p->no_knockback = 1;
+        break;
+    case 14:
+        extra_jump_enable(p, TR_EXTRA_JUMP_BASILISK, 0);
+        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+            p->no_knockback = 1;
+        break;
+    case 40:
+    case 41:
+    case 42:
+        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f)
+            p->no_knockback = 1;
+        break;
+    case 12:
+        if (mount_fishron_special(sim, p))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED MountFishronSpecial allDamage Mount.cs:3798");
+        if (p->stat_life <= p->stat_life_max2 / 2)
+            p->mount_fishron_special_counter = 60.0f;
+        if (p->wet || sim->world.raining)
+            p->mount_fishron_special_counter = 420.0f;
+        break;
+    case 8:
+        if (p->owned_projectile_counts[453] < 1)
+            p->mount.ability_active = 0;
+        break;
+    case 11:
+        if (sim->world.net_mode == 2)
+            break;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateEffects mech cart dust Mount.cs:3831");
+    case 22:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateEffects hell cart Mount.cs:3879");
+    case 16:
+        p->ignore_water = 1;
+        break;
+    case 24:
+        break;
+    case 36: {
+        float num = fabsf(p->velocity.x);
+
+        if (num >= 1.0f && (num >= 6.0f || p->mount.frame == 0))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED DoSteamMinecartEffect Mount.cs:3564");
+        break;
+    }
+    case 32: {
+        float num;
+        float vx = p->velocity.x;
+        float vy = p->velocity.y;
+
+        num = sqrtf(vx * vx + vy * vy);
+        if (num < 1.0f && tr_rng_next_max(&sim->main_rand, 4, 3583u) != 0)
+            break;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED DoExhaustMinecartEffect Mount.cs:3586");
+    }
+    case 34: {
+        float num;
+        float vx = p->velocity.x;
+        float vy = p->velocity.y;
+
+        num = sqrtf(vx * vx + vy * vy);
+        if ((num < 1.0f && tr_rng_next_max(&sim->main_rand, 6, 3614u) != 0)
+            || (num < 3.0f && tr_rng_next_max(&sim->main_rand, 3, 3614u) != 0))
+            break;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED DoConfettiMinecartEffect Mount.cs:3617");
+    }
+    case 37:
+        p->can_float_in_water = 1;
+        extra_jump_enable(p, TR_EXTRA_JUMP_FLIPPER, 1);
+        break;
+    default:
+        break;
+    }
     return TR_TICK_OK;
 }
 
@@ -922,12 +1617,61 @@ static int intended_grounded_frame(const tr_tick_player_t *p)
     return 1;
 }
 
+static int can_hover(const tr_tick_player_t *p, const tr_mount_data_t *d)
+{
+    /* Mount.CanHover Mount.cs:2240. */
+    if (!p->mount.active || !d->uses_hover)
+        return 0;
+    if (p->mount.type == 49)
+        return p->mount.frame_state == 4;
+    return 1;
+}
+
+static int golf_cart_frame(tr_tick_player_t *p, int state)
+{
+    /* Mount.UpdateFrame_GolfCart Mount.cs:3442. Wheel dust is skipped for
+     * state 0/2/3/4. EmitGolfCartlight is presentation. */
+    if (state != 2) {
+        if (p->mount.frame_extra_counter != 0.0f || p->mount.frame_extra != 0) {
+            if (p->mount.frame_extra_counter == -1.0f) {
+                p->mount.frame_extra_counter = 0.0f;
+                p->mount.frame_extra = 1;
+            }
+            p->mount.frame_extra_counter += 1.0f;
+            if (p->mount.frame_extra_counter >= 6.0f) {
+                p->mount.frame_extra_counter = 0.0f;
+                if (p->mount.frame_extra > 0)
+                    p->mount.frame_extra--;
+            }
+        } else {
+            p->mount.frame_extra = 0;
+            p->mount.frame_extra_counter = 0.0f;
+        }
+    } else if (p->velocity.y >= 0.0f) {
+        if (p->mount.frame_extra < 1)
+            p->mount.frame_extra = 1;
+        if (p->mount.frame_extra == 2) {
+            p->mount.frame_extra_counter = -1.0f;
+        } else {
+            p->mount.frame_extra_counter += 1.0f;
+            if (p->mount.frame_extra_counter >= 6.0f) {
+                p->mount.frame_extra_counter = 0.0f;
+                if (p->mount.frame_extra < 2)
+                    p->mount.frame_extra++;
+            }
+        }
+    }
+    if (state != 2 && state != 0 && state != 3 && state != 4)
+        return 1;
+    return 0;
+}
+
 static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
 {
     const tr_mount_data_t *d;
     float num26;
 
-    /* Mount.UpdateFrame Mount.cs:2771. MountLoader.UpdateFrame is true. */
+    /* Mount.UpdateFrame Mount.cs:2771. */
     d = mount_data(p->mount.type);
     if (!d)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -941,11 +1685,153 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     if (state != 0)
         p->mount.idle_time = 0;
 
+    switch (p->mount.type) {
+    case 52:
+        if (state == 4)
+            state = 2;
+        break;
+    case 17:
+        if (golf_cart_frame(p, state))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame golf wheel dust Mount.cs:3477");
+        break;
+    case 5:
+        if (state != 2) {
+            p->mount.frame_extra = 0;
+            p->mount.frame_extra_counter = 0.0f;
+        }
+        break;
+    case 7:
+        state = 2;
+        break;
+    case 49:
+        if (state != 4 && p->wet)
+            p->mount.frame_state = (state = 4);
+        {
+            float num5 = p->velocity.y * 0.05f;
+
+            if (p->direction < 0)
+                num5 *= -1.0f;
+            p->full_rotation = num5;
+            p->full_rotation_origin.x = (float)(p->width / 2);
+            p->full_rotation_origin.y = (float)(p->height / 2);
+        }
+        break;
+    case 43:
+        if (p->velocity.y == 0.0f)
+            p->is_performing_pogostick_tricks = 0;
+        if (p->is_performing_pogostick_tricks)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame pogo tricks Mount.cs:2824");
+        {
+            float lim = d->run_speed - 0.2f;
+            float t = 0.0f;
+
+            if (lim > 0.0f) {
+                t = fabsf(p->velocity.x) / lim;
+                if (t < 0.0f)
+                    t = 0.0f;
+                if (t > 1.0f)
+                    t = 1.0f;
+            }
+            p->full_rotation = (p->velocity.x > 0.0f ? 1.0f
+                                : (p->velocity.x < 0.0f ? -1.0f : 0.0f)) * t * 0.4f;
+        }
+        p->full_rotation_origin.x = (float)(p->width / 2);
+        p->full_rotation_origin.y = (float)p->height * 0.8f;
+        break;
+    case 9:
+        if (!p->mount.aiming) {
+            p->mount.frame_extra_counter += 1.0f;
+            if (p->mount.frame_extra_counter >= 12.0f) {
+                p->mount.frame_extra_counter = 0.0f;
+                p->mount.frame_extra++;
+                if (p->mount.frame_extra >= 6)
+                    p->mount.frame_extra = 0;
+            }
+        }
+        break;
+    case 46:
+        if (state != 0)
+            state = 1;
+        if (!p->mount.aiming) {
+            if (state == 0) {
+                p->mount.frame_extra = 12;
+                p->mount.frame_extra_counter = 0.0f;
+                break;
+            }
+            if (p->mount.frame_extra < 12)
+                p->mount.frame_extra = 12;
+            p->mount.frame_extra_counter += fabsf(p->velocity.x);
+            if (p->mount.frame_extra_counter >= 8.0f) {
+                p->mount.frame_extra_counter = 0.0f;
+                p->mount.frame_extra++;
+                if (p->mount.frame_extra >= 24)
+                    p->mount.frame_extra = 12;
+            }
+        } else {
+            if (p->mount.frame_extra < 24)
+                p->mount.frame_extra = 24;
+            p->mount.frame_extra_counter += 1.0f;
+            if (p->mount.frame_extra_counter >= 3.0f) {
+                p->mount.frame_extra_counter = 0.0f;
+                p->mount.frame_extra++;
+                if (p->mount.frame_extra >= 27)
+                    p->mount.frame_extra = 24;
+            }
+        }
+        break;
+    case 8:
+        if (state == 0 || state == 1)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame drill ground Mount.cs:2874");
+        break;
+    case 10:
+    case 40:
+    case 41:
+    case 42:
+    case 47: {
+        int flag5 = fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 2.0f;
+
+        if (state == 1 && flag5)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame dash dust Mount.cs:2920");
+        if (p->mount.type == 10 && flag5)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame unicorn dust Mount.cs:2958");
+        if (p->mount.type == 47 && flag5 && p->velocity.y == 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame goat flames Mount.cs:2967");
+        if (state == 1 && !flag5)
+            p->mount.frame_extra = 0;
+        break;
+    }
+    case 44:
+        state = 1;
+        if (fabsf(p->velocity.x) > d->dash_speed - d->run_speed / 4.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateFrame pirate ship Mount.cs:2980");
+        break;
+    default:
+        break;
+    }
+
     switch (state) {
     case 0:
         if (d->idle_frame_count != 0) {
-            if (p->mount.idle_time == 0)
+            if (p->mount.type == 5) {
+                if (p->mount.fatigue != 0.0f) {
+                    if (p->mount.idle_time == 0)
+                        p->mount.idle_time_next = p->mount.idle_time + 1;
+                } else {
+                    p->mount.idle_time = 0;
+                    p->mount.idle_time_next = 2;
+                }
+            } else if (p->mount.idle_time == 0) {
                 p->mount.idle_time_next = tr_rng_next_range(&sim->main_rand, 900, 1500, 3193u);
+                if (p->mount.type == 17)
+                    p->mount.idle_time_next = tr_rng_next_range(&sim->main_rand, 120, 300, 3195u);
+            }
             p->mount.idle_time++;
         }
         p->mount.frame_counter += 1.0f;
@@ -955,6 +1841,8 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             float num29;
 
             num29 = (float)d->idle_frame_delay;
+            if (p->mount.type == 5 && d->fatigue_max != 0)
+                num29 *= 2.0f - 1.0f * p->mount.fatigue / (float)d->fatigue_max;
             num30 = (int32_t)((float)(p->mount.idle_time - p->mount.idle_time_next)
                               / num29);
             if (num30 >= d->idle_frame_count) {
@@ -978,6 +1866,12 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
                     p->mount.frame = d->standing_frame_start;
                 }
             }
+            if (p->mount.type == 5)
+                p->mount.frame_extra = p->mount.frame;
+            if (p->mount.type == 17) {
+                p->mount.frame_extra = p->mount.frame;
+                p->mount.frame = 0;
+            }
         } else {
             if (p->mount.frame_counter > (float)d->standing_frame_delay) {
                 p->mount.frame_counter -= (float)d->standing_frame_delay;
@@ -989,7 +1883,32 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         }
         return TR_TICK_OK;
     case 1:
-        num26 = fabsf(p->velocity.x);
+        switch (p->mount.type) {
+        case 9:
+        case 46:
+            num26 = p->mount.flip_draw ? -fabsf(p->velocity.x) : fabsf(p->velocity.x);
+            break;
+        case 44:
+            num26 = fmaxf(1.0f, fabsf(p->velocity.x) * 0.25f);
+            break;
+        case 48: {
+            float vx = p->velocity.x;
+            float vy = p->velocity.y;
+
+            num26 = fmaxf(0.5f, sqrtf(vx * vx + vy * vy) * 0.125f);
+            break;
+        }
+        case 6:
+        case 13:
+            num26 = p->mount.flip_draw ? p->velocity.x : -p->velocity.x;
+            break;
+        case 50:
+            num26 = fabsf(p->velocity.x) * 0.5f;
+            break;
+        default:
+            num26 = fabsf(p->velocity.x);
+            break;
+        }
         p->mount.frame_counter += num26;
         if (num26 >= 0.0f) {
             if (p->mount.frame_counter > (float)d->running_frame_delay) {
@@ -1028,13 +1947,47 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         if (p->mount.frame < d->in_air_frame_start
             || p->mount.frame >= d->in_air_frame_start + d->in_air_frame_count)
             p->mount.frame = d->in_air_frame_start;
+        if (p->mount.type == 4) {
+            if (p->velocity.y < 0.0f)
+                p->mount.frame = 3;
+            else
+                p->mount.frame = 6;
+        } else if (p->mount.type == 52) {
+            if (p->velocity.y < 0.0f)
+                p->mount.frame = d->in_air_frame_start;
+            if (p->mount.frame == d->in_air_frame_start + d->in_air_frame_count - 1)
+                p->mount.frame_counter = 0.0f;
+        } else if (p->mount.type == 5) {
+            float num27 = (d->fatigue_max != 0)
+                ? (p->mount.fatigue / (float)d->fatigue_max) : 0.0f;
+
+            p->mount.frame_extra_counter += 6.0f - 4.0f * num27;
+            if (p->mount.frame_extra_counter > (float)d->flying_frame_delay) {
+                p->mount.frame_extra++;
+                p->mount.frame_extra_counter -= (float)d->flying_frame_delay;
+            }
+            if (p->mount.frame_extra < d->flying_frame_start
+                || p->mount.frame_extra >= d->flying_frame_start + d->flying_frame_count)
+                p->mount.frame_extra = d->flying_frame_start;
+        } else if (p->mount.type == 23) {
+            float num28;
+            float vx = p->velocity.x;
+            float vy = p->velocity.y;
+
+            num28 = sqrtf(vx * vx + vy * vy);
+            if (num28 < 1.0f) {
+                p->mount.frame = 0;
+                p->mount.frame_counter = 0.0f;
+            } else if (num28 > 5.0f) {
+                p->mount.frame_counter += 1.0f;
+            }
+        }
         return TR_TICK_OK;
-    case 4:
-        if (d->swim_frame_count == 0 && d->swim_frame_delay == 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame swim type %d Mount.cs:3348",
-                                    (int)p->mount.type);
-        p->mount.frame_counter += 1.0f;
+    case 4: {
+        int32_t num31;
+
+        num31 = (int32_t)((fabsf(p->velocity.x) + fabsf(p->velocity.y)) / 2.0f);
+        p->mount.frame_counter += (float)num31;
         if (p->mount.frame_counter > (float)d->swim_frame_delay) {
             p->mount.frame_counter -= (float)d->swim_frame_delay;
             p->mount.frame++;
@@ -1042,7 +1995,13 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
         if (p->mount.frame < d->swim_frame_start
             || p->mount.frame >= d->swim_frame_start + d->swim_frame_count)
             p->mount.frame = d->swim_frame_start;
+        if (p->mount.type == 37 && p->velocity.x == 0.0f)
+            p->mount.frame = 4;
         return TR_TICK_OK;
+    }
+    case 5:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED UpdateFrame dashing state Mount.cs:3365");
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED UpdateFrame state %d Mount.cs:3179",
@@ -1050,12 +2009,67 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
     }
 }
 
-static int can_hover(const tr_tick_player_t *p, const tr_mount_data_t *d)
+static int try_beginning_flight(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_mount_data_t *d, int state)
 {
-    /* Mount.CanHover Mount.cs:2240. usesHover is false for 0/1/3. */
-    (void)p;
-    (void)d;
-    return 0;
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    tr_vec2_t vel;
+    tr_vec2_t hit;
+    int hover_ignore;
+
+    /* Mount.TryBeginningFlight Mount.cs:3407. */
+    if (p->mount.frame_state == state || (state != 2 && state != 3)
+        || !can_hover(p, d) || p->control_up || p->control_down || p->control_jump)
+        return TR_TICK_OK;
+    fill_collision_ctx(sim, &ctx);
+    pos.x = p->position.x;
+    pos.y = p->position.y - 0.001f;
+    vel.x = 0.0f;
+    vel.y = 1.0f * p->grav_dir;
+    hit = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0,
+                                      tr_f32_to_i32(p->grav_dir));
+    store_collision_ctx(sim, &ctx);
+    if (hit.y == 0.0f)
+        return TR_TICK_OK;
+    hover_ignore = (p->mount.type == 7 || p->mount.type == 8 || p->mount.type == 12
+                    || p->mount.type == 23 || p->mount.type == 44
+                    || p->mount.type == 49);
+    if (hover_ignore) {
+        p->position.y += -0.001f;
+        return TR_TICK_OK;
+    }
+    {
+        float num = p->gravity * p->grav_dir;
+
+        p->position.y -= p->velocity.y;
+        p->velocity.y -= num;
+    }
+    return TR_TICK_OK;
+}
+
+static int try_landing(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    tr_vec2_t vel;
+    tr_vec2_t hit;
+
+    /* Mount.TryLanding Mount.cs:3433. */
+    if (!((p->mount.frame_state == 3 || p->mount.frame_state == 2)
+          && !p->control_up && !p->control_down && !p->control_jump))
+        return TR_TICK_OK;
+    fill_collision_ctx(sim, &ctx);
+    pos.x = p->position.x;
+    pos.y = p->position.y;
+    vel.x = 0.0f;
+    vel.y = 1.0f * p->grav_dir * 4.0f;
+    hit = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0,
+                                      tr_f32_to_i32(p->grav_dir));
+    store_collision_ctx(sim, &ctx);
+    if (hit.y == 0.0f)
+        return update_frame_body(sim, p, intended_grounded_frame(p));
+    return TR_TICK_OK;
 }
 
 int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot)
@@ -1079,24 +2093,23 @@ int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot)
     if (p->velocity.y != 0.0f) {
         if (p->mount.fly_time > 0 && p->jump == 0 && p->control_jump
             && !can_hover(p, d)) {
-            /* TryBeginningFlight no-ops when !CanHover Mount.cs:3409. */
+            rc = try_beginning_flight(sim, p, d, 3);
+            if (rc != TR_TICK_OK)
+                return rc;
             rc = update_frame_body(sim, p, 3);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (p->mount.frame_state == 3 || p->mount.frame_state == 2)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED TryLanding Player.cs:29928");
-            return TR_TICK_OK;
+            return try_landing(sim, p);
         }
         if (p->wet)
             return update_frame_body(sim, p, 4);
+        rc = try_beginning_flight(sim, p, d, 2);
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = update_frame_body(sim, p, 2);
         if (rc != TR_TICK_OK)
             return rc;
-        if (p->mount.frame_state == 3 || p->mount.frame_state == 2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED TryLanding Player.cs:29936");
-        return TR_TICK_OK;
+        return try_landing(sim, p);
     }
     state = intended_grounded_frame(p);
     return update_frame_body(sim, p, state);
@@ -1126,16 +2139,29 @@ int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot)
     p->max_run_speed = d->run_speed;
     p->acc_run_speed = d->dash_speed;
     p->run_acceleration = d->acceleration;
-    if (p->mount.type == 12)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MountFishron run speed Player.cs:22217");
+    if (p->mount.type == 12 && !mount_fishron_special(sim, p)) {
+        p->run_acceleration /= 2.0f;
+        p->max_run_speed /= 2.0f;
+    }
     ability_recovery(p, d);
-    if (tr_mount_is_cart(p->mount.type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED MountRunSpeeds Cart Player.cs:22223");
+    if (tr_mount_is_cart(p->mount.type) && p->velocity.y == 0.0f) {
+        if (!on_track(sim, p)) {
+            p->full_rotation = 0.0f;
+            p->on_wrong_ground = 1;
+            p->run_slowdown = 0.2f;
+            if ((p->control_left && p->release_left)
+                || (p->control_right && p->release_right)) {
+                rc = tr_mount_dismount(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            p->run_slowdown = p->run_acceleration;
+            p->on_wrong_ground = 0;
+        }
+    }
     if (p->mount.type == 8)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateDrill Player.cs:22238");
+        return update_drill(sim, p);
     return TR_TICK_OK;
 }
 
@@ -1149,6 +2175,12 @@ static int32_t mount_jump_height(const tr_tick_player_t *p, const tr_mount_data_
         num += (int32_t)(fabsf(p->velocity.x) / 4.0f);
     else if (p->mount.type == 1)
         num += (int32_t)(fabsf(p->velocity.x) / 2.5f);
+    else if (p->mount.type == 4 || p->mount.type == 49) {
+        if (p->mount.frame_state == 4)
+            num += 5;
+    }
+    if (p->mount.should_super_cart)
+        num = 15;
     return num;
 }
 
@@ -1160,6 +2192,12 @@ static float mount_jump_speed(const tr_tick_player_t *p, const tr_mount_data_t *
     num = d->jump_speed;
     if (p->mount.type == 0 || p->mount.type == 1)
         num += fabsf(p->velocity.x) / 7.0f;
+    else if (p->mount.type == 4 || p->mount.type == 49) {
+        if (p->mount.frame_state == 4)
+            num += 2.5f;
+    }
+    if (p->mount.should_super_cart)
+        num = 5.15f;
     return num;
 }
 
