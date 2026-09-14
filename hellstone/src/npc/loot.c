@@ -2,8 +2,9 @@
  * 60119-60815, Item.NPCtoBanner Item.cs 1897, Item.BannerToItem Item.cs 1850,
  * GameContent/ItemDropRules, Item.NewItem_Inner Item.cs 50475.
  *
- * This lane owns loot.c. Overlap with npc-combat-strike combat.c: HitEffect
- * death gore for types 2/3/6/21/49 and last_creature_hit banner ids. */
+ * This lane owns loot.c. Projectile.Damage NPC loop is combat.c
+ * tr_npc_combat_projectile_damage_npcs; loot.c routes tr_npc_projectile_try_hit
+ * there. */
 
 
 #include "terraria/npc/npc.h"
@@ -148,31 +149,6 @@ static int excluded_from_death_tally(const tr_tick_npc_t *npc)
     return 1;
 }
 
-static int32_t cs_math_round(double x)
-{
-    /* System.Math.Round MidpointRounding.ToEven. */
-    double floor_v;
-    double diff;
-    int64_t n;
-
-    floor_v = floor(x);
-    diff = x - floor_v;
-    if (diff > 0.5)
-        return (int32_t)(floor_v + 1.0);
-    if (diff < 0.5)
-        return (int32_t)floor_v;
-    n = (int64_t)floor_v;
-    if ((n % 2) == 0)
-        return (int32_t)n;
-    return (int32_t)(n + 1);
-}
-
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
 static int expert_mode(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode Main.cs 2661-2672. Classic fixtures: false. */
@@ -309,10 +285,22 @@ static int32_t find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
 static int roll_luck(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
                      int32_t range, uint32_t site, int32_t *out)
 {
-    /* Player.RollLuck Player.cs 15501-15509. luck==0 is Next(range). */
-    if (pl->luck != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RollLuck luck Player.cs 15503");
+    /* Player.RollLuck Player.cs 15501-15509. NextFloat is (float)NextDouble
+     * Utils.cs 754. luck==0 is Next(range). */
+    int32_t inner;
+
+    if (pl->luck > 0.0f
+        && (float)tr_rng_next_double(&sim->main_rand, 15503u) < pl->luck) {
+        inner = tr_rng_next_range(&sim->main_rand, range / 2, range, 15504u);
+        *out = tr_rng_next_max(&sim->main_rand, inner, 15504u);
+        return TR_TICK_OK;
+    }
+    if (pl->luck < 0.0f
+        && (float)tr_rng_next_double(&sim->main_rand, 15506u) < -pl->luck) {
+        inner = tr_rng_next_range(&sim->main_rand, range, range * 2, 15507u);
+        *out = tr_rng_next_max(&sim->main_rand, inner, 15507u);
+        return TR_TICK_OK;
+    }
     *out = tr_rng_next_max(&sim->main_rand, range, site);
     return TR_TICK_OK;
 }
@@ -358,6 +346,20 @@ static int drop_item_from_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     x = tr_f32_to_i32(npc->position.x + (float)npc->width / 2.0f);
     y = tr_f32_to_i32(npc->position.y + (float)npc->height / 2.0f);
+    return drop_item_box(sim, npc, x, y, 0, 0, type, stack, -1, NULL);
+}
+
+static int drop_item_from_npc_scattered(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                        int32_t type, int32_t stack)
+{
+    /* CommonCode.DropItem scattered CommonCode.cs 51-53. */
+    int32_t x;
+    int32_t y;
+
+    x = tr_f32_to_i32(npc->position.x)
+        + tr_rng_next_max(&sim->main_rand, npc->width + 1, 52u);
+    y = tr_f32_to_i32(npc->position.y)
+        + tr_rng_next_max(&sim->main_rand, npc->height + 1, 52u);
     return drop_item_box(sim, npc, x, y, 0, 0, type, stack, -1, NULL);
 }
 
@@ -535,20 +537,27 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     }
     if (strcmp(cls, "Conditions.MechdusaKill") == 0) {
+        /* Conditions.cs 304-314. */
+        static const int32_t k_mechdusa[4] = { 127, 126, 125, 134 };
+        int32_t i;
+
         if (!sim->world.remix_world || !sim->world.get_good_world) {
             *can = 0;
             return TR_TICK_OK;
         }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented MechdusaKill CanDrop Conditions.cs 304");
+        *can = 1;
+        for (i = 0; i < 4; i++) {
+            if (k_mechdusa[i] != npc->type && any_npcs_type(sim, k_mechdusa[i])) {
+                *can = 0;
+                break;
+            }
+        }
+        return TR_TICK_OK;
     }
     if (strcmp(cls, "Conditions.EmpressOfLightIsGenuinelyEnraged") == 0) {
-        if (npc->type != 636) {
-            *can = 0;
-            return TR_TICK_OK;
-        }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Empress enrage CanDrop Conditions.cs 283");
+        /* NPC.AI_120_HallowBoss_IsGenuinelyEnraged NPC.cs 33949. */
+        *can = (npc->ai[3] == 2.0f || npc->ai[3] == 3.0f) ? 1 : 0;
+        return TR_TICK_OK;
     }
     if (strcmp(cls, "Conditions.HalloweenWeapons") == 0) {
         /* Conditions.cs 442-450. */
@@ -737,6 +746,9 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     if (strcmp(cls, "Conditions.PumpkinMoonDropGateForTrophies") == 0
         || strcmp(cls, "Conditions.FrostMoonDropGateForTrophies") == 0) {
+        /* Conditions.cs 80-147 / 117-147. */
+        int32_t num;
+
         if ((strcmp(cls, "Conditions.PumpkinMoonDropGateForTrophies") == 0
              && !sim->world.pumpkin_moon)
             || (strcmp(cls, "Conditions.FrostMoonDropGateForTrophies") == 0
@@ -745,8 +757,22 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             *can = 0;
             return TR_TICK_OK;
         }
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented moon trophy gate CanDrop Conditions.cs 117");
+        wave = sim->world.npc_wave_number;
+        num = 4;
+        if (wave == 16)
+            num = 4;
+        if (wave == 17)
+            num = 3;
+        if (wave == 18)
+            num = 3;
+        if (wave == 19)
+            num = 2;
+        if (wave >= 20)
+            num = 2;
+        if (expert_mode(sim) && tr_rng_next_max(&sim->main_rand, 3, 107u) == 0)
+            num--;
+        *can = (tr_rng_next_max(&sim->main_rand, num, 110u) == 0) ? 1 : 0;
+        return TR_TICK_OK;
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented drop condition %s Conditions.cs",
@@ -1087,6 +1113,248 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         rc = resolve_rule(sim, npc, pl, child, state);
         if (rc != TR_TICK_OK)
             return rc;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "DropBasedOnMasterAndExpertMode") == 0) {
+        int32_t child;
+
+        /* DropBasedOnMasterAndExpertMode.cs 21-47. */
+        if (master_mode(sim))
+            child = tr_npc_drops_rule_rule_for_master_mode(rule);
+        else if (expert_mode(sim))
+            child = tr_npc_drops_rule_rule_for_expertmode(rule);
+        else
+            child = tr_npc_drops_rule_rule_for_default(rule);
+        rc = resolve_rule(sim, npc, pl, child, state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "CommonDropWithRerolls") == 0) {
+        int32_t den;
+        int32_t num;
+        int32_t times;
+        int32_t i;
+        int32_t roll = 0;
+        int32_t stack;
+        int hit = 0;
+
+        /* CommonDropWithRerolls.TryDroppingItem CommonDropWithRerolls.cs 15. */
+        den = tr_npc_drops_rule_chance_denominator(rule);
+        num = tr_npc_drops_rule_chance_numerator(rule);
+        times = tr_npc_drops_rule_times_to_roll(rule);
+        if (den <= 0 || times <= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented CommonDropWithRerolls CommonDropWithRerolls.cs 15");
+        for (i = 0; i < times; i++) {
+            rc = roll_luck(sim, pl, den, 18u, &roll);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (roll < num)
+                hit = 1;
+        }
+        if (hit) {
+            stack = tr_rng_next_range(&sim->main_rand,
+                                      tr_npc_drops_rule_amount_dropped_minimum(rule),
+                                      tr_npc_drops_rule_amount_dropped_maximum(rule)
+                                          + 1,
+                                      24u);
+            rc = drop_item_from_npc(sim, npc, tr_npc_drops_rule_item_id(rule),
+                                    stack);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *state = DROP_SUCCESS;
+            return resolve_chains(sim, npc, pl, rule, *state);
+        }
+        *state = DROP_FAILED_ROLL;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "DropLocalPerClientAndResetsNPCMoneyTo0") == 0) {
+        int32_t den;
+        int32_t num;
+        int32_t stack;
+
+        /* DropLocalPerClientAndResetsNPCMoneyTo0.cs 13-37. netMode 0
+         * drops once then zeros value. CommonCode.cs 69-88. */
+        if (!tr_npc_drops_rule_condition_is_null(rule)) {
+            rc = condition_can_drop(sim, npc, pl, rule, &can);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (!can) {
+                *state = DROP_DOESNT_FILL;
+                return resolve_chains(sim, npc, pl, rule, *state);
+            }
+        }
+        den = tr_npc_drops_rule_chance_denominator(rule);
+        num = tr_npc_drops_rule_chance_numerator(rule);
+        if (den <= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DropLocalPerClient den CommonCode.cs 84");
+        if (tr_rng_next_max(&sim->main_rand, den, 24u) < num) {
+            stack = tr_rng_next_range(&sim->main_rand,
+                                      tr_npc_drops_rule_amount_dropped_minimum(rule),
+                                      tr_npc_drops_rule_amount_dropped_maximum(rule)
+                                          + 1,
+                                      25u);
+            rc = drop_item_from_npc(sim, npc, tr_npc_drops_rule_item_id(rule),
+                                    stack);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->value = 0.0f;
+            *state = DROP_SUCCESS;
+            return resolve_chains(sim, npc, pl, rule, *state);
+        }
+        npc->value = 0.0f;
+        *state = DROP_FAILED_ROLL;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "DropPerPlayerOnThePlayer") == 0) {
+        int32_t den;
+        int32_t num;
+        int32_t stack;
+
+        /* DropPerPlayerOnThePlayer.cs 13-27 / CommonCode.cs 91-109. */
+        if (!tr_npc_drops_rule_condition_is_null(rule)) {
+            rc = condition_can_drop(sim, npc, pl, rule, &can);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (!can) {
+                *state = DROP_DOESNT_FILL;
+                return resolve_chains(sim, npc, pl, rule, *state);
+            }
+        }
+        den = tr_npc_drops_rule_chance_denominator(rule);
+        num = tr_npc_drops_rule_chance_numerator(rule);
+        stack = tr_rng_next_range(&sim->main_rand,
+                                  tr_npc_drops_rule_amount_dropped_minimum(rule),
+                                  tr_npc_drops_rule_amount_dropped_maximum(rule)
+                                      + 1,
+                                  23u);
+        if (den <= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DropPerPlayer den CommonCode.cs 105");
+        if (tr_rng_next_max(&sim->main_rand, den, 105u) < num) {
+            rc = drop_item_from_npc(sim, npc, tr_npc_drops_rule_item_id(rule),
+                                    stack);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->value = 0.0f;
+        *state = DROP_SUCCESS;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "OneFromRulesRule") == 0) {
+        int32_t den;
+        int32_t num;
+        int nopt;
+        int32_t pick;
+        int32_t child;
+        int child_state = DROP_DOESNT_FILL;
+
+        /* OneFromRulesRule.cs 39-57. Next, not RollLuck. */
+        den = tr_npc_drops_rule_chance_denominator(rule);
+        num = tr_npc_drops_rule_chance_numerator(rule);
+        nopt = tr_npc_drops_rule_options_count(rule);
+        if (den <= 0 || nopt <= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented OneFromRulesRule ItemDropResolver.cs 29");
+        if (tr_rng_next_max(&sim->main_rand, den, 46u) < num) {
+            pick = tr_rng_next_max(&sim->main_rand, nopt, 48u);
+            child = tr_npc_drops_rule_options_at(rule, pick);
+            rc = resolve_rule(sim, npc, pl, child, &child_state);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *state = DROP_SUCCESS;
+            return resolve_chains(sim, npc, pl, rule, *state);
+        }
+        *state = DROP_FAILED_ROLL;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "FromOptionsWithoutRepeatsDropRule") == 0) {
+        int32_t ids[16];
+        int n;
+        int32_t remain;
+        int32_t drops;
+        int32_t i;
+        int32_t pick;
+
+        /* FromOptionsWithoutRepeatsDropRule.cs 22-37. Stack list, no heap. */
+        n = tr_npc_drops_rule_drop_ids_count(rule);
+        drops = tr_npc_drops_rule_drop_count(rule);
+        if (n <= 0 || n > 16 || drops < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented FromOptionsWithoutRepeats DropRule.cs 22");
+        for (i = 0; i < n; i++)
+            ids[i] = tr_npc_drops_rule_drop_ids_at(rule, i);
+        remain = n;
+        for (i = 0; i < drops && remain > 0; i++) {
+            pick = tr_rng_next_max(&sim->main_rand, remain, 30u);
+            rc = drop_item_from_npc(sim, npc, ids[pick], 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ids[pick] = ids[remain - 1];
+            remain--;
+        }
+        *state = DROP_SUCCESS;
+        return resolve_chains(sim, npc, pl, rule, *state);
+    }
+    if (strcmp(cls, "DropOneByOne") == 0) {
+        int32_t params;
+        int32_t den;
+        int32_t num;
+        int32_t n;
+        int32_t i;
+        int32_t stack;
+        int32_t amin;
+        int32_t amax;
+        int32_t players;
+        int32_t roll = 0;
+
+        /* DropOneByOne.cs 48-62. Parameters live on the nested record. */
+        params = tr_npc_drops_rule_parameters(rule);
+        if (params < 0 || !tr_npc_drops_rule_ok(params))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DropOneByOne parameters DropOneByOne.cs 48");
+        den = tr_npc_drops_rule_chance_denominator(params);
+        num = tr_npc_drops_rule_chance_numerator(params);
+        if (den <= 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DropOneByOne den DropOneByOne.cs 51");
+        rc = roll_luck(sim, pl, den, 51u, &roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (roll < num) {
+            n = tr_rng_next_range(&sim->main_rand,
+                                  tr_npc_drops_rule_minimum_item_drops_count(params),
+                                  tr_npc_drops_rule_maximum_item_drops_count(params)
+                                      + 1,
+                                  52u);
+            players = 0;
+            for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP;
+                 i++) {
+                if (sim->players[i].active)
+                    players++;
+            }
+            if (players < 1)
+                players = 1;
+            amin = tr_npc_drops_rule_minimum_stack_per_chunk_base(params)
+                + players
+                    * tr_npc_drops_rule_bonus_min_drops_per_chunk_per_player(params);
+            amax = tr_npc_drops_rule_maximum_stack_per_chunk_base(params)
+                + players
+                    * tr_npc_drops_rule_bonus_max_drops_per_chunk_per_player(params);
+            for (i = 0; i < n; i++) {
+                stack = tr_rng_next_range(&sim->main_rand, amin, amax + 1, 57u);
+                rc = drop_item_from_npc_scattered(sim, npc,
+                                                  tr_npc_drops_rule_item_id(rule),
+                                                  stack);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            *state = DROP_SUCCESS;
+            return resolve_chains(sim, npc, pl, rule, *state);
+        }
+        *state = DROP_FAILED_ROLL;
         return resolve_chains(sim, npc, pl, rule, *state);
     }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1600,11 +1868,21 @@ static int check_progress_moon(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     before = sim->world.npc_wave_kills;
     sim->world.npc_wave_kills += pts;
     sim->world.npc_total_invasion_points += pts;
-    if (sim->world.npc_wave_kills >= (float)need && need != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented moon wave advance NPC.cs 59893");
+    if (sim->world.npc_wave_kills >= (float)need && need != 0) {
+        /* NPC.cs 59893-59905 / 60023-60035. NewText / achievements are
+         * presentation. */
+        sim->world.npc_wave_kills = 0.0f;
+        sim->world.npc_wave_number++;
+        wave = sim->world.npc_wave_number;
+        if (wave < 0 || wave >= 21)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented moon waveNumber NPC.cs 59785");
+        need = k_moon_event_points[wave];
+    }
     /* netMode 0 writes the bound progress fields. NewText / SendData stay
-     * presentation. NPC.cs 59908-59913 / 60038-60043. */
+     * presentation. NPC.cs 59908-59913 / 60038-60043. After a wave advance
+     * frost/pumpkin still report the post-reset kills against the new
+     * need. */
     if (sim->world.npc_wave_kills != before && pts != 0.0f
         && sim->world.net_mode != 1)
         report_invasion_progress(sim, (int32_t)sim->world.npc_wave_kills, need,
@@ -1698,6 +1976,155 @@ static int town_npc_luck(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int spawn_skeletron(tr_tick_sim_t *sim, int32_t on_who)
+{
+    /* NPC.SpawnSkeletron NPC.cs 64839-64882. NewText is presentation. */
+    int flag = 1;
+    int flag2 = 0;
+    float zx = 0.0f;
+    float zy = 0.0f;
+    int32_t w = 0;
+    int32_t h = 0;
+    int32_t i;
+    int32_t slot = -1;
+    int32_t x;
+    int32_t y;
+
+    for (i = 0; i < TR_TICK_SIM_NPC_CAP && i < 200; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == 35) {
+            flag = 0;
+            break;
+        }
+    }
+    for (i = 0; i < TR_TICK_SIM_NPC_CAP && i < 200; i++) {
+        if (!sim->npcs[i].active)
+            continue;
+        if (sim->npcs[i].type == 37) {
+            flag2 = 1;
+            sim->npcs[i].ai[3] = 1.0f;
+            zx = sim->npcs[i].position.x;
+            zy = sim->npcs[i].position.y;
+            w = sim->npcs[i].width;
+            h = sim->npcs[i].height;
+        } else if (sim->npcs[i].type == 54) {
+            flag2 = 1;
+            zx = sim->npcs[i].position.x;
+            zy = sim->npcs[i].position.y;
+            w = sim->npcs[i].width;
+            h = sim->npcs[i].height;
+        }
+    }
+    if (!flag || !flag2)
+        return TR_TICK_OK;
+    x = tr_f32_to_i32(zx) + w / 2;
+    y = tr_f32_to_i32(zy) + h / 2;
+    (void)on_who;
+    return tr_npc_new(sim, x, y, 35, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+}
+
+static int32_t dd2_monster_points(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* DD2Event.GetMonsterPointsWorth / Difficulty_1 DD2Event.cs 425 / 921. */
+    int32_t diff = sim->world.dd2_event_ongoing_difficulty;
+    int32_t wave = sim->world.npc_wave_number;
+    float kills = sim->world.npc_wave_kills;
+
+    if (diff == 2 || diff == 3) {
+        /* Difficulty 2/3 tables stay fail-closed at the caller if a
+         * fixture would read them with a scoring type. Type 1 scores 0. */
+        if (!((type >= 551 && type <= 565) || (type >= 568 && type <= 578)))
+            return 0;
+        return -1;
+    }
+    if (wave == 5 && kills >= 139.0f) {
+        if (type == 564 || type == 565)
+            return 1;
+        return 0;
+    }
+    if ((type >= 551 && type <= 565) || (type >= 568 && type <= 578)) {
+        if (wave == 5 && kills == 138.0f)
+            return 1;
+        if (!expert_mode(sim))
+            return 1;
+        return 2;
+    }
+    return 0;
+}
+
+static int32_t dd2_required_kills(int32_t wave)
+{
+    /* DD2Event.Difficulty_1_GetRequiredWaveKills DD2Event.cs 824. */
+    switch (wave) {
+    case -1:
+        return 0;
+    case 1:
+        return 60;
+    case 2:
+        return 80;
+    case 3:
+        return 100;
+    case 4:
+        return 120;
+    case 5:
+        return 140;
+    case 6:
+        return 1;
+    default:
+        return 10;
+    }
+}
+
+static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* DD2Event.CheckProgress DD2Event.cs 278-367. */
+    int32_t pts;
+    int32_t required;
+    int32_t current;
+    int32_t wave;
+    float before;
+
+    if (sim->world.net_mode == 1 || !sim->world.dd2_event_ongoing
+        || sim->world.dd2_event_lost_this_run
+        || sim->world.dd2_event_won_this_run
+        || sim->world.dd2_event_time_left_until_spawning_begins != 0)
+        return TR_TICK_OK;
+    if (sim->world.dd2_event_ongoing_difficulty == 2
+        || sim->world.dd2_event_ongoing_difficulty == 3) {
+        pts = dd2_monster_points(sim, npc->type);
+        if (pts < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+    }
+    wave = sim->world.npc_wave_number;
+    required = dd2_required_kills(wave);
+    current = (int32_t)sim->world.npc_wave_kills;
+    pts = dd2_monster_points(sim, npc->type);
+    if (pts < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+    before = sim->world.npc_wave_kills;
+    sim->world.npc_wave_kills += (float)pts;
+    sim->world.npc_total_invasion_points += (float)pts;
+    current += pts;
+    if (sim->world.npc_wave_kills >= (float)required && required != 0) {
+        if (wave == 5 || wave == 6)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+        sim->world.npc_wave_kills = 0.0f;
+        sim->world.npc_wave_number++;
+        /* BroadcastText is presentation. SetEnemySpawningOnHold. */
+        sim->world.dd2_event_time_left_until_spawning_begins = 1800;
+        if (sim->world.net_mode != 1)
+            report_invasion_progress(sim, 1, 1, 3, wave);
+        return TR_TICK_OK;
+    }
+    if ((float)current == before)
+        return TR_TICK_OK;
+    if (sim->world.net_mode != 1)
+        report_invasion_progress(sim, current, required, 3, wave);
+    return TR_TICK_OK;
+}
+
 int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -1717,7 +2144,13 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         || npc->type == 493 || npc->type == 548)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented checkDead special type NPC.cs 59367");
-    if (sim->world.get_good_world)
+    if (sim->world.net_mode != 1 && sim->world.get_good_world
+        && (npc->type == 42 || npc->type == 176
+            || (npc->type >= 231 && npc->type <= 235)))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented getGoodWorld checkDead NPC.cs 59412");
+    if (sim->world.net_mode != 1 && sim->world.get_good_world
+        && (npc->type == 13 || npc->type == 36))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented getGoodWorld checkDead NPC.cs 59412");
     if (npc->town_npc && npc->type != 37 && npc->type != 453) {
@@ -1726,16 +2159,28 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = town_npc_luck(sim, npc);
         if (rc != TR_TICK_OK)
             return rc;
-        if (!sim->world.day_time && npc->type == 54 && !any_npcs_type(sim, 35))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented clothier SpawnSkeletron NPC.cs 59498");
-        if (npc->homeless
-            && sim->world.world_gen_prioritized_town_npc_type == npc->type)
-            sim->world.world_gen_prioritized_town_npc_type = 0;
-    } else if (npc->town_npc) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented townNPC checkDead NPC.cs 59449");
     }
+    if (sim->world.net_mode != 1 && !sim->world.day_time && npc->type == 54
+        && !any_npcs_type(sim, 35)) {
+        int32_t p;
+        int32_t n;
+
+        n = sim->player_count;
+        if (n > TR_TICK_SIM_PLAYER_CAP)
+            n = TR_TICK_SIM_PLAYER_CAP;
+        for (p = 0; p < n && p < 255; p++) {
+            if (sim->players[p].active && !sim->players[p].dead
+                && sim->players[p].kill_clothier) {
+                rc = spawn_skeletron(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                break;
+            }
+        }
+    }
+    if (npc->town_npc && sim->world.net_mode != 1 && npc->homeless
+        && sim->world.world_gen_prioritized_town_npc_type == npc->type)
+        sim->world.world_gen_prioritized_town_npc_type = 0;
     sim->world.npc_no_spawn_cycle = 1;
     /* DeathSound is presentation; PlaySound is a no-op under dedServ. */
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
@@ -1743,25 +2188,66 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (npc->type == 134) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented EoW/Destroyer loot NPC.cs 59518");
+        tr_tick_vec2_t saved;
+        tr_tick_vec2_t best;
+        float best_d = 100000000.0f;
+        int32_t i;
+        int32_t tgt;
+        float cx;
+        float cy;
+
+        /* NPC.cs 59521-59538. Loot from the nearest Destroyer segment. */
+        saved = npc->position;
+        tgt = npc->target;
+        if (tgt < 0 || tgt >= TR_TICK_SIM_PLAYER_CAP)
+            tgt = 0;
+        cx = sim->players[tgt].position.x
+            + (float)(sim->players[tgt].width / 2);
+        cy = sim->players[tgt].position.y
+            + (float)(sim->players[tgt].height / 2);
+        best = npc->position;
+        for (i = 0; i < TR_TICK_SIM_NPC_CAP && i < 200; i++) {
+            float d;
+            float dx;
+            float dy;
+
+            if (!sim->npcs[i].active)
+                continue;
+            if (sim->npcs[i].type != 134 && sim->npcs[i].type != 135
+                && sim->npcs[i].type != 136)
+                continue;
+            dx = sim->npcs[i].position.x + (float)(sim->npcs[i].width / 2)
+                - cx;
+            if (dx < 0.0f)
+                dx = -dx;
+            dy = sim->npcs[i].position.y + (float)(sim->npcs[i].height / 2)
+                - cy;
+            if (dy < 0.0f)
+                dy = -dy;
+            d = dx + dy;
+            if (d < best_d) {
+                best_d = d;
+                best = sim->npcs[i].position;
+            }
+        }
+        npc->position = best;
+        rc = tr_npc_loot(sim, npc);
+        npc->position = saved;
+        if (rc != TR_TICK_OK)
+            return rc;
     } else {
         rc = tr_npc_loot(sim, npc);
         if (rc != TR_TICK_OK)
             return rc;
     }
     npc->active = 0;
-    if (sim->world.get_good_world && npc->type == 631)
+    if (sim->world.get_good_world && sim->world.net_mode != 1
+        && npc->type == 631)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented type 631 death proj NPC.cs 59545");
-    /* DD2Event.CheckProgress DD2Event.cs 278. Early-out when !Ongoing. */
-    if (sim->world.dd2_event_ongoing) {
-        if (!sim->world.dd2_event_lost_this_run
-            && !sim->world.dd2_event_won_this_run
-            && sim->world.dd2_event_time_left_until_spawning_begins == 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
-    }
+    rc = check_progress_dd2(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = check_progress_moon(sim, npc, 0);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1772,38 +2258,19 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (group <= 0 || group != sim->world.invasion_type)
         return TR_TICK_OK;
     slots = tr_npc_sets_invasion_slot_count(npc->type);
-    if (slots > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented invasion death NPC.cs 59551");
-    return TR_TICK_OK;
-}
-
-static int32_t damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent,
-                          float luck)
-{
-    /* Main.DamageVar Main.cs 57325-57341. */
-    float num;
-
-    num = dmg * (1.0f
-        + (float)tr_rng_next_range(&sim->main_rand, -percent, percent + 1, 57327u)
-            * 0.01f);
-    if (luck > 0.0f) {
-        if ((float)tr_rng_next_double(&sim->main_rand, 57329u) < luck) {
-            float num2 = dmg * (1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, -percent,
-                                           percent + 1, 57330u) * 0.01f);
-            if (num2 > num)
-                num = num2;
-        }
-    } else if (luck < 0.0f
-               && (float)tr_rng_next_double(&sim->main_rand, 57335u) < -luck) {
-        float num3 = dmg * (1.0f
-            + (float)tr_rng_next_range(&sim->main_rand, -percent,
-                                       percent + 1, 57336u) * 0.01f);
-        if (num3 < num)
-            num = num3;
+    if (slots > 0) {
+        /* NPC.cs 59551-59584. ReportInvasionProgress is bound fields. */
+        sim->world.invasion_size -= slots;
+        if (sim->world.invasion_size < 0)
+            sim->world.invasion_size = 0;
+        if (sim->world.net_mode != 1)
+            report_invasion_progress(sim,
+                                     sim->world.invasion_size_start
+                                         - sim->world.invasion_size,
+                                     sim->world.invasion_size_start,
+                                     group + 3, 0);
     }
-    return cs_math_round((double)num);
+    return TR_TICK_OK;
 }
 
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
@@ -1830,128 +2297,11 @@ int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
 int tr_npc_projectile_try_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                               int32_t npc_slot, int *stop_loop)
 {
-    tr_tick_npc_t *npc;
-    tr_tick_player_t *owner_pl;
-    int32_t px, py, nx, ny;
-    int32_t hit_dir;
-    int32_t varied;
-    int32_t dealt;
-    float luck;
-    int rc;
-    int crit = 0;
-
-    /* Projectile.Damage NPC loop Projectile.cs 10313-11620. Minimal type-1
-     * wooden arrow vs type-1 Blue Slime path. */
+    /* Projectile.Damage NPC loop lives in combat.c as
+     * tr_npc_combat_projectile_damage_npcs. The per-slot helper is a
+     * thin route so this file does not keep a second copy. */
+    (void)npc_slot;
     if (stop_loop)
         *stop_loop = 0;
-    if (npc_slot < 0 || npc_slot >= TR_TICK_SIM_NPC_CAP)
-        return TR_TICK_OK;
-    npc = &sim->npcs[npc_slot];
-    if (!npc->active)
-        return TR_TICK_OK;
-    if (proj->uses_local_npc_immunity || proj->uses_id_static_npc_immunity)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented local/idStatic immunity Projectile.cs 10326");
-    if (proj->uses_owner_melee_hit_cd)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented owner melee hit CD Projectile.cs 10327");
-    if (npc->dont_take_damage)
-        return TR_TICK_OK;
-    if (tr_npc_sets_zapping_jellyfish(npc->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ZappingJellyfish Projectile.cs 10330");
-    if (npc->ai_style == 112 && npc->ai[2] > 1.0f)
-        return TR_TICK_OK;
-    if (npc->net_offset.x != 0.0f || npc->net_offset.y != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented netOffset Damage Projectile.cs 10341");
-    if (npc->friendly)
-        return TR_TICK_OK;
-    if (proj->owner < 0 || proj->owner >= TR_TICK_SIM_PLAYER_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "Damage owner Projectile.cs 10347");
-    owner_pl = &sim->players[proj->owner];
-    if (tr_npc_sets_counts_as_critter(npc->type) && owner_pl->dont_hurt_critters)
-        return TR_TICK_OK;
-    if (!proj->friendly)
-        return TR_TICK_OK;
-    if (npc->trap_immune && proj->trap)
-        return TR_TICK_OK;
-    if (npc->immortal && proj->npc_proj)
-        return TR_TICK_OK;
-    if (proj->owner_hit_check)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented ownerHitCheck Projectile.cs 10370");
-    px = tr_f32_to_i32(proj->position.x);
-    py = tr_f32_to_i32(proj->position.y);
-    nx = tr_f32_to_i32(npc->position.x);
-    ny = tr_f32_to_i32(npc->position.y);
-    if (!rect_intersects(px, py, proj->width, proj->height,
-                         nx, ny, npc->width, npc->height))
-        return TR_TICK_OK;
-    if (proj->type != 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage proj type=%d Projectile.cs 10385",
-                                (int)proj->type);
-    if (npc->type != 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage npc type=%d Projectile.cs 10385",
-                                (int)npc->type);
-    if (npc->reflects_projectiles)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented reflectsProjectiles Projectile.cs 10470");
-    /* CritChance is 0 for a spawned wooden arrow (not minion). Projectile.cs
-     * 567 / 10628. Next(100) still runs. */
-    if (tr_rng_next_max(&sim->main_rand, 100, 10628u) < proj->crit)
-        crit = 1;
-    /* ParticleOrchestraSettings for swords. Type 1 is not in the switch, but
-     * NextVector2FromRectangle still runs. Projectile.cs 10768 / Utils.cs 761. */
-    (void)tr_rng_next_double(&sim->main_rand, 10769u);
-    (void)tr_rng_next_double(&sim->main_rand, 10769u);
-    luck = owner_pl->luck;
-    varied = damage_var(sim, (float)proj->damage, 15, luck);
-    {
-        float def = (float)npc->defense;
-        float dmg;
-        if (npc->ichor || npc->betsys_curse)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented armor debuff GetDamage NPC.TML.Hit.cs 226");
-        if (def < 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented negative defense NPC.cs 65620");
-        dmg = (float)varied;
-        dmg = dmg - def * 0.5f;
-        if (dmg < 1.0f)
-            dmg = 1.0f;
-        if (crit)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented crit GetDamage NPC.TML.Hit.cs 228");
-        dmg *= npc->taken_damage_multiplier;
-        dealt = tr_f32_to_i32(dmg);
-        if (dealt < 1)
-            dealt = 1;
-    }
-    hit_dir = proj->direction;
-    rc = tr_npc_strike_npc(sim, npc, dealt, hit_dir, crit, 0.0f, 0);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (owner_pl->has_lucky_coin && npc->value > 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented lucky coin Projectile.cs 11232");
-    if (owner_pl->acc_dream_catcher)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented addDPS Projectile.cs 11212");
-    /* lastCreatureHit. NPCtoBanner(1) is 69. Item.cs 2079. Projectile.cs 10977. */
-    owner_pl->last_creature_hit = 69;
-    /* penetrate != 1 is false for wooden arrows, so immune[owner] is not
-     * written. Projectile.cs 11477. */
-    if (proj->penetrate != 1 || proj->applies_immunity_time_on_single_hits)
-        npc->immune[proj->owner] = 10;
-    proj->num_hits++;
-    if (proj->penetrate > 0) {
-        proj->penetrate--;
-        if (proj->penetrate == 0 && stop_loop)
-            *stop_loop = 1;
-    }
-    return TR_TICK_OK;
+    return tr_npc_combat_projectile_damage_npcs(sim, proj);
 }

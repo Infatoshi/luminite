@@ -2037,10 +2037,18 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (sim->world.get_good_world) {
+    /* Projectile.cs 50728-50736. Only explosives/aiStyle 16, type 472 webs,
+     * and type 99 boulder explosion do extra work. */
+    if (sim->world.get_good_world
+        && (proj->ai_style == 16
+            || (proj_type_ok(proj->type) && tr_proj_sets_explosive(proj->type))))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Kill getGoodWorld Projectile.cs 50728");
-    }
+                                "unimplemented Kill getGoodWorld explosives Projectile.cs 50728");
+    if (sim->world.net_mode != 1 && sim->world.get_good_world
+        && (proj->type == 472 || proj->type == 99))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Kill getGoodWorld type=%d Projectile.cs 50731",
+                                (int)proj->type);
     if (proj->type == 14) {
         /* Projectile.cs 55112-55114. Sound skipped under dedServ. */
         rc = tr_projectile_hit_tiles(sim, proj);

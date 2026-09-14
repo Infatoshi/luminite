@@ -218,12 +218,18 @@ static int combat_supported_npc(int32_t type)
      * zombie (3), EoW (13-15), and Guide (22). Drop-money adds demon eye
      * (2), eater (6), skeleton (21), cave bat (49). Residues add Mother
      * Slime 16, Skeletron hand 36, jellyfish 63, Ice Elemental 185,
-     * bubble 371, cultist 379/438, Gigazapper 414, and slime 535. */
+     * bubble 371, cultist 379/438, Gigazapper 414, and slime 535.
+     * npc-death-loot-residues adds goblin 26, Old Man 37, hornet 42,
+     * Clothier 54, Mourning Wood 325, Splinterling 326, Ice Queen 345,
+     * Rock Golem 631, Empress 636. */
     return type == 1 || type == 2 || type == 3 || type == 4 || type == 6
         || type == 13 || type == 14 || type == 15 || type == 16 || type == 21
-        || type == 22 || type == 35 || type == 36 || type == 49 || type == 50
-        || type == 63 || type == 185 || type == 266 || type == 371
-        || type == 379 || type == 414 || type == 438 || type == 535;
+        || type == 22 || type == 26 || type == 35 || type == 36 || type == 37
+        || type == 42 || type == 49 || type == 50 || type == 54
+        || type == 63 || type == 185 || type == 266 || type == 325
+        || type == 326 || type == 345 || type == 371 || type == 379
+        || type == 414 || type == 438 || type == 535 || type == 631
+        || type == 636;
 }
 
 enum {
@@ -1085,9 +1091,40 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return hit_effect_skeletron(sim, npc);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc);
-    if (npc->type == 3 || npc->type == 13 || npc->type == 14 || npc->type == 15
-        || npc->type == 22) {
-        /* Living Dust.NewDust loops. NPC.cs 70563 / 71194 / 71476. Culled. */
+    if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
+        /* VanillaHitEffect type 13/14/15 NPC.cs 71193-71217. Dust culled. */
+        int rc;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 71196");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        if (npc->type == 13) {
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 24, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return gore_new(sim, npc->position.x, npc->position.y,
+                            npc->velocity.x, npc->velocity.y, 25, npc->scale);
+        }
+        if (npc->type == 14) {
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 26, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return gore_new(sim, npc->position.x, npc->position.y,
+                            npc->velocity.x, npc->velocity.y, 27, npc->scale);
+        }
+        rc = gore_new(sim, npc->position.x, npc->position.y,
+                      npc->velocity.x, npc->velocity.y, 28, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y,
+                        npc->velocity.x, npc->velocity.y, 29, npc->scale);
+    }
+    if (npc->type == 3 || npc->type == 22) {
+        /* Living Dust.NewDust loops. NPC.cs 70563 / 71476. Culled. */
         if (npc->life > 0 || npc->type != 3)
             return TR_TICK_OK;
         {
@@ -1180,6 +1217,199 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* type 49 NPC.cs 69594-69630. Gore 82. */
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 82, 1.0f);
+    }
+    if (npc->type == 326) {
+        /* VanillaHitEffect type 326 NPC.cs 68866-68876. Dust culled. */
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 68866");
+        return TR_TICK_OK;
+    }
+    if (npc->type == 37 || npc->type == 54) {
+        /* VanillaHitEffect NPC.cs 71757 / 71776. Dust culled, gore 58/59/60. */
+        float scale = npc->scale;
+        int rc;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 71757");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y,
+                      npc->velocity.x, npc->velocity.y, 58, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                      npc->velocity.x, npc->velocity.y, 59, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                      npc->velocity.x, npc->velocity.y, 59, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                      npc->velocity.x, npc->velocity.y, 60, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                        npc->velocity.x, npc->velocity.y, 60, scale);
+    }
+    if (npc->type == 26) {
+        /* VanillaHitEffect type 26 NPC.cs 73040-73089. Dust culled. */
+        float scale = npc->scale;
+        int rc;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 73040");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y,
+                      npc->velocity.x, npc->velocity.y, 626, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                      npc->velocity.x, npc->velocity.y, 627, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                      npc->velocity.x, npc->velocity.y, 627, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                      npc->velocity.x, npc->velocity.y, 628, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y + 34.0f,
+                        npc->velocity.x, npc->velocity.y, 628, scale);
+    }
+    if (npc->type == 42) {
+        /* VanillaHitEffect type 42 NPC.cs 73180-73206. Dust culled. */
+        float scale = npc->scale;
+        int rc;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 73180");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y,
+                      npc->velocity.x, npc->velocity.y, 70, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y,
+                        npc->velocity.x, npc->velocity.y, 71, scale);
+    }
+    if (npc->type == 325) {
+        /* VanillaHitEffect type 325 NPC.cs 68820-68834. Dust culled. */
+        int32_t g;
+        int rc;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 68820");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (g = 469; g <= 475; g++) {
+            rc = gore_new(sim, npc->position.x, npc->position.y, 0.0f, 0.0f,
+                          g, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 345) {
+        /* VanillaHitEffect type 345 NPC.cs 68837-68843. */
+        static const int32_t k_ice_queen_gore[5] = { 513, 514, 514, 515, 516 };
+        int i;
+        int rc;
+
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (i = 0; i < 5; i++) {
+            rc = gore_new(sim, npc->position.x, npc->position.y, 0.0f, 0.0f,
+                          k_ice_queen_gore[i], npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 631) {
+        /* VanillaHitEffect type 631 NPC.cs 68658-68673. Dust culled. */
+        float scale = npc->scale;
+        int rc;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 68658");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y,
+                      npc->velocity.x, npc->velocity.y, 1210, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 10.0f,
+                      npc->velocity.x, npc->velocity.y, 1211, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f,
+                      npc->velocity.x, npc->velocity.y, 1212, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y + 40.0f,
+                        npc->velocity.x, npc->velocity.y, 1213, scale);
+    }
+    if (npc->type == 636) {
+        /* VanillaHitEffect type 636 NPC.cs 66316-66343. Next(2) before
+         * each NewDust; dust itself is screen-culled. */
+        int i;
+        int rc;
+        float vx;
+        float vy;
+
+        if (dust_on_screen(sim, npc->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect Dust on-screen NPC.cs 66316");
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (i = 0; i < 50; i++)
+            (void)tr_rng_next_max(&sim->main_rand, 2, 66327u);
+        vx = npc->velocity.x * 0.6f;
+        vy = npc->velocity.y * 0.6f;
+        rc = gore_new(sim, npc->position.x + 10.0f, npc->position.y - 20.0f,
+                      vx, vy, 1262, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x + 10.0f, npc->position.y + 40.0f,
+                      vx, vy, 1263, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x + 50.0f, npc->position.y + 20.0f,
+                      vx, vy, 1264, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x - 10.0f, npc->position.y - 20.0f,
+                      vx, vy, 1265, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy, 1266,
+                      npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x - 20.0f, npc->position.y - 20.0f,
+                      vx, vy, 1267, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x - 20.0f, npc->position.y + 10.0f,
+                      vx, vy, 1268, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_new(sim, npc->position.x + 60.0f, npc->position.y - 20.0f,
+                      vx, vy, 1267, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x + 60.0f, npc->position.y + 10.0f,
+                        vx, vy, 1268, npc->scale);
     }
     if (combat_supported_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust, culled

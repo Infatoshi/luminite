@@ -7,8 +7,8 @@
  *
  * Overlap with npc-death-loot loot.c: tr_npc_check_dead, tr_npc_loot,
  * drop tables, DropMoney / DropHeals. Overlap with npc-combat-strike
- * combat.c: tr_npc_strike_npc and tr_npc_projectile_try_hit. Integrator
- * keeps one copy of those symbols. WorldGen.StartHardmode stays
+ * combat.c: tr_npc_strike_npc and tr_npc_combat_projectile_damage_npcs.
+ * Integrator keeps one copy of those symbols. WorldGen.StartHardmode stays
  * fail-closed. */
 
 #include "terraria/npc/npc.h"
@@ -105,9 +105,9 @@ static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
     *flag = 1;
     if (*flag != was) {
         /* OnGameEventClearedForTheFirstTime NPC.cs 60095-60116.
-         * gameEventId 13/14/15/11 hit the default lantern-night arm. */
-        (void)game_event_id;
-        sim->world.lantern_night_next_night_is_lantern_night = 1;
+         * gameEventId 4/21/22 skip lantern night. 10/16-18 also set it. */
+        if (game_event_id != 4 && game_event_id != 21 && game_event_id != 22)
+            sim->world.lantern_night_next_night_is_lantern_night = 1;
     }
 }
 
@@ -735,15 +735,30 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     case 668:
         set_event_flag_cleared(sim, &sim->world.npc_downed_deerclops, 25);
         break;
+    case 325:
+        /* NPC.cs 60429-60431. */
+        if (sim->world.pumpkin_moon)
+            set_event_flag_cleared(sim, &sim->world.npc_downed_halloween_tree, 4);
+        break;
+    case 345:
+        /* NPC.cs 60437-60439. */
+        if (sim->world.snow_moon)
+            set_event_flag_cleared(sim, &sim->world.npc_downed_christmas_ice_queen,
+                                   20);
+        break;
+    case 636:
+        /* NPC.cs 60543-60544. */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_empress_of_light, 23);
+        break;
     case 113:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented WorldGen.StartHardmode NPC.cs 60652");
     default:
         /* Unreached switch arms stay fail-closed. Types with no case
          * (Blue Slime 1) fall through. */
-        if (npc->type == 216 || npc->type == 327 || npc->type == 325
-            || npc->type == 344 || npc->type == 345 || npc->type == 346
-            || npc->type == 245 || npc->type == 370 || npc->type == 636
+        if (npc->type == 216 || npc->type == 327
+            || npc->type == 344 || npc->type == 346
+            || npc->type == 245 || npc->type == 370
             || npc->type == 657 || npc->type == 109 || npc->type == 439
             || npc->type == 398 || npc->type == 125 || npc->type == 126
             || npc->type == 262 || npc->type == 127 || npc->type == 134

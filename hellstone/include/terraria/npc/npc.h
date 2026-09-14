@@ -688,8 +688,8 @@ int tr_npc_try_portal_jumping(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_soul_drain_debuff(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 /* NPC.checkDead / NPCLoot. NPC.cs 59362 / 60119.
- * Overlap with npc-combat-strike combat.c: tr_npc_strike_npc and
- * tr_npc_projectile_try_hit. Integrator keeps one copy. */
+ * Projectile.Damage NPC loop is tr_npc_combat_projectile_damage_npcs in
+ * combat.c; tr_npc_projectile_try_hit routes to that helper. */
 int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
