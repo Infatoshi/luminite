@@ -2301,3 +2301,44 @@ player-hit arms in projectile_shell.c with its private Hurt copy routed
 to hurt.c; in its lane sweep). Dash, equips and hostile-hit each added
 scenario keys to the harness; strip patch 0072 follows once the last of
 them finishes.
+
+## 2026-09-13 (night): wave 57 promoted, wave 58 integrating, npc lane in flight
+
+Wave 57 promoted at 3ee3066 (two commits over ea10b36): the dash 3, 4
+and 5 start and run dust, the solar dash hit with its type 608 spawn,
+SitUp, the reversed set-bonus keys and Gore.NewGore in dash.c, whose
+private StrikeNPC and OnHit copies now route through combat.c and
+melee_hit.c (player-dash-residues, 11 step confs), and the hostile
+Projectile.Damage player-hit arms (per-type hitboxes and Colliding, the
+type 281, 961, 681 and gravestone filters, CanParryAgainst, luck damage
+variance, StatusPlayer per type, trap debuff source, penetrate
+bookkeeping, DismountsPlayersOnHit and the DD2 ogre knockback) in
+projectile_shell.c and hostile_hit.c, whose private Hurt copy now routes
+to hurt.c, extended additively with endurance, the ogre knockback and
+DismountsPlayersOnHit (projectile-hostile-hit-residues, 17 confs).
+tick_sim_fail sites: projectile_shell.c 37 to 21, hostile_hit.c 23 to
+0, dash.c 43 to 51 (the lane split its cited fail-closed arms per dash
+type instead of one catch-all per phase; every remaining site is a
+cited UNIMPLEMENTED for an arm no fixture reaches). The scripted gate
+run replayed all 379 lane targets, the five tapes (play-1024-d32 at
+4.76 s, play-1024 dense at 59.1 s), the seven step confs, rewrite check,
+tables, worldgen fast/exact/prefix and the test suite green, and the
+canonical test suite passed before the push. Strip patch 0072 (dash,
+hostile-hit and equips harness keys) is archived under terra-rl/strip.
+
+Wave 58 integrating on the wave 57 candidate: player-update-equips-
+residues (28 confs, equips.c only) and player-mount-residues (the Mount
+SetMount, Dismount, CheckMountBuff, UpdateEffects, UpdateFrame,
+MountRunSpeeds and UpdateJumpHeight arms in mount.c with a generated
+mount_data.inc and the mount-buff routing in buffs.c; 46 confs; no
+harness change). Both lanes cherry-picked without source conflict and
+the integrator is in its own gate loop; the independent gate run for
+wave 58 starts when it exits.
+
+New lane on ea10b36: npc-frame-trail-residues (the per-type FindFrame
+residues of styles 1, 2, 3, 5, 6, 7, 16, 24 and 65, TrailingMode and
+the trail buffers, netOffset smoothing, the BestiaryGirl altTexture
+arms, CastLights, TeleportVisuals, the town NPC world-bottom strike and
+the tank pet target arms in npc_update.c; 33 cited UNIMPLEMENTED sites
+before). Disk on Anvil hovers at 123 to 140 G free after a scenario
+archive pass freed 13 G.
