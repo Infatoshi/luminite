@@ -2380,3 +2380,32 @@ In flight on 0bbda18: npc-death-loot-residues (checkDead, NPCLoot, the
 ItemDropResolver rules, conditions and chains, banners and moon waves
 in loot.c, with its private Projectile.Damage NPC-hit copy routed to
 combat.c; 42 cited UNIMPLEMENTED sites before).
+
+## 2026-09-14 (small hours): wave 59 promoted, loot and item-check lanes in flight
+
+Wave 59 promoted at 3061e7f (one commit over 5071c59): the NPC
+TargetClosest tankPet and tankTarget arms, UpdateNPC_UpdateTrails and
+TrailingMode, netOffset smoothing, the BestiaryGirl altTexture and
+party-hat dust arms, UpdateNPC_CastLights, UpdateNPC_TeleportVisuals
+and the town NPC world-bottom strike in npc_update.c
+(npc-frame-trail-residues, 7 step confs; tick_sim_fail sites 38 to 47,
+every remaining site a cited UNIMPLEMENTED: the FindFrame per-type
+residues wait on their AI styles and the client texture and section
+loads never run under the dedicated-server oracle). The scripted gate
+run replayed all 382 lane targets, the five tapes (play-1024-d32 at
+4.6 s, play-1024 dense at 56.7 s), the seven step confs, rewrite check,
+tables, worldgen fast/exact/prefix and the test suite green, and the
+canonical test suite passed before the push.
+
+In flight: npc-death-loot-residues on 0bbda18 (loot.c; in its final
+sweep) and player-item-check-residues on 5071c59 (the ItemCheck use
+styles, melee hitboxes and CutTiles, special melee items, buckets,
+released NPCs and critters, OwnerOnly items, minion and turret alt use,
+wiring tools, instruments, event and combat items, mouth and food
+particles, mount and pet handling, placement preview, hold styles, hair
+dye, tile wands and the mouseItem clone in item_check.c; 48 cited
+UNIMPLEMENTED sites before; lane target passing, full sweep next).
+Wave 60 integrates both when they finish; strip patch 0073 (frame lane
+keys plus whatever these two add) follows. Anvil disk sits at 107 G
+free after another scenario archive pass and the removal of the idle
+wave 52 integrator build dir.
