@@ -318,7 +318,7 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
                                      max_j);
     }
     if (proj->type == 28 || proj->type == 29 || proj->type == 37
-        || proj->type == 108) {
+        || proj->type == 108 || proj->type == 716 || proj->type == 718) {
         radius = 3;
         if (proj->type == 28 || proj->type == 37)
             radius = 4;
@@ -326,6 +326,10 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
             radius = 7;
         if (proj->type == 108)
             radius = 10;
+        if (proj->type == 716)
+            radius = 3;
+        if (proj->type == 718)
+            radius = 5;
         cx = proj->position.x;
         cy = proj->position.y;
         min_i = tr_f32_to_i32(cx / 16.0f - (float)radius);
