@@ -657,6 +657,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/item-coins-inventory.mk
 -include tick/projectile-explosion-tiles.mk
 -include tick/projectile-hostile-hit.mk
+-include tick/projectile-hostile-hit-residues.mk
 -include tick/world-doors.mk
 -include tick/world-housing-check.mk
 -include tick/world-orb-smash.mk

@@ -69,6 +69,10 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out);
+int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                   int32_t projectile_type, int32_t damage,
+                                   int32_t hit_direction, int32_t cooldown_counter,
+                                   int dodgeable, double *damage_out);
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);

@@ -16,6 +16,7 @@
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tables/proj_sets.h"
 
 #include <math.h>
 #include <stdint.h>
@@ -1160,6 +1161,7 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
 
 static float s_hurt_incoming_mul = 1.0f;
 static const tr_tick_npc_t *s_hurt_npc;
+static int32_t s_hurt_proj_type = -1;
 
 static int allow_shimmer_dodge(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                int32_t cooldown_counter, int dodgeable)
@@ -1480,6 +1482,14 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
 
     p->life_regen_time = 0.0f;
 
+    /* Player.cs:31818. SourceProjectileType from ByProjectile. */
+    if (s_hurt_proj_type >= 0 && s_hurt_proj_type < TR_PROJ_SETS_COUNT
+        && tr_proj_sets_dismounts_players_on_hit(s_hurt_proj_type)) {
+        rc = tr_mount_dismount(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+
     /* starCloakItem / honeyCombItem are unbound entity references and
      * restore null. Player.cs:31822-31889. */
 
@@ -1517,6 +1527,22 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     if (damage_out)
         *damage_out = num2;
     return TR_TICK_OK;
+}
+
+int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                   int32_t projectile_type, int32_t damage,
+                                   int32_t hit_direction, int32_t cooldown_counter,
+                                   int dodgeable, double *damage_out)
+{
+    int rc;
+
+    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:11852 then 31431.
+     * projectile_type is SourceProjectileType for DismountsPlayersOnHit. */
+    s_hurt_proj_type = projectile_type;
+    rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
+                        damage_out);
+    s_hurt_proj_type = -1;
+    return rc;
 }
 
 static int is_damage_dodgeable(tr_tick_sim_t *sim, const tr_tick_npc_t *n)

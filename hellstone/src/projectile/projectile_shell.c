@@ -1,62 +1,42 @@
-/* Shared projectile shell: NewProjectile slot/eviction, Damage's hostile
- * player-hit arm, and the Hurt path that arm calls.
+/* Shared projectile shell: NewProjectile slot/eviction and Damage's
+ * hostile player-hit arm. Player.Hurt is hurt.c (tr_player_hurt /
+ * tr_player_hurt_from_projectile). Player.AddBuff is debuffs.c.
  *
  * Oracle: Projectile.FindOldestProjectile Projectile.cs 9126-9137,
  * NewProjectile free-slot search 9164-9173, Damage hostile player arm
- * 11767-11874, Player.Hurt 31431-31972, CombatText.NewText CombatText.cs
- * 42-98, Main.DamageVar Main.cs 57320-57341.
+ * 11767-11874, Damage_GetHitbox 11877-11898, Colliding 12151-12416,
+ * StatusPlayer 9978-10144, CanParryAgainst Player.cs 25335,
+ * Main.DamageVar Main.cs 57320-57341, CombinedHooks.cs 171-195.
  *
  * What the existing projectile phase already covers (projectile_update.c /
  * projectile_new.c) and stays fail-closed here:
  *   pre-AI / post-AI Update shell, timeLeft decrement and expiry Kill,
- *   Kill type-independent bookkeeping (projectileIdentity, timeLeft=0,
- *   TryCancelChannel, active=false) plus per-type visual/drop arms,
- *   Damage NPC-hit arm (npc-combat-strike owns StrikeNPC; live NPCs stay
- *   UNIMPLEMENTED at Projectile.cs 10313), BombsHurtPlayers Hurt (11929),
- *   PvP player loop (11622), Damage_GetHitbox special inflates, Colliding
- *   non-rect styles.
+ *   Kill type-independent bookkeeping plus per-type visual/drop arms,
+ *   Damage NPC-hit arm (live NPCs stay UNIMPLEMENTED at Projectile.cs
+ *   10313), BombsHurtPlayers Hurt (11929), PvP player loop (11622).
  *
- * Player.Hurt overlap: player-npc-collision wrote hellstone/src/player/hurt.c
- * in its own tree. This file has the projectile-only Hurt slice used by
- * Damage's hostile arm. Integrator: keep one Hurt body.
+ * Player.Hurt overlap: player-hurt-residues owns hurt.c. This file
+ * routes the hostile arm through that helper.
  */
 
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/proj_sets.h"
 
 #include <math.h>
-#include <string.h>
 
 enum {
     TR_PROJ_POOL = 1000,
-    TR_PROJ_HURT_DAMAGE_VAR_SITE = 57327u,
-    TR_PROJ_HURT_COMBAT_X_SITE = 31767u,
-    TR_PROJ_HURT_COMBAT_Y_SITE = 31768u,
-    TR_PROJ_HURT_DUST_SITE = 31951u,
-    TR_PROJ_HURT_EYE_JUST_TOOK_DAMAGE = 3,
-    TR_PROJ_DAMAGE_VAR_PERCENT = 15
+    TR_PROJ_DAMAGE_VAR_SITE = 57327u,
+    TR_PROJ_STATUS_PLAYER_SITE = 9978u
 };
 
-static int32_t cs_math_round(double x)
+static int proj_type_ok(int32_t type)
 {
-    /* System.Math.Round MidpointRounding.ToEven. Main.cs 57341. */
-    double floor_v;
-    double diff;
-    int64_t n;
-
-    floor_v = floor(x);
-    diff = x - floor_v;
-    if (diff > 0.5)
-        return (int32_t)(floor_v + 1.0);
-    if (diff < 0.5)
-        return (int32_t)floor_v;
-    n = (int64_t)floor_v;
-    if ((n % 2) == 0)
-        return (int32_t)n;
-    return (int32_t)(n + 1);
+    return type >= 0 && type < TR_PROJ_SETS_COUNT;
 }
 
 static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
@@ -65,252 +45,443 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
+static void rect_inflate(int32_t *x, int32_t *y, int32_t *w, int32_t *h, int32_t n)
 {
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before NewDust body RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
+    /* Rectangle.Inflate. */
+    *x -= n;
+    *y -= n;
+    *w += n * 2;
+    *h += n * 2;
 }
 
-static int32_t damage_var(tr_tick_sim_t *sim, float dmg, float luck)
+static int32_t rect_center_x(int32_t x, int32_t w)
 {
-    /* Main.DamageVar Main.cs 57325-57341. percent = 15. */
-    float num;
-    int32_t roll;
+    /* Rectangle.Center.X is integer. */
+    return x + w / 2;
+}
 
-    roll = tr_rng_next_range(&sim->main_rand, -TR_PROJ_DAMAGE_VAR_PERCENT,
-                             TR_PROJ_DAMAGE_VAR_PERCENT + 1,
-                             TR_PROJ_HURT_DAMAGE_VAR_SITE);
-    num = dmg * (1.0f + (float)roll * 0.01f);
-    if (luck > 0.0f || luck < 0.0f)
+static int math_sign_i32(int32_t v)
+{
+    if (v > 0)
+        return 1;
+    if (v < 0)
         return -1;
-    return cs_math_round((double)num);
+    return 0;
 }
 
-static int combat_text_rand(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+static int damage_get_hitbox(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                             int32_t *x, int32_t *y, int32_t *w, int32_t *h)
 {
-    /* CombatText.NewText CombatText.cs 42-98. netMode 0 still draws.
-     * combatText is schema-skipped presentation. */
-    int32_t xmin;
-    int32_t xmax;
-    int32_t ymin;
-    int32_t ymax;
-
-    xmin = -tr_f64_to_i32((double)p->width * 0.5);
-    xmax = tr_f64_to_i32((double)p->width * 0.5) + 1;
-    ymin = -tr_f64_to_i32((double)p->height * 0.5);
-    ymax = tr_f64_to_i32((double)p->height * 0.5) + 1;
-    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, TR_PROJ_HURT_COMBAT_X_SITE);
-    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, TR_PROJ_HURT_COMBAT_Y_SITE);
+    /* Projectile.Damage_GetHitbox Projectile.cs 11877-11898. */
+    *x = tr_f32_to_i32(proj->position.x);
+    *y = tr_f32_to_i32(proj->position.y);
+    *w = proj->width;
+    *h = proj->height;
+    if (proj->type == 101)
+        rect_inflate(x, y, w, h, 30);
+    if (proj->type == 85)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Damage_GetHitbox type=%d Projectile.cs 11877",
+                                (int)proj->type);
+    if (proj->type == 188)
+        rect_inflate(x, y, w, h, 20);
+    if (proj->ai_style == 29)
+        rect_inflate(x, y, w, h, 4);
+    if (proj->type == 967)
+        rect_inflate(x, y, w, h, 10);
     return TR_TICK_OK;
 }
 
-static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
-                     int32_t hit_direction)
+static void closest_in_rect(int32_t rx, int32_t ry, int32_t rw, int32_t rh,
+                            float px, float py, float *ox, float *oy)
 {
-    /* Player.Hurt Player.cs 31937-31964. NextFloat is a NewDust argument. */
-    double num24;
-    int32_t num27;
-    int culled;
+    /* Utils.ClosestPointInRect. Utils.cs 901-916. */
+    float x = px;
+    float y = py;
 
-    num24 = num2 / (double)p->stat_life_max2 * 100.0;
-    culled = 0;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        culled = 1;
-    else if (!dust_on_screen(sim, p->position))
-        culled = 1;
-    (void)hit_direction;
-    for (num27 = 0; (double)num27 < num24; num27++) {
-        /* Utils.NextFloat is (float)NextDouble. Utils.cs 754. */
-        (void)tr_rng_next_double(&sim->main_rand, TR_PROJ_HURT_DUST_SITE);
-        if (!culled) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Hurt Dust.NewDust on-screen Player.cs 31962");
+    if (x < (float)rx)
+        x = (float)rx;
+    if (x > (float)(rx + rw))
+        x = (float)(rx + rw);
+    if (y < (float)ry)
+        y = (float)ry;
+    if (y > (float)(ry + rh))
+        y = (float)(ry + rh);
+    *ox = x;
+    *oy = y;
+}
+
+static tr_tick_vec2_t vec2_rotated_by(tr_tick_vec2_t v, float radians)
+{
+    /* Utils.RotatedBy. Utils.cs 966-974. */
+    float c = (float)cos((double)radians);
+    float s = (float)sin((double)radians);
+    tr_tick_vec2_t r;
+
+    r.x = v.x * c - v.y * s;
+    r.y = v.x * s + v.y * c;
+    return r;
+}
+
+static int aabb_aabb_f(float ax, float ay, float aw, float ah, float bx, float by,
+                       float bw, float bh)
+{
+    /* Collision.CheckAABBvAABBCollision. Collision.cs 153-159. */
+    return ax < bx + bw && ay < by + bh && ax + aw > bx && ay + ah > by;
+}
+
+static int aabb_line_width(float ox, float oy, float ow, float oh, float lsx,
+                           float lsy, float lex, float ley, float line_width)
+{
+    /* Collision.CheckAABBvLineCollision width overload. Collision.cs 224-310. */
+    float num = line_width * 0.5f;
+    float position_x = lsx;
+    float position_y = lsy;
+    float dimensions_x = lex - lsx;
+    float dimensions_y = ley - lsy;
+    float vector_x;
+    float vector_y;
+    tr_tick_vec2_t spinningpoint;
+    tr_tick_vec2_t spinningpoint2;
+    tr_tick_vec2_t spinningpoint3;
+    tr_tick_vec2_t vector;
+    tr_tick_vec2_t array[4];
+    float num2;
+    float num3;
+    float collision_point;
+    int result;
+    int i;
+    int j;
+    float vector3x;
+    float vector3y;
+    float vector4x;
+    float vector4y;
+    float vector5x;
+    float vector5y;
+    float vector6x;
+    float vector6y;
+
+    if (dimensions_x > 0.0f) {
+        dimensions_x += line_width;
+        position_x -= num;
+    } else {
+        position_x += dimensions_x - num;
+        dimensions_x = 0.0f - dimensions_x + line_width;
+    }
+    if (dimensions_y > 0.0f) {
+        dimensions_y += line_width;
+        position_y -= num;
+    } else {
+        position_y += dimensions_y - num;
+        dimensions_y = 0.0f - dimensions_y + line_width;
+    }
+    if (!aabb_aabb_f(ox, oy, ow, oh, position_x, position_y, dimensions_x,
+                     dimensions_y))
+        return 0;
+
+    vector_x = ox - lsx;
+    vector_y = oy - lsy;
+    spinningpoint.x = vector_x + ow;
+    spinningpoint.y = vector_y + oh;
+    spinningpoint2.x = vector_x;
+    spinningpoint2.y = spinningpoint.y;
+    spinningpoint3.x = spinningpoint.x;
+    spinningpoint3.y = vector_y;
+    vector.x = lex - lsx;
+    vector.y = ley - lsy;
+    num2 = (float)sqrt((double)(vector.x * vector.x + vector.y * vector.y));
+    num3 = (float)atan2((double)vector.y, (double)vector.x);
+    vector.x = vector_x;
+    vector.y = vector_y;
+    array[0] = vec2_rotated_by(vector, 0.0f - num3);
+    array[1] = vec2_rotated_by(spinningpoint3, 0.0f - num3);
+    array[2] = vec2_rotated_by(spinningpoint, 0.0f - num3);
+    array[3] = vec2_rotated_by(spinningpoint2, 0.0f - num3);
+    collision_point = num2;
+    result = 0;
+    for (i = 0; i < 4; i++) {
+        if (fabsf(array[i].y) < num && array[i].x < collision_point
+            && array[i].x >= 0.0f) {
+            collision_point = array[i].x;
+            result = 1;
         }
     }
+    vector3x = 0.0f;
+    vector3y = num;
+    vector4x = num2;
+    vector4y = num;
+    vector5x = 0.0f;
+    vector5y = 0.0f - num;
+    vector6x = num2;
+    vector6y = 0.0f - num;
+    for (j = 0; j < 4; j++) {
+        int num4 = (j + 1) % 4;
+        float v7x;
+        float v7y;
+        float v8x;
+        float v8y;
+        float num5;
+        float num6;
+        float num7;
+        float num8;
+        float num9;
+        float v9x;
+        float v9y;
+        float v10x;
+        float v10y;
+
+        v7x = vector4x - vector3x;
+        v7y = vector4y - vector3y;
+        v8x = array[num4].x - array[j].x;
+        v8y = array[num4].y - array[j].y;
+        num5 = v7x * v8y - v7y * v8x;
+        if (num5 != 0.0f) {
+            v9x = array[j].x - vector3x;
+            v9y = array[j].y - vector3y;
+            num6 = (v9x * v8y - v9y * v8x) / num5;
+            if (num6 >= 0.0f && num6 <= 1.0f) {
+                num7 = (v9x * v7y - v9y * v7x) / num5;
+                if (num7 >= 0.0f && num7 <= 1.0f) {
+                    result = 1;
+                    num8 = vector3x + num6 * v7x;
+                    if (num8 < collision_point)
+                        collision_point = num8;
+                }
+            }
+        }
+        v7x = vector6x - vector5x;
+        v7y = vector6y - vector5y;
+        num5 = v7x * v8y - v7y * v8x;
+        if (num5 == 0.0f)
+            continue;
+        v10x = array[j].x - vector5x;
+        v10y = array[j].y - vector5y;
+        num8 = (v10x * v8y - v10y * v8x) / num5;
+        if (num8 >= 0.0f && num8 <= 1.0f) {
+            num9 = (v10x * v7y - v10y * v7x) / num5;
+            if (num9 >= 0.0f && num9 <= 1.0f) {
+                result = 1;
+                num6 = vector5x + num8 * v7x;
+                if (num6 < collision_point)
+                    collision_point = num6;
+            }
+        }
+    }
+    (void)collision_point;
+    return result;
+}
+
+static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
+                     int32_t hx, int32_t hy, int32_t hw, int32_t hh, int32_t px,
+                     int32_t py, int32_t pw, int32_t ph, int *hit)
+{
+    /* Projectile.Colliding Projectile.cs 12151-12416. ProjectileLoader
+     * returns null so vanilla runs. */
+    const tr_tick_player_t *owner;
+    float mcx;
+    float mcy;
+    float cx;
+    float cy;
+    float vx;
+    float vy;
+    float len;
+    float f;
+    float pi;
+    float num10;
+    int32_t lx;
+    int32_t ly;
+    int32_t lw;
+    int32_t lh;
+    tr_tick_vec2_t dir;
+
+    *hit = 0;
+    if (proj->ai_style == 15) {
+        if (proj->ai[0] == 0.0f) {
+            /* Projectile.cs 12156-12163. */
+            if (proj->owner < 0 || proj->owner >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                        "Colliding aiStyle 15 owner=%d Projectile.cs 12158",
+                                        (int)proj->owner);
+            owner = &sim->players[proj->owner];
+            mcx = owner->position.x + (float)(owner->width / 2);
+            mcy = owner->position.y + 21.0f
+                + (float)tr_mount_player_offset_hitbox(owner);
+            closest_in_rect(px, py, pw, ph, mcx, mcy, &cx, &cy);
+            vx = cx - mcx;
+            vy = (cy - mcy) / 0.8f;
+            len = (float)sqrt((double)(vx * vx + vy * vy));
+            *hit = (len <= 55.0f) ? 1 : 0;
+            return TR_TICK_OK;
+        }
+        /* ai[0] != 0 falls through to Intersects. Projectile.cs 12415. */
+    } else if (proj->type == 973) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
+    } else if (proj->type == 85) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
+    } else if (proj->type == 985) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
+    } else if (proj->ai_style == 190) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
+    } else if (proj->type == 623) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
+    } else if (proj->type == 933) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12151",
+                                (int)proj->type);
+    } else if (proj->type == 877 || proj->type == 878 || proj->type == 879) {
+        /* Projectile.cs 12250-12259. */
+        pi = (float)3.14159265358979323846;
+        f = proj->rotation - pi / 4.0f - pi / 2.0f
+            - ((proj->sprite_direction == 1) ? pi : 0.0f);
+        num10 = 95.0f;
+        lw = sim->world.projectile_lance_hitbox_bounds.w;
+        lh = sim->world.projectile_lance_hitbox_bounds.h;
+        if (lw <= 0)
+            lw = 300;
+        if (lh <= 0)
+            lh = 300;
+        lx = tr_f32_to_i32(proj->position.x) - lw / 2;
+        ly = tr_f32_to_i32(proj->position.y) - lh / 2;
+        sim->world.projectile_lance_hitbox_bounds.x = lx;
+        sim->world.projectile_lance_hitbox_bounds.y = ly;
+        sim->world.projectile_lance_hitbox_bounds.w = lw;
+        sim->world.projectile_lance_hitbox_bounds.h = lh;
+        dir.x = (float)cos((double)f);
+        dir.y = (float)sin((double)f);
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        if (rect_intersects(lx, ly, lw, lh, px, py, pw, ph)
+            && aabb_line_width((float)px, (float)py, (float)pw, (float)ph, cx, cy,
+                               cx + dir.x * num10, cy + dir.y * num10,
+                               23.0f * proj->scale)) {
+            *hit = 1;
+            return TR_TICK_OK;
+        }
+        *hit = 0;
+        return TR_TICK_OK;
+    }
+
+    *hit = rect_intersects(hx, hy, hw, hh, px, py, pw, ph);
     return TR_TICK_OK;
 }
 
-static int player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                       const tr_tick_projectile_t *proj,
-                                       int32_t damage, int32_t hit_direction,
-                                       int32_t cooldown_counter, int dodgeable,
-                                       double *damage_out)
+static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
+                             int32_t nx, int32_t ny, int32_t nwidth, int32_t nheight,
+                             tr_tick_vec2_t nvel)
 {
-    /* Player.Hurt Player.cs 31431 then Hurt(HurtInfo) Player.cs 31761.
-     * statDefense and DefenseEffectiveness are schema-unbound and restore
-     * at 0; copper loadout defense is 0 so GetDamage is identity.
-     * Overlap: player-npc-collision hurt.c player_hurt(). */
-    int flag;
-    float knockback;
-    float info_knockback;
-    int32_t info_damage;
-    double num2;
-    int32_t immune_time;
+    /* Player.CanParryAgainst Player.cs 25335. Rectangle.Center is integer. */
+    int32_t sign;
+    int32_t pcx;
+    int32_t ecx;
+
+    if (p->shield_parry_time_left <= 0)
+        return 0;
+    pcx = rect_center_x(px, p->width);
+    ecx = rect_center_x(nx, nwidth);
+    sign = math_sign_i32(ecx - pcx);
+    if (sign != p->direction)
+        return 0;
+    if (nvel.x == 0.0f && nvel.y == 0.0f)
+        return 0;
+    (void)py;
+    (void)ny;
+    (void)nheight;
+    return p->immune ? 0 : 1;
+}
+
+static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
+                         const tr_tick_projectile_t *proj)
+{
+    /* Projectile.StatusPlayer Projectile.cs 9978-10144. */
+    int32_t roll;
     int rc;
 
-    *damage_out = 0.0;
-
-    if (p->shimmering)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt shimmer dodge Player.cs 31435");
-    if (p->creative_god_mode)
+    if (pl->creative_god_mode)
         return TR_TICK_OK;
 
-    flag = p->immune ? 0 : 1;
-    switch (cooldown_counter) {
-    case 0:
-    case 1:
-    case 3:
-    case 4:
-        flag = p->hurt_cooldowns[cooldown_counter] <= 0 ? 1 : 0;
-        break;
-    case 2:
+    if (proj->type == 119)
+        return tr_player_add_buff(sim, pl, 324, 240, 1);
+    if (proj->type == 359)
+        return tr_player_add_buff(sim, pl, 324, 420, 1);
+    if (proj->type == 472)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt DD2 ogre knockback Player.cs 31454");
-    default:
-        break;
-    }
-    if (!flag)
-        return TR_TICK_OK;
-
-    if (p->endurance != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt endurance Player.cs 31587");
-    if (p->set_solar && p->solar_shields > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt setSolar Player.cs 31588");
-    if (p->beetle_defense && p->beetle_orbs > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt beetleDefense Player.cs 31591");
-    if (p->defended_by_paladin)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt paladin shield Player.cs 31594");
-
-    info_damage = damage;
-    if (info_damage < 1)
-        info_damage = 1;
-    knockback = 4.5f;
-    info_knockback = knockback;
-    if (p->no_knockback)
-        info_knockback = 0.0f;
-
-    if (dodgeable) {
-        if (p->who_am_i == sim->world.my_player && p->black_belt)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Hurt blackBelt Player.cs 31491");
-        if (p->who_am_i == sim->world.my_player && p->shadow_dodge)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Hurt shadowDodge Player.cs 31501");
-    }
-
-    if (p->who_am_i == sim->world.my_player && p->panic)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt panic AddBuff Player.cs 31521");
-    if (p->who_am_i == sim->world.my_player && p->set_squire_t2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt setSquireT2 AddBuff Player.cs 31524");
-    p->stealth = 1.0f;
-    if (p->who_am_i == sim->world.my_player && p->has_football)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt hasFootball Player.cs 31544");
-    if (p->channel)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt channel Player.cs 31564");
-    if (p->item_animation > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt itemAnimation Player.cs 31568");
-    if (p->invis)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt invis DelBuff Player.cs 31574");
-    if (p->magic_cuffs)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt magicCuffs Player.cs 31652");
-
-    rc = combat_text_rand(sim, p);
-    if (rc != TR_TICK_OK)
-        return rc;
-
-    num2 = (double)info_damage;
-    p->stat_life -= info_damage;
-    switch (cooldown_counter) {
-    case -1:
-        p->immune = 1;
-        if (p->long_invince)
-            immune_time = (num2 == 1.0) ? 40 : 80;
-        else
-            immune_time = (num2 == 1.0) ? 20 : 40;
-        p->immune_time = immune_time;
-        break;
-    case 0:
-    case 1:
-    case 3:
-    case 4:
-        if (num2 == 1.0)
-            p->hurt_cooldowns[cooldown_counter] = p->long_invince ? 40 : 20;
-        else
-            p->hurt_cooldowns[cooldown_counter] = p->long_invince ? 80 : 40;
-        break;
-    default:
-        break;
-    }
-
-    p->life_regen_time = 0.0f;
-    if (proj->type >= 0 && proj->type < TR_PROJ_SETS_COUNT
-        && tr_proj_sets_dismounts_players_on_hit(proj->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt DismountsPlayersOnHit type=%d Player.cs 31818",
+                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
                                 (int)proj->type);
-
-    if (p->is_petting_animal)
+    if (proj->type == 961)
+        return tr_player_add_buff(sim, pl, 47, 20, 1);
+    if (proj->type == 467 || proj->type == 581 || proj->type == 687
+        || proj->type == 258 || proj->type == 572 || proj->type == 276
+        || proj->type == 436 || proj->type == 435 || proj->type == 682
+        || proj->type == 437 || proj->type == 348 || proj->type == 349)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt StopPettingAnimal Player.cs 27073");
-    if (p->sitting.is_sitting)
+                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
+                                (int)proj->type);
+    if (proj->type >= 399 && proj->type <= 402 && !proj->hostile)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt SitUp PlayerSittingHelper.cs 69");
-    if (p->sleeping.is_sleeping)
+                                "unimplemented StatusPlayer 399-402 Projectile.cs 10056");
+    if (proj->type == 55 || proj->type == 719)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Hurt StopSleeping PlayerSleepingHelper.cs 112");
-
-    if (info_knockback != 0.0f && hit_direction != 0) {
-        if (p->mount.active)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Hurt mount knockback Player.cs 31914");
-        p->velocity.x = info_knockback * (float)hit_direction;
-        p->velocity.y = info_knockback * -7.0f / 9.0f;
-        p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
+                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
+                                (int)proj->type);
+    if (proj->type == 44) {
+        roll = tr_rng_next_max(&sim->main_rand, 3, TR_PROJ_STATUS_PLAYER_SITE);
+        if (roll == 0)
+            return tr_player_add_buff(sim, pl, 22, 900, 1);
+        return TR_TICK_OK;
     }
-
-    p->eye_helper.state = TR_PROJ_HURT_EYE_JUST_TOOK_DAMAGE;
-    p->eye_helper.time_in_state = 0;
-
-    if (p->stat_life > 0) {
-        rc = hurt_dust(sim, p, num2, hit_direction);
+    if (proj->type == 293 || proj->type == 299)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
+                                (int)proj->type);
+    if (proj->type == 82) {
+        roll = tr_rng_next_max(&sim->main_rand, 3, TR_PROJ_STATUS_PLAYER_SITE);
+        if (roll == 0)
+            return tr_player_add_buff(sim, pl, 24, 420, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 96 || proj->type == 101) {
+        if (tr_rng_next_max(&sim->main_rand, 6, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 39, 180, 1);
+        if (tr_rng_next_max(&sim->main_rand, 4, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 39, 180, 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 39, 120, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 128) {
+        if (tr_rng_next_max(&sim->main_rand, 3, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 44, 360, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 177) {
+        rc = tr_player_add_buff(sim, pl, 46, 1500, 1);
         if (rc != TR_TICK_OK)
             return rc;
-    } else {
-        p->stat_life = 0;
-        if (p->who_am_i == sim->world.my_player)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Hurt KillMe Player.cs 31972");
+        if (!pl->frozen
+            && tr_rng_next_max(&sim->main_rand, 10, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 47,
+                                      tr_rng_next_range(&sim->main_rand, 30, 120,
+                                                        TR_PROJ_STATUS_PLAYER_SITE),
+                                      1);
+        return TR_TICK_OK;
     }
-
-    *damage_out = num2;
+    if (proj->type == 285 || proj->type == 288 || proj->type == 253
+        || proj->type == 291 || proj->type == 292 || proj->type == 98
+        || proj->type == 184 || proj->type == 980 || proj->type == 290
+        || proj->type == 174 || proj->type == 257 || proj->type == 176)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
+                                (int)proj->type);
     return TR_TICK_OK;
 }
 
@@ -326,7 +497,6 @@ int tr_projectile_find_oldest(const tr_tick_sim_t *sim)
     num = 9999999;
     if (!sim)
         return result;
-    /* Projectile.cs 9126-9137. Always scan the 1000 live slots. */
     n = TR_PROJ_POOL;
     if (n > TR_TICK_SIM_PROJECTILE_CAP)
         n = TR_TICK_SIM_PROJECTILE_CAP;
@@ -356,10 +526,15 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
     int32_t hit_y;
     int32_t hit_w;
     int32_t hit_h;
+    int32_t phx;
+    int32_t phy;
     int flag28;
     int dodgeable;
+    int hit;
+    int player_index;
     double hurt;
     int rc;
+    float luck;
 
     /* Projectile.Damage hostile player arm. Projectile.cs 11767-11874. */
     if (!sim || !proj)
@@ -402,111 +577,108 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
     if (pl->active && !pl->dead && (!pl->immune || num49 != -1))
         flag28 = 1;
     if (flag28 && proj->type == 281)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage type 281 player filter Projectile.cs 11795");
+        flag28 = (proj->ai[1] - 1.0f == (float)my_player) ? 1 : 0;
     if (sim->world.get_good_world && proj->type == 281)
         flag28 = 1;
 
-    hit_x = tr_f32_to_i32(proj->position.x);
-    hit_y = tr_f32_to_i32(proj->position.y);
-    hit_w = proj->width;
-    hit_h = proj->height;
-    if (proj->type == 101 || proj->type == 85 || proj->type == 188
-        || proj->type == 967 || proj->ai_style == 29)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage_GetHitbox type=%d Projectile.cs 11877",
-                                (int)proj->type);
+    rc = damage_get_hitbox(sim, proj, &hit_x, &hit_y, &hit_w, &hit_h);
+    if (rc != TR_TICK_OK)
+        return rc;
 
     px = tr_f32_to_i32(pl->position.x);
     py = tr_f32_to_i32(pl->position.y);
-    if (!flag28
-        || !rect_intersects(hit_x, hit_y, hit_w, hit_h, px, py, pl->width,
-                            pl->height))
+    if (!flag28)
+        return TR_TICK_OK;
+    rc = colliding(sim, proj, hit_x, hit_y, hit_w, hit_h, px, py, pl->width,
+                   pl->height, &hit);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!hit)
         return TR_TICK_OK;
 
     /* CombinedHooks.CanBeHitByProjectile: no mods, always true.
      * Projectile.cs 11804. */
-
-    if (proj->ai_style == 15 || proj->type == 973 || proj->type == 85
-        || proj->type == 985 || proj->ai_style == 190 || proj->type == 623
-        || proj->type == 933)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Colliding type=%d Projectile.cs 12151",
-                                (int)proj->type);
 
     num50 = 1;
     if (pl->position.x + (float)(pl->width / 2)
         < proj->position.x + (float)(proj->width / 2))
         num50 = -1;
 
-    if (pl->shield_parry_time_left > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented CanParryAgainst Projectile.cs 11809");
+    phx = tr_f32_to_i32(proj->position.x);
+    phy = tr_f32_to_i32(proj->position.y);
+    if (!can_parry_against(pl, px, py, phx, phy, proj->width, proj->height,
+                           proj->velocity)) {
+        owner = proj->owner;
+        if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                    "Damage hostile owner=%d Projectile.cs 11810",
+                                    (int)owner);
+        luck = 0.0f - sim->players[owner].luck;
+        num51 = tr_main_damage_var(sim, (float)proj->damage, luck,
+                                   TR_PROJ_DAMAGE_VAR_SITE);
 
-    owner = proj->owner;
-    if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "Damage hostile owner=%d Projectile.cs 11810",
-                                (int)owner);
-    if (sim->players[owner].luck != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DamageVar luck Projectile.cs 11810");
-    num51 = damage_var(sim, (float)proj->damage, 0.0f - sim->players[owner].luck);
-    if (num51 < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DamageVar luck Projectile.cs 11810");
-
-    /* TML comments out the in-Damage difficulty multiply and uses
-     * num51 * 2, then CombinedHooks.ModifyHitByProjectile (via
-     * PlayerLoader.ModifyHurt) multiplies SourceDamage by
-     * Main.GameModeInfo.EnemyDamageMultiplier. CombinedHooks.cs 185-194.
-     * GameModeInfo is unbound after GetUninitializedObject restore, so the
-     * multiplier is 0 and GetDamage clamps to 1. Player.TML.Hurt.cs 149. */
-    num54 = num51 * 2;
-    if (!proj->reflected
-        && !(proj->type >= 0 && proj->type < TR_PROJ_SETS_COUNT
-             && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(proj->type)))
-        num54 = 1;
-    if (proj->type == 961)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage type 961 penetrate Projectile.cs 11836");
-
-    dodgeable = 1;
-    if (((proj->type >= 871 && proj->type <= 874) || proj->type == 919
-         || proj->type == 923 || proj->type == 924)
-        && proj->damage == 9999)
-        dodgeable = 0;
-
-    if (proj->type >= 0 && proj->type < TR_PROJ_SETS_COUNT
-        && tr_proj_sets_is_agravestone(proj->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage gravestone playerIndex Projectile.cs 11848");
-
-    rc = player_hurt_from_projectile(sim, pl, proj, num54, num50, num49,
-                                     dodgeable, &hurt);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (hurt > 0.0 && !pl->dead) {
-        /* Projectile.StatusPlayer. Projectile.cs 9978-10144. Type 31 is a
-         * no-op (no matching arm). */
-        if (proj->type == 31)
-            ;
-        else
+        /* CombinedHooks.ModifyHitByProjectile CombinedHooks.cs 176-195. */
+        if (proj->banner_id_to_respond_to > 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StatusPlayer type=%d Projectile.cs 9978",
-                                    (int)proj->type);
-    }
-    if (proj->trap)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage trapDebuffSource Projectile.cs 11855");
+                                    "UNIMPLEMENTED ApplyBannerDefenseBuff CombinedHooks.cs:181");
+        if (pl->resist_cold && proj->cold_damage)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED resistCold ModifyHitByProjectile CombinedHooks.cs:182");
 
-    if (proj->type == 435 || proj->type == 682 || proj->type == 436
-        || proj->type == 437)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage penetrate type=%d Projectile.cs 11863",
-                                (int)proj->type);
+        /* Projectile.cs 11834 doubles, then CombinedHooks multiplies
+         * SourceDamage by GameModeInfo.EnemyDamageMultiplier. GameModeData
+         * restores 0 so GetDamage clamps to 1 unless the multiply is skipped. */
+        num54 = num51 * 2;
+        if (!proj->reflected
+            && !(proj_type_ok(proj->type)
+                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(proj->type)))
+            num54 = 1;
+
+        if (proj->type == 961) {
+            if (proj->penetrate == 1) {
+                proj->damage = 0;
+                proj->penetrate = -1;
+            } else {
+                proj->damage = (int32_t)((double)proj->damage * 0.7);
+            }
+        }
+
+        dodgeable = 1;
+        if (((proj->type >= 871 && proj->type <= 874) || proj->type == 919
+             || proj->type == 923 || proj->type == 924)
+            && proj->damage == 9999)
+            dodgeable = 0;
+
+        player_index = -1;
+        if (proj_type_ok(proj->type) && tr_proj_sets_is_agravestone(proj->type))
+            player_index = (int32_t)proj->ai[0];
+        (void)player_index;
+
+        rc = tr_player_hurt_from_projectile(sim, pl, proj->type, num54, num50,
+                                            num49, dodgeable, &hurt);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (hurt > 0.0 && !pl->dead) {
+            rc = status_player(sim, pl, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (proj->trap) {
+            pl->trap_debuff_source = 1;
+            if (pl->dead)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented trap AchievementsHelper Projectile.cs 11857");
+        }
+    }
+
+    if (proj->type == 435 || proj->type == 682)
+        proj->penetrate--;
+    if (proj->type == 436)
+        proj->penetrate--;
     if (proj->type == 681)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Damage type 681 timeLeft Projectile.cs 11869");
+    if (proj->type == 437)
+        proj->penetrate--;
     return TR_TICK_OK;
 }
