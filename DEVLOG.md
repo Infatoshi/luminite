@@ -2342,3 +2342,41 @@ arms, CastLights, TeleportVisuals, the town NPC world-bottom strike and
 the tank pet target arms in npc_update.c; 33 cited UNIMPLEMENTED sites
 before). Disk on Anvil hovers at 123 to 140 G free after a scenario
 archive pass freed 13 G.
+
+## 2026-09-14 (early): wave 58 promoted, wave 59 integrating, loot lane in flight
+
+Wave 58 promoted at 81df8f0 (two commits over 0bbda18): the per-type
+GrantArmorBenefits and ApplyEquipFunctional arms, prefix benefits,
+wings, music boxes, vanity and the Solar, Vortex, Stardust, beetle and
+crystal-leaf set bonuses in equips.c (player-update-equips-residues, 28
+step confs), and the Mount SetMount, Dismount, CheckMountBuff,
+UpdateEffects, UpdateFrame, MountRunSpeeds and UpdateJumpHeight arms in
+mount.c with a generated mount_data.inc and the mount-buff routing in
+buffs.c (player-mount-residues, 46 confs). tick_sim_fail sites: equips.c
+64 to 47, mount.c 35 to 42 (per-type cited arms replacing catch-alls,
+every remaining site a cited UNIMPLEMENTED for an arm no fixture
+reaches), buffs.c unchanged at 8. The scripted gate run replayed all
+381 lane targets, the five tapes (play-1024-d32 at 5.5 s, play-1024
+dense at 69.9 s), the seven step confs, rewrite check, tables, worldgen
+fast/exact/prefix and the test suite green, and the canonical test
+suite passed before the push. The first promote attempt refused because
+the previous wave's promote log had been pinned by appending the DEVLOG
+sha instead of replacing the promoted sha; the pin was corrected and
+the same script rerun, nothing else changed.
+
+Wave 59 integrating on the wave 58 candidate: npc-frame-trail-residues
+(TargetClosest tankPet and tankTarget, UpdateNPC_UpdateTrails and
+TrailingMode, netOffset smoothing, the BestiaryGirl altTexture and
+party-hat dust arms, CastLights, TeleportVisuals and the town NPC
+world-bottom strike in npc_update.c; 7 confs; tick_sim_fail sites 38 to
+47). The FindFrame per-type residues stay fail-closed because those
+types still fail-close in AI before FindFrame runs, and the client
+texture and section loads never run under the dedicated-server oracle.
+The lane added npc.offSetDelayTime, npc.teleportTime, npc.teleportStyle
+and player.tankPet scenario keys; strip patch 0073 follows once the
+loot lane finishes.
+
+In flight on 0bbda18: npc-death-loot-residues (checkDead, NPCLoot, the
+ItemDropResolver rules, conditions and chains, banners and moon waves
+in loot.c, with its private Projectile.Damage NPC-hit copy routed to
+combat.c; 42 cited UNIMPLEMENTED sites before).
