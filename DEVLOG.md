@@ -2486,3 +2486,52 @@ them; replay needs only step, verified by re-running a lane target with
 one fixture's sections archived, and a pass over 131 idle fixtures
 freed 36 G. The store hovers at 80 to 100 G free with two lanes and a
 gate run active.
+
+## 2026-09-15 (small hours): wave 62 promoted, item-place lane done
+
+Wave 62 promoted at 40cc5fe (two commits over c2a29a9): the NPC
+StrikeNPC, HitEffect and Damage residue arms in combat.c (the per-type
+HitEffect dust and gore, the special StrikeNPC types, PlayerInteraction,
+ReflectProjectile, the per-type StatusNPC and Damage arms, immunity
+bookkeeping, banners and the on-hit accessory arms;
+npc-combat-hit-residues, 29 confs) and the NPC buff DOT and VFX residue
+arms in buffs.c (the poison, venom, on-fire, frostburn, shadowflame,
+dryad-bane, soul-drain, betsys-curse, love-struck, stinky, dripping and
+shimmer arms; npc-buff-residues, 22 confs, harness key
+npc.shimmerTransparency). tick_sim_fail sites: combat.c 63 to 39,
+buffs.c 31 to 12; cited UNIMPLEMENTED sites across hellstone/src went
+from 2529 to 2487. Every remaining site is a cited UNIMPLEMENTED for an
+arm no fixture reaches. The scripted gate run replayed all 387 lane
+targets, the five tapes (play-1024-d32 at 4.7 s, play-1024 dense at
+61.0 s), the seven step confs, rewrite check, tables, worldgen
+fast/exact/prefix and the test suite green, and the canonical test
+suite passed before the push. Eleven waves (52 to 62) promoted since
+2026-09-12.
+
+Strip patch 0074 (the buff lane's npc.shimmerTransparency key in
+Oracle KnownConfigKeys and Scenario ApplyNpcAi, one hunk each) is
+verified byte-identical against a fresh replay of the series and
+archived under terra-rl/strip. The live harness hash covers nine files
+since 0065 (Tape joined the set); the fixture identity it yields
+matches the buff lane's fixtures.
+
+Finished on c2a29a9, waiting for the wave 63 integrator:
+player-item-place-residues (the Player.PlaceThing residue arms in
+item_place.c: per-type PlaceTile routed through an additive
+worldgen_tile_core.c extension, the BlockPlacement assortment, torch
+slopes, biome torches, AdjustPlants, AutoPaintAndActuate, liquid, wand
+and rope checks, tile and wall replacement, painting, the paint tools
+and LockChest; 23 step confs; item_place.c keeps 32 cited UNIMPLEMENTED
+sites, finer than the 27 before, item_consume.c 24 to 23). Its harness
+change (LuminiteTickStep.RepairMinionRuntimeState seeds
+player.CurrentSceneEffect when restore left it null) is being cut as
+strip patch 0075.
+
+In flight on c2a29a9: npc-town-attack-residues (the AI_007 hostile
+search, per-type shots, thrown, magic and melee attack states, and the
+social arms in town_attack.c; 27 cited UNIMPLEMENTED sites before).
+
+Anvil disk: a pass over idle promoted lanes archived 130 step captures
+that no conf references (57 G freed, tar plus zstd, same restore recipe
+as before); the new residue lanes capture 18 to 20 G each within their
+first half hour, so the store swings between 50 and 95 G free.
