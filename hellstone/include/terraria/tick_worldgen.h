@@ -70,6 +70,11 @@ int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
 int tr_tick_place_wall(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t type,
                        int mute);
 
+/* WorldGen.ReplaceWall. WorldGen.cs:45336. Dust for walls 1/2 is culled.
+ * *replaced is the oracle bool (1/0). */
+int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                         uint16_t target_wall, int *replaced);
+
 /* Same as tr_tick_place_tile, with the oracle bool in *placed (1/0). */
 int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i, int32_t j,
                               int32_t type, int mute, int forced, int32_t plr,

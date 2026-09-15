@@ -13,6 +13,7 @@
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tables/wall_sets.h"
+#include "terraria/collision_query.h"
 #include "terraria/tile_query.h"
 #include "terraria/wall_frame.h"
 #include "terraria/worldgen_pass_015_support.h"
@@ -50,6 +51,31 @@ void tr_tick_dirty_xy(int32_t x, int32_t y)
 {
     if (s_dirty_ck)
         tr_tick_mark_tile_dirty(s_dirty_ck, x, y);
+}
+
+int tr_tick_wg_copy_players(tr_cq_entity_t *dst, int32_t cap)
+{
+    int32_t i;
+    int32_t n;
+
+    /* Collision.EmptyTile player loop Collision.cs 960. */
+    n = 0;
+    if (!dst || cap <= 0 || !s_tick)
+        return 0;
+    for (i = 0; i < s_tick->player_count && i < TR_TICK_SIM_PLAYER_CAP
+         && n < cap; i++) {
+        const tr_tick_player_t *p = &s_tick->players[i];
+
+        dst[n].active = p->active ? 1 : 0;
+        dst[n].dead = p->dead ? 1 : 0;
+        dst[n].ghost = p->ghost ? 1 : 0;
+        dst[n].x = tr_f32_to_i32(p->position.x);
+        dst[n].y = tr_f32_to_i32(p->position.y);
+        dst[n].width = p->width;
+        dst[n].height = p->height;
+        n++;
+    }
+    return n;
 }
 
 static void mark_radius(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t r)
@@ -1072,6 +1098,100 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
     }
     if (attached_here)
         tr_tick_wg_detach(sim);
+    return TR_TICK_OK;
+}
+
+int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                         uint16_t target_wall, int *replaced)
+{
+    int rc;
+    int attached_here = 0;
+    tr_world_t *w;
+    size_t id;
+    int32_t wall;
+    int32_t drop;
+    int on_screen = 0;
+
+    /* WorldGen.ReplaceWall WorldGen.cs 45336-45359. */
+    if (replaced)
+        *replaced = 0;
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (target_wall == 0)
+        return TR_TICK_OK;
+    if (!s_attached) {
+        rc = tr_tick_wg_attach(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        attached_here = 1;
+        sync_rng_in(sim);
+    } else {
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+    }
+    w = wu_w(sim);
+    if (!wu_in_array(w, x, y) || wu_wall(w, x, y) == 0) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
+    }
+    id = wu_id(w, x, y);
+    wall = (int32_t)wu_wall(w, x, y);
+    if (tr_wall_sets_main_wall_dungeon(wall) && !sim->world.npc_downed_boss3) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
+    }
+    if (wall == 87 && !sim->world.npc_downed_golem_boss) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
+    }
+    if (wall != 1 && wall != 2) {
+        rc = dust_on_screen(sim, x, y, &on_screen);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        if (on_screen) {
+            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED ReplaceWall Dust.NewDust WorldGen.cs:45350");
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    }
+    drop = wall_drop_item(wall);
+    if (drop < 0) {
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED ReplaceWall GetItemDrops wall=%d WorldGen.cs:43730",
+                              (int)wall);
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    rc = drop_kill_item(sim, x, y, drop, 1);
+    if (rc != TR_TICK_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    wu_set_wall(w, x, y, (uint16_t)target_wall);
+    w->state[id].bits &= ~TR_KILL_WALL_COLOR_MASK;
+    w->visibility[id] = (uint8_t)(w->visibility[id]
+        & (uint8_t)~(TR_VIS_WALL_FULLBRIGHT | TR_VIS_WALL_INVISIBLE));
+    mark_radius(sim, x, y, 2);
+    s_wg.gen_rand = sim->gen_rand;
+    s_wg.main_rand = sim->main_rand;
+    rc = tr_worldgen_square_wall_frame(&s_wg, x, y, true);
+    sync_rng_out(sim);
+    if (attached_here)
+        tr_tick_wg_detach(sim);
+    if (rc != TR_WG_OK)
+        return map_rc(sim, rc, 45357, "ReplaceWall SquareWallFrame", x, y);
+    if (replaced)
+        *replaced = 1;
     return TR_TICK_OK;
 }
 

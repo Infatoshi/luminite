@@ -182,9 +182,20 @@ int tr_player_item_check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (p->who_am_i == sim->world.my_player && it->type == 603
         && !sim->world.running_collectors_edition)
         flag = 0;
-    if (it->type == 1071 || it->type == 1072)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckCanUse paint Player.cs:42722");
+    if (it->type == 1071 || it->type == 1072) {
+        /* Player.cs 42722. PaintOrCoating is paint>0 || paintCoating>0. */
+        int has_paint = 0;
+
+        for (i = 0; i < 58; i++) {
+            if (p->inventory[i].paint != 0
+                || p->inventory[i].paint_coating != 0) {
+                has_paint = 1;
+                break;
+            }
+        }
+        if (!has_paint)
+            flag = 0;
+    }
     if (p->no_items)
         flag = 0;
     if (it->tile_wand > 0) {

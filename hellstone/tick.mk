@@ -309,6 +309,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/player-item-shoot-residues.mk
 -include tick/player-item-check-residues.mk
 -include tick/player-item-place.mk
+-include tick/player-item-place-residues.mk
 -include tick/player-wings.mk
 -include tick/player-mounts.mk
 -include tick/player-mount-residues.mk

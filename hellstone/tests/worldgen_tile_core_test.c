@@ -176,8 +176,18 @@ static void test_fail_closed_place(void)
     check(setup(&sim, &w, &store) == 0, "fail closed setup");
     place(&w, CX, CY, 1);
     tr_tile_encode(&w, tid(&w, CX, CY), rec);
+    /* WorldGen.cs 42891: grass on non-dirt returns false, no mutation. */
     check_i32(tr_worldgen_place_tile(&sim, CX, CY, 2, true, true, -1, 0),
-              TR_WG_ERR_UNIMPLEMENTED, "grass place unsupported");
+              0, "grass on stone not placed");
+    tr_tile_encode(&w, tid(&w, CX, CY), rec2);
+    check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
+          "grass on stone does not mutate");
+    /* WorldGen.cs 42886: corrupt grass on dirt is a supported overwrite
+     * gate, but PlaceTile type 23 itself is still fail-closed. */
+    place(&w, CX, CY, 0);
+    tr_tile_encode(&w, tid(&w, CX, CY), rec);
+    check_i32(tr_worldgen_place_tile(&sim, CX, CY, 23, true, true, -1, 0),
+              TR_WG_ERR_UNIMPLEMENTED, "corrupt grass place unsupported");
     tr_tile_encode(&w, tid(&w, CX, CY), rec2);
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
           "unsupported place does not mutate");
@@ -639,10 +649,11 @@ static void test_place_reset_exceptions_2_23(void)
     w.state[id23].bits = TR_STATE_HALF_BLOCK;
     tr_tile_encode(&w, id2, rec2);
     tr_tile_encode(&w, id23, rec23);
-    assert(tr_worldgen_place_tile(&sim, CX, CY, 2, true, true, -1, 0)
-           == TR_WG_ERR_UNIMPLEMENTED);
+    /* WorldGen.cs 42891 / 42886: grass and corrupt grass on a non-active
+     * dirt occupant return false before resetHalfBrick. */
+    assert(tr_worldgen_place_tile(&sim, CX, CY, 2, true, true, -1, 0) == 0);
     assert(tr_worldgen_place_tile(&sim, CX + 2, CY, 23, true, true, -1, 0)
-           == TR_WG_ERR_UNIMPLEMENTED);
+           == 0);
     tr_tile_encode(&w, id2, rec2b);
     tr_tile_encode(&w, id23, rec23b);
     assert(memcmp(rec2, rec2b, (size_t)TR_TILE_RECORD_BYTES) == 0);
@@ -1607,12 +1618,14 @@ static void test_place_59_beside_70_and_reject_70(void)
     encode_at(&w, CX, CY + 2, rec);
     rc = tr_worldgen_place_tile(&sim, CX, CY + 2, TR_TILE_CORE_MUSHROOM_GRASS,
                                 false, false, -1, 0);
-    check_i32(rc, TR_WG_ERR_UNIMPLEMENTED, "place 70 unsupported");
+    /* WorldGen.cs 42907: mushroom grass only overwrites active mud. */
+    check_i32(rc, 0, "place 70 on inactive dirt not placed");
     encode_at(&w, CX, CY + 2, rec2);
     check(memcmp(rec, rec2, (size_t)TR_TILE_RECORD_BYTES) == 0,
-          "unsupported 70 does not mutate");
+          "rejected 70 does not mutate");
     rc = tr_worldgen_place_tile(&sim, CX, CY + 3, 2, true, true, -1, 0);
-    check_i32(rc, TR_WG_ERR_UNIMPLEMENTED, "grass place still unsupported");
+    /* WorldGen.cs 42891: grass on inactive type 0 returns false. */
+    check_i32(rc, 0, "grass on inactive cell not placed");
     teardown(&w);
 }
 

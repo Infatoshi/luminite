@@ -25,6 +25,15 @@ int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
  * stub in pass_015_support.c. */
 void tr_tick_dirty_xy(int32_t x, int32_t y);
 
+/* Strong definition is tick_worldgen.c. Worldgen has no players. */
+__attribute__((weak))
+int tr_tick_wg_copy_players(tr_cq_entity_t *dst, int32_t cap)
+{
+    (void)dst;
+    (void)cap;
+    return 0;
+}
+
 static void dirty_id(const tr_world_t *w, size_t id)
 {
     int32_t h;
@@ -8733,8 +8742,10 @@ static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
     tr_collision_query_t cq;
     tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+    tr_cq_entity_t players[TR_CQ_MAX_PLAYERS];
     int32_t n;
     int32_t k;
+    int32_t np;
     int empty;
     int rc;
 
@@ -8744,6 +8755,11 @@ static int place_tile_empty(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     tr_collision_query_init(&cq, sim->world);
     cq.max_tiles_x = sim->identity.max_tiles_x;
     cq.max_tiles_y = sim->identity.max_tiles_y;
+    np = tr_tick_wg_copy_players(players, TR_CQ_MAX_PLAYERS);
+    if (np > 0) {
+        cq.players = players;
+        cq.player_count = np;
+    }
     n = 0;
     for (k = 0; k < TR_WG_NPC_CAP && n < TR_CQ_MAX_NPCS; k++) {
         if (!sim->npcs[k].active)
@@ -8959,6 +8975,17 @@ static int place_tile_type_supported(int32_t num)
     case 519:
     case 549:
     case 571:
+        return 1;
+    case 0:
+    case 1:
+    case 2:
+    case 4:
+    case 30:
+    case 191:
+    case 373:
+    case 374:
+    case 375:
+    case 461:
         return 1;
     default:
         return 0;
@@ -9539,6 +9566,80 @@ static int place_moss_plant_184(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     return TR_WG_OK;
 }
 
+/* WorldGen.cs 43237-43256 TileID.Sets.Torch. */
+static int place_torch(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                       int32_t type, int32_t style)
+{
+    tr_world_t *w = sim->world;
+    size_t id = tr_tile_id(w, i, j);
+    int ok = 0;
+    int32_t sl;
+    int32_t t;
+    int rc;
+
+    if (w->wall_type[id] > 0)
+        ok = 1;
+    if (!ok && in_array(w, i - 1, j)
+        && active_at(w, tr_tile_id(w, i - 1, j))) {
+        sl = slope_at(w, tr_tile_id(w, i - 1, j));
+        t = (int32_t)w->tile_type[tr_tile_id(w, i - 1, j)];
+        if ((sl == 0 || (sl % 2) != 1)
+            && ((runtime_tile_solid(sim, t)
+                 && !runtime_tile_solid_top(sim, t)
+                 && !tr_tile_sets_not_really_solid(t))
+                || tr_tile_sets_is_beam(t)
+                || (tr_tile_sets_is_atree_trunk(t)
+                    && in_array(w, i - 1, j - 1)
+                    && in_array(w, i - 1, j + 1)
+                    && tr_tile_sets_is_atree_trunk(
+                        (int32_t)w->tile_type[tr_tile_id(w, i - 1, j - 1)])
+                    && tr_tile_sets_is_atree_trunk(
+                        (int32_t)w->tile_type[tr_tile_id(w, i - 1, j + 1)]))))
+            ok = 1;
+    }
+    if (!ok && in_array(w, i + 1, j)
+        && active_at(w, tr_tile_id(w, i + 1, j))) {
+        sl = slope_at(w, tr_tile_id(w, i + 1, j));
+        t = (int32_t)w->tile_type[tr_tile_id(w, i + 1, j)];
+        if ((sl == 0 || (sl % 2) != 0)
+            && ((runtime_tile_solid(sim, t)
+                 && !runtime_tile_solid_top(sim, t)
+                 && !tr_tile_sets_not_really_solid(t))
+                || tr_tile_sets_is_beam(t)
+                || (tr_tile_sets_is_atree_trunk(t)
+                    && in_array(w, i + 1, j - 1)
+                    && in_array(w, i + 1, j + 1)
+                    && tr_tile_sets_is_atree_trunk(
+                        (int32_t)w->tile_type[tr_tile_id(w, i + 1, j - 1)])
+                    && tr_tile_sets_is_atree_trunk(
+                        (int32_t)w->tile_type[tr_tile_id(w, i + 1, j + 1)]))))
+            ok = 1;
+    }
+    if (!ok && in_array(w, i, j + 1)
+        && active_at(w, tr_tile_id(w, i, j + 1))
+        && runtime_tile_solid(
+            sim, (int32_t)w->tile_type[tr_tile_id(w, i, j + 1)])) {
+        int32_t below = (int32_t)w->tile_type[tr_tile_id(w, i, j + 1)];
+
+        if (tr_tile_sets_platforms(below)
+            || ((!runtime_tile_solid_top(sim, below)
+                 || (below == 380
+                     && slope_at(w, tr_tile_id(w, i, j + 1)) == 0))
+                && !tr_tile_sets_not_really_solid(below)
+                && !half_at(w, tr_tile_id(w, i, j + 1))
+                && slope_at(w, tr_tile_id(w, i, j + 1)) == 0))
+            ok = 1;
+    }
+    if (!ok)
+        return TR_WG_OK;
+    w->state[id].bits |= TR_STATE_ACTIVE;
+    w->tile_type[id] = (uint16_t)type;
+    w->state[id].frame_y = (int16_t)(22 * style);
+    dirty_id(w, id);
+    rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+    return rc;
+}
+
 int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
                            int32_t type, bool mute, bool forced, int32_t plr,
                            int32_t style)
@@ -9546,9 +9647,12 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     tr_world_t *w;
     size_t id;
     int32_t num;
+    int32_t occ;
+    int32_t sl;
     int rc = TR_WG_OK;
     int placed;
     int solid_num;
+    int overwrite;
     int result = 0;
 
     (void)plr;
@@ -9571,8 +9675,47 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (solid_num < 0)
         solid_num = tr_worldgen_tbl_solid(num);
 
-    if (!(forced || place_tile_empty(sim, i, j) || !solid_num))
+    /* WorldGen.cs 42884: grass/evil/moss overwrite of an occupied cell. */
+    overwrite = 0;
+    if (active_at(w, id)) {
+        occ = (int32_t)w->tile_type[id];
+        if ((num == 23 || num == 199 || num == 2 || num == 109) && occ == 0)
+            overwrite = 1;
+        else if ((num == 60 || num == 661 || num == 662 || num == 70)
+                 && occ == 59)
+            overwrite = 1;
+        else if (num == 633 && occ == 57)
+            overwrite = 1;
+    }
+    if (!(forced || place_tile_empty(sim, i, j) || !solid_num || overwrite))
         return 0;
+    if (num == 23 && (!active_at(w, id) || w->tile_type[id] != 0))
+        return 0;
+    if (num == 199 && (!active_at(w, id) || w->tile_type[id] != 0))
+        return 0;
+    if (num == 2 && (!active_at(w, id) || w->tile_type[id] != 0))
+        return 0;
+    if (num == 109 && (!active_at(w, id) || w->tile_type[id] != 0))
+        return 0;
+    if (num == 60 && (!active_at(w, id) || w->tile_type[id] != 59))
+        return 0;
+    if (num == 661 && (!active_at(w, id) || w->tile_type[id] != 59))
+        return 0;
+    if (num == 662 && (!active_at(w, id) || w->tile_type[id] != 59))
+        return 0;
+    if (num == 70 && (!active_at(w, id) || w->tile_type[id] != 59))
+        return 0;
+    if (num == 633 && (!active_at(w, id) || w->tile_type[id] != 57))
+        return 0;
+
+    /* WorldGen.cs 42957 hanging drips. bottomSlope is slope 3 or 4. */
+    if (num == 373 || num == 374 || num == 375 || num == 461) {
+        if (!in_array(w, i, j - 1))
+            return 0;
+        sl = slope_at(w, tr_tile_id(w, i, j - 1));
+        if (sl == 3 || sl == 4)
+            return 0;
+    }
 
     /* WorldGen.cs 42943-42954. Coral needs empty above and a solid,
      * non-half, slope-0 floor. OOB neighbors are dummy inactive tiles. */
@@ -9599,6 +9742,11 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     if (w->liquid[id].amount > 0
         || (w->liquid[id].flags & TR_LIQUID_CHECKING) != 0) {
         switch (num) {
+        case 4:
+            /* WorldGen.cs 42962. Underwater torch styles only. */
+            if (style != 8 && style != 11 && style != 17)
+                return 0;
+            break;
         case 3:
         case 24:
         case 27:
@@ -9614,6 +9762,8 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         case 656:
             return 0;
         default:
+            if (tr_tile_sets_torch(num) && num != 4)
+                return TR_WG_ERR_UNIMPLEMENTED;
             break;
         }
     }
@@ -9731,6 +9881,26 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         if (rc < 0)
             return rc;
         rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+        if (rc < 0)
+            return rc;
+        break;
+    case 0:
+    case 1:
+    case 2:
+    case 30:
+    case 191:
+    case 373:
+    case 374:
+    case 375:
+    case 461:
+        /* WorldGen.cs 43604-43609 PlaceTile default branch. Dirt 0, stone 1,
+         * grass 2, wood 30, living wood 191, hanging drips 373-375/461. */
+        w->state[id].bits |= TR_STATE_ACTIVE;
+        w->tile_type[id] = (uint16_t)num;
+        dirty_id(w, id);
+        break;
+    case 4:
+        rc = place_torch(sim, i, j, num, style);
         if (rc < 0)
             return rc;
         break;
