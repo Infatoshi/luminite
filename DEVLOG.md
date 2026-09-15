@@ -2535,3 +2535,49 @@ Anvil disk: a pass over idle promoted lanes archived 130 step captures
 that no conf references (57 G freed, tar plus zstd, same restore recipe
 as before); the new residue lanes capture 18 to 20 G each within their
 first half hour, so the store swings between 50 and 95 G free.
+
+## 2026-09-15 (morning): wave 63 promoted, town-attack and death-events lanes done
+
+Wave 63 promoted at f1a3b4a (one commit over d429bfa): the
+Player.PlaceThing residue arms in item_place.c (per-type PlaceTile
+routed through an additive worldgen_tile_core.c extension, the
+BlockPlacement assortment, torch slopes, biome torches, AdjustPlants,
+AutoPaintAndActuate, the liquid, wand and rope checks, tile and wall
+replacement, painting, the paint tools and LockChest;
+player-item-place-residues, 24 confs), with tick_worldgen.c and
+item_consume.c extended additively. tick_sim_fail sites: item_place.c
+31 to 39 and item_consume.c 29 to 28; the lane split the PlaceThing
+catch-alls into per-arm cites, so cited UNIMPLEMENTED sites across
+hellstone/src went from 2487 to 2493 while the reachable arms landed.
+Every remaining site is a cited UNIMPLEMENTED for an arm no fixture
+reaches. The scripted gate run replayed all 388 lane targets, the five
+tapes (play-1024-d32 at 4.3 s, play-1024 dense at 54.5 s), the seven
+step confs, rewrite check, tables, worldgen fast/exact/prefix and the
+test suite green, and the canonical test suite passed before the push.
+Twelve waves (52 to 63) promoted since 2026-09-12.
+
+Strip patch 0075 (the item-place lane: LuminiteTickStep
+RepairMinionRuntimeState seeds player.CurrentSceneEffect, plus the
+biome torch and auto-paint keys in Oracle KnownConfigKeys and Scenario,
+four hunks) and 0076 (the death-events lane: slime_rain_kill_count,
+npc.EoCKilledToday and npc.WoFKilledToday keys) are verified
+byte-identical against a fresh replay of the series and archived under
+terra-rl/strip.
+
+Finished, waiting for the wave 64 integrator: npc-town-attack-residues
+on c2a29a9 (the AI_007 hostile search, per-type shots, thrown, magic and
+melee attack states, and the social arms in town_attack.c, with the
+town frames in find_frame_styles.c and projectile_new.c extended
+additively; 24 step confs; town_attack.c 27 to 10 cited UNIMPLEMENTED
+sites, find_frame_styles.c 28 to 20; no harness change) and
+npc-death-events-residues on d429bfa (the Badger Hat, DungeonSpirit,
+remix and slimeRain DoDeathEvents arms in death_events.c; 4 step confs;
+26 to 21 sites; the drop condition and rule class arms stay fail-closed
+because no scenario reaches them).
+
+Incident: the wave 62 DEVLOG commit was pushed while promote-w62 was
+still in its canonical test, ahead of the promotion push. Origin was
+rolled back to c2a29a9 with force-with-lease before the promote push
+landed, and the DEVLOG commit was cherry-picked on top afterwards
+(d429bfa). Rule for the promoter: wait for the "### PROMOTED" line, not
+for the canonical HEAD to move.
