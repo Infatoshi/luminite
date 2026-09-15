@@ -218,6 +218,14 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 485 || type == 495 || type == 507 || type == 659
         || type == 704)
         return 1;
+    /* Town NPC AI_007 shots. NPC.cs 41016-41635. */
+    if (type == 15 || type == 21 || type == 24 || type == 30 || type == 48
+        || type == 135 || type == 162 || type == 267 || type == 520
+        || type == 582 || type == 583 || type == 584 || type == 585
+        || type == 586 || type == 587 || type == 588 || type == 589
+        || type == 590 || type == 669 || type == 721 || type == 880
+        || type == 929 || type == 950)
+        return 1;
     return tr_projectile_style4_supported_type(type);
 }
 

@@ -353,6 +353,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 -include tick/npc-style6.mk
 -include tick/npc-style7.mk
 -include tick/npc-town-attack.mk
+-include tick/npc-town-attack-residues.mk
 -include tick/npc-find-frame-styles.mk
 -include tick/npc-style8.mk
 -include tick/npc-style9.mk

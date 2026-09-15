@@ -307,9 +307,31 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
         if (npc->ai[0] == 2.0f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FindFrame town ai[0]=2 NPC.cs 52354");
-        if (npc->ai[0] == 11.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=11 NPC.cs 52369");
+        if (npc->ai[0] == 11.0f) {
+            /* Pirate anim. NPC.cs 52369-52404. Dust/Gore/Emote are presentation. */
+            int32_t fy = npc->frame.y / num;
+            npc->frame_counter += 1.0;
+            if (fy == num237 - 1 && npc->frame_counter >= 50.0) {
+                if (npc->frame_counter == 50.0) {
+                    (void)tr_rng_next_max(&sim->main_rand, 4, 52373u);
+                    if (tr_rng_next_max(&sim->main_rand, 30, 52381u) == 0)
+                        (void)tr_rng_next_range(&sim->main_rand, 580, 583, 52382u);
+                }
+                if (npc->frame_counter >= 100.0
+                    && tr_rng_next_max(&sim->main_rand, 20, 52390u) == 0) {
+                    npc->frame.y = 0;
+                    npc->frame_counter = 0.0;
+                }
+            } else if (fy == 0 && npc->frame_counter >= 20.0) {
+                npc->frame.y = num * (num237 - 1);
+                npc->frame_counter = 0.0;
+            } else if (npc->frame.y != 0
+                       && npc->frame.y != num * (num237 - 1)) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 5.0f) {
             /* Sitting. NPC.cs 52405-52410. */
             npc->frame.y = num * (num237 - 3);
@@ -318,25 +340,213 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->frame_counter = 0.0;
             return TR_TICK_OK;
         }
-        if (npc->ai[0] == 6.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=6 NPC.cs 52412");
+        if (npc->ai[0] == 6.0f) {
+            /* Party player frames. NPC.cs 52412-52439. Dust is presentation. */
+            int32_t num245 = npc->frame.y / num;
+            int32_t num17 = num237 - num245;
+            int32_t num246;
+            npc->frame_counter += 1.0;
+            if ((uint32_t)(num17 - 1) > 1u && (uint32_t)(num17 - 4) > 1u
+                && num245 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame_counter < 10.0)
+                num246 = 0;
+            else if (npc->frame_counter < 16.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 46.0)
+                num246 = num237 - 4;
+            else if (npc->frame_counter < 60.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 66.0)
+                num246 = 0;
+            else if (npc->frame_counter < 72.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 102.0)
+                num246 = num237 - 4;
+            else if (npc->frame_counter < 108.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 114.0)
+                num246 = 0;
+            else if (npc->frame_counter < 120.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 150.0)
+                num246 = num237 - 4;
+            else if (npc->frame_counter < 156.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 162.0)
+                num246 = 0;
+            else if (npc->frame_counter < 168.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 198.0)
+                num246 = num237 - 4;
+            else if (npc->frame_counter < 204.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 210.0)
+                num246 = 0;
+            else if (npc->frame_counter < 216.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 246.0)
+                num246 = num237 - 4;
+            else if (npc->frame_counter < 252.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 258.0)
+                num246 = 0;
+            else if (npc->frame_counter < 264.0)
+                num246 = num237 - 5;
+            else if (npc->frame_counter < 294.0)
+                num246 = num237 - 4;
+            else if (npc->frame_counter < 300.0)
+                num246 = num237 - 5;
+            else
+                num246 = 0;
+            npc->frame.y = num * num246;
+            if (npc->frame_counter >= 300.0)
+                npc->frame_counter = 0.0;
+            return TR_TICK_OK;
+        }
         if ((npc->ai[0] == 7.0f || npc->ai[0] == 19.0f)
-            && !tr_npc_sets_is_town_pet(type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=7 NPC.cs 52441");
-        if (npc->ai[0] == 9.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=9 NPC.cs 52468");
-        if (npc->ai[0] == 18.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=18 NPC.cs 52487");
-        if (npc->ai[0] == 10.0f || npc->ai[0] == 13.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=10 NPC.cs 52513");
-        if (npc->ai[0] == 15.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=15 NPC.cs 52533");
+            && !tr_npc_sets_is_town_pet(type)) {
+            /* Look-at-player. NPC.cs 52441-52467. EmoteBubble is presentation. */
+            int32_t num249 = npc->frame.y / num;
+            int32_t num17 = num237 - num249;
+            int32_t num250 = 0;
+            npc->frame_counter += 1.0;
+            if ((uint32_t)(num17 - 1) > 1u && (uint32_t)(num17 - 4) > 1u
+                && num249 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame_counter < 16.0)
+                num250 = 0;
+            else if (npc->frame_counter == 16.0)
+                num250 = 0;
+            else if (npc->frame_counter < 128.0)
+                num250 = (fmod(npc->frame_counter, 16.0) < 8.0)
+                    ? (num237 - 2) : 0;
+            else if (npc->frame_counter < 160.0)
+                num250 = 0;
+            else if (npc->frame_counter != 160.0)
+                num250 = (npc->frame_counter < 220.0)
+                    ? ((fmod(npc->frame_counter, 12.0) < 6.0)
+                       ? (num237 - 2) : 0)
+                    : 0;
+            npc->frame.y = num * num250;
+            if (npc->frame_counter >= 220.0)
+                npc->frame_counter = 0.0;
+            return TR_TICK_OK;
+        }
+        if (npc->ai[0] == 9.0f) {
+            /* PlotTileLine interact. NPC.cs 52468-52486. */
+            int32_t num251 = npc->frame.y / num;
+            int32_t num17 = num237 - num251;
+            int32_t num252;
+            npc->frame_counter += 1.0;
+            if ((uint32_t)(num17 - 1) > 1u && (uint32_t)(num17 - 4) > 1u
+                && num251 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame_counter < 10.0)
+                num252 = 0;
+            else if (npc->frame_counter < 16.0)
+                num252 = num237 - 5;
+            else
+                num252 = num237 - 4;
+            if (npc->ai[1] < 16.0f)
+                num252 = num237 - 5;
+            if (npc->ai[1] < 10.0f)
+                num252 = 0;
+            npc->frame.y = num * num252;
+            return TR_TICK_OK;
+        }
+        if (npc->ai[0] == 18.0f) {
+            /* Tavernkeep player. NPC.cs 52487-52512. */
+            int32_t num253 = npc->frame.y / num;
+            int32_t num17 = num237 - num253;
+            int32_t num254 = 0;
+            npc->frame_counter += 1.0;
+            if ((uint32_t)(num17 - 1) > 1u && (uint32_t)(num17 - 4) > 1u
+                && num253 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame_counter < 10.0)
+                num254 = 0;
+            else if (npc->frame_counter < 16.0)
+                num254 = num237 - 1;
+            else
+                num254 = num237 - 2;
+            if (npc->ai[1] < 16.0f)
+                num254 = num237 - 1;
+            if (npc->ai[1] < 10.0f)
+                num254 = 0;
+            num254 = count - 2;
+            npc->frame.y = num * num254;
+            return TR_TICK_OK;
+        }
+        if (npc->ai[0] == 10.0f || npc->ai[0] == 13.0f) {
+            /* Thrown / nurse heal frames. NPC.cs 52513-52532. */
+            int32_t num255;
+            int32_t num17;
+            int32_t num256 = 10;
+            int32_t num257 = 6;
+            int32_t num258;
+            npc->frame_counter += 1.0;
+            num255 = npc->frame.y / num;
+            num17 = num255 - num237;
+            if ((uint32_t)num17 > 3u && num255 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            if (type == 633) {
+                num256 = 0;
+                num257 = 2;
+            }
+            if (npc->frame_counter < (double)num256)
+                num258 = 0;
+            else if (npc->frame_counter < (double)(num256 + num257))
+                num258 = num237;
+            else if (npc->frame_counter < (double)(num256 + num257 * 2))
+                num258 = num237 + 1;
+            else if (npc->frame_counter < (double)(num256 + num257 * 3))
+                num258 = num237 + 2;
+            else if (npc->frame_counter < (double)(num256 + num257 * 4))
+                num258 = num237 + 3;
+            else
+                num258 = 0;
+            npc->frame.y = num * num258;
+            return TR_TICK_OK;
+        }
+        if (npc->ai[0] == 15.0f) {
+            /* Melee swing frames. NPC.cs 52533-52545. */
+            int32_t num259;
+            int32_t num17;
+            float num260;
+            int32_t num261;
+            int32_t atk = tr_npc_sets_attack_time(type);
+            npc->frame_counter += 1.0;
+            num259 = npc->frame.y / num;
+            num17 = num259 - num237;
+            if ((uint32_t)num17 > 3u && num259 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            num260 = (atk == 0) ? 0.0f : (npc->ai[1] / (float)atk);
+            if (num260 > 0.65f)
+                num261 = num237;
+            else if (num260 > 0.5f)
+                num261 = num237 + 1;
+            else if (num260 > 0.35f)
+                num261 = num237 + 2;
+            else if (num260 > 0.0f)
+                num261 = num237 + 3;
+            else
+                num261 = 0;
+            npc->frame.y = num * num261;
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 25.0f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FindFrame town ai[0]=25 NPC.cs 52547");
@@ -356,9 +566,26 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->frame.y = num * num263;
             return TR_TICK_OK;
         }
-        if (npc->ai[0] == 14.0f || npc->ai[0] == 24.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=14 NPC.cs 52562");
+        if (npc->ai[0] == 14.0f || npc->ai[0] == 24.0f) {
+            /* Magic aura frames. NPC.cs 52562-52583. EmoteBubble is presentation. */
+            int32_t num264;
+            int32_t num17;
+            int32_t num265 = 12;
+            int32_t num266;
+            npc->frame_counter += 1.0;
+            num264 = npc->frame.y / num;
+            num17 = num264 - num237;
+            if ((uint32_t)num17 > 1u && num264 != 0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            num266 = (fmod(npc->frame_counter, (double)num265) * 2.0
+                      < (double)num265) ? num237 : (num237 + 1);
+            npc->frame.y = num * num266;
+            if (npc->ai[0] == 24.0f && npc->frame_counter >= 240.0)
+                npc->frame.y = 0;
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 1001.0f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FindFrame town ai[0]=1001 NPC.cs 52585");
