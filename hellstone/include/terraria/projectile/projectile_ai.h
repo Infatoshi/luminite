@@ -643,7 +643,7 @@ int tr_projectile_ai_style_072_kill_visuals(tr_tick_sim_t *sim,
  * VanillaAI dispatch for aiStyle 75 (ProjAIStyleID.HeldProjectile).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=75
  * method=AI_075. Projectile.cs 23365-23366 and body 47434-48510.
- * This lane names Charged Blaster Cannon hold (460) and Flairon (615).
+ * Census types: 439, 445, 460, 595, 600, 611, 615, 630, 633, 705, 714, 735, 927.
  */
 int tr_projectile_ai_style_075(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 

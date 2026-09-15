@@ -116,7 +116,8 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_065 Sharknado bolt Kill spawns Sharknado (type 384). Projectile.cs 53482.
      * AI_068 molotov Kill fire fragments 400-402. Projectile.cs 53593.
      * AI_073 Tesla Turret fires type 435. NPC.cs 25534.
-     * AI_075 Charged Blaster Orb 459 from held type 460. Projectile.cs 47768.
+     * AI_075 Charged Blaster Orb 459 from held type 460, laser 461, and
+     * Portal Gun bolt 601. Projectile.cs 47768 / 47735 / 48022.
      * AI_076 Scutlix UseAbility fires laser 606. Mount.cs 2539.
      * AI_078 Xenopopper burst uses SetDefaults(0) then musket ball (14).
      * AI_096 Flow Invader fires Stardust Javelin (type 539). NPC.cs 30655.
@@ -165,7 +166,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 102
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
-        || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 539 || type == 574
+        || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 539 || type == 574
+        || type == 601
         || type == 462
         || type == 593
         || type == 606
