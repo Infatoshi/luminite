@@ -2581,3 +2581,36 @@ rolled back to c2a29a9 with force-with-lease before the promote push
 landed, and the DEVLOG commit was cherry-picked on top afterwards
 (d429bfa). Rule for the promoter: wait for the "### PROMOTED" line, not
 for the canonical HEAD to move.
+
+## 2026-09-15 (midday): wave 64 promoted, held-projectile lane in flight
+
+Wave 64 promoted at c91f90e (two commits over 412d0ca): the town NPC
+AI_007 residue arms in town_attack.c (the hostile search arms, the
+per-type shots for the Arms Dealer, Guide, Painter, Nurse, Merchant,
+Pirate, Steampunker and Witch Doctor among others, the thrown, magic
+and melee attack states, and the social arms: talk, emote, party,
+tavernkeep, pirate animation, look-at-player, sitting, PlotTileLine
+interaction and the Nurse heal search; npc-town-attack-residues, 26
+confs), with the town attack frames added to find_frame_styles.c and
+projectile_new.c extended additively, and the NPC.DoDeathEvents
+residue arms in death_events.c (the Badger Hat drop, hardMode
+DungeonSpirit, the remix death events and slimeRain;
+npc-death-events-residues, 5 confs). tick_sim_fail sites:
+town_attack.c 31 to 14, find_frame_styles.c 32 to 24, death_events.c
+30 to 26; cited UNIMPLEMENTED sites across hellstone/src went from 2493
+to 2463. Every remaining site is a cited UNIMPLEMENTED for an arm no
+fixture reaches (the drop condition and rule class arms in
+death_events.c stay fail-closed because no scenario reaches them). The
+scripted gate run replayed all 390 lane targets, the five tapes
+(play-1024-d32 at 4.3 s, play-1024 dense at 51.9 s), the seven step
+confs, rewrite check, tables, worldgen fast/exact/prefix and the test
+suite green, and the canonical test suite passed before the push.
+Thirteen waves (52 to 64) promoted since 2026-09-12.
+
+In flight on 412d0ca: proj-style75-residues (the held projectile arms
+of Projectile.AI_075 in ai_style_075.c: the per-type arms for types
+439, 445, 460, 595, 600, 611, 615, 630, 633, 705, 714, 735 and 927,
+the type 460 aim, dust, mana and child spawn arms, HasAmmo,
+OffsetsPlayerOnhand and the RotatedRelativePoint and pulley arms; 26
+cited UNIMPLEMENTED sites before; 24 fixtures captured, in its full
+sweep). Wave 65 integrates it when it finishes.
