@@ -8,8 +8,8 @@
  * Overlap with npc-death-loot loot.c: tr_npc_check_dead, tr_npc_loot,
  * drop tables, DropMoney / DropHeals. Overlap with npc-combat-strike
  * combat.c: tr_npc_strike_npc and tr_npc_combat_projectile_damage_npcs.
- * Integrator keeps one copy of those symbols. WorldGen.StartHardmode stays
- * fail-closed. */
+ * Integrator keeps one copy of those symbols. WorldGen.StartHardmode on
+ * this tick only sets Main.hardMode; smCallBack is ThreadPool. */
 
 #include "terraria/npc/npc.h"
 
@@ -19,8 +19,13 @@
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/npc_drops.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tick_checkpoint.h"
+#include "terraria/world.h"
+#include "terraria/world/tile_frame.h"
+#include "terraria/world/time_events.h"
 
 #include <math.h>
+#include <stdint.h>
 #include <string.h>
 
 enum {
@@ -502,6 +507,235 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             cls);
 }
 
+static int any_npcs_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    /* NPC.AnyNPCs NPC.cs 73327. */
+    int32_t i;
+
+    for (i = 0; i < TR_TICK_SIM_NPC_CAP; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    }
+    return 0;
+}
+
+static int any_interactions(const tr_tick_npc_t *npc, int32_t my_player)
+{
+    /* NPC.AnyInteractions NPC.cs 60058. netMode 0 reads myPlayer only. */
+    if (my_player >= 0 && my_player < 256)
+        return npc->player_interaction[my_player] ? 1 : 0;
+    return 0;
+}
+
+static int player_ready_king_slime(tr_tick_sim_t *sim, int *ready)
+{
+    /* Main.AnyPlayerReadyToFightKingSlime Main.cs 56514-56524. */
+    int32_t i;
+    int32_t n;
+
+    *ready = 0;
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP)
+        n = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < n && i < 255; i++) {
+        const tr_tick_player_t *p = &sim->players[i];
+
+        if (!p->active)
+            continue;
+        if (p->consumed_life_crystals <= 2)
+            continue;
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented statDefense AnyPlayerReadyToFightKingSlime Main.cs 56520");
+    }
+    return TR_TICK_OK;
+}
+
+static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || !w->tile_type || !w->wall_type || !w->liquid || !w->state)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return 1;
+}
+
+static int tile_wall_at(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w;
+    size_t id;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return 0;
+    w = &sim->ck->world;
+    if (!tile_in_world(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    return (int)w->wall_type[id];
+}
+
+static int wall_is_dungeon(const tr_tick_sim_t *sim, int32_t wall)
+{
+    if (wall < 0 || wall >= 348)
+        return 0;
+    return sim->world.wall_dungeon[wall] ? 1 : 0;
+}
+
+static int create_brick_box(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* CreateBrickBoxForWallOfFlesh NPC.cs 60285-60304. */
+    tr_world_t *w;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t i;
+    int32_t j;
+    int32_t brick;
+    int rc;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "CreateBrickBox missing tiles NPC.cs 60287");
+    w = &sim->ck->world;
+    num = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
+    num2 = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
+    num3 = npc->width / 2 / 16 + 1;
+    brick = sim->world.world_gen_crimson ? 347 : 140;
+    for (i = num - num3; i <= num + num3; i++) {
+        for (j = num2 - num3; j <= num2 + num3; j++) {
+            size_t id;
+
+            if (!tile_in_world(w, i, j))
+                continue;
+            id = tr_tile_id(w, i, j);
+            if ((i == num - num3 || i == num + num3 || j == num2 - num3
+                 || j == num2 + num3)
+                && (w->state[id].bits & TR_STATE_ACTIVE) == 0) {
+                w->tile_type[id] = (uint16_t)brick;
+                w->state[id].bits |= TR_STATE_ACTIVE;
+            }
+            w->liquid[id].amount = 0;
+            w->liquid[id].flags = (uint8_t)(w->liquid[id].flags & (uint8_t)~0x3f);
+            if (sim->world.net_mode != 2) {
+                rc = tr_world_square_tile_frame(sim, i, j);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int start_hardmode_on_wof(tr_tick_sim_t *sim)
+{
+    /* WorldGen.StartHardmode WorldGen.cs 19601-19606 plus SetEventFlagCleared
+     * game event 19 NPC.cs 60650-60660. smCallBack is ThreadPool; this tick
+     * only writes Main.hardMode. */
+    uint8_t was = sim->world.hard_mode;
+
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    if (!sim->world.hard_mode)
+        sim->world.hard_mode = 1;
+    if (sim->world.npc_downed_mech_boss1 && sim->world.npc_downed_mech_boss2
+        && sim->world.npc_downed_mech_boss3 && !was) {
+        /* Main.NewText Lang.misc[32] is presentation. */
+    }
+    if (!was)
+        sim->world.lantern_night_next_night_is_lantern_night = 1;
+    return TR_TICK_OK;
+}
+
+static int advance_slime_rain(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                              tr_tick_player_t *pl)
+{
+    /* DoDeathEvents_AdvanceSlimeRain NPC.cs 60319-60331. */
+    int32_t num;
+    int rc;
+
+    if (!sim->world.slime_rain)
+        return TR_TICK_OK;
+    if (npc->type < 0 || npc->type >= 688 || !sim->world.slime_rain_npc[npc->type])
+        return TR_TICK_OK;
+    if (any_npcs_type(sim, 50))
+        return TR_TICK_OK;
+    num = 150;
+    if (sim->world.npc_downed_slime_king)
+        num /= 2;
+    sim->world.slime_rain_kill_count++;
+    if (sim->world.slime_rain_kill_count >= num) {
+        rc = tr_npc_spawn_on_player(sim, pl->who_am_i, 50);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->world.slime_rain_kill_count = -num / 2;
+    }
+    return TR_TICK_OK;
+}
+
+static int summon_dungeon_spirit(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                 tr_tick_player_t *pl)
+{
+    /* DoDeathEvents_SummonDungeonSpirit NPC.cs 60307-60316. */
+    int32_t range;
+    int32_t roll = 0;
+    int32_t wall;
+    int32_t cx;
+    int32_t cy;
+    int32_t slot = -1;
+    int rc;
+    tr_tick_vec2_t center;
+
+    if (npc->life_max <= 100 || npc->type == 288 || npc->value <= 0.0f)
+        return TR_TICK_OK;
+    if (npc->target < 0 || npc->target >= 255)
+        return TR_TICK_OK;
+    if (!sim->world.hard_mode || !sim->world.npc_downed_plant_boss)
+        return TR_TICK_OK;
+    if (npc->target >= TR_TICK_SIM_PLAYER_CAP)
+        return TR_TICK_OK;
+    if ((sim->players[npc->target].zone1.value & (uint8_t)(1u << 0)) == 0)
+        return TR_TICK_OK;
+    range = 13;
+    if (expert_mode(sim))
+        range = 9;
+    rc = roll_luck(sim, pl, range, 60314u, &roll);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (roll != 0)
+        return TR_TICK_OK;
+    center.x = npc->position.x + (float)(npc->width / 2);
+    center.y = npc->position.y + (float)(npc->height / 2);
+    cx = tr_f32_to_i32(center.x);
+    cy = tr_f32_to_i32(center.y);
+    wall = tile_wall_at(sim, cx / 16, cy / 16);
+    if (!wall_is_dungeon(sim, wall))
+        return TR_TICK_OK;
+    return tr_npc_new(sim, cx, cy, 288, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+}
+
+static int remix_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                            tr_tick_player_t *pl)
+{
+    /* Remix King Slime spawn NPC.cs 60418. */
+    int ready;
+    int rc;
+
+    if (!sim->world.remix_world || sim->world.npc_downed_slime_king)
+        return TR_TICK_OK;
+    if (!any_interactions(npc, sim->world.my_player))
+        return TR_TICK_OK;
+    rc = player_ready_king_slime(sim, &ready);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!ready || npc->type != 1 || any_npcs_type(sim, 50))
+        return TR_TICK_OK;
+    if (tr_rng_next_max(&sim->main_rand, 200, 60418u) != 0)
+        return TR_TICK_OK;
+    rc = tr_npc_spawn_on_player(sim, pl->who_am_i, 50);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return TR_TICK_OK;
+}
+
 static int drop_boss_potions_and_hearts(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t stack;
@@ -549,11 +783,15 @@ static int drop_boss_potions_and_hearts(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->type == 4)
         sim->world.npc_eo_c_killed_today = 1;
     else if (npc->type == 113)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented WoFKilledToday NPC.cs 60237");
-    if (sim->world.npc_eo_c_killed_today && npc->type == 113)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented BadgerHat drop NPC.cs 60239");
+        sim->world.npc_wo_f_killed_today = 1;
+    if (sim->world.npc_eo_c_killed_today && sim->world.npc_wo_f_killed_today) {
+        /* ResetBadgerHatTime NPC.cs 60190-60193 then item 5004. */
+        sim->world.npc_eo_c_killed_today = 0;
+        sim->world.npc_wo_f_killed_today = 0;
+        rc = drop_item_npc_rect(sim, npc, 5004, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 
@@ -611,6 +849,231 @@ static int dust_dummy_perfect(tr_tick_sim_t *sim, float px, float py,
     return TR_TICK_OK;
 }
 
+enum { TR_DUST_DUMMY = 6000, TR_DUST_NEW_SITE = 161u };
+
+static void ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = v ? 1u : 0u;
+}
+
+static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static void ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = v;
+}
+
+static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x = x;
+        f->u.vec2.y = y;
+    }
+}
+
+static void ck_set_color(tr_ck_value_t *obj, const char *name, uint8_t r,
+                         uint8_t g, uint8_t b, uint8_t a)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_COLOR) {
+        f->u.color.r = r;
+        f->u.color.g = g;
+        f->u.color.b = b;
+        f->u.color.a = a;
+    }
+}
+
+static void ck_set_rect(tr_ck_value_t *obj, const char *name, int32_t x,
+                        int32_t y, int32_t w, int32_t h)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, name);
+
+    if (f && f->kind == TR_CK_KIND_RECT) {
+        f->u.rect.x = x;
+        f->u.rect.y = y;
+        f->u.rect.w = w;
+        f->u.rect.h = h;
+    }
+}
+
+static tr_ck_value_t *dust_array_item(tr_tick_sim_t *sim, int32_t index)
+{
+    tr_ck_field_t *f;
+
+    if (!sim->ck)
+        return NULL;
+    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_COLLECTIONS], "Main.dust");
+    if (!f)
+        f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || !f->value.u.seq.items)
+        return NULL;
+    if (index < 0 || index >= f->value.n)
+        return NULL;
+    if (f->value.u.seq.items[index].kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    return &f->value.u.seq.items[index];
+}
+
+static int dust_is_active(tr_ck_value_t *obj)
+{
+    tr_ck_value_t *f = ck_obj_field(obj, "active");
+
+    return f && f->kind == TR_CK_KIND_BOOL && f->b;
+}
+
+static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index,
+                          tr_tick_vec2_t pos, int32_t width, int32_t height,
+                          int32_t type, float speed_x, float speed_y,
+                          int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
+                          uint8_t ca, float scale)
+{
+    /* Dust.NewDust Dust.cs 197-272. Type 4 uses the common path. */
+    int32_t num2 = width;
+    int32_t num3 = height;
+    int32_t num4;
+    int32_t fx;
+    int32_t fy;
+    float vx;
+    float vy;
+    float sc;
+
+    if (num2 < 5)
+        num2 = 5;
+    if (num3 < 5)
+        num3 = 5;
+    ck_set_f32(dust, "fadeIn", 0.0f);
+    ck_set_bool(dust, "active", 1);
+    ck_set_i32(dust, "type", type);
+    ck_set_bool(dust, "noGravity", 0);
+    ck_set_color(dust, "color", cr, cg, cb, ca);
+    ck_set_i32(dust, "alpha", alpha);
+    fx = tr_rng_next_max(&sim->main_rand, num2 - 4, TR_DUST_NEW_SITE);
+    fy = tr_rng_next_max(&sim->main_rand, num3 - 4, TR_DUST_NEW_SITE);
+    ck_set_vec2(dust, "position", pos.x + (float)fx + 4.0f,
+                pos.y + (float)fy + 4.0f);
+    vx = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_DUST_NEW_SITE)
+        * 0.1f + speed_x;
+    vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_DUST_NEW_SITE)
+        * 0.1f + speed_y;
+    ck_set_vec2(dust, "velocity", vx, vy);
+    fy = 10 * tr_rng_next_max(&sim->main_rand, 3, TR_DUST_NEW_SITE);
+    fx = 10 * type;
+    num4 = type;
+    while (num4 >= 100) {
+        num4 -= 100;
+        fx -= 1000;
+        fy += 30;
+    }
+    ck_set_rect(dust, "frame", fx, fy, 8, 8);
+    ck_set_bool(dust, "noLightEmittence", 0);
+    ck_set_f32(dust, "rotation", 0.0f);
+    sc = 1.0f
+        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, TR_DUST_NEW_SITE)
+            * 0.01f;
+    sc *= scale;
+    ck_set_f32(dust, "scale", sc);
+    ck_set_bool(dust, "noLight", 0);
+    ck_set_bool(dust, "firstFrame", 1);
+    ck_set_i32(dust, "dustIndex", index);
+    if (type != 4)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Dust.NewDust type %d Dust.cs 235",
+                                (int)type);
+    return TR_TICK_OK;
+}
+
+static int dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                    int32_t height, int32_t type, float speed_x, float speed_y,
+                    int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca,
+                    float scale, int32_t *out_slot)
+{
+    /* Dust.NewDust Dust.cs 144-273. */
+    int32_t i;
+    int32_t maxd;
+    tr_ck_value_t *dust;
+    int rc;
+
+    if (out_slot)
+        *out_slot = TR_DUST_DUMMY;
+    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
+        || sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    if (!dust_on_screen(sim, pos))
+        return TR_TICK_OK;
+    maxd = sim->world.max_dust_to_draw;
+    for (i = 0; i < TR_DUST_DUMMY; i++) {
+        dust = dust_array_item(sim, i);
+        if (!dust)
+            break;
+        if (dust_is_active(dust))
+            continue;
+        if (maxd > 0 && (double)i > (double)maxd * 0.9) {
+            if (tr_rng_next_max(&sim->main_rand, 4, TR_DUST_NEW_SITE) != 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.8) {
+            if (tr_rng_next_max(&sim->main_rand, 3, TR_DUST_NEW_SITE) != 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.7) {
+            if (tr_rng_next_max(&sim->main_rand, 2, TR_DUST_NEW_SITE) == 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.6) {
+            if (tr_rng_next_max(&sim->main_rand, 4, TR_DUST_NEW_SITE) == 0)
+                return TR_TICK_OK;
+        } else if (maxd > 0 && (double)i > (double)maxd * 0.5) {
+            if (tr_rng_next_max(&sim->main_rand, 5, TR_DUST_NEW_SITE) == 0)
+                return TR_TICK_OK;
+        } else {
+            sim->world.dust_d_count = 0.0f;
+        }
+        rc = dust_fill_slot(sim, dust, i, pos, width, height, type, speed_x,
+                            speed_y, alpha, cr, cg, cb, ca, scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (out_slot)
+            *out_slot = i;
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
+static int dust_new_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t type,
+                            float vx, float vy, int32_t alpha, uint8_t cr,
+                            uint8_t cg, uint8_t cb, uint8_t ca, float scale)
+{
+    /* Dust.NewDustPerfect Dust.cs 98-105. */
+    int32_t slot = TR_DUST_DUMMY;
+    int rc;
+    tr_ck_value_t *dust;
+
+    rc = dust_new(sim, pos, 0, 0, type, 0.0f, 0.0f, alpha, cr, cg, cb, ca,
+                  scale, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (slot == TR_DUST_DUMMY)
+        return dust_dummy_perfect(sim, pos.x, pos.y, vx, vy);
+    dust = dust_array_item(sim, slot);
+    if (!dust)
+        return dust_dummy_perfect(sim, pos.x, pos.y, vx, vy);
+    ck_set_vec2(dust, "position", pos.x, pos.y);
+    ck_set_vec2(dust, "velocity", vx, vy);
+    return TR_TICK_OK;
+}
+
 static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                               tr_tick_vec2_t movement)
 {
@@ -618,13 +1081,11 @@ static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     int rc;
     float last_vx = 0.0f;
     float last_vy = 0.0f;
+    float scale;
 
     /* ParticleOrchestrator.NerdySlimeEffect ParticleOrchestrator.cs 370-376.
-     * netMode 0 runs SpawnParticlesDirect. Dust.NewDust is screen-culled
-     * (10x10 at Center) so only argument RNG and the dummy slot remain. */
-    if (dust_on_screen(sim, pos))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NerdySlimeEffect Dust on-screen ParticleOrchestrator.cs 374");
+     * netMode 0 runs SpawnParticlesDirect. Off-screen NewDust returns 6000
+     * before argument RNG; on-screen type 4 uses the common NewDust path. */
     for (i = 0; i < 60; i++) {
         tr_tick_vec2_t circ;
         float mag;
@@ -633,8 +1094,9 @@ static int nerdy_slime_effect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
         mag = rng_next_float(sim, 374u);
         last_vx = (movement.x * 0.75f + circ.x) * mag;
         last_vy = (movement.y * 0.75f + circ.y) * mag;
-        (void)rng_next_float(sim, 374u);
-        rc = dust_dummy_perfect(sim, pos.x, pos.y, last_vx, last_vy);
+        scale = 0.6f + rng_next_float(sim, 374u) * 1.4f;
+        rc = dust_new_perfect(sim, pos, 4, last_vx, last_vy, 175, 0, 80, 255,
+                              100, scale);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -678,24 +1140,15 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int rc;
 
     /* DoDeathEvents NPC.cs 60414-60683. */
-    (void)pl;
-    /* DoDeathEvents_AdvanceSlimeRain NPC.cs 60319. */
-    if (sim->world.slime_rain)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented slimeRain DoDeathEvents NPC.cs 60321");
-    /* DoDeathEvents_SummonDungeonSpirit NPC.cs 60307. */
-    if (npc->life_max > 100 && npc->type != 288 && npc->value > 0.0f
-        && npc->target >= 0 && npc->target < 255 && sim->world.hard_mode
-        && sim->world.npc_downed_plant_boss
-        && npc->target < TR_TICK_SIM_PLAYER_CAP
-        && (sim->players[npc->target].zone1.value & (uint8_t)(1u << 0)))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented hardMode DungeonSpirit NPC.cs 60309");
-    /* Remix King Slime spawn NPC.cs 60418. Type 1 only, with Next(200). */
-    if (sim->world.remix_world && !sim->world.npc_downed_slime_king
-        && npc->type == 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented remix DoDeathEvents NPC.cs 60418");
+    rc = advance_slime_rain(sim, npc, pl);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = summon_dungeon_spirit(sim, npc, pl);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = remix_king_slime(sim, npc, pl);
+    if (rc != TR_TICK_OK)
+        return rc;
     switch (npc->type) {
     case 4:
         /* NPC.cs 60616-60618. */
@@ -719,7 +1172,12 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             set_event_flag_cleared(sim, &sim->world.npc_downed_boss3, 15);
         break;
     case 50:
-        /* NPC.cs 60584-60596. slimeRain already fail-closed above. */
+        /* NPC.cs 60584-60596. */
+        if (sim->world.slime_rain) {
+            rc = tr_tick_time_stop_slime_rain(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (sim->world.net_mode != 1
             && !sim->world.npc_unlocked_slime_blue_spawn) {
             sim->world.npc_unlocked_slime_blue_spawn = 1;
@@ -751,8 +1209,16 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         set_event_flag_cleared(sim, &sim->world.npc_downed_empress_of_light, 23);
         break;
     case 113:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented WorldGen.StartHardmode NPC.cs 60652");
+        /* NPC.cs 60646-60661. */
+        if (sim->world.net_mode != 1) {
+            rc = create_brick_box(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = start_hardmode_on_wof(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
     default:
         /* Unreached switch arms stay fail-closed. Types with no case
          * (Blue Slime 1) fall through. */
