@@ -2614,3 +2614,37 @@ the type 460 aim, dust, mana and child spawn arms, HasAmmo,
 OffsetsPlayerOnhand and the RotatedRelativePoint and pulley arms; 26
 cited UNIMPLEMENTED sites before; 24 fixtures captured, in its full
 sweep). Wave 65 integrates it when it finishes.
+
+## 2026-09-15 15:2x MDT - anvil powered off on request; three in-flight lanes stopped
+
+User needed the GPU elsewhere and asked for anvil to be shut down. The three
+Grok 4.6 xhigh workers still running under
+out/agents/autopilot/promotions/ were sent SIGINT, their tmux sessions
+closed, and the box powered off. Canonical main is unchanged at 3812b0f82
+(wave 64 promoted). State of each lane at the stop:
+
+- **integ-w65** (wave 65 serial integrator, ~10 min in): had already
+  cherry-picked proj-style75-residues onto its tree, HEAD 76e9f2424 "Port
+  remaining Projectile.AI_075 held-projectile residue arms for type-B
+  replay", working tree clean. Whether its gate run (lane targets, tapes,
+  make test) completed is not recorded; treat the cherry-pick as done and
+  the gate as not run. Resume: rerun the wave-65 gate on that tree, then
+  the promoter, per prompts/integ-w65.txt.
+- **strip-0077** (oracle harness bookkeeping, patch 0077
+  `luminite-tick-full-rotation-key`): finished before the stop. Its
+  verify-log.txt shows every harness file UNCHANGED against the strip
+  series after reconstruct (LuminiteTickStep.cs, LuminiteTickTape.cs,
+  Program.cs, Program.TML.cs sha256 listed there); the 0077 patch and
+  extracted hunks are in promotions/strip-0077/. Nothing to resume.
+- **player-item-consume-residues** (type-B lane, 6 h 40 m in when
+  stopped): uncommitted work in its clone,
+  `hellstone/src/player/item_consume.c` and `hellstone/tick.mk` modified
+  (+1,032 / -251 lines) plus new `hellstone/tick/confs/player-item-consume-
+  residues/` and `hellstone/tick/player-item-consume-residues.mk`; 6
+  TR_TICK_ERR_UNIMPLEMENTED cites still in item_consume.c; no result JSON
+  written; a `make` it had started was killed. Resume by relaunching
+  prompts/player-item-consume-residues.txt against that dirty clone (the
+  prompt tells the worker to read the tree first) or reset the clone to
+  3812b0f82 and start the lane over.
+
+No canonical file changed. Disk was at 99% (63 GB free) at shutdown.
