@@ -2648,3 +2648,37 @@ closed, and the box powered off. Canonical main is unchanged at 3812b0f82
   3812b0f82 and start the lane over.
 
 No canonical file changed. Disk was at 99% (63 GB free) at shutdown.
+
+## 2026-09-16 (evening): anvil reinstalled, data disk absent, pipeline paused
+
+Anvil came back at 16:17 MDT as a fresh Ubuntu 26.04 install on a 466 G
+NVMe (uid 1000, no grok, no gh, no ~/dev/luminite), with the 3.6 T
+drive that held /home (the canonical tree, out/cs with the 1.1 T tick
+fixture cache, cs/tModLoader, every lane and integrator tree) not
+present in lsblk. gamer rebooted at the same minute. Nothing in git is
+lost: canonical main is 281ffc0 on origin, on the Mac and on gamer, and
+strip patches 0001 to 0077 are in the private archive on the Mac.
+Stranded on the missing disk until it is reattached:
+
+- integ-w65 at cd9c953f2 (proj-style75-residues cherry-picked onto
+  3812b0f, all 394 lane targets, tapes, step confs, rewrite check and
+  test suite green in its own run); the independent gate run gates-w65
+  was at 2 of 394 lanes when the box went down, so wave 65 is not
+  promoted.
+- proj-style75-residues at 0f58a2578 (22 confs, ai_style_075.c 26 to
+  12 cited sites, harness key player.fullRotation, strip 0077).
+- player-item-consume-residues, uncommitted (item_consume.c 23 to 6
+  cited sites, 18 confs, resumed sweep at 20 of 394).
+- the fixture cache itself: every conf under hellstone/tick/confs
+  points at out/cs/tick on that disk, so no full gate run is possible
+  on any host without it. gamer holds only the 2026-09-02 snapshot (15
+  lane dirs) and a gcc 15 toolchain, and byte-exact acceptance counts
+  only on Anvil, so no lane or gate was started there.
+
+To resume: reattach the 3.6 T drive on Anvil (or restore
+/home/infatoshi/dev/luminite/out/cs and the promotions trees from it),
+reinstall grok and gh, then rerun gates-w65 on integ-w65 (pin
+cd9c953f2, promote range 3812b0f82..FETCH_HEAD, expected canonical
+281ffc0), relaunch the item-consume resume prompt, and cut strip 0078
+for whatever the item-consume lane added to the harness. The loop keeps
+polling Anvil for the disk.
