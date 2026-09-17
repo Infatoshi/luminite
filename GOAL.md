@@ -1,7 +1,8 @@
 # GOAL.md - overnight program: every Terraria system, worldgen-grade harness
 
 Written 2026-09-01. Owner: the Mac control-plane agent. Workers: Grok 4.6
-lanes on Anvil. This file is the overnight brief. `SPEC.md` stays the
+lanes on Anvil (since 2026-09-16 the canonical host is Tetra; read Anvil
+below as Tetra). This file is the overnight brief. `SPEC.md` stays the
 product contract. `AGENTS.md` stays the workflow contract. Where this file
 changes a `SPEC.md` rule, the change is listed in section 2 and the morning
 DEVLOG entry must record it.

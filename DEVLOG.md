@@ -2682,3 +2682,68 @@ cd9c953f2, promote range 3812b0f82..FETCH_HEAD, expected canonical
 281ffc0), relaunch the item-consume resume prompt, and cut strip 0078
 for whatever the item-consume lane added to the harness. The loop keeps
 polling Anvil for the disk.
+
+## 2026-09-17: canonical moved to Tetra, gamer copy folded in, disk GC tool
+
+Tetra (`ssh tetra`, 128 cores, 2x RTX PRO 6000) is the canonical host.
+Its /home is the 3.6 T drive that was Anvil's, so `/home/infatoshi/dev/
+luminite` is the old canonical tree with every promotion tree, the 1.3 T
+fixture cache under `out/cs/tick` and the strip-0077 harness intact, and
+every conf path still resolves. gamer's home was copied to
+`/data/gamer-home-20260916`. State found and what changed:
+
+- Canonical main was 281ffc03f (Anvil's last commit); fast-forwarded to
+  origin 4445acc. Local branches integ-w3 (in origin) and
+  w5-pass_064_spider_caves (not in origin) kept.
+- gamer's `dev/luminite` (18 G, main at 4445acc, branch integ-wave2 fully
+  on origin) was compared against canonical: `out/cs/tick` step-v1,
+  tape-v1, census-v1, schema-v3 and scenario-slime byte-equal, `store`
+  a subset, `schema-v2-20260827` an identical 6.2 G subset of the 52 G
+  canonical copy, `cs/strip` 49 patches (canonical 76, archive on the
+  Mac 76), `cs/tModLoader` harness older than canonical on every
+  Luminite*.cs (only reformatted lines differ), `lib/` identical. Its
+  only unique data, `out/agents/autopilot/runs/worldgen-wave4-v1-20260902`
+  and `worldgen-wave5-v1-20260902` (1.1 G), was copied into canonical
+  and diffed clean; then the gamer copy was removed.
+- Stranded work is all present under `out/agents/autopilot/promotions`:
+  integ-w65 at cd9c953f2 with its build, proj-style75-residues at
+  0f58a2578, player-item-consume-residues dirty on 3812b0f82 with its
+  build. `out/cs/tick/gc-keep.txt` lists those three so the GC never
+  touches them.
+- dotnet is not on Tetra's PATH; gamer's 8.0.424 at
+  `/data/gamer-home-20260916/dotnet` works for the oracle. No GitHub SSH
+  key on Tetra: pull with `gh auth git-credential` over https (AGENTS.md).
+
+Garbage collection: `scripts/tick-gc.py` (tracked) replaces the ad-hoc
+/tmp scripts lost with the Anvil reinstall. Dry run by default;
+`status`, `build-dirs`, `scenario`, `unref`, `dedupe`, `trees`,
+`bundle`, `restore`, `auto`. A fixture is protected when any conf, .mk,
+test or verify source under canonical, `promotions/*/hellstone/tick/
+confs` or `promotions/tick-confs` names a path inside it (3,367 refs
+today); `store`, `save`, `tmp`, `schema-v3`, the base fixtures and
+`*.tape` are never touched; lanes and trees with a tmux session, a
+gc-keep.txt line or a write in the last 6 h are skipped; data leaves
+only as a verified `.tar.zst` in place. First run on Tetra
+(`build-dirs scenario unref dedupe --apply`): one unreferenced capture
+archived (tape-e0-v1/idle-12-ck, 523 M), no idle build dirs, and
+hardlink dedupe of identical files >= 1 M inside 73 lanes (84.7 G);
+/home free went 217 G to 300 G. Usage in AGENTS.md. Not
+installed: a timer. The intended line is
+`*/30 * * * * cd ~/dev/luminite && python3 scripts/tick-gc.py auto --apply >> out/cs/tick/gc.log 2>&1`
+(free below 300 G triggers, stops at 500 G).
+
+Left for the owner (no deletion done): `promotions/tick-fixtures-backup-
+20260902` (9.2 G, a Sep-2 snapshot of the base fixtures that differs
+from today's), `promotions/cs-tick-wave1` (2.8 G of wave-1 lane
+evidence), `promotions/integ-wave1/out/cs/tick` (3.6 G, an older regen
+of the base fixtures), the five `p2-*` trees with `out/oracle-copy`
+(0.9 G each, rebuildable), the 581 promotion trees themselves (45 G;
+`tick-gc.py trees` lists them, `bundle --tree` archives one), and the
+two benchmarking clones `luminite-validation-opt-1eef2f7` (388 M, HEAD
+3d1202e already in main) and `luminite-rebench-1eef2f7` (40 M).
+Outside the project on the same disk: `~/kernels` 386 G, `~/nlanes`
+184 G, `~/dev/mariokart-wt` 163 G.
+
+Pipeline resume on Tetra: rerun gates-w65 on integ-w65 (pin cd9c953f2,
+range 3812b0f82..FETCH_HEAD), relaunch the item-consume resume prompt,
+cut strip 0078; all scripts that name `anvil` need the host swapped.

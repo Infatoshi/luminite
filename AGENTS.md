@@ -1,8 +1,10 @@
 # luminite (AGENTS.md)
 
-Home: **Anvil-primary** - canonical at `anvil:~/dev/luminite`.
+Home: **Tetra-primary** - canonical at `tetra:~/dev/luminite` (the former
+Anvil data disk, moved 2026-09-16; Anvil is a bare reinstall, gamer's copy
+was folded in and removed 2026-09-17).
 
-Run all correctness work on Anvil. This includes world generation, mob AI,
+Run all correctness work on Tetra. This includes world generation, mob AI,
 oracle capture, C and CUDA simulation parity, worker edits, builds, tests,
 profiles, and acceptance runs. CPU load is not a reason to move correctness
 work to the Mac. Use `nice` when unrelated CPU jobs need priority.
@@ -12,12 +14,14 @@ small evidence files. It can keep the Steam decompile/bootstrap source and
 run platform-specific Mac rendering work. A Mac result is never a
 correctness golden.
 
-Git remote: private `github.com/Infatoshi/luminite`. Anvil owns the canonical
-project source. Do not sync the Mac project tree over Anvil. After an accepted milestone, measure and pull
+Git remote: private `github.com/Infatoshi/luminite`. Tetra owns the canonical
+project source. Do not sync the Mac project tree over Tetra. After an accepted milestone, measure and pull
 only the changed source, docs, and small evidence files that the Mac needs.
 The `cs/tModLoader/` tree is machine-local on both boxes and stays ignored.
-Anvil builds and validates its own tree. Note: Anvil's
-`src/WorkspaceInfo.targets` carries Anvil-local Steam paths.
+Tetra builds and validates its own tree. Note: Tetra's
+`src/WorkspaceInfo.targets` carries host-local Steam paths. Tetra has no
+GitHub SSH key; pull with
+`git -c credential.helper='!gh auth git-credential' pull --ff-only https://github.com/Infatoshi/luminite.git main`.
 
 This file is the **only agent entry**. Do not hunt other root markdown for
 instructions. How-tos live under `docs/`. Product history lives in
@@ -27,7 +31,7 @@ instructions. How-tos live under `docs/`. Product history lives in
 
 | OS | Role |
 |----|------|
-| **Linux x86_64 (anvil)** | Canonical host. Full stack: oracle builds, hellstone CPU, verify, later CUDA + stardust training (sm_120). |
+| **Linux x86_64 (tetra)** | Canonical host. Full stack: oracle builds, hellstone CPU, verify, later CUDA + stardust training (sm_120). |
 | **macOS Apple Silicon** | Control plane, decompile/bootstrap host (Steam install lives here), windowed/rendering work, Metal later. |
 | **Windows** | Not a supported build/run host. |
 
@@ -90,7 +94,30 @@ make clean
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one
 coordinate after a mismatch. The Makefile uses `ccache` when it is installed.
-Set `TEST_JOBS` to control independent test processes. The Anvil default is 6.
+Set `TEST_JOBS` to control independent test processes. The Linux default is 6.
+
+Disk garbage collection (tick lanes capture 5 to 25 GB each; the fixture
+cache reaches the disk limit in days):
+
+```bash
+python3 scripts/tick-gc.py status                 # usage, biggest lanes, archive counts
+python3 scripts/tick-gc.py build-dirs scenario unref dedupe   # dry run, prints the plan
+python3 scripts/tick-gc.py auto --apply            # when free < 300G, free until 500G
+python3 scripts/tick-gc.py restore --apply --archive out/cs/tick/<lane>-v1/<fixture>.tar.zst
+```
+
+Rules it enforces: dry run unless `--apply`; a fixture named by any conf,
+`.mk`, test or verify source (`out/cs/tick/...` paths, including in-flight
+`promotions/*/hellstone/tick/confs`) is never archived; `store`, `save`,
+`tmp`, `schema-v3`, the base fixtures and `*.tape` are never touched; a lane
+or tree with a tmux session, a line in `out/cs/tick/gc-keep.txt`, or a
+write in the last `--idle-hours` (6) is skipped; every removal of data is a
+verified `.tar.zst` in place, build dirs are the only plain deletes. `auto`
+runs build-dirs, scenario, unref, dedupe in that order and logs to
+`out/cs/tick/gc.log`. Put the pending integrator and any lane whose gate run
+is not finished in `gc-keep.txt`. Owner-only: `trees` lists promotion trees,
+`bundle --tree NAME --apply` git-bundles one (plus its dirty files) into
+`promotions/bundles/` and removes it.
 
 Oracle (C#, only after `docs/BOOTSTRAP.md`): dotnet 8, built inside `cs/`.
 There is no root `make oracle`; the decompile pipeline is bootstrap tooling,
@@ -143,7 +170,7 @@ logs, validation evidence, backups, and final result under
 `out/agents/autopilot/`.
 
 This repository has a tracked `main` branch. Give unattended workers a physical
-source snapshot. Keep the canonical Anvil tree read-only inside the worker sandbox.
+source snapshot. Keep the canonical Tetra tree read-only inside the worker sandbox.
 Hash the base and result file sets. Reject any write outside the task
 allowlist. Back up every canonical target before integration.
 
@@ -242,7 +269,7 @@ without a new prompt while a safe, checkable next gate exists. Do not treat a
 worker completion, source port, build, unit test, or supported ID as product
 completion.
 
-Anvil runs one canonical supervisor at a time. A wave can use at most two
+Tetra runs one canonical supervisor at a time. A wave can use at most two
 real implementation workers in parallel. Their writable files must not
 overlap. A third lane can perform read-only audit work. One integrator owns
 the canonical mutation and terminal manifest.
