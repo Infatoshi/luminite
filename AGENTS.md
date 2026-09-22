@@ -113,11 +113,21 @@ Rules it enforces: dry run unless `--apply`; a fixture named by any conf,
 or tree with a tmux session, a line in `out/cs/tick/gc-keep.txt`, or a
 write in the last `--idle-hours` (6) is skipped; every removal of data is a
 verified `.tar.zst` in place, build dirs are the only plain deletes. `auto`
-runs build-dirs, scenario, unref, dedupe in that order and logs to
-`out/cs/tick/gc.log`. Put the pending integrator and any lane whose gate run
-is not finished in `gc-keep.txt`. Owner-only: `trees` lists promotion trees,
-`bundle --tree NAME --apply` git-bundles one (plus its dirty files) into
-`promotions/bundles/` and removes it.
+runs build-dirs, scenario, unref, dedupe, retire in that order and logs to
+`out/cs/tick/gc.log`; dedupe remembers finished lanes in
+`out/cs/tick/gc-state.json`. Put the pending integrator and any lane whose
+gate run is not finished in `gc-keep.txt`. `retire` moves promotion trees
+into `promotions/archive/` (commits as `refs/trees/<tree>/*` in one bare
+`trees.git`, untracked and ignored files minus build dirs as
+`<tree>.extras.tar.zst`, a line in `trees.tsv`) and removes them; on its own
+it takes only trees with no tracked edits, no commit whose subject is
+missing from canonical main, and no write for three days; `--tree NAME`
+forces one. Restore a tree:
+`git clone -q ~/dev/luminite T && git -C T fetch -q <archive>/trees.git refs/trees/NAME/HEAD && git -C T checkout -q --detach FETCH_HEAD`,
+then `zstd -dc <archive>/NAME.extras.tar.zst | tar -C T -x`. Tetra's
+crontab runs `auto --apply` hourly (owner-approved 2026-09-22; it exits at
+once while /home has 300G free). Only one `--apply` run holds
+`out/cs/tick/.gc.lock` at a time; never delete that file.
 
 Oracle (C#, only after `docs/BOOTSTRAP.md`): dotnet 8, built inside `cs/`.
 There is no root `make oracle`; the decompile pipeline is bootstrap tooling,

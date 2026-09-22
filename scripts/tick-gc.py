@@ -24,19 +24,27 @@ Actions:
   scenario    archive scenario captures (replay needs only step/)
   unref       archive whole fixture dirs no conf references
   dedupe      hardlink byte-identical files >= --link-min inside a lane
-  trees       list promotion trees (size, age, dirty) for manual bundling
-  bundle      git-bundle + tar dirty files of --tree NAME, then remove it
+  trees       list promotion trees (size, tracked edits, unpromoted commits, age)
+  retire      archive promotion trees into promotions/archive (commits in
+              trees.git, untracked/ignored files minus build dirs in
+              <tree>.extras.tar.zst), then remove them; without --tree only
+              fully promoted, clean trees idle >= --tree-idle-days
   restore     unpack an archive made here back in place
-  auto        build-dirs, scenario, unref, dedupe until --target-free
+  auto        build-dirs, scenario, unref, dedupe, retire until --target-free
 
 Archives are <fixture>.tar.zst or <fixture>/scenario.tar.zst, unpacked by
 `zstd -dc X.tar.zst | tar -C <parent> -x` or `tick-gc.py restore X`.
 Names in out/cs/tick/gc-keep.txt (a lane or promotion tree per line) are
-never touched, whatever their age.
+never touched, whatever their age. Only one --apply run at a time (flock on
+out/cs/tick/.gc.lock; never delete that file); dedupe records finished lanes in gc-state.json and
+skips them until the lane changes (--rescan forces a rehash). Tetra runs
+`auto --apply` hourly from cron.
 """
 
 import argparse
+import fcntl
 import filecmp
+import json
 import hashlib
 import os
 import re
@@ -138,6 +146,7 @@ class GC:
         self.idle_s = args.idle_hours * 3600
         self._refs = None
         self.log_path = os.path.join(self.tick, "gc.log")
+        self.state_path = os.path.join(self.tick, "gc-state.json")
         self.keep = set(args.keep or [])
         keep_file = os.path.join(self.tick, "gc-keep.txt")
         try:
@@ -156,6 +165,19 @@ class GC:
                     f.write(line + "\n")
             except OSError:
                 pass
+
+    def load_state(self):
+        try:
+            with open(self.state_path) as f:
+                return json.load(f)
+        except (OSError, ValueError):
+            return {}
+
+    def save_state(self, state):
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w") as f:
+            json.dump(state, f, indent=0, sort_keys=True)
+        os.replace(tmp, self.state_path)
 
     def free_bytes(self):
         return shutil.disk_usage(self.tick).free
@@ -378,6 +400,9 @@ class GC:
                 sec = os.path.join(fp, "sections")
                 man = os.path.join(fp, "manifest.json")
                 has_step = any(os.path.isdir(os.path.join(fp, d)) for d in ("step", "before", "after"))
+                if f"{lane}/{fx}" in self.refs():
+                    # a conf names the fixture root itself: it may load the root capture
+                    continue
                 if os.path.isdir(sec) and os.path.exists(man) and has_step:
                     size = du(sec) + os.path.getsize(man)
                     self.log(f"archive {lane}/{fx}/{{sections,manifest.json}} {human(size)}")
@@ -408,11 +433,15 @@ class GC:
 
     def dedupe(self):
         link_min = self.args.link_min
+        state = self.load_state()
+        done = state.setdefault("dedupe", {})
         for lane in self.lanes():
             lp = os.path.join(self.tick, lane)
             ok, why = self.idle(lp, lane)
             if not ok:
                 self.log(f"skip lane {lane}: {why}")
+                continue
+            if not self.args.rescan and done.get(lane, 0) >= newest_mtime(lp):
                 continue
             by_size = {}
             for dirpath, dirnames, filenames in os.walk(lp):
@@ -475,68 +504,163 @@ class GC:
             if lane_freed:
                 self.log(f"dedupe {lane}: {human(lane_freed)} across identical files >= {human(link_min)}")
             if self.target_reached():
+                if self.apply:
+                    self.save_state(state)
                 return
+            if self.apply:
+                done[lane] = time.time()
+                self.save_state(state)
+
+    # ---------- promotion trees ----------
+    def git(self, *args, cwd=None, input=None):
+        return subprocess.run(["git"] + list(args), cwd=cwd, input=input,
+                              capture_output=True, text=True)
+
+    def canonical_index(self):
+        """Commit set and patch-id set of canonical main (read-only)."""
+        if getattr(self, "_canon", None) is not None:
+            return self._canon
+        commits = set(self.git("-C", self.root, "rev-list", "main").stdout.split())
+        log = subprocess.run(["git", "-C", self.root, "log", "-p", "--no-merges", "--format=commit %H", "main"],
+                             capture_output=True)
+        pid = subprocess.run(["git", "patch-id", "--stable"], input=log.stdout, capture_output=True)
+        pids = {l.split()[0] for l in pid.stdout.decode().splitlines() if l.strip()}
+        # cherry-picks keep the subject even when an integrator resolved a
+        # conflict (new diff) or re-committed the lane (new author date)
+        keys = set(self.git("-C", self.root, "log", "--no-merges", "--format=%s", "main").stdout.splitlines())
+        self._canon = (commits, pids, keys)
+        return self._canon
+
+    def tree_unpromoted(self, tp):
+        """Commits reachable from the tree's HEAD or branches with no patch-equivalent in canonical main."""
+        commits, pids, keys = self.canonical_index()
+        r = self.git("-C", tp, "rev-list", "--no-merges", "HEAD", "--branches")
+        if r.returncode != 0:
+            return None
+        extra = [c for c in r.stdout.split() if c not in commits]
+        if not extra:
+            return []
+        meta = self.git("-C", tp, "log", "--no-walk", "--format=%H %s", *extra).stdout.splitlines()
+        extra = [m.split(" ", 1)[0] for m in meta if m.split(" ", 1)[1] not in keys]
+        if not extra:
+            return []
+        log = subprocess.run(["git", "-C", tp, "log", "-p", "--no-walk", "--format=commit %H"] + extra,
+                             capture_output=True)
+        pid = subprocess.run(["git", "patch-id", "--stable"], input=log.stdout, capture_output=True)
+        out = []
+        for l in pid.stdout.decode().splitlines():
+            parts = l.split()
+            if len(parts) == 2 and parts[0] not in pids:
+                out.append(parts[1])
+        # commits with an empty diff produce no patch-id; count them as promoted
+        return out
+
+    def tree_age(self, tp):
+        """Seconds since the worktree changed; .git is ignored because git status rewrites the index."""
+        newest = 0
+        try:
+            with os.scandir(tp) as it:
+                for e in it:
+                    if e.name == ".git":
+                        continue
+                    newest = max(newest, newest_mtime(e.path, 1))
+        except OSError:
+            return 0
+        return self.now - newest
+
+    def trees_list(self):
+        if not os.path.isdir(self.promotions):
+            return []
+        with os.scandir(self.promotions) as it:
+            return sorted(e.name for e in it
+                          if e.is_dir(follow_symlinks=False) and os.path.isdir(os.path.join(e.path, ".git")))
 
     def trees(self):
-        if not os.path.isdir(self.promotions):
-            return
         rows = []
-        with os.scandir(self.promotions) as it:
-            for e in it:
-                if not e.is_dir(follow_symlinks=False):
-                    continue
-                git = os.path.isdir(os.path.join(e.path, ".git"))
-                dirty = ""
-                if git:
-                    r = subprocess.run(["git", "-C", e.path, "status", "--short"], capture_output=True, text=True)
-                    dirty = str(len(r.stdout.splitlines()))
-                age = (self.now - newest_mtime(e.path, 1)) / 86400
-                rows.append((du(e.path), e.name, "git" if git else "dir", dirty, age,
-                             os.path.isdir(os.path.join(e.path, "out", "hellstone"))))
+        for name in self.trees_list():
+            tp = os.path.join(self.promotions, name)
+            dirty = len(self.git("-C", tp, "status", "--porcelain", "--untracked-files=no").stdout.splitlines())
+            un = self.tree_unpromoted(tp)
+            age = self.tree_age(tp) / 86400
+            rows.append((du(tp), name, dirty, "?" if un is None else len(un), age,
+                         os.path.isdir(os.path.join(tp, "out", "hellstone"))))
         rows.sort(reverse=True)
-        print(f"{'size':>8}  {'name':40} kind dirty  age(d) build")
-        for size, name, kind, dirty, age, build in rows[: self.args.top]:
-            print(f"{human(size):>8}  {name:40} {kind:4} {dirty:>5}  {age:6.1f} {'y' if build else ''}")
-        print(f"total {human(sum(r[0] for r in rows))} in {len(rows)} entries")
+        print(f"{'size':>8}  {'name':40} dirty unpromoted  age(d) build")
+        for size, name, dirty, un, age, build in rows[: self.args.top]:
+            print(f"{human(size):>8}  {name:40} {dirty:>5} {un:>10}  {age:6.1f} {'y' if build else ''}")
+        print(f"total {human(sum(r[0] for r in rows))} in {len(rows)} trees")
 
-    def bundle(self):
-        """git bundle --all + tar of untracked/modified files, then remove the tree."""
-        out_dir = os.path.join(self.promotions, "bundles")
-        for tree in self.args.tree or []:
-            tp = os.path.join(self.promotions, tree)
+    def retire(self):
+        """Archive promotion trees into archive/trees.git + archive/<tree>.extras.tar.zst, then remove them.
+
+        With --tree NAME: retire exactly those trees (dirty or unpromoted work is kept in
+        the archive: tracked edits as .gc-dirty.patch inside the extras tar).
+        Without --tree: retire every tree that is idle for --tree-idle-days, has no tmux
+        session or gc-keep line, no tracked edits, and no commit missing from canonical main.
+        Restore: git clone -q <root> T && git -C T fetch -q archive/trees.git refs/trees/<tree>/HEAD
+        && git -C T checkout -q --detach FETCH_HEAD && zstd -dc archive/<tree>.extras.tar.zst | tar -C T -x
+        """
+        arch = os.path.join(self.promotions, "archive")
+        repo = os.path.join(arch, "trees.git")
+        explicit = self.args.tree or []
+        names = explicit or self.trees_list()
+        for name in names:
+            if self.target_reached() and not explicit:
+                return
+            tp = os.path.join(self.promotions, name)
             if not os.path.isdir(os.path.join(tp, ".git")):
-                self.log(f"skip {tree}: not a git tree")
+                self.log(f"skip tree {name}: not a git tree")
                 continue
-            if self.busy(tree):
-                self.log(f"skip {tree}: tmux session")
+            if self.busy(name):
+                self.log(f"skip tree {name}: tmux session or gc-keep.txt")
                 continue
+            dirty = self.git("-C", tp, "status", "--porcelain", "--untracked-files=no").stdout.strip()
+            un = self.tree_unpromoted(tp)
+            if un is None:
+                self.log(f"skip tree {name}: git rev-list failed")
+                continue
+            if not explicit:
+                age = self.tree_age(tp)
+                if age < self.args.tree_idle_days * 86400 or dirty or un:
+                    continue
             size = du(tp)
-            self.log(f"bundle {tree} {human(size)} -> {out_dir}/{tree}.bundle (+ dirty.tar.zst)")
+            head = self.git("-C", tp, "rev-parse", "HEAD").stdout.strip()
+            self.log(f"retire tree {name} {human(size)} head={head[:9]} unpromoted={len(un)} dirty={'y' if dirty else 'n'}")
             if not self.apply:
                 self.planned += size
                 continue
-            os.makedirs(out_dir, exist_ok=True)
-            b = os.path.join(out_dir, tree + ".bundle")
-            if subprocess.run(["git", "-C", tp, "bundle", "create", b, "--all"]).returncode != 0:
-                self.log(f"FAIL bundle {tree}")
+            os.makedirs(arch, exist_ok=True)
+            if not os.path.isdir(repo):
+                self.git("init", "-q", "--bare", repo)
+            f = self.git("-C", repo, "fetch", "-q", "--no-tags", tp,
+                         f"+HEAD:refs/trees/{name}/HEAD", f"+refs/heads/*:refs/trees/{name}/heads/*")
+            got = self.git("-C", repo, "rev-parse", f"refs/trees/{name}/HEAD").stdout.strip()
+            if f.returncode != 0 or got != head:
+                self.log(f"FAIL retire {name}: fetch rc={f.returncode} {f.stderr.strip()[:200]}")
                 continue
-            if subprocess.run(["git", "bundle", "verify", b], capture_output=True).returncode != 0:
-                self.log(f"FAIL verify bundle {tree}")
-                continue
-            st = subprocess.run(["git", "-C", tp, "status", "--short", "--porcelain", "-uall"],
-                                capture_output=True, text=True).stdout.splitlines()
-            dirty = [l[3:] for l in st if l and not l[3:].startswith("out/")]
             if dirty:
-                lst = os.path.join(out_dir, tree + ".dirty.lst")
-                with open(lst, "w") as f:
-                    f.write("\n".join(dirty) + "\n")
-                tar = subprocess.Popen(["tar", "-C", tp, "-cf", "-", "-T", lst], stdout=subprocess.PIPE)
-                zst = subprocess.run(["zstd", "-T4", "-3", "-q", "-f", "-o", os.path.join(out_dir, tree + ".dirty.tar.zst")],
-                                     stdin=tar.stdout)
+                d = subprocess.run(["git", "-C", tp, "diff", "--binary", "HEAD"], capture_output=True)
+                with open(os.path.join(tp, ".gc-dirty.patch"), "wb") as fh:
+                    fh.write(d.stdout)
+            others = self.git("-C", tp, "ls-files", "-o", "--directory", "-z").stdout.split("\0")
+            others = [o.rstrip("/") for o in others if o]
+            if others:
+                lst = os.path.join(arch, name + ".extras.lst")
+                with open(lst, "w") as fh:
+                    fh.write("\n".join(others) + "\n")
+                out = os.path.join(arch, name + ".extras.tar.zst")
+                tar = subprocess.Popen(["tar", "-C", tp, "--exclude=out/hellstone", "--exclude=.build",
+                                        "-cf", "-", "-T", lst], stdout=subprocess.PIPE)
+                zst = subprocess.run(["zstd", "-T8", "-3", "-q", "-f", "-o", out], stdin=tar.stdout)
                 tar.stdout.close()
-                if tar.wait() != 0 or zst.returncode != 0:
-                    self.log(f"FAIL dirty tar {tree}")
+                trc = tar.wait()
+                os.remove(lst)
+                if trc != 0 or zst.returncode != 0 or subprocess.run(["zstd", "-t", "-q", out]).returncode != 0:
+                    self.log(f"FAIL retire {name}: extras tar={trc} zstd={zst.returncode}")
                     continue
+            with open(os.path.join(arch, "trees.tsv"), "a") as fh:
+                fh.write(f"{time.strftime('%Y-%m-%d')}\t{name}\t{head}\tunpromoted={len(un)}\t"
+                         f"dirty={'y' if dirty else 'n'}\textras={'y' if others else 'n'}\n")
             shutil.rmtree(tp)
             self.freed += size
 
@@ -558,9 +682,9 @@ class GC:
     def auto(self):
         free = self.free_bytes()
         if self.args.low_water and free >= self.args.low_water:
-            self.log(f"free {human(free)} >= low water {human(self.args.low_water)}: nothing to do")
+            print(f"free {human(free)} >= low water {human(self.args.low_water)}: nothing to do")
             return
-        for step in (self.build_dirs, self.scenario, self.unref, self.dedupe):
+        for step in (self.build_dirs, self.scenario, self.unref, self.dedupe, self.retire):
             if self.target_reached():
                 break
             step()
@@ -569,7 +693,7 @@ class GC:
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("actions", nargs="+",
-                    choices=["status", "build-dirs", "scenario", "unref", "dedupe", "trees", "bundle", "restore", "auto"])
+                    choices=["status", "build-dirs", "scenario", "unref", "dedupe", "trees", "retire", "restore", "auto"])
     ap.add_argument("--root", default=DEFAULT_ROOT, help="repo root (default: parent of scripts/)")
     ap.add_argument("--apply", action="store_true", help="actually archive/delete (default: dry run)")
     ap.add_argument("--idle-hours", type=float, default=6.0, help="a lane or tree written more recently is skipped")
@@ -577,9 +701,11 @@ def main():
     ap.add_argument("--link-min", type=parse_size, default="1M", help="dedupe: smallest file to hardlink")
     ap.add_argument("--target-free", type=parse_size, default=None, help="stop once the disk has this much free")
     ap.add_argument("--low-water", type=parse_size, default="300G", help="auto: do nothing while free >= this")
+    ap.add_argument("--rescan", action="store_true", help="dedupe: rehash lanes already deduped (gc-state.json)")
     ap.add_argument("--lane", action="append", help="restrict to this lane (repeatable)")
     ap.add_argument("--keep", action="append", help="never touch this tree or lane (repeatable; also out/cs/tick/gc-keep.txt, one name per line)")
-    ap.add_argument("--tree", action="append", help="bundle: promotion tree to bundle and remove (repeatable)")
+    ap.add_argument("--tree", action="append", help="retire: this promotion tree, even if dirty or unpromoted (repeatable)")
+    ap.add_argument("--tree-idle-days", type=float, default=3.0, help="retire/auto: idle days before a promoted tree goes")
     ap.add_argument("--archive", action="append", help="restore: archive path (repeatable)")
     ap.add_argument("--top", type=int, default=25, help="rows to print in status/trees")
     args = ap.parse_args()
@@ -589,6 +715,13 @@ def main():
     if not os.path.isdir(gc.tick):
         print(f"no fixture cache at {gc.tick}", file=sys.stderr)
         return 2
+    if gc.apply:
+        lock = open(os.path.join(gc.tick, ".gc.lock"), "w")
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print("another tick-gc.py --apply run holds out/cs/tick/.gc.lock; exiting")
+            return 0
     before = gc.free_bytes()
     for action in args.actions:
         getattr(gc, action.replace("-", "_"))()
