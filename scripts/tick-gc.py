@@ -180,7 +180,9 @@ class GC:
         os.replace(tmp, self.state_path)
 
     def free_bytes(self):
-        return shutil.disk_usage(self.tick).free
+        """Free space of the tightest filesystem: out/cs/tick may be a loop or
+        bind mount whose backing file lives on the repo's own disk."""
+        return min(shutil.disk_usage(self.tick).free, shutil.disk_usage(self.root).free)
 
     def target_reached(self):
         return self.args.target_free and self.free_bytes() >= self.args.target_free
