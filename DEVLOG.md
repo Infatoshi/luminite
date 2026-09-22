@@ -2747,3 +2747,74 @@ Outside the project on the same disk: `~/kernels` 386 G, `~/nlanes`
 Pipeline resume on Tetra: rerun gates-w65 on integ-w65 (pin cd9c953f2,
 range 3812b0f82..FETCH_HEAD), relaunch the item-consume resume prompt,
 cut strip 0078; all scripts that name `anvil` need the host swapped.
+
+## 2026-09-22: wave 65 promoted on Tetra, project cleanup, grok-only lanes
+
+Wave 65 (proj-style75-residues: Projectile.AI_075 held-projectile residue
+arms, 22 confs, harness key player.fullRotation from strip 0077) is
+canonical as ca256dde6. It was the first independent gate run on Tetra
+(gcc 15.2): gates-w65 started 11:29 MDT on 2026-09-17 and autopromote
+cherry-picked 3812b0f82..cd9c953f2 onto 4c0bee1 at 13:25, after its
+unchanged criteria (at least 391 lane targets rc=0, no FAIL, all five
+tapes, the six prefix107 worlds) and the canonical `make test`, then
+pushed. Tetra rebooted at 21:35 on 2026-09-21 and /tmp went with it, so
+the final tally is gone; the last reading was 135 of 394 lane targets
+with 0 failures. No lane ran between 2026-09-17 and 2026-09-22.
+
+The player-item-consume-residues resume lane died at launch on
+2026-09-17 with "402 Payment Required: Grok Build usage balance
+exhausted". It was relaunched on grok at 13:51 MDT on 2026-09-22 against
+its untouched 3812b0f82 tree; by 14:01 its 18 lane confs passed again
+and it moved on to the check-residues and full sweep. The owner does not want Gemini: the wave supervisor
+(`out/agents/autopilot/lib/supervisor.sh`) now defaults to
+`agent=grok`, and agy is not used on Tetra.
+
+Cleanup on Tetra (owner: "clean up whatever makes sense"). Nothing that
+is not rebuildable was deleted without a verified archive:
+
+- `scripts/tick-gc.py retire` (new; replaces `bundle`) moved 529
+  promotion trees into `out/agents/autopilot/promotions/archive/`: every
+  HEAD and branch as `refs/trees/<tree>/*` in one bare `trees.git`
+  (56 MB for all of them), untracked and ignored files minus build dirs
+  as `<tree>.extras.tar.zst`, one line each in `trees.tsv`. A tree goes
+  on its own only with no tracked edits, no commit whose subject is
+  missing from canonical main (integrators re-commit lanes, so author
+  date and diff can change) and three idle days. integ-wave1 was
+  restored from the archive into a scratch dir to prove the recipe in
+  AGENTS.md (head, 3.6 GB fixture copy, harness copy all back).
+- Kept as working trees: player-item-consume-residues (in flight) and
+  four trees whose commits never reached canonical: p2-worthy
+  b55a74c9d (jungle hut tileMergeDirt -2 frames), p2-large 451b54bd9
+  (Pyramid tunnel re-rolls Next(0,2)), proj-style139 2f4c982b5
+  (explosive trap explosion, type 696 confs) and hunt-059 a663b2f98
+  (pass 59 Statues Place2xX). Whether each was superseded is open.
+- Archived as tar.zst: `tick-fixtures-backup-20260902` (9.2 GB to
+  21 MB), `promotions/cs-tick-wave1` (2.8 GB to 206 MB), the two 1eef2f7
+  benchmarking clones from `~/dev` (last touched 2026-09-01, HEADs in
+  main; 90 MB and 6 MB archives in `out/agents/autopilot/archive/`), `out/agents/autopilot/reviews` (1.5 GB to 501 MB) and
+  `recovery-dev` (815 MB to 186 MB); nothing references them.
+  Removed: `promotions/out`, a stray build dir from a make run in the
+  wrong directory.
+- Fixture cache pass: five captures no remaining conf names were archived
+  in place (tape-e0-v1 idle-64, jump-256 and walk-right-256, named only by
+  the retired integ-w18 to w22 confs; canonical tapes read tape-e0-v2 and
+  v3; and proj-style75-residues type-460-checkmana and type-714 probes),
+  and dedupe recorded state for 387 lanes; 2.1 GB freed.
+- /home free went from 217 GB to 287 GB. About 45 GB of that is this
+  cleanup (29 GB trees, 12.5 GB backups and clones, 2.1 GB fixtures,
+  1.6 GB evidence); other jobs on Tetra released the rest meanwhile.
+
+Tetra's crontab now runs `tick-gc.py auto --apply` hourly (owner said
+yes to this one cron; it is a disk GC, no GPU, and exits at once while
+/home has 300 GB free). `auto` is build-dirs, scenario, unref, dedupe,
+retire; dedupe remembers finished lanes in `out/cs/tick/gc-state.json`
+so an hourly run does not reread the cache; one `--apply` run at a time
+holds `out/cs/tick/.gc.lock`.
+
+What is left is the referenced fixture cache itself (about 1.2 TB). A
+referenced 261 MB capture (`player-hurt-residues-v1/beetle/before/
+sections`, and the same for `npc-style66-v1/crawl-far`) compresses to
+531 KB with zstd -3 (502x). If the checkpoint loader read zstd
+sections, the cache would shrink to single-digit GB (projection from
+two samples); that is a loader change in hellstone and needs its own
+gate, not cleanup.
