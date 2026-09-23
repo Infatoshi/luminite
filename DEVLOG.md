@@ -2818,3 +2818,44 @@ sections`, and the same for `npc-style66-v1/crawl-far`) compresses to
 sections, the cache would shrink to single-digit GB (projection from
 two samples); that is a loader change in hellstone and needs its own
 gate, not cleanup.
+
+## 2026-09-22: why a wave takes 3 to 4 hours (Tetra benchmark)
+
+Measured on Tetra (Threadripper PRO 9985WX, 64 cores / 128 threads, 60 GB
+RAM, /home on a Crucial P310 at 3.4 GB/s O_DIRECT) in a scratch clone of
+2f775f982. The independent gate run is about 2 hours (wave 65: 1 h 56
+min), and a wave runs the full gate set twice (grok integrator, then
+the scripted run) plus `make test` again at promotion.
+
+| Stage of one gate run | Today | Measured or projected fix |
+|---|---|---|
+| Lane replay loop, 394 lanes, 2,655 confs | about 70 min serial (1.58 s per conf over a 19-lane sample) | 8.9 min at 16 lanes wide, all 394 PASS, peak 30 GB (measured) |
+| `make -j16 test` rebuild cascade | about 33 min (clean test-build is 8.9 CPU-hours: 303 s wall at -j128) | under 1 min (projection) |
+| `tick-rewrite-check` | 509 s, of which 485 s is four ASan tools compiled serially | 24 s once built (measured) |
+| Tapes e0, e0-dense, e1, e3, e3-dense | 227 s serial (e0-dense 81 s, e3-dense 77 s at 13.4 ticks/s) | about 80 s run concurrently (projection) |
+| Worldgen accept gates | about 7 min (5 s per accept-fast, 12.6 s per prefix-107 world) | under 1 min concurrently (projection) |
+| Unit tests (462 cases) | 29 s at 6 or 64 jobs (long pole worldgen_state 26.6 s) | unchanged |
+
+Causes, in order of cost:
+
+1. Every lane test binary, tick_accept, tick_tape and every ASan tool is
+   built by one `cc` call that compiles `$(TICK_DRIVER_LINK)`, 407 .c
+   files (16 MB), from source with no ccache: 40.6 s and 37 CPU-seconds
+   per binary, 311 plain lane tests plus about 290 ASan recipes.
+   Compiling the 407 files once into a library takes 2.55 s at -P128 and
+   linking a lane test against it 0.1 s; player_hurt_residues_test built
+   that way produced byte-identical output.
+2. The table generators rewrite item_sets.c, npc_sets.c, wall_sets.c,
+   proj_sets.c and tile_sets.c with unchanged content, so any make run
+   without `UV_PYTHON=true` makes every test binary stale; a plain
+   `make test` (no -j) rebuilds them one at a time for hours.
+3. The gate scripts run lanes, tapes and worldgen one at a time.
+4. One replay: 1.5 GB resident (two 3 GB malloc arenas), 372k page
+   faults (about 0.4 s system time), about 0.8 s user in SHA-256, tile
+   decode and repack, 271 MB read from disk. RAM, not cores, caps the
+   parallel loop at about 25 replays; 16 wide gave 7.9x, not 16x.
+
+Fix order: 1 and 2 are hellstone/tick.mk and generator changes that need
+their own full gate run; 3 is gate-script only; 4 raises the parallel
+ceiling. The canonical build dir's tick_accept is stale (make rebuilds
+it on demand; do not run it directly).
