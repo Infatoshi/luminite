@@ -90,6 +90,17 @@ make assets TERRARIA_CONTENT=/absolute/Content
 make clean
 ```
 
+Tick test binaries (every `tick/*.mk` lane test, `tick_accept`, `tick_tape`
+and the ASan tools) link the driver objects in `$(OUT)/obj-tick` and
+`$(OUT)/obj-tick-asan`, compiled once per source with ccache (since
+2026-09-24). A new lane rule depends on `$(TICK_DRIVER_STAMP)` (ASan:
+`$(TICK_DRIVER_SAN_STAMP)`) and links `$(TICK_DRIVER_OBJS)` (ASan:
+`$(TICK_DRIVER_SAN_OBJS)`); new sources are still appended to
+`TICK_DRIVER_LINK`. Never pass `$(TICK_DRIVER_LINK)` to a compile line: that
+recompiles ~400 sources per binary. Table and include generators must write
+only when their output changes (`gen_common.write_if_changed`); a rewrite of
+identical bytes makes every tick binary stale.
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one

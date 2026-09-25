@@ -2933,3 +2933,36 @@ promotion slipped through. Lane `rc` is now make's exit status,
 autopromote rejects `other=[1-9]`, and an empty result is FAIL.
 Parallel width is set from MemAvailable (2 GB per replay, at most 16)
 after the 2026-09-23 out-of-memory crash.
+
+## 2026-09-24: wave 67 promoted (build system), a gate run is 13 minutes
+
+Wave 67 is canonical as f1dfc3e32, a build-system change from the
+2026-09-22 benchmark, integrated by hand (no lane merge):
+
+- tick.mk compiles each of the ~400 `$(TICK_DRIVER_LINK)` sources once
+  into `$(OUT)/obj-tick` (and `obj-tick-asan` with SAN_CFLAGS) with ccache
+  and -MMD; 610 rules in tick.mk and the lane .mk files now depend on a
+  stamp and link the objects, instead of compiling every source inside
+  each binary's cc call. The -DTICK_PROFILE and -pg tick_tape variants
+  still compile from source.
+- gen_common and gen_item_sets write only when content changes. Their
+  make rules hang off phony targets, so they rewrote item, npc, proj,
+  tile and wall sets (.c, .h, dump source) with identical bytes on every
+  make, which made every tick binary stale.
+
+Measured on Tetra: clean test-build 303 s to 5 s (warm ccache); a no-op
+make 1.8 s with no compiles; touching one engine source rebuilds in
+3.4 s (1 compile, 315 links); a full gate run in a scratch clone 11 min
+23 s. The independent gate run on the wave 67 tree (10:30 to 10:43 pm)
+was green, 392 of 392 lanes with 0 bad lines and every tape, worldgen,
+rewrite, test and tables gate; the canonical test and push took 1 min
+16 s. Per wave that is 13 minutes of gates, against 39 minutes for
+wave 66 and 1 h 56 min for wave 65.
+
+Its prebuild line reported status 2: the gate script ran prebuild with
+`UV_PYTHON=true`, which on a fresh tree fails three generated-file checks
+and never writes worldgen_accept_test.p20.c. Autopromote ignores the
+prebuild line, and the later `make test` built everything with the real
+generators and passed. Gate scripts from wave 68 run prebuild with the
+generators on, now that an unchanged generator no longer rebuilds
+anything.
