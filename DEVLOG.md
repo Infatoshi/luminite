@@ -2890,3 +2890,45 @@ conf, manifest or gate script changed.
 - tick-gc now acts below 40 GB free and stops at 70 GB (was 300/500 GB,
   which the image can never reach). AGENTS.md records the layout, the
   missing-mount failure mode and how to grow the image.
+
+## 2026-09-24: wave 66 promoted (item-consume residues), gates in 39 minutes
+
+Wave 66 is canonical as 92ff837b6: the player-item-consume-residues lane
+(Player.ItemCheck_CheckCanUse, AddBuff and pet buff residue arms, drink
+particle colour rows, ammo-cost and wire-cooldown checks, 18 step confs).
+item_consume.c went from 23 to 6 cited fail-closed sites; cites across
+hellstone/src went from 2,447 to 2,430. The lane needed no new strip
+patch: the live harness hashes still equal the strip-0077 record. It is
+the first wave on the compressed fixture volume and the first with
+parallel gates; 395 lane targets, 2,673 step confs.
+
+Wall time on Tetra (MDT):
+
+| Step | Wave 66 | Wave 65 |
+|---|---|---|
+| grok integrator (cherry-pick, build, every gate) | 49 min (7:58 to 8:47 pm) | not recorded |
+| independent gate run | 39 min (9:23 to 10:02 pm), lane loop 8 min 40 s at 15 wide | 1 h 56 min |
+| canonical test and push | 8 min | inside the 1 h 56 min |
+
+The first independent run (8:48 to 9:20 pm) was refused by autopromote,
+correctly: nine lines failed, all from a race the new parallel script
+introduced. Each parallel `make` reran the table generators, which
+rewrite five sources with the same bytes, so concurrent makes relinked
+tick_tape and the worldgen library under each other (`Text file busy`
+on tick-tape-e3-dense; seven accept-fast and the prefix-33 gate
+returned no result). The script now runs the generator steps (rewrite
+check, `make test`, tables-check) first and serially, rebuilds the tape
+and accept tools once, and runs tapes and worldgen in parallel with
+`UV_PYTHON=true`. The rerun from scratch was green: 392 of 392 lanes,
+0 bad lines, all five tapes, all eight prefix gates.
+
+The rewrite also fixed a hole in the lane-loop check used since wave 51:
+`rc` was taken from PIPESTATUS after `o=$(make ... | grep ...)`, which
+holds grep's status, not make's, and autopromote only rejected lines
+with FAIL or a nonzero rc, so a lane that printed FAIL with `other=1`
+would have counted as passing, and an empty worldgen result was never a
+failure. Waves 62 to 65 logged every lane with other=0, so no bad
+promotion slipped through. Lane `rc` is now make's exit status,
+autopromote rejects `other=[1-9]`, and an empty result is FAIL.
+Parallel width is set from MemAvailable (2 GB per replay, at most 16)
+after the 2026-09-23 out-of-memory crash.
