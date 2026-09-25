@@ -7,9 +7,9 @@ NPC_TOWN_ATTACK_CONFS := $(sort $(wildcard $(NPC_TOWN_ATTACK_CONF_DIR)/*.conf))
 
 $(NPC_TOWN_ATTACK_TEST): tests/npc_town_attack_test.c $(NPC_TICK_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_town_attack_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_town_attack_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(NPC_TOWN_ATTACK_TEST)
 

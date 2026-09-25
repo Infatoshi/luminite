@@ -4,17 +4,17 @@ HARDMODE_START_TEST := $(OUT)/hardmode_start_test
 HARDMODE_START_TEST_ASAN := $(OUT)/hardmode_start_test.asan
 WORLD_HARDMODE_START_CONFS := $(wildcard tick/confs/world-hardmode-start/*.conf)
 
-$(HARDMODE_START_TEST): tests/hardmode_start_test.c $(TICK_DRIVER_LINK) \
+$(HARDMODE_START_TEST): tests/hardmode_start_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/world/hardmode_start.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/hardmode_start_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/hardmode_start_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(HARDMODE_START_TEST_ASAN): tests/hardmode_start_test.c $(TICK_DRIVER_LINK) \
+$(HARDMODE_START_TEST_ASAN): tests/hardmode_start_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/world/hardmode_start.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) $(TICK_INC) -o $@ tests/hardmode_start_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) $(TICK_INC) -o $@ tests/hardmode_start_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(HARDMODE_START_TEST)
 

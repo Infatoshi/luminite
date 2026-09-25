@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -28,7 +29,7 @@ SKIPPED: dict[str, str] = {
 }
 
 
-def patch_obj_float_bits_names(c_path: Path, gen) -> None:
+def patch_obj_float_bits_names(c_path: Path, gen) -> str:
     """gen_common declares object f32/f64 accessors as {fn}_bits but defines {fn}.
 
     Rename the C definitions so they match the header and dump printer.
@@ -49,7 +50,7 @@ def patch_obj_float_bits_names(c_path: Path, gen) -> None:
                 print("FAIL gen_item_sets: missing accessor " + old, file=sys.stderr)
                 raise SystemExit(1)
             text = text.replace(old, new)
-    c_path.write_text(text, encoding="utf-8")
+    return text
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -60,6 +61,12 @@ def main(argv: list[str] | None = None) -> int:
     if not dump.is_file():
         print("FAIL gen_item_sets: dump not found: " + str(dump), file=sys.stderr)
         return 1
+    # generate() writes the unpatched .c first; keep the file's bytes and
+    # mtime when the patched result is unchanged, so make does not relink
+    # every tick test binary.
+    c_path = Path(args.out_c)
+    orig = c_path.read_text(encoding="utf-8") if c_path.is_file() else None
+    orig_st = c_path.stat() if orig is not None else None
     gen = generate(
         table="item_sets",
         dump=dump,
@@ -68,7 +75,10 @@ def main(argv: list[str] | None = None) -> int:
         out_h=args.out_h,
         out_dump=args.out_dump,
     )
-    patch_obj_float_bits_names(args.out_c, gen)
+    text = patch_obj_float_bits_names(c_path, gen)
+    c_path.write_text(text, encoding="utf-8")
+    if orig is not None and orig_st is not None and text == orig:
+        os.utime(c_path, ns=(orig_st.st_atime_ns, orig_st.st_mtime_ns))
     print(
         "generated item_sets rows=%d sha256=%s c=%s h=%s dump=%s skipped=%s"
         % (

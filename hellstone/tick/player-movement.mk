@@ -8,17 +8,17 @@ PLAYER_MOVEMENT_TEST := $(OUT)/player_movement_test
 PLAYER_MOVEMENT_TEST_ASAN := $(OUT)/player_movement_test.asan
 PLAYER_MOVEMENT_CONFS := $(sort $(wildcard tick/confs/player-movement/*.conf))
 
-$(PLAYER_MOVEMENT_TEST): tests/player_movement_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_MOVEMENT_TEST): tests/player_movement_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_movement_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_movement_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(PLAYER_MOVEMENT_TEST_ASAN): tests/player_movement_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_MOVEMENT_TEST_ASAN): tests/player_movement_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) $(TICK_INC) -o $@ tests/player_movement_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) $(TICK_INC) -o $@ tests/player_movement_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 .PHONY: player_movement_test
 player_movement_test: $(PLAYER_MOVEMENT_TEST)

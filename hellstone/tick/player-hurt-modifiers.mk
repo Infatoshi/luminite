@@ -6,11 +6,11 @@ PLAYER_HURT_MODIFIERS_TEST := $(OUT)/player_hurt_modifiers_test
 PLAYER_HURT_MODIFIERS_CONF_DIR := tick/confs/player-hurt-modifiers
 PLAYER_HURT_MODIFIERS_CONFS := $(sort $(wildcard $(PLAYER_HURT_MODIFIERS_CONF_DIR)/*.conf))
 
-$(PLAYER_HURT_MODIFIERS_TEST): tests/player_hurt_modifiers_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_HURT_MODIFIERS_TEST): tests/player_hurt_modifiers_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_hurt_modifiers_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_hurt_modifiers_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PLAYER_HURT_MODIFIERS_TEST)
 

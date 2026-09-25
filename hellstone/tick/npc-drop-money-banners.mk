@@ -7,17 +7,17 @@ NPC_DROP_MONEY_BANNERS_TEST_ASAN := $(OUT)/npc_drop_money_banners_test.asan
 NPC_DROP_MONEY_BANNERS_CONF_DIR := $(abspath tick/confs/npc-drop-money-banners)
 NPC_DROP_MONEY_BANNERS_CONFS := $(sort $(wildcard $(NPC_DROP_MONEY_BANNERS_CONF_DIR)/*.conf))
 
-$(NPC_DROP_MONEY_BANNERS_TEST): tests/npc_drop_money_banners_test.c $(TICK_DRIVER_LINK) \
+$(NPC_DROP_MONEY_BANNERS_TEST): tests/npc_drop_money_banners_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/npc/npc.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_drop_money_banners_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_drop_money_banners_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(NPC_DROP_MONEY_BANNERS_TEST_ASAN): tests/npc_drop_money_banners_test.c $(TICK_DRIVER_LINK) \
+$(NPC_DROP_MONEY_BANNERS_TEST_ASAN): tests/npc_drop_money_banners_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/npc/npc.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_drop_money_banners_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_drop_money_banners_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(NPC_DROP_MONEY_BANNERS_TEST)
 

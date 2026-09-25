@@ -6,17 +6,17 @@ NPC_DEATH_LOOT_TEST_ASAN := $(OUT)/npc_death_loot_test.asan
 NPC_DEATH_LOOT_CONF_DIR := $(abspath tick/confs/npc-death-loot)
 NPC_DEATH_LOOT_CONFS := $(sort $(wildcard $(NPC_DEATH_LOOT_CONF_DIR)/*.conf))
 
-$(NPC_DEATH_LOOT_TEST): tests/npc_death_loot_test.c $(TICK_DRIVER_LINK) \
+$(NPC_DEATH_LOOT_TEST): tests/npc_death_loot_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/npc/npc.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_death_loot_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_death_loot_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(NPC_DEATH_LOOT_TEST_ASAN): tests/npc_death_loot_test.c $(TICK_DRIVER_LINK) \
+$(NPC_DEATH_LOOT_TEST_ASAN): tests/npc_death_loot_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/npc/npc.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_death_loot_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_death_loot_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(NPC_DEATH_LOOT_TEST)
 

@@ -7,11 +7,11 @@ PLAYER_WATER_BREATH_TEST := $(OUT)/player_water_breath_test
 PLAYER_WATER_BREATH_CONF_DIR := tick/confs/player-water-breath
 PLAYER_WATER_BREATH_CONFS := $(sort $(wildcard $(PLAYER_WATER_BREATH_CONF_DIR)/*.conf))
 
-$(PLAYER_WATER_BREATH_TEST): tests/player_water_breath_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_WATER_BREATH_TEST): tests/player_water_breath_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_water_breath_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_water_breath_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PLAYER_WATER_BREATH_TEST)
 

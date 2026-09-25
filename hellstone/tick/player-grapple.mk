@@ -7,11 +7,11 @@ PLAYER_GRAPPLE_TEST := $(OUT)/player_grapple_test
 PLAYER_GRAPPLE_CONF_DIR := $(abspath tick/confs/player-grapple)
 PLAYER_GRAPPLE_CONFS := $(sort $(wildcard $(PLAYER_GRAPPLE_CONF_DIR)/*.conf))
 
-$(PLAYER_GRAPPLE_TEST): tests/player_grapple_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_GRAPPLE_TEST): tests/player_grapple_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_grapple_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_grapple_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PLAYER_GRAPPLE_TEST)
 

@@ -6,17 +6,17 @@ PROJ_STYLE186_TEST_ASAN := $(OUT)/proj_style186_test.asan
 PROJ_STYLE186_CONF_DIR := $(abspath tick/confs/proj-style186)
 PROJ_STYLE186_CONFS := $(sort $(wildcard $(PROJ_STYLE186_CONF_DIR)/*.conf))
 
-$(PROJ_STYLE186_TEST): tests/proj_style186_test.c $(TICK_DRIVER_LINK) \
+$(PROJ_STYLE186_TEST): tests/proj_style186_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/projectile/projectile.h include/terraria/projectile/projectile_ai.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/proj_style186_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/proj_style186_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(PROJ_STYLE186_TEST_ASAN): tests/proj_style186_test.c $(TICK_DRIVER_LINK) \
+$(PROJ_STYLE186_TEST_ASAN): tests/proj_style186_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/projectile/projectile.h include/terraria/projectile/projectile_ai.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/proj_style186_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/proj_style186_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(PROJ_STYLE186_TEST)
 

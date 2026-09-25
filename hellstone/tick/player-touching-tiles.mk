@@ -7,11 +7,11 @@ PLAYER_TOUCHING_TILES_TEST := $(OUT)/player_touching_tiles_test
 PLAYER_TOUCHING_TILES_CONF_DIR := tick/confs/player-touching-tiles
 PLAYER_TOUCHING_TILES_CONFS := $(sort $(wildcard $(PLAYER_TOUCHING_TILES_CONF_DIR)/*.conf))
 
-$(PLAYER_TOUCHING_TILES_TEST): tests/player_touching_tiles_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_TOUCHING_TILES_TEST): tests/player_touching_tiles_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_touching_tiles_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_touching_tiles_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PLAYER_TOUCHING_TILES_TEST)
 

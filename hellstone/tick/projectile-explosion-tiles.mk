@@ -5,17 +5,17 @@ PROJ_EXPLOSION_TEST_ASAN := $(OUT)/projectile_explosion_tiles_test.asan
 PROJ_EXPLOSION_CONF_DIR := $(abspath tick/confs/projectile-explosion-tiles)
 PROJ_EXPLOSION_CONFS := $(sort $(wildcard $(PROJ_EXPLOSION_CONF_DIR)/*.conf))
 
-$(PROJ_EXPLOSION_TEST): tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_LINK) \
+$(PROJ_EXPLOSION_TEST): tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/projectile/projectile.h include/terraria/projectile/explosion.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(PROJ_EXPLOSION_TEST_ASAN): tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_LINK) \
+$(PROJ_EXPLOSION_TEST_ASAN): tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/projectile/projectile.h include/terraria/projectile/explosion.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/projectile_explosion_tiles_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(PROJ_EXPLOSION_TEST)
 

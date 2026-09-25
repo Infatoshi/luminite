@@ -7,15 +7,15 @@ NPC_COMBAT_STRIKE_CONFS := $(sort $(wildcard $(NPC_COMBAT_STRIKE_CONF_DIR)/*.con
 
 $(NPC_COMBAT_STRIKE_TEST): tests/npc_combat_strike_test.c \
 		include/terraria/npc/combat.h include/terraria/tick_driver.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_combat_strike_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_combat_strike_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 $(NPC_COMBAT_STRIKE_TEST_ASAN): tests/npc_combat_strike_test.c \
 		include/terraria/npc/combat.h include/terraria/tick_driver.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_SAN_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_combat_strike_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_combat_strike_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(NPC_COMBAT_STRIKE_TEST)
 

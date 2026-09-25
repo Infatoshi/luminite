@@ -6,12 +6,12 @@ PROJ_HOSTILE_HIT_RESIDUES_TEST := $(OUT)/projectile_hostile_hit_residues_test
 PROJ_HOSTILE_HIT_RESIDUES_CONF_DIR := tick/confs/projectile-hostile-hit-residues
 PROJ_HOSTILE_HIT_RESIDUES_CONFS := $(sort $(wildcard $(PROJ_HOSTILE_HIT_RESIDUES_CONF_DIR)/*.conf))
 
-$(PROJ_HOSTILE_HIT_RESIDUES_TEST): tests/projectile_hostile_hit_residues_test.c $(TICK_DRIVER_LINK) \
+$(PROJ_HOSTILE_HIT_RESIDUES_TEST): tests/projectile_hostile_hit_residues_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/projectile/projectile.h include/terraria/player/player.h \
 		include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/projectile_hostile_hit_residues_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/projectile_hostile_hit_residues_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PROJ_HOSTILE_HIT_RESIDUES_TEST)
 

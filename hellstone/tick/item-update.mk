@@ -5,17 +5,17 @@ ITEM_UPDATE_TEST := $(OUT)/item_update_test
 ITEM_UPDATE_TEST_ASAN := $(OUT)/item_update_test.asan
 ITEM_UPDATE_CONF_DIR := $(abspath tick/confs/item-update)
 
-$(ITEM_UPDATE_TEST): tests/item_update_test.c $(TICK_DRIVER_LINK) \
+$(ITEM_UPDATE_TEST): tests/item_update_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/item/item.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/item_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/item_update_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(ITEM_UPDATE_TEST_ASAN): tests/item_update_test.c $(TICK_DRIVER_LINK) \
+$(ITEM_UPDATE_TEST_ASAN): tests/item_update_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/item/item.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-sign-conversion $(TICK_INC) -o $@ tests/item_update_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-sign-conversion $(TICK_INC) -o $@ tests/item_update_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(ITEM_UPDATE_TEST)
 

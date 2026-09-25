@@ -281,6 +281,8 @@ UV_PYTHON ?= uv run --no-project python
 TICK_BASE_SRCS := src/checkpoint/checkpoint.c src/world/world.c \
 	src/unified_random/unified_random.c src/random/random.c
 TICK_LINK_SRCS := $(TICK_CODEC_SRCS) $(TICK_BASE_SRCS)
+TICK_DRIVER_STAMP := $(OUT)/obj-tick/.driver
+TICK_DRIVER_SAN_STAMP := $(OUT)/obj-tick-asan/.driver
 TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 	$(NPC_TICK_SRCS) $(PROJ_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT) \
 	src/tables/proj_sets.c $(TICK_TILE_CORE_SRCS)
@@ -684,6 +686,35 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 # player-movement.mk appends numeric.c; keep one copy of each source.
 TICK_DRIVER_LINK := $(sort $(TICK_DRIVER_LINK))
 
+# Compile the tick driver sources once, as objects (ccache, -MMD header deps),
+# instead of inside every tick test binary's cc call (that recompiled ~400
+# sources per binary: 40 s and 37 CPU-seconds each, 8.9 CPU-hours for a clean
+# test-build). Test recipes link $(TICK_DRIVER_OBJS) (every object, like the
+# old all-sources compile); prerequisite lines use the stamp, because they are
+# expanded when each lane .mk is read, before this list is final.
+TICK_DRIVER_OBJ_DIR := $(OUT)/obj-tick
+TICK_DRIVER_SAN_OBJ_DIR := $(OUT)/obj-tick-asan
+TICK_DRIVER_OBJS := $(patsubst %.c,$(TICK_DRIVER_OBJ_DIR)/%.o,$(TICK_DRIVER_LINK))
+TICK_DRIVER_SAN_OBJS := $(patsubst %.c,$(TICK_DRIVER_SAN_OBJ_DIR)/%.o,$(TICK_DRIVER_LINK))
+
+$(TICK_DRIVER_OBJ_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+
+$(TICK_DRIVER_SAN_OBJ_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	$(COMPILE_CC) $(SAN_CFLAGS) $(TICK_INC) -MMD -MP -c $< -o $@
+
+$(TICK_DRIVER_STAMP): $(TICK_DRIVER_OBJS)
+	@mkdir -p $(dir $@)
+	@touch $@
+
+$(TICK_DRIVER_SAN_STAMP): $(TICK_DRIVER_SAN_OBJS)
+	@mkdir -p $(dir $@)
+	@touch $@
+
+-include $(TICK_DRIVER_OBJS:.o=.d) $(TICK_DRIVER_SAN_OBJS:.o=.d)
+
 .PHONY: tick-schema tick-schema-check tick-sim-inc tick-sim-inc-check \
 	tick-rewrite-check tick-accept-fast tick-accept-inspect tick-tape-fast
 
@@ -749,47 +780,47 @@ $(TICK_CHECKPOINT_REWRITE_ASAN): tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRC
 	@mkdir -p $(OUT)
 	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_checkpoint_rewrite.c $(TICK_LINK_SRCS) $(LDLIBS)
 
-$(TICK_DRIVER_TEST): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
+$(TICK_DRIVER_TEST): tests/tick_driver_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_driver_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(TICK_SIM_TEST): tests/tick_sim_test.c $(TICK_DRIVER_LINK) \
+$(TICK_SIM_TEST): tests/tick_sim_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_sim_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(TICK_SIM_TEST_ASAN): tests/tick_sim_test.c $(TICK_DRIVER_LINK) \
+$(TICK_SIM_TEST_ASAN): tests/tick_sim_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_sim_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_sim_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
-$(TICK_DRIVER_TEST_ASAN): tests/tick_driver_test.c $(TICK_DRIVER_LINK) \
+$(TICK_DRIVER_TEST_ASAN): tests/tick_driver_test.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_driver_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_driver_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
-$(TICK_ACCEPT): tests/tick_accept.c $(TICK_DRIVER_LINK) \
+$(TICK_ACCEPT): tests/tick_accept.c $(TICK_DRIVER_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
-$(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_LINK) \
+$(TICK_ACCEPT_ASAN): tests/tick_accept.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_accept.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
-$(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_LINK) \
+$(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 TICK_TAPE_PROFILE := $(OUT)/tick_tape_profile
 TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
@@ -812,11 +843,11 @@ $(TICK_TAPE_GPROF): tests/tick_tape.c $(TICK_DRIVER_LINK) \
 tick-tape-profile: $(TICK_TAPE_PROFILE)
 tick-tape-gprof: $(TICK_TAPE_GPROF)
 
-$(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_LINK) \
+$(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_SAN_STAMP) \
 		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
 		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion -Wno-sign-conversion $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST) $(TICK_TAPE)
 

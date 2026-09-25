@@ -7,11 +7,11 @@ PLAYER_MINION_TARGET_TEST := $(OUT)/player_minion_target_test
 PLAYER_MINION_TARGET_CONF_DIR := tick/confs/player-minion-target
 PLAYER_MINION_TARGET_CONFS := $(sort $(wildcard $(PLAYER_MINION_TARGET_CONF_DIR)/*.conf))
 
-$(PLAYER_MINION_TARGET_TEST): tests/player_minion_target_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_MINION_TARGET_TEST): tests/player_minion_target_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_minion_target_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_minion_target_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PLAYER_MINION_TARGET_TEST)
 

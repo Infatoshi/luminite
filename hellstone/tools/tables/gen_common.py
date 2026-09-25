@@ -44,6 +44,20 @@ LEAF_KINDS = {
 LIST_KINDS = {LIST_BOOL, LIST_I32, LIST_STR, LIST_NBOOL}
 
 
+def write_if_changed(path: Path, text: str) -> bool:
+    """Write text only when it differs, so make sees an unchanged mtime.
+
+    Generated tables are prerequisites of every tick test binary; rewriting
+    identical bytes on each make forced a relink of all of them.
+    """
+    if path.is_file() and path.read_text(encoding="utf-8") == text:
+        return False
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    tmp.replace(path)
+    return True
+
+
 def fail(msg: str) -> None:
     raise SystemExit("FAIL gen_table: " + msg)
 
@@ -713,9 +727,9 @@ class TableGen:
         self.out_h.parent.mkdir(parents=True, exist_ok=True)
         self.out_c.parent.mkdir(parents=True, exist_ok=True)
         self.out_dump.parent.mkdir(parents=True, exist_ok=True)
-        self.out_h.write_text(self._header_text(), encoding="utf-8")
-        self.out_c.write_text(self._c_text(), encoding="utf-8")
-        self.out_dump.write_text(self._dump_c_text_final(), encoding="utf-8")
+        write_if_changed(self.out_h, self._header_text())
+        write_if_changed(self.out_c, self._c_text())
+        write_if_changed(self.out_dump, self._dump_c_text_final())
 
     def _header_text(self) -> str:
         guard = f"TERRARIA_TABLES_{self.macro}_H"

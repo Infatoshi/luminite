@@ -8,16 +8,16 @@ NPC_SPAWN_UNDERGROUND_CONFS := $(sort $(wildcard $(NPC_SPAWN_UNDERGROUND_CONF_DI
 $(NPC_SPAWN_UNDERGROUND_TEST): tests/npc_spawn_underground_test.c \
 		include/terraria/npc/npc.h include/terraria/npc/npc_spawn.h \
 		include/terraria/tick_driver.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_spawn_underground_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_spawn_underground_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 $(NPC_SPAWN_UNDERGROUND_TEST_ASAN): tests/npc_spawn_underground_test.c \
 		include/terraria/npc/npc.h include/terraria/npc/npc_spawn.h \
 		include/terraria/tick_driver.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_SAN_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_spawn_underground_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_spawn_underground_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(NPC_SPAWN_UNDERGROUND_TEST)
 

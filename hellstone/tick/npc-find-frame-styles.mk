@@ -8,15 +8,15 @@ NPC_FIND_FRAME_STYLES_CONFS := $(sort $(wildcard $(NPC_FIND_FRAME_STYLES_CONF_DI
 
 $(NPC_FIND_FRAME_STYLES_TEST): tests/npc_find_frame_styles_test.c $(NPC_TICK_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_find_frame_styles_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_find_frame_styles_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 $(NPC_FIND_FRAME_STYLES_TEST_ASAN): tests/npc_find_frame_styles_test.c $(NPC_TICK_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_SAN_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_find_frame_styles_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_find_frame_styles_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(NPC_FIND_FRAME_STYLES_TEST)
 

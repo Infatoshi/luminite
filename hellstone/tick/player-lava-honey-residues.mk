@@ -6,11 +6,11 @@ PLAYER_LAVA_HONEY_RESIDUES_TEST := $(OUT)/player_lava_honey_residues_test
 PLAYER_LAVA_HONEY_RESIDUES_CONF_DIR := tick/confs/player-lava-honey-residues
 PLAYER_LAVA_HONEY_RESIDUES_CONFS := $(sort $(wildcard $(PLAYER_LAVA_HONEY_RESIDUES_CONF_DIR)/*.conf))
 
-$(PLAYER_LAVA_HONEY_RESIDUES_TEST): tests/player_lava_honey_residues_test.c $(TICK_DRIVER_LINK) \
+$(PLAYER_LAVA_HONEY_RESIDUES_TEST): tests/player_lava_honey_residues_test.c $(TICK_DRIVER_STAMP) \
 		include/terraria/player/player.h include/terraria/tick_driver.h \
 		$(TICK_SCHEMA_INC) $(TICK_SIM_INC)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_lava_honey_residues_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/player_lava_honey_residues_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 test-build: $(PLAYER_LAVA_HONEY_RESIDUES_TEST)
 

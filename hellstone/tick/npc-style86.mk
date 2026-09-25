@@ -8,15 +8,15 @@ NPC_STYLE86_CONFS := $(sort $(wildcard $(NPC_STYLE86_CONF_DIR)/*.conf))
 
 $(NPC_STYLE86_TEST): tests/npc_style86_test.c $(NPC_TICK_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_style86_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/npc_style86_test.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
 $(NPC_STYLE86_TEST_ASAN): tests/npc_style86_test.c $(NPC_TICK_SRCS) \
 		include/terraria/npc/npc.h include/terraria/npc/npc_ai.h \
-		$(TICK_DRIVER_LINK)
+		$(TICK_DRIVER_SAN_STAMP)
 	@mkdir -p $(OUT)
-	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_style86_test.c $(TICK_DRIVER_LINK) $(LDLIBS)
+	$(CC) $(SAN_CFLAGS) -Wno-error=sign-conversion $(TICK_INC) -o $@ tests/npc_style86_test.c $(TICK_DRIVER_SAN_OBJS) $(LDLIBS)
 
 test-build: $(NPC_STYLE86_TEST)
 
