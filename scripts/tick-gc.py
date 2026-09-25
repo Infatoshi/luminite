@@ -31,6 +31,8 @@ Actions:
               fully promoted, clean trees idle >= --tree-idle-days
   restore     unpack an archive made here back in place
   auto        build-dirs, scenario, unref, dedupe, retire until --target-free
+              (defaults sized for the 200G btrfs image at out/cs/tick: act
+              below 40G free, stop at 70G)
 
 Archives are <fixture>.tar.zst or <fixture>/scenario.tar.zst, unpacked by
 `zstd -dc X.tar.zst | tar -C <parent> -x` or `tick-gc.py restore X`.
@@ -702,7 +704,8 @@ def main():
     ap.add_argument("--min-size", type=parse_size, default="50M", help="unref: smallest fixture dir worth archiving")
     ap.add_argument("--link-min", type=parse_size, default="1M", help="dedupe: smallest file to hardlink")
     ap.add_argument("--target-free", type=parse_size, default=None, help="stop once the disk has this much free")
-    ap.add_argument("--low-water", type=parse_size, default="300G", help="auto: do nothing while free >= this")
+    ap.add_argument("--low-water", type=parse_size, default="40G",
+                    help="auto: do nothing while free >= this (free = the smaller of out/cs/tick and the repo disk)")
     ap.add_argument("--rescan", action="store_true", help="dedupe: rehash lanes already deduped (gc-state.json)")
     ap.add_argument("--lane", action="append", help="restrict to this lane (repeatable)")
     ap.add_argument("--keep", action="append", help="never touch this tree or lane (repeatable; also out/cs/tick/gc-keep.txt, one name per line)")
@@ -712,7 +715,7 @@ def main():
     ap.add_argument("--top", type=int, default=25, help="rows to print in status/trees")
     args = ap.parse_args()
     if "auto" in args.actions and args.target_free is None:
-        args.target_free = parse_size("500G")
+        args.target_free = parse_size("70G")
     gc = GC(args)
     if not os.path.isdir(gc.tick):
         print(f"no fixture cache at {gc.tick}", file=sys.stderr)

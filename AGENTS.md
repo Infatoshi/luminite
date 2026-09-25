@@ -102,7 +102,7 @@ cache reaches the disk limit in days):
 ```bash
 python3 scripts/tick-gc.py status                 # usage, biggest lanes, archive counts
 python3 scripts/tick-gc.py build-dirs scenario unref dedupe   # dry run, prints the plan
-python3 scripts/tick-gc.py auto --apply            # when free < 300G, free until 500G
+python3 scripts/tick-gc.py auto --apply            # when free < 40G, free until 70G
 python3 scripts/tick-gc.py restore --apply --archive out/cs/tick/<lane>-v1/<fixture>.tar.zst
 ```
 
@@ -126,8 +126,20 @@ forces one. Restore a tree:
 `git clone -q ~/dev/luminite T && git -C T fetch -q <archive>/trees.git refs/trees/NAME/HEAD && git -C T checkout -q --detach FETCH_HEAD`,
 then `zstd -dc <archive>/NAME.extras.tar.zst | tar -C T -x`. Tetra's
 crontab runs `auto --apply` hourly (owner-approved 2026-09-22; it exits at
-once while /home has 300G free). Only one `--apply` run holds
+once while 40G is free). Only one `--apply` run holds
 `out/cs/tick/.gc.lock` at a time; never delete that file.
+
+On Tetra `out/cs/tick` is its own filesystem (since 2026-09-25): a bind
+mount of `~/luminite-tick-mnt`, a loop-mounted btrfs image
+`~/luminite-tick.btrfs` (200G sparse file on /home, `compress-force=zstd:3`,
+about 23:1 on fixtures). Both mounts are in /etc/fstab with `nofail`; if the
+bind is missing after a boot, `out/cs/tick` is an empty directory on /home
+and every gate fails closed, so check `findmnt out/cs/tick` before a gate run
+and never capture into an unmounted path. Hard links cannot cross into it
+(checkpoint `copy_or_link()` falls back to a copy). `df` on the path shows the
+image's space; tick-gc watches the smaller of the image and /home. To grow
+it: `truncate -s <new size> ~/luminite-tick.btrfs`, then
+`sudo btrfs filesystem resize max ~/luminite-tick-mnt`.
 
 Oracle (C#, only after `docs/BOOTSTRAP.md`): dotnet 8, built inside `cs/`.
 There is no root `make oracle`; the decompile pipeline is bootstrap tooling,

@@ -2859,3 +2859,34 @@ Fix order: 1 and 2 are hellstone/tick.mk and generator changes that need
 their own full gate run; 3 is gate-script only; 4 raises the parallel
 ceiling. The canonical build dir's tick_accept is stale (make rebuilds
 it on demand; do not run it directly).
+
+## 2026-09-24: fixture cache moved to a compressed btrfs volume
+
+`out/cs/tick` on Tetra is now a bind mount of a loop-mounted btrfs image
+(`~/luminite-tick.btrfs`, 200 GB sparse file on /home, mounted at
+`~/luminite-tick-mnt` with `compress-force=zstd:3,noatime,discard=async`),
+done on the owner's go by another Claude session (the "Game projects
+bottleneck analysis" session) with this session holding all luminite jobs.
+The 1.33 TB cache takes 56 GB in the image; /home went from 183 GB to
+1.4 TB free once the old ext4 tree was deleted. Paths are unchanged, so no
+conf, manifest or gate script changed.
+
+- Verified before the swap (that session's report): 498,972 files and
+  1,333,541,538,539 bytes on both sides, 40 of 40 sha256 samples equal,
+  32,911 hard-linked files on both sides, btrfs scrub clean. Gates on the
+  old and the new path, all rc=0: tick-accept-player-hurt-residues 145 s
+  then 158 s, tick-accept-item-pickup 98 s then 94 s, tick-tape-e0 58 s
+  then 49 s. Verified here after: `findmnt` shows the bind on /dev/loop0
+  btrfs, both lines in /etc/fstab (`nofail`, bind ordered after the loop
+  mount; backup `/etc/fstab.bak-20260925T014128Z`), gc-state.json and
+  .gc.lock carried over.
+- The first attempt (2026-09-23) never got past its baseline gates:
+  Tetra ran out of RAM and swap at 11:37 am, when a netherite-v2 test
+  batch filled the 60 GB, and crashed at 11:50 am. Nothing had changed.
+- Four codec selftest sections were hard-linked from
+  `selftest-tick_codec/a/sections` into two `tick-mutated-test` build
+  dirs; those links cannot cross filesystems now, and `copy_or_link()`
+  in tick_checkpoint.c already copies on EXDEV.
+- tick-gc now acts below 40 GB free and stops at 70 GB (was 300/500 GB,
+  which the image can never reach). AGENTS.md records the layout, the
+  missing-mount failure mode and how to grow the image.
