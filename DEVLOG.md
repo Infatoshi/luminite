@@ -2922,7 +2922,8 @@ and accept tools once, and runs tapes and worldgen in parallel with
 `UV_PYTHON=true`. The rerun from scratch was green: 392 of 392 lanes,
 0 bad lines, all five tapes, all eight prefix gates.
 
-The rewrite also fixed a hole in the lane-loop check used since wave 51:
+The rewrite also fixed a hole in the lane-loop check of the earlier gate
+scripts (the same code ran for at least waves 62 to 65):
 `rc` was taken from PIPESTATUS after `o=$(make ... | grep ...)`, which
 holds grep's status, not make's, and autopromote only rejected lines
 with FAIL or a nonzero rc, so a lane that printed FAIL with `other=1`
