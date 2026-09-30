@@ -3069,3 +3069,44 @@ race in the fresh tree; rerun by hand they passed 11, 6 and 11 confs
 5a6b7a3 (canonical make test rc=0). An earlier Anvil run of the same
 code without items 4 and 5 passed 399 of 400 lane and tape targets (the
 one miss was a fixture not yet copied).
+
+## 2026-09-30: wave 69 promoted (tick_tape harness), gate race fixed, Tetra throughput
+
+Wave 69 is canonical as f07b0f1: tick_tape only. `workers=K` now holds
+the forked replays on a start pipe and reports every worker's ticks over
+the window from the first loop start to the last tick; the wave 68
+figure summed each worker's own rate, which overstated throughput once
+workers stopped overlapping (a 32-worker Anvil run read 311,000 that
+way). `render=<dir>` draws the 240 x 135 tile window around player 0 at
+tick 0, after the last tick and from the oracle's final checkpoint; on
+idle-4096, walk-right-256 and play-1024-d32 the final native and oracle
+frames are byte-identical (the combat tape changes one tile in that
+window, mined at tick 384 and put back).
+
+Gate race: wave 68's three rc=2 lanes came from the -j32 prebuild
+leaving tick_accept older than a header a generator rewrote; the first
+parallel lanes relinked it at 03:41:35 under each other. w69gates.sh
+adds a serial settle build after the prebuild (it recompiled 474 files
+from ccache), and the wave 69 run (4:23 to 4:35 am MDT, 16 wide) had
+392 of 392 lanes rc=0, every tape, step, rewrite, test, tables and
+worldgen gate. Future waves copy promotions/prompts/w69gates.sh.
+
+Throughput with the window metric, idle-4096, median of three runs,
+every worker passing the oracle digest:
+
+| Workers | Anvil, 35a4cea | Anvil, 5a6b7a3 | Tetra, 5a6b7a3 |
+|---|---|---|---|
+| 1 | 4,427 | 13,579 | 15,731 |
+| 8 | 35,150 | 111,941 | 108,746 |
+| 16 | 45,211 | 182,784 | 229,219 |
+| 24 | 43,699 | 226,293 | |
+| 32 | 27,407 | 114,631 | 376,558 |
+| 48 | | | 496,726 |
+| 64 | | | 349,594 |
+
+Anvil ran at load 41 to 53 from other projects, Tetra at 18 to 19.
+Per process Anvil is within 15% of Tetra; the Anvil ceiling is its
+shared 16 cores. Tried after wave 68 and dropped: a shift instead of
+two divisions in tr_tick_mark_tile_dirty (0.4%). In the combat tape
+Liquid.UpdateLiquid is about 35% of the tick (102 us a call, every
+other tick); typed liquid state is the next structural step.

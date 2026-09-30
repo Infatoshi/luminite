@@ -109,7 +109,11 @@ throughput, every worker still checks the digest); `--set bench=2` skips
 the digest and prints `insn_per_tick` and `cycles_per_tick` from perf
 counters, the load-independent A/B metric (not a parity check);
 `TICK_TAPE_PERF_CTL=<fifo>` with `perf record -D -1 --control=fifo:<fifo>`
-profiles only the tick loop. The SceneMetrics scan cache (player/biomes.c) is on in
+profiles only the tick loop; `--set render=<abs dir>` writes PPM tile maps
+of the window around player 0 (tick 0, final native, final oracle
+checkpoint) and prints whether the final pair is byte-identical, and
+`render_tick=N` adds frames. Workers wait on a start pipe; `workers=K`
+reports ticks over the shared window (first loop start to last tick). The SceneMetrics scan cache (player/biomes.c) is on in
 `tick_tape` and off in lane tests (`scene_scan_cache`); it relies on
 every tile write calling `tr_tick_mark_tile_dirty`, which the tile
 digests already require.
