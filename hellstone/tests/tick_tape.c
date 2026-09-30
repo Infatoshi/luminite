@@ -38,6 +38,9 @@ typedef struct {
     int have_ticks;
     int bench;
     int workers;
+    char render_dir[TR_TICK_TAPE_PATH];
+    int32_t render_ticks[8];
+    int render_nticks;
     int scene_cache_off;
     double budget_s;
 } tape_cfg;
@@ -105,14 +108,146 @@ static void perf_ctl(const char *cmd)
     fclose(f);
 }
 
+/* render = <dir>. A fixed palette for common tile types, a hash for the
+ * rest; walls darken, liquids tint, air above the surface is sky. */
+enum { RENDER_W = 240, RENDER_H = 135, RENDER_SCALE = 4 };
+
+static void tile_rgb(const tr_world_t *w, int32_t x, int32_t y, double surface,
+                     uint8_t rgb[3])
+{
+    static const struct { uint16_t t; uint8_t r, g, b; } pal[] = {
+        {0, 151, 107, 75}, {1, 128, 128, 128}, {2, 28, 216, 94},
+        {3, 27, 197, 109}, {5, 151, 107, 75}, {6, 140, 101, 80},
+        {7, 150, 67, 22}, {8, 185, 164, 23}, {9, 185, 194, 195},
+        {19, 191, 142, 111}, {22, 98, 95, 167}, {23, 141, 137, 223},
+        {25, 109, 90, 128}, {30, 170, 120, 84}, {37, 104, 86, 84},
+        {40, 146, 81, 68}, {53, 186, 168, 84}, {57, 68, 68, 76},
+        {59, 92, 68, 73}, {60, 143, 215, 29}, {70, 93, 127, 255},
+        {147, 211, 236, 241}, {161, 144, 195, 232}, {189, 223, 255, 255},
+        {196, 144, 195, 232}, {199, 238, 85, 70}, {203, 181, 62, 59},
+        {224, 102, 83, 90}, {396, 185, 146, 100}, {397, 214, 184, 138}
+    };
+    size_t id;
+    size_t k;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
+        rgb[0] = rgb[1] = rgb[2] = 0;
+        return;
+    }
+    id = tr_tile_id(w, x, y);
+    if (w->state[id].bits & TR_STATE_ACTIVE) {
+        uint16_t t = w->tile_type[id];
+        uint32_t h = (uint32_t)t * 2654435761u;
+        for (k = 0; k < sizeof(pal) / sizeof(pal[0]); k++) {
+            if (pal[k].t == t) {
+                rgb[0] = pal[k].r;
+                rgb[1] = pal[k].g;
+                rgb[2] = pal[k].b;
+                return;
+            }
+        }
+        rgb[0] = (uint8_t)(80 + (h >> 8) % 160);
+        rgb[1] = (uint8_t)(80 + (h >> 16) % 160);
+        rgb[2] = (uint8_t)(80 + (h >> 24) % 160);
+        return;
+    }
+    if (w->liquid && w->liquid[id].amount > 0) {
+        uint8_t lt = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+        uint8_t a = w->liquid[id].amount;
+        if (lt == 1) { rgb[0] = 253; rgb[1] = (uint8_t)(32 + a / 8); rgb[2] = 3; }
+        else if (lt == 2) { rgb[0] = 254; rgb[1] = 194; rgb[2] = 20; }
+        else if (lt == 3) { rgb[0] = 218; rgb[1] = 167; rgb[2] = 255; }
+        else { rgb[0] = 9; rgb[1] = (uint8_t)(61 + a / 8); rgb[2] = 191; }
+        return;
+    }
+    if (w->wall_type[id] != 0) {
+        uint32_t h = (uint32_t)w->wall_type[id] * 2246822519u;
+        rgb[0] = (uint8_t)(40 + (h >> 8) % 50);
+        rgb[1] = (uint8_t)(34 + (h >> 16) % 45);
+        rgb[2] = (uint8_t)(30 + (h >> 24) % 40);
+        return;
+    }
+    if ((double)y < surface) {
+        rgb[0] = 132; rgb[1] = 170; rgb[2] = 248;
+    } else {
+        rgb[0] = 22; rgb[1] = 18; rgb[2] = 16;
+    }
+}
+
+static uint8_t *render_window(const tr_world_t *w, int32_t x0, int32_t y0,
+                              double surface)
+{
+    size_t n = (size_t)RENDER_W * RENDER_H * 3;
+    uint8_t *buf = (uint8_t *)malloc(n);
+    int32_t i;
+    int32_t j;
+    if (!buf || !w->tile_type || !w->state || !w->wall_type) {
+        free(buf);
+        return NULL;
+    }
+    for (j = 0; j < RENDER_H; j++)
+        for (i = 0; i < RENDER_W; i++)
+            tile_rgb(w, x0 + i, y0 + j, surface,
+                     buf + ((size_t)j * RENDER_W + (size_t)i) * 3);
+    return buf;
+}
+
+static void player_tile(const tr_tick_sim_t *sim, int32_t *tx, int32_t *ty)
+{
+    *tx = 0;
+    *ty = 0;
+    if (sim->player_count > 0) {
+        *tx = (int32_t)(sim->players[0].position.x / 16.0f);
+        *ty = (int32_t)(sim->players[0].position.y / 16.0f);
+    }
+}
+
+static int write_ppm(const char *dir, const char *name, const uint8_t *buf,
+                     int32_t mark_x, int32_t mark_y)
+{
+    char path[TR_TICK_TAPE_PATH];
+    FILE *f;
+    int32_t y;
+    int32_t x;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    f = fopen(path, "wb");
+    if (!f)
+        return -1;
+    fprintf(f, "P6\n%d %d\n255\n", RENDER_W * RENDER_SCALE,
+            RENDER_H * RENDER_SCALE);
+    for (y = 0; y < RENDER_H * RENDER_SCALE; y++) {
+        for (x = 0; x < RENDER_W * RENDER_SCALE; x++) {
+            int32_t tx = x / RENDER_SCALE;
+            int32_t ty = y / RENDER_SCALE;
+            uint8_t px[3];
+            memcpy(px, buf + ((size_t)ty * RENDER_W + (size_t)tx) * 3, 3);
+            /* Player 0: a 2x3-tile outline. */
+            if (tx >= mark_x && tx < mark_x + 2 && ty >= mark_y
+                && ty < mark_y + 3
+                && (x % RENDER_SCALE == 0 || y % RENDER_SCALE == 0)) {
+                px[0] = 255; px[1] = 40; px[2] = 200;
+            }
+            fwrite(px, 1, 3, f);
+        }
+    }
+    return fclose(f) == 0 ? 0 : -1;
+}
+
 /* Worker processes (workers = K) report their sim ticks/s here: a
  * positive rate on PASS, -1 on failure. */
 static int g_worker_fd = -1;
+static double g_loop_t0;
+static double g_loop_t1;
 
+/* rate, loop start, end of the last tick's simulation (CLOCK_MONOTONIC). */
 static void worker_report(double rate)
 {
     if (g_worker_fd >= 0) {
-        ssize_t n = write(g_worker_fd, &rate, sizeof(rate));
+        double rec[3];
+        ssize_t n;
+        rec[0] = rate;
+        rec[1] = g_loop_t0;
+        rec[2] = g_loop_t1;
+        n = write(g_worker_fd, rec, sizeof(rec));
         (void)n;
         close(g_worker_fd);
         g_worker_fd = -1;
@@ -182,6 +317,27 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 1 || v > 256)
             return fail_cfg(err, "workers must be 1..256", value);
         c->workers = (int)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "render") == 0) {
+        /* render = <abs dir>: PPM tile maps around player 0 at tick 0 and
+         * at the end, plus the oracle's final checkpoint over the same
+         * window. */
+        if (value[0] != '/')
+            return fail_cfg(err, "render must be absolute", value);
+        if (strlen(value) >= sizeof(c->render_dir))
+            return fail_cfg(err, "render too long", value);
+        memcpy(c->render_dir, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "render_tick") == 0) {
+        /* render_tick = N (repeatable, up to 8): also draw the native
+         * window at tick N. */
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 1 || c->render_nticks >= 8)
+            return fail_cfg(err, "render_tick must be a positive tick, at most 8", value);
+        c->render_ticks[c->render_nticks++] = (int32_t)v;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "scene_cache") == 0) {
@@ -1461,52 +1617,85 @@ int main(int argc, char **argv)
     }
 
     load_s = wall_seconds() - t0;
+    if (cfg.render_dir[0]) {
+        int32_t px;
+        int32_t py;
+        uint8_t *img;
+        player_tile(sim, &px, &py);
+        img = render_window(&ck.world, px - RENDER_W / 2, py - RENDER_H / 2,
+                            sim->world.world_surface);
+        if (!img || (mkdir(cfg.render_dir, 0755) != 0 && errno != EEXIST)
+            || write_ppm(cfg.render_dir, "tick0-native.ppm", img,
+                         RENDER_W / 2, RENDER_H / 2) != 0)
+            fprintf(stderr, "render tick0 failed\n");
+        free(img);
+    }
     if (cfg.bench && cfg.workers > 1) {
+        /* Workers block on a start pipe until all are forked, so their
+         * tick loops run together. Throughput is every worker's ticks
+         * over the window from the first loop start to the last tick's
+         * end; the final digests after that are not in the window. */
         int pfd[2];
+        int gfd[2];
         int k;
         int ok = 0;
         int started = 0;
         double sum = 0.0;
-        double w0;
-        double wall;
+        double first_t0 = 0.0;
+        double last_t1 = 0.0;
+        double win;
         fflush(stdout);
         fflush(stderr);
-        if (pipe(pfd) != 0) {
+        if (pipe(pfd) != 0 || pipe(gfd) != 0) {
             fprintf(stderr, "FAIL workers pipe\n");
             goto fail;
         }
-        w0 = wall_seconds();
         for (k = 0; k < cfg.workers; k++) {
             pid_t pid = fork();
             if (pid < 0)
                 break;
             if (pid == 0) {
+                char go;
                 close(pfd[0]);
+                close(gfd[1]);
                 g_worker_fd = pfd[1];
+                if (read(gfd[0], &go, 1) != 1)
+                    _exit(TR_TICK_TAPE_FAIL);
+                close(gfd[0]);
                 goto worker;
             }
             started++;
         }
         close(pfd[1]);
+        close(gfd[0]);
+        for (k = 0; k < started; k++) {
+            ssize_t n = write(gfd[1], "g", 1);
+            (void)n;
+        }
+        close(gfd[1]);
         for (;;) {
-            double r;
-            ssize_t n = read(pfd[0], &r, sizeof(r));
-            if (n != (ssize_t)sizeof(r))
+            double rec[3];
+            ssize_t n = read(pfd[0], rec, sizeof(rec));
+            if (n != (ssize_t)sizeof(rec))
                 break;
-            if (r > 0.0) {
+            if (rec[0] > 0.0) {
                 ok++;
-                sum += r;
+                sum += rec[0];
+                if (first_t0 == 0.0 || rec[1] < first_t0)
+                    first_t0 = rec[1];
+                if (rec[2] > last_t1)
+                    last_t1 = rec[2];
             }
         }
         close(pfd[0]);
         for (k = 0; k < started; k++)
             (void)wait(NULL);
-        wall = wall_seconds() - w0;
+        win = last_t1 - first_t0;
         printf("MULTI tape=%s workers=%d passed=%d ticks_each=%d "
-               "sum_sim_ticks_per_second=%.1f wall_s=%.4f "
-               "wall_ticks_per_second=%.1f\n",
-               cfg.tape_dir, cfg.workers, ok, (int)run_ticks, sum, wall,
-               wall > 0.0 ? (double)ok * (double)run_ticks / wall : 0.0);
+               "window_s=%.4f ticks_per_second=%.1f "
+               "sum_worker_ticks_per_second=%.1f\n",
+               cfg.tape_dir, cfg.workers, ok, (int)run_ticks, win,
+               win > 0.0 ? (double)ok * (double)run_ticks / win : 0.0, sum);
         tr_tick_checkpoint_release(&ck);
         free(mem);
         free(sim);
@@ -1515,6 +1704,7 @@ int main(int argc, char **argv)
         return ok == cfg.workers ? TR_TICK_TAPE_OK : TR_TICK_TAPE_FAIL;
     }
 worker:
+    g_loop_t0 = wall_seconds();
     perf_ctl("enable\n");
     if (cfg.bench == 2) {
         insn_fd = insn_counter_open(PERF_COUNT_HW_INSTRUCTIONS);
@@ -1567,7 +1757,30 @@ worker:
         sim->world.net_mode = 0;
         sim->world.game_menu = 0;
         sim->world.my_player = 0;
-        sim_s += wall_seconds() - tick_t0;
+        g_loop_t1 = wall_seconds();
+        sim_s += g_loop_t1 - tick_t0;
+        if (cfg.render_dir[0] && cfg.render_nticks > 0) {
+            int ri;
+            for (ri = 0; ri < cfg.render_nticks; ri++) {
+                int32_t px;
+                int32_t py;
+                uint8_t *img;
+                char name[64];
+                if (cfg.render_ticks[ri] != tick_number)
+                    continue;
+                player_tile(sim, &px, &py);
+                img = render_window(&ck.world, px - RENDER_W / 2,
+                                    py - RENDER_H / 2,
+                                    sim->world.world_surface);
+                snprintf(name, sizeof(name), "tick%d-native.ppm",
+                         (int)tick_number);
+                if (!img || write_ppm(cfg.render_dir, name, img,
+                                      RENDER_W / 2, RENDER_H / 2) != 0)
+                    fprintf(stderr, "render tick %d failed\n",
+                            (int)tick_number);
+                free(img);
+            }
+        }
 
         draws = sim->main_rand.draw_count - draws_before;
         state = tr_rng_state_digest(&sim->main_rand);
@@ -1822,6 +2035,51 @@ worker:
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
+    if (cfg.render_dir[0] && run_ticks == meta.ticks) {
+        /* The oracle's final checkpoint, tiles only, over the window
+         * around player 0 at the last tick. */
+        int32_t px;
+        int32_t py;
+        int32_t x0;
+        int32_t y0;
+        uint8_t *mine;
+        uint8_t *theirs = NULL;
+        void *mem2 = malloc((size_t)1 << 30);
+        tr_ck_arena_t arena2;
+        tr_tick_checkpoint_t ck2;
+        char fin[TR_TICK_TAPE_PATH];
+        player_tile(sim, &px, &py);
+        x0 = px - RENDER_W / 2;
+        y0 = py - RENDER_H / 2;
+        mine = render_window(&ck.world, x0, y0, sim->world.world_surface);
+        tr_tick_checkpoint_init(&ck2);
+        if (mem2 && join2(fin, sizeof(fin), cfg.tape_dir, "final") == 0) {
+            tr_ck_arena_init(&arena2, mem2, (size_t)1 << 30);
+            err[0] = 0;
+            if (tr_tick_checkpoint_load_sections(
+                    fin, &arena2, &ck2, TR_TICK_MASK_BIT(TR_TICK_SEC_TILES),
+                    NULL, err, sizeof(err)) == TR_CK_OK)
+                theirs = render_window(&ck2.world, x0, y0,
+                                       sim->world.world_surface);
+            else
+                fprintf(stderr, "render: oracle final load failed %s\n", err);
+        }
+        if (mine)
+            write_ppm(cfg.render_dir, "final-native.ppm", mine,
+                      RENDER_W / 2, RENDER_H / 2);
+        if (theirs)
+            write_ppm(cfg.render_dir, "final-oracle.ppm", theirs,
+                      RENDER_W / 2, RENDER_H / 2);
+        printf("RENDER dir=%s window=%d,%d %dx%d identical=%d\n",
+               cfg.render_dir, (int)x0, (int)y0, RENDER_W, RENDER_H,
+               (mine && theirs
+                && memcmp(mine, theirs, (size_t)RENDER_W * RENDER_H * 3) == 0)
+                   ? 1 : 0);
+        free(mine);
+        free(theirs);
+        tr_tick_checkpoint_release(&ck2);
+        free(mem2);
+    }
     tr_tick_checkpoint_release(&ck);
     free(mem);
     free(sim);
