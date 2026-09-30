@@ -2966,3 +2966,106 @@ prebuild line, and the later `make test` built everything with the real
 generators and passed. Gate scripts from wave 68 run prebuild with the
 generators on, now that an unchanged generator no longer rebuilds
 anything.
+
+## 2026-09-30: wave 68 promoted (tick speed), 3x per core, 4x at 16 workers
+
+The owner gave Anvil for the night (Ryzen 9 9950X3D, 16 cores / 32
+threads, 89 GB, RTX 3090, shared with other projects; load 30 to 120
+all night). Anvil is a fresh install: luminite lives on the second NVMe
+at /mnt/nvme0/infatoshi/luminite (~/dev/luminite is a symlink, so every
+conf path resolves), the fixture cache arrived as a `btrfs send
+--compressed-data` stream of a read-only snapshot of Tetra's image (56
+GB, 1.24 TB raw) into /mnt/nvme0/infatoshi/luminite-tick.btrfs (400 GB
+sparse), bind-mounted at out/cs/tick, both mounts in /etc/fstab with
+`nofail` (backup /etc/fstab.bak-luminite-20260930). out/cs/tables, the
+schema-v2 standard world and out/agents were rsynced over the switch LAN
+(110 MB/s; the send went over Tailscale at 10 MB/s). The root disk on
+Anvil is 100% full (3.7 GB free); nothing of luminite is on it.
+
+Measurement. `tick_tape` gained a benchmark mode (see AGENTS.md):
+`bench=1` keeps the RNG draw and state checks every tick and the full
+oracle digest on the last tick and times only the tick loop; `bench=2`
+reads user instructions and cycles from perf counters around the loop;
+`workers=K` forks K copy-on-write replays after one load. Baseline is
+35a4cea with only the new runner. All numbers below are Anvil, under
+the shared load, and every run passed its oracle digest.
+
+| Tape (small world, 4200 x 1200) | Instructions per tick, 35a4cea -> 5a6b7a3 | Cycles per tick |
+|---|---|---|
+| idle-4096 | 4.29 M -> 0.67 M | 1.50 M -> 0.47 M |
+| play-1024-d32 (combat, mining, placing) | 5.06 M -> 1.18 M | 1.90 M -> 0.72 M |
+| walk-right-256 | 5.97 M -> 1.88 M | 2.25 M -> 1.45 M |
+
+| idle-4096, interleaved at load ~95 | 35a4cea | 5a6b7a3 |
+|---|---|---|
+| 1 process, sim ticks/s | 2,877 | 8,548 |
+| 4 workers, summed | 10,722 | 36,948 |
+| 16 workers, summed | 23,131 | 91,983 |
+
+What was slow, in order of cost:
+
+1. Player.UpdateBiomes ran SceneMetrics.ScanAndExportToMain over the
+   whole buff scan area (about 19,000 tiles) every tick through a
+   per-tile `tile_read` with five pointer checks: about 100 us of a 250
+   us idle tick, and it is what saturated memory bandwidth at 16
+   workers. The loop now reads the arrays directly, and a scan cache
+   (player/biomes.c) reuses the counts: each checkpoint chunk carries a
+   write generation stamped by `tr_tick_mark_tile_dirty`; when the scan
+   rectangle is unchanged or moved by less than half its area and no
+   chunk under the old and new rectangles was written since, the counts
+   are the cached ones minus the strips that left plus the strips that
+   entered. Banner tiles (flags, not counts), any fail-closed tile or a
+   large move fall back to the full scan. The cache is on in tick_tape
+   and off in lane tests; the dense tapes (full digest every tick,
+   including play-1024 with mining and placing) prove it. Player phase:
+   about 100 us to 1 us a tick.
+2. run_slots resolved "npc", "projectile" and "item" by name for every
+   slot: 1,600 parses and linear strcmp scans of the 89-entry phase table
+   a tick. It resolves once now.
+3. `tr_tile_id`, `tr_f32_to_i32`, `tr_f64_to_i32` and System.Random
+   sampling were out-of-line calls from every file (tr_tile_id has 2,119
+   call sites); they are static inline. Unverified RNG draws skip
+   record_call inline.
+4. Per-tick lookups of world_globals fields by name (TELogicSensor
+   playerBox, TileEntity.ByID, NPC.RevengeManager, the conveyor cache per
+   item) walked hundreds of fields with strcmp; each remembers its index
+   and checks it by name first. 10% fewer instructions.
+5. tick_wg attach cleared the 400 KB liquid buffer each time; only
+   [0, numLiquidBuffer) is ever read.
+
+Tried and dropped: prefetching the four tile arrays for each random tile
+update (no change in cycles; at 1.8 instructions per cycle the update is
+not waiting on memory), -O3, -march=znver5 and LTO (under 5% fewer
+instructions, no wall-clock change on a loaded host, and LTO would make
+every lane link slow), inlining the rng_stream draw calls into callers
+(1%).
+
+Where an idle tick goes now (sim-only profile): WorldGen.UpdateWorld is
+about 80% (random tile updates at about 228 a tick on a small world,
+infection_wall, grass and vines), the System.Random draws inside it about
+20% of the tick, Liquid.Update about 10% (up to 22% in play; it reads
+Main.liquid through checkpoint tree objects), attach/detach of the
+worldgen view 3%. One replay still loads for 0.8 s and holds 1.1 GB of
+checkpoint arena (the world tiles are 75 MB of it); `workers=K` shares
+it copy-on-write. The world update globals in tick_worldgen.c (s_wg,
+s_tick, s_dirty_ck) keep one sim per process, so parallel environments
+are processes, not threads.
+
+On the C# numbers: the 35,184 steps/s oracle benchmark (2026-08-25) ran
+with time and world updates, spawning and dust skipped, so it is not
+comparable to a full tick; GOAL.md section 7 puts the full C# tick at
+8,800 ticks/s. The native full tick is now 8,500 to 11,400 ticks/s per
+core on Anvil depending on load, about 92,000 at 16 workers.
+
+Gates. The wave 68 candidate e7c3ec48 ran the wave 67 script on Tetra
+(promotions/prompts/w68gates.sh, 3:41 to 3:56 am MDT, 13 wide): 389
+lanes rc=0 on the first pass, the seven step confs, tick-rewrite-check,
+make test, tables-check, all five tapes, 56 standard isolated passes,
+four exact, both standard prefixes and the six prefix107 worlds. Three
+lanes (npc-buff-dots, npc-buffs, item-pickup-specials) returned make
+status 2 with no output in the first second of the lane loop, a build
+race in the fresh tree; rerun by hand they passed 11, 6 and 11 confs
+(/tmp/w68gates/rerun.log). Promoted by hand with promote-w68.sh as
+5a6b7a3 (canonical make test rc=0). An earlier Anvil run of the same
+code without items 4 and 5 passed 399 of 400 lane and tape targets (the
+one miss was a fixture not yet copied).

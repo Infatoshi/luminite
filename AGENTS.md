@@ -101,6 +101,19 @@ recompiles ~400 sources per binary. Table and include generators must write
 only when their output changes (`gen_common.write_if_changed`); a rewrite of
 identical bytes makes every tick binary stale.
 
+Tick speed is measured with `tick_tape` (since 2026-09-30):
+`--set bench=1` checks RNG draws and state every tick and the full digest
+on the last tick, and prints sim-only `sim_ticks_per_second`;
+`--set workers=K` loads once and forks K copy-on-write replays (aggregate
+throughput, every worker still checks the digest); `--set bench=2` skips
+the digest and prints `insn_per_tick` and `cycles_per_tick` from perf
+counters, the load-independent A/B metric (not a parity check);
+`TICK_TAPE_PERF_CTL=<fifo>` with `perf record -D -1 --control=fifo:<fifo>`
+profiles only the tick loop. The SceneMetrics scan cache (player/biomes.c) is on in
+`tick_tape` and off in lane tests (`scene_scan_cache`); it relies on
+every tile write calling `tr_tick_mark_tile_dirty`, which the tile
+digests already require.
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one
