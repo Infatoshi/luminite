@@ -189,6 +189,255 @@ static int32_t clamp_i32(int32_t v, int32_t lo, int32_t hi)
     return v;
 }
 
+/* Scene scan reuse. The loop in scan_and_export is a sum over tiles of
+ * independent contributions (tile and liquid counts, candles). When the
+ * scan rectangle moves by a few tiles and no chunk under the old and new
+ * rectangles was written since the last scan, the counts are the cached
+ * ones minus the tiles that left plus the tiles that entered. Banner tiles
+ * set flags instead of counts, so any banner tile in play, any error, or a
+ * large move falls back to the full scan. */
+typedef struct {
+    int32_t water;
+    int32_t peace;
+    int32_t shadow;
+    int32_t liquid_counts[sizeof(((tr_tick_scene_metrics_t *)0)->liquid_counts)
+                          / sizeof(int32_t)];
+    int32_t tile_counts[sizeof(((tr_tick_scene_metrics_t *)0)->tile_counts)
+                        / sizeof(int32_t)];
+} scene_acc_t;
+
+typedef struct {
+    int32_t x0;
+    int32_t y0;
+    int32_t x1;
+    int32_t y1;
+} scene_rect_t;
+
+static int32_t rect_area(const scene_rect_t *r)
+{
+    if (r->x1 <= r->x0 || r->y1 <= r->y0)
+        return 0;
+    return (r->x1 - r->x0) * (r->y1 - r->y0);
+}
+
+/* a minus b as up to four disjoint rectangles. */
+static int rect_diff(const scene_rect_t *a, const scene_rect_t *b,
+                     scene_rect_t out[4])
+{
+    int n = 0;
+    int32_t mx0;
+    int32_t mx1;
+    if (rect_area(a) == 0)
+        return 0;
+    if (b->x1 <= a->x0 || b->x0 >= a->x1 || b->y1 <= a->y0 || b->y0 >= a->y1
+        || rect_area(b) == 0) {
+        out[n++] = *a;
+        return n;
+    }
+    if (a->x0 < b->x0) {
+        scene_rect_t r = {a->x0, a->y0, b->x0, a->y1};
+        out[n++] = r;
+    }
+    if (b->x1 < a->x1) {
+        scene_rect_t r = {b->x1, a->y0, a->x1, a->y1};
+        out[n++] = r;
+    }
+    mx0 = a->x0 > b->x0 ? a->x0 : b->x0;
+    mx1 = a->x1 < b->x1 ? a->x1 : b->x1;
+    if (a->y0 < b->y0) {
+        scene_rect_t r = {mx0, a->y0, mx1, b->y0};
+        out[n++] = r;
+    }
+    if (b->y1 < a->y1) {
+        scene_rect_t r = {mx0, b->y1, mx1, a->y1};
+        out[n++] = r;
+    }
+    return n;
+}
+
+/* Add sign times each tile's contribution in r. Returns 0, or -1 when the
+ * rectangle holds a banner tile or a tile the full scan fails on. */
+static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
+                          const scene_rect_t *r, int32_t sign, scene_acc_t *acc)
+{
+    const int32_t tile_cap = (int32_t)(sizeof(acc->tile_counts)
+                                       / sizeof(acc->tile_counts[0]));
+    const int32_t liquid_cap = (int32_t)(sizeof(acc->liquid_counts)
+                                         / sizeof(acc->liquid_counts[0]));
+    int32_t i;
+    int32_t j;
+    for (i = r->x0; i < r->x1; i++) {
+        size_t col = (size_t)i * (size_t)w->height;
+        for (j = r->y0; j < r->y1; j++) {
+            size_t id = col + (size_t)j;
+            uint16_t type;
+            int16_t frame_x;
+            int16_t frame_y;
+            if (!(w->state[id].bits & TR_STATE_ACTIVE)) {
+                if (w->liquid && w->liquid[id].amount > 0) {
+                    uint8_t lt = (uint8_t)(w->liquid[id].flags
+                                           & TR_LIQUID_TYPE_MASK);
+                    if (lt >= liquid_cap)
+                        return -1;
+                    acc->liquid_counts[lt] += sign;
+                }
+                continue;
+            }
+            type = w->tile_type[id];
+            if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type)
+                  && ocean_depths(sim, i, j))) {
+                if ((int32_t)type < tile_cap)
+                    acc->tile_counts[type] += sign;
+            }
+            if (type != 49 && type != 372 && type != 646 && type != 91)
+                continue;
+            frame_x = w->state[id].frame_x;
+            frame_y = w->state[id].frame_y;
+            if (type == 49 && frame_x < 18)
+                acc->water += sign;
+            if (type == 372 && frame_x < 18)
+                acc->peace += sign;
+            if (type == 646 && frame_x < 18)
+                acc->shadow += sign;
+            if (type == 91 && (frame_x >= 396 || frame_y >= 54))
+                return -1;
+        }
+    }
+    return 0;
+}
+
+static int scene_region_clean(const tr_tick_checkpoint_t *ck,
+                              const scene_rect_t *u, uint64_t gen)
+{
+    int32_t cs = ck->chunk_size > 0 ? ck->chunk_size : TR_CK_CHUNK_SIZE;
+    int32_t cx;
+    int32_t cy;
+    if (rect_area(u) == 0)
+        return 1;
+    for (cx = u->x0 / cs; cx <= (u->x1 - 1) / cs; cx++) {
+        for (cy = u->y0 / cs; cy <= (u->y1 - 1) / cs; cy++) {
+            int32_t idx;
+            if (cx >= ck->chunk_count_x || cy >= ck->chunk_count_y)
+                return 0;
+            idx = cx * ck->chunk_count_y + cy;
+            if (idx < 0 || idx >= ck->chunk_count || ck->chunk_gen[idx] > gen)
+                return 0;
+        }
+    }
+    return 1;
+}
+
+/* Returns 1 when the cache produced this scan's loop results, 0 when the
+ * caller must run the full loop. */
+static int scene_cache_serve(tr_tick_sim_t *sim, const tr_world_t *w,
+                             tr_tick_scene_metrics_t *sm, tr_biome_scene_t *sc,
+                             const scene_rect_t *r1, int32_t *water,
+                             int32_t *peace, int32_t *shadow)
+{
+    tr_tick_scene_cache_t *c = &sim->scene_cache;
+    const tr_tick_checkpoint_t *ck = sim->ck;
+    scene_rect_t r0;
+    scene_rect_t u;
+    scene_rect_t parts[4];
+    scene_acc_t acc;
+    int32_t moved = 0;
+    int n;
+    int k;
+    int32_t t;
+
+    if (!c->valid || !ck->chunk_gen || c->ck_epoch != ck->chunk_gen_epoch
+        || c->tile_type != w->tile_type || c->banner_tiles != 0
+        || c->max_tiles_x != sim->world.max_tiles_x
+        || c->world_surface != sim->world.world_surface
+        || c->rock_layer != sim->world.rock_layer)
+        return 0;
+    r0.x0 = c->left;
+    r0.y0 = c->top;
+    r0.x1 = c->right;
+    r0.y1 = c->bottom;
+    if (rect_area(&r0) == 0 || rect_area(r1) == 0)
+        return 0;
+    u.x0 = r0.x0 < r1->x0 ? r0.x0 : r1->x0;
+    u.y0 = r0.y0 < r1->y0 ? r0.y0 : r1->y0;
+    u.x1 = r0.x1 > r1->x1 ? r0.x1 : r1->x1;
+    u.y1 = r0.y1 > r1->y1 ? r0.y1 : r1->y1;
+    if (!scene_region_clean(ck, &u, c->gen))
+        return 0;
+    n = rect_diff(&r0, r1, parts);
+    for (k = 0; k < n; k++)
+        moved += rect_area(&parts[k]);
+    if (moved * 2 > rect_area(r1))
+        return 0;
+    acc.water = c->water_candle;
+    acc.peace = c->peace_candle;
+    acc.shadow = c->shadow_candle;
+    memcpy(acc.liquid_counts, c->liquid_counts, sizeof(acc.liquid_counts));
+    memcpy(acc.tile_counts, c->tile_counts, sizeof(acc.tile_counts));
+    for (k = 0; k < n; k++)
+        if (scene_acc_rect(sim, w, &parts[k], -1, &acc) != 0)
+            return 0;
+    n = rect_diff(r1, &r0, parts);
+    for (k = 0; k < n; k++)
+        if (scene_acc_rect(sim, w, &parts[k], 1, &acc) != 0)
+            return 0;
+
+    memcpy(sm->tile_counts, acc.tile_counts, sizeof(sm->tile_counts));
+    memcpy(sm->liquid_counts, acc.liquid_counts, sizeof(sm->liquid_counts));
+    for (t = 0; t < TR_TILE_SETS_COUNT
+         && t < (int32_t)(sizeof(acc.tile_counts) / sizeof(acc.tile_counts[0]));
+         t++)
+        sc->tile_counts[t] = acc.tile_counts[t];
+    for (t = 0; t < TR_BIOME_LIQUID_CAP
+         && t < (int32_t)(sizeof(acc.liquid_counts) / sizeof(acc.liquid_counts[0]));
+         t++)
+        sc->liquid_counts[t] = acc.liquid_counts[t];
+    *water = acc.water;
+    *peace = acc.peace;
+    *shadow = acc.shadow;
+
+    c->left = r1->x0;
+    c->top = r1->y0;
+    c->right = r1->x1;
+    c->bottom = r1->y1;
+    c->gen = ck->chunk_gen_clock;
+    c->water_candle = acc.water;
+    c->peace_candle = acc.peace;
+    c->shadow_candle = acc.shadow;
+    memcpy(c->liquid_counts, acc.liquid_counts, sizeof(c->liquid_counts));
+    memcpy(c->tile_counts, acc.tile_counts, sizeof(c->tile_counts));
+    return 1;
+}
+
+static void scene_cache_store(tr_tick_sim_t *sim, const tr_world_t *w,
+                              const tr_tick_scene_metrics_t *sm,
+                              const scene_rect_t *r, int32_t water,
+                              int32_t peace, int32_t shadow,
+                              int32_t banner_tiles)
+{
+    tr_tick_scene_cache_t *c = &sim->scene_cache;
+    const tr_tick_checkpoint_t *ck = sim->ck;
+    c->valid = 0;
+    if (!ck->chunk_gen)
+        return;
+    c->ck_epoch = ck->chunk_gen_epoch;
+    c->gen = ck->chunk_gen_clock;
+    c->tile_type = w->tile_type;
+    c->left = r->x0;
+    c->top = r->y0;
+    c->right = r->x1;
+    c->bottom = r->y1;
+    c->max_tiles_x = sim->world.max_tiles_x;
+    c->world_surface = sim->world.world_surface;
+    c->rock_layer = sim->world.rock_layer;
+    c->banner_tiles = banner_tiles;
+    c->water_candle = water;
+    c->peace_candle = peace;
+    c->shadow_candle = shadow;
+    memcpy(c->liquid_counts, sm->liquid_counts, sizeof(c->liquid_counts));
+    memcpy(c->tile_counts, sm->tile_counts, sizeof(c->tile_counts));
+    c->valid = 1;
+}
+
 static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                            tr_biome_scene_t *sc)
 {
@@ -213,6 +462,12 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     int32_t liquid_cap;
     int32_t banner_cap;
     tr_tick_scene_metrics_t *sm;
+    const tr_world_t *w;
+    const tr_tile_state_t *t_state;
+    const uint16_t *t_type;
+    const tr_liquid_t *t_liquid;
+    scene_rect_t rect;
+    int32_t banner_tiles = 0;
 
     memset(sc, 0, sizeof(*sc));
     sm = &sim->world.scene_metrics;
@@ -245,20 +500,47 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     right = clamp_i32(right, 0, max_x);
     bottom = clamp_i32(bottom, 0, max_y);
 
+    /* tile_read per tile, hoisted: the same tiles in the same order, with
+     * the world pointers checked once and out-of-world tiles skipped by
+     * the loop bounds. */
+    w = &sim->ck->world;
+    if (!w->tile_type || !w->wall_type || !w->state)
+        right = left;
+    if (right > w->width)
+        right = w->width;
+    if (bottom > w->height)
+        bottom = w->height;
+    t_state = w->state;
+    t_type = w->tile_type;
+    t_liquid = w->liquid;
+    rect.x0 = left;
+    rect.y0 = top;
+    rect.x1 = right;
+    rect.y1 = bottom;
+    if (sim->scene_scan_cache) {
+        if (scene_cache_serve(sim, w, sm, sc, &rect, &water_c, &peace_c,
+                              &shadow_c))
+            goto scanned;
+        sim->scene_cache.valid = 0;
+    }
     for (i = left; i < right; i++) {
+        size_t col = (size_t)i * (size_t)w->height;
+        /* Columns repeat tile types; cache the desert-sand lookup. */
+        int32_t last_type = -1;
+        int last_desert = 0;
         for (j = top; j < bottom; j++) {
-            uint16_t type = 0;
-            uint16_t wall = 0;
-            int active = 0;
-            int16_t frame_x = 0;
-            int16_t frame_y = 0;
-            uint8_t liq_amt = 0;
-            uint8_t liq_type = 0;
+            size_t id = col + (size_t)j;
+            uint16_t type;
+            int16_t frame_x;
+            int16_t frame_y;
 
-            if (tile_read(sim, i, j, &type, &wall, &active, &frame_x, &frame_y,
-                          &liq_amt, &liq_type) != 0)
-                continue;
-            if (!active) {
+            if (!(t_state[id].bits & TR_STATE_ACTIVE)) {
+                uint8_t liq_amt = 0;
+                uint8_t liq_type = 0;
+                if (t_liquid) {
+                    liq_amt = t_liquid[id].amount;
+                    liq_type = (uint8_t)(t_liquid[id].flags & TR_LIQUID_TYPE_MASK);
+                }
                 if (liq_amt > 0) {
                     if (liq_type >= liquid_cap) {
                         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -271,14 +553,22 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                 }
                 continue;
             }
+            type = t_type[id];
+            if ((int32_t)type != last_type) {
+                last_type = (int32_t)type;
+                last_desert = tr_tile_sets_is_desert_biome_sand(last_type);
+            }
             /* SceneMetrics.cs:164: skip desert-biome sand in ocean depths. */
-            if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type)
-                  && ocean_depths(sim, i, j))) {
+            if (!(last_desert && ocean_depths(sim, i, j))) {
                 if ((int32_t)type < tile_cap)
                     sm->tile_counts[type]++;
                 if ((int32_t)type < TR_TILE_SETS_COUNT)
                     sc->tile_counts[type]++;
             }
+            if (type != 49 && type != 372 && type != 646 && type != 91)
+                continue;
+            frame_x = t_state[id].frame_x;
+            frame_y = t_state[id].frame_y;
             if (type == 49 && frame_x < 18)
                 water_c++;
             if (type == 372 && frame_x < 18)
@@ -287,6 +577,7 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                 shadow_c++;
             if (type == 91 && (frame_x >= 396 || frame_y >= 54)) {
                 int32_t num4;
+                banner_tiles++;
                 int32_t num5;
                 int32_t num6;
                 num4 = frame_x / 18 - 21;
@@ -309,6 +600,10 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         }
     }
 
+    if (sim->scene_scan_cache)
+        scene_cache_store(sim, w, sm, &rect, water_c, peace_c, shadow_c,
+                          banner_tiles);
+scanned:
     sc->water_candle = water_c;
     sc->peace_candle = peace_c;
     sc->shadow_candle = shadow_c;

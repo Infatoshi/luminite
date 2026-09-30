@@ -139,9 +139,24 @@ void tr_wg_rng_scope_pop(void)
         g_scope_n--;
 }
 
-static void record_call(tr_rng_stream_t *s, uint32_t site, uint8_t op,
-                        int32_t arg0, int32_t arg1, int32_t result_i32,
-                        uint64_t result_bits, uint64_t draws)
+static __attribute__((noinline)) void record_call_slow(
+    tr_rng_stream_t *s, uint32_t site, uint8_t op, int32_t arg0, int32_t arg1,
+    int32_t result_i32, uint64_t result_bits, uint64_t draws);
+
+/* Unverified streams with no detail log record nothing; keep that check
+ * inline in every draw. */
+static inline void record_call(tr_rng_stream_t *s, uint32_t site, uint8_t op,
+                               int32_t arg0, int32_t arg1, int32_t result_i32,
+                               uint64_t result_bits, uint64_t draws)
+{
+    if (!s->verify && g_detail_inited && !g_detail_on)
+        return;
+    record_call_slow(s, site, op, arg0, arg1, result_i32, result_bits, draws);
+}
+
+static void record_call_slow(tr_rng_stream_t *s, uint32_t site, uint8_t op,
+                             int32_t arg0, int32_t arg1, int32_t result_i32,
+                             uint64_t result_bits, uint64_t draws)
 {
     detail_init();
     write_detail(s, op, arg0, arg1, result_i32, result_bits, draws);
@@ -279,7 +294,7 @@ int tr_rng_stream_set_blocks(tr_rng_stream_t *s, tr_rng_block_t *buf, size_t cap
 
 int32_t tr_rng_next(tr_rng_stream_t *s, uint32_t site)
 {
-    int32_t r = tr_urand_next(&s->u);
+    int32_t r = tr_random_sample_fast(&s->u.r);
     s->draw_count++;
     record_call(s, site, (uint8_t)TR_RNG_OP_NEXT, 0, 0, r, (uint64_t)(uint32_t)r,
                 1u);
@@ -288,7 +303,7 @@ int32_t tr_rng_next(tr_rng_stream_t *s, uint32_t site)
 
 int32_t tr_rng_next_max(tr_rng_stream_t *s, int32_t max_exclusive, uint32_t site)
 {
-    int32_t r = tr_urand_next_max(&s->u, max_exclusive);
+    int32_t r = tr_random_next_max_fast(&s->u.r, max_exclusive);
     s->draw_count++;
     record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_MAX, max_exclusive, 0, r,
                 (uint64_t)(uint32_t)r, 1u);
@@ -301,7 +316,7 @@ int32_t tr_rng_next_range(tr_rng_stream_t *s, int32_t min_inclusive,
     uint64_t draws = ((int64_t)max_exclusive - (int64_t)min_inclusive > INT32_MAX)
                          ? 2u
                          : 1u;
-    int32_t r = tr_urand_next_range(&s->u, min_inclusive, max_exclusive);
+    int32_t r = tr_random_next_range_fast(&s->u.r, min_inclusive, max_exclusive);
     s->draw_count += draws;
     record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_RANGE, min_inclusive,
                 max_exclusive, r, (uint64_t)(uint32_t)r, draws);
@@ -310,7 +325,7 @@ int32_t tr_rng_next_range(tr_rng_stream_t *s, int32_t min_inclusive,
 
 double tr_rng_next_double(tr_rng_stream_t *s, uint32_t site)
 {
-    double r = tr_urand_next_double(&s->u);
+    double r = tr_random_next_double_fast(&s->u.r);
     s->draw_count++;
     record_call(s, site, (uint8_t)TR_RNG_OP_NEXT_DOUBLE, 0, 0, 0, f64_bits(r),
                 1u);

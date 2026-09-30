@@ -138,16 +138,25 @@ static int count_tiles(tr_tick_sim_t *sim, int32_t x)
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char *name)
+/* *hint remembers the last index; it is checked by name before use, so a
+ * different checkpoint only costs the full search once. */
+static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char *name,
+                                       int32_t *hint)
 {
     tr_ck_section_t *sec;
     int32_t i;
     if (!sim || !sim->ck || !name) return NULL;
     if (sec_i < 0 || sec_i >= TR_TICK_BIN_SECTION_COUNT) return NULL;
     sec = &sim->ck->bin_section[sec_i];
+    i = *hint;
+    if (i >= 0 && i < sec->field_count && sec->fields[i].name
+        && strcmp(sec->fields[i].name, name) == 0)
+        return &sec->fields[i].value;
     for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0) {
+            *hint = i;
             return &sec->fields[i].value;
+        }
     }
     return NULL;
 }
@@ -159,7 +168,10 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     tr_ck_value_t *byid;
     int32_t i, n = 0;
     int32_t cap;
-    pb = wu_section_field(sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox");
+    static int32_t pb_hint = -1;
+    static int32_t byid_hint = -1;
+    pb = wu_section_field(sim, 0, "Terraria.GameContent.Tile_Entities.TELogicSensor.playerBox",
+                          &pb_hint);
     if (!pb || pb->kind != TR_CK_KIND_DICT)
         return WU_UNIMP(sim, 52999, "TELogicSensor.playerBox missing");
     if (sim->world.tile_entities_te_logic_sensor_marked_ids_for_removal != 0)
@@ -189,7 +201,7 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
     pb->u.dict.keys = s_logic_pb_keys;
     pb->u.dict.vals = s_logic_pb_vals;
     sim->world.tile_entities_te_logic_sensor_player_box_filled = 1;
-    byid = wu_section_field(sim, 3, "Terraria.DataStructures.TileEntity.ByID");
+    byid = wu_section_field(sim, 3, "Terraria.DataStructures.TileEntity.ByID", &byid_hint);
     if (byid && byid->kind == TR_CK_KIND_DICT && byid->n != 0)
         return WU_UNIMP(sim, 53000, "TileEntity.ByID n=%d", byid->n);
     if (byid && byid->kind == TR_CK_KIND_LIST && byid->n != 0)

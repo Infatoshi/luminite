@@ -15,10 +15,31 @@
 #ifndef TERRARIA_NUMERIC_H
 #define TERRARIA_NUMERIC_H
 
+#include <math.h>
 #include <stdint.h>
 
-int32_t tr_f32_to_i32(float x);
-int32_t tr_f64_to_i32(double x);
+#if defined(__FAST_MATH__)
+#error "tr_f32_to_i32 / tr_f64_to_i32 need IEEE-754 NaN comparisons; do not use fast math"
+#endif
+
+/* Inline: the tick calls these on every float-to-int site. */
+static inline int32_t tr_f32_to_i32(float x)
+{
+    /* Host cast only inside [-2^31, 2^31). NaN fails both comparisons. */
+    if (isnan(x) || x >= 2147483648.0f || x < -2147483648.0f) {
+        return INT32_MIN;
+    }
+    return (int32_t)x;
+}
+
+static inline int32_t tr_f64_to_i32(double x)
+{
+    /* Host cast only inside [-2^31, 2^31). NaN fails both comparisons. */
+    if (isnan(x) || x >= 2147483648.0 || x < -2147483648.0) {
+        return INT32_MIN;
+    }
+    return (int32_t)x;
+}
 
 /* C# conv.i2 keeps the low 16 bits. This helper avoids an
  * implementation-defined out-of-range C cast. */

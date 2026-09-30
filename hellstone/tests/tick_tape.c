@@ -6,7 +6,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <signal.h>
+#include <linux/perf_event.h>
+#include <sys/ioctl.h>
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -33,6 +36,9 @@ typedef struct {
     int32_t ticks;
     int32_t dump_tick;
     int have_ticks;
+    int bench;
+    int workers;
+    int scene_cache_off;
     double budget_s;
 } tape_cfg;
 
@@ -56,6 +62,61 @@ typedef struct {
 static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
+}
+
+/* bench = 2: user-space instructions retired by the tick loop, a
+ * load-independent cost. -1 when perf events are unavailable. */
+/* _POSIX_C_SOURCE hides the glibc prototype. */
+extern long syscall(long number, ...);
+
+static int insn_counter_open(unsigned long long config)
+{
+    struct perf_event_attr pe;
+    memset(&pe, 0, sizeof(pe));
+    pe.type = PERF_TYPE_HARDWARE;
+    pe.size = sizeof(pe);
+    pe.config = config;
+    pe.disabled = 1;
+    pe.exclude_kernel = 1;
+    pe.exclude_hv = 1;
+    return (int)syscall(SYS_perf_event_open, &pe, 0, -1, -1, 0);
+}
+
+static long long insn_counter_read(int fd)
+{
+    long long v = -1;
+    if (fd < 0 || read(fd, &v, sizeof(v)) != (ssize_t)sizeof(v))
+        return -1;
+    return v;
+}
+
+/* TICK_TAPE_PERF_CTL=<fifo>: send perf record --control "enable" and
+ * "disable" around the tick loop so a profile holds only simulation. */
+static void perf_ctl(const char *cmd)
+{
+    const char *path = getenv("TICK_TAPE_PERF_CTL");
+    FILE *f;
+    if (!path || !path[0])
+        return;
+    f = fopen(path, "w");
+    if (!f)
+        return;
+    fputs(cmd, f);
+    fclose(f);
+}
+
+/* Worker processes (workers = K) report their sim ticks/s here: a
+ * positive rate on PASS, -1 on failure. */
+static int g_worker_fd = -1;
+
+static void worker_report(double rate)
+{
+    if (g_worker_fd >= 0) {
+        ssize_t n = write(g_worker_fd, &rate, sizeof(rate));
+        (void)n;
+        close(g_worker_fd);
+        g_worker_fd = -1;
+    }
 }
 
 static int fail_cfg(FILE *err, const char *msg, const char *detail)
@@ -100,6 +161,34 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 1)
             return fail_cfg(err, "dump_tick must be a positive integer", value);
         c->dump_tick = (int32_t)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "bench") == 0) {
+        /* bench = 1: check RNG draws and state every tick but the full
+         * state digest only on the last tick; report simulation-only
+         * ticks per second. bench = 2 skips that digest too, for
+         * profilers only: its result is not a parity check. */
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0
+            && strcmp(value, "2") != 0)
+            return fail_cfg(err, "bench must be 0, 1 or 2", value);
+        c->bench = value[0] - '0';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "workers") == 0) {
+        /* workers = K (bench only): load once, fork K copy-on-write
+         * replays, report their summed and wall-clock throughput. */
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 1 || v > 256)
+            return fail_cfg(err, "workers must be 1..256", value);
+        c->workers = (int)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "scene_cache") == 0) {
+        /* scene_cache = 0: rescan SceneMetrics every tick (A/B check). */
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "scene_cache must be 0 or 1", value);
+        c->scene_cache_off = value[0] == '0';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "dump_dir") == 0) {
@@ -1220,6 +1309,13 @@ int main(int argc, char **argv)
     double elapsed;
     uint64_t draws_before;
     int32_t slot;
+    double sim_s = 0.0;
+    double load_s = 0.0;
+    double tick_t0;
+    int insn_fd = -1;
+    int cyc_fd = -1;
+    long long insn = -1;
+    long long cyc = -1;
 
     cfg_init(&cfg);
     rc = parse_args(&cfg, argc, argv, stderr);
@@ -1306,6 +1402,7 @@ int main(int argc, char **argv)
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
     }
+    sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;
@@ -1363,6 +1460,74 @@ int main(int argc, char **argv)
         }
     }
 
+    load_s = wall_seconds() - t0;
+    if (cfg.bench && cfg.workers > 1) {
+        int pfd[2];
+        int k;
+        int ok = 0;
+        int started = 0;
+        double sum = 0.0;
+        double w0;
+        double wall;
+        fflush(stdout);
+        fflush(stderr);
+        if (pipe(pfd) != 0) {
+            fprintf(stderr, "FAIL workers pipe\n");
+            goto fail;
+        }
+        w0 = wall_seconds();
+        for (k = 0; k < cfg.workers; k++) {
+            pid_t pid = fork();
+            if (pid < 0)
+                break;
+            if (pid == 0) {
+                close(pfd[0]);
+                g_worker_fd = pfd[1];
+                goto worker;
+            }
+            started++;
+        }
+        close(pfd[1]);
+        for (;;) {
+            double r;
+            ssize_t n = read(pfd[0], &r, sizeof(r));
+            if (n != (ssize_t)sizeof(r))
+                break;
+            if (r > 0.0) {
+                ok++;
+                sum += r;
+            }
+        }
+        close(pfd[0]);
+        for (k = 0; k < started; k++)
+            (void)wait(NULL);
+        wall = wall_seconds() - w0;
+        printf("MULTI tape=%s workers=%d passed=%d ticks_each=%d "
+               "sum_sim_ticks_per_second=%.1f wall_s=%.4f "
+               "wall_ticks_per_second=%.1f\n",
+               cfg.tape_dir, cfg.workers, ok, (int)run_ticks, sum, wall,
+               wall > 0.0 ? (double)ok * (double)run_ticks / wall : 0.0);
+        tr_tick_checkpoint_release(&ck);
+        free(mem);
+        free(sim);
+        free(actions);
+        free(meta.recs);
+        return ok == cfg.workers ? TR_TICK_TAPE_OK : TR_TICK_TAPE_FAIL;
+    }
+worker:
+    perf_ctl("enable\n");
+    if (cfg.bench == 2) {
+        insn_fd = insn_counter_open(PERF_COUNT_HW_INSTRUCTIONS);
+        cyc_fd = insn_counter_open(PERF_COUNT_HW_CPU_CYCLES);
+        if (insn_fd >= 0) {
+            ioctl(insn_fd, PERF_EVENT_IOC_RESET, 0);
+            ioctl(insn_fd, PERF_EVENT_IOC_ENABLE, 0);
+        }
+        if (cyc_fd >= 0) {
+            ioctl(cyc_fd, PERF_EVENT_IOC_RESET, 0);
+            ioctl(cyc_fd, PERF_EVENT_IOC_ENABLE, 0);
+        }
+    }
     for (t = 0; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];
         uint64_t draws;
@@ -1371,6 +1536,7 @@ int main(int argc, char **argv)
         int32_t tick_number = t + 1;
 
         draws_before = sim->main_rand.draw_count;
+        tick_t0 = wall_seconds();
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &actions[t]);
         tprof_end(TPROF_APPLY);
@@ -1401,6 +1567,7 @@ int main(int argc, char **argv)
         sim->world.net_mode = 0;
         sim->world.game_menu = 0;
         sim->world.my_player = 0;
+        sim_s += wall_seconds() - tick_t0;
 
         draws = sim->main_rand.draw_count - draws_before;
         state = tr_rng_state_digest(&sim->main_rand);
@@ -1490,9 +1657,11 @@ int main(int argc, char **argv)
             }
         }
         if (rec->digest[0]
-            && (meta.digest_every <= 0
-                || tick_number % meta.digest_every == 0
-                || tick_number == meta.ticks)) {
+            && cfg.bench != 2
+            && (cfg.bench ? tick_number == run_ticks
+                          : (meta.digest_every <= 0
+                             || tick_number % meta.digest_every == 0
+                             || tick_number == meta.ticks))) {
             tprof_begin(TPROF_STORE);
             rc = tr_tick_sim_store(sim, &ck);
             tprof_end(TPROF_STORE);
@@ -1607,6 +1776,49 @@ int main(int argc, char **argv)
         free(meta.recs);
         return TR_TICK_TAPE_FAIL;
     }
+    perf_ctl("disable\n");
+    if (cfg.bench == 2) {
+        if (insn_fd >= 0) {
+            ioctl(insn_fd, PERF_EVENT_IOC_DISABLE, 0);
+            insn = insn_counter_read(insn_fd);
+            close(insn_fd);
+        }
+        if (cyc_fd >= 0) {
+            ioctl(cyc_fd, PERF_EVENT_IOC_DISABLE, 0);
+            cyc = insn_counter_read(cyc_fd);
+            close(cyc_fd);
+        }
+        printf("BENCH-UNVERIFIED tape=%s ticks=%d sim_s=%.4f "
+               "sim_ticks_per_second=%.1f us_per_tick=%.2f "
+               "insn_per_tick=%lld cycles_per_tick=%lld\n",
+               cfg.tape_dir, (int)run_ticks, sim_s,
+               sim_s > 0.0 ? (double)run_ticks / sim_s : 0.0,
+               1e6 * sim_s / (double)run_ticks,
+               insn >= 0 ? insn / (long long)run_ticks : -1LL,
+               cyc >= 0 ? cyc / (long long)run_ticks : -1LL);
+        tr_tick_checkpoint_release(&ck);
+        free(mem);
+        free(sim);
+        free(actions);
+        free(meta.recs);
+        return TR_TICK_TAPE_OK;
+    }
+    if (cfg.bench) {
+        if (!meta.recs[run_ticks - 1].digest[0]) {
+            fprintf(stderr, "FAIL bench last tick %d has no oracle digest\n",
+                    (int)run_ticks);
+            goto fail;
+        }
+        printf("BENCH tape=%s ticks=%d load_s=%.4f sim_s=%.4f "
+               "sim_ticks_per_second=%.1f us_per_tick=%.2f wall_s=%.4f "
+               "arena_mb=%.1f sim_mb=%.1f\n",
+               cfg.tape_dir, (int)run_ticks, load_s, sim_s,
+               sim_s > 0.0 ? (double)run_ticks / sim_s : 0.0,
+               1e6 * sim_s / (double)run_ticks, elapsed,
+               (double)arena.used / 1048576.0,
+               (double)sizeof(*sim) / 1048576.0);
+        worker_report(sim_s > 0.0 ? (double)run_ticks / sim_s : 0.0);
+    }
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
@@ -1629,6 +1841,7 @@ fail:
         }
         g_col_njobs = 0;
     }
+    worker_report(-1.0);
     elapsed = wall_seconds() - t0;
     fprintf(stderr, "tape_wall_s=%.4f\n", elapsed);
     tr_tick_checkpoint_release(&ck);

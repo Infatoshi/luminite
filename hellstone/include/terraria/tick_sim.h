@@ -35,6 +35,31 @@ enum {
     TR_TICK_CS_MAX_GORE = 600
 };
 
+/* SceneMetrics scan reuse (player/biomes.c). Used only when the caller
+ * sets scene_scan_cache; valid while the checkpoint epoch matches and no
+ * chunk under the scanned rectangles has a newer write generation. */
+typedef struct {
+    int valid;
+    uint64_t ck_epoch;
+    uint64_t gen;
+    const uint16_t *tile_type;
+    int32_t left;
+    int32_t top;
+    int32_t right;
+    int32_t bottom;
+    int32_t max_tiles_x;
+    double world_surface;
+    double rock_layer;
+    int32_t banner_tiles;
+    int32_t water_candle;
+    int32_t peace_candle;
+    int32_t shadow_candle;
+    int32_t liquid_counts[sizeof(((tr_tick_scene_metrics_t *)0)->liquid_counts)
+                          / sizeof(int32_t)];
+    int32_t tile_counts[sizeof(((tr_tick_scene_metrics_t *)0)->tile_counts)
+                        / sizeof(int32_t)];
+} tr_tick_scene_cache_t;
+
 typedef struct tr_tick_sim {
     tr_tick_checkpoint_t *ck;
     tr_tick_world_t world;
@@ -83,6 +108,10 @@ typedef struct tr_tick_sim {
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
     int world_proj_id_fp_ready;
+    /* 1 to reuse the SceneMetrics scan across ticks (tape and env
+     * runners). Lane tests leave it 0 and scan every call. */
+    int scene_scan_cache;
+    tr_tick_scene_cache_t scene_cache;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

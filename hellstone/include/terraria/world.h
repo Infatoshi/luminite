@@ -75,7 +75,11 @@ void tr_world_free(tr_world_t *w);
 /* Zero every tile array. */
 void tr_world_clear(tr_world_t *w);
 
-size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y);
+/* Column-major tile index. Inline: every tile access goes through it. */
+static inline size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (size_t)y + (size_t)x * (size_t)w->height;
+}
 
 void tr_tile_encode(const tr_world_t *w, size_t id, uint8_t out[TR_TILE_RECORD_BYTES]);
 void tr_tile_decode(tr_world_t *w, size_t id, const uint8_t in[TR_TILE_RECORD_BYTES]);

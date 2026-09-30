@@ -154,6 +154,8 @@ size_t tr_tick_entity_index(int32_t slot, int32_t count)
     return (size_t)slot * (size_t)TR_TICK_ENV_CAPACITY;
 }
 
+static uint64_t s_chunk_gen_epoch;
+
 void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
 {
     int32_t cx;
@@ -175,6 +177,8 @@ void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y)
     idx = cx * ck->chunk_count_y + cy;
     if (idx < 0 || idx >= ck->chunk_count)
         return;
+    if (ck->chunk_gen)
+        ck->chunk_gen[idx] = ++ck->chunk_gen_clock;
     if (!ck->chunk_dirty[idx]) {
         ck->chunk_dirty[idx] = 1;
         ck->chunk_dirty_any = 1;
@@ -2256,6 +2260,14 @@ static int load_tiles(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         return ctx->err_code;
     memset(ck->chunk_dirty, 0, (size_t)ck->chunk_count);
     ck->chunk_dirty_any = 0;
+    ck->chunk_gen = (uint64_t *)arena_alloc(ctx,
+                                            (size_t)ck->chunk_count * sizeof(uint64_t),
+                                            sizeof(uint64_t));
+    if (!ck->chunk_gen)
+        return ctx->err_code;
+    memset(ck->chunk_gen, 0, (size_t)ck->chunk_count * sizeof(uint64_t));
+    ck->chunk_gen_clock = 0;
+    ck->chunk_gen_epoch = ++s_chunk_gen_epoch;
     return TR_CK_OK;
 }
 

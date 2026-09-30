@@ -112,8 +112,25 @@ static void update_found_active_npcs(tr_tick_sim_t *sim)
 
 static int run_slots(tr_tick_sim_t *sim, const char *phase, int32_t limit)
 {
+    const tr_tick_phase_info_t *info = NULL;
+    int32_t resolved = TR_TICK_SLOT_NONE;
     int32_t i;
     int rc;
+    /* Resolve the name once. A slot-required phase with a function and
+     * limit within its slot range calls the same entry with slot i that
+     * tr_tick_phase_run(sim, phase, i) resolves; anything else keeps the
+     * per-slot path and its error reporting. */
+    if (tr_tick_phase_resolve(phase, 0, &info, &resolved) == TR_TICK_OK
+        && info->slot_mode == TR_TICK_SLOT_REQUIRED
+        && info->impl != TR_TICK_PHASE_STUB && info->fn != NULL
+        && limit <= info->slot_limit) {
+        for (i = 0; i < limit; i++) {
+            rc = info->fn(sim, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     for (i = 0; i < limit; i++) {
         rc = tr_tick_phase_run(sim, phase, i);
         if (rc != TR_TICK_OK)
@@ -279,14 +296,21 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     /* NPC.RevengeManager.Update CoinLossRevengeSystem.cs:321. Markers stay
      * unbound; _gameTime is packed on world_globals. */
     if (sim->ck) {
+        /* Remembered index, checked by name before use. */
+        static int32_t fi_hint = -1;
         tr_ck_section_t *sec = &sim->ck->bin_section[0];
-        int32_t fi;
-        for (fi = 0; fi < sec->field_count; fi++) {
+        int32_t fi = 0;
+        if (fi_hint >= 0 && fi_hint < sec->field_count
+            && sec->fields[fi_hint].name
+            && strcmp(sec->fields[fi_hint].name, "NPC.RevengeManager") == 0)
+            fi = fi_hint;
+        for (; fi < sec->field_count; fi++) {
             tr_ck_value_t *obj;
             int32_t gi;
             if (!sec->fields[fi].name
                 || strcmp(sec->fields[fi].name, "NPC.RevengeManager") != 0)
                 continue;
+            fi_hint = fi;
             obj = &sec->fields[fi].value;
             if (obj->kind != TR_CK_KIND_OBJECT)
                 break;

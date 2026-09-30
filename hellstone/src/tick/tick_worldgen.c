@@ -140,7 +140,9 @@ static void copy_liquids_in(tr_tick_sim_t *sim)
         s_wg.num_liquid_buffer = 0;
     if (s_wg.num_liquid_buffer > TR_WG_LIQUID_BUFFER_CAP)
         s_wg.num_liquid_buffer = TR_WG_LIQUID_BUFFER_CAP;
-    memset(s_lbuf, 0, sizeof(s_lbuf));
+    /* Only [0, num_liquid_buffer) is read: AddBuffer writes slot num
+     * before counting it and the settle loop reads below the count. The
+     * 400 KB clear per attach is not needed. */
     for (i = 0; i < s_wg.num_liquid_buffer; i++) {
         tr_ck_value_t *obj = wu_lbuf_obj(sim, i);
         s_lbuf[i].x = wu_liq_field(obj, TR_WU_BUF_X);

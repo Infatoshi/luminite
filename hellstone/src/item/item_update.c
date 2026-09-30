@@ -475,6 +475,8 @@ enum { TR_ITEM_EDGE_CAP = 64 };
 
 static tr_ck_value_t g_edge_pts[TR_ITEM_EDGE_CAP];
 
+static int32_t s_conveyor_hint = -1;
+
 static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
 {
     tr_ck_section_t *sec;
@@ -482,10 +484,17 @@ static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
     if (!sim->ck)
         return NULL;
     sec = &sim->ck->bin_section[0];
+    /* Remembered index, checked by name before use. */
+    i = s_conveyor_hint;
+    if (i >= 0 && i < sec->field_count && sec->fields[i].name
+        && strcmp(sec->fields[i].name, "Terraria.Collision._cacheForConveyorBelts") == 0)
+        return &sec->fields[i].value;
     for (i = 0; i < sec->field_count; i++) {
         if (sec->fields[i].name
-            && strcmp(sec->fields[i].name, "Terraria.Collision._cacheForConveyorBelts") == 0)
+            && strcmp(sec->fields[i].name, "Terraria.Collision._cacheForConveyorBelts") == 0) {
+            s_conveyor_hint = i;
             return &sec->fields[i].value;
+        }
     }
     return NULL;
 }

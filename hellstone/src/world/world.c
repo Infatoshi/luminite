@@ -72,10 +72,6 @@ void tr_world_clear(tr_world_t *w) {
     memset(w->state, 0, n * sizeof(*w->state));
 }
 
-size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y) {
-    return (size_t)y + (size_t)x * (size_t)w->height;
-}
-
 static void wr_u16le(uint8_t *p, uint16_t v) {
     p[0] = (uint8_t)(v & 0xffu);
     p[1] = (uint8_t)((v >> 8) & 0xffu);

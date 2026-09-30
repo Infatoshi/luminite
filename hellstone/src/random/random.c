@@ -3,7 +3,6 @@
 #define MBIG  2147483647  // Int32.MaxValue
 #define MSEED 161803398   // golden ratio scaled
 
-static int32_t internal_sample(tr_random_t *r);
 
 /* C# int subtraction is unchecked two's-complement wrap. */
 static int32_t wrap_sub(int32_t a, int32_t b) {
@@ -38,45 +37,19 @@ void tr_random_init(tr_random_t *r, int32_t seed) {
     r->inextp = 21;
 }
 
-static int32_t internal_sample(tr_random_t *r) {
-    int32_t loc_inext  = r->inext  + 1; if (loc_inext  >= 56) loc_inext  = 1;
-    int32_t loc_inextp = r->inextp + 1; if (loc_inextp >= 56) loc_inextp = 1;
-
-    int32_t ret = wrap_sub(r->seed_array[loc_inext], r->seed_array[loc_inextp]);
-    if (ret == MBIG) ret--;
-    if (ret <  0)    ret += MBIG;
-
-    r->seed_array[loc_inext] = ret;
-    r->inext  = loc_inext;
-    r->inextp = loc_inextp;
-    return ret;
-}
-
 int32_t tr_random_next(tr_random_t *r) {
-    return internal_sample(r);
+    return tr_random_sample_fast(r);
 }
 
 double tr_random_next_double(tr_random_t *r) {
-    return internal_sample(r) * (1.0 / MBIG);
+    return tr_random_next_double_fast(r);
 }
 
 int32_t tr_random_next_max(tr_random_t *r, int32_t max_exclusive) {
-    return (int32_t)(tr_random_next_double(r) * max_exclusive);
-}
-
-/* UnifiedRandom.GetSampleForLargeRange: two InternalSample draws. */
-static double get_sample_for_large_range(tr_random_t *r) {
-    int32_t num = internal_sample(r);
-    if (internal_sample(r) % 2 == 0)
-        num = -num;
-    return ((double)num + 2147483646.0) / 4294967293.0;
+    return tr_random_next_max_fast(r, max_exclusive);
 }
 
 /* min_inclusive <= max_exclusive. min == max still consumes one sample. */
 int32_t tr_random_next_range(tr_random_t *r, int32_t min_inclusive, int32_t max_exclusive) {
-    int64_t range = (int64_t)max_exclusive - (int64_t)min_inclusive;
-    if (range <= (int64_t)INT32_MAX)
-        return (int32_t)((int64_t)(tr_random_next_double(r) * (double)range)) + min_inclusive;
-    return (int32_t)((int64_t)(get_sample_for_large_range(r) * (double)range) +
-                     (int64_t)min_inclusive);
+    return tr_random_next_range_fast(r, min_inclusive, max_exclusive);
 }

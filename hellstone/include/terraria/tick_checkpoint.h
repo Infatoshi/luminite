@@ -171,6 +171,13 @@ typedef struct tr_tick_checkpoint {
     uint8_t *chunk_digest_cat;
     uint8_t *chunk_dirty;
     int32_t chunk_dirty_any;
+    /* Per-chunk write generation: tr_tick_mark_tile_dirty stamps
+     * ++chunk_gen_clock. Never cleared, so a reader can tell whether a
+     * region changed since it last looked. chunk_gen_epoch is unique per
+     * load. */
+    uint64_t *chunk_gen;
+    uint64_t chunk_gen_clock;
+    uint64_t chunk_gen_epoch;
     /* Retained packed collections.bin. Tape digest ticks splice dirty
      * entity slots into this buffer and SHA-256 it directly. */
     uint8_t *pack_retain;
