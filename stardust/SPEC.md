@@ -29,3 +29,17 @@ contract so early hellstone decisions do not paint it into a corner.
 3. CUDA batched tick on anvil (sm_120), bitwise gate vs CPU.
 4. Native PPO. Archive baseline to beat: terra-rl M3, 3.0 kills/episode on
    the 4-slime cohort, but in the native sim at netherite-class throughput.
+
+## Interim prototype (2026-10-01)
+
+Before the shared core exists, `hellstone/tests/tick_env.c` (make
+`tick-env`) runs the verified CPU tick as a batched environment: one load,
+one forked process per env, a fork per episode reset, shared memory plus
+FIFOs to the trainer. `stardust/train/` is a PyTorch PPO prototype that
+drives it with the policy on the GPU. Both deviate from the contract above
+on purpose and are not its implementation: the trainer uses PyTorch, the
+env runs one CPU process per world, and its RL-mode options are outside
+the verified tick (player locomotion, which the headless oracle never
+runs; Journey tile-update rate 0; an arena with cuttable plants cleared
+and critters despawned). The native PPO in steps 2 to 4 stays the target;
+the prototype's numbers are the baseline it has to beat.

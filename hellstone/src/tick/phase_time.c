@@ -127,6 +127,8 @@ static int update_time_rate(tr_tick_sim_t *sim)
     if (sim->world.game_menu) num = 1;
     sim->world.day_rate = (double)num;
     sim->world.desired_world_tiles_update_rate = (double)num;
+    if (sim->tile_updates_frozen)
+        sim->world.desired_world_tiles_update_rate = 0.0;
     sim->world.desired_world_events_update_rate = (double)num;
     if (sim->world.game_menu)
         sim->world.world_event_updates = 1;

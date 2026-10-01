@@ -822,6 +822,16 @@ $(TICK_TAPE): tests/tick_tape.c $(TICK_DRIVER_STAMP) \
 	@mkdir -p $(OUT)
 	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_tape.c $(TICK_DRIVER_OBJS) $(LDLIBS)
 
+# Batched RL environment over the tick (stardust/train drives it).
+TICK_ENV := $(OUT)/tick_env
+$(TICK_ENV): tests/tick_env.c $(TICK_DRIVER_STAMP) \
+		include/terraria/tick_checkpoint.h include/terraria/tick_sim.h \
+		include/terraria/tick_driver.h $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@mkdir -p $(OUT)
+	$(CC) $(CFLAGS) $(TICK_INC) -o $@ tests/tick_env.c $(TICK_DRIVER_OBJS) $(LDLIBS)
+.PHONY: tick-env
+tick-env: $(TICK_ENV)
+
 TICK_TAPE_PROFILE := $(OUT)/tick_tape_profile
 TICK_TAPE_GPROF := $(OUT)/tick_tape_gprof
 

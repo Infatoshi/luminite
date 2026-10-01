@@ -112,6 +112,10 @@ typedef struct tr_tick_sim {
      * runners). Lane tests leave it 0 and scan every call. */
     int scene_scan_cache;
     tr_tick_scene_cache_t scene_cache;
+    /* 1 applies Journey mode's world tile update rate at 0
+     * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
+     * random tile updates. Off (0) on every verified path. */
+    int tile_updates_frozen;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

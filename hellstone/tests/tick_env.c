@@ -1,0 +1,1043 @@
+/* tick_env: a batched RL environment over the native tick.
+ *
+ * One process loads a format-3 checkpoint once (the tape-e0 scenario
+ * world by default) and applies the tape tick identity (pin_identity). It
+ * then forks one holder per environment slot. A holder
+ * never steps: it keeps the pristine state and forks an episode child,
+ * so a reset is a fork, not a 0.8 s reload. Children share the loaded
+ * memory copy-on-write.
+ *
+ * The trainer talks through one shared-memory file and pipes:
+ *   header (int32): magic, version, n_envs, obs_dim, info_dim, act_dim,
+ *                   frame_skip, max_steps, then byte offsets of the
+ *                   actions, seeds, obs, info, done, err and steps arrays.
+ *   per env: int32 action[TE_ACT], int32 seed, float obs[TE_OBS],
+ *            float info[TE_INFO], int32 done, int32 err, int32 steps.
+ * Each env has a command pipe ('S' step, 'R' reset). Every finished step
+ * or reset writes the env index (uint16) to the shared result pipe. After
+ * an episode ends (done set), the next 'S' starts a fresh episode: it
+ * reports the new episode's first observation and its action is ignored.
+ *
+ * Actions: move 0 none 1 left 2 right; jump 0/1; use 0/1; aim 0-7
+ * (direction, 3 tiles from the player's center) or 8 (the nearest
+ * monster's center); item 0-4 (hotbar slot). A monster is an active NPC
+ * that is not a town NPC, not friendly and not catchable (critters).
+ * Each action is held for frame_skip ticks. A tick that fails (an
+ * unported path returns UNIMPLEMENTED) ends the episode with err set.
+ * Rewards are computed by the trainer from info.
+ *
+ * RL-mode options (all outside the oracle-verified tick, see the comments
+ * at each): --locomotion 1 (default) moves the player, which the headless
+ * oracle never does; --tile-updates 0 freezes random tile growth (Journey
+ * world tile update rate 0); --arena 1 clears cuttable plants and
+ * despawns critters so play stays inside ported code; --frames DIR
+ * writes env 0's view as PPM frames.
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/mman.h>
+#include <sys/prctl.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "terraria/collision_tile.h"
+#include "terraria/tick_driver.h"
+
+enum {
+    TE_MAGIC = 0x4c4d4e45, /* "ENML" */
+    TE_VERSION = 1,
+    TE_ACT = 6,
+    TE_GRID_W = 21,
+    TE_GRID_H = 15,
+    TE_NPCS = 6,
+    TE_ITEMS = 4,
+    TE_OBS = 11 + TE_GRID_W * TE_GRID_H + TE_NPCS * 5 + TE_ITEMS * 3 + 3 + 5,
+    TE_INFO = 24,
+    TE_HEADER = 4096
+};
+
+#define TE_ARENA ((size_t)3 * 1024 * 1024 * 1024)
+
+typedef struct {
+    int32_t magic, version, n_envs, obs_dim, info_dim, act_dim, frame_skip,
+        max_steps;
+    int64_t off_actions, off_seeds, off_obs, off_info, off_done, off_err,
+        off_steps;
+} te_header;
+
+typedef struct {
+    char input[4096];
+    char shm[4096];
+    int32_t envs;
+    int32_t frame_skip;
+    int32_t max_steps;
+} te_cfg;
+
+static te_header *g_hdr;
+static int g_locomotion = 1;
+static int g_tile_updates = 1;
+static int g_arena = 0;
+static char g_frames[4096];
+static uint8_t *g_base;
+
+static int32_t *env_action(int i) { return (int32_t *)(g_base + g_hdr->off_actions) + (size_t)i * TE_ACT; }
+static int32_t *env_seed(int i) { return (int32_t *)(g_base + g_hdr->off_seeds) + i; }
+static float *env_obs(int i) { return (float *)(g_base + g_hdr->off_obs) + (size_t)i * TE_OBS; }
+static float *env_info(int i) { return (float *)(g_base + g_hdr->off_info) + (size_t)i * TE_INFO; }
+static int32_t *env_done(int i) { return (int32_t *)(g_base + g_hdr->off_done) + i; }
+static int32_t *env_err(int i) { return (int32_t *)(g_base + g_hdr->off_err) + i; }
+static int32_t *env_steps(int i) { return (int32_t *)(g_base + g_hdr->off_steps) + i; }
+
+static int parse_args(te_cfg *c, int argc, char **argv)
+{
+    int i;
+    memset(c, 0, sizeof(*c));
+    snprintf(c->input, sizeof(c->input), "%s",
+             "/home/infatoshi/dev/luminite/out/cs/tick/tape-e0-v1/scenario");
+    c->envs = 8;
+    c->frame_skip = 4;
+    c->max_steps = 2048;
+    for (i = 1; i + 1 < argc; i += 2) {
+        const char *k = argv[i];
+        const char *v = argv[i + 1];
+        if (strcmp(k, "--input") == 0)
+            snprintf(c->input, sizeof(c->input), "%s", v);
+        else if (strcmp(k, "--shm") == 0)
+            snprintf(c->shm, sizeof(c->shm), "%s", v);
+        else if (strcmp(k, "--envs") == 0)
+            c->envs = (int32_t)atoi(v);
+        else if (strcmp(k, "--frame-skip") == 0)
+            c->frame_skip = (int32_t)atoi(v);
+        else if (strcmp(k, "--max-steps") == 0)
+            c->max_steps = (int32_t)atoi(v);
+        else if (strcmp(k, "--locomotion") == 0)
+            g_locomotion = atoi(v);
+        else if (strcmp(k, "--tile-updates") == 0)
+            g_tile_updates = atoi(v);
+        else if (strcmp(k, "--arena") == 0)
+            g_arena = atoi(v);
+        else if (strcmp(k, "--frames") == 0)
+            snprintf(g_frames, sizeof(g_frames), "%s", v);
+        else {
+            fprintf(stderr, "unknown argument %s\n", k);
+            return 2;
+        }
+    }
+    if (!c->shm[0] || c->envs < 1 || c->envs > 512 || c->frame_skip < 1
+        || c->max_steps < 1) {
+        fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
+                        "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
+                        "[--tile-updates 0|1] [--arena 0|1] [--frames DIR]\n");
+        return 2;
+    }
+    return 0;
+}
+
+/* LuminiteTickTape.PinTickIdentity. The aimed-tape variant nulls
+ * _projectilesToInteractWith so Player.Update aborts at 21230 (an oracle
+ * harness artifact that also skips movement); the env runs the full
+ * Player.Update like the idle/walk/jump tapes and only sets
+ * releaseUseItem so the first swing can start. */
+static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
+{
+    int32_t pi;
+    int32_t fi;
+    sim->main_rand.verify = 0;
+    sim->gen_rand.verify = 0;
+    sim->main_rand.calls = NULL;
+    sim->gen_rand.calls = NULL;
+    sim->world.ded_serv = 1;
+    sim->world.net_mode = 0;
+    sim->world.game_menu = 0;
+    sim->world.my_player = 0;
+    sim->world.wave_quality = 0;
+    sim->world.use_heat_distortion = 0;
+    sim->world.use_storm_effects = 0;
+    sim->player_update_abort = 0;
+    for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++)
+        sim->players[pi].release_use_item = 1;
+    for (pi = 0; pi < ck->players.count; pi++) {
+        tr_ck_value_t *obj = &ck->players.objects[pi];
+        if (obj->kind != TR_CK_KIND_OBJECT)
+            continue;
+        for (fi = 0; fi < obj->n; fi++) {
+            if (!obj->u.object.names[fi])
+                continue;
+            if (strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL)
+                obj->u.object.fields[fi].b = 1;
+        }
+    }
+    sim->scene_scan_cache = 1;
+}
+
+static int is_monster(const tr_tick_npc_t *n)
+{
+    return n->active && !n->town_npc && !n->friendly && n->catch_item == 0
+        && n->life_max > 1;
+}
+
+
+/* --frames <dir>: env 0 writes a PPM of the tile window around the
+ * player after every step (evaluation videos). Same palette as tick_tape
+ * render=; monsters are outlined red, critters yellow, the player
+ * magenta. */
+enum { FR_W = 96, FR_H = 54, FR_SCALE = 6 };
+
+static void fr_tile_rgb(const tr_world_t *w, int32_t x, int32_t y, double surface,
+                        uint8_t rgb[3])
+{
+    static const struct { uint16_t t; uint8_t r, g, b; } pal[] = {
+        {0, 151, 107, 75}, {1, 128, 128, 128}, {2, 28, 216, 94},
+        {3, 27, 197, 109}, {5, 151, 107, 75}, {6, 140, 101, 80},
+        {7, 150, 67, 22}, {8, 185, 164, 23}, {9, 185, 194, 195},
+        {19, 191, 142, 111}, {22, 98, 95, 167}, {23, 141, 137, 223},
+        {25, 109, 90, 128}, {30, 170, 120, 84}, {37, 104, 86, 84},
+        {40, 146, 81, 68}, {53, 186, 168, 84}, {57, 68, 68, 76},
+        {59, 92, 68, 73}, {60, 143, 215, 29}, {70, 93, 127, 255},
+        {147, 211, 236, 241}, {161, 144, 195, 232}, {189, 223, 255, 255}
+    };
+    size_t id;
+    size_t k;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
+        rgb[0] = rgb[1] = rgb[2] = 0;
+        return;
+    }
+    id = tr_tile_id(w, x, y);
+    if (w->state[id].bits & TR_STATE_ACTIVE) {
+        uint16_t t = w->tile_type[id];
+        uint32_t h = (uint32_t)t * 2654435761u;
+        for (k = 0; k < sizeof(pal) / sizeof(pal[0]); k++) {
+            if (pal[k].t == t) {
+                rgb[0] = pal[k].r;
+                rgb[1] = pal[k].g;
+                rgb[2] = pal[k].b;
+                return;
+            }
+        }
+        rgb[0] = (uint8_t)(80 + (h >> 8) % 160);
+        rgb[1] = (uint8_t)(80 + (h >> 16) % 160);
+        rgb[2] = (uint8_t)(80 + (h >> 24) % 160);
+        return;
+    }
+    if (w->liquid && w->liquid[id].amount > 0) {
+        rgb[0] = 9; rgb[1] = 61; rgb[2] = 191;
+        return;
+    }
+    if (w->wall_type[id] != 0) {
+        rgb[0] = 52; rgb[1] = 44; rgb[2] = 38;
+        return;
+    }
+    if ((double)y < surface) {
+        rgb[0] = 132; rgb[1] = 170; rgb[2] = 248;
+    } else {
+        rgb[0] = 22; rgb[1] = 18; rgb[2] = 16;
+    }
+}
+
+static void fr_box(uint8_t *img, float px, float py, float pw, float ph, float ox,
+                   float oy, const uint8_t c[3])
+{
+    /* Outline a world-pixel rectangle; img is FR_W*FR_SCALE wide. */
+    int32_t W = FR_W * FR_SCALE;
+    int32_t H = FR_H * FR_SCALE;
+    float s = (float)FR_SCALE / 16.0f;
+    int32_t x0 = (int32_t)((px - ox) * s);
+    int32_t y0 = (int32_t)((py - oy) * s);
+    int32_t x1 = (int32_t)((px + pw - ox) * s);
+    int32_t y1 = (int32_t)((py + ph - oy) * s);
+    int32_t x;
+    int32_t y;
+    for (y = y0; y <= y1; y++) {
+        for (x = x0; x <= x1; x++) {
+            if (x < 0 || y < 0 || x >= W || y >= H)
+                continue;
+            if (x == x0 || x == x1 || y == y0 || y == y1 || x == x0 + 1
+                || x == x1 - 1 || y == y0 + 1 || y == y1 - 1)
+                memcpy(img + ((size_t)y * (size_t)W + (size_t)x) * 3, c, 3);
+        }
+    }
+}
+
+static void write_frame(const tr_tick_sim_t *sim, const char *dir, int32_t step)
+{
+    static const uint8_t red[3] = {235, 40, 40};
+    static const uint8_t yel[3] = {240, 220, 40};
+    static const uint8_t mag[3] = {255, 40, 200};
+    const tr_tick_player_t *p = &sim->players[0];
+    const tr_world_t *w = &sim->ck->world;
+    int32_t W = FR_W * FR_SCALE;
+    int32_t H = FR_H * FR_SCALE;
+    int32_t tx = (int32_t)((p->position.x + (float)p->width * 0.5f) / 16.0f) - FR_W / 2;
+    int32_t ty = (int32_t)((p->position.y + (float)p->height * 0.5f) / 16.0f) - FR_H / 2;
+    uint8_t *img = (uint8_t *)malloc((size_t)W * (size_t)H * 3);
+    char path[4300];
+    FILE *f;
+    int32_t x;
+    int32_t y;
+    int32_t i;
+    if (!img)
+        return;
+    for (y = 0; y < H; y++)
+        for (x = 0; x < W; x++)
+            fr_tile_rgb(w, tx + x / FR_SCALE, ty + y / FR_SCALE, sim->world.world_surface,
+                        img + ((size_t)y * (size_t)W + (size_t)x) * 3);
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        if (!n->active)
+            continue;
+        fr_box(img, n->position.x, n->position.y, (float)n->width, (float)n->height,
+               (float)tx * 16.0f, (float)ty * 16.0f, is_monster(n) ? red : yel);
+    }
+    fr_box(img, p->position.x, p->position.y, (float)p->width, (float)p->height,
+           (float)tx * 16.0f, (float)ty * 16.0f, mag);
+    snprintf(path, sizeof(path), "%s/f%05d.ppm", dir, (int)step);
+    f = fopen(path, "wb");
+    if (f) {
+        fprintf(f, "P6\n%d %d\n255\n", W, H);
+        fwrite(img, 1, (size_t)W * (size_t)H * 3, f);
+        fclose(f);
+    }
+    free(img);
+}
+
+
+/* RL locomotion. On the dedicated-server oracle Player.Update stops at
+ * ManageSpecialBiomeVisuals (an NRE swallowed by Main.ignoreErrors), so the
+ * verified tick never moves the local player. This step runs the movement
+ * core that Player.Update would reach next, ported from Player.cs and
+ * reduced to an unmounted player without wings or wind:
+ * HorizontalMovement (16687), JumpMovement (17368), gravity (22325) and
+ * DryCollision (19614) through the verified Collision.TileCollision and
+ * SlopeCollision, plus a one-tile step-up. It is NOT oracle-verified;
+ * everything else in the tick is the verified path. */
+static void rl_step_up(const tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t dir = p->velocity.x < 0.0f ? -1 : (p->velocity.x > 0.0f ? 1 : 0);
+    float nx;
+    int32_t tx;
+    int32_t ty;
+    int k;
+    if (dir == 0 || p->velocity.y < 0.0f)
+        return;
+    nx = p->position.x + p->velocity.x;
+    tx = (int32_t)((nx + (float)(p->width / 2) + (float)((p->width / 2 + 1) * dir)) / 16.0f);
+    ty = (int32_t)((p->position.y + (float)p->height - 1.0f) / 16.0f);
+    if (tx < 1 || ty < 4 || tx >= w->width - 1 || ty >= w->height - 1)
+        return;
+    {
+        size_t id = tr_tile_id(w, tx, ty);
+        uint16_t t = w->tile_type[id];
+        if (!(w->state[id].bits & TR_STATE_ACTIVE) || t >= 699
+            || !sim->world.tile_solid[t] || sim->world.tile_solid_top[t])
+            return;
+    }
+    for (k = 1; k <= 3; k++) {
+        size_t id = tr_tile_id(w, tx, ty - k);
+        uint16_t t = w->tile_type[id];
+        if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+            && !sim->world.tile_solid_top[t])
+            return;
+    }
+    {
+        float top = (float)(ty * 16);
+        float rise = p->position.y + (float)p->height - top;
+        if (rise > 0.0f && rise <= 16.1f) {
+            p->position.y = top - (float)p->height;
+            p->step_speed = rise < 9.0f ? 1.0f : 2.0f;
+        }
+    }
+}
+
+static void rl_locomotion(tr_tick_sim_t *sim)
+{
+    tr_tick_player_t *p = &sim->players[0];
+    tr_collision_ctx_t ctx;
+    float acc = p->run_acceleration > 0.0f ? p->run_acceleration : 0.08f;
+    float maxrun = p->max_run_speed > 0.0f ? p->max_run_speed : 3.0f;
+    float slow = p->run_slowdown > 0.0f ? p->run_slowdown : 0.2f;
+    float jspeed = sim->world.player_jump_speed > 0.0f ? sim->world.player_jump_speed : 5.01f;
+    float grav = sim->world.player_default_gravity > 0.0f ? sim->world.player_default_gravity : 0.4f;
+    float maxfall = 10.0f;
+    tr_vec2_t pos;
+    tr_vec2_t vel;
+    tr_vec4_t sl;
+
+    if (!p->active || p->dead)
+        return;
+    /* HorizontalMovement. */
+    if (p->control_left && p->velocity.x > -maxrun) {
+        if (p->velocity.x > slow)
+            p->velocity.x -= slow;
+        p->velocity.x -= acc;
+        if (p->item_animation == 0)
+            p->direction = -1;
+    } else if (p->control_right && p->velocity.x < maxrun) {
+        if (p->velocity.x < -slow)
+            p->velocity.x += slow;
+        p->velocity.x += acc;
+        if (p->item_animation == 0)
+            p->direction = 1;
+    } else if (p->velocity.y == 0.0f) {
+        if (p->velocity.x > slow)
+            p->velocity.x -= slow;
+        else if (p->velocity.x < -slow)
+            p->velocity.x += slow;
+        else
+            p->velocity.x = 0.0f;
+    } else {
+        if (p->velocity.x > slow * 0.5f)
+            p->velocity.x -= slow * 0.5f;
+        else if (p->velocity.x < -slow * 0.5f)
+            p->velocity.x += slow * 0.5f;
+        else
+            p->velocity.x = 0.0f;
+    }
+    /* JumpMovement (jumpHeight is the static default 15). */
+    if (p->control_jump) {
+        if (p->jump > 0) {
+            if (p->velocity.y == 0.0f) {
+                p->jump = 0;
+            } else {
+                p->velocity.y = -jspeed;
+                p->jump--;
+            }
+        } else if (p->velocity.y == 0.0f && p->release_jump) {
+            p->velocity.y = -jspeed;
+            p->jump = 15;
+        }
+        p->release_jump = 0;
+    } else {
+        p->jump = 0;
+        p->release_jump = 1;
+    }
+    /* Gravity. */
+    p->velocity.y += grav;
+    if (p->velocity.y > maxfall)
+        p->velocity.y = maxfall;
+    /* DryCollision. */
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = &sim->ck->world;
+    ctx.max_tiles_x = sim->world.max_tiles_x;
+    ctx.max_tiles_y = sim->world.max_tiles_y;
+    if (p->velocity.y >= grav && !p->control_down)
+        rl_step_up(sim, p);
+    pos.x = p->position.x;
+    pos.y = p->position.y;
+    vel.x = p->velocity.x;
+    vel.y = p->velocity.y;
+    vel = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height,
+                                      p->control_down ? 1 : 0, 0, 1);
+    if (ctx.up)
+        p->jump = 0;
+    sl = tr_collision_slope_collision(&ctx, pos, vel, p->width, p->height, grav, 0);
+    p->position.x = sl.x;
+    p->position.y = sl.y;
+    p->velocity.x = sl.z;
+    p->velocity.y = sl.w;
+    p->position.x += p->velocity.x;
+    p->position.y += p->velocity.y;
+    if (p->position.x < 41.0f * 16.0f)
+        p->position.x = 41.0f * 16.0f;
+    if (p->position.x > (float)(sim->world.max_tiles_x - 42) * 16.0f)
+        p->position.x = (float)(sim->world.max_tiles_x - 42) * 16.0f;
+}
+
+static float clampf(float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+typedef struct {
+    int32_t npc_life[TR_TICK_SIM_NPC_CAP];
+    int32_t npc_type[TR_TICK_SIM_NPC_CAP];
+    uint8_t npc_live[TR_TICK_SIM_NPC_CAP];
+    int32_t life;
+} te_track;
+
+static void track_init(const tr_tick_sim_t *sim, te_track *t)
+{
+    int32_t i;
+    memset(t, 0, sizeof(*t));
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        t->npc_live[i] = n->active ? 1u : 0u;
+        t->npc_life[i] = n->life;
+        t->npc_type[i] = n->type;
+    }
+    t->life = sim->player_count > 0 ? sim->players[0].stat_life : 0;
+}
+
+/* Damage dealt to and kills of non-town NPCs since the last call. */
+static void track_step(const tr_tick_sim_t *sim, te_track *t, float *dealt,
+                       float *kills, float *hits, float *taken)
+{
+    int32_t i;
+    const tr_tick_player_t *p = &sim->players[0];
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        if (t->npc_live[i] && !n->town_npc && !n->friendly && n->catch_item == 0) {
+            if (n->active && n->type == t->npc_type[i] && n->life < t->npc_life[i]) {
+                *dealt += (float)(t->npc_life[i] - n->life);
+                *hits += 1.0f;
+            } else if (!n->active && t->npc_life[i] > 0 && t->npc_life[i]
+                       < n->life_max && n->life <= 0) {
+                *dealt += (float)t->npc_life[i];
+                *kills += 1.0f;
+                *hits += 1.0f;
+            }
+        }
+        t->npc_live[i] = n->active ? 1u : 0u;
+        t->npc_life[i] = n->life;
+        t->npc_type[i] = n->type;
+    }
+    if (p->stat_life < t->life)
+        *taken += (float)(t->life - p->stat_life);
+    t->life = p->stat_life;
+}
+
+static void inv_counts(const tr_tick_player_t *p, float *coins, float *gel,
+                       float *dirt, float *stone, float *wood, float *total)
+{
+    int k;
+    *coins = *gel = *dirt = *stone = *wood = *total = 0.0f;
+    for (k = 0; k < 59; k++) {
+        const tr_tick_item_t *it = &p->inventory[k];
+        float s;
+        if (it->type <= 0 || it->stack <= 0)
+            continue;
+        s = (float)it->stack;
+        *total += s;
+        switch (it->type) {
+        case 71: *coins += s; break;
+        case 72: *coins += s * 100.0f; break;
+        case 73: *coins += s * 10000.0f; break;
+        case 74: *coins += s * 1000000.0f; break;
+        case 23: *gel += s; break;
+        case 2: *dirt += s; break;
+        case 3: *stone += s; break;
+        case 9: *wood += s; break;
+        default: break;
+        }
+    }
+}
+
+static void observe(const tr_tick_sim_t *sim, float *obs, float *info,
+                    int dead, int err, int32_t ticks)
+{
+    const tr_tick_player_t *p = &sim->players[0];
+    const tr_world_t *w = &sim->ck->world;
+    float cx = p->position.x + (float)p->width * 0.5f;
+    float cy = p->position.y + (float)p->height * 0.5f;
+    int32_t tx = (int32_t)(cx / 16.0f);
+    int32_t ty = (int32_t)(cy / 16.0f);
+    float coins, gel, dirt, stone, wood, total;
+    int32_t i;
+    int32_t j;
+    int o = 0;
+    int k;
+    float best_d[TE_NPCS];
+    int32_t best_i[TE_NPCS];
+    float nearest_hostile = 1e9f;
+    int32_t hostile = 0;
+
+    obs[o++] = clampf(p->velocity.x / 8.0f, -2.0f, 2.0f);
+    obs[o++] = clampf(p->velocity.y / 8.0f, -2.0f, 2.0f);
+    obs[o++] = p->stat_life_max2 > 0 ? (float)p->stat_life / (float)p->stat_life_max2 : 0.0f;
+    obs[o++] = (float)p->direction;
+    obs[o++] = p->velocity.y == 0.0f ? 1.0f : 0.0f;
+    obs[o++] = p->item_animation > 0 ? 1.0f : 0.0f;
+    /* Swing readiness and reach: releaseUseItem (a press starts a swing),
+     * swing progress, and the nearest monster's distance (filled below). */
+    obs[o++] = p->release_use_item ? 1.0f : 0.0f;
+    obs[o++] = clampf((float)p->item_animation / 30.0f, 0.0f, 1.0f);
+    {
+        int reach_slot = o;
+        obs[o++] = 0.0f; /* monster within 2.5 tiles */
+        obs[o++] = 1.0f; /* nearest monster distance / 50 tiles, 1 if none */
+        obs[o++] = p->selected_item == 0 ? 1.0f : 0.0f;
+        for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *n = &sim->npcs[i];
+            float dx;
+            float dy;
+            float d;
+            if (!is_monster(n))
+                continue;
+            dx = n->position.x + (float)n->width * 0.5f - cx;
+            dy = n->position.y + (float)n->height * 0.5f - cy;
+            d = sqrtf(dx * dx + dy * dy) / 16.0f;
+            if (d < 2.5f)
+                obs[reach_slot] = 1.0f;
+            if (d / 50.0f < obs[reach_slot + 1])
+                obs[reach_slot + 1] = d / 50.0f;
+        }
+    }
+
+    for (j = 0; j < TE_GRID_H; j++) {
+        for (i = 0; i < TE_GRID_W; i++) {
+            int32_t x = tx - TE_GRID_W / 2 + i;
+            int32_t y = ty - TE_GRID_H / 2 + j;
+            float v = 0.0f;
+            if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
+                v = 1.0f;
+            } else {
+                size_t id = tr_tile_id(w, x, y);
+                if (w->state[id].bits & TR_STATE_ACTIVE) {
+                    uint16_t t = w->tile_type[id];
+                    if (t < 699 && sim->world.tile_solid[t])
+                        v = sim->world.tile_solid_top[t] ? 0.5f : 1.0f;
+                    else
+                        v = 0.1f;
+                } else if (w->liquid && w->liquid[id].amount > 0) {
+                    v = -0.5f;
+                }
+            }
+            obs[o++] = v;
+        }
+    }
+
+    for (k = 0; k < TE_NPCS; k++) {
+        best_d[k] = 1e9f;
+        best_i[k] = -1;
+    }
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        float dx;
+        float dy;
+        float d;
+        if (!n->active)
+            continue;
+        dx = n->position.x + (float)n->width * 0.5f - cx;
+        dy = n->position.y + (float)n->height * 0.5f - cy;
+        d = sqrtf(dx * dx + dy * dy);
+        if (is_monster(n)) {
+            hostile++;
+            if (d < nearest_hostile)
+                nearest_hostile = d;
+        }
+        for (k = 0; k < TE_NPCS; k++) {
+            if (d < best_d[k]) {
+                int m;
+                for (m = TE_NPCS - 1; m > k; m--) {
+                    best_d[m] = best_d[m - 1];
+                    best_i[m] = best_i[m - 1];
+                }
+                best_d[k] = d;
+                best_i[k] = i;
+                break;
+            }
+        }
+    }
+    for (k = 0; k < TE_NPCS; k++) {
+        if (best_i[k] >= 0 && best_d[k] < 800.0f) {
+            const tr_tick_npc_t *n = &sim->npcs[best_i[k]];
+            obs[o++] = (n->position.x + (float)n->width * 0.5f - cx) / 800.0f;
+            obs[o++] = (n->position.y + (float)n->height * 0.5f - cy) / 800.0f;
+            obs[o++] = n->life_max > 0 ? (float)n->life / (float)n->life_max : 0.0f;
+            obs[o++] = is_monster(n) ? 1.0f : 0.0f;
+            obs[o++] = 1.0f;
+        } else {
+            for (i = 0; i < 5; i++)
+                obs[o++] = 0.0f;
+        }
+    }
+
+    for (k = 0; k < TE_ITEMS; k++) {
+        best_d[k] = 1e9f;
+        best_i[k] = -1;
+    }
+    for (i = 0; i < sim->item_count && i < TR_TICK_SIM_ITEM_CAP; i++) {
+        const tr_tick_item_t *it = &sim->items[i];
+        float dx;
+        float dy;
+        float d;
+        if (!it->active)
+            continue;
+        dx = it->position.x - cx;
+        dy = it->position.y - cy;
+        d = sqrtf(dx * dx + dy * dy);
+        for (k = 0; k < TE_ITEMS; k++) {
+            if (d < best_d[k]) {
+                int m;
+                for (m = TE_ITEMS - 1; m > k; m--) {
+                    best_d[m] = best_d[m - 1];
+                    best_i[m] = best_i[m - 1];
+                }
+                best_d[k] = d;
+                best_i[k] = i;
+                break;
+            }
+        }
+    }
+    for (k = 0; k < TE_ITEMS; k++) {
+        if (best_i[k] >= 0 && best_d[k] < 800.0f) {
+            const tr_tick_item_t *it = &sim->items[best_i[k]];
+            obs[o++] = (it->position.x - cx) / 800.0f;
+            obs[o++] = (it->position.y - cy) / 800.0f;
+            obs[o++] = 1.0f;
+        } else {
+            obs[o++] = 0.0f;
+            obs[o++] = 0.0f;
+            obs[o++] = 0.0f;
+        }
+    }
+
+    obs[o++] = sim->world.day_time ? 1.0f : 0.0f;
+    obs[o++] = (float)sin(sim->world.time / 54000.0 * 3.14159265);
+    obs[o++] = (float)cos(sim->world.time / 54000.0 * 3.14159265);
+
+    inv_counts(p, &coins, &gel, &dirt, &stone, &wood, &total);
+    obs[o++] = log1pf(gel) / 5.0f;
+    obs[o++] = log1pf(dirt) / 5.0f;
+    obs[o++] = log1pf(stone) / 5.0f;
+    obs[o++] = log1pf(wood) / 5.0f;
+    obs[o++] = log1pf(coins) / 10.0f;
+
+    info[0] = cx / 16.0f;
+    info[1] = cy / 16.0f;
+    info[2] = p->velocity.x;
+    info[3] = p->velocity.y;
+    info[4] = (float)p->stat_life;
+    info[5] = (float)p->stat_life_max2;
+    info[6] = dead ? 1.0f : 0.0f;
+    /* 7..9 and 21 (dealt, kills, taken, hits) are filled by the caller. */
+    info[10] = coins;
+    info[11] = gel;
+    info[12] = dirt;
+    info[13] = stone;
+    info[14] = wood;
+    info[15] = total;
+    info[16] = (float)hostile;
+    info[17] = nearest_hostile < 1e8f ? nearest_hostile / 16.0f : -1.0f;
+    info[18] = err ? 1.0f : 0.0f;
+    info[19] = (float)ticks;
+    info[20] = (float)sim->world.time;
+    info[22] = sim->world.day_time ? 1.0f : 0.0f;
+    info[23] = (float)p->selected_item;
+}
+
+static void make_action(const tr_tick_sim_t *sim, const int32_t *a,
+                        tr_tick_action_t *act)
+{
+    static const float dirs[8][2] = {
+        {1, 0}, {0.7071f, 0.7071f}, {0, 1}, {-0.7071f, 0.7071f},
+        {-1, 0}, {-0.7071f, -0.7071f}, {0, -1}, {0.7071f, -0.7071f}
+    };
+    const tr_tick_player_t *p = &sim->players[0];
+    float cx = p->position.x + (float)p->width * 0.5f;
+    float cy = p->position.y + (float)p->height * 0.5f;
+    int32_t aim = a[3];
+    float tx = 0.0f;
+    float ty = 0.0f;
+    tr_tick_action_idle(act);
+    if (aim == 8) {
+        /* Aim at the nearest monster, or straight ahead if none. */
+        float best = 1e18f;
+        int32_t i;
+        tx = (float)p->direction * 48.0f;
+        for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *n = &sim->npcs[i];
+            float dx;
+            float dy;
+            if (!is_monster(n))
+                continue;
+            dx = n->position.x + (float)n->width * 0.5f - cx;
+            dy = n->position.y + (float)n->height * 0.5f - cy;
+            if (dx * dx + dy * dy < best) {
+                best = dx * dx + dy * dy;
+                tx = dx;
+                ty = dy;
+            }
+        }
+    } else {
+        aim &= 7;
+        tx = dirs[aim][0] * 48.0f;
+        ty = dirs[aim][1] * 48.0f;
+    }
+    act->left = a[0] == 1;
+    act->right = a[0] == 2;
+    act->jump = a[1] ? 1u : 0u;
+    act->use = a[2] ? 1u : 0u;
+    act->mouse_x = (int32_t)(cx + tx);
+    act->mouse_y = (int32_t)(cy + ty);
+    act->selected_item = a[4] >= 0 && a[4] < 5 ? a[4] : 0;
+}
+
+/* One episode in a forked child. Returns when the trainer asks for a
+ * reset (the holder forks the next child) or the command pipe closes. */
+static void episode(tr_tick_sim_t *sim, int idx, int cmd_fd, int res_fd,
+                    int32_t frame_skip, int32_t max_steps)
+{
+    te_track tr;
+    int32_t seed = *env_seed(idx);
+    int32_t steps = 0;
+    int32_t ticks = 0;
+    uint16_t b = (uint16_t)idx;
+    ssize_t n;
+
+    if (seed != 0)
+        tr_rng_stream_seed(&sim->main_rand, seed);
+    sim->main_rand.verify = 0;
+    sim->main_rand.calls = NULL;
+    track_init(sim, &tr);
+    observe(sim, env_obs(idx), env_info(idx), 0, 0, 0);
+    env_info(idx)[7] = env_info(idx)[8] = env_info(idx)[9] = env_info(idx)[21] = 0.0f;
+    *env_done(idx) = 0;
+    *env_err(idx) = 0;
+    *env_steps(idx) = 0;
+    n = write(res_fd, &b, sizeof(b));
+    (void)n;
+    for (;;) {
+        char c;
+        float dealt = 0.0f;
+        float kills = 0.0f;
+        float taken = 0.0f;
+        float hits = 0.0f;
+        int dead = 0;
+        int err = 0;
+        int32_t k;
+        tr_tick_action_t act;
+        if (read(cmd_fd, &c, 1) != 1)
+            _exit(0);
+        if (c == 'R' || *env_done(idx))
+            return;
+        for (k = 0; k < frame_skip; k++) {
+            int rc;
+            make_action(sim, env_action(idx), &act);
+            rc = tr_tick_apply_action(sim, &act);
+            if (rc == TR_TICK_OK)
+                rc = tr_tick_run_in_world(sim);
+            if (rc == TR_TICK_OK && g_locomotion)
+                rl_locomotion(sim);
+            if (rc == TR_TICK_OK && g_arena) {
+                int32_t q;
+                for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+                    if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
+                        sim->npcs[q].active = 0;
+            }
+            sim->players[0].is_controlled_by_film = 0;
+            sim->world.ded_serv = 1;
+            sim->world.net_mode = 0;
+            sim->world.game_menu = 0;
+            sim->world.my_player = 0;
+            ticks++;
+            if (rc != TR_TICK_OK) {
+                err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
+                break;
+            }
+            track_step(sim, &tr, &dealt, &kills, &hits, &taken);
+            if (sim->players[0].dead || sim->players[0].stat_life <= 0) {
+                dead = 1;
+                break;
+            }
+        }
+        steps++;
+        observe(sim, env_obs(idx), env_info(idx), dead, err, ticks);
+        if (idx == 0 && g_frames[0])
+            write_frame(sim, g_frames, steps);
+        env_info(idx)[7] = dealt;
+        env_info(idx)[8] = kills;
+        env_info(idx)[9] = taken;
+        env_info(idx)[21] = hits;
+        *env_err(idx) = err;
+        *env_steps(idx) = steps;
+        if (err || dead || steps >= max_steps) {
+            *env_done(idx) = 1;
+            if (err)
+                fprintf(stderr, "env %d %s\n", idx, sim->err);
+        }
+        n = write(res_fd, &b, sizeof(b));
+        (void)n;
+    }
+}
+
+int main(int argc, char **argv)
+{
+    te_cfg cfg;
+    void *mem;
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    tr_tick_sim_t *sim;
+    char err[512];
+    int fd;
+    size_t sz;
+    size_t off;
+    int (*cmd)[2];
+    int res[2];
+    int i;
+    int rc;
+
+    rc = parse_args(&cfg, argc, argv);
+    if (rc)
+        return rc;
+    mem = malloc(TE_ARENA);
+    sim = (tr_tick_sim_t *)calloc(1, sizeof(*sim));
+    if (!mem || !sim)
+        return 1;
+    tr_ck_arena_init(&arena, mem, TE_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    err[0] = 0;
+    rc = tr_tick_checkpoint_load(cfg.input, &arena, &ck, err, sizeof(err));
+    if (rc != TR_CK_OK) {
+        fprintf(stderr, "load failed rc=%d %s\n", rc, err);
+        return 1;
+    }
+    rc = tr_tick_sim_load(sim, &ck);
+    if (rc != TR_TICK_OK) {
+        fprintf(stderr, "sim load failed %s\n", sim->err);
+        return 1;
+    }
+    if (sim->player_count < 1 || !sim->players[0].active) {
+        fprintf(stderr, "no local player\n");
+        return 1;
+    }
+    pin_identity(sim, &ck);
+    /* --tile-updates 0 is Journey mode's world tile update rate at zero
+     * (CreativePowers.ModifyWorldTileUpdateRate): WorldGen.UpdateWorld
+     * returns after the liquid update, so no random tile growth. */
+    if (!g_tile_updates)
+        sim->tile_updates_frozen = 1;
+    /* --arena 1 keeps play inside ported code: cuttable plants (tall
+     * grass, flowers, vines) are cleared once here, as a player mowing
+     * would, and critters are despawned after each tick. Sword swings then
+     * never reach the unported bait drop (WorldGen.cs 48789) and never hit
+     * a critter (Projectile.cs 10385, NPC.cs 45900). */
+    if (g_arena) {
+        tr_world_t *w = &ck.world;
+        int32_t x;
+        int32_t y;
+        long cleared = 0;
+        for (x = 0; x < w->width; x++) {
+            for (y = 0; y < w->height; y++) {
+                size_t id = tr_tile_id(w, x, y);
+                uint16_t t = w->tile_type[id];
+                if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_cut[t]) {
+                    w->state[id].bits &= ~TR_STATE_ACTIVE;
+                    w->tile_type[id] = 0;
+                    w->state[id].frame_x = 0;
+                    w->state[id].frame_y = 0;
+                    cleared++;
+                }
+            }
+        }
+        fprintf(stderr, "arena: cleared %ld cuttable tiles\n", cleared);
+    }
+
+
+    off = TE_HEADER;
+    sz = off;
+    sz += (size_t)cfg.envs * TE_ACT * 4;
+    sz += (size_t)cfg.envs * 4;
+    sz += (size_t)cfg.envs * TE_OBS * 4;
+    sz += (size_t)cfg.envs * TE_INFO * 4;
+    sz += (size_t)cfg.envs * 4 * 3;
+    fd = open(cfg.shm, O_RDWR | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0 || ftruncate(fd, (off_t)sz) != 0) {
+        fprintf(stderr, "shm %s: %s\n", cfg.shm, strerror(errno));
+        return 1;
+    }
+    g_base = (uint8_t *)mmap(NULL, sz, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    close(fd);
+    if (g_base == MAP_FAILED)
+        return 1;
+    memset(g_base, 0, sz);
+    g_hdr = (te_header *)g_base;
+    g_hdr->version = TE_VERSION;
+    g_hdr->n_envs = cfg.envs;
+    g_hdr->obs_dim = TE_OBS;
+    g_hdr->info_dim = TE_INFO;
+    g_hdr->act_dim = TE_ACT;
+    g_hdr->frame_skip = cfg.frame_skip;
+    g_hdr->max_steps = cfg.max_steps;
+    g_hdr->off_actions = (int64_t)off; off += (size_t)cfg.envs * TE_ACT * 4;
+    g_hdr->off_seeds = (int64_t)off; off += (size_t)cfg.envs * 4;
+    g_hdr->off_obs = (int64_t)off; off += (size_t)cfg.envs * TE_OBS * 4;
+    g_hdr->off_info = (int64_t)off; off += (size_t)cfg.envs * TE_INFO * 4;
+    g_hdr->off_done = (int64_t)off; off += (size_t)cfg.envs * 4;
+    g_hdr->off_err = (int64_t)off; off += (size_t)cfg.envs * 4;
+    g_hdr->off_steps = (int64_t)off;
+
+    /* Pipes: fds 3.. are passed by the trainer as a directory of FIFOs
+     * would be fragile; instead the trainer reads FIFO names printed on
+     * stdout. */
+    cmd = calloc((size_t)cfg.envs, sizeof(*cmd));
+    if (!cmd)
+        return 1;
+    {
+        char path[4200];
+        snprintf(path, sizeof(path), "%s.res", cfg.shm);
+        unlink(path);
+        if (mkfifo(path, 0600) != 0)
+            return 1;
+        for (i = 0; i < cfg.envs; i++) {
+            snprintf(path, sizeof(path), "%s.cmd%d", cfg.shm, i);
+            unlink(path);
+            if (mkfifo(path, 0600) != 0)
+                return 1;
+        }
+    }
+    __atomic_store_n(&g_hdr->magic, TE_MAGIC, __ATOMIC_RELEASE);
+    printf("READY envs=%d obs=%d info=%d act=%d\n", cfg.envs, TE_OBS, TE_INFO, TE_ACT);
+    fflush(stdout);
+    {
+        char path[4200];
+        snprintf(path, sizeof(path), "%s.res", cfg.shm);
+        res[1] = open(path, O_WRONLY);
+        res[0] = -1;
+        if (res[1] < 0)
+            return 1;
+        for (i = 0; i < cfg.envs; i++) {
+            snprintf(path, sizeof(path), "%s.cmd%d", cfg.shm, i);
+            cmd[i][0] = open(path, O_RDONLY);
+            if (cmd[i][0] < 0)
+                return 1;
+        }
+    }
+
+    for (i = 0; i < cfg.envs; i++) {
+        pid_t pid = fork();
+        if (pid < 0)
+            return 1;
+        if (pid == 0) {
+            int j;
+            prctl(PR_SET_PDEATHSIG, SIGTERM);
+            for (j = 0; j < cfg.envs; j++)
+                if (j != i)
+                    close(cmd[j][0]);
+            /* Holder: keep the pristine state, fork one child per
+             * episode. */
+            for (;;) {
+                int st;
+                pid_t c = fork();
+                if (c < 0)
+                    _exit(1);
+                if (c == 0) {
+                    prctl(PR_SET_PDEATHSIG, SIGTERM);
+                    episode(sim, i, cmd[i][0], res[1], cfg.frame_skip,
+                            cfg.max_steps);
+                    _exit(3);
+                }
+                if (waitpid(c, &st, 0) < 0)
+                    _exit(1);
+                if (!WIFEXITED(st) || WEXITSTATUS(st) != 3)
+                    _exit(0);
+            }
+        }
+    }
+    for (i = 0; i < cfg.envs; i++)
+        close(cmd[i][0]);
+    close(res[1]);
+    while (wait(NULL) > 0)
+        ;
+    return 0;
+}
