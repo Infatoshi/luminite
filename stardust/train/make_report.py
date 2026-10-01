@@ -11,7 +11,7 @@ HISTORY = [
     ("t1–t4", "First env: aimed-tape identity, sword plus pickaxe and axe, reward = damage, kills, damage taken",
      "Every episode ended on an unported path (tree shaking, grass conversion). With the sword only, kills stayed at the random level (about 3 per 1,000 steps)."),
     ("probe", "Counted monsters and distances under random play",
-     "No NPC counted as hostile: these Blue Slimes have 6 life and 0 damage, so `damage > 0` matched nothing. Monster now means not town, not friendly, not catchable. Added aim 8 = nearest monster."),
+     "No NPC counted as hostile: these Blue Slimes have 6 life and 0 damage, so <code>damage &gt; 0</code> matched nothing. Monster now means not town, not friendly, not catchable. Added aim 8 = nearest monster."),
     ("scripted", "A walk-right script to find the travel ceiling",
      "The player never moved. On the headless oracle Player.Update stops at ManageSpecialBiomeVisuals before any movement, and the port reproduces that. Added an RL locomotion step (HorizontalMovement, JumpMovement, gravity, DryCollision through the verified tile collision), not oracle-verified."),
     ("h1, r1", "Locomotion on; hunt (shaping toward slimes) and travel (rightward progress) rewards",
@@ -33,7 +33,7 @@ def table(rows, head):
 
 hist = table([(a, b, c) for a, b, c in HISTORY], ["Run", "Change", "What it showed"])
 ev = data["eval"]
-ev_rows = [(r["name"], f'{r["kills"]:.2f}', f'{r["hits"]:.2f}', r["note"]) for r in ev]
+ev_rows = [(r["name"], f'{r["kills"]:.2f}', f'{r["hits"]:.2f}' if r["hits"] else "–", r["note"]) for r in ev]
 evt = table(ev_rows, ["Policy", "Kills / 1,000 steps", "Hits / 1,000 steps", "How measured"])
 
 html = f"""<title>Luminite RL Run</title>

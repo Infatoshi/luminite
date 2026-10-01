@@ -118,6 +118,17 @@ reports ticks over the shared window (first loop start to last tick). The SceneM
 every tile write calling `tr_tick_mark_tile_dirty`, which the tile
 digests already require.
 
+RL prototype (since 2026-10-01): `make -C hellstone tick-env` builds
+`out/hellstone/tick_env`, a batched environment over the verified tick
+(fork per env and per episode, shared memory plus FIFOs);
+`stardust/train/run.sh NAME --binary ../../out/hellstone/tick_env
+--env-args "--tile-updates 0 --arena 1" --envs 512 --gpu N --reward
+hunt_v5` trains PPO with the policy on the GPU, `final_eval.sh NAME GPU`
+evaluates and renders a GIF, `make_report.py` builds the HTML report.
+Run it on Tetra from a clone (`~/dev/luminite-rl`); runs/ is ignored.
+Its locomotion, frozen tile updates and arena are outside the verified
+tick (stardust/SPEC.md).
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one

@@ -3110,3 +3110,62 @@ shared 16 cores. Tried after wave 68 and dropped: a shift instead of
 two divisions in tr_tick_mark_tile_dirty (0.4%). In the combat tape
 Liquid.UpdateLiquid is about 35% of the tick (102 us a call, every
 other tick); typed liquid state is the next structural step.
+
+## 2026-10-01: wave 70 promoted (RL prototype), 165M-step PPO run
+
+Owner's goal: a fast policy trainer on the sim, a large RL run, and an
+HTML report of what it learned to hit, debugging the reward along the
+way; policy on the GPU only. Wave 70 is canonical as bf821b2:
+hellstone/tests/tick_env.c (make tick-env), stardust/train (PyTorch PPO
+prototype) and an off-by-default sim flag (tile_updates_frozen, read in
+UpdateTimeRate). Its gate run (w70gates.sh, 6:49 to about 7:03 am MDT on
+Tetra) was green: 392 lanes, all tapes and worldgen, make test.
+
+Environment: one checkpoint load (the tape-e0 scenario world), one holder
+process per env forking a child per episode, so a reset is a fork; 256
+envs share the world copy-on-write at about 21 MB each. Observations are a
+21 x 15 tile grid, the 6 nearest NPCs, 4 nearest items, player state and
+swing readiness; actions are move, jump, swing and 9-way aim (8 = nearest
+monster), held 4 ticks; rewards are built in Python from info fields.
+
+What the first environments got wrong, in order:
+- Every random episode hit an unported path (axe ShakeTree, pickaxe grass
+  conversion); sword only fixed most.
+- No NPC counted as hostile: these Blue Slimes have 6 life and 0 damage.
+  Monster now means not town, not friendly, not catchable.
+- The player never moved. The dedicated-server oracle's Player.Update
+  stops at ManageSpecialBiomeVisuals (a swallowed NRE) before movement,
+  and the port reproduces it, so no verified tape moves the local player.
+  tick_env runs a port of HorizontalMovement, JumpMovement, gravity and
+  DryCollision (through the verified TileCollision and SlopeCollision)
+  after each tick: RL mode, not oracle-verified.
+- Moving players reached more unported paths: a desert-fossil PlaceTile in
+  random tile updates (1,244 episodes in one run), water spawn tables,
+  tall-grass bait drops, critter damage. --tile-updates 0 (Journey world
+  tile update rate 0, which also skips 80% of the tick's cost) and
+  --arena 1 (cuttable plants cleared at load, critters despawned each
+  tick) bring random-play errors from 25% to 0.
+- Observations gained swing readiness, swing progress, an in-reach flag
+  and nearest-monster distance; reward hunt_v5 is damage, kills,
+  potential-based approach shaping, +0.3 per hit, -1 for an unported end.
+
+Trainer: two pipelined env halves with one CUDA graph each (2,300 to
+9,000 steps/s at 32 envs), 256 then 512 envs per run. Run L3 (256 envs,
+entropy 0.01) for 44M steps, then L4 from its weights with 512 envs for
+120M: 165M env steps (658M ticks) in 2.2 h, 25.8k steps/s average (L4),
+on a host where another job held about 50 cores and all four GPUs.
+
+Results, 128 evaluation episodes of 1,000 steps each: greedy policy 5.14
+kills per 1,000 steps (sampled 4.95, best episode 9), random 2.75, a
+scripted walk-to-the-monster hunter 4.78. Kills plateau near 4.5 from
+15M steps on: slime spawning caps the score. The policy stabs straight
+down and up for 70% of its aims rather than using auto-aim, which catches
+slimes hopping onto the player. Report: out/reports/rl-run.html on the
+Mac (also a private artifact).
+
+Bottlenecks: spawn supply (the task, not the sim); per-half-step
+stragglers on a shared host (envs used about 7 cores while the trainer
+waited most of each rollout; fully async stepping is the fix); a roaming,
+fighting policy makes the sim about 1.5 to 2 times costlier per step
+(biome scan cache misses, item drops, liquids), so throughput fell from
+about 45k to 18k steps/s as the policy improved.
