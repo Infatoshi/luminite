@@ -426,6 +426,33 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->life = npc->life_max;
         return;
     }
+    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14
+        && npc->net_id != -15) {
+        /* SetDefaultsFromNetId with flag false (NPC.cs 1903-2584): the base
+         * SetDefaults ran ScaleStats (lifeMax clamped to 6, NPC.cs 11730),
+         * then life = (int)(life * scale) and lifeMax = life with no second
+         * clamp, so a small variant can sit at 5. */
+        int32_t base = npc->type;
+        int32_t l0;
+
+        if (tr_npc_defaults_index(base) >= 0) {
+            l0 = (int32_t)((float)tr_npc_defaults_lifeMax(base) * dmg_mul);
+            if (l0 < 6)
+                l0 = 6;
+            npc->life_max = (int32_t)((float)l0 * npc->scale);
+        } else {
+            npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
+            if (npc->life_max < 6)
+                npc->life_max = 6;
+        }
+        npc->damage = (int32_t)((float)npc->damage * dmg_mul);
+        npc->value = (float)(int32_t)(npc->value * money_mul);
+        npc->knock_back_resist *= knock_mul;
+        npc->life = npc->life_max;
+        npc->def_damage = npc->damage;
+        npc->def_defense = npc->defense;
+        return;
+    }
     npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
     npc->damage = (int32_t)((float)npc->damage * dmg_mul);
     npc->value = (float)(int32_t)(npc->value * money_mul);
