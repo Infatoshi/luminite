@@ -89,6 +89,17 @@ TG_HD static inline size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y)
 enum { TR_LIQUID_LAVA = 1, TR_LIQUID_HONEY = 2, TR_LIQUID_SHIMMER = 3, TR_TILE_ID_COUNT_QUERY = 693 };
 #endif
 
+/* terraria/world.h and tables/*_sets.h constants used by lifted code. */
+#ifndef TR_LIQUID_TYPE_MASK
+#define TR_LIQUID_TYPE_MASK UINT8_C(0x3f)
+#endif
+#ifndef TERRARIA_TABLES_TILE_SETS_H
+enum { TR_TILE_SETS_COUNT = 693 };
+#endif
+#ifndef TERRARIA_TABLES_WALL_SETS_H
+enum { TR_WALL_SETS_COUNT = 347 };
+#endif
+
 #include "arena_dev_gen.inc"
 
 /* terraria/rng_stream.h draws on the slim stream: same arithmetic, same

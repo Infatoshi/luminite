@@ -79,6 +79,7 @@ struct Env {
 };
 
 enum { TG_ERR_HIST = 4096 };
+static float g_tg_l2_mb;
 __device__ int g_tg_err_hist[TG_ERR_HIST];
 
 static struct {
@@ -333,6 +334,7 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.r_approach = tg_kw(env_kwargs, "r_approach", 0.1f);
     g_tg.cfg.r_err = tg_kw(env_kwargs, "r_err", 1.0f);
     g_tg.cfg.r_gel = tg_kw(env_kwargs, "r_gel", 0.0f);
+    g_tg_l2_mb = tg_kw(env_kwargs, "l2_persist_mb", 0.0f);
     assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
     g_tg.n = n;
     g_tg.observations = observations;
@@ -344,7 +346,36 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     return g_tg.envs;
 }
 
-void puf_bind_stream(cudaStream_t stream) { g_tg.stream = stream; }
+/* [env] l2_persist_mb > 0 pins up to that much of the env state array in
+ * L2 (CUDA access policy window on the env stream), so the trainer's GEMM
+ * traffic between env steps does not evict it. */
+void puf_bind_stream(cudaStream_t stream)
+{
+    g_tg.stream = stream;
+    if (g_tg_l2_mb > 0.0f && stream) {
+        cudaDeviceProp prop;
+        size_t want = (size_t)(g_tg_l2_mb * 1048576.0f);
+        size_t bytes = (size_t)g_tg.n * sizeof(Env);
+        cudaStreamAttrValue attr;
+        cudaGetDeviceProperties(&prop, 0);
+        if (want > (size_t)prop.persistingL2CacheMaxSize)
+            want = (size_t)prop.persistingL2CacheMaxSize;
+        cudaDeviceSetLimit(cudaLimitPersistingL2CacheSize, want);
+        memset(&attr, 0, sizeof(attr));
+        attr.accessPolicyWindow.base_ptr = g_tg.envs;
+        attr.accessPolicyWindow.num_bytes = bytes < (size_t)prop.accessPolicyMaxWindowSize
+                                                ? bytes : (size_t)prop.accessPolicyMaxWindowSize;
+        attr.accessPolicyWindow.hitRatio = bytes > want ? (float)want / (float)bytes : 1.0f;
+        attr.accessPolicyWindow.hitProp = cudaAccessPropertyPersisting;
+        attr.accessPolicyWindow.missProp = cudaAccessPropertyStreaming;
+        cudaStreamSetAttribute(stream, cudaStreamAttributeAccessPolicyWindow, &attr);
+        static int said;
+        if (!said++)
+            fprintf(stderr, "terraria: L2 persist %zu MB of %zu MB env state (L2 %d MB, max persist %d MB, max window %d MB)\n",
+                    want >> 20, bytes >> 20, prop.l2CacheSize >> 20, prop.persistingL2CacheMaxSize >> 20,
+                    prop.accessPolicyMaxWindowSize >> 20);
+    }
+}
 
 void puf_init(Env* env, Dict*) { env->num_agents = 1; }
 
