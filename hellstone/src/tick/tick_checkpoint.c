@@ -3849,7 +3849,8 @@ enum {
     SL_POOL_BLOCK = 2048,
     SL_TILE_BLOCK = 128,
     SL_SPLIT_BYTES = 64 * 1024,
-    SL_SPLIT_PARTS = 16
+    SL_SPLIT_PARTS = 16,
+    SL_TIME_EVERY = 32
 };
 
 typedef struct {
@@ -3978,6 +3979,10 @@ struct tr_tick_statelog {
     int32_t nlate;
     int early_done;
     int32_t prep_np;
+    /* Captures so far; unit costs are timed (and the order redone) on
+     * every SL_TIME_EVERY-th tick only. */
+    int64_t ncap;
+    int timing;
     /* Capture parts, then prepare's parts after them (pre_part0 on). */
     sl_part_t *parts;
     int32_t nparts;
@@ -5003,10 +5008,11 @@ static int sl_run_unit(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, sl_uni
                        sl_worker_t *w)
 {
     sl_ctx c;
-    struct timespec t0;
+    struct timespec t0 = {0, 0};
     struct timespec t1;
     int rc = 0;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    if (log->timing)
+        clock_gettime(CLOCK_MONOTONIC, &t0);
     c.log = log;
     c.ck = ck;
     c.u = u;
@@ -5048,8 +5054,10 @@ static int sl_run_unit(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, sl_uni
         else if (c.ki != u->k0 + u->nk)
             rc = sl_fail(&c, "statelog key count %d != %d", (int)(c.ki - u->k0), (int)u->nk);
     }
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    u->cost = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    if (log->timing) {
+        clock_gettime(CLOCK_MONOTONIC, &t1);
+        u->cost = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    }
     return rc;
 }
 
@@ -5614,6 +5622,7 @@ int tr_tick_statelog_prepare(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     if (log->first || !ck->pack_retain_ready || !ck->col_idx_ready || !log->started)
         return prepare_digest(ck, arena, err, err_cap, 0, NULL, NULL);
     log->cur_ck = ck;
+    log->timing = log->ncap % SL_TIME_EVERY == 0;
     sl_fresh_clear(log);
     /* Dirty tile chunks. */
     if (ck->world_owned && ck->chunks && ck->chunk_count == log->nchunks
@@ -5861,6 +5870,8 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     if (err_cap)
         err[0] = 0;
     early = log->early_done && log->cur_ck == ck;
+    if (!early)
+        log->timing = log->ncap % SL_TIME_EVERY == 0;
     log->tick = tick;
     log->cur_ck = ck;
     if (!ck->pack_retain_ready || !ck->col_idx_ready) {
@@ -5941,7 +5952,9 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
             return -1;
         }
     }
-    sl_reorder(log);
+    if (log->timing)
+        sl_reorder(log);
+    log->ncap++;
     sl_fresh_clear(log);
     log->early_done = 0;
     for (i = 0; i < 16; i++)
