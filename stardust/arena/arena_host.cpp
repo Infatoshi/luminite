@@ -1,0 +1,60 @@
+/* arena_host.cpp: the slim arena tick on the host, behind a C API, for the
+ * parity harness (parity.c). Same headers the GPU env compiles. */
+#include "arena_core.h"
+
+extern "C" {
+int tg_host_tick(tg_sim_t *sim, const int32_t *act) { return tg_tick(sim, act); }
+void tg_host_observe(const tg_sim_t *sim, float *obs, float *info) { tg_observe(sim, obs, info, 0, 0, 0); }
+void tg_host_seed(tg_sim_t *sim, int32_t seed) { tr_rng_stream_seed(&sim->main_rand, seed); }
+int tg_host_obs_dim(void) { return TG_OBS; }
+}
+
+/* One phase of the arena tick, for the parity harness phase mode. Ids
+ * follow tg_run_in_world: 0 apply action, 1 player, 2 after player,
+ * 3 spawn, 4 before npcs, 5 npc slot, 6 projectile slot, 7 before items,
+ * 8 item slot, 9 time, 10 world, 11 invasion, 12 item check + grab,
+ * 13 locomotion + critter despawn. */
+extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32_t *a)
+{
+    switch (phase) {
+    case 0: {
+        tg_action_t act;
+        tg_make_action(sim, a, &act);
+        tg_apply_action(sim, &act);
+        return TG_OK;
+    }
+    case 1: return tg_phase_player(sim);
+    case 2: return tg_phase_after_player(sim);
+    case 3: return tg_phase_spawn(sim);
+    case 4: return tg_phase_before_npcs(sim);
+    case 5: return tg_phase_npc(sim, slot);
+    case 6: return tg_phase_projectile(sim, slot);
+    case 7: return tg_phase_before_items(sim);
+    case 8: return tg_phase_item(sim, slot);
+    case 9: return tg_phase_time(sim);
+    case 10: return tg_phase_world(sim);
+    case 11: return tg_phase_invasion(sim);
+    case 12: {
+        tg_player_t *p = &sim->players[0];
+        int rc;
+        if (!p->active)
+            return TG_OK;
+        if (p->control_use_item || p->item_animation > 0 || sim->world.mouse_x != 0
+            || sim->world.mouse_y != 0) {
+            rc = tg_item_check(sim, 0);
+            if (rc)
+                return rc;
+        }
+        return tg_grab_items(sim, 0);
+    }
+    case 13: {
+        int32_t q;
+        tg_locomotion(sim);
+        for (q = 0; q < sim->npc_count; q++)
+            if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
+                sim->npcs[q].active = 0;
+        return TG_OK;
+    }
+    }
+    return TG_ERR_UNPORTED;
+}

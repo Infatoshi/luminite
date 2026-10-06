@@ -1,0 +1,144 @@
+/* arena_dev.h: host+device support for the slim arena sim.
+ *
+ * Every function here and in the arena_*.h phase files is TG_HD: the same
+ * text runs in the GPU env (one thread per environment) and in the host
+ * parity harness, which steps it beside the real CPU tick and compares
+ * every slim field after every tick. Generated code (arena_state.h,
+ * arena_dev_gen.inc) comes from the hellstone sources; see gen_slim.py and
+ * gen_device.py.
+ *
+ * Floating point: build with -fmad=false (nvcc) and -ffp-contract=off
+ * (host) so float expressions round like the CPU tick.
+ */
+#ifndef TG_ARENA_DEV_H
+#define TG_ARENA_DEV_H
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#ifdef __CUDACC__
+#define TG_HD __host__ __device__
+#else
+#define TG_HD
+#endif
+#ifdef __CUDA_ARCH__
+#define TG_T(n) n##_d
+#else
+#define TG_T(n) n
+#endif
+
+#include "arena_state.h"
+
+/* terraria/collision_tile.h types (the prototypes there are host-only). */
+typedef struct {
+    float x;
+    float y;
+} tr_vec2_t;
+
+typedef struct {
+    float x;
+    float y;
+    float z;
+    float w;
+} tr_vec4_t;
+
+typedef struct tr_collision_ctx {
+    tr_world_t *world;
+    int32_t max_tiles_x;
+    int32_t max_tiles_y;
+    int up;
+    int down;
+    int stair;
+    int stair_fall;
+    int sloping;
+    int honey;
+    int shimmer;
+} tr_collision_ctx_t;
+
+/* terraria/numeric.h */
+TG_HD static inline int32_t tr_f32_to_i32(float x)
+{
+    if (isnan(x) || x >= 2147483648.0f || x < -2147483648.0f)
+        return INT32_MIN;
+    return (int32_t)x;
+}
+
+TG_HD static inline int32_t tr_f64_to_i32(double x)
+{
+    if (isnan(x) || x >= 2147483648.0 || x < -2147483648.0)
+        return INT32_MIN;
+    return (int32_t)x;
+}
+
+#ifndef TERRARIA_WORLD_H
+TG_HD static inline size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return (size_t)y + (size_t)x * (size_t)w->height;
+}
+#endif
+
+/* terraria/tile_query.h constants used by lifted code. */
+#ifndef TR_STATE_HALF_BLOCK
+#define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)
+#define TR_STATE_SLOPE_SHIFT 25
+#define TR_STATE_SLOPE_MASK  UINT32_C(0x0e000000)
+#endif
+#ifndef TERRARIA_TILE_QUERY_H
+enum { TR_LIQUID_LAVA = 1, TR_LIQUID_HONEY = 2, TR_LIQUID_SHIMMER = 3, TR_TILE_ID_COUNT_QUERY = 693 };
+#endif
+
+#include "arena_dev_gen.inc"
+
+/* terraria/rng_stream.h draws on the slim stream: same arithmetic, same
+ * draw counting, no call log. site is kept for the signature. */
+TG_HD static inline int32_t tr_rng_next(tg_rng_t *s, uint32_t site)
+{
+    (void)site;
+    s->draw_count++;
+    return tr_random_sample_fast(&s->r);
+}
+
+TG_HD static inline int32_t tr_rng_next_max(tg_rng_t *s, int32_t max_exclusive, uint32_t site)
+{
+    (void)site;
+    s->draw_count++;
+    return tr_random_next_max_fast(&s->r, max_exclusive);
+}
+
+TG_HD static inline int32_t tr_rng_next_range(tg_rng_t *s, int32_t min_inclusive,
+                                              int32_t max_exclusive, uint32_t site)
+{
+    (void)site;
+    s->draw_count += ((int64_t)max_exclusive - (int64_t)min_inclusive > INT32_MAX) ? 2u : 1u;
+    return tr_random_next_range_fast(&s->r, min_inclusive, max_exclusive);
+}
+
+TG_HD static inline double tr_rng_next_double(tg_rng_t *s, uint32_t site)
+{
+    (void)site;
+    s->draw_count++;
+    return tr_random_next_double_fast(&s->r);
+}
+
+TG_HD static inline void tr_rng_stream_seed(tg_rng_t *s, int32_t seed)
+{
+    tr_random_init(&s->r, seed);
+    s->draw_count = 0;
+}
+
+/* tr_tick_sim_fail: record the first unported site and stop the episode.
+ * Callers return the code like the CPU tick does. */
+TG_HD static inline int tg_fail(tg_sim_t *sim, int code, uint32_t site)
+{
+    if (!sim->err) {
+        sim->err = code;
+        sim->err_site = (int32_t)site;
+    }
+    return code;
+}
+
+#define TG_UNPORTED(sim, site) tg_fail((sim), TG_ERR_UNPORTED, (site))
+
+#endif

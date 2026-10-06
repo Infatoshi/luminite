@@ -1,0 +1,545 @@
+/* parity: step the real CPU tick (tick_env's RL tick) and the slim arena
+ * tick side by side from the same state and compare every slim field
+ * after every tick.
+ *
+ *   parity [--episodes N] [--steps S] [--seed0 K] [--policy random|hunt|mix]
+ *          [--input CHECKPOINT] [--verbose 1]
+ *   parity --export PATH     write the arena init blob for the GPU env
+ *
+ * Each episode forks from the loaded state, seeds main_rand like tick_env
+ * (seed = seed0 + episode), imports the real sim into the slim one, then
+ * runs S steps of frame_skip 4. The first differing field ends the episode
+ * and is reported with its tick; a slim unported site ends it too.
+ * Output ends with one summary line: clean episodes, ticks compared,
+ * divergences by field, unported sites.
+ */
+#define main te_main
+#include "../../hellstone/tests/tick_env.c"
+#undef main
+
+#include <time.h>
+
+#include "terraria/numeric.h"
+#include "terraria/player/player.h"
+
+#include "arena_state.h"
+#include "arena_import.inc"
+
+int tg_host_tick(tg_sim_t *sim, const int32_t *act);
+void tg_host_observe(const tg_sim_t *sim, float *obs, float *info);
+void tg_host_seed(tg_sim_t *sim, int32_t seed);
+int tg_host_obs_dim(void);
+int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32_t *a);
+
+static const char *k_phase_names[14] = {
+    "apply", "player", "after_player", "spawn", "before_npcs", "npc", "projectile",
+    "before_items", "item", "time", "world", "invasion", "item_check_grab", "locomotion"
+};
+
+/* The real tick split at the same phase boundaries as tg_run_in_world.
+ * Between-phase blocks are copied from src/tick/tick_in_world.c (static
+ * there). Returns the real rc. */
+static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t *a)
+{
+    int32_t i;
+    switch (phase) {
+    case 0: {
+        tr_tick_action_t act;
+        make_action(sim, a, &act);
+        return tr_tick_apply_action(sim, &act);
+    }
+    case 1:
+        sim->in_world_tick = 1;
+        return tr_tick_phase_run(sim, "player", TR_TICK_SLOT_NONE);
+    case 2: {
+        int32_t s = sim->world.my_player;
+        tr_tick_player_t *p = &sim->players[s];
+        int32_t tx = tr_f32_to_i32(((float)sim->world.mouse_x + sim->world.screen_position.x) / 16.0f);
+        int32_t ty = tr_f32_to_i32(((float)sim->world.mouse_y + sim->world.screen_position.y) / 16.0f);
+        if (p->grav_dir == -1.0f)
+            ty = tr_f32_to_i32((sim->world.screen_position.y + (float)sim->world.screen_height
+                                - (float)sim->world.mouse_y) / 16.0f);
+        if (tx >= sim->world.max_tiles_x - 5) tx = sim->world.max_tiles_x - 5;
+        if (ty >= sim->world.max_tiles_y - 5) ty = sim->world.max_tiles_y - 5;
+        if (tx < 5) tx = 5;
+        if (ty < 5) ty = 5;
+        sim->world.player_tile_target_x = tx;
+        sim->world.player_tile_target_y = ty;
+        {
+            float v = p->shader_obstruction_internal_value;
+            float dir = p->behind_back_wall ? 1.0f : -1.0f;
+            v += dir * -0.005f;
+            if (v < -0.1f) v = -0.1f;
+            if (v > 1.1f) v = 1.1f;
+            p->shader_obstruction_internal_value = v;
+            if (v < 0.0f) v = 0.0f;
+            if (v > 1.0f) v = 1.0f;
+            p->storm_shader_obstruction = v;
+        }
+        p->last_chest = p->chest;
+        if (!sim->player_update_abort) {
+            p->extra_accessory_slots = 0;
+            if (p->immune) {
+                p->immune_time--;
+                if (p->immune_time <= 0) {
+                    p->immune = 0;
+                    p->immune_no_blink = 0;
+                }
+                if (p->immune_no_blink)
+                    p->immune_alpha = 0;
+                else {
+                    p->immune_alpha += p->immune_alpha_direction * 50;
+                    if (p->immune_alpha <= 50) p->immune_alpha_direction = 1;
+                    else if (p->immune_alpha >= 205) p->immune_alpha_direction = -1;
+                }
+            } else {
+                p->immune_alpha = 0;
+            }
+            for (i = 0; i < 5; i++)
+                if (p->hurt_cooldowns[i] > 0)
+                    p->hurt_cooldowns[i]--;
+            if (p->petal_timer > 0) p->petal_timer--;
+            if (p->shadow_dodge_timer > 0) p->shadow_dodge_timer--;
+            if (p->bone_glove_timer > 0) p->bone_glove_timer--;
+            if (p->crystal_leaf_cooldown > 0) p->crystal_leaf_cooldown--;
+            p->potion_delay_time = sim->world.item_potion_delay;
+            p->restoration_delay_time = sim->world.item_restoration_delay;
+            p->mushroom_delay_time = sim->world.item_mushroom_delay;
+        }
+        sim->world.game_update_count++;
+        return TR_TICK_OK; /* RevengeManager _gameTime lives in the ck tree only */
+    }
+    case 3:
+        return tr_tick_phase_run(sim, "spawn_npc", TR_TICK_SLOT_NONE);
+    case 4:
+        sim->players[0].nearby_active_npcs = 0.0f;
+        sim->players[0].town_npcs = 0.0f;
+        /* check_boss_indexes: boss indexes stay -1 in the arena. */
+        sim->world.npc_tax_collector = 0;
+        memset(sim->world.npc_npcs_found_for_check_active, 0,
+               sizeof(sim->world.npc_npcs_found_for_check_active));
+        for (i = 0; i < 200 && i < sim->npc_count; i++) {
+            const tr_tick_npc_t *n = &sim->npcs[i];
+            if (n->active && n->type >= 0 && n->type < 688)
+                sim->world.npc_npcs_found_for_check_active[n->type] = 1;
+        }
+        if (sim->world.npc_off_set_delay_time > 0)
+            sim->world.npc_off_set_delay_time--;
+        return TR_TICK_OK;
+    case 5:
+        return tr_tick_phase_run(sim, "npc", slot);
+    case 6:
+        return tr_tick_phase_run(sim, "projectile", slot);
+    case 7:
+        sim->world.item_number_of_new_items = 0;
+        return TR_TICK_OK;
+    case 8:
+        return tr_tick_phase_run(sim, "item", slot);
+    case 9:
+        return tr_tick_phase_run(sim, "time", TR_TICK_SLOT_NONE);
+    case 10:
+        return tr_tick_phase_run(sim, "world", TR_TICK_SLOT_NONE);
+    case 11:
+        return tr_tick_phase_run(sim, "invasion", TR_TICK_SLOT_NONE);
+    case 12: {
+        tr_tick_player_t *p = &sim->players[0];
+        int rc;
+        if (!p->active)
+            return TR_TICK_OK;
+        if (p->control_use_item || p->item_animation > 0 || sim->world.mouse_x != 0
+            || sim->world.mouse_y != 0) {
+            rc = tr_tick_player_item_check(sim, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return tr_tick_player_grab_items(sim, 0);
+    }
+    case 13:
+        rl_locomotion(sim);
+        for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++)
+            if (sim->npcs[i].active && sim->npcs[i].catch_item > 0)
+                sim->npcs[i].active = 0;
+        sim->players[0].is_controlled_by_film = 0;
+        sim->world.ded_serv = 1;
+        sim->world.net_mode = 0;
+        sim->world.game_menu = 0;
+        sim->world.my_player = 0;
+        sim->in_world_tick = 0;
+        return TR_TICK_OK;
+    }
+    return TR_TICK_ERR_ARG;
+}
+
+enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 1 };
+
+static int real_tick(tr_tick_sim_t *sim, const int32_t *a)
+{
+    tr_tick_action_t act;
+    int rc;
+    int32_t q;
+    make_action(sim, a, &act);
+    rc = tr_tick_apply_action(sim, &act);
+    if (rc == TR_TICK_OK)
+        rc = tr_tick_run_in_world(sim);
+    if (rc == TR_TICK_OK)
+        rl_locomotion(sim);
+    if (rc == TR_TICK_OK)
+        for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+            if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
+                sim->npcs[q].active = 0;
+    sim->players[0].is_controlled_by_film = 0;
+    sim->world.ded_serv = 1;
+    sim->world.net_mode = 0;
+    sim->world.game_menu = 0;
+    sim->world.my_player = 0;
+    return rc;
+}
+
+/* Scripted hunter with noise: walk toward the nearest monster, stab at it
+ * when close, jump when stuck. Covers spawn, chase and kill paths. */
+static void hunt_action(const tr_tick_sim_t *sim, int32_t *a, unsigned *rs)
+{
+    const tr_tick_player_t *p = &sim->players[0];
+    float cx = p->position.x + (float)p->width * 0.5f;
+    float best = 1e18f;
+    float bdx = 0.0f;
+    int32_t i;
+    for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *n = &sim->npcs[i];
+        float dx;
+        float dy;
+        if (!is_monster(n))
+            continue;
+        dx = n->position.x + (float)n->width * 0.5f - cx;
+        dy = n->position.y + (float)n->height * 0.5f - (p->position.y + (float)p->height * 0.5f);
+        if (dx * dx + dy * dy < best) {
+            best = dx * dx + dy * dy;
+            bdx = dx;
+        }
+    }
+    a[0] = best > 1e17f ? (int32_t)(rand_r(rs) % 3) : (bdx < -20.0f ? 1 : (bdx > 20.0f ? 2 : 0));
+    a[1] = (p->velocity.x == 0.0f && a[0] != 0) || rand_r(rs) % 10 == 0;
+    a[2] = best < 60.0f * 60.0f ? (int32_t)(rand_r(rs) % 4 != 0) : (int32_t)(rand_r(rs) % 8 == 0);
+    a[3] = rand_r(rs) % 5 == 0 ? (int32_t)(rand_r(rs) % 8) : 8;
+    a[4] = 0;
+    a[5] = 0;
+}
+
+static void random_action(int32_t *a, unsigned *rs)
+{
+    a[0] = (int32_t)(rand_r(rs) % 3);
+    a[1] = (int32_t)(rand_r(rs) % 2);
+    a[2] = (int32_t)(rand_r(rs) % 2);
+    a[3] = (int32_t)(rand_r(rs) % 9);
+    a[4] = 0;
+    a[5] = 0;
+}
+
+static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
+{
+    tg_sim_t *slim = calloc(1, sizeof(*slim));
+    char msg[256];
+    FILE *f;
+    int32_t hdr[8];
+    long shared_at;
+    long shared_end;
+    tr_world_t *w = &ck->world;
+    size_t n;
+    if (!slim || tg_import(slim, sim, msg, sizeof(msg))) {
+        fprintf(stderr, "import failed: %s\n", slim ? msg : "oom");
+        return 1;
+    }
+    f = fopen(path, "wb");
+    if (!f)
+        return 1;
+    memset(hdr, 0, sizeof(hdr));
+    hdr[0] = PB_MAGIC;
+    hdr[1] = PB_VERSION;
+    hdr[2] = (int32_t)sizeof(tg_sim_t);
+    hdr[3] = w->width;
+    hdr[4] = w->height;
+    fwrite(hdr, sizeof(hdr), 1, f);
+    /* Pointers in the slim sim are rebound by the loader. */
+    slim->ck = NULL;
+    fwrite(slim, sizeof(*slim), 1, f);
+    shared_at = ftell(f);
+    tg_export_shared(f, sim);
+    shared_end = ftell(f);
+    n = (size_t)w->width * (size_t)w->height;
+    fwrite(w->tile_type, sizeof(uint16_t), n, f);
+    fwrite(w->wall_type, sizeof(uint16_t), n, f);
+    fwrite(w->liquid, sizeof(tr_liquid_t), n, f);
+    fwrite(w->state, sizeof(tr_tile_state_t), n, f);
+    fclose(f);
+    fprintf(stderr, "export %s: sim %zu bytes, shared %ld bytes, world %dx%d\n", path,
+            sizeof(tg_sim_t), shared_end - shared_at, w->width, w->height);
+    free(slim);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    const char *input = "/home/infatoshi/dev/luminite/out/cs/tick/tape-e0-v1/scenario";
+    const char *export_path = NULL;
+    const char *policy = "mix";
+    int episodes = 16;
+    int steps = 1000;
+    int seed0 = 1;
+    int verbose = 0;
+    int phase_mode = 0;
+    int mismatch_kinds = 0;
+    void *mem;
+    tr_tick_sim_t *sim;
+    tr_ck_arena_t arena;
+    tr_tick_checkpoint_t ck;
+    char err[512];
+    int i;
+    int fds[2];
+    long total_ticks = 0;
+    int clean = 0;
+    double slim_s = 0.0;
+    double real_s = 0.0;
+
+    for (i = 1; i + 1 < argc; i += 2) {
+        if (!strcmp(argv[i], "--episodes")) episodes = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--steps")) steps = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--seed0")) seed0 = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--policy")) policy = argv[i + 1];
+        else if (!strcmp(argv[i], "--input")) input = argv[i + 1];
+        else if (!strcmp(argv[i], "--export")) export_path = argv[i + 1];
+        else if (!strcmp(argv[i], "--verbose")) verbose = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--phases")) phase_mode = atoi(argv[i + 1]);
+        else { fprintf(stderr, "unknown %s\n", argv[i]); return 2; }
+    }
+    mem = malloc(TE_ARENA);
+    sim = calloc(1, sizeof(*sim));
+    if (!mem || !sim)
+        return 1;
+    tr_ck_arena_init(&arena, mem, TE_ARENA);
+    tr_tick_checkpoint_init(&ck);
+    tr_tick_sim_init(sim);
+    if (tr_tick_checkpoint_load(input, &arena, &ck, err, sizeof(err)) != TR_CK_OK) {
+        fprintf(stderr, "load failed %s\n", err);
+        return 1;
+    }
+    if (tr_tick_sim_load(sim, &ck) != TR_TICK_OK)
+        return 1;
+    pin_identity(sim, &ck);
+    sim->tile_updates_frozen = 1;
+    {
+        tr_world_t *w = &ck.world;
+        int32_t x;
+        int32_t y;
+        for (x = 0; x < w->width; x++)
+            for (y = 0; y < w->height; y++) {
+                size_t id = tr_tile_id(w, x, y);
+                uint16_t t = w->tile_type[id];
+                if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_cut[t]) {
+                    w->state[id].bits &= ~TR_STATE_ACTIVE;
+                    w->tile_type[id] = 0;
+                    w->state[id].frame_x = 0;
+                    w->state[id].frame_y = 0;
+                }
+            }
+    }
+    if (export_path)
+        return export_blob(export_path, sim, &ck);
+
+    {
+        FILE *tf = tmpfile();
+        if (!tf)
+            return 1;
+        fds[0] = dup(fileno(tf));
+        fds[1] = fileno(tf);
+    }
+    for (i = 0; i < episodes; i++) {
+        pid_t c = fork();
+        if (c == 0) {
+            tg_sim_t *slim = calloc(1, sizeof(*slim));
+            char msg[256];
+            int32_t a[6];
+            unsigned rs = (unsigned)(seed0 + i) * 2654435761u;
+            int hunt = !strcmp(policy, "hunt") || (!strcmp(policy, "mix") && (i & 1));
+            int32_t st;
+            int32_t k;
+            long ticks = 0;
+            char line[600];
+            struct timespec t0, t1;
+            tr_rng_stream_seed(&sim->main_rand, seed0 + i);
+            sim->main_rand.verify = 0;
+            sim->main_rand.calls = NULL;
+            if (tg_import(slim, sim, msg, sizeof(msg))) {
+                snprintf(line, sizeof(line), "E %d import %s\n", i, msg);
+                goto out;
+            }
+            slim->ck = (const tg_ck_t *)&ck.world;
+            for (st = 0; st < steps; st++) {
+                if (hunt)
+                    hunt_action(sim, a, &rs);
+                else
+                    random_action(a, &rs);
+                if (phase_mode) {
+                    /* Phase mode: compare after every phase and resync the
+                     * slim sim from the real one on a mismatch, so every
+                     * phase is tested from an identical state. Lines:
+                     * P ep tick phase slot field. */
+                    for (k = 0; k < 4; k++) {
+                        int ph;
+                        ticks++;
+                        for (ph = 0; ph < 14; ph++) {
+                            int32_t lo = 0;
+                            int32_t hi = 1;
+                            int32_t sl;
+                            if (ph == 5) hi = TG_NPC_CAP;
+                            if (ph == 6) hi = TG_PROJECTILE_CAP;
+                            if (ph == 8) hi = TG_ITEM_CAP;
+                            for (sl = lo; sl < hi; sl++) {
+                                int rr = real_phase(sim, ph, sl, a);
+                                int rslim = tg_host_phase(slim, ph, sl, a);
+                                char pl[400];
+                                pl[0] = 0;
+                                if (rr != TR_TICK_OK) {
+                                    snprintf(line, sizeof(line), "R %d %ld real-unported %.200s\n", i, ticks, sim->err);
+                                    goto out;
+                                }
+                                if (rslim != TG_OK)
+                                    snprintf(pl, sizeof(pl), "P %d %ld %s %d slim-unported site %d\n", i, ticks,
+                                             k_phase_names[ph], sl, slim->err_site);
+                                else if (tg_compare(slim, sim, msg, sizeof(msg)))
+                                    snprintf(pl, sizeof(pl), "P %d %ld %s %d %s\n", i, ticks, k_phase_names[ph], sl, msg);
+                                if (pl[0]) {
+                                    /* One line per distinct phase:field per episode. */
+                                    static char seen[64][96];
+                                    static int nseen;
+                                    char key[96];
+                                    int q2;
+                                    const char *fp = strchr(pl + 2, ' ');
+                                    fp = fp ? strchr(fp + 1, ' ') : NULL;
+                                    snprintf(key, sizeof(key), "%.90s", fp ? fp + 1 : pl);
+                                    if (strstr(key, " (")) *strstr(key, " (") = 0;
+                                    for (q2 = 0; q2 < nseen; q2++)
+                                        if (!strcmp(seen[q2], key))
+                                            break;
+                                    if (q2 == nseen && nseen < 64) {
+                                        ssize_t wr;
+                                        snprintf(seen[nseen++], sizeof(seen[0]), "%s", key);
+                                        wr = write(fds[1], pl, strlen(pl));
+                                        (void)wr;
+                                    }
+                                    tg_import(slim, sim, msg, sizeof(msg));
+                                    slim->ck = (const tg_ck_t *)&ck.world;
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+                for (k = 0; k < 4; k++) {
+                    int rr;
+                    int rslim;
+                    clock_gettime(CLOCK_MONOTONIC, &t0);
+                    rr = real_tick(sim, a);
+                    clock_gettime(CLOCK_MONOTONIC, &t1);
+                    real_s += (double)(t1.tv_sec - t0.tv_sec) + 1e-9 * (double)(t1.tv_nsec - t0.tv_nsec);
+                    rslim = tg_host_tick(slim, a);
+                    clock_gettime(CLOCK_MONOTONIC, &t0);
+                    slim_s += (double)(t0.tv_sec - t1.tv_sec) + 1e-9 * (double)(t0.tv_nsec - t1.tv_nsec);
+                    ticks++;
+                    if (rr != TR_TICK_OK) {
+                        snprintf(line, sizeof(line), "R %d %ld real-unported %.200s\n", i, ticks, sim->err);
+                        goto out;
+                    }
+                    if (rslim != TG_OK) {
+                        snprintf(line, sizeof(line), "U %d %ld slim-unported site %d\n", i, ticks, slim->err_site);
+                        goto out;
+                    }
+                    if (tg_compare(slim, sim, msg, sizeof(msg))) {
+                        snprintf(line, sizeof(line), "D %d %ld %s\n", i, ticks, msg);
+                        goto out;
+                    }
+                }
+            }
+            snprintf(line, sizeof(line), "C %d %ld clean\n", i, ticks);
+        out:
+            {
+                char buf[700];
+                int len = snprintf(buf, sizeof(buf), "%ld %.6f %.6f %s", ticks, real_s, slim_s, line);
+                ssize_t wr = write(fds[1], buf, (size_t)len);
+                (void)wr;
+            }
+            _exit(0);
+        }
+        waitpid(c, NULL, 0);
+    }
+    {
+        FILE *f;
+        lseek(fds[0], 0, SEEK_SET);
+        f = fdopen(fds[0], "r");
+        char buf[800];
+        char fields[64][128];
+        int counts[64];
+        int nf = 0;
+        memset(counts, 0, sizeof(counts));
+        while (f && fgets(buf, sizeof(buf), f)) {
+            long t;
+            double rs;
+            double ss;
+            char kind;
+            int ep;
+            long at;
+            char rest[600];
+            rest[0] = 0;
+            if (buf[0] == 'P') {
+                char ph[64];
+                int sl;
+                char fld[300];
+                int j;
+                char key[128];
+                fld[0] = 0;
+                if (sscanf(buf, "P %d %ld %63s %d %299[^\n]", &ep, &at, ph, &sl, fld) < 4)
+                    continue;
+                if (verbose)
+                    printf("%s", buf);
+                snprintf(key, sizeof(key), "%s:%.100s", ph, fld);
+                if (strstr(key, " (")) *strstr(key, " (") = 0;
+                for (j = 0; j < nf; j++)
+                    if (!strcmp(fields[j], key))
+                        break;
+                if (j == nf && nf < 64)
+                    snprintf(fields[nf++], sizeof(fields[0]), "%s", key);
+                if (j < 64)
+                    counts[j]++;
+                continue;
+            }
+            if (sscanf(buf, "%ld %lf %lf %c %d %ld %599[^\n]", &t, &rs, &ss, &kind, &ep, &at, rest) < 6)
+                continue;
+            total_ticks += t;
+            real_s += rs;
+            slim_s += ss;
+            if (verbose || kind != 'C')
+                printf("ep %d %c tick %ld %s\n", ep, kind, at, rest);
+            if (kind == 'C') {
+                clean++;
+            } else {
+                int j;
+                char key[128];
+                snprintf(key, sizeof(key), "%c:%.120s", kind, rest);
+                for (j = 0; j < nf; j++)
+                    if (!strcmp(fields[j], key))
+                        break;
+                if (j == nf && nf < 64)
+                    snprintf(fields[nf++], sizeof(fields[0]), "%s", key);
+                if (j < 64)
+                    counts[j]++;
+            }
+        }
+        printf("SUMMARY clean %d/%d ticks %ld real %.1f us/tick slim %.2f us/tick", clean, episodes,
+               total_ticks, total_ticks ? 1e6 * real_s / (double)total_ticks : 0.0,
+               total_ticks ? 1e6 * slim_s / (double)total_ticks : 0.0);
+        for (i = 0; i < nf; i++)
+            printf(" | %s x%d", fields[i], counts[i]);
+        printf("\n");
+        mismatch_kinds = nf;
+    }
+    return clean == episodes && mismatch_kinds == 0 ? 0 : 1;
+}
