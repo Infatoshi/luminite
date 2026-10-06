@@ -109,13 +109,92 @@ typedef struct {
     int has_garden_gnome;
 } tg_biome_scene_t;
 
-/* biomes.c scan_and_export (SceneMetrics.ScanAndExportToMain
- * SceneMetrics.cs:143 + ExportTileCountsToMain SceneMetrics.cs:315). The
- * C port fills per-type counts and then sums count * weight per type; this
- * sums weight per tile, the same integers. SceneMetrics itself is restored
- * after the scan (persist_scene 0), so only the totals are kept. Banner
- * tiles (type 91 banner frames) only feed SceneMetrics and its error
- * paths: fail closed there. */
+/* Per-tile contributions of biomes.c scan_and_export
+ * (SceneMetrics.ScanAndExportToMain SceneMetrics.cs:143 +
+ * ExportTileCountsToMain SceneMetrics.cs:315). Every term depends only on
+ * the tile and on world constants, so the scan is a sum over a rectangle:
+ * the host scans tile by tile, the GPU env reads summed-area tables built
+ * once from the same function (tg_scene_sat_build). The C port fills
+ * per-type counts and then sums count * weight; summing weight per tile
+ * gives the same integers. */
+enum {
+    TG_SC_SHIMMER, TG_SC_ERR_LIQUID, TG_SC_METEOR, TG_SC_27, TG_SC_85, TG_SC_567,
+    TG_SC_HOLY, TG_SC_SNOW, TG_SC_MUSHROOM, TG_SC_SAND, TG_SC_DUNGEON, TG_SC_EVIL,
+    TG_SC_BLOOD, TG_SC_JUNGLE, TG_SC_WATER_CANDLE, TG_SC_PEACE_CANDLE, TG_SC_SHADOW_CANDLE,
+    TG_SC_ERR_BANNER, TG_SC_N
+};
+
+TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j, int32_t *ch)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t id = (size_t)i * (size_t)w->height + (size_t)j;
+    uint16_t type;
+    if (!(w->state[id].bits & TR_STATE_ACTIVE)) {
+        if (w->liquid && w->liquid[id].amount > 0) {
+            uint8_t lt = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+            if (lt >= 4)
+                ch[TG_SC_ERR_LIQUID]++; /* SceneMetrics.cs:158 liquidType */
+            else if (lt == 3)
+                ch[TG_SC_SHIMMER]++;
+        }
+        return;
+    }
+    type = w->tile_type[id];
+    /* SceneMetrics.cs:164: skip desert-biome sand in ocean depths. */
+    if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type) && tg_ocean_depths(sim, i, j))
+        && (int32_t)type < TG_TILE_SETS_COUNT) {
+        int32_t t = (int32_t)type;
+        if (t == 27) ch[TG_SC_27]++;
+        if (t == 37) ch[TG_SC_METEOR]++;
+        if (t == 85) ch[TG_SC_85]++;
+        if (t == 567) ch[TG_SC_567]++;
+        ch[TG_SC_HOLY] += tr_tile_sets_hallow_biome(t);
+        ch[TG_SC_SNOW] += tr_tile_sets_snow_biome(t);
+        ch[TG_SC_MUSHROOM] += tr_tile_sets_mushroom_biome(t);
+        ch[TG_SC_SAND] += tr_tile_sets_sand_biome(t);
+        ch[TG_SC_DUNGEON] += tr_tile_sets_dungeon_biome(t);
+        ch[TG_SC_EVIL] += tr_tile_sets_corrupt_biome(t);
+        ch[TG_SC_BLOOD] += tr_tile_sets_crimson_biome(t);
+        ch[TG_SC_JUNGLE] += tr_tile_sets_jungle_biome(t);
+    }
+    if (type == 49 && w->state[id].frame_x < 18)
+        ch[TG_SC_WATER_CANDLE]++;
+    if (type == 372 && w->state[id].frame_x < 18)
+        ch[TG_SC_PEACE_CANDLE]++;
+    if (type == 646 && w->state[id].frame_x < 18)
+        ch[TG_SC_SHADOW_CANDLE]++;
+    if (type == 91 && (w->state[id].frame_x >= 396 || w->state[id].frame_y >= 54))
+        ch[TG_SC_ERR_BANNER]++; /* SceneMetrics.cs:200 NPCBannerBuff */
+}
+
+/* Summed-area tables: TG_SC_N planes of (width+1) x (height+1) int32,
+ * plane[x * (height + 1) + y] = sum over tiles [0,x) x [0,y). Host only. */
+static inline size_t tg_scene_sat_plane(const tr_world_t *w)
+{
+    return (size_t)(w->width + 1) * (size_t)(w->height + 1);
+}
+
+static inline void tg_scene_sat_build(const tg_sim_t *sim, int32_t *sat)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t plane = tg_scene_sat_plane(w);
+    size_t H = (size_t)w->height + 1;
+    int32_t i, j, c;
+    memset(sat, 0, plane * TG_SC_N * sizeof(int32_t));
+    for (i = 0; i < w->width; i++) {
+        for (j = 0; j < w->height; j++) {
+            int32_t ch[TG_SC_N];
+            memset(ch, 0, sizeof(ch));
+            tg_scene_cell(sim, i, j, ch);
+            for (c = 0; c < TG_SC_N; c++) {
+                int32_t *p = sat + (size_t)c * plane;
+                p[(size_t)(i + 1) * H + (size_t)(j + 1)] = ch[c] + p[(size_t)i * H + (size_t)(j + 1)]
+                    + p[(size_t)(i + 1) * H + (size_t)j] - p[(size_t)i * H + (size_t)j];
+            }
+        }
+    }
+}
+
 TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biome_scene_t *sc)
 {
     const tr_world_t *w = &sim->ck->world;
@@ -126,11 +205,11 @@ TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biom
     int32_t max_x = sim->world.max_tiles_x;
     int32_t max_y = sim->world.max_tiles_y;
     int32_t left, top, right, bottom, i, j;
-    int32_t c27 = 0, c85 = 0, c567 = 0;
-    int32_t holy_raw = 0, evil_raw = 0, blood_raw = 0;
+    int32_t ch[TG_SC_N];
     int32_t holy;
 
     memset(sc, 0, sizeof(*sc));
+    memset(ch, 0, sizeof(ch));
     left = px - sim->world.buff_scan_area_width / 2;
     top = py - sim->world.buff_scan_area_height / 2;
     right = left + sim->world.buff_scan_area_width;
@@ -146,58 +225,44 @@ TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biom
         right = w->width;
     if (bottom > w->height)
         bottom = w->height;
-    for (i = left; i < right; i++) {
-        size_t col = (size_t)i * (size_t)w->height;
-        for (j = top; j < bottom; j++) {
-            size_t id = col + (size_t)j;
-            uint16_t type;
-            if (!(w->state[id].bits & TR_STATE_ACTIVE)) {
-                if (w->liquid && w->liquid[id].amount > 0) {
-                    uint8_t lt = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
-                    if (lt >= 4)
-                        return TG_UNPORTED(sim, 158); /* SceneMetrics.cs:158 liquidType */
-                    if (lt == 3)
-                        sc->shimmer_tiles++;
-                }
-                continue;
+    if (right > left && bottom > top) {
+        if (sim->ck->scene_sat) {
+            const int32_t *sat = sim->ck->scene_sat;
+            size_t plane = (size_t)(w->width + 1) * (size_t)(w->height + 1);
+            size_t H = (size_t)w->height + 1;
+            int32_t c;
+            for (c = 0; c < TG_SC_N; c++) {
+                const int32_t *q = sat + (size_t)c * plane;
+                ch[c] = q[(size_t)right * H + (size_t)bottom] - q[(size_t)left * H + (size_t)bottom]
+                    - q[(size_t)right * H + (size_t)top] + q[(size_t)left * H + (size_t)top];
             }
-            type = w->tile_type[id];
-            /* SceneMetrics.cs:164: skip desert-biome sand in ocean depths. */
-            if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type) && tg_ocean_depths(sim, i, j))
-                && (int32_t)type < TG_TILE_SETS_COUNT) {
-                int32_t t = (int32_t)type;
-                if (t == 27) c27++;
-                if (t == 37) sc->meteor_tiles++;
-                if (t == 85) c85++;
-                if (t == 567) c567++;
-                holy_raw += tr_tile_sets_hallow_biome(t);
-                sc->snow_tiles += tr_tile_sets_snow_biome(t);
-                sc->mushroom_tiles += tr_tile_sets_mushroom_biome(t);
-                sc->sand_tiles += tr_tile_sets_sand_biome(t);
-                sc->dungeon_tiles += tr_tile_sets_dungeon_biome(t);
-                evil_raw += tr_tile_sets_corrupt_biome(t);
-                blood_raw += tr_tile_sets_crimson_biome(t);
-                sc->jungle_tiles += tr_tile_sets_jungle_biome(t);
-            }
-            if (type != 49 && type != 372 && type != 646 && type != 91)
-                continue;
-            if (type == 49 && w->state[id].frame_x < 18)
-                sc->water_candle++;
-            if (type == 372 && w->state[id].frame_x < 18)
-                sc->peace_candle++;
-            if (type == 646 && w->state[id].frame_x < 18)
-                sc->shadow_candle++;
-            if (type == 91 && (w->state[id].frame_x >= 396 || w->state[id].frame_y >= 54))
-                return TG_UNPORTED(sim, 200); /* SceneMetrics.cs:200 NPCBannerBuff */
+        } else {
+            for (i = left; i < right; i++)
+                for (j = top; j < bottom; j++)
+                    tg_scene_cell(sim, i, j, ch);
         }
     }
-    if (c567 > 0)
+    if (ch[TG_SC_ERR_LIQUID])
+        return TG_UNPORTED(sim, 158); /* SceneMetrics.cs:158 liquidType */
+    if (ch[TG_SC_ERR_BANNER])
+        return TG_UNPORTED(sim, 200); /* SceneMetrics.cs:200 NPCBannerBuff */
+    sc->shimmer_tiles = ch[TG_SC_SHIMMER];
+    sc->meteor_tiles = ch[TG_SC_METEOR];
+    sc->snow_tiles = ch[TG_SC_SNOW];
+    sc->mushroom_tiles = ch[TG_SC_MUSHROOM];
+    sc->sand_tiles = ch[TG_SC_SAND];
+    sc->dungeon_tiles = ch[TG_SC_DUNGEON];
+    sc->jungle_tiles = ch[TG_SC_JUNGLE];
+    sc->water_candle = ch[TG_SC_WATER_CANDLE];
+    sc->peace_candle = ch[TG_SC_PEACE_CANDLE];
+    sc->shadow_candle = ch[TG_SC_SHADOW_CANDLE];
+    if (ch[TG_SC_567] > 0)
         sc->has_garden_gnome = 1;
-    sc->graveyard_tiles = c85;
-    sc->graveyard_tiles -= c27 / 2;
-    sc->holy_tiles = holy_raw;
-    sc->evil_tiles = evil_raw;
-    sc->blood_tiles = blood_raw;
+    sc->graveyard_tiles = ch[TG_SC_85];
+    sc->graveyard_tiles -= ch[TG_SC_27] / 2;
+    sc->holy_tiles = ch[TG_SC_HOLY];
+    sc->evil_tiles = ch[TG_SC_EVIL];
+    sc->blood_tiles = ch[TG_SC_BLOOD];
     if (sc->graveyard_tiles < 0) sc->graveyard_tiles = 0;
     if (sc->holy_tiles < 0) sc->holy_tiles = 0;
     if (sc->evil_tiles < 0) sc->evil_tiles = 0;

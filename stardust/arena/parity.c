@@ -172,6 +172,10 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
 
 enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 1 };
 
+/* Slim view of the real world: same tile arrays, no scene tables (the slim
+ * biome scan then reads tiles, the path the GPU tables are checked against). */
+static tg_ck_t g_host_ck;
+
 static int real_tick(tr_tick_sim_t *sim, const int32_t *a)
 {
     tr_tick_action_t act;
@@ -342,6 +346,8 @@ int main(int argc, char **argv)
                 }
             }
     }
+    g_host_ck.world = ck.world;
+    g_host_ck.scene_sat = NULL;
     if (export_path)
         return export_blob(export_path, sim, &ck);
 
@@ -372,7 +378,7 @@ int main(int argc, char **argv)
                 snprintf(line, sizeof(line), "E %d import %s\n", i, msg);
                 goto out;
             }
-            slim->ck = (const tg_ck_t *)&ck.world;
+            slim->ck = &g_host_ck;
             for (st = 0; st < steps; st++) {
                 if (hunt)
                     hunt_action(sim, a, &rs);
@@ -427,7 +433,7 @@ int main(int argc, char **argv)
                                         (void)wr;
                                     }
                                     tg_import(slim, sim, msg, sizeof(msg));
-                                    slim->ck = (const tg_ck_t *)&ck.world;
+                                    slim->ck = &g_host_ck;
                                 }
                             }
                         }

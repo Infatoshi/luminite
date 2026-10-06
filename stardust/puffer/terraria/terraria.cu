@@ -92,6 +92,7 @@ static struct {
     tg_sim_t* init;
     tg_cfg_t cfg;
     void* dev_blob;
+    void* dev_sat;
     tg_ck_t* dev_ck;
     cudaStream_t stream;
 } g_tg;
@@ -309,6 +310,38 @@ static void tg_load_blob(const char* path)
             exit(1);
         }
     }
+    /* Biome-scan summed-area tables, built on the host from the same
+     * per-tile function the host scan sums (exact integer sums). */
+    {
+        tg_sim_t hsim;
+        tg_ck_t hck;
+        size_t off = sizeof(hdr) + sizeof(tg_sim_t);
+        size_t cells = (size_t)hdr[3] * (size_t)hdr[4];
+        size_t sat_n;
+        int32_t* sat;
+        memcpy(&hsim, buf + sizeof(hdr), sizeof(tg_sim_t));
+        off += tg_bind_shared(&hsim.world, buf + off);
+        memset(&hck, 0, sizeof(hck));
+        hck.world.width = hdr[3];
+        hck.world.height = hdr[4];
+        hck.world.tile_type = (uint16_t*)(buf + off);
+        off += cells * 2;
+        hck.world.wall_type = (uint16_t*)(buf + off);
+        off += cells * 2;
+        hck.world.liquid = (tr_liquid_t*)(buf + off);
+        off += cells * sizeof(tr_liquid_t);
+        hck.world.state = (tr_tile_state_t*)(buf + off);
+        hsim.ck = &hck;
+        sat_n = tg_scene_sat_plane(&hck.world) * TG_SC_N;
+        sat = (int32_t*)malloc(sat_n * sizeof(int32_t));
+        tg_scene_sat_build(&hsim, sat);
+        assert(cudaMalloc(&g_tg.dev_sat, sat_n * sizeof(int32_t)) == cudaSuccess);
+        assert(cudaMemcpy(g_tg.dev_sat, sat, sat_n * sizeof(int32_t), cudaMemcpyHostToDevice)
+               == cudaSuccess);
+        free(sat);
+        host_ck.scene_sat = (const int32_t*)g_tg.dev_sat;
+        fprintf(stderr, "terraria: scene tables %.0f MB\n", sat_n * 4.0 / 1e6);
+    }
     assert(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice) == cudaSuccess);
     host_init.ck = g_tg.dev_ck;
@@ -422,6 +455,7 @@ void puf_close(Env*)
     cudaFree(g_tg.init);
     cudaFree(g_tg.dev_ck);
     cudaFree(g_tg.dev_blob);
+    cudaFree(g_tg.dev_sat);
 }
 
 void puf_render(Env*) {}

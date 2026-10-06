@@ -215,6 +215,7 @@ typedef struct {
  * tr_world_t), device or host pointers. */
 typedef struct {
     tr_world_t world;
+    const int32_t *scene_sat; /* biome scan summed-area tables or NULL */
 } tg_ck_t;
 
 /* Fail-closed status: a path the arena does not port sets err and the
