@@ -321,6 +321,7 @@ typedef struct {
     int32_t npc_type[TG_NPC_CAP];
     uint8_t npc_live[TG_NPC_CAP];
     int32_t life;
+    int32_t spawns; /* monsters that became active this episode */
 } tg_track_t;
 
 TG_HD static void tg_track_init(const tg_sim_t *sim, tg_track_t *t)
@@ -343,6 +344,8 @@ TG_HD static void tg_track_step(const tg_sim_t *sim, tg_track_t *t, float *dealt
     const tg_player_t *p = &sim->players[0];
     for (i = 0; i < sim->npc_count; i++) {
         const tg_npc_t *n = &sim->npcs[i];
+        if ((!t->npc_live[i] || n->type != t->npc_type[i]) && tg_is_monster(n))
+            t->spawns++;
         if (t->npc_live[i] && !n->town_npc && !n->friendly && n->catch_item == 0) {
             if (n->active && n->type == t->npc_type[i] && n->life < t->npc_life[i]) {
                 *dealt += (float)(t->npc_life[i] - n->life);

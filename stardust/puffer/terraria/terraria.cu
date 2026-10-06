@@ -45,6 +45,8 @@ struct Log {
     float dealt;
     float gel;
     float err_rate;
+    float spawns;         /* monsters spawned per episode */
+    float kill_share;     /* kills / (monsters at start + spawned) */
     float n;
 };
 
@@ -71,6 +73,7 @@ struct Env {
     float dealt;
     float prev_nearest;
     float prev_gel;
+    int32_t start_monsters;
     tg_track_t track;
     tg_sim_t sim;
 };
@@ -116,6 +119,9 @@ __device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_c
     e->hits = 0.0f;
     e->dealt = 0.0f;
     tg_track_init(&e->sim, &e->track);
+    e->start_monsters = 0;
+    for (int q = 0; q < e->sim.npc_count; q++)
+        e->start_monsters += tg_is_monster(&e->sim.npcs[q]);
     tg_reward_inputs(&e->sim, &e->prev_nearest, &e->prev_gel);
 }
 
@@ -225,6 +231,11 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         e->log.dealt += e->dealt;
         e->log.gel += e->prev_gel;
         e->log.err_rate += (float)err;
+        {
+            float supply = (float)(e->track.spawns + e->start_monsters);
+            e->log.spawns += (float)e->track.spawns;
+            e->log.kill_share += supply > 0.0f ? e->kills / supply : 0.0f;
+        }
         e->log.n += 1.0f;
         e->episode++;
         tg_begin_episode(e, init, &cfg, i);
@@ -394,6 +405,8 @@ void puf_log(Log* log, Dict* out)
     dict_set(out, "dealt", log->dealt);
     dict_set(out, "gel", log->gel);
     dict_set(out, "err_rate", log->err_rate);
+    dict_set(out, "spawns", log->spawns);
+    dict_set(out, "kill_share", log->kill_share);
 }
 
 #endif
