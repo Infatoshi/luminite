@@ -1898,14 +1898,18 @@ TG_HD static int tg_phase_projectile(tg_sim_t *sim, int32_t slot)
         if (proj->sound_delay > 0)
             proj->sound_delay--;
         proj->net_update = 0;
-        for (j = 0; j < 255; j++) {
-            if (proj->player_immune[j] > 0)
-                proj->player_immune[j]--;
+        /* Decay loops over 255 players and 200 NPC slots. Both arrays are
+         * sparse (player 0; NPC slots below the cap) and every other index
+         * stays 0 (tg_sparse_ok), so decaying the stored entries is the
+         * same loop. */
+        for (j = 0; j < (int32_t)(sizeof(proj->player_immune.v) / sizeof(proj->player_immune.v[0])); j++) {
+            if (proj->player_immune.v[j] > 0)
+                proj->player_immune.v[j]--;
         }
         if (proj->uses_local_npc_immunity) {
-            for (j = 0; j < 200; j++) {
-                if (proj->local_npc_immunity[j] > 0)
-                    proj->local_npc_immunity[j]--;
+            for (j = 0; j < (int32_t)(sizeof(proj->local_npc_immunity.v) / sizeof(proj->local_npc_immunity.v[0])); j++) {
+                if (proj->local_npc_immunity.v[j] > 0)
+                    proj->local_npc_immunity.v[j]--;
             }
         }
         rc = tg_c_ai_161(sim, proj);

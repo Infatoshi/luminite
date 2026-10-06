@@ -160,7 +160,17 @@ NPC = [
 
 # Arrays stored sparsely: only these indices exist (arena: player 0 and the
 # non-player slot 255). Any other index must stay 0; the tick fails closed.
-SPARSE = {"npc.immune": [0, 255]}
+SPARSE = {
+    "npc.immune": [0, 255],
+    "npc.player_interaction": [0],
+    "player.npc_type_no_aggro": [],
+    "player.melee_npc_hit_cooldown": list(range(8)),   # by NPC slot (cap 8)
+    "projectile.player_immune": [0],
+    "projectile.local_npc_immunity": list(range(8)),  # by NPC slot (cap 8)
+    "world.time_item_slot_cannot_be_reused_for": list(range(8)),  # by item slot (cap 8)
+    # Only 210 and 211 are read (NPC.cs bee check); other writes are dropped.
+    "world.npc_npcs_found_for_check_active": {"idx": [210, 211], "sink": True},
+}
 
 PROJECTILE = [
     "active", "type", "position", "velocity", "width", "height",

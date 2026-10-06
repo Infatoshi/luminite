@@ -64,6 +64,15 @@ def parse(text):
     return structs, raw
 
 
+def sparse_spec(key):
+    v = getattr(F, "SPARSE", {}).get(key)
+    if v is None:
+        return None
+    if isinstance(v, dict):
+        return list(v.get("idx", [])), bool(v.get("sink"))
+    return list(v), False
+
+
 SHORT = {"tr_tick_world_t": "world", "tr_tick_player_t": "player", "tr_tick_npc_t": "npc",
          "tr_tick_projectile_t": "projectile", "tr_tick_item_t": "item"}
 
@@ -144,31 +153,37 @@ typedef struct {
     out.append("#endif\n")
 
     def sparse_of(sname, n):
-        return getattr(F, "SPARSE", {}).get("%s.%s" % (SHORT[sname], n))
+        return sparse_spec("%s.%s" % (SHORT[sname], n))
 
     def emit(sname, tname, names, shared=()):
         fm = field_map(structs, sname)
         for n in names:
-            ks = sparse_of(sname, n)
-            if ks:
+            sp = sparse_of(sname, n)
+            if sp is not None:
+                ks, sink = sp
                 t, d = fm[n]
                 tn = "tg_sparse_%s_%s_t" % (SHORT[sname], n)
-                sel = " : ".join("i == %d ? v[%d]" % (k, j) for j, k in enumerate(ks)) + " : other"
+                if ks and ks == list(range(ks[0], ks[0] + len(ks))):
+                    sel = "(i >= %d && i < %d) ? v[i - %d] : other" % (ks[0], ks[0] + len(ks), ks[0])
+                else:
+                    sel = " : ".join("i == %d ? v[%d]" % (k, j) for j, k in enumerate(ks)) + (" : other" if ks else "other")
+                why = ("unread: writes land in `other`, which nothing reads or checks" if sink else
+                       "`other`, which must stay 0 (tg_sparse_ok fails the tick otherwise)")
+                vdecl = "    %s v[%d];\n" % (t, len(ks)) if ks else ""
                 out.append("""/* %s[%d] with only indices %s stored; any other index reads and
- * writes `other`, which must stay 0 (tg_sparse_ok fails the tick otherwise). */
+ * writes %s. */
 typedef struct {
-    %s v[%d];
-    %s other;
+%s    %s other;
 #ifdef __cplusplus
     TG_HD %s &operator[](int i) { return %s; }
     TG_HD const %s &operator[](int i) const { return %s; }
 #endif
 } %s;
-""" % (n, d[0], ks, t, len(ks), t, t, sel, t, sel, tn))
+""" % (n, d[0], ks, why, vdecl, t, t, sel, t, sel, tn))
         out.append("typedef struct {")
         for n in names:
             t, d = fm[n]
-            if sparse_of(sname, n):
+            if sparse_of(sname, n) is not None:
                 out.append("    tg_sparse_%s_%s_t %s;" % (SHORT[sname], n, n))
                 continue
             if n in shared:
@@ -243,9 +258,16 @@ typedef struct {
           "static inline TG_HD int tg_sparse_ok(const tg_sim_t *sim)", "{", "    int i;"]
     for key in getattr(F, "SPARSE", {}):
         kind, n = key.split(".")
-        arr, cap = {"npc": ("npcs", "TG_NPC_CAP"), "projectile": ("projectiles", "TG_PROJECTILE_CAP"),
-                    "item": ("items", "TG_ITEM_CAP")}[kind]
-        ok.append("    for (i = 0; i < %s; i++) if (sim->%s[i].%s.other) return 0;" % (cap, arr, n))
+        if sparse_spec(key)[1]:
+            continue
+        if kind == "world":
+            ok.append("    if (sim->world.%s.other) return 0;" % n)
+        elif kind == "player":
+            ok.append("    if (sim->players[0].%s.other) return 0;" % n)
+        else:
+            arr, cap = {"npc": ("npcs", "TG_NPC_CAP"), "projectile": ("projectiles", "TG_PROJECTILE_CAP"),
+                        "item": ("items", "TG_ITEM_CAP")}[kind]
+            ok.append("    for (i = 0; i < %s; i++) if (sim->%s[i].%s.other) return 0;" % (cap, arr, n))
     ok += ["    (void)sim;", "    (void)i;", "    return 1;", "}"]
     body = "\n".join(out)
     body = body[:body.rindex("#endif")] + "\n".join(ok) + "\n\n#endif"
@@ -260,12 +282,15 @@ typedef struct {
         lines = []
         for n in names:
             t, d = fm[n]
-            ks = getattr(F, "SPARSE", {}).get("%s.%s" % (SHORT[sname], n))
-            if ks:
+            sp = sparse_spec("%s.%s" % (SHORT[sname], n))
+            if sp is not None:
+                ks, sink = sp
                 for j, k in enumerate(ks):
                     lines.append("    %s.%s.v[%d] = %s.%s[%d];" % (dst, n, j, src, n, k))
                 lines.append("    %s.%s.other = 0;" % (dst, n))
-                cond = " && ".join("q != %d" % k for k in ks)
+                if sink:
+                    continue
+                cond = " && ".join("q != %d" % k for k in ks) or "1"
                 lines.append("    for (int q = 0; q < %d; q++) if (%s && %s.%s[q]) { snprintf(msg, len, \"%s %%d nonzero (sparse)\", q); return 1; }"
                              % (d[0], cond, src, n, n))
                 continue
@@ -284,13 +309,16 @@ typedef struct {
         for n in names:
             if n in shared:
                 continue
-            ks = getattr(F, "SPARSE", {}).get("%s.%s" % (SHORT[sname], n))
-            if ks:
+            sp = sparse_spec("%s.%s" % (SHORT[sname], n))
+            if sp is not None:
+                ks, sink = sp
                 dim = fm[n][1][0]
                 for j, k in enumerate(ks):
                     lines.append("    if (%s.%s.v[%d] != %s.%s[%d]) { snprintf(msg, len, \"%s[%%d].%s[%d]\", %s); return 1; }"
                                  % (a, n, j, b, n, k, label, n, k, idx))
-                cond = " && ".join("q != %d" % k for k in ks)
+                if sink:
+                    continue
+                cond = " && ".join("q != %d" % k for k in ks) or "1"
                 lines.append("    if (%s.%s.other) { snprintf(msg, len, \"%s[%%d].%s other\", %s); return 1; }" % (a, n, label, n, idx))
                 lines.append("    for (int q = 0; q < %d; q++) if (%s && %s.%s[q]) { snprintf(msg, len, \"%s[%%d].%s[%%d] real nonzero\", %s, q); return 1; }"
                              % (dim, cond, b, n, label, n, idx))

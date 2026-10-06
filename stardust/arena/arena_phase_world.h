@@ -54,7 +54,7 @@ TG_HD static int tg_phase_before_npcs(tg_sim_t *sim)
     /* NPC.ClearFoundActiveNPCs / UpdateFoundActiveNPCs NPC.cs:1333
      * (tick_in_world.c update_found_active_npcs). Slots past the cap are
      * inactive, so the slim loop covers the same set. */
-    memset(sim->world.npc_npcs_found_for_check_active, 0,
+    memset(&sim->world.npc_npcs_found_for_check_active, 0,
            sizeof(sim->world.npc_npcs_found_for_check_active));
     for (i = 0; i < sim->npc_count; i++) {
         const tg_npc_t *n = &sim->npcs[i];
