@@ -795,7 +795,9 @@ static int player_lava_honey_flags(tr_tick_sim_t *sim, tr_tick_player_t *p,
                     if (num83 > 0) {
                         /* Hurt quiet:false, dodgeable true, cooldown 4.
                          * Player.cs:23036. */
+                        sim->death_other_reason_plus1 = 3; /* PlayerDeathReason.ByOther(2) Player.cs:23034. */
                         rc = tr_player_hurt(sim, p, num83, 0, 4, 1, &hurt);
+                        sim->death_other_reason_plus1 = 0;
                         if (rc != TR_TICK_OK)
                             return rc;
                     }

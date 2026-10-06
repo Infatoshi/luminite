@@ -18,10 +18,13 @@
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
+#include "terraria/tables/item_sets.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_collision.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/world/door.h"
 
 #include <math.h>
 #include <string.h>
@@ -252,14 +255,133 @@ static tr_vec2_t v2(float x, float y)
 
 /* ---- Player.Update pieces ---------------------------------------------- */
 
+static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* UpdateTorchLuck_ConsumeCountersAndCalculate Player.cs:15305. */
+    const tr_tick_item_t *it = held_item(p);
+    const uint8_t *t = p->nearby_torch;
+    float num = 0.0f;
+    float num2 = 0.0f;
+    int snow = bit_of(p->zone1, 5);
+    int desert = bit_of(p->zone2, 5);
+    int jungle = bit_of(p->zone1, 4);
+    int shroom = bit_of(p->zone2, 6);
+    int corrupt = bit_of(p->zone1, 1);
+    int crimson = bit_of(p->zone1, 6);
+    int hallow = bit_of(p->zone1, 2);
+
+    p->lucky_torch_counter = 0;
+    p->torch_luck = 0.0f;
+    p->next_torch_luck_check_center.x = p->position.x + (float)p->width * 0.5f;
+    p->next_torch_luck_check_center.y = p->position.y + (float)p->height * 0.5f;
+    if (it->create_tile == 4 && it->place_style < TR_PUF_TORCH_COUNT)
+        p->nearby_torch[it->place_style] = 1;
+    if (!zone_dungeon(p) && !zone_lihzhard(p)) {
+        if (t[9]) { if (snow) num2 += 1.0f; else num += 1.0f; }
+        if (t[16]) { if (desert) num2 += 1.0f; else num += 1.0f; }
+        if (t[17])
+            return fail_line(sim, "torch luck coral torch oceanDepths Player.cs:15334");
+        if (t[21]) { if (jungle) num2 += 1.0f; else num += 1.0f; }
+        if (t[22]) { if (shroom) num2 += 1.0f; else num += 1.0f; }
+        if (t[18]) { if (corrupt) num2 += 1.0f; else num += 1.0f; }
+        if (t[8] && corrupt) num2 += 1.0f;
+        if (t[19]) { if (crimson) num2 += 1.0f; else num += 1.0f; }
+        if (t[11] && crimson) num2 += 1.0f;
+        if (t[20]) { if (hallow) num2 += 1.0f; else num += 1.0f; }
+        if (t[13] && !snow && !desert && !corrupt && !crimson && !hallow && !jungle)
+            num2 += 0.5f;
+        if (t[0]) {
+            if (snow)
+                num += 2.0f;
+            else if (desert || corrupt || crimson || hallow)
+                num += 0.5f;
+        }
+    }
+    if (num2 >= 1.0f)
+        p->torch_luck += 1.0f;
+    else if (num2 > 0.0f)
+        p->torch_luck += 0.5f;
+    if (num >= 2.0f)
+        p->torch_luck += -1.5f;
+    else if (num >= 1.0f)
+        p->torch_luck += -1.0f;
+    else if (num > 0.0f)
+        p->torch_luck += -0.5f;
+    p->dry_coral_torch = 0;
+    memset(p->nearby_torch, 0, sizeof(p->nearby_torch));
+    if (p->torch_luck < 0.0f)
+        p->torch_luck = 0.0f;
+    if (p->torch_god_cooldown <= 0 && !p->unlocked_biome_torches && p->nearby_torches > 100
+        && !p->happy_fun_torch_time && (double)p->position.y > sim->world.world_surface * 16.0)
+        return fail_line(sim, "TorchGod start Player.cs:15411");
+    p->nearby_torches = 0;
+    return TR_TICK_OK;
+}
+
+static int try_recalculating_torch_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TryRecalculatingTorchLuck Player.cs:15134. One row per tick
+     * from 40 above the remembered center; modded tiles do not exist. */
+    float cxf = p->next_torch_luck_check_center.x;
+    float cyf = p->next_torch_luck_check_center.y;
+    int32_t num3;
+    int32_t value;
+    int32_t value2;
+    int32_t num4;
+    int32_t j;
+    if (p->happy_fun_torch_time)
+        return fail_line(sim, "TorchAttack happyFunTorchTime Player.cs:15136");
+    if (p->torch_god_cooldown > 0)
+        p->torch_god_cooldown--;
+    if ((double)cyf < sim->world.world_surface * 16.0 || p->dead)
+        return torch_consume_and_calculate(sim, p);
+    num3 = tr_f32_to_i32(cyf) / 16 - 40;
+    value = tr_f32_to_i32(cxf) / 16 - 40;
+    value2 = tr_f32_to_i32(cxf) / 16 + 40;
+    if (value < 10) value = 10;
+    if (value > sim->world.max_tiles_x - 10) value = sim->world.max_tiles_x - 10;
+    if (value2 < 10) value2 = 10;
+    if (value2 > sim->world.max_tiles_x - 10) value2 = sim->world.max_tiles_x - 10;
+    num4 = num3 + p->lucky_torch_counter;
+    if (!(num4 < 10 || num4 > sim->world.max_tiles_y - 10)) {
+        for (j = value; j <= value2; j++) {
+            int32_t fx;
+            int32_t fy;
+            int32_t num5;
+            if (!t_in(sim, j, num4))
+                return TR_TICK_OK;
+            if (!t_active(sim, j, num4) || t_type(sim, j, num4) != 4)
+                continue;
+            fx = t_frame_x(sim, j, num4);
+            fy = t_frame_y(sim, j, num4);
+            if (fx < 0 || fy < 0)
+                continue;
+            if (fx < 66)
+                p->nearby_torches++;
+            num5 = fy / 22;
+            if (num5 < TR_PUF_TORCH_COUNT) {
+                p->nearby_torch[num5] = 1;
+                if (num5 == 17) {
+                    const tr_world_t *w = wld(sim);
+                    const tr_liquid_t *lq = &w->liquid[tr_tile_id(w, j, num4)];
+                    if (lq->amount == 0 || (lq->flags & 0x3f) != 0)
+                        p->dry_coral_torch = 1;
+                }
+            }
+        }
+        if (num4 >= tr_f32_to_i32(cyf) / 16 + 40)
+            return torch_consume_and_calculate(sim, p);
+    }
+    p->lucky_torch_counter++;
+    return TR_TICK_OK;
+}
+
 static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    float num;
-    float num2;
     float torch_before;
     float lady;
     float coin;
-    const tr_tick_item_t *it;
+    int rc;
 
     /* UpdateLuckFactors Player.cs:23757. UpdateLadyBugLuckTime 16027. */
     if (p->lady_bug_luck_time_left > 0) {
@@ -279,51 +401,9 @@ static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (p->who_am_i == sim->world.my_player) {
         torch_before = p->torch_luck;
-        /* TryRecalculatingTorchLuck Player.cs:15134. */
-        if (p->happy_fun_torch_time)
-            return fail_line(sim, "TorchAttack happyFunTorchTime Player.cs:15136");
-        if (p->torch_god_cooldown > 0)
-            p->torch_god_cooldown--;
-        if (!((double)p->next_torch_luck_check_center.y < sim->world.world_surface * 16.0)
-            && !p->dead)
-            return fail_line(sim, "torch luck underground scan Player.cs:15151");
-        /* UpdateTorchLuck_ConsumeCountersAndCalculate Player.cs:15305. */
-        p->lucky_torch_counter = 0;
-        p->torch_luck = 0.0f;
-        p->next_torch_luck_check_center.x = p->position.x + (float)p->width * 0.5f;
-        p->next_torch_luck_check_center.y = p->position.y + (float)p->height * 0.5f;
-        it = held_item(p);
-        if (it->create_tile == 4 && it->place_style < TR_PUF_TORCH_COUNT)
-            p->nearby_torch[it->place_style] = 1;
-        num = 0.0f;
-        num2 = 0.0f;
-        {
-            int32_t k;
-            int any = 0;
-            for (k = 0; k < TR_PUF_TORCH_COUNT; k++)
-                any |= p->nearby_torch[k] ? 1 : 0;
-            if (any && !zone_dungeon(p) && !zone_lihzhard(p))
-                return fail_line(sim, "torch luck biome torches Player.cs:15322");
-        }
-        if (num2 >= 1.0f)
-            p->torch_luck += 1.0f;
-        else if (num2 > 0.0f)
-            p->torch_luck += 0.5f;
-        if (num >= 2.0f)
-            p->torch_luck += -1.5f;
-        else if (num >= 1.0f)
-            p->torch_luck += -1.0f;
-        else if (num > 0.0f)
-            p->torch_luck += -0.5f;
-        p->dry_coral_torch = 0;
-        memset(p->nearby_torch, 0, sizeof(p->nearby_torch));
-        if (p->torch_luck < 0.0f)
-            p->torch_luck = 0.0f;
-        if (p->torch_god_cooldown <= 0 && !p->unlocked_biome_torches
-            && p->nearby_torches > 100 && !p->happy_fun_torch_time
-            && (double)p->position.y > sim->world.world_surface * 16.0)
-            return fail_line(sim, "TorchGod start Player.cs:15411");
-        p->nearby_torches = 0;
+        rc = try_recalculating_torch_luck(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (p->torch_luck != torch_before)
             p->luck_needs_sync = 1;
     }
@@ -1665,8 +1745,13 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->pulley) {
         p->body_frame.y = p->pulley_dir == 2 ? bh : bh * 2;
-    } else if (flag3 && it->hold_style == 1) {
-        return fail_line(sim, "PlayerFrame holdStyle 1 Player.cs:30086");
+    } else if (flag3 && it->hold_style == 1 && (!p->wet || !it->no_wet)
+               && (!p->happy_fun_torch_time || it->create_tile != 4)) {
+        /* Player.cs:30086. The WaterTorches arm only matters when wet with
+         * a noWet item, which fails closed below. */
+        p->body_frame.y = bh * 3;
+    } else if (flag3 && it->hold_style == 1 && p->wet && it->no_wet) {
+        return fail_line(sim, "PlayerFrame holdStyle 1 wet BiomeTorchHoldStyle Player.cs:30086");
     } else if (flag3 && it->hold_style == 2 && (!p->wet || !it->no_wet)) {
         p->body_frame.y = bh * 2;
     } else if (flag3 && it->hold_style == 3) {
@@ -1770,6 +1855,247 @@ static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->body_frame.h != 0)
             ck_set_i32(e, "BodyFrameIndex", p->body_frame.y / p->body_frame.h);
     }
+}
+
+
+/* ---- DoorOpeningHelper (Player.cs:20494) -------------------------------- */
+
+enum { TR_PUF_DOOR_CAP = 16 };
+
+static const char *g_door_names[1] = { "tileCoordsForToggling" };
+static tr_ck_value_t g_door_items[TR_PUF_DOOR_CAP];
+static tr_ck_value_t g_door_fields[TR_PUF_DOOR_CAP];
+static const char k_door_type[] =
+    "Terraria.GameContent.DoorOpeningHelper+DoorOpenCloseTogglingInfo";
+
+typedef struct {
+    int32_t x, y, w, h;
+} puf_rect_t;
+
+static int prect_intersects(puf_rect_t a, puf_rect_t b)
+{
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+static puf_rect_t player_hitbox(const tr_tick_player_t *p)
+{
+    puf_rect_t r;
+    r.x = tr_f32_to_i32(p->position.x);
+    r.y = tr_f32_to_i32(p->position.y);
+    r.w = p->width;
+    r.h = p->height;
+    return r;
+}
+
+static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **list,
+                     tr_ck_value_t **time)
+{
+    tr_ck_value_t *helper = ck_field(ck_player(sim, p->who_am_i), "doorHelper");
+    *list = ck_field(helper, "_ongoingOpenDoors");
+    *time = ck_field(helper, "_timeWeCanOpenDoorsUsingVelocityAlone");
+    if (!*list || (*list)->kind != TR_CK_KIND_LIST || !*time || (*time)->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "player.doorHelper missing DoorOpeningHelper.cs:186");
+    /* Own the item storage so entries can be appended. */
+    if ((*list)->n > 0 && (*list)->u.seq.items != g_door_items) {
+        int32_t k;
+        if ((*list)->n > TR_PUF_DOOR_CAP)
+            return fail_line(sim, "doorHelper list overflow DoorOpeningHelper.cs:186");
+        for (k = 0; k < (*list)->n; k++) {
+            tr_ck_value_t *src = ck_field(&(*list)->u.seq.items[k], "tileCoordsForToggling");
+            if (!src || src->kind != TR_CK_KIND_POINT)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "doorHelper entry");
+            g_door_fields[k] = *src;
+        }
+    }
+    if ((*list)->n == 0 || (*list)->u.seq.items != g_door_items) {
+        int32_t k;
+        for (k = 0; k < TR_PUF_DOOR_CAP; k++) {
+            g_door_items[k].kind = TR_CK_KIND_OBJECT;
+            g_door_items[k].n = 1;
+            g_door_items[k].u.object.type_name = k_door_type;
+            g_door_items[k].u.object.type_len = (int32_t)(sizeof(k_door_type) - 1);
+            g_door_items[k].u.object.names = g_door_names;
+            g_door_items[k].u.object.fields = &g_door_fields[k];
+        }
+        (*list)->u.seq.items = g_door_items;
+    }
+    return TR_TICK_OK;
+}
+
+static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir,
+                         int32_t grav, puf_rect_t hit, int *opened)
+{
+    /* CommonDoorOpeningInfoProvider.TryOpenDoor DoorOpeningHelper.cs:64. */
+    puf_rect_t r;
+    int ok = 0;
+    int rc;
+    *opened = 0;
+    r.x = tx * 16;
+    r.y = ty * 16;
+    r.w = 16;
+    r.h = 48;
+    if (grav == 1) {
+        r.h += 16;
+    } else if (grav == -1) {
+        r.y -= 16;
+        r.h += 16;
+    }
+    if (!prect_intersects(r, hit))
+        return TR_TICK_OK;
+    if (hit.y < r.y || hit.y + hit.h > r.y + r.h)
+        return TR_TICK_OK;
+    rc = tr_world_open_door(sim, tx, ty, dir, &ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t_type(sim, tx, ty) != 10) {
+        *opened = 1;
+        return TR_TICK_OK;
+    }
+    rc = tr_world_open_door(sim, tx, ty, -dir, &ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t_type(sim, tx, ty) != 10)
+        *opened = 1;
+    return TR_TICK_OK;
+}
+
+int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* DoorOpeningHelper.Update DoorOpeningHelper.cs:205. PreferenceSettings
+     * is EnabledForEverything. */
+    tr_ck_value_t *list;
+    tr_ck_value_t *timev;
+    puf_rect_t hb;
+    int32_t k;
+    int rc;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    rc = door_list(sim, p, &list, &timev);
+    if (rc != TR_TICK_OK)
+        return rc;
+    hb = player_hitbox(p);
+    /* LookForDoorsToClose DoorOpeningHelper.cs:239. */
+    for (k = list->n - 1; k >= 0; k--) {
+        int32_t tx = g_door_fields[k].u.point.x;
+        int32_t ty = g_door_fields[k].u.point.y;
+        int remove = 0;
+        if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
+            remove = 1;
+        } else if (t_type(sim, tx, ty) != 11) {
+            return fail_line(sim, "doorHelper tall gate close DoorOpeningHelper.cs:165");
+        } else {
+            puf_rect_t v;
+            int32_t num = t_frame_x(sim, tx, ty) % 72 / 18;
+            int32_t ix0;
+            int32_t iy0;
+            int32_t ix1;
+            int32_t iy1;
+            v.x = tx * 16;
+            v.y = ty * 16;
+            v.w = 16;
+            v.h = 48;
+            if (num == 1)
+                v.x -= 16;
+            else if (num == 2)
+                v.x += 16;
+            v.x -= 1;
+            v.w += 2;
+            /* Rectangle.Intersect: empty unless the boxes overlap. */
+            ix0 = v.x > hb.x ? v.x : hb.x;
+            iy0 = v.y > hb.y ? v.y : hb.y;
+            ix1 = (v.x + v.w) < (hb.x + hb.w) ? (v.x + v.w) : (hb.x + hb.w);
+            iy1 = (v.y + v.h) < (hb.y + hb.h) ? (v.y + v.h) : (hb.y + hb.h);
+            if (!(ix1 > ix0 && iy1 > iy0)) {
+                int closed = 0;
+                rc = tr_world_close_door(sim, tx, ty, 0, &closed);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                remove = 1;
+            }
+        }
+        if (remove) {
+            int32_t m;
+            for (m = k; m + 1 < list->n; m++)
+                g_door_fields[m] = g_door_fields[m + 1];
+            list->n--;
+        }
+    }
+    /* LookForDoorsToOpen DoorOpeningHelper.cs:256. */
+    {
+        int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
+        int32_t grav = tr_f32_to_i32(p->grav_dir);
+        puf_rect_t hit = hb;
+        float num2 = p->velocity.x;
+        float value;
+        int32_t num3;
+        puf_rect_t h2;
+        int32_t ux0;
+        int32_t uy0;
+        int32_t ux1;
+        int32_t uy1;
+        int32_t px0;
+        int32_t py0;
+        int32_t px1;
+        int32_t py1;
+        int32_t i;
+        int32_t j;
+        hit.y += 1;
+        hit.h -= 2;
+        if (num == 0 && timev->u.i32 == 0)
+            num2 = 0.0f;
+        value = (float)num + num2;
+        num3 = (value > 0.0f ? 1 : (value < 0.0f ? -1 : 0))
+            * tr_f64_to_i32(ceil((double)fabsf(value)));
+        hit.x += num3;
+        if (num == 0)
+            num = value > 0.0f ? 1 : (value < 0.0f ? -1 : 0);
+        if (!(num == 0 && p->velocity.x == 0.0f)) {
+            h2 = hb;
+            h2.x += num3;
+            ux0 = hb.x < h2.x ? hb.x : h2.x;
+            uy0 = hb.y < h2.y ? hb.y : h2.y;
+            ux1 = (hb.x + hb.w) > (h2.x + h2.w) ? (hb.x + hb.w) : (h2.x + h2.w);
+            uy1 = (hb.y + hb.h) > (h2.y + h2.h) ? (hb.y + hb.h) : (h2.y + h2.h);
+            /* TopLeft / BottomRight ToTileCoordinates. */
+            px0 = tr_f32_to_i32((float)ux0 / 16.0f);
+            py0 = tr_f32_to_i32((float)uy0 / 16.0f);
+            px1 = tr_f32_to_i32((float)ux1 / 16.0f);
+            py1 = tr_f32_to_i32((float)uy1 / 16.0f);
+            for (i = px0; i <= px1; i++) {
+                for (j = py0; j <= py1; j++) {
+                    int32_t type;
+                    int opened = 0;
+                    int32_t ty;
+                    if (!tr_worldgen_in_world(i, j, 3, sim->world.max_tiles_x,
+                                              sim->world.max_tiles_y))
+                        continue;
+                    type = t_type(sim, i, j);
+                    if (type == 388)
+                        return fail_line(sim, "doorHelper tall gate open DoorOpeningHelper.cs:131");
+                    if (type != 10)
+                        continue;
+                    ty = j - t_frame_y(sim, i, j) % 54 / 18;
+                    rc = door_try_open(sim, i, ty, num, grav, hit, &opened);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    if (opened) {
+                        if (list->n >= TR_PUF_DOOR_CAP)
+                            return fail_line(sim, "doorHelper list overflow DoorOpeningHelper.cs:327");
+                        memset(&g_door_fields[list->n], 0, sizeof(g_door_fields[0]));
+                        g_door_fields[list->n].kind = TR_CK_KIND_POINT;
+                        g_door_fields[list->n].u.point.x = i;
+                        g_door_fields[list->n].u.point.y = ty;
+                        list->n++;
+                    }
+                }
+            }
+        }
+    }
+    if (timev->u.i32 > 0)
+        timev->u.i32--;
+    return TR_TICK_OK;
 }
 
 /* ---- the composed tail --------------------------------------------------- */
@@ -2065,8 +2391,15 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         for (k = 0; k <= 58; k++) {
             tr_tick_item_t *inv = &p->inventory[k];
             if (inv->type == 0 || inv->stack == 0) {
-                if (inv->type != 0 || inv->stack != 0)
-                    return fail_line(sim, "Item.TurnToAir gem scan Player.cs:21430");
+                /* Item.TurnToAir Item.cs:50735, fullReset false. */
+                inv->type = 0;
+                inv->stack = 0;
+                inv->prefix = 0;
+                inv->net_id = 0;
+                inv->dye = 0;
+                inv->shoot = 0;
+                inv->mount_type = -1;
+                inv->active = 0;
             }
             if (inv->type >= 1522 && inv->type <= 1527)
                 return fail_line(sim, "large gem ownership Player.cs:21433");
@@ -2403,9 +2736,15 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_grab_items(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = tr_tick_player_look_for_tile_interactions(sim, i);
-    if (rc != TR_TICK_OK)
-        return rc;
+    /* LookForTileInteractions Player.cs:25775 returns at once when
+     * Main.InGameUI.CurrentState == Main.BestiaryUI. On the dedicated boot
+     * both are null (BestiaryUI is built only when !dedServ, Main.cs:5912),
+     * so the tape oracle never interacts with tiles. */
+    if (!sim->world.ded_serv) {
+        rc = tr_tick_player_look_for_tile_interactions(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (p->tongued)
         return fail_line(sim, "tongued Player.cs:22793");
     if (sim->world.my_player == p->who_am_i) {
@@ -2643,6 +2982,52 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return borders_movement(sim, p);
 }
 
+static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.ItemCheck_ManageRightClickFeatures Player.cs:25402. CaptureManager
+     * is inactive; _projectilesToInteractWith is empty on the tape (the
+     * list is cleared and CurrentFrameFlags is false). */
+    const tr_tick_item_t *it = held_item(p);
+    int32_t type = it->type;
+    int flag = p->selected_item != 58 && p->control_use_tile
+        && sim->world.my_player == p->who_am_i && !p->tile_interaction_happened
+        && p->release_use_item && !p->control_use_item && !p->mouse_interface
+        && !sim->world.hovering_over_an_npc && !sim->world.smart_interact_showing_genuine;
+    int flag2 = flag;
+    if (!tr_item_sets_items_that_allow_repeated_right_click(type)
+        && !sim->world.mouse_right_release)
+        flag2 = 0;
+    if (flag2 && p->alt_function_use == 0) {
+        if (p->item_time == 0 && p->item_animation == 0
+            && (type == 5324 || type == 5329 || type == 5330 || type == 4346 || type == 5391
+                || type == 5325 || type == 4131 || type == 5323 || type == 5455
+                || type == 4767 || type == 5453 || type == 5309 || type == 5454
+                || type == 5358 || type == 5360 || type == 5361 || type == 5359
+                || type == 5437))
+            return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
+        if (type == 3384 || type == 3858 || type == 4673
+            || (type == 3852 && p->item_animation == 0)
+            || (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
+                                  || tr_proj_sets_minion_targetting_feature(it->shoot))))
+            return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
+    }
+    if (!p->control_use_item && p->alt_function_use == 1)
+        p->alt_function_use = 0;
+    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. */
+    if (flag && (type == 3823 || type == 4760) && p->has_raisable_shield)
+        return fail_line(sim, "shield raise Player.cs:25555");
+    if (p->shield_parry_cooldown > 0) {
+        p->shield_parry_cooldown--;
+        if (p->shield_parry_cooldown == 0)
+            return fail_line(sim, "shield parry ready dust Player.cs:25560");
+    }
+    if (p->shield_parry_time_left > 0 && ++p->shield_parry_time_left > 20)
+        p->shield_parry_time_left = 0;
+    if (p->shield_raised)
+        return fail_line(sim, "TryTogglingShield lower Player.cs:25577");
+    return TR_TICK_OK;
+}
+
 static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -2651,11 +3036,9 @@ static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->num_minions = 0;
     p->slots_minions = 0.0f;
     if (sim->world.net_mode != 2 && p->mount.type != 8) {
-        /* ItemCheck_ManageRightClickFeatures Player.cs:25402. */
-        if (p->control_use_tile && p->selected_item != 58
-            && sim->world.my_player == p->who_am_i && !p->tile_interaction_happened
-            && p->release_use_item && !p->control_use_item && !p->mouse_interface)
-            return fail_line(sim, "ItemCheck_ManageRightClickFeatures Player.cs:25406");
+        rc = manage_right_click_features(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     /* ItemCheckWrapped Player.cs:25624. Gamepad and smart-select pointer
      * are off on the tape. */

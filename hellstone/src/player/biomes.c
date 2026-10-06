@@ -738,9 +738,18 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
     underworld = underworld_layer(sim);
 
     saved_sm = sim->world.scene_metrics;
-    rc = scan_and_export(sim, p, &sc);
-    if (rc != TR_TICK_OK)
-        return rc;
+    if (sim->in_world_tick) {
+        /* The tape oracle never calls SceneMetrics.ScanAndExportToMain:
+         * dedicated lighting does not run and LuminiteTickTape has no scan
+         * (only the type-B step harness does, LuminiteTickPhases.cs:509).
+         * The schema-skipped counts keep their zero defaults, so every
+         * EnoughTilesFor* flag reads false. */
+        memset(&sc, 0, sizeof(sc));
+    } else {
+        rc = scan_and_export(sim, p, &sc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (!persist_scene)
         sim->world.scene_metrics = saved_sm;
 
