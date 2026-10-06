@@ -527,7 +527,7 @@ static int plot_inner_line(void *ctx, int32_t x, int32_t y)
                      search_avoided, o->sim, 0);
 }
 
-static int plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
+int tr_npc_plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
                                   float ex, float ey, float width)
 {
     /* Utils.PlotTileLine. Utils.cs 1334-1347. */
@@ -584,6 +584,43 @@ static int plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
     return plot_line(p2x, p2y, p3x, p3y, plot_inner_line, &outer, 1);
 }
 
+/* GetWalkPrediction keepwalking. NPC.cs 42285-42297: blocked by a tile
+ * NPCs avoid on the Top-Bottom line, or a standing friendly NPC within
+ * 20 px of the hitbox. */
+int tr_npc_walk_prediction_keepwalking(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                       int *keepwalking)
+{
+    int32_t hx, hy, hw, hh;
+    int32_t i, n;
+    float cx = npc_center_x(npc);
+
+    *keepwalking = !tr_npc_plot_tile_line_avoided(sim, cx, npc->position.y, cx,
+                                                  npc->position.y + (float)npc->height,
+                                                  (float)npc->width);
+    if (*keepwalking)
+        return TR_TICK_OK;
+    hx = tr_f32_to_i32(npc->position.x) - 20;
+    hy = tr_f32_to_i32(npc->position.y);
+    hw = npc->width + 40;
+    hh = npc->height;
+    n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    if (n > 200) n = 200;
+    for (i = 0; i < n; i++) {
+        const tr_tick_npc_t *o = &sim->npcs[i];
+        int32_t ox, oy;
+        if (!o->active || !o->friendly || i == npc->who_am_i || o->velocity.x != 0.0f)
+            continue;
+        ox = tr_f32_to_i32(o->position.x);
+        oy = tr_f32_to_i32(o->position.y);
+        if (ox < hx + hw && hx < ox + o->width && oy < hy + hh && hy < oy + o->height) {
+            *keepwalking = 1;
+            break;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* AI_007_TownEntities_GetWalkPrediction. NPC.cs 42279-42341. */
 static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                int32_t my_tile_x, int32_t home_floor_x,
@@ -593,6 +630,7 @@ static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 {
     int near_home;
     int j;
+    int rc;
     int num = 0;
     int lava = 0;
     int32_t hit_x = 0;
@@ -603,8 +641,9 @@ static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     *avoid_falling = 1;
     near_home = (my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35);
     if (npc->town_npc && npc->ai[1] < 30.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PlotTileLine SearchAvoidedByNPCs NPC.cs 42285");
+        rc = tr_npc_walk_prediction_keepwalking(sim, npc, keepwalking);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (!*keepwalking && drowning)
         *keepwalking = 1;
@@ -2366,7 +2405,7 @@ int tr_npc_ai_007_social_attack(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
     } else if (flag26 && npc->ai[0] == 1.0f && npc->velocity.y == 0.0f
                && tr_rng_next_max(&sim->main_rand, 600, 42030u) == 0
-               && plot_tile_line_avoided(sim,
+               && tr_npc_plot_tile_line_avoided(sim,
                                          npc_center_x(npc), npc->position.y,
                                          npc_center_x(npc),
                                          npc->position.y + (float)npc->height,

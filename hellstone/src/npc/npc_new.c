@@ -43,6 +43,19 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     if (!(npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))
           || (type >= 0 && tr_npc_sets_acts_like_town_npc(type))))
         return TR_TICK_OK;
+    if (type == 37) {
+        /* Old Man: getNewNPCNameInner default "" (NPC.cs 1572), an empty
+         * list draws nothing (NPC.cs 1474-1478); the OldMan profile's
+         * GetNameForVariant repeats it. RollVariation is 0. */
+        if (tr_tick_sim_intern(sim, "", 0, &npc->given_name) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "GiveTownUniqueData intern NPC.cs 65313");
+        npc->town_npc_variation_index = 0;
+        if (sim->world.npc_shimmered_town_npcs[type])
+            npc->town_npc_variation_index = 1;
+        npc->needs_unique_info_update = 1;
+        return TR_TICK_OK;
+    }
     if (type == 22) {
         names = k_guide_names;
         count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
