@@ -3221,3 +3221,40 @@ for 1,024 ticks: state.zst 7.4 to 7.8 MB (about 5 MB is tick 0), rng.zst
 out/cs/statelog-dev/runs on Tetra; the port builds in the worktree
 ~/dev/luminite-statelog.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06: real client render path measured (out/render-bench on Tetra)
+
+An instrumented copy of the client (not the live oracle tree) ran headless
+through SDL offscreen + NVIDIA EGL, at a fixed spawn view at noon on the
+seed-12345 small world, with gfxQuality forced High:
+- Tetra RTX PRO 6000 at 1152x864: 1,149 frames/s; update 0.15 ms, draw
+  0.72 ms of CPU, GPU busy 0.23 ms (nsys). At 1920x1080: 953 frames/s.
+- Anvil RTX 3090 (contended): 536 to 553 frames/s at 1152x864.
+- Mesa llvmpipe: 135 frames/s.
+
+Rendering dominates the client frame but is CPU-bound; the GPU idles 70
+to 77%. The frame is about 260 GL draws and 1,700 sprite quads on average
+(5,300 on a tile-refresh frame). All seven world render targets refresh
+every 4th draw frame, staggered, and lighting (CPU LightingEngine, 4-state
+cycle) produces new light every 4th draw.
+
+What blocks exact pixel matching against the client:
+- the 4-frame render-target and lighting cadence, tied to draw count;
+- per-process random seeds in LightMap, TileLightScanner and TileDrawing,
+  plus draw-time dust;
+- gfxQuality that auto-adjusts with the frame rate;
+- wall-clock liquid animation;
+- linear-filtered parallax backgrounds.
+
+The tile, wall and black render targets were bit-identical between the
+RTX PRO 6000 and the 3090, while llvmpipe differed by ±1 on 1.1% of tile
+pixels, so an NVIDIA GPU is the better pixel reference.
+
+A CUDA microbenchmark (render_micro.cu) did a tile + wall + light
+composite at 128x96 in 110 to 123 ns per env (8 to 9M/s, 4k to 64k envs)
+and at 256x192 in about 410 ns. Light propagation took about 868 ns per
+refresh per env. The sim step is about 250 ns. The estimated combined loop
+(not measured) is about 2.6M steps/s with static light and 1.7M with
+dynamic light, at 128x96.
+<!-- /ai -->
