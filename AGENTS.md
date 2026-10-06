@@ -129,6 +129,30 @@ Run it on Tetra from a clone (`~/dev/luminite-rl`); runs/ is ignored.
 Its locomotion, frozen tile updates and arena are outside the verified
 tick (stardust/SPEC.md).
 
+<!-- ai: Claude -->
+GPU arena (since 2026-10-06, branch rl-gpu): `stardust/arena/` is a slim
+copy of the arena tick that runs one CUDA thread per env and on the host.
+`gen_slim.py` builds `tg_sim_t` from `tick_sim_layout.inc` using the field
+names in `slim_fields.py` (never hand-edit `arena_state.h`,
+`arena_import.inc` or `arena_dev_gen.inc`; `gen_device.py` lifts hellstone
+functions unchanged into `__host__ __device__` code). Phase code lives in
+`arena_npc.h`, `arena_phase_world.h` and `arena_combat.h`; unported
+branches call `TG_UNPORTED`. On Tetra, `stardust/arena/build.sh` builds
+`out/arena/parity` against the canonical tick objects: `parity --episodes
+N --policy hunt|mix|random` compares every slim field after every tick,
+and `--phases 1` compares after each phase and resyncs. Push edits with
+`stardust/arena/sync.sh` (it skips generated files). Training is PufferLib
+5's native trainer in `~/dev/pufferlib-lum` with the env linked in:
+`stardust/puffer/build.sh` builds `puffer_terraria`; run
+`stardust/puffer/train.sh RUN GPU [--section.key=value ...]` or
+`queue.sh GPU FILE` in tmux. Each run is evaluated on the real tick by
+`out/arena/real_eval` (CPU forward of the PufferLib net), and
+`eval_ckpts.sh` scores intermediate checkpoints. `build_bench.sh` builds
+`bench_env` (env-only throughput) and `gpu_parity` (GPU against host,
+byte for byte). Any change to arena code must pass full parity and
+`gpu_parity` before it trains.
+<!-- /ai -->
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one
