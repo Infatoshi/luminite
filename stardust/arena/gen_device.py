@@ -30,6 +30,7 @@ DEVICE_ROOTS = [
         "tr_collision_tile_collision", "tr_collision_slope_collision",
         "tr_collision_wet_collision", "tr_collision_lava_collision",
         "tr_collision_solid_collision", "tr_collision_tbl_platform",
+        "tr_collision_tbl_pressure_plate",
     ]),
 ]
 

@@ -21,6 +21,17 @@ import sys
 
 import slim_fields as F
 
+
+def _dedupe(names):
+    seen = set()
+    return [n for n in names if not (n in seen or seen.add(n))]
+
+
+# Lanes add fields independently; keep the first of any repeated name.
+for _k in ("WORLD", "WORLD_SHARED", "PLAYER", "NPC", "PROJECTILE", "ITEM"):
+    setattr(F, _k, _dedupe(getattr(F, _k)))
+F.WORLD = [n for n in F.WORLD if n not in F.WORLD_SHARED]
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 LAYOUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(
     HERE, "..", "..", "hellstone", "src", "tick", "tick_sim_layout.inc")
