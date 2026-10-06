@@ -1225,6 +1225,25 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = walk_state(sim, npc, flag, flag5, flag6, flag7, flag8, flag9, flag13,
                         num6, num7, floor_x, floor_y);
         if (rc != TR_TICK_OK) return rc;
+    } else if (npc->ai[0] == 2.0f || npc->ai[0] == 11.0f) {
+        /* NPC.cs 40925-40944. */
+        if (sim->world.net_mode != 1) {
+            npc->local_ai[3] -= 1.0f;
+            if (tr_rng_next_max(&sim->main_rand, 60, 40929u) == 0
+                && npc->local_ai[3] == 0.0f) {
+                npc->local_ai[3] = 60.0f;
+                npc->direction *= -1;
+                npc->net_update = 1;
+            }
+        }
+        npc->ai[1] -= 1.0f;
+        npc->velocity.x *= 0.8f;
+        if (npc->ai[1] <= 0.0f) {
+            npc->local_ai[3] = 40.0f;
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 60.0f + (float)tr_rng_next_max(&sim->main_rand, 60, 40941u);
+            npc->net_update = 1;
+        }
     } else if (npc->ai[0] == 3.0f || npc->ai[0] == 4.0f) {
         /* Talking. NPC.cs 40945-40974. */
         npc->velocity.x *= 0.8f;

@@ -900,6 +900,14 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
         return TR_TICK_OK;
     }
     type = (int32_t)wu_type(w, x, y);
+    if (type == 404) {
+        /* AttemptFossilShattering WorldGen.cs 46171. */
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED KillTile fail AttemptFossilShattering WorldGen.cs:46386");
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
     if (type == 31) {
         rc = tr_tick_orb_kill_tile_dust(sim, x, y, 1);
         if (rc != TR_TICK_OK) {
@@ -930,16 +938,25 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return rc;
         }
     }
-    if (type == 2 || type == 23 || type == 109 || type == 199 || type == 477
-        || type == 492 || type == 633 || type == 60 || type == 661
-        || type == 662 || type == 70 || sim->world.tile_moss[type]
-        || tr_tile_sets_tile_moss_brick(type)) {
-        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillTile fail convert type=%d WorldGen.cs:46391",
-                              (int)type);
-        if (attached_here)
-            tr_tick_wg_detach(sim);
-        return rc;
+    /* WorldGen.cs 46390-46404: the hit converts grass and moss in place,
+     * each check reading the type the previous one wrote. */
+    {
+        int32_t t = type;
+        if (t == 2 || t == 23 || t == 109 || t == 199 || t == 477 || t == 492)
+            t = 0;
+        if (t == 633)
+            t = 57;
+        if (t == 60 || t == 661 || t == 662 || t == 70)
+            t = 59;
+        if (t >= 0 && t < 699 && sim->world.tile_moss[t])
+            t = 1;
+        if (tr_tile_sets_tile_moss_brick(t))
+            t = 38;
+        if (t != type) {
+            tr_world_t *ww = &sim->ck->world;
+            ww->tile_type[tr_tile_id(ww, x, y)] = (uint16_t)t;
+            tr_tick_mark_tile_dirty(sim->ck, x, y);
+        }
     }
     s_wg.gen_rand = sim->gen_rand;
     s_wg.main_rand = sim->main_rand;

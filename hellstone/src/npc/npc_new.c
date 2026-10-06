@@ -402,6 +402,10 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float dump_knock;
         if (!src->active || src == npc)
             continue;
+        /* ScaleStats returns early for friendly and town NPCs (NPC.cs
+         * 11692): their stats carry no multiplier. */
+        if (src->friendly || src->town_npc)
+            continue;
         if (tr_npc_defaults_index(src->type) < 0)
             continue;
         dump_dmg = tr_npc_defaults_damage(src->type);
