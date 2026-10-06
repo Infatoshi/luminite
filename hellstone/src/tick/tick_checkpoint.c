@@ -3396,6 +3396,179 @@ static int collections_field_always_repack(int32_t f)
  * caller; NULL to encode here. */
 typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *n);
 
+/* The dirty slots [0, n) of pool field f, in slot order. Slots whose
+ * size is unchanged are spliced in place one by one. When any size
+ * changes, the bytes from the first dirty slot on are rebuilt in one pass
+ * (one copy of the tail instead of one memmove of it per slot: the first
+ * store after load can resize all 256 player slots of a 260 MB buffer). */
+static int collections_splice_pool(ck_ctx *ctx, tr_tick_checkpoint_t *ck, int32_t f,
+                                   const uint8_t *dirty, int32_t n, const tr_ck_value_t *objs,
+                                   col_pre_fn pre, void *ud)
+{
+    int32_t *slots = NULL;
+    const uint8_t **ptr = NULL;
+    size_t *off = NULL;
+    size_t *len = NULL;
+    uint8_t *stage = NULL;
+    size_t stage_n = 0;
+    size_t stage_cap = 0;
+    uint8_t *tmp = NULL;
+    int32_t nd = 0;
+    int32_t i;
+    int32_t s;
+    int changed = 0;
+    int rc = TR_CK_OK;
+    int64_t total = 0;
+    for (s = 0; s < n; s++)
+        nd += dirty[s] ? 1 : 0;
+    if (nd == 0)
+        return TR_CK_OK;
+    slots = (int32_t *)malloc((size_t)nd * sizeof(*slots));
+    ptr = (const uint8_t **)malloc((size_t)nd * sizeof(*ptr));
+    off = (size_t *)malloc((size_t)nd * sizeof(*off));
+    len = (size_t *)malloc((size_t)nd * sizeof(*len));
+    if (!slots || !ptr || !off || !len) {
+        rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice list alloc");
+        goto done;
+    }
+    nd = 0;
+    for (s = 0; s < n; s++) {
+        const uint8_t *pb;
+        size_t pn = 0;
+        if (!dirty[s])
+            continue;
+        slots[nd] = s;
+        pb = pre ? pre(ud, f, s, &pn) : NULL;
+        if (pb) {
+            ptr[nd] = pb;
+            len[nd] = pn;
+        } else {
+            /* Encode at the end of the staging buffer, growing it. */
+            for (;;) {
+                bout_t enc;
+                memset(&enc, 0, sizeof(enc));
+                enc.p = stage ? stage + stage_n : NULL;
+                enc.n = stage ? stage_cap - stage_n : 0;
+                enc.ctx = ctx;
+                if (encode_value(&enc, &objs[s]) == TR_CK_OK) {
+                    ptr[nd] = NULL;
+                    off[nd] = stage_n;
+                    len[nd] = enc.o;
+                    stage_n += enc.o;
+                    break;
+                }
+                if (ctx->err_code != TR_CK_ERR_ARENA) {
+                    rc = ctx->err_code;
+                    goto done;
+                }
+                /* Out of staging room: grow and encode the slot again. */
+                ctx->err_code = TR_CK_OK;
+                if (ctx->err && ctx->err_cap)
+                    ctx->err[0] = 0;
+                {
+                    size_t cap = stage_cap ? stage_cap * 2 : (size_t)4 << 20;
+                    uint8_t *q = (uint8_t *)realloc(stage, cap);
+                    if (!q) {
+                        rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice stage alloc");
+                        goto done;
+                    }
+                    stage = q;
+                    stage_cap = cap;
+                }
+            }
+        }
+        if (len[nd] != ck->col_slot_len[f][s])
+            changed = 1;
+        total += (int64_t)len[nd] - (int64_t)ck->col_slot_len[f][s];
+        nd++;
+    }
+    if (!changed) {
+        for (i = 0; i < nd; i++) {
+            if (collections_splice_slot(ctx, ck, f, slots[i], ptr[i] ? ptr[i] : stage + off[i],
+                                        len[i]) != TR_CK_OK) {
+                rc = ctx->err_code;
+                goto done;
+            }
+            tprof_count(TPROF_SLOTS_SPLICED, 1);
+        }
+        goto done;
+    }
+    {
+        size_t at0 = ck->col_slot_off[f][slots[0]];
+        size_t end = ck->pack_retain_n;
+        size_t tail_n = (size_t)((int64_t)(end - at0) + total);
+        size_t pos = at0;
+        size_t o = 0;
+        int64_t cum = 0;
+        int32_t di = 0;
+        tmp = (uint8_t *)malloc(tail_n ? tail_n : 1);
+        if (!tmp) {
+            rc = fail(ctx, TR_CK_ERR_ARENA, "collections splice rebuild alloc");
+            goto done;
+        }
+        for (i = 0; i < nd; i++) {
+            size_t at = ck->col_slot_off[f][slots[i]];
+            memcpy(tmp + o, ck->pack_retain + pos, at - pos);
+            o += at - pos;
+            if (len[i])
+                memcpy(tmp + o, ptr[i] ? ptr[i] : stage + off[i], len[i]);
+            o += len[i];
+            pos = at + ck->col_slot_len[f][slots[i]];
+        }
+        memcpy(tmp + o, ck->pack_retain + pos, end - pos);
+        o += end - pos;
+        if (o != tail_n) {
+            rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections splice rebuild size");
+            goto done;
+        }
+        ck->col_splice_any = 1;
+        ck->col_digest_valid = 0;
+        if (at0 < ck->col_splice_min_off)
+            ck->col_splice_min_off = at0;
+        col_before_shift();
+        if (total > 0
+            && collections_grow(ctx, ck, ck->pack_retain_n + (size_t)total) != TR_CK_OK) {
+            rc = ctx->err_code;
+            goto done;
+        }
+        ck->col_splice_shifted = 1;
+        ck->col_sha_ready_n = 0;
+        memcpy(ck->pack_retain + at0, tmp, tail_n);
+        ck->pack_retain_n = at0 + tail_n;
+        for (s = slots[0]; s < ck->col_nslots[f]; s++) {
+            ck->col_slot_off[f][s] = (size_t)((int64_t)ck->col_slot_off[f][s] + cum);
+            if (di < nd && slots[di] == s) {
+                cum += (int64_t)len[di] - (int64_t)ck->col_slot_len[f][s];
+                ck->col_slot_len[f][s] = len[di];
+                if (ck->log_slot_touched[f])
+                    ck->log_slot_touched[f][s] = 1;
+                tprof_count(TPROF_SLOTS_SPLICED, 1);
+                di++;
+            }
+        }
+        ck->col_payload_len[f] = (size_t)((int64_t)ck->col_payload_len[f] + total);
+        if (ck->col_payload_len[f] > (size_t)INT32_MAX) {
+            rc = fail(ctx, TR_CK_ERR_SCHEMA, "collections field too large");
+            goto done;
+        }
+        poke_i32(ck->pack_retain + ck->col_plen_off[f], (int32_t)ck->col_payload_len[f]);
+        for (i = f + 1; i < ck->col_nfields; i++) {
+            ck->col_plen_off[i] = (size_t)((int64_t)ck->col_plen_off[i] + total);
+            ck->col_payload_off[i] = (size_t)((int64_t)ck->col_payload_off[i] + total);
+            for (s = 0; s < ck->col_nslots[i]; s++)
+                ck->col_slot_off[i][s] = (size_t)((int64_t)ck->col_slot_off[i][s] + total);
+        }
+    }
+done:
+    free(tmp);
+    free(stage);
+    free(slots);
+    free(ptr);
+    free(off);
+    free(len);
+    return rc;
+}
+
 static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_pre_fn pre,
                                     void *ud)
 {
@@ -3413,7 +3586,6 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_p
         int32_t dirty_n = 0;
         tr_ck_value_t *objs;
         int32_t obj_n = 0;
-        int32_t slot;
         int32_t n;
         if (pool == PACK_POOL_NONE) {
             bout_t enc;
@@ -3451,32 +3623,8 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_p
         n = ck->col_nslots[f];
         if (n > dirty_n) n = dirty_n;
         if (n > obj_n) n = obj_n;
-        for (slot = 0; slot < n; slot++) {
-            bout_t enc;
-            const uint8_t *pb;
-            size_t pn = 0;
-            if (!dirty[slot])
-                continue;
-            pb = pre ? pre(ud, f, slot, &pn) : NULL;
-            if (pb) {
-                if (collections_splice_slot(ctx, ck, f, slot, pb, pn) != TR_CK_OK)
-                    return ctx->err_code;
-                tprof_count(TPROF_SLOTS_SPLICED, 1);
-                continue;
-            }
-            if (!ck->pack_scratch)
-                return fail(ctx, TR_CK_ERR_ARENA, "collections splice scratch");
-            memset(&enc, 0, sizeof(enc));
-            enc.p = ck->pack_scratch;
-            enc.n = ck->pack_scratch_n;
-            enc.o = 0;
-            enc.ctx = ctx;
-            if (encode_value(&enc, &objs[slot]) != TR_CK_OK)
-                return ctx->err_code;
-            if (collections_splice_slot(ctx, ck, f, slot, enc.p, enc.o) != TR_CK_OK)
-                return ctx->err_code;
-            tprof_count(TPROF_SLOTS_SPLICED, 1);
-        }
+        if (collections_splice_pool(ctx, ck, f, dirty, n, objs, pre, ud) != TR_CK_OK)
+            return ctx->err_code;
     }
     memset(ck->player_slot_dirty, 0, sizeof(ck->player_slot_dirty));
     memset(ck->npc_slot_dirty, 0, sizeof(ck->npc_slot_dirty));
@@ -3820,6 +3968,16 @@ struct tr_tick_statelog {
     int32_t units_cap;
     int32_t *order;
     int32_t tile0;
+    /* Units in cost order split in two: early ones (fields without parts,
+     * work pools) need only the stored values and run with prepare's
+     * tasks; late ones (collections, tiles, split fields) need the splice,
+     * the chunk digests or the parts. early_done: prepare ran them. */
+    int32_t *early;
+    int32_t nearly;
+    int32_t *late;
+    int32_t nlate;
+    int early_done;
+    int32_t prep_np;
     /* Capture parts, then prepare's parts after them (pre_part0 on). */
     sl_part_t *parts;
     int32_t nparts;
@@ -5006,7 +5164,9 @@ static int sl_build_units(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, cha
         }
     }
     log->order = (int32_t *)malloc((size_t)(log->nunits > 0 ? log->nunits : 1) * sizeof(int32_t));
-    if (!log->order)
+    log->early = (int32_t *)malloc((size_t)(log->nunits > 0 ? log->nunits : 1) * sizeof(int32_t));
+    log->late = (int32_t *)malloc((size_t)(log->nunits > 0 ? log->nunits : 1) * sizeof(int32_t));
+    if (!log->order || !log->early || !log->late)
         goto oom;
     for (i = 0; i < log->nunits; i++)
         log->order[i] = i;
@@ -5258,8 +5418,18 @@ static void sl_reorder(tr_tick_statelog_t *log)
         r[i].i = i;
     }
     qsort(r, (size_t)log->nunits, sizeof(*r), sl_rank_cmp);
-    for (i = 0; i < log->nunits; i++)
+    log->nearly = 0;
+    log->nlate = 0;
+    for (i = 0; i < log->nunits; i++) {
+        sl_unit_t *u = &log->units[r[i].i];
         log->order[i] = r[i].i;
+        if (log->early && log->late) {
+            if ((u->kind == SL_U_FIELD && !u->nparts) || u->kind == SL_U_POOL)
+                log->early[log->nearly++] = r[i].i;
+            else
+                log->late[log->nlate++] = r[i].i;
+        }
+    }
     free(r);
 }
 
@@ -5301,12 +5471,41 @@ static void sl_chunk_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
            TR_CK_DIGEST_LEN);
 }
 
+/* Capture parts, prepare parts, dirty chunks, then the early units. */
 static void sl_prep_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
 {
-    if (i < log->ndirty_chunks)
+    if (i < log->cap_nparts) {
+        sl_part_task(log, w, i);
+        return;
+    }
+    i -= log->cap_nparts;
+    if (i < log->prep_np) {
+        sl_part_task(log, w, log->cap_nparts + i);
+        return;
+    }
+    i -= log->prep_np;
+    if (i < log->ndirty_chunks) {
         sl_chunk_task(log, w, i);
-    else
-        sl_part_task(log, w, log->cap_nparts + (i - log->ndirty_chunks));
+        return;
+    }
+    i -= log->ndirty_chunks;
+    (void)sl_run_unit(log, log->cur_ck, &log->units[log->early[i]], w);
+}
+
+/* Point split fields' parts at their current values. */
+static void sl_aim_capture_parts(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
+{
+    int32_t i;
+    for (i = 0; i < log->nunits; i++) {
+        sl_unit_t *u = &log->units[i];
+        if (u->nparts
+            && !sl_parts_aim(log, u->part0, u->nparts,
+                             &ck->bin_section[u->sec].fields[u->f].value)) {
+            int32_t k;
+            for (k = 0; k < u->nparts; k++)
+                log->parts[u->part0 + k].v = NULL;
+        }
+    }
 }
 
 static sl_pre_t *sl_add_pre(tr_tick_statelog_t *log, int32_t f, int32_t slot)
@@ -5479,9 +5678,13 @@ int tr_tick_statelog_prepare(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
         }
     }
     {
-        int32_t nt = log->ndirty_chunks + (log->nparts - log->cap_nparts);
+        int32_t nt;
         int32_t k;
+        log->prep_np = log->nparts - log->cap_nparts;
+        sl_aim_capture_parts(log, ck);
+        nt = log->cap_nparts + log->prep_np + log->ndirty_chunks + log->nearly;
         sl_parallel(log, nt, sl_prep_task);
+        log->early_done = 1;
         for (k = 0; k < log->npre; k++) {
             sl_pre_t *p = &log->pre[k];
             if (p->nparts == -1) {
@@ -5630,6 +5833,11 @@ static void sl_tile0_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
     (void)sl_run_unit(log, log->cur_ck, &log->units[log->tile0 + i], w);
 }
 
+static void sl_late_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    (void)sl_run_unit(log, log->cur_ck, &log->units[log->late[i]], w);
+}
+
 static void sl_part_capture_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
 {
     sl_part_task(log, w, i);
@@ -5646,11 +5854,13 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     int32_t i;
     int32_t ki = 0;
     int was_first;
+    int early;
     if (!log || !ck)
         return -1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     if (err_cap)
         err[0] = 0;
+    early = log->early_done && log->cur_ck == ck;
     log->tick = tick;
     log->cur_ck = ck;
     if (!ck->pack_retain_ready || !ck->col_idx_ready) {
@@ -5701,19 +5911,15 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
                 && sl_col_table(log, ck, f, err, err_cap) != 0)
                 return -1;
         }
-        /* Parts of split fields, then every unit. */
-        for (i = 0; i < log->nunits; i++) {
-            sl_unit_t *u = &log->units[i];
-            if (u->nparts
-                && !sl_parts_aim(log, u->part0, u->nparts,
-                                 &ck->bin_section[u->sec].fields[u->f].value)) {
-                int32_t k;
-                for (k = 0; k < u->nparts; k++)
-                    log->parts[u->part0 + k].v = NULL;
-            }
+        if (early) {
+            /* prepare ran the parts and early units. */
+            sl_parallel(log, log->nlate, sl_late_task);
+        } else {
+            /* Parts of split fields, then every unit. */
+            sl_aim_capture_parts(log, ck);
+            sl_parallel(log, log->cap_nparts, sl_part_capture_task);
+            sl_parallel(log, log->nunits, sl_unit_task);
         }
-        sl_parallel(log, log->cap_nparts, sl_part_capture_task);
-        sl_parallel(log, log->nunits, sl_unit_task);
     }
     if (!was_first) {
         for (i = 0; i < log->nunits; i++) {
@@ -5737,6 +5943,7 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     }
     sl_reorder(log);
     sl_fresh_clear(log);
+    log->early_done = 0;
     for (i = 0; i < 16; i++)
         log->col_pre[i] = -1;
     op = SL_OP_END;
@@ -5804,6 +6011,8 @@ int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     }
     free(log->units);
     free(log->order);
+    free(log->early);
+    free(log->late);
     for (i = 0; i < log->parts_cap; i++) {
         free(log->parts[i].buf.p);
         free(log->parts[i].ends);
