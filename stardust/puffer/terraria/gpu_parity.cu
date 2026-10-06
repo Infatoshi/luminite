@@ -31,6 +31,13 @@ __host__ __device__ static void gp_action(const tg_sim_t* sim, uint32_t env, uin
     (void)sim;
 }
 
+__global__ void gp_head_tail(const Env* envs, int n, obs_t* obs)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < n)
+        tg_write_head_tail(&envs[i].sim, obs + (size_t)i * TG_OBS);
+}
+
 __global__ void gp_run(tg_sim_t* sims, int n, int ticks, int32_t* stop_tick)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -134,13 +141,12 @@ int main(int argc, char** argv)
         if (host_stop[i] < ticks)
             stopped++;
         /* Pointers differ (device vs host tables); compare everything else. */
-        host[i].ck = NULL;
-        dev[i].ck = NULL;
-        host[i].world.tile_solid = dev[i].world.tile_solid = NULL;
         {
             /* Clear every shared pointer the same way on both sides. */
             tg_sim_t a2 = host[i], b2 = dev[i];
             unsigned char zero_blob[1] = {0};
+            a2.ck = NULL;
+            b2.ck = NULL;
             tg_bind_shared(&a2.world, zero_blob);
             tg_bind_shared(&b2.world, zero_blob);
             int eq = host_stop[i] == dev_stop[i] && memcmp(&a2, &b2, sizeof(a2)) == 0;
@@ -157,6 +163,36 @@ int main(int argc, char** argv)
             }
         }
     }
+    /* Observation: warp kernel on the GPU states vs tg_observe on the host. */
+    int obs_same = 0;
+    {
+        std::vector<Env> he(n);
+        Env* d_env;
+        obs_t* d_obs;
+        std::vector<obs_t> gobs((size_t)n * TG_OBS);
+        cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+        for (int i = 0; i < n; i++)
+            he[i].sim = dev[i];
+        cudaMalloc(&d_env, (size_t)n * sizeof(Env));
+        cudaMalloc(&d_obs, (size_t)n * TG_OBS * sizeof(obs_t));
+        cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice);
+        tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(d_env, n, d_obs);
+        gp_head_tail<<<(n + 63) / 64, 64>>>(d_env, n, d_obs);
+        cudaMemcpy(gobs.data(), d_obs, gobs.size() * sizeof(obs_t), cudaMemcpyDeviceToHost);
+        for (int i = 0; i < n; i++) {
+            float ho[TG_OBS];
+            tg_observe(&host[i], ho, NULL, 0, 0, 0);
+            int eq = 1;
+            for (int k = 0; k < TG_OBS; k++)
+                if (memcmp(&ho[k], &gobs[(size_t)i * TG_OBS + k], sizeof(float))) {
+                    if (i < 3)
+                        printf("env %d obs[%d] host %.9g gpu %.9g\n", i, k, ho[k], (float)gobs[(size_t)i * TG_OBS + k]);
+                    eq = 0;
+                }
+            obs_same += eq;
+        }
+    }
+    printf("GPU_PARITY obs identical %d/%d\n", obs_same, n);
     printf("GPU_PARITY envs %d ticks %d identical %d/%d (envs stopped on unported %d)\n", n, ticks,
            same, n, stopped);
     return same == n ? 0 : 1;

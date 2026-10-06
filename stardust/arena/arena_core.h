@@ -389,27 +389,23 @@ TG_HD static void tg_inv_counts(const tg_player_t *p, float *coins, float *gel, 
     }
 }
 
-/* tick_env observe: TG_OBS floats, TG_INFO info floats (7..9 and 21 are
- * the caller's per-step dealt, kills, taken, hits). */
-TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
-                             int32_t ticks)
+/* tick_env observe, split so the GPU env can build the tile grid with a
+ * whole warp: tg_obs_head writes obs[0..10], tg_obs_cell one grid value,
+ * tg_obs_tail obs[11+315..] and info. tg_observe runs all three. */
+TG_HD static inline void tg_obs_center(const tg_sim_t *sim, float *cx, float *cy)
 {
     const tg_player_t *p = &sim->players[0];
-    const tr_world_t *w = &sim->ck->world;
-    float cx = p->position.x + (float)p->width * 0.5f;
-    float cy = p->position.y + (float)p->height * 0.5f;
-    int32_t tx = (int32_t)(cx / 16.0f);
-    int32_t ty = (int32_t)(cy / 16.0f);
-    float coins, gel, dirt, stone, wood, total;
-    int32_t i;
-    int32_t j;
-    int o = 0;
-    int k;
-    float best_d[TG_NPCS];
-    int32_t best_i[TG_NPCS];
-    float nearest_hostile = 1e9f;
-    int32_t hostile = 0;
+    *cx = p->position.x + (float)p->width * 0.5f;
+    *cy = p->position.y + (float)p->height * 0.5f;
+}
 
+TG_HD static void tg_obs_head(const tg_sim_t *sim, float *obs)
+{
+    const tg_player_t *p = &sim->players[0];
+    float cx, cy;
+    int32_t i;
+    int o = 0;
+    tg_obs_center(sim, &cx, &cy);
     obs[o++] = tg_clampf(p->velocity.x / 8.0f, -2.0f, 2.0f);
     obs[o++] = tg_clampf(p->velocity.y / 8.0f, -2.0f, 2.0f);
     obs[o++] = p->stat_life_max2 > 0 ? (float)p->stat_life / (float)p->stat_life_max2 : 0.0f;
@@ -439,28 +435,82 @@ TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int d
                 obs[reach_slot + 1] = d / 50.0f;
         }
     }
-    for (j = 0; j < TG_GRID_H; j++) {
-        for (i = 0; i < TG_GRID_W; i++) {
-            int32_t x = tx - TG_GRID_W / 2 + i;
-            int32_t y = ty - TG_GRID_H / 2 + j;
-            float v = 0.0f;
-            if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
-                v = 1.0f;
-            } else {
-                size_t id = tr_tile_id(w, x, y);
-                if (w->state[id].bits & TR_STATE_ACTIVE) {
-                    uint16_t t = w->tile_type[id];
-                    if (t < 699 && sim->world.tile_solid[t])
-                        v = sim->world.tile_solid_top[t] ? 0.5f : 1.0f;
-                    else
-                        v = 0.1f;
-                } else if (w->liquid && w->liquid[id].amount > 0) {
-                    v = -0.5f;
-                }
-            }
-            obs[o++] = v;
+}
+
+/* Grid cell k (row-major, TG_GRID_W wide) around the player's tile. */
+TG_HD static float tg_obs_cell(const tg_sim_t *sim, int k)
+{
+    const tr_world_t *w = &sim->ck->world;
+    float cx, cy;
+    int32_t tx;
+    int32_t ty;
+    int32_t x;
+    int32_t y;
+    tg_obs_center(sim, &cx, &cy);
+    tx = (int32_t)(cx / 16.0f);
+    ty = (int32_t)(cy / 16.0f);
+    x = tx - TG_GRID_W / 2 + k % TG_GRID_W;
+    y = ty - TG_GRID_H / 2 + k / TG_GRID_W;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 1.0f;
+    {
+        size_t id = tr_tile_id(w, x, y);
+        if (w->state[id].bits & TR_STATE_ACTIVE) {
+            uint16_t t = w->tile_type[id];
+            if (t < 699 && sim->world.tile_solid[t])
+                return sim->world.tile_solid_top[t] ? 0.5f : 1.0f;
+            return 0.1f;
         }
+        if (w->liquid && w->liquid[id].amount > 0)
+            return -0.5f;
     }
+    return 0.0f;
+}
+
+/* Nearest monster distance in tiles (-1 if none) and gel count: the two
+ * info values the reward reads, without building the observation. */
+TG_HD static void tg_reward_inputs(const tg_sim_t *sim, float *nearest_tiles, float *gel_out)
+{
+    float cx, cy;
+    float nearest_hostile = 1e9f;
+    float coins, gel, dirt, stone, wood, total;
+    int32_t i;
+    tg_obs_center(sim, &cx, &cy);
+    for (i = 0; i < sim->npc_count; i++) {
+        const tg_npc_t *n = &sim->npcs[i];
+        float dx;
+        float dy;
+        float d;
+        if (!n->active || !tg_is_monster(n))
+            continue;
+        dx = n->position.x + (float)n->width * 0.5f - cx;
+        dy = n->position.y + (float)n->height * 0.5f - cy;
+        d = sqrtf(dx * dx + dy * dy);
+        if (d < nearest_hostile)
+            nearest_hostile = d;
+    }
+    tg_inv_counts(&sim->players[0], &coins, &gel, &dirt, &stone, &wood, &total);
+    *nearest_tiles = nearest_hostile < 1e8f ? nearest_hostile / 16.0f : -1.0f;
+    *gel_out = gel;
+}
+
+/* obs[TG_OBS - tail .. TG_OBS) = NPCs, items, time, inventory; plus info. */
+enum { TG_OBS_TAIL = TG_NPCS * 5 + TG_ITEMS * 3 + 3 + 5 };
+
+TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
+                              int32_t ticks)
+{
+    const tg_player_t *p = &sim->players[0];
+    float cx, cy;
+    float coins, gel, dirt, stone, wood, total;
+    int32_t i;
+    int o = 0;
+    int k;
+    float best_d[TG_NPCS];
+    int32_t best_i[TG_NPCS];
+    float nearest_hostile = 1e9f;
+    int32_t hostile = 0;
+    tg_obs_center(sim, &cx, &cy);
     for (k = 0; k < TG_NPCS; k++) {
         best_d[k] = 1e9f;
         best_i[k] = -1;
@@ -577,6 +627,18 @@ TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int d
         info[22] = sim->world.day_time ? 1.0f : 0.0f;
         info[23] = (float)p->selected_item;
     }
+}
+
+/* tick_env observe: TG_OBS floats, TG_INFO info floats (7..9 and 21 are
+ * the caller's per-step dealt, kills, taken, hits). */
+TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
+                             int32_t ticks)
+{
+    int k;
+    tg_obs_head(sim, obs);
+    for (k = 0; k < TG_GRID_W * TG_GRID_H; k++)
+        obs[11 + k] = tg_obs_cell(sim, k);
+    tg_obs_tail(sim, obs + 11 + TG_GRID_W * TG_GRID_H, info, dead, err, ticks);
 }
 
 #endif

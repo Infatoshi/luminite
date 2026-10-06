@@ -1,6 +1,6 @@
 /* bench_env.cu: env-only throughput of the terraria GPU env (no policy).
  *
- *   bench_env BLOB [steps] [n1 n2 ...]
+ *   bench_env [--skip-obs] BLOB [steps] [n1 n2 ...]
  *
  * For each env count n: reset, then `steps` env steps with hashed random
  * actions generated on the device, timed with CUDA events. Prints env
@@ -11,6 +11,8 @@
 #include "terraria.cu"
 
 #include <vector>
+
+static int g_skip_obs;
 
 __global__ void tg_k_random_actions(float* act, int n, uint32_t step)
 {
@@ -27,6 +29,12 @@ __global__ void tg_k_random_actions(float* act, int n, uint32_t step)
 int main(int argc, char** argv)
 {
     const char* blob = argc > 1 ? argv[1] : "arena_init.bin";
+    if (argc > 1 && !strcmp(argv[1], "--skip-obs")) {
+        g_skip_obs = 1;
+        argv++;
+        argc--;
+        blob = argc > 1 ? argv[1] : "arena_init.bin";
+    }
     int steps = argc > 2 ? atoi(argv[2]) : 200;
     std::vector<int> counts;
     for (int i = 3; i < argc; i++)
@@ -62,19 +70,22 @@ int main(int argc, char** argv)
         cudaMalloc(&act, (size_t)n * NUM_ATNS * sizeof(float));
         cudaEventCreate(&e0);
         cudaEventCreate(&e1);
-        tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg, obs,
-                                                                info, rew, term);
+        tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg, rew, term, (obs_t*)obs);
         for (int s = 0; s < 10; s++) {
             tg_k_random_actions<<<(n + 255) / 256, 256>>>(act, n, (uint32_t)s);
             tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg,
-                                                                   act, obs, info, rew, term);
+                                                                   act, rew, term, (obs_t*)obs);
+            if (!g_skip_obs)
+                tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
         }
         cudaDeviceSynchronize();
         cudaEventRecord(e0);
         for (int s = 0; s < steps; s++) {
             tg_k_random_actions<<<(n + 255) / 256, 256>>>(act, n, (uint32_t)(s + 10));
             tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg,
-                                                                   act, obs, info, rew, term);
+                                                                   act, rew, term, (obs_t*)obs);
+            if (!g_skip_obs)
+                tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
         }
         cudaEventRecord(e1);
         cudaEventSynchronize(e1);

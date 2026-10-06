@@ -85,8 +85,6 @@ static struct {
     float* actions;
     float* rewards;
     float* terminals;
-    float* obs_f32;
-    float* info_f32;
     tg_sim_t* init;
     tg_cfg_t cfg;
     void* dev_blob;
@@ -104,8 +102,7 @@ __device__ static uint32_t tg_hash(uint32_t x)
     return x;
 }
 
-__device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_cfg_t* cfg, int idx,
-                                        float* obs, float* info)
+__device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_cfg_t* cfg, int idx)
 {
     int32_t seed;
     e->sim = *init;
@@ -119,13 +116,37 @@ __device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_c
     e->hits = 0.0f;
     e->dealt = 0.0f;
     tg_track_init(&e->sim, &e->track);
-    tg_observe(&e->sim, obs, info, 0, 0, 0);
-    e->prev_nearest = info[17];
-    e->prev_gel = info[11];
+    tg_reward_inputs(&e->sim, &e->prev_nearest, &e->prev_gel);
 }
 
-__global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg, float* obs,
-                           float* info, float* rewards, float* terminals)
+/* Observation head and tail for one env (its tick thread writes them). */
+__device__ static void tg_write_head_tail(const tg_sim_t* s, obs_t* o)
+{
+    float head[11];
+    float tail[TG_OBS_TAIL];
+    tg_obs_head(s, head);
+    tg_obs_tail(s, tail, 0, 0, 0, 0);
+    for (int k = 0; k < 11; k++)
+        o[k] = (obs_t)head[k];
+    for (int k = 0; k < TG_OBS_TAIL; k++)
+        o[11 + TG_GRID_W * TG_GRID_H + k] = (obs_t)tail[k];
+}
+
+/* The 21x15 tile grid, one thread per (env, cell). Values are tg_observe's
+ * (same functions), so obs match the host build bit for bit. */
+__global__ void tg_k_obs_grid(const Env* envs, int n, obs_t* out)
+{
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int cells = TG_GRID_W * TG_GRID_H;
+    if (idx >= (size_t)n * cells)
+        return;
+    int w = (int)(idx / cells);
+    int k = (int)(idx % cells);
+    out[(size_t)w * TG_OBS + 11 + k] = (obs_t)tg_obs_cell(&envs[w].sim, k);
+}
+
+__global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg, float* rewards,
+                           float* terminals, obs_t* obs)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
@@ -134,21 +155,19 @@ __global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
     e->num_agents = 1;
     e->episode = 0;
     memset(&e->log, 0, sizeof(e->log));
-    tg_begin_episode(e, init, &cfg, i, obs + (size_t)i * TG_OBS, info + (size_t)i * TG_INFO);
+    tg_begin_episode(e, init, &cfg, i);
+    tg_write_head_tail(&e->sim, obs + (size_t)i * TG_OBS);
     rewards[i] = 0.0f;
     terminals[i] = 0.0f;
 }
 
 __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
-                          const float* actions, float* obs, float* info, float* rewards,
-                          float* terminals)
+                          const float* actions, float* rewards, float* terminals, obs_t* obs)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
     Env* e = &envs[i];
-    float* o = obs + (size_t)i * TG_OBS;
-    float* f = info + (size_t)i * TG_INFO;
     int32_t a[6];
     float dealt = 0.0f, kills = 0.0f, hits = 0.0f, taken = 0.0f;
     int dead = 0;
@@ -176,11 +195,11 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         }
     }
     e->steps++;
-    tg_observe(&e->sim, o, f, dead, err, e->ticks);
     {
-        float near = f[17];
+        float near;
+        float gel;
         float approach = 0.0f;
-        float gel = f[11];
+        tg_reward_inputs(&e->sim, &near, &gel);
         if (near >= 0.0f && e->prev_nearest >= 0.0f) {
             approach = e->prev_nearest - near;
             approach = approach < -3.0f ? -3.0f : (approach > 3.0f ? 3.0f : approach);
@@ -204,26 +223,15 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         e->log.episode_length += (float)e->steps;
         e->log.hits += e->hits;
         e->log.dealt += e->dealt;
-        e->log.gel += f[11];
+        e->log.gel += e->prev_gel;
         e->log.err_rate += (float)err;
         e->log.n += 1.0f;
         e->episode++;
-        tg_begin_episode(e, init, &cfg, i, o, f);
+        tg_begin_episode(e, init, &cfg, i);
     } else {
         terminals[i] = 0.0f;
     }
-}
-
-__global__ void tg_k_obs_out(const float* src, obs_t* dst, size_t count)
-{
-    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < count) {
-#if defined(from_float) && !defined(PRECISION_FLOAT)
-        dst[i] = from_float(src[i]);
-#else
-        dst[i] = src[i];
-#endif
-    }
+    tg_write_head_tail(&e->sim, obs + (size_t)i * TG_OBS);
 }
 
 static float tg_kw(Dict* kwargs, const char* key, float dflt)
@@ -315,8 +323,6 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.r_err = tg_kw(env_kwargs, "r_err", 1.0f);
     g_tg.cfg.r_gel = tg_kw(env_kwargs, "r_gel", 0.0f);
     assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
-    assert(cudaMalloc(&g_tg.obs_f32, (size_t)n * TG_OBS * sizeof(float)) == cudaSuccess);
-    assert(cudaMalloc(&g_tg.info_f32, (size_t)n * TG_INFO * sizeof(float)) == cudaSuccess);
     g_tg.n = n;
     g_tg.observations = observations;
     g_tg.actions = actions;
@@ -335,27 +341,30 @@ void puf_init(Env* env, Dict*) { env->num_agents = 1; }
 #define TG_BLOCK 64
 #endif
 
+static void tg_launch_observe(void)
+{
+    int n = g_tg.n;
+    size_t cnt = (size_t)n * TG_GRID_W * TG_GRID_H;
+    tg_k_obs_grid<<<(unsigned)((cnt + 255) / 256), 256, 0, g_tg.stream>>>(g_tg.envs, n,
+                                                                       g_tg.observations);
+}
+
 void puf_reset(Env*)
 {
     int n = g_tg.n;
-    size_t cnt = (size_t)n * TG_OBS;
     tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK, 0, g_tg.stream>>>(
-        g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.obs_f32, g_tg.info_f32, g_tg.rewards,
-        g_tg.terminals);
-    tg_k_obs_out<<<(unsigned)((cnt + 255) / 256), 256, 0, g_tg.stream>>>(g_tg.obs_f32,
-                                                                       g_tg.observations, cnt);
+        g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.rewards, g_tg.terminals, g_tg.observations);
+    tg_launch_observe();
     assert(cudaGetLastError() == cudaSuccess);
 }
 
 void puf_step(Env*)
 {
     int n = g_tg.n;
-    size_t cnt = (size_t)n * TG_OBS;
     tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK, 0, g_tg.stream>>>(
-        g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.actions, g_tg.obs_f32, g_tg.info_f32,
-        g_tg.rewards, g_tg.terminals);
-    tg_k_obs_out<<<(unsigned)((cnt + 255) / 256), 256, 0, g_tg.stream>>>(g_tg.obs_f32,
-                                                                       g_tg.observations, cnt);
+        g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.actions, g_tg.rewards, g_tg.terminals,
+        g_tg.observations);
+    tg_launch_observe();
     assert(cudaGetLastError() == cudaSuccess);
 }
 
@@ -368,8 +377,6 @@ void puf_close(Env*)
         if (hist[i])
             fprintf(stderr, "terraria: unported site %d (mod %d) x%d\n", i, TG_ERR_HIST, hist[i]);
     cudaFree(g_tg.envs);
-    cudaFree(g_tg.obs_f32);
-    cudaFree(g_tg.info_f32);
     cudaFree(g_tg.init);
     cudaFree(g_tg.dev_ck);
     cudaFree(g_tg.dev_blob);
