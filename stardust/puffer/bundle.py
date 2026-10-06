@@ -6,6 +6,7 @@ runs, GPU parity), out/arena/perf/ (env bench, L2 test, kernel split) and
 sweep logs under the PufferLib tree, and writes OUT.json for the report.
 """
 import csv
+import datetime
 import glob
 import json
 import os
@@ -50,6 +51,13 @@ def runs():
             rec["real_g0"] = r
         out.append(rec)
     return out
+
+
+def _jl(path):
+    try:
+        return json.load(open(path))
+    except (OSError, ValueError):
+        return None
 
 
 def text(path):
@@ -142,8 +150,13 @@ def main():
                for p in glob.glob(os.path.join(perf, "train_l2_*.log"))},
         "kern": kern(os.path.join(perf, "kern_sum.csv")),
         "random_real": real(os.path.join(ROOT, "results", "real_random.json")),
+        "random_fence": real(os.path.join(ROOT, "results", "real_random_fence.json")),
+        "random_battle": real(os.path.join(ROOT, "results", "real_random_battle.json")),
+        "old_pytorch_sample": _jl(os.path.join(ROOT, "results", "old_pytorch_sample.json")),
+        "old_pytorch_greedy": _jl(os.path.join(ROOT, "results", "old_pytorch_greedy.json")),
         "sweep": sweeps(),
         "commit": text(os.path.join(res, "commit.txt")).strip(),
+        "end_time": datetime.datetime.now().strftime("%-I:%M %p").lower(),
     }
     json.dump(data, open(sys.argv[1], "w"))
     print(sys.argv[1], len(data["runs"]), "runs", len(data["sweep"]), "sweep trials")
