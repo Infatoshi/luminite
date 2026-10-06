@@ -1745,8 +1745,13 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     } else if (p->pulley) {
         p->body_frame.y = p->pulley_dir == 2 ? bh : bh * 2;
-    } else if (flag3 && it->hold_style == 1) {
-        return fail_line(sim, "PlayerFrame holdStyle 1 Player.cs:30086");
+    } else if (flag3 && it->hold_style == 1 && (!p->wet || !it->no_wet)
+               && (!p->happy_fun_torch_time || it->create_tile != 4)) {
+        /* Player.cs:30086. The WaterTorches arm only matters when wet with
+         * a noWet item, which fails closed below. */
+        p->body_frame.y = bh * 3;
+    } else if (flag3 && it->hold_style == 1 && p->wet && it->no_wet) {
+        return fail_line(sim, "PlayerFrame holdStyle 1 wet BiomeTorchHoldStyle Player.cs:30086");
     } else if (flag3 && it->hold_style == 2 && (!p->wet || !it->no_wet)) {
         p->body_frame.y = bh * 2;
     } else if (flag3 && it->hold_style == 3) {
@@ -2386,8 +2391,15 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         for (k = 0; k <= 58; k++) {
             tr_tick_item_t *inv = &p->inventory[k];
             if (inv->type == 0 || inv->stack == 0) {
-                if (inv->type != 0 || inv->stack != 0)
-                    return fail_line(sim, "Item.TurnToAir gem scan Player.cs:21430");
+                /* Item.TurnToAir Item.cs:50735, fullReset false. */
+                inv->type = 0;
+                inv->stack = 0;
+                inv->prefix = 0;
+                inv->net_id = 0;
+                inv->dye = 0;
+                inv->shoot = 0;
+                inv->mount_type = -1;
+                inv->active = 0;
             }
             if (inv->type >= 1522 && inv->type <= 1527)
                 return fail_line(sim, "large gem ownership Player.cs:21433");
