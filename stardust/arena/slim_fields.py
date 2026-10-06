@@ -52,6 +52,15 @@ WORLD = [
     "npc_active_range_x", "npc_active_range_y", "npc_s_width", "npc_s_height",
     "npc_active_time", "npc_no_spawn_cycle", "wind_speed_target",
     # combat, items
+    "ded_serv", "screen_position", "screen_width", "screen_height", "dust_d_count",
+    "game_menu", "game_paused", "world_gen_gen", "item_new_item_disabled",
+    "tenth_anniversary_world", "halloween", "x_mas", "time_item_slot_cannot_be_reused_for",
+    "item_number_of_new_items", "collision_honey", "collision_shimmer",
+    "collision_cache_for_conveyor_belts", "left_world", "right_world", "top_world",
+    "bottom_world", "wind_physics", "get_good_world", "remix_world", "hard_mode",
+    "npc_kill_count", "npc_no_spawn_cycle", "slime_rain", "dd2_event_ongoing",
+    "pumpkin_moon", "snow_moon", "invasion_type", "blood_moon", "override_for_expert_mode",
+    "player_item_grab_speed", "player_item_grab_speed_max", "npc_downed_boss3",
 ]
 
 # Read-only world tables shared by every env (pointer in tg_world_t).
@@ -61,6 +70,8 @@ WORLD_SHARED = [
     "npc_frame_count", "slime_rain_npc",
     # time / world / spawn phases
     "wall_dungeon", "tile_dungeon",
+    # combat, items (read-only on the arena paths)
+    "tile_cut", "item_cached_item_spawns_by_type",
 ]
 
 PLAYER = [
@@ -90,6 +101,21 @@ PLAYER = [
     "bone_glove_timer", "crystal_leaf_cooldown",
     "luck", "nearby_active_npcs", "town_npcs", "invis", "calmed", "sunflower",
     "angler_set_spawn_reduction", "enemy_spawns", "scope", "afk_counter",
+    "who_am_i", "frozen", "webbed", "stoned", "channel", "item_animation_max", "mount",
+    "portable_stool_info", "reuse_delay", "select_item_on_next_use", "control_torch",
+    "mouse_interface", "non_torch", "item_time", "item_time_max", "auto_reuse_glove",
+    "auto_reuse_all_weapons", "alt_function_use", "grav_dir", "item_rotation", "no_items",
+    "tool_time", "grappling", "pulley", "pulley_dir", "channel_shot_cache", "attack_cd",
+    "melee_npc_hit_cooldown", "tile_speed", "wall_speed", "composite_front_arm",
+    "composite_back_arm", "item_height", "item_width", "is_petting_animal",
+    "just_dropped_an_item", "music_dist", "dont_consume_wand", "full_rotation", "sleeping",
+    "gfx_off_y", "hostile", "held_proj", "frost_burn", "magma_stone", "melee_enchant",
+    "luck", "last_creature_hit", "parry_damage_buff", "acc_dream_catcher", "has_lucky_coin",
+    "ghost_heal", "ghost_hurt", "set_nebula", "beetle_offense", "on_hit_titanium_storm",
+    "on_hit_dodge", "on_hit_regen", "stardust_minion", "on_hit_petal", "crystal_leaf",
+    "dont_hurt_critters", "kill_guide", "kill_clothier", "prevent_all_item_pickups",
+    "gold_ring", "mana_magnet", "life_magnet", "treasure_magnet", "difficulty",
+    "void_vault_info", "magic_quiver", "stat_mana", "stat_mana_max2",
 ]
 
 # Player fields whose elements are tr_tick_item_t, stored as slim tg_item_t.
@@ -122,6 +148,14 @@ NPC = [
     # any other kept field through its member-detecting setters)
     "damage", "def_damage", "defense", "def_defense", "value", "knock_back_resist", "boss",
     "net_id", "who_am_i", "time_left", "target", "ai", "wet",
+    "who_am_i", "ai", "ai_style", "defense", "dont_take_damage",
+    "dont_take_damage_from_hostiles", "net_offset", "immune", "no_tile_collide",
+    "trap_immune", "immortal", "reflects_projectiles", "knock_back_resist",
+    "taken_damage_multiplier", "ichor", "betsys_curse", "on_fire2", "real_life",
+    "last_interaction", "player_interaction", "just_hit", "no_gravity", "color", "alpha",
+    "damage", "value", "extra_value", "midas", "spawned_from_statue", "net_id", "boss",
+    "target", "daybreak",
+    # spawn
 ]
 
 # Arrays stored sparsely: only these indices exist (arena: player 0 and the
@@ -131,9 +165,35 @@ SPARSE = {"npc.immune": [0, 255]}
 PROJECTILE = [
     "active", "type", "position", "velocity", "width", "height",
     # combat
+    "direction", "old_direction", "old_position", "old_velocity", "honey_wet", "lava_wet",
+    "shimmer_wet", "wet", "wet_count", "who_am_i", "crit", "armor_penetration", "ai",
+    "ai_style", "alpha", "damage", "extra_updates", "friendly", "hostile", "gfx_off_y",
+    "identity", "ignore_water", "knock_back", "local_ai", "local_npc_hit_cooldown",
+    "local_npc_immunity", "max_penetrate", "minion", "minion_slots", "sentry",
+    "net_update", "net_update2", "net_spam", "no_enchantment_visuals", "no_enchantments",
+    "npc_proj", "num_hits", "num_updates", "original_damage", "owner", "owner_hit_check",
+    "owner_hit_check_distance", "penetrate", "player_immune", "proj_u_uid", "rotation",
+    "scale", "sound_delay", "sprite_direction", "step_speed",
+    "stops_dealing_damage_after_penetrate_hits", "tile_collide", "time_left", "trap",
+    "uses_id_static_npc_immunity", "uses_local_npc_immunity", "uses_owner_melee_hit_cd",
+    "id_static_npc_hit_cooldown", "applies_immunity_time_on_single_hits", "arrow",
+    "reflected", "manual_direction_change",
 ]
 
 ITEM = [
     "active", "type", "stack", "position", "velocity", "width", "height",
     # combat, items
+    "direction", "wet", "wet_count", "lava_wet", "honey_wet", "shimmer_wet", "who_am_i",
+    "alpha", "ammo", "not_ammo", "auto_reuse", "axe", "bait", "being_grabbed", "buff_time",
+    "buff_type", "channel", "color", "consumable", "create_tile", "create_wall", "crit",
+    "damage", "dye", "favorited", "fishing_pole", "hair_dye", "hammer", "heal_life",
+    "heal_mana", "hold_style", "instanced", "keep_time", "knock_back", "make_npc", "mana",
+    "material", "max_stack", "mount_type", "net_id", "new_and_shiny", "no_grab_delay",
+    "no_melee", "own_ignore", "own_time", "paint", "paint_coating", "pick",
+    "player_index_the_item_is_reserved_for", "potion", "prefix", "quest_item", "rare",
+    "reuse_delay", "scale", "shimmer_time", "shimmered", "shoot", "shoot_speed",
+    "shoots_every_use", "shop_custom_price", "tile_boost", "tile_wand",
+    "time_left_in_which_the_item_cannot_be_taken_by_enemies", "time_since_item_spawned",
+    "time_since_the_item_has_been_reserved_for_someone", "unique_stack", "use_ammo",
+    "use_animation", "use_style", "use_time", "armor_penetration", "value",
 ]
