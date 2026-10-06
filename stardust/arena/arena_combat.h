@@ -1360,6 +1360,15 @@ TG_HD static int tg_c_projectile_damage_npcs(tg_sim_t *sim, tg_projectile_t *pro
             npc->position.y -= npc->net_offset.y;
             continue;
         }
+        /* Reordered, same result: the rapier hitbox test and CanHit are both
+         * pure, and when the hitbox misses every path below continues
+         * (type 414 aside), so test the cheap hitbox before the tile
+         * ray-walks of CanHitWithMeleeWeapon. */
+        if (npc->type != 414 && !tg_c_colliding_rapier(proj, npc)) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            continue;
+        }
         if (!(npc->no_tile_collide || !proj->owner_hit_check
               || tg_c_can_hit_with_melee_weapon(sim, proj, npc))) {
             npc->position.x -= npc->net_offset.x;
