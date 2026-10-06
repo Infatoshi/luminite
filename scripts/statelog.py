@@ -10,7 +10,7 @@ Commands:
     show LOG TICK [--key RE]  field-level changes made by one tick
     events LOG [--channel C]  the events stream (input, combat text, errors)
     rng A B [--context N]     first Main.rand call where two rng.zst traces differ
-    diff A B [--max N] [--start T] [--ignore RE]
+    diff A B [--max N] [--start T] [--ignore RE] [--follow DONE]
                               first ticks where two logs disagree, by field
 
 LOG is a statelog directory or a state.zst file.
@@ -26,6 +26,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import time
 from collections import Counter
 
 import zstandard
@@ -35,11 +36,44 @@ OP_TICK, OP_ENTRY, OP_CHUNK, OP_END, OP_TEXT = 1, 2, 3, 4, 5
 FLAG_FULL, FLAG_COLD = 1, 2
 
 
-def open_stream(path: str):
+class Follow(io.RawIOBase):
+    """A file another process is still writing. Reads wait for more bytes
+    until the file `done` exists, so a diff can run alongside the replay."""
+
+    def __init__(self, path: str, done: str):
+        self.path = path
+        self.done = done
+        self.fh = None
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        while True:
+            finished = os.path.exists(self.done)
+            if self.fh is None:
+                if os.path.exists(self.path):
+                    self.fh = open(self.path, "rb", buffering=0)
+                elif finished:
+                    return 0
+                else:
+                    time.sleep(0.01)
+                    continue
+            n = self.fh.readinto(b)
+            if n or finished:
+                return n or 0
+            time.sleep(0.005)
+
+
+def open_stream(path: str, follow: str | None = None):
     """The decompressed stream. With the zstd CLI on PATH it decompresses in
-    its own process, alongside the parsing here."""
-    if os.path.isdir(path):
+    its own process, alongside the parsing here. follow: a file that
+    appears once the writer is done; until then wait for more bytes."""
+    if os.path.isdir(path) or (follow and not path.endswith(".zst")):
         path = os.path.join(path, "state.zst")
+    if follow:
+        dctx = zstandard.ZstdDecompressor(max_window_size=1 << 31)
+        return io.BufferedReader(dctx.stream_reader(Follow(path, follow), read_size=1 << 20), 1 << 20)
     zstd = shutil.which("zstd")
     if zstd and os.path.isfile(path):
         proc = subprocess.Popen([zstd, "-dcq", "--long=31", path], stdout=subprocess.PIPE,
@@ -57,8 +91,8 @@ _children: list = []
 class Reader:
     """Yields one dict per tick: entries, chunks, texts, end record."""
 
-    def __init__(self, path: str):
-        self.f = open_stream(path)
+    def __init__(self, path: str, follow: str | None = None):
+        self.f = open_stream(path, follow)
         magic, ver, self.width, self.height, self.chunk, self.tile_bytes, self.cold_period, self.hot_limit = struct.unpack(
             "<IIiiiiii", self.f.read(32))
         if magic != MAGIC or ver != 1:
@@ -461,7 +495,7 @@ def cmd_diff(args):
     """A is the reference (normally the oracle). Keys are compared on ticks
     where A re-encoded them; a difference first seen on a key A had not
     re-encoded waits until A does."""
-    ra, rb = Reader(args.a), Reader(args.b)
+    ra, rb = Reader(args.a), Reader(args.b, args.follow)
     obs = Observed(ra)
     sa, sb = {}, {}
     ca, cb = {}, {}
@@ -595,6 +629,8 @@ def main():
     p.add_argument("--ignore", help="regex of keys to skip")
     p.add_argument("--keys", type=int, default=12)
     p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--follow", metavar="DONE",
+                   help="B is still being written; read until the file DONE exists")
     args = ap.parse_args()
     rc = {"summary": cmd_summary, "show": cmd_show, "events": cmd_events, "diff": cmd_diff,
           "rng": cmd_rng}[args.cmd](args)

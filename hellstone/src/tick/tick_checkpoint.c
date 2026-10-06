@@ -5771,9 +5771,11 @@ tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpo
             log->workers = NULL;
         }
     }
-    /* -T4 without --long: tick 0 is about 350 MB raw and --long=27
-     * compresses it about 3x slower for an 8% smaller file. */
-    log->state = sl_zstd(dir, "state.zst", "-3 -T4");
+    /* No --long: tick 0 is about 350 MB raw and --long=27 compresses it
+     * about 2x slower for an 8% smaller file. Single-threaded, so blocks
+     * reach the file as they fill (statelog.py diff --follow reads them
+     * during the replay). */
+    log->state = sl_zstd(dir, "state.zst", "-3");
     log->events = sl_zstd(dir, "events.zst", "-3");
     if (!log->workers || !log->state || !log->events) {
         snprintf(err, err_cap, "statelog: could not start zstd in %s", dir);
