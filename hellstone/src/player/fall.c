@@ -411,7 +411,10 @@ int tr_player_fall(tr_tick_sim_t *sim, int32_t slot)
             if (p->mount.active)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "UNIMPLEMENTED mount.FallDamage Player.cs:21159");
+            /* PlayerDeathReason.ByOther(0) Player.cs:21159. */
+            sim->death_other_reason_plus1 = 1;
             rc = player_hurt(sim, p, num25, 0, -1, 1);
+            sim->death_other_reason_plus1 = 0;
             if (rc != TR_TICK_OK)
                 return rc;
             /* AchievementsHelper.HandleSpecialEvent Player.cs:21163 is

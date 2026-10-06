@@ -36,6 +36,18 @@ enum {
  * tick fixture. Kind Local. */
 static const int64_t k_calendar_ticks = 639232992000000000LL;
 
+static const char *const k_fell[9] = {
+    " fell to their death.", " didn't bounce.", " invented gravity.",
+    " discovered the meaning of defenestration.", " was freeeee, free-fallin'.",
+    " tried to ice skate uphill.", " thought they could fly.", " left a crater.",
+    " forgot their happy thought."
+};
+
+static const char *const k_lava[5] = {
+    " got melted.", " was incinerated.", " tried to swim in lava.",
+    " likes to play in magma.", " is bad at the Floor Is Lava."
+};
+
 static const char *const k_burned[4] = {
     " couldn't put the fire out.",
     " was reduced to charcoal.",
@@ -790,10 +802,23 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
      * LanguageManager.cs:377. Consumed even for ByOther(8). Then
      * DeathText.Burned_(Next(4)+1) Lang.cs:1005. */
     (void)tr_rng_next_max(&sim->main_rand, TR_DEATH_GENERIC_N, 377u);
-    burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
     name = sim_str(sim, p->name, &name_len);
-    death_n = snprintf(death_line, sizeof(death_line), "%.*s%s",
-                       (int)name_len, name, k_burned[burned]);
+    {
+        /* Lang.CreateDeathMessage Lang.cs:979 by ByOther index. */
+        int32_t other = sim->death_other_reason_plus1 - 1;
+        const char *suffix;
+        sim->death_other_reason_plus1 = 0;
+        if (other == 0) {
+            suffix = k_fell[tr_rng_next_max(&sim->main_rand, 9, 981u)];
+        } else if (other == 2) {
+            suffix = k_lava[tr_rng_next_max(&sim->main_rand, 5, 987u)];
+        } else {
+            burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
+            suffix = k_burned[burned];
+        }
+        death_n = snprintf(death_line, sizeof(death_line), "%.*s%s",
+                           (int)name_len, name, suffix);
+    }
     if (death_n < 0 || death_n >= (int)sizeof(death_line))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "GetDeathText Burned Player.cs:32189");
