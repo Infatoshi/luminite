@@ -255,14 +255,133 @@ static tr_vec2_t v2(float x, float y)
 
 /* ---- Player.Update pieces ---------------------------------------------- */
 
+static int torch_consume_and_calculate(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* UpdateTorchLuck_ConsumeCountersAndCalculate Player.cs:15305. */
+    const tr_tick_item_t *it = held_item(p);
+    const uint8_t *t = p->nearby_torch;
+    float num = 0.0f;
+    float num2 = 0.0f;
+    int snow = bit_of(p->zone1, 5);
+    int desert = bit_of(p->zone2, 5);
+    int jungle = bit_of(p->zone1, 4);
+    int shroom = bit_of(p->zone2, 6);
+    int corrupt = bit_of(p->zone1, 1);
+    int crimson = bit_of(p->zone1, 6);
+    int hallow = bit_of(p->zone1, 2);
+
+    p->lucky_torch_counter = 0;
+    p->torch_luck = 0.0f;
+    p->next_torch_luck_check_center.x = p->position.x + (float)p->width * 0.5f;
+    p->next_torch_luck_check_center.y = p->position.y + (float)p->height * 0.5f;
+    if (it->create_tile == 4 && it->place_style < TR_PUF_TORCH_COUNT)
+        p->nearby_torch[it->place_style] = 1;
+    if (!zone_dungeon(p) && !zone_lihzhard(p)) {
+        if (t[9]) { if (snow) num2 += 1.0f; else num += 1.0f; }
+        if (t[16]) { if (desert) num2 += 1.0f; else num += 1.0f; }
+        if (t[17])
+            return fail_line(sim, "torch luck coral torch oceanDepths Player.cs:15334");
+        if (t[21]) { if (jungle) num2 += 1.0f; else num += 1.0f; }
+        if (t[22]) { if (shroom) num2 += 1.0f; else num += 1.0f; }
+        if (t[18]) { if (corrupt) num2 += 1.0f; else num += 1.0f; }
+        if (t[8] && corrupt) num2 += 1.0f;
+        if (t[19]) { if (crimson) num2 += 1.0f; else num += 1.0f; }
+        if (t[11] && crimson) num2 += 1.0f;
+        if (t[20]) { if (hallow) num2 += 1.0f; else num += 1.0f; }
+        if (t[13] && !snow && !desert && !corrupt && !crimson && !hallow && !jungle)
+            num2 += 0.5f;
+        if (t[0]) {
+            if (snow)
+                num += 2.0f;
+            else if (desert || corrupt || crimson || hallow)
+                num += 0.5f;
+        }
+    }
+    if (num2 >= 1.0f)
+        p->torch_luck += 1.0f;
+    else if (num2 > 0.0f)
+        p->torch_luck += 0.5f;
+    if (num >= 2.0f)
+        p->torch_luck += -1.5f;
+    else if (num >= 1.0f)
+        p->torch_luck += -1.0f;
+    else if (num > 0.0f)
+        p->torch_luck += -0.5f;
+    p->dry_coral_torch = 0;
+    memset(p->nearby_torch, 0, sizeof(p->nearby_torch));
+    if (p->torch_luck < 0.0f)
+        p->torch_luck = 0.0f;
+    if (p->torch_god_cooldown <= 0 && !p->unlocked_biome_torches && p->nearby_torches > 100
+        && !p->happy_fun_torch_time && (double)p->position.y > sim->world.world_surface * 16.0)
+        return fail_line(sim, "TorchGod start Player.cs:15411");
+    p->nearby_torches = 0;
+    return TR_TICK_OK;
+}
+
+static int try_recalculating_torch_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.TryRecalculatingTorchLuck Player.cs:15134. One row per tick
+     * from 40 above the remembered center; modded tiles do not exist. */
+    float cxf = p->next_torch_luck_check_center.x;
+    float cyf = p->next_torch_luck_check_center.y;
+    int32_t num3;
+    int32_t value;
+    int32_t value2;
+    int32_t num4;
+    int32_t j;
+    if (p->happy_fun_torch_time)
+        return fail_line(sim, "TorchAttack happyFunTorchTime Player.cs:15136");
+    if (p->torch_god_cooldown > 0)
+        p->torch_god_cooldown--;
+    if ((double)cyf < sim->world.world_surface * 16.0 || p->dead)
+        return torch_consume_and_calculate(sim, p);
+    num3 = tr_f32_to_i32(cyf) / 16 - 40;
+    value = tr_f32_to_i32(cxf) / 16 - 40;
+    value2 = tr_f32_to_i32(cxf) / 16 + 40;
+    if (value < 10) value = 10;
+    if (value > sim->world.max_tiles_x - 10) value = sim->world.max_tiles_x - 10;
+    if (value2 < 10) value2 = 10;
+    if (value2 > sim->world.max_tiles_x - 10) value2 = sim->world.max_tiles_x - 10;
+    num4 = num3 + p->lucky_torch_counter;
+    if (!(num4 < 10 || num4 > sim->world.max_tiles_y - 10)) {
+        for (j = value; j <= value2; j++) {
+            int32_t fx;
+            int32_t fy;
+            int32_t num5;
+            if (!t_in(sim, j, num4))
+                return TR_TICK_OK;
+            if (!t_active(sim, j, num4) || t_type(sim, j, num4) != 4)
+                continue;
+            fx = t_frame_x(sim, j, num4);
+            fy = t_frame_y(sim, j, num4);
+            if (fx < 0 || fy < 0)
+                continue;
+            if (fx < 66)
+                p->nearby_torches++;
+            num5 = fy / 22;
+            if (num5 < TR_PUF_TORCH_COUNT) {
+                p->nearby_torch[num5] = 1;
+                if (num5 == 17) {
+                    const tr_world_t *w = wld(sim);
+                    const tr_liquid_t *lq = &w->liquid[tr_tile_id(w, j, num4)];
+                    if (lq->amount == 0 || (lq->flags & 0x3f) != 0)
+                        p->dry_coral_torch = 1;
+                }
+            }
+        }
+        if (num4 >= tr_f32_to_i32(cyf) / 16 + 40)
+            return torch_consume_and_calculate(sim, p);
+    }
+    p->lucky_torch_counter++;
+    return TR_TICK_OK;
+}
+
 static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    float num;
-    float num2;
     float torch_before;
     float lady;
     float coin;
-    const tr_tick_item_t *it;
+    int rc;
 
     /* UpdateLuckFactors Player.cs:23757. UpdateLadyBugLuckTime 16027. */
     if (p->lady_bug_luck_time_left > 0) {
@@ -282,51 +401,9 @@ static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     if (p->who_am_i == sim->world.my_player) {
         torch_before = p->torch_luck;
-        /* TryRecalculatingTorchLuck Player.cs:15134. */
-        if (p->happy_fun_torch_time)
-            return fail_line(sim, "TorchAttack happyFunTorchTime Player.cs:15136");
-        if (p->torch_god_cooldown > 0)
-            p->torch_god_cooldown--;
-        if (!((double)p->next_torch_luck_check_center.y < sim->world.world_surface * 16.0)
-            && !p->dead)
-            return fail_line(sim, "torch luck underground scan Player.cs:15151");
-        /* UpdateTorchLuck_ConsumeCountersAndCalculate Player.cs:15305. */
-        p->lucky_torch_counter = 0;
-        p->torch_luck = 0.0f;
-        p->next_torch_luck_check_center.x = p->position.x + (float)p->width * 0.5f;
-        p->next_torch_luck_check_center.y = p->position.y + (float)p->height * 0.5f;
-        it = held_item(p);
-        if (it->create_tile == 4 && it->place_style < TR_PUF_TORCH_COUNT)
-            p->nearby_torch[it->place_style] = 1;
-        num = 0.0f;
-        num2 = 0.0f;
-        {
-            int32_t k;
-            int any = 0;
-            for (k = 0; k < TR_PUF_TORCH_COUNT; k++)
-                any |= p->nearby_torch[k] ? 1 : 0;
-            if (any && !zone_dungeon(p) && !zone_lihzhard(p))
-                return fail_line(sim, "torch luck biome torches Player.cs:15322");
-        }
-        if (num2 >= 1.0f)
-            p->torch_luck += 1.0f;
-        else if (num2 > 0.0f)
-            p->torch_luck += 0.5f;
-        if (num >= 2.0f)
-            p->torch_luck += -1.5f;
-        else if (num >= 1.0f)
-            p->torch_luck += -1.0f;
-        else if (num > 0.0f)
-            p->torch_luck += -0.5f;
-        p->dry_coral_torch = 0;
-        memset(p->nearby_torch, 0, sizeof(p->nearby_torch));
-        if (p->torch_luck < 0.0f)
-            p->torch_luck = 0.0f;
-        if (p->torch_god_cooldown <= 0 && !p->unlocked_biome_torches
-            && p->nearby_torches > 100 && !p->happy_fun_torch_time
-            && (double)p->position.y > sim->world.world_surface * 16.0)
-            return fail_line(sim, "TorchGod start Player.cs:15411");
-        p->nearby_torches = 0;
+        rc = try_recalculating_torch_luck(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (p->torch_luck != torch_before)
             p->luck_needs_sync = 1;
     }
