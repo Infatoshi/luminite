@@ -24,6 +24,14 @@
 
 #include "arena_state.h"
 #include "arena_import.inc"
+#include "eval_net.h"
+
+/* --weights: a PufferLib checkpoint picks the actions on the real side
+ * (sampled, bf16 forward as in real_eval), so parity also covers the
+ * states a trained policy visits. */
+static const int k_pa_sizes[4] = {3, 2, 2, 9};
+static en_net g_net;
+static int g_use_net;
 
 int tg_host_tick(tg_sim_t *sim, const int32_t *act);
 void tg_host_observe(const tg_sim_t *sim, float *obs, float *info);
@@ -291,6 +299,9 @@ int main(int argc, char **argv)
     int seed0 = 1;
     int verbose = 0;
     int phase_mode = 0;
+    const char *weights = NULL;
+    int hidden = 0;
+    int layers = 0;
     int mismatch_kinds = 0;
     void *mem;
     tr_tick_sim_t *sim;
@@ -314,7 +325,19 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--verbose")) verbose = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--phases")) phase_mode = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--weights")) weights = argv[i + 1];
+        else if (!strcmp(argv[i], "--hidden")) hidden = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--layers")) layers = atoi(argv[i + 1]);
         else { fprintf(stderr, "unknown %s\n", argv[i]); return 2; }
+    }
+    if (weights) {
+        char e2[256];
+        if (en_load(&g_net, weights, TE_OBS, k_pa_sizes, 4, hidden, layers, 8, EN_BF16, e2, sizeof(e2))) {
+            fprintf(stderr, "weights: %s\n", e2);
+            return 1;
+        }
+        g_use_net = 1;
+        policy = "net";
     }
     mem = malloc(TE_ARENA);
     sim = calloc(1, sizeof(*sim));
@@ -367,6 +390,13 @@ int main(int argc, char **argv)
             int32_t a[6];
             unsigned rs = (unsigned)(seed0 + i) * 2654435761u;
             int hunt = !strcmp(policy, "hunt") || (!strcmp(policy, "mix") && (i & 1));
+            en_ctx nctx;
+            uint64_t nrng = (uint64_t)(seed0 + i) * 0x9e3779b97f4a7c15ull + 1;
+            if (g_use_net) {
+                if (en_ctx_init(&g_net, &nctx))
+                    _exit(1);
+                en_reset(&g_net, &nctx);
+            }
             int32_t st;
             int32_t k;
             long ticks = 0;
@@ -382,7 +412,15 @@ int main(int argc, char **argv)
             slim->ck = &g_host_ck;
             slim->fence_tiles = g_fence;
             for (st = 0; st < steps; st++) {
-                if (hunt)
+                if (g_use_net) {
+                    static float pobs[TE_OBS], pinfo[TE_INFO];
+                    observe(sim, pobs, pinfo, 0, 0, 0);
+                    en_forward(&g_net, &nctx, pobs);
+                    memset(a, 0, sizeof(a));
+                    en_act(&g_net, nctx.out, 0, &nrng, a);
+                    a[4] = 0;
+                    a[5] = 0;
+                } else if (hunt)
                     hunt_action(sim, a, &rs);
                 else
                     random_action(a, &rs);
