@@ -170,15 +170,16 @@ static int star_night_setup(tr_tick_sim_t *sim)
 {
     int32_t max_value = 10;
     int32_t max_value2 = 3;
-    /* Star.NightSetup Star.cs:25. starfallBoost is schema-skipped. */
+    /* Star.NightSetup Star.cs:25. starfallBoost lives on the sim. */
     if (sim->world.tenth_anniversary_world) {
         max_value = 5;
         max_value2 = 2;
     }
+    sim->starfall_boost = 1.0f;
     if (tr_rng_next_max(&sim->main_rand, max_value, 35u) == 0)
-        (void)tr_rng_next_range(&sim->main_rand, 300, 501, 36u);
+        sim->starfall_boost = (float)tr_rng_next_range(&sim->main_rand, 300, 501, 36u) * 0.01f;
     else if (tr_rng_next_max(&sim->main_rand, max_value2, 37u) == 0)
-        (void)tr_rng_next_range(&sim->main_rand, 100, 151, 38u);
+        sim->starfall_boost = (float)tr_rng_next_range(&sim->main_rand, 100, 151, 38u) * 0.01f;
     return TR_TICK_OK;
 }
 

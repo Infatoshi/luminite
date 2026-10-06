@@ -957,6 +957,15 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
                 tr_tick_wg_detach(sim);
             return rc;
         }
+        if (!on_screen) {
+            /* KillTile_MakeTileDust rolls genRand for the dust type before
+             * Dust.NewDust culls it. WorldGen.cs 46377-46380. */
+            s_wg.gen_rand = sim->gen_rand;
+            s_wg.main_rand = sim->main_rand;
+            (void)tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 1);
+            sim->gen_rand = s_wg.gen_rand;
+            sim->main_rand = s_wg.main_rand;
+        }
         if (on_screen) {
             rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                   "UNIMPLEMENTED KillTile fail Dust.NewDust WorldGen.cs:46380");
