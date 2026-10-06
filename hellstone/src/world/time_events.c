@@ -11,6 +11,7 @@
 #include "terraria/world/boss_night_spawn.h"
 #include "terraria/world/meteor.h"
 #include "terraria/world/invasion_start.h"
+#include "terraria/npc/npc.h"
 
 #include "world_update_priv.h"
 
@@ -534,5 +535,82 @@ int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events)
         return TR_TICK_OK;
     rc = tr_tick_update_time_start_day_invasions(sim);
     if (rc != TR_TICK_OK) return rc;
+    return TR_TICK_OK;
+}
+
+/* MysticLogFairiesEvent.UpdateTime and TrySpawningFairies.
+ * MysticLogFairiesEvent.cs 38-116. */
+int tr_tick_time_mystic_update(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *ev;
+    tr_ck_value_t *stump;
+    double delay;
+    int32_t count, chance, i, index, num, num2, j, phase;
+    int32_t px, py;
+    float vx, vy;
+    int flag = 0;
+    int rc;
+
+    if (sim->world.net_mode == 1 || !sim->world.world_gen_mystic_logs_event.can_spawn_fairies)
+        return TR_TICK_OK;
+    /* IsAGoodTime. MysticLogFairiesEvent.cs 49-63. */
+    if (sim->world.day_time)
+        return TR_TICK_OK;
+    if (!sim->world.remix_world
+        && (sim->world.time < 6480.0000965595245 || sim->world.time > 25920.000386238098))
+        return TR_TICK_OK;
+    delay = sim->world.world_gen_mystic_logs_event.delay_until_next_attempt
+        - sim->world.desired_world_events_update_rate;
+    if (delay < 0.0)
+        delay = 0.0;
+    sim->world.world_gen_mystic_logs_event.delay_until_next_attempt = delay;
+    if (delay != 0.0)
+        return TR_TICK_OK;
+    sim->world.world_gen_mystic_logs_event.delay_until_next_attempt = 60.0;
+    count = sim->world.world_gen_mystic_logs_event.stump_coords;
+    if (sim->world.max_raining > 0.0f || sim->world.blood_moon
+        || sim->world.npc_moon_lord_countdown > 0 || sim->world.snow_moon
+        || sim->world.pumpkin_moon || sim->world.invasion_type > 0 || count == 0)
+        return TR_TICK_OK;
+    phase = sim->world.moon_phase;
+    chance = ((phase != 0 && phase != 4) ? 10800 : 3600) / 60;
+    for (i = 0; i < sim->world.world_event_updates; i++) {
+        if (wu_main(sim, chance, 74u) == 0) {
+            flag = 1;
+            break;
+        }
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    index = wu_main(sim, count, 83u);
+    ev = world_field(sim, "WorldGen.mysticLogsEvent");
+    stump = ev ? obj_field(ev, "_stumpCoords") : NULL;
+    if (!stump || stump->n != count || index < 0 || index >= stump->n
+        || stump->u.seq.items[index].kind != TR_CK_KIND_POINT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "mysticLogsEvent._stumpCoords index MysticLogFairiesEvent.cs:80");
+    px = stump->u.seq.items[index].u.point.x;
+    py = stump->u.seq.items[index].u.point.y;
+    vx = (float)px * 16.0f + 24.0f; /* Point.ToWorldCoordinates(24f) */
+    vy = (float)py * 16.0f + 8.0f;
+    vy -= 50.0f;
+    if (tr_world_player_los(sim, px, py))
+        return TR_TICK_OK;
+    num = wu_main_range(sim, 1, 4, 90u);
+    if (wu_main(sim, 7, 91u) == 0)
+        num++;
+    (void)wu_main(sim, 3, 1441u); /* Utils.SelectRandom, MysticLogFairiesEvent.cs 94 */
+    for (j = 0; j < num; j++) {
+        static const int32_t k_fairies[3] = { 585, 584, 583 };
+        int32_t slot;
+        num2 = k_fairies[wu_main(sim, 3, 1441u)];
+        if (sim->world.tenth_anniversary_world && wu_main(sim, 4, 107u) != 0)
+            num2 = 583;
+        rc = tr_npc_new(sim, tr_f32_to_i32(vx), tr_f32_to_i32(vy), num2, 0,
+                        0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    sim->world.world_gen_mystic_logs_event.can_spawn_fairies = 0;
     return TR_TICK_OK;
 }

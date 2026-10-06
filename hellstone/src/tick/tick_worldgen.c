@@ -740,6 +740,23 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
         sim->main_rand = s_wg.main_rand;
     }
     w = wu_wc(sim);
+    if (wu_in_array(w, x, y) && wu_active(w, x, y) && y >= 1) {
+        /* CheckTileBreakability before any drop. WorldGen.cs 46224-46229:
+         * 1 turns the call into fail:true, 2 returns. */
+        int32_t br = 0;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        rc = tr_worldgen_check_tile_breakability(&s_wg, x, y, &br);
+        if (rc < 0 || br != 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            if (rc < 0)
+                return map_rc(sim, rc, 46224, "CheckTileBreakability", x, y);
+            if (br == 2)
+                return TR_TICK_OK;
+            return tr_tick_kill_tile_fail(sim, x, y);
+        }
+    }
     if (wu_in_array(w, x, y) && wu_active(w, x, y)
         && !sim->world.world_gen_gen && !sim->world.world_gen_stop_drops
         && sim->world.net_mode != 1) {
@@ -898,6 +915,24 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
         if (attached_here)
             tr_tick_wg_detach(sim);
         return TR_TICK_OK;
+    }
+    if (y >= 1) {
+        /* CheckTileBreakability WorldGen.cs 46224-46229: 2 leaves the tile
+         * (a tree or chest on top). */
+        int32_t br = 0;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        rc = tr_worldgen_check_tile_breakability(&s_wg, x, y, &br);
+        if (rc < 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, rc, 46224, "CheckTileBreakability", x, y);
+        }
+        if (br == 2) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return TR_TICK_OK;
+        }
     }
     type = (int32_t)wu_type(w, x, y);
     if (type == 404) {

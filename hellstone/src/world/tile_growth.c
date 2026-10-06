@@ -75,6 +75,11 @@ static int player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
     return 0;
 }
 
+int tr_world_player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return player_los(sim, i, j);
+}
+
 /* WorldGen.CountNearBlocksTypes WorldGen.cs:51405, one type, cap. */
 static int count_near_type(const tr_tick_sim_t *sim, int32_t i, int32_t j,
                            int32_t radius, int cap, uint16_t tile_type)

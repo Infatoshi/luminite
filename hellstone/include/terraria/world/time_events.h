@@ -12,5 +12,7 @@ int tr_tick_time_start_night(tr_tick_sim_t *sim, int *stop_events);
 int tr_tick_time_start_day(tr_tick_sim_t *sim, int *stop_events);
 int tr_tick_time_night_event_spawns(tr_tick_sim_t *sim, double num4, double time);
 int tr_tick_time_handle_meteor_fall(tr_tick_sim_t *sim);
+/* MysticLogFairiesEvent.UpdateTime. MysticLogFairiesEvent.cs 38-116. */
+int tr_tick_time_mystic_update(tr_tick_sim_t *sim);
 
 #endif

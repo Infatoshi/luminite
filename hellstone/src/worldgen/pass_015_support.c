@@ -2509,6 +2509,12 @@ int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
     return TR_WG_ERR_UNIMPLEMENTED;
 }
 
+int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
+                                        int32_t y, int32_t *out)
+{
+    return check_breakability(sim, x, y, out);
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
