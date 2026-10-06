@@ -20,3 +20,8 @@ cc -std=c11 -O2 -ffp-contract=off -w -I"$repo/hellstone/include" -I"$repo/hellst
     -I"$repo/hellstone/src/collision" -I"$repo/hellstone/src/world" \
     -o "$out/parity" parity.c "$out/arena_host.o" $objs -lm -lcrypto -lzstd -lstdc++
 echo "built $out/parity"
+# Device compile of the same headers (sm_120 by default; NVCC_ARCH to change).
+if command -v nvcc >/dev/null; then
+    nvcc -std=c++17 -O2 -fmad=false -arch="${NVCC_ARCH:-sm_120}" -Xptxas -w \
+        -c devcheck.cu -o "$out/devcheck.o" && echo "device ok"
+fi
