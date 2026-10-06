@@ -54,6 +54,9 @@ typedef struct {
     /* rng_trace = 1 (needs statelog): every Main.rand call with its C#
      * source line site, to <statelog>/rng.zst. */
     int rng_trace;
+    /* statelog_threads = N (default 16): state log encoder threads; the
+     * log is the same for any N. */
+    int statelog_threads;
 } tape_cfg;
 
 typedef struct {
@@ -76,6 +79,7 @@ typedef struct {
 static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
+    c->statelog_threads = 16;
 }
 
 /* bench = 2: user-space instructions retired by the tick loop, a
@@ -310,6 +314,14 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "rng_trace must be 0 or 1", value);
         c->rng_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "statelog_threads") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 1 || v > 256)
+            return fail_cfg(err, "statelog_threads must be 1..256", value);
+        c->statelog_threads = (int)v;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "keep_going") == 0) {
@@ -1517,18 +1529,28 @@ static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
         && memcmp(a->hotbar, b->hotbar, sizeof(a->hotbar)) == 0;
 }
 
-/* Store the sim into ck, refresh digests, append one state-log tick. */
+/* Seconds tick_tape spent in store and prepare for the state log
+ * (statelog.json store_ms and prepare_ms; capture is encode_ms). */
+static double g_slog_store_s;
+static double g_slog_prepare_s;
+
+/* Store the sim into ck, splice collections, append one state-log tick. */
 static int statelog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
                          tr_ck_arena_t *arena, int32_t tick, int64_t draws)
 {
     char err[512];
+    double t0 = wall_seconds();
+    double t1;
     int rc = tr_tick_sim_store(sim, ck);
+    t1 = wall_seconds();
+    g_slog_store_s += t1 - t0;
     if (rc != TR_TICK_OK) {
         fprintf(stderr, "FAIL tick=%d statelog store rc=%d %s\n", (int)tick, rc, sim->err);
         return -1;
     }
     err[0] = 0;
-    rc = tr_tick_checkpoint_prepare_digest(ck, arena, err, sizeof(err));
+    rc = tr_tick_statelog_prepare(log, ck, arena, err, sizeof(err));
+    g_slog_prepare_s += wall_seconds() - t1;
     if (rc != TR_CK_OK) {
         fprintf(stderr, "FAIL tick=%d statelog digest rc=%d %s\n", (int)tick, rc, err);
         return -1;
@@ -1765,6 +1787,9 @@ int main(int argc, char **argv)
             fprintf(stderr, "FAIL statelog open %s\n", err);
             goto fail;
         }
+        tr_tick_statelog_set_threads(slog, cfg.statelog_threads);
+        sim->par_for = tr_tick_statelog_par_for;
+        sim->par_ud = slog;
         snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
                  meta.input, meta.action_tape, (int)run_ticks,
                  cfg.full_update ? "full" : "abort");
@@ -2198,8 +2223,11 @@ worker:
     }
     rng_out = NULL;
     if (slog) {
-        snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d",
-                 (int)run_ticks, mismatches);
+        snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
+                 "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f",
+                 (int)run_ticks, mismatches, load_s * 1000.0, g_slog_store_s * 1000.0,
+                 g_slog_prepare_s * 1000.0);
+        sim->par_for = NULL;
         if (tr_tick_statelog_close(slog, &ck, note) != 0) {
             slog = NULL;
             fprintf(stderr, "FAIL statelog close\n");
@@ -2328,8 +2356,13 @@ fail:
     if (rng_out)
         (void)pclose(rng_out);
     if (slog) {
-        snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n  \"failed\": true",
-                 (int)t, mismatches);
+        snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
+                 "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f,\n"
+                 "  \"failed\": true",
+                 (int)t, mismatches, load_s * 1000.0, g_slog_store_s * 1000.0,
+                 g_slog_prepare_s * 1000.0);
+        if (sim)
+            sim->par_for = NULL;
         (void)tr_tick_statelog_close(slog, &ck, note);
         slog = NULL;
     }
