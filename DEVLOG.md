@@ -3169,3 +3169,101 @@ waited most of each rollout; fully async stepping is the fix); a roaming,
 fighting policy makes the sim about 1.5 to 2 times costlier per step
 (biome scan cache misses, item drops, liquids), so throughput fell from
 about 45k to 18k steps/s as the policy improved.
+
+<!-- ai: Claude -->
+## 2026-10-06: GPU arena (slim tick on CUDA) and PufferLib 5 training
+
+Owner's goal for the night: push the game PufferLib-style on up to two
+reserved GPUs (overnight-compute leases luminite-rl-gpu1 and -gpu2 on
+Tetra, 12:54 am to 10:24 am), with the env and the policy on the GPU,
+good sim-to-real transfer, an answer on SM versus DRAM residency, recipe
+experiments, and an HTML report. Branch rl-gpu (not promoted; it adds
+stardust/arena, stardust/puffer and three observation features in
+hellstone/tests/tick_env.c).
+
+Design. A probe of the real tick showed an arena episode touches Blue
+Slimes, the Copper Shortsword stab (projectile 938), gel, and one tick of
+critter AI before the arena despawns critters, with about 4.2 main_rand
+draws per tick. stardust/arena ports exactly that, three ways:
+- gen_slim.py generates tg_sim_t from tick_sim_layout.inc: the member
+  names and C types of tr_tick_sim_t, only the fields in slim_fields.py
+  (555 per-env fields), plus import and compare code for the harness.
+  Large read-only tables become shared pointers; slot- and
+  player-indexed arrays can be sparse (strict: unkept indices must stay 0,
+  else the tick fails; sink: unread indices dropped).
+- gen_device.py lifts verified hellstone functions (tile and slope
+  collision, wet and lava checks, .NET Random, tile and wall sets)
+  unchanged into __host__ __device__ code.
+- Hand ports on the arena's paths, by three parallel subagent lanes:
+  NPC update (UpdateNPC, AI 1/17/19/24/115, collision, despawn), player,
+  spawn, time and world (SpawnNPC day-surface table, SetDefaults rows for
+  54 net ids, UpdateTime with sandstorm, frozen UpdateWorld, biome scan),
+  and combat (item check, AI 161, Projectile.Damage, StrikeNPC, NPCLoot
+  with banners, NewItem, UpdateItem, GrabItems). Unported branches call
+  TG_UNPORTED (the fail-closed analogue of UNIMPLEMENTED).
+
+Verification. stardust/arena/parity steps the real tick (tick_env's RL
+tick) and the slim tick from the same forked state and seed with the same
+actions, compares every slim field and the full observation after every
+tick, and in --phases mode after each of 14 phases with resync. Final
+set: hunt, mix, random policies, 128 episodes each, 1,469,053 ticks, zero
+divergences; early stops were the real tick's own unported paths (45
+episodes) or slim fail-closed stops (8: antlion sand ball NPC.cs 16648,
+other NPC types 13050). gpu_parity runs the same headers on the GPU
+(nvcc -fmad=false) against the host from the same seeds: 2,048 of 2,048
+envs byte-identical after 4,000 ticks, observations identical. Random
+play: 2.51 kills per 1,000 steps on the real tick (512 episodes) and 2.48
+on the GPU env. Not covered: locomotion is tick_env's RL port (not
+oracle-verified); liquid settling runs on the CPU world but the GPU world
+is read-only (no settling cell near spawn).
+
+Speed. PufferLib 5's native CUDA trainer (~/dev/pufferlib-lum, OpenMP
+linked as libgomp) with the env linked in as a GPU env: 4.0M env steps/s
+training at 32k envs on one RTX PRO 6000, against 25.8k for the Oct 1
+PyTorch trainer; env-only 4.0M steps/s (16M ticks/s) from 65k envs. The
+env is 79% of GPU time in training, the policy 20%. Steps that got there,
+env-only at 16k envs: biome scan as summed-area tables (0.73M to 5.3M),
+slot caps of 8 and sparse arrays (51 KB to 31.5 KB per env), the rapier
+hitbox test before the CanHit ray-walks (1.9M to 3.8M over full
+episodes). L2 persistence (80 MB window) made training slower; more
+DRAM-resident envs beat fewer L2-resident ones because the step kernel is
+latency-bound (11% occupancy, 44 cycles per issued instruction at 32k).
+Tile collision is now 47% of env stalls.
+
+Training (PufferLib 5 defaults won: lr 0.015, MinGRU 128 x 4, horizon
+64, vf 2.0; 32k envs). Observation: three features (offset to the nearest
+monster at any distance) were added because slimes spawn beyond the
+800 px NPC slots; tick_env and the slim observe change identically and
+parity now compares observations. Every recipe and 12+ Protein sweep
+trials plateaued at 4.4 to 4.9 kills per 1,000 steps on the standard
+arena: policies kill 60 to 70% of the about 6 slimes that spawn per
+episode. Unfenced, a policy that sees farther roams into desert and beach
+content the port lacks (21% of real-tick episodes end unported); --fence
+150 (player clamped within 150 tiles of the world spawn, both envs) brings
+that to about 5%. --battle 1 (Player.enemySpawns held on; the in-world
+tick never runs ResetEffects) doubles the supply: random play 2.51 to 3.69
+on the real tick. Battle needed the NPC slot cap raised from 8 to 16.
+Results, pooled kills per 1,000 steps (GPU env at end of training; real
+tick sampled / greedy, 256 episodes):
+- r6 (base, 128x4, 2B): GPU 4.55, real 4.63 / 4.40, 1.2% errors.
+- r10 (fence 150, 128x4, 12B): GPU 4.76, real 4.54 / 4.51, 6%.
+- r13 (fence + Battle, 128x4, 12B, 8 NPC slots): GPU 7.26, real 7.20 / 7.25.
+- r15 (fence + Battle, 256x4, 8B, 16 slots): GPU 7.87, real 7.67 / 7.60,
+  3.1% errors: the best policy; random play there scores 3.69.
+- r14 (fence + Battle, 512x4, 15B): GPU 7.61, real 7.32 / 7.35.
+- r11 / r16 (512x4, 4B, two seeds): real 7.33 / 7.35 sampled.
+- r12 (1024x4, 2B): real 7.14; 1.4M steps/s against 4.4M for 128x4.
+The Oct 1 PyTorch policy re-scored on 256 episodes: 4.77 sampled, 4.73
+greedy (the earlier 5.14 was 128 episodes).
+
+Real-tick evaluation (out/arena/real_eval: forks the real tick per
+episode, CPU forward bit-exact with PufferLib's puffercpu.c, bf16
+emulated) of each run's last checkpoint, 256 episodes, seeds 50000+;
+pooled kills per 1,000 steps. GPU-to-real gaps were 1 to 4%.
+
+Packed tile records for the lifted collision accessors (exact) gave
++1.5%; the env is latency-bound at one thread per env, so the next speedup
+is warp-per-env kernels. Next for the score: more content (night,
+vultures, sand balls). Report: out/reports/2026-10-06-gpu-arena.html.
+Leases released 6:28 am.
+<!-- /ai -->
