@@ -299,10 +299,16 @@ static int combat_supported_proj(int32_t type)
 
 static int combat_lane_verified_npc(int32_t type)
 {
-    /* npc-combat lane fixtures (out/cs/statelog-dev/runs on Tetra, abort
-     * mode, no divergence): vulture61-day (2 hits, death at tick 182),
-     * eye190-night (hit at tick 311). */
-    return type == 61 || type == 190;
+    /* npc-combat lane fixtures (Tetra out/cs/statelog-dev/runs, abort mode,
+     * no state or RNG divergence up to the tick named; night runs stop at
+     * the unported falling star). Hits and kills:
+     * vulture61-day (kill 182), eye190-night, eye191/192/193/194-night
+     * (kill 313), zpin-night (186), zslimed-night (187), zswamp-night (188),
+     * ztwiggy-night (189), zfemale-night (200, kill 76), ztorch-night (590).
+     * Slime net ids -3/-7/-8/-9 (type 1) die on slime*-day; -43 (type 2)
+     * dies on eye2v-night. */
+    return type == 61 || (type >= 186 && type <= 194) || type == 200
+        || type == 590;
 }
 
 static int combat_lane_pending_npc(int32_t type)

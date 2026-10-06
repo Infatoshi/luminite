@@ -359,14 +359,84 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         || type == 162 || type == 196 || type == 197 || type == 212
         || type == 257 || type == 326 || type == 343 || type == 348
         || type == 351 || (type >= 524 && type <= 527) || type == 530
-        || type == 236)
-        return fail_line(sim, 43754);
-    if (type == 109)
-        return fail_line(sim, 43770);
-    if (type == 21 || type == 47 || type == 464) {
-        /* NPC.cs 43786-43859. Type 21 scales num80; 47/464 do not. */
+        || type == 236 || type == 109) {
+        /* NPC.cs 43754-43785. Type 109 accelerates 0.04, the rest 0.07. */
+        float acc = type == 109 ? 0.04f : 0.07f;
+
+        if (npc->velocity.x < -2.0f || npc->velocity.x > 2.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < 2.0f && npc->direction == 1) {
+            npc->velocity.x += acc;
+            if (npc->velocity.x > 2.0f)
+                npc->velocity.x = 2.0f;
+        } else if (npc->velocity.x > -2.0f && npc->direction == -1) {
+            npc->velocity.x -= acc;
+            if (npc->velocity.x < -2.0f)
+                npc->velocity.x = -2.0f;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 21 || type == 26 || type == 31 || type == 294 || type == 295
+        || type == 296 || type == 47 || type == 73 || type == 140 || type == 164
+        || type == 239 || type == 167 || type == 168 || type == 185
+        || type == 198 || type == 201 || type == 202 || type == 203
+        || type == 217 || type == 218 || type == 219 || type == 226
+        || type == 181 || type == 254 || type == 338 || type == 339
+        || type == 340 || type == 342 || type == 385 || type == 389
+        || type == 462 || type == 463 || type == 466 || type == 464
+        || type == 469 || type == 470 || type == 480 || type == 482
+        || type == 425 || type == 429 || type == 586 || type == 631
+        || type == 635) {
+        /* NPC.cs 43786-43859. */
         float num80 = 1.5f;
-        if (type == 21)
+
+        if (type == 181 && sim->world.remix_world)
+            num80 = 3.75f;
+        else if (type == 294)
+            num80 = 2.0f;
+        else if (type == 295)
+            num80 = 1.75f;
+        else if (type == 296)
+            num80 = 1.25f;
+        else if (type == 201)
+            num80 = 1.1f;
+        else if (type == 202)
+            num80 = 0.9f;
+        else if (type == 203)
+            num80 = 1.2f;
+        else if (type == 338)
+            num80 = 1.75f;
+        else if (type == 339)
+            num80 = 1.25f;
+        else if (type == 340)
+            num80 = 2.0f;
+        else if (type == 385)
+            num80 = 1.8f;
+        else if (type == 389)
+            num80 = 2.25f;
+        else if (type == 462)
+            num80 = 4.0f;
+        else if (type == 463)
+            num80 = 0.75f;
+        else if (type == 466)
+            num80 = 3.75f;
+        else if (type == 469)
+            num80 = 3.25f;
+        else if (type == 480)
+            num80 = 1.5f + (1.0f - (float)npc->life / (float)npc->life_max) * 2.0f;
+        else if (type == 425)
+            num80 = 6.0f;
+        else if (type == 429)
+            num80 = 4.0f;
+        else if (type == 631)
+            num80 = 0.9f;
+        else if (type == 586)
+            num80 = 1.5f + (1.0f - (float)npc->life / (float)npc->life_max) * 3.5f;
+        if (type == 21 || type == 201 || type == 202 || type == 203
+            || type == 342 || type == 635)
             num80 *= 1.0f + (1.0f - npc->scale);
         if (npc->velocity.x < 0.0f - num80 || npc->velocity.x > num80) {
             if (npc->velocity.y == 0.0f) {
@@ -374,28 +444,28 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->velocity.y *= 0.8f;
             }
         } else if (npc->velocity.x < num80 && npc->direction == 1) {
+            if (type == 466 && npc->velocity.x < -2.0f)
+                npc->velocity.x *= 0.9f;
+            if (type == 586 && npc->velocity.y == 0.0f && npc->velocity.x < -1.0f)
+                npc->velocity.x *= 0.9f;
             npc->velocity.x += 0.07f;
             if (npc->velocity.x > num80)
                 npc->velocity.x = num80;
         } else if (npc->velocity.x > 0.0f - num80 && npc->direction == -1) {
+            if (type == 466 && npc->velocity.x > 2.0f)
+                npc->velocity.x *= 0.9f;
+            if (type == 586 && npc->velocity.y == 0.0f && npc->velocity.x > 1.0f)
+                npc->velocity.x *= 0.9f;
             npc->velocity.x -= 0.07f;
             if (npc->velocity.x < 0.0f - num80)
                 npc->velocity.x = 0.0f - num80;
         }
+        if (npc->velocity.y == 0.0f && type == 462
+            && ((npc->direction > 0 && npc->velocity.x < 0.0f)
+                || (npc->direction < 0 && npc->velocity.x > 0.0f)))
+            npc->velocity.x *= 0.9f;
         return TR_TICK_OK;
     }
-    if (type == 21 || type == 26 || type == 31 || type == 294 || type == 295
-        || type == 296 || type == 73 || type == 140 || type == 164
-        || type == 239 || type == 167 || type == 168 || type == 185
-        || type == 198 || type == 201 || type == 202 || type == 203
-        || type == 217 || type == 218 || type == 219 || type == 226
-        || type == 181 || type == 254 || type == 338 || type == 339
-        || type == 340 || type == 342 || type == 385 || type == 389
-        || type == 462 || type == 463 || type == 466
-        || type == 469 || type == 470 || type == 480 || type == 482
-        || type == 425 || type == 429 || type == 586 || type == 631
-        || type == 635)
-        return fail_line(sim, 43786);
     if (type >= 269 && type <= 280)
         return fail_line(sim, 43864);
     if (type >= 305 && type <= 314)
