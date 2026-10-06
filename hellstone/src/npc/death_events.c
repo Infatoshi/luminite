@@ -158,8 +158,11 @@ static int drop_item_from_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t x;
     int32_t y;
 
-    x = tr_f32_to_i32(npc->position.x + (float)npc->width / 2.0f);
-    y = tr_f32_to_i32(npc->position.y + (float)npc->height / 2.0f);
+    /* npc.Hitbox is the int rectangle, so the center is (int)X + w / 2f. */
+    x = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.x)
+                      + (float)npc->width / 2.0f);
+    y = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.y)
+                      + (float)npc->height / 2.0f);
     return drop_item_box(sim, npc, x, y, 0, 0, type, stack, -1, NULL);
 }
 
