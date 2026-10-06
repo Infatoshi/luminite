@@ -12,6 +12,7 @@ pl="${PUFFERLIB:-$HOME/dev/pufferlib-lum}"
 out="${1:-puffer_terraria}"
 "$repo/stardust/arena/build.sh" >/dev/null
 "$repo/out/arena/parity" --export "$repo/out/arena/arena_init.bin"
+"$repo/out/arena/parity" --battle 1 --export "$repo/out/arena/arena_init_battle.bin"
 ln -sfn "$here/terraria" "$pl/ocean/terraria"
 ln -sfn "$here/terraria/terraria.ini" "$pl/config/terraria.ini"
 cd "$pl"

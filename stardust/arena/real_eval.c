@@ -106,6 +106,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--input")) snprintf(c->input, sizeof(c->input), "%s", v);
         else if (!strcmp(k, "--frames")) snprintf(c->frames, sizeof(c->frames), "%s", v);
         else if (!strcmp(k, "--fence")) g_fence = atoi(v);
+        else if (!strcmp(k, "--battle")) g_battle = atoi(v);
         else if (!strcmp(k, "--json")) snprintf(c->json, sizeof(c->json), "%s", v);
         else if (!strcmp(k, "--dump-obs")) snprintf(c->dump_obs, sizeof(c->dump_obs), "%s", v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
@@ -461,9 +462,9 @@ int main(int argc, char **argv)
             fprintf(f, ", \"random\": %d, \"hidden\": %d, \"layers\": %d, \"precision\": \"%s\", "
                     "\"episodes\": %d, \"workers\": %d, \"steps\": %d, \"seed0\": %d, "
                     "\"greedy\": %d, \"frame_skip\": 4, \"locomotion\": 1, \"tile_updates\": 0, "
-                    "\"arena\": 1, \"fence\": %d, \"input\": ",
+                    "\"arena\": 1, \"fence\": %d, \"battle\": %d, \"input\": ",
                     c.random, net.hidden, net.layers, c.precision == EN_BF16 ? "bf16" : "fp32",
-                    n, c.workers, c.steps, c.seed0, c.greedy, g_fence);
+                    n, c.workers, c.steps, c.seed0, c.greedy, g_fence, g_battle);
             json_str(f, c.input);
             fprintf(f, "},\n  \"summary\": {\"kills_per_1000_mean\": %.6f, "
                     "\"kills_per_1000_std\": %.6f, \"kills_per_1000_pooled\": %.6f, "

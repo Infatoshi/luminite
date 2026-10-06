@@ -86,6 +86,7 @@ static int g_locomotion = 1;
 static int g_tile_updates = 1;
 static int g_arena = 0;
 static int g_fence = 0;
+static int g_battle = 0;
 static char g_frames[4096];
 static uint8_t *g_base;
 
@@ -127,6 +128,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_arena = atoi(v);
         else if (strcmp(k, "--fence") == 0)
             g_fence = atoi(v);
+        else if (strcmp(k, "--battle") == 0)
+            g_battle = atoi(v);
         else if (strcmp(k, "--frames") == 0)
             snprintf(g_frames, sizeof(g_frames), "%s", v);
         else {
@@ -138,7 +141,7 @@ static int parse_args(te_cfg *c, int argc, char **argv)
         || c->max_steps < 1) {
         fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
                         "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
-                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--frames DIR]\n");
+                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--battle 0|1] [--frames DIR]\n");
         return 2;
     }
     return 0;
@@ -180,6 +183,13 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
         }
     }
     sim->scene_scan_cache = 1;
+    /* --battle 1: Player.enemySpawns (the Battle Potion effect) for the
+     * whole episode. The in-world tick never runs ResetEffects, which is
+     * what clears it, so NPC.SpawnNPC sees a halved spawn rate and doubled
+     * max spawns on every tick (an RL arena option, off by default). */
+    if (g_battle)
+        for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++)
+            sim->players[pi].enemy_spawns = 1;
 }
 
 static int is_monster(const tr_tick_npc_t *n)

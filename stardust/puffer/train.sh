@@ -22,9 +22,10 @@ if [ -n "$ck" ] && [ -x "$repo/out/arena/real_eval" ]; then
     hidden="$(grep -oE 'hidden_size=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
     layers="$(grep -oE 'num_layers=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
     fence="$(grep -oE 'env.fence=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
+    battle="$(grep -q arena_init_battle "$dir/args" && echo 1 || true)"
     for g in 0 1; do
         "$repo/out/arena/real_eval" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
-            --episodes 256 --workers 24 --steps 1000 --seed0 50000 --greedy $g ${fence:+--fence $fence} \
+            --episodes 256 --workers 24 --steps 1000 --seed0 50000 --greedy $g ${fence:+--fence $fence} ${battle:+--battle $battle} \
             --json "$dir/real_eval_g$g.json" > "$dir/real_eval_g$g.log" 2>&1 || true
     done
 fi
