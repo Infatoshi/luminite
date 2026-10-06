@@ -10,7 +10,7 @@ Commands:
     show LOG TICK [--key RE]  field-level changes made by one tick
     events LOG [--channel C]  the events stream (input, combat text, errors)
     rng A B [--context N]     first Main.rand call where two rng.zst traces differ
-    diff A B [--max N] [--start T] [--ignore RE]
+    diff A B [--max N] [--start T] [--ignore RE] [--follow DONE]
                               first ticks where two logs disagree, by field
 
 LOG is a statelog directory or a state.zst file.
@@ -22,8 +22,11 @@ import argparse
 import io
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
+import time
 from collections import Counter
 
 import zstandard
@@ -33,19 +36,63 @@ OP_TICK, OP_ENTRY, OP_CHUNK, OP_END, OP_TEXT = 1, 2, 3, 4, 5
 FLAG_FULL, FLAG_COLD = 1, 2
 
 
-def open_stream(path: str):
-    if os.path.isdir(path):
+class Follow(io.RawIOBase):
+    """A file another process is still writing. Reads wait for more bytes
+    until the file `done` exists, so a diff can run alongside the replay."""
+
+    def __init__(self, path: str, done: str):
+        self.path = path
+        self.done = done
+        self.fh = None
+
+    def readable(self):
+        return True
+
+    def readinto(self, b):
+        while True:
+            finished = os.path.exists(self.done)
+            if self.fh is None:
+                if os.path.exists(self.path):
+                    self.fh = open(self.path, "rb", buffering=0)
+                elif finished:
+                    return 0
+                else:
+                    time.sleep(0.01)
+                    continue
+            n = self.fh.readinto(b)
+            if n or finished:
+                return n or 0
+            time.sleep(0.005)
+
+
+def open_stream(path: str, follow: str | None = None):
+    """The decompressed stream. With the zstd CLI on PATH it decompresses in
+    its own process, alongside the parsing here. follow: a file that
+    appears once the writer is done; until then wait for more bytes."""
+    if os.path.isdir(path) or (follow and not path.endswith(".zst")):
         path = os.path.join(path, "state.zst")
+    if follow:
+        dctx = zstandard.ZstdDecompressor(max_window_size=1 << 31)
+        return io.BufferedReader(dctx.stream_reader(Follow(path, follow), read_size=1 << 20), 1 << 20)
+    zstd = shutil.which("zstd")
+    if zstd and os.path.isfile(path):
+        proc = subprocess.Popen([zstd, "-dcq", "--long=31", path], stdout=subprocess.PIPE,
+                                bufsize=0)
+        _children.append(proc)
+        return io.BufferedReader(proc.stdout, 1 << 20)
     fh = open(path, "rb")
     dctx = zstandard.ZstdDecompressor(max_window_size=1 << 31)
     return io.BufferedReader(dctx.stream_reader(fh, read_size=1 << 20), 1 << 20)
 
 
+_children: list = []
+
+
 class Reader:
     """Yields one dict per tick: entries, chunks, texts, end record."""
 
-    def __init__(self, path: str):
-        self.f = open_stream(path)
+    def __init__(self, path: str, follow: str | None = None):
+        self.f = open_stream(path, follow)
         magic, ver, self.width, self.height, self.chunk, self.tile_bytes, self.cold_period, self.hot_limit = struct.unpack(
             "<IIiiiiii", self.f.read(32))
         if magic != MAGIC or ver != 1:
@@ -70,36 +117,53 @@ class Reader:
         return n, ranges
 
     def ticks(self):
+        # _i32/_str/_body inlined: this loop is most of a diff's time.
+        rd = self.f.read
+        i32 = I32.unpack
+        u32 = U32.unpack
+        u32x2 = U32X2.unpack
         cur = None
         pending_text = []
         while True:
-            b = self.f.read(1)
+            b = rd(1)
             if not b:
                 return
             op = b[0]
-            if op == OP_TICK:
+            if op == OP_ENTRY:
+                key = rd(i32(rd(4))[0]).decode("utf-8")
+                flags = rd(1)[0]
+                n = i32(rd(4))[0]
+                if flags & FLAG_FULL:
+                    body = rd(n)
+                else:
+                    body = []
+                    for _ in range(u32(rd(4))[0]):
+                        off, ln = u32x2(rd(8))
+                        body.append((off, rd(ln)))
+                cur["entries"].append((key, flags, n, body))
+            elif op == OP_TICK:
                 cur = {"tick": self._i32(), "entries": [], "chunks": [], "texts": pending_text}
                 pending_text = []
-            elif op == OP_ENTRY:
-                key = self._str()
-                flags = self.f.read(1)[0]
-                n, body = self._body(flags)
-                cur["entries"].append((key, flags, n, body))
             elif op == OP_CHUNK:
-                cx, cy = struct.unpack("<ii", self.f.read(8))
-                flags = self.f.read(1)[0]
+                cx, cy = struct.unpack("<ii", rd(8))
+                flags = rd(1)[0]
                 n, body = self._body(flags)
                 cur["chunks"].append(((cx, cy), flags, n, body))
             elif op == OP_TEXT:
                 item = (self._str(), self._str())
                 (cur["texts"] if cur is not None else pending_text).append(item)
             elif op == OP_END:
-                draws, state, hot, cold, changed = struct.unpack("<qQiii", self.f.read(28))
+                draws, state, hot, cold, changed = struct.unpack("<qQiii", rd(28))
                 cur.update(rand_draws=draws, rand_state=f"{state:016x}", hot=hot, cold=cold, changed=changed)
                 yield cur
                 cur = None
             else:
                 raise SystemExit(f"bad op {op}")
+
+
+I32 = struct.Struct("<i")
+U32 = struct.Struct("<I")
+U32X2 = struct.Struct("<II")
 
 
 def apply(old: bytes | None, flags: int, n: int, body) -> bytes:
@@ -377,23 +441,39 @@ class Observed:
             if sec in ("wg", "co", "wk", "rn") and not key.endswith("#") and "[" not in key and n <= self.hot_limit:
                 self.small.add(key)
 
-    @staticmethod
-    def active(raw):
+    _memo: dict = {}
+
+    @classmethod
+    def _decoded(cls, raw, what):
+        """active/count of one encoded value, memoized by its bytes (the
+        same liquid counter is asked about for every pending slot)."""
+        k = (what, raw)
+        v = cls._memo.get(k)
+        if v is not None:
+            return v
+        if len(cls._memo) > 4096:
+            cls._memo.clear()
+        try:
+            d = decode(raw)
+        except Exception:  # noqa: BLE001
+            d = None
+        if what == "active":
+            v = isinstance(d, dict) and d.get("active") is True
+        else:
+            v = 0 if d is None else d
+        cls._memo[k] = v
+        return v
+
+    @classmethod
+    def active(cls, raw):
         if raw is None:
             return False
-        try:
-            v = decode(raw)
-        except Exception:  # noqa: BLE001
-            return False
-        return isinstance(v, dict) and v.get("active") is True
+        return cls._decoded(raw, "active")
 
-    @staticmethod
-    def count(state, key):
+    @classmethod
+    def count(cls, state, key):
         raw = state.get(key)
-        try:
-            return decode(raw) if raw is not None else 0
-        except Exception:  # noqa: BLE001
-            return 0
+        return cls._decoded(raw, "count") if raw is not None else 0
 
     def checked(self, key, tick, touched, state, prev_state):
         if self.exact() or key in touched or key in self.small:
@@ -415,7 +495,7 @@ def cmd_diff(args):
     """A is the reference (normally the oracle). Keys are compared on ticks
     where A re-encoded them; a difference first seen on a key A had not
     re-encoded waits until A does."""
-    ra, rb = Reader(args.a), Reader(args.b)
+    ra, rb = Reader(args.a), Reader(args.b, args.follow)
     obs = Observed(ra)
     sa, sb = {}, {}
     ca, cb = {}, {}
@@ -500,15 +580,17 @@ def site_line(site: str) -> str:
 
 
 def cmd_rng(args):
-    """Walk both traces call by call; print the first call whose op, args,
-    result or source line differ, with context from both sides."""
+    """Walk both traces call by call; print the first call whose op, args or
+    result differ, with context from both sides. A call that agrees except
+    for its source line is counted, not failed: the oracle's stack frames
+    lose JIT-inlined helpers and then report the caller's line (for example
+    WorldGen.UpdateWorld 53141 where the port says 53267)."""
     a_hist, b_hist = [], []
+    site_only = Counter()
     for n, (a, b) in enumerate(zip(rng_lines(args.a), rng_lines(args.b))):
         a_hist = (a_hist + [a])[-args.context:]
         b_hist = (b_hist + [b])[-args.context:]
-        ka = a[:6] + [site_line(a[6])] if len(a) > 6 else a
-        kb = b[:6] + [site_line(b[6])] if len(b) > 6 else b
-        if ka != kb:
+        if a[:6] != b[:6]:
             print(f"first difference at trace line {n} (tick {a[0]} call {a[1]} vs tick {b[0]} call {b[1]})")
             print("  A (reference):")
             for row in a_hist:
@@ -517,7 +599,12 @@ def cmd_rng(args):
             for row in b_hist:
                 print("    " + "  ".join(row))
             return 1
+        if len(a) > 6 and len(b) > 6 and site_line(a[6]) != site_line(b[6]):
+            site_only[(a[6], b[6])] += 1
     print("rng traces agree on the common prefix")
+    if site_only:
+        top = ", ".join(f"{x} vs {y} ({c})" for (x, y), c in site_only.most_common(4))
+        print(f"  {sum(site_only.values())} calls agree in value but not site label: {top}")
     return 0
 
 
@@ -549,6 +636,8 @@ def main():
     p.add_argument("--ignore", help="regex of keys to skip")
     p.add_argument("--keys", type=int, default=12)
     p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--follow", metavar="DONE",
+                   help="B is still being written; read until the file DONE exists")
     args = ap.parse_args()
     rc = {"summary": cmd_summary, "show": cmd_show, "events": cmd_events, "diff": cmd_diff,
           "rng": cmd_rng}[args.cmd](args)

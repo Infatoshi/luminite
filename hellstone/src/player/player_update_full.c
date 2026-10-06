@@ -1,0 +1,2737 @@
+/* Player.Update after UpdateBiomes, for player_update = full tapes.
+ * Oracle: Player.cs:20517-23490 (UpdateMinionTarget to PlayerLoader.PostUpdate).
+ *
+ * The abort tapes stop Player.Update at UpdateNearbyInteractibleProjectilesList
+ * (Player.cs:21230, null _projectilesToInteractWith). With player_update = full
+ * the oracle runs the whole method, ItemCheck (via ItemCheckWrapped) and
+ * GrabItems included, in the game's order. This file composes the separately
+ * verified phase ports in that order and ports the glue between them.
+ *
+ * Tape identity: netMode 0, dedServ, isControlledByFilm set by ApplyAction,
+ * so the local input block (Player.cs:20539-21085) is skipped. Dust.NewDust
+ * screen-culls before its own RNG (Dust.cs:161). SoundEngine is a no-op under
+ * dedServ. Unported arms fail closed with the C# line.
+ */
+
+#include "terraria/player/player.h"
+
+#include "terraria/collision_tile.h"
+#include "terraria/item/item.h"
+#include "terraria/numeric.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tile_collision.h"
+#include "terraria/tile_query.h"
+#include "terraria/world.h"
+
+#include <math.h>
+#include <string.h>
+
+enum {
+    TR_PUF_BUFF_COUNT = 355,
+    TR_PUF_MAX_BUFFS = 44,
+    TR_PUF_TORCH_COUNT = 24,
+    TR_PUF_EDGE_CAP = 64
+};
+
+enum {
+    TR_PUF_CRACKED_SITE_A = 19439u,
+    TR_PUF_CRACKED_SITE_B = 19442u
+};
+
+/* ---- small helpers ---------------------------------------------------- */
+
+static int fail_line(tr_tick_sim_t *sim, const char *what)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED %s", what);
+}
+
+static int bit_of(tr_tick_bits_byte_t b, int bit)
+{
+    return (b.value >> bit) & 1;
+}
+
+static int zone_snow(const tr_tick_player_t *p) { return bit_of(p->zone1, 5); }
+static int zone_sandstorm(const tr_tick_player_t *p) { return bit_of(p->zone3, 7); }
+static int zone_shimmer(const tr_tick_player_t *p) { return bit_of(p->zone5, 0); }
+static int zone_dungeon(const tr_tick_player_t *p) { return bit_of(p->zone1, 0); }
+static int zone_lihzhard(const tr_tick_player_t *p) { return bit_of(p->zone4, 5); }
+
+static int sand_storm(const tr_tick_player_t *p)
+{
+    /* Player.sandStorm getter Player.cs:726: _sandStormLogicEnabled and
+     * the Sandstorm in a Bottle jump (ExtraJump index 5) Active. */
+    const tr_tick_extra_jump_state_t *st = &p->extra_jumps[5];
+    return p->sand_storm_logic_enabled && st->enabled && !st->disabled && st->active;
+}
+
+static int trying_to_hover_up(const tr_tick_player_t *p)
+{
+    /* Player.TryingToHoverUp Player.cs:2740. */
+    return p->control_up ? 1 : (p->try_keeping_hovering_up ? 1 : 0);
+}
+
+static int trying_to_hover_down(const tr_tick_player_t *p)
+{
+    /* Player.TryingToHoverDown Player.cs:2749. */
+    return p->control_down ? 1 : (p->try_keeping_hovering_down ? 1 : 0);
+}
+
+static const tr_tick_item_t *held_item(const tr_tick_player_t *p)
+{
+    int32_t s = p->selected_item;
+    if (s < 0 || s >= 59)
+        s = 0;
+    return &p->inventory[s];
+}
+
+static tr_ck_value_t *ck_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
+        return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static tr_ck_value_t *ck_player(tr_tick_sim_t *sim, int32_t slot)
+{
+    if (!sim->ck || !sim->ck->players.objects)
+        return NULL;
+    if (slot < 0 || slot >= sim->ck->players.count)
+        return NULL;
+    return &sim->ck->players.objects[slot];
+}
+
+static int dust_rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
+                                int32_t bx, int32_t by, int32_t bw, int32_t bh)
+{
+    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
+}
+
+/* ---- tile helpers (Main.tile reads) ------------------------------------ */
+
+static const tr_world_t *wld(const tr_tick_sim_t *sim)
+{
+    return &sim->ck->world;
+}
+
+static int t_in(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    return w->tile_type && w->state && x >= 0 && y >= 0 && x < w->width
+        && y < w->height;
+}
+
+static uint32_t t_bits(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    if (!t_in(sim, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].bits;
+}
+
+static int t_active(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return (t_bits(sim, x, y) & TR_STATE_ACTIVE) != 0;
+}
+
+static int t_nactive(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    uint32_t b = t_bits(sim, x, y);
+    return (b & TR_STATE_ACTIVE) != 0 && (b & TR_STATE_ACTUATED) == 0;
+}
+
+static int t_half(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return (t_bits(sim, x, y) & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static int t_slope(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return (int)((t_bits(sim, x, y) & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
+}
+
+static int32_t t_type(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    if (!t_in(sim, x, y))
+        return 0;
+    return (int32_t)w->tile_type[tr_tile_id(w, x, y)];
+}
+
+static int32_t t_liquid(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    if (!t_in(sim, x, y))
+        return 0;
+    return (int32_t)w->liquid[tr_tile_id(w, x, y)].amount;
+}
+
+static int16_t t_frame_x(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    if (!t_in(sim, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_x;
+}
+
+static int16_t t_frame_y(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    if (!t_in(sim, x, y))
+        return 0;
+    return w->state[tr_tile_id(w, x, y)].frame_y;
+}
+
+static int m_solid(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return 0;
+    return sim->world.tile_solid[type] != 0;
+}
+
+static int m_solid_top(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 699)
+        return 0;
+    return sim->world.tile_solid_top[type] != 0;
+}
+
+static int top_slope(int s) { return s == 1 || s == 2; }
+static int left_slope(int s) { return s == 2 || s == 4; }
+static int right_slope(int s) { return s == 1 || s == 3; }
+
+static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile WorldGen.cs:51917, noDoors false. Out of range
+     * throws and is caught as false. */
+    int32_t type;
+    if (!t_in(sim, x, y))
+        return 0;
+    if (!t_active(sim, x, y))
+        return 0;
+    type = t_type(sim, x, y);
+    return m_solid(sim, type) && !m_solid_top(sim, type) && !t_half(sim, x, y)
+        && t_slope(sim, x, y) == 0 && (t_bits(sim, x, y) & TR_STATE_ACTUATED) == 0;
+}
+
+static int wg_solid_allow_bottom_slope(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                       int *out)
+{
+    /* WorldGen.SolidTileAllowBottomSlope WorldGen.cs:51968. */
+    int32_t type;
+    *out = 0;
+    if (!t_in(sim, x, y))
+        return TR_TICK_OK;
+    if (!t_active(sim, x, y))
+        return TR_TICK_OK;
+    type = t_type(sim, x, y);
+    if (!m_solid(sim, type) && !m_solid_top(sim, type))
+        return TR_TICK_OK;
+    if (top_slope(t_slope(sim, x, y))) {
+        if (tr_tile_sets_platforms(type))
+            return fail_line(sim, "SolidTileAllowBottomSlope platform frame WorldGen.cs:51975");
+        return TR_TICK_OK;
+    }
+    if (t_half(sim, x, y) || (t_bits(sim, x, y) & TR_STATE_ACTUATED) != 0)
+        return TR_TICK_OK;
+    *out = 1;
+    return TR_TICK_OK;
+}
+
+static tr_vec2_t v2(float x, float y)
+{
+    tr_vec2_t v;
+    v.x = x;
+    v.y = y;
+    return v;
+}
+
+/* ---- Player.Update pieces ---------------------------------------------- */
+
+static int update_luck(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    float num;
+    float num2;
+    float torch_before;
+    float lady;
+    float coin;
+    const tr_tick_item_t *it;
+
+    /* UpdateLuckFactors Player.cs:23757. UpdateLadyBugLuckTime 16027. */
+    if (p->lady_bug_luck_time_left > 0) {
+        p->lady_bug_luck_time_left -= sim->world.desired_world_events_update_rate;
+        if (p->lady_bug_luck_time_left < 0)
+            p->lady_bug_luck_time_left = 0;
+    } else if (p->lady_bug_luck_time_left < 0) {
+        p->lady_bug_luck_time_left += sim->world.desired_world_events_update_rate;
+        if (p->lady_bug_luck_time_left > 0)
+            p->lady_bug_luck_time_left = 0;
+    }
+    /* UpdateCoinLuck Player.cs:15446. */
+    if (!(p->coin_luck <= 0.0f)) {
+        p->coin_luck *= 0.9999f;
+        if ((double)p->coin_luck < 0.25)
+            p->coin_luck = 0.0f;
+    }
+    if (p->who_am_i == sim->world.my_player) {
+        torch_before = p->torch_luck;
+        /* TryRecalculatingTorchLuck Player.cs:15134. */
+        if (p->happy_fun_torch_time)
+            return fail_line(sim, "TorchAttack happyFunTorchTime Player.cs:15136");
+        if (p->torch_god_cooldown > 0)
+            p->torch_god_cooldown--;
+        if (!((double)p->next_torch_luck_check_center.y < sim->world.world_surface * 16.0)
+            && !p->dead)
+            return fail_line(sim, "torch luck underground scan Player.cs:15151");
+        /* UpdateTorchLuck_ConsumeCountersAndCalculate Player.cs:15305. */
+        p->lucky_torch_counter = 0;
+        p->torch_luck = 0.0f;
+        p->next_torch_luck_check_center.x = p->position.x + (float)p->width * 0.5f;
+        p->next_torch_luck_check_center.y = p->position.y + (float)p->height * 0.5f;
+        it = held_item(p);
+        if (it->create_tile == 4 && it->place_style < TR_PUF_TORCH_COUNT)
+            p->nearby_torch[it->place_style] = 1;
+        num = 0.0f;
+        num2 = 0.0f;
+        {
+            int32_t k;
+            int any = 0;
+            for (k = 0; k < TR_PUF_TORCH_COUNT; k++)
+                any |= p->nearby_torch[k] ? 1 : 0;
+            if (any && !zone_dungeon(p) && !zone_lihzhard(p))
+                return fail_line(sim, "torch luck biome torches Player.cs:15322");
+        }
+        if (num2 >= 1.0f)
+            p->torch_luck += 1.0f;
+        else if (num2 > 0.0f)
+            p->torch_luck += 0.5f;
+        if (num >= 2.0f)
+            p->torch_luck += -1.5f;
+        else if (num >= 1.0f)
+            p->torch_luck += -1.0f;
+        else if (num > 0.0f)
+            p->torch_luck += -0.5f;
+        p->dry_coral_torch = 0;
+        memset(p->nearby_torch, 0, sizeof(p->nearby_torch));
+        if (p->torch_luck < 0.0f)
+            p->torch_luck = 0.0f;
+        if (p->torch_god_cooldown <= 0 && !p->unlocked_biome_torches
+            && p->nearby_torches > 100 && !p->happy_fun_torch_time
+            && (double)p->position.y > sim->world.world_surface * 16.0)
+            return fail_line(sim, "TorchGod start Player.cs:15411");
+        p->nearby_torches = 0;
+        if (p->torch_luck != torch_before)
+            p->luck_needs_sync = 1;
+    }
+    /* RecalculateLuck Player.cs:23769. */
+    lady = 0.0f;
+    if (p->lady_bug_luck_time_left > 0)
+        lady = (float)p->lady_bug_luck_time_left / (float)sim->world.npc_lady_bug_good_luck_time;
+    else if (p->lady_bug_luck_time_left < 0)
+        lady = (0.0f - (float)p->lady_bug_luck_time_left)
+            / (float)sim->world.npc_lady_bug_bad_luck_time;
+    p->luck = lady * 0.2f + p->torch_luck * 0.2f;
+    p->luck += (float)(int32_t)p->luck_potion * 0.1f;
+    if (p->used_galaxy_pearl)
+        p->luck += 0.03f;
+    if (sim->world.lantern_night_genuine_lanterns || sim->world.lantern_night_manual_lanterns)
+        return fail_line(sim, "LanternNight.LanternsUp luck Player.cs:23780");
+    if (p->has_garden_gnome_nearby)
+        p->luck += 0.2f;
+    p->luck += p->equipment_based_luck_bonus;
+    coin = 0.0f;
+    if (p->coin_luck != 0.0f) {
+        if (p->coin_luck > 249000.0f)
+            coin = 0.2f;
+        else if (p->coin_luck > 24900.0f)
+            coin = 0.175f;
+        else if (p->coin_luck > 2490.0f)
+            coin = 0.15f;
+        else if (p->coin_luck > 249.0f)
+            coin = 0.125f;
+        else if ((double)p->coin_luck > 24.9)
+            coin = 0.1f;
+        else if ((double)p->coin_luck > 2.49)
+            coin = 0.075f;
+        else if ((double)p->coin_luck > 0.249)
+            coin = 0.05f;
+        else
+            coin = 0.025f;
+    }
+    p->luck += coin;
+    if (p->luck_needs_sync && p->who_am_i == sim->world.my_player)
+        p->luck_needs_sync = 0;
+    return TR_TICK_OK;
+}
+
+static void eye_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* PlayerEyeHelper.Update PlayerEyeHelper.cs. SetStateByPlayerInfo then
+     * the frame (auto-property, unbound), then _timeInState++. */
+    tr_tick_player_eye_helper_t *e = &p->eye_helper;
+    int32_t want = -1;
+    int reset = 0;
+    if (p->blackout || p->blind) {
+        want = 5;
+    } else if (e->state == 3 && e->time_in_state < 20) {
+        want = -1;
+    } else if (p->sleeping.is_sleeping) {
+        want = 2;
+        reset = p->item_animation > 0;
+    } else if ((float)p->stat_life <= (float)p->stat_life_max2 * 0.25f) {
+        want = 4;
+    } else if (p->tipsy) {
+        want = 6;
+    } else if (p->poisoned || p->venom || p->starving) {
+        want = 7;
+    } else {
+        int flag = zone_sandstorm(p) || (zone_snow(p) && sim->world.cloud_alpha > 0.0f);
+        if (p->behind_back_wall)
+            flag = 0;
+        want = flag ? 1 : 0;
+    }
+    if (want >= 0 && (e->state != want || reset)) {
+        e->state = want;
+        e->time_in_state = 0;
+    }
+    if (e->state == 2)
+        e->time_in_state = p->sleeping.time_sleeping;
+    e->time_in_state++;
+}
+
+static int refresh_or_consume_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t k;
+    /* Player.cs:21721-21765. */
+    if (p->mount.active)
+        return fail_line(sim, "mount.BlockExtraJumps Player.cs:21721");
+    if (p->velocity.y == 0.0f || p->sliding) {
+        /* RefreshDoubleJumps Player.cs:18996 -> ExtraJumpLoader.RefreshJumps. */
+        for (k = 0; k < 10; k++) {
+            tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
+            if (st->enabled && !st->disabled)
+                return fail_line(sim, "ExtraJump.OnRefreshed ExtraJumpLoader.cs:162");
+        }
+        return TR_TICK_OK;
+    }
+    /* ExtraJumpLoader.ConsumeAndStopUnavailableJumps ExtraJumpLoader.cs:189. */
+    for (k = 0; k < 10; k++) {
+        tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
+        if (st->enabled && !st->disabled)
+            continue;
+        if (st->active)
+            return fail_line(sim, "ExtraJumpLoader.StopJump ExtraJumpLoader.cs:196");
+        st->active = 0;
+        st->available = 0;
+    }
+    return TR_TICK_OK;
+}
+
+static int any_extra_jump_active(const tr_tick_player_t *p)
+{
+    int32_t k;
+    for (k = 0; k < 10; k++) {
+        const tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
+        if (st->enabled && !st->disabled && st->active)
+            return 1;
+    }
+    return 0;
+}
+
+static int any_extra_jump_usable(const tr_tick_player_t *p)
+{
+    int32_t k;
+    for (k = 0; k < 10; k++) {
+        const tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
+        if (st->enabled && !st->disabled && st->available)
+            return 1;
+    }
+    return 0;
+}
+
+static int cancel_all_jump_visual_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* CancelAllJumpVisualEffects Player.cs:30264 -> StopActiveJump. */
+    if (any_extra_jump_active(p))
+        return fail_line(sim, "ExtraJumpLoader.StopActiveJump Player.cs:30266");
+    return TR_TICK_OK;
+}
+
+static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.HorizontalMovement Player.cs:16687. Mounts fail closed by the
+     * caller. */
+    const tr_tick_item_t *it = held_item(p);
+    int flag2;
+    float num;
+    float num2 = 0.0f;
+    int flag3 = 0;
+    int turn_ok;
+
+    if (p->chilled)
+        p->acc_run_speed = p->max_run_speed;
+    flag2 = p->control_left || p->control_right;
+    num = (p->acc_run_speed + p->max_run_speed) / 2.0f;
+    turn_ok = p->item_animation == 0 || it->use_turn;
+    if (p->wind_pushed)
+        return fail_line(sim, "HorizontalMovement windPushed Player.cs:16708");
+    (void)flag2;
+    if (p->track_boost != 0.0f) {
+        p->velocity.x += p->track_boost;
+        p->track_boost = 0.0f;
+        if (p->velocity.x < 0.0f) {
+            if (p->velocity.x < 0.0f - p->max_run_speed)
+                p->velocity.x = 0.0f - p->max_run_speed;
+        } else if (p->velocity.x > p->max_run_speed) {
+            p->velocity.x = p->max_run_speed;
+        }
+    }
+    if (p->control_left && p->velocity.x > 0.0f - p->max_run_speed) {
+        if (p->velocity.x > p->run_slowdown)
+            p->velocity.x -= p->run_slowdown;
+        p->velocity.x -= p->run_acceleration;
+        if (p->on_wrong_ground) {
+            if (p->velocity.x < 0.0f - p->run_slowdown)
+                p->velocity.x += p->run_slowdown;
+            else
+                p->velocity.x = 0.0f;
+        }
+        if (!sand_storm(p) && turn_ok)
+            p->direction = -1;
+    } else if (p->control_right && p->velocity.x < p->max_run_speed) {
+        if (p->velocity.x < 0.0f - p->run_slowdown)
+            p->velocity.x += p->run_slowdown;
+        p->velocity.x += p->run_acceleration;
+        if (p->on_wrong_ground) {
+            if (p->velocity.x > p->run_slowdown)
+                p->velocity.x -= p->run_slowdown;
+            else
+                p->velocity.x = 0.0f;
+        }
+        if (!sand_storm(p) && turn_ok)
+            p->direction = 1;
+    } else if (p->control_left && p->velocity.x > 0.0f - p->acc_run_speed
+               && p->dash_delay >= 0) {
+        if (turn_ok)
+            p->direction = -1;
+        if (p->velocity.y == 0.0f || p->wings_logic > 0) {
+            if (p->velocity.x > p->run_slowdown)
+                p->velocity.x -= p->run_slowdown;
+            p->velocity.x -= p->run_acceleration * 0.2f;
+            if (p->wings_logic > 0)
+                p->velocity.x -= p->run_acceleration * 0.2f;
+        }
+        if (p->on_wrong_ground) {
+            if (p->velocity.x < p->run_slowdown)
+                p->velocity.x += p->run_slowdown;
+            else
+                p->velocity.x = 0.0f;
+        }
+        if (p->velocity.x < 0.0f - num && p->velocity.y == 0.0f)
+            return fail_line(sim, "SpawnFastRunParticles Player.cs:16845");
+    } else if (p->control_right && p->velocity.x < p->acc_run_speed
+               && p->dash_delay >= 0) {
+        if (turn_ok)
+            p->direction = 1;
+        if (p->velocity.y == 0.0f || p->wings_logic > 0) {
+            if (p->velocity.x < 0.0f - p->run_slowdown)
+                p->velocity.x += p->run_slowdown;
+            p->velocity.x += p->run_acceleration * 0.2f;
+            if (p->wings_logic > 0)
+                p->velocity.x += p->run_acceleration * 0.2f;
+        }
+        if (p->on_wrong_ground) {
+            if (p->velocity.x > p->run_slowdown)
+                p->velocity.x -= p->run_slowdown;
+            else
+                p->velocity.x = 0.0f;
+        }
+        if (p->velocity.x > num && p->velocity.y == 0.0f)
+            return fail_line(sim, "SpawnFastRunParticles Player.cs:16875");
+    } else if (p->velocity.y == 0.0f) {
+        if (p->velocity.x > p->run_slowdown)
+            p->velocity.x -= p->run_slowdown;
+        else if (p->velocity.x < 0.0f - p->run_slowdown)
+            p->velocity.x += p->run_slowdown;
+        else
+            p->velocity.x = 0.0f;
+    } else if (!(p->portal_physics_time > 0)) {
+        if ((double)p->velocity.x > (double)p->run_slowdown * 0.5)
+            p->velocity.x -= p->run_slowdown * 0.5f;
+        else if ((double)p->velocity.x < (double)(0.0f - p->run_slowdown) * 0.5)
+            p->velocity.x += p->run_slowdown * 0.5f;
+        else
+            p->velocity.x = 0.0f;
+    }
+    if (flag3) {
+        if (num2 < 0.0f && p->velocity.x > num2) {
+            p->velocity.x += num2;
+            if (p->velocity.x < num2)
+                p->velocity.x = num2;
+        }
+        if (num2 > 0.0f && p->velocity.x < num2) {
+            p->velocity.x += num2;
+            if (p->velocity.x > num2)
+                p->velocity.x = num2;
+        }
+    }
+    /* TryUsingDiggerCart needs a mount. MowTheLawn is item 4049. */
+    if (it->type == 4049 && p->who_am_i == sim->world.my_player)
+        return fail_line(sim, "MowTheLawn Player.cs:17027");
+    return TR_TICK_OK;
+}
+
+static int wallslide_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.WallslideMovement Player.cs:18155. */
+    p->sliding = 0;
+    if (p->slide_dir == 0 || p->spiked_boots <= 0 || p->mount.active
+        || ((!p->control_left || p->slide_dir != -1)
+            && (!p->control_right || p->slide_dir != 1)))
+        return TR_TICK_OK;
+    return fail_line(sim, "WallslideMovement spikedBoots Player.cs:18161");
+}
+
+static int carpet_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.CarpetMovement Player.cs:18230. */
+    int flag = 0;
+    if (p->grappling[0] == -1 && p->carpet && !any_extra_jump_usable(p) && p->jump == 0
+        && p->velocity.y != 0.0f && p->rocket_time == 0 && p->wing_time == 0.0f
+        && !p->mount.active)
+        return fail_line(sim, "CarpetMovement carpet Player.cs:18233");
+    (void)sim;
+    if (!flag)
+        p->carpet_frame = -1;
+    return TR_TICK_OK;
+}
+
+static int check_cracked_brick_break(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.CheckCrackedBrickBreak Player.cs:19433. */
+    int flag = 0;
+    int ok;
+    int rc;
+    if (p->shimmering)
+        return TR_TICK_OK;
+    if ((float)tr_rng_next_range(&sim->main_rand, 2, 12, TR_PUF_CRACKED_SITE_A)
+        < fabsf(p->velocity.x))
+        flag = 1;
+    if ((float)tr_rng_next_range(&sim->main_rand, 2, 12, TR_PUF_CRACKED_SITE_B)
+        < p->velocity.y)
+        flag = 1;
+    if (flag && p->velocity.y < 1.0f) {
+        /* base.Bottom + UnitY, BottomLeft + UnitY, BottomRight + UnitY. */
+        float by = p->position.y + (float)p->height + 1.0f;
+        int32_t ty = tr_f32_to_i32(by / 16.0f);
+        int32_t xs[3];
+        int32_t k;
+        int stop = 0;
+        xs[0] = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
+        xs[1] = tr_f32_to_i32(p->position.x / 16.0f);
+        xs[2] = tr_f32_to_i32((p->position.x + (float)p->width) / 16.0f);
+        for (k = 0; k < 3 && !stop; k++) {
+            rc = wg_solid_allow_bottom_slope(sim, xs[k], ty, &ok);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (ok && !tr_tile_sets_cracked_bricks(t_type(sim, xs[k], ty)))
+                stop = 1;
+        }
+        if (stop)
+            flag = 0;
+    }
+    if (!flag)
+        return TR_TICK_OK;
+    {
+        float vx = p->position.x + p->velocity.x;
+        int32_t num = tr_f32_to_i32(vx / 16.0f);
+        int32_t num2 = tr_f32_to_i32((vx + (float)p->width) / 16.0f);
+        int32_t num3 = tr_f32_to_i32((p->position.y + (float)p->height + 1.0f) / 16.0f);
+        int32_t rx = tr_f32_to_i32(p->position.x) - 1;
+        int32_t ry = tr_f32_to_i32(p->position.y) - 1;
+        int32_t rw = p->width + 2;
+        int32_t rh = p->height + 2;
+        int32_t i;
+        int32_t j;
+        for (i = num; i <= num2; i++) {
+            for (j = num3; j <= num3 + 1; j++) {
+                if (!t_in(sim, i, j))
+                    return fail_line(sim, "CheckCrackedBrickBreak null tile Player.cs:19461");
+                if (t_nactive(sim, i, j) && !wg_solid_tile(sim, i, j - 1)
+                    && tr_tile_sets_cracked_bricks(t_type(sim, i, j))
+                    && dust_rect_intersects(i * 16, j * 16, 16, 16, rx, ry, rw, rh))
+                    return fail_line(sim, "CheckCrackedBrickBreak KillTile Player.cs:19463");
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int check_ice_break(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.CheckIceBreak Player.cs:19491. */
+    float vx;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t i;
+    int32_t j;
+    if (!(p->velocity.y > 7.0f))
+        return TR_TICK_OK;
+    vx = p->position.x + p->velocity.x;
+    num = tr_f32_to_i32(vx / 16.0f);
+    num2 = tr_f32_to_i32((vx + (float)p->width) / 16.0f);
+    num3 = tr_f32_to_i32((p->position.y + (float)p->height + 1.0f) / 16.0f);
+    for (i = num; i <= num2; i++) {
+        for (j = num3; j <= num3 + 1; j++) {
+            if (t_nactive(sim, i, j) && t_type(sim, i, j) == 162
+                && !wg_solid_tile(sim, i, j - 1))
+                return fail_line(sim, "CheckIceBreak KillTile Player.cs:19502");
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static void walk_down_slope(tr_tick_sim_t *sim, tr_tick_player_t *p, float gravity)
+{
+    /* Collision.WalkDownSlope Collision.cs:1235 on the player. */
+    int32_t value;
+    int32_t value2;
+    int32_t value3;
+    int32_t i;
+    int32_t j;
+    float num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t width = p->width;
+    int32_t height = p->height;
+
+    if (p->velocity.y != gravity)
+        return;
+    value = tr_f32_to_i32(p->position.x / 16.0f);
+    value2 = tr_f32_to_i32((p->position.x + (float)width) / 16.0f);
+    value3 = tr_f32_to_i32((p->position.y + (float)height + 4.0f) / 16.0f);
+    if (value < 0) value = 0;
+    if (value > sim->world.max_tiles_x - 1) value = sim->world.max_tiles_x - 1;
+    if (value2 < 0) value2 = 0;
+    if (value2 > sim->world.max_tiles_x - 1) value2 = sim->world.max_tiles_x - 1;
+    if (value3 < 0) value3 = 0;
+    if (value3 > sim->world.max_tiles_y - 3) value3 = sim->world.max_tiles_y - 3;
+    num = (float)((value3 + 3) * 16);
+    num2 = -1;
+    num3 = -1;
+    num4 = 1;
+    if (p->velocity.x < 0.0f)
+        num4 = 2;
+    for (i = value; i <= value2; i++) {
+        for (j = value3; j <= value3 + 1; j++) {
+            int32_t type;
+            int32_t num5;
+            if (!t_nactive(sim, i, j))
+                continue;
+            type = t_type(sim, i, j);
+            if (!m_solid(sim, type) && !m_solid_top(sim, type))
+                continue;
+            num5 = j * 16;
+            if (t_half(sim, i, j))
+                num5 += 8;
+            if (!dust_rect_intersects(i * 16, j * 16 - 17, 16, 16,
+                                      tr_f32_to_i32(p->position.x),
+                                      tr_f32_to_i32(p->position.y), width, height))
+                continue;
+            if (!((float)num5 <= num))
+                continue;
+            if (num == (float)num5) {
+                if (t_slope(sim, i, j) == 0)
+                    continue;
+                if (num2 != -1 && num3 != -1 && t_in(sim, num2, num3)
+                    && t_slope(sim, num2, num3) != 0) {
+                    if (t_slope(sim, i, j) == num4) {
+                        num = (float)num5;
+                        num2 = i;
+                        num3 = j;
+                    }
+                } else {
+                    num = (float)num5;
+                    num2 = i;
+                    num3 = j;
+                }
+            } else {
+                num = (float)num5;
+                num2 = i;
+                num3 = j;
+            }
+        }
+    }
+    if (num2 != -1 && num3 != -1 && t_in(sim, num2, num3) && t_slope(sim, num2, num3) > 0) {
+        int num8 = t_slope(sim, num2, num3);
+        float vx = (float)(num2 * 16);
+        float vy = (float)(num3 * 16);
+        if (num8 == 2) {
+            float num9 = vx + 16.0f - (p->position.x + (float)width);
+            if (p->position.y + (float)height >= vy + num9 && p->velocity.x < 0.0f)
+                p->velocity.y += fabsf(p->velocity.x);
+        } else if (num8 == 1) {
+            float num9 = p->position.x - vx;
+            if (p->position.y + (float)height >= vy + num9 && p->velocity.x > 0.0f)
+                p->velocity.y += fabsf(p->velocity.x);
+        }
+    }
+}
+
+static void slope_down_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.SlopeDownMovement Player.cs:19511. Mount 48 fails closed
+     * upstream. WalkDownSlope returns position and velocity unchanged
+     * unless it adds to velocity.Y. */
+    float y;
+    p->sloping = 0;
+    y = p->velocity.y;
+    walk_down_slope(sim, p, p->gravity * p->grav_dir);
+    if (p->velocity.y != y)
+        p->sloping = 1;
+}
+
+static int step_down(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_vec2_t vel)
+{
+    /* Collision.StepDown Collision.cs:2536. */
+    float vxp = p->position.x + vel.x;
+    float vyp;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    float num5;
+    float num6;
+    float num10;
+    int32_t i;
+    int32_t j;
+    int water_walk = p->water_walk || p->water_walk2;
+
+    vyp = (float)floor((double)((p->position.y + (float)p->height) / 16.0f)) * 16.0f
+        - (float)p->height;
+    num = tr_f32_to_i32(vxp / 16.0f);
+    num2 = tr_f32_to_i32((vxp + (float)p->width) / 16.0f);
+    num3 = tr_f32_to_i32((vyp + (float)p->height + 4.0f) / 16.0f);
+    num4 = p->height / 16 + ((p->height % 16 != 0) ? 1 : 0);
+    num5 = (float)((num3 + num4) * 16);
+    num6 = sim->world.bottom_world / 16.0f - 42.0f;
+    for (i = num; i <= num2; i++) {
+        for (j = num3; j <= num3 + 1; j++) {
+            if (!tr_worldgen_in_world(i, j, 1, sim->world.max_tiles_x, sim->world.max_tiles_y))
+                continue;
+            if (water_walk && t_liquid(sim, i, j) > 0 && t_liquid(sim, i, j - 1) == 0)
+                return fail_line(sim, "StepDown waterWalk Collision.cs:2560");
+            if ((float)j >= num6
+                || (t_nactive(sim, i, j)
+                    && (m_solid(sim, t_type(sim, i, j)) || m_solid_top(sim, t_type(sim, i, j))))) {
+                int32_t num9 = j * 16;
+                float fx = (float)(i * 16);
+                float fy = (float)(j * 16 - 17);
+                if (t_half(sim, i, j))
+                    num9 += 8;
+                /* Utils.FloatIntersect. */
+                if (fx < p->position.x + (float)p->width && p->position.x < fx + 16.0f
+                    && fy < p->position.y + (float)p->height && p->position.y < fy + 16.0f
+                    && (float)num9 < num5)
+                    num5 = (float)num9;
+            }
+        }
+    }
+    num10 = num5 - (p->position.y + (float)p->height);
+    if (num10 > 7.0f && num10 < 17.0f) {
+        p->step_speed = 1.5f;
+        if (num10 > 9.0f)
+            p->step_speed = 2.5f;
+        p->gfx_off_y += p->position.y + (float)p->height - num5;
+        p->position.y = num5 - (float)p->height;
+    }
+    return TR_TICK_OK;
+}
+
+static int step_up(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_vec2_t *velocity,
+                   int32_t grav_dir, int holds_matching)
+{
+    /* Collision.StepUp Collision.cs:2588, specialChecksMode 0. */
+    int32_t num = 0;
+    float vx;
+    float vy;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int flag = 1;
+    int flag2 = 1;
+    int flag3 = 1;
+    int flag4 = 1;
+    int32_t i;
+    int32_t j;
+    int32_t t;
+    int32_t t2;
+    int32_t width = p->width;
+    int32_t height = p->height;
+    int32_t mx = sim->world.max_tiles_x;
+    int32_t my = sim->world.max_tiles_y;
+    float cx;
+
+    if (velocity->x < 0.0f)
+        num = -1;
+    if (velocity->x > 0.0f)
+        num = 1;
+    vx = p->position.x + velocity->x;
+    vy = p->position.y;
+    num2 = tr_f32_to_i32((vx + (float)(width / 2) + (float)((width / 2 + 1) * num)) / 16.0f);
+    num3 = tr_f64_to_i32(((double)vy + 0.1) / 16.0);
+    if (grav_dir == 1)
+        num3 = tr_f32_to_i32((vy + (float)height - 1.0f) / 16.0f);
+    num4 = height / 16 + ((height % 16 != 0) ? 1 : 0);
+    if (!t_in(sim, num2, num3))
+        return TR_TICK_OK;
+    for (i = 1; i < num4 + 2; i++) {
+        if (!tr_worldgen_in_world(num2, num3 - i * grav_dir, 0, mx, my))
+            return TR_TICK_OK;
+    }
+    if (!tr_worldgen_in_world(num2 - num, num3 - num4 * grav_dir, 0, mx, my))
+        return TR_TICK_OK;
+    for (j = 2; j < num4 + 1; j++) {
+        if (!tr_worldgen_in_world(num2, num3 - j * grav_dir, 0, mx, my))
+            return TR_TICK_OK;
+        t = t_type(sim, num2, num3 - j * grav_dir);
+        flag = flag && (!t_nactive(sim, num2, num3 - j * grav_dir) || !m_solid(sim, t)
+                        || m_solid_top(sim, t));
+    }
+    t = t_type(sim, num2 - num, num3 - num4 * grav_dir);
+    flag2 = flag2 && (!t_nactive(sim, num2 - num, num3 - num4 * grav_dir)
+                      || !m_solid(sim, t) || m_solid_top(sim, t));
+    cx = p->position.x + (float)(width / 2);
+    if (grav_dir == 1) {
+        int s;
+        int32_t ya = num3 - 1;
+        int32_t yb = num3 - (num4 + 1);
+        if (!t_in(sim, num2, ya) || !t_in(sim, num2, yb))
+            return TR_TICK_OK;
+        t = t_type(sim, num2, ya);
+        t2 = t_type(sim, num2, yb);
+        s = t_slope(sim, num2, ya);
+        flag3 = flag3 && (!t_nactive(sim, num2, ya) || !m_solid(sim, t) || m_solid_top(sim, t)
+                          || (s == 1 && cx > (float)(num2 * 16))
+                          || (s == 2 && cx < (float)(num2 * 16 + 16))
+                          || (t_half(sim, num2, ya)
+                              && (!t_nactive(sim, num2, yb) || !m_solid(sim, t2)
+                                  || m_solid_top(sim, t2))));
+        t = t_type(sim, num2, num3);
+        t2 = t_type(sim, num2, num3 - 1);
+        s = t_slope(sim, num2, num3);
+        flag4 = flag4
+            && ((t_nactive(sim, num2, num3)
+                 && (!top_slope(s) || (s == 1 && cx < (float)(num2 * 16))
+                     || (s == 2 && cx > (float)(num2 * 16 + 16)))
+                 && (!top_slope(s) || p->position.y + (float)height > (float)(num3 * 16))
+                 && ((m_solid(sim, t) && !m_solid_top(sim, t))
+                     || (holds_matching
+                         && ((m_solid_top(sim, t) && t_frame_y(sim, num2, num3) == 0)
+                             || tr_tile_sets_platforms(t))
+                         && (!m_solid(sim, t2) || !t_nactive(sim, num2, num3 - 1)))))
+                || (t_half(sim, num2, num3 - 1) && t_nactive(sim, num2, num3 - 1)));
+        flag4 = flag4 && (!m_solid_top(sim, t) || !m_solid_top(sim, t2));
+    } else {
+        return fail_line(sim, "StepUp gravDir -1 Collision.cs:2646");
+    }
+    if (!((float)(num2 * 16) < vx + (float)width) || !((float)(num2 * 16 + 16) > vx))
+        return TR_TICK_OK;
+    if (!(flag4 && flag3 && flag && flag2))
+        return TR_TICK_OK;
+    {
+        float num5 = (float)(num3 * 16);
+        float num6;
+        if (t_half(sim, num2, num3 - 1))
+            num5 -= 8.0f;
+        else if (t_half(sim, num2, num3))
+            num5 += 8.0f;
+        if (!(num5 < vy + (float)height))
+            return TR_TICK_OK;
+        num6 = vy + (float)height - num5;
+        if ((double)num6 <= 16.1) {
+            p->gfx_off_y += p->position.y + (float)height - num5;
+            p->position.y = num5 - (float)height;
+            if (num6 < 9.0f)
+                p->step_speed = 1.0f;
+            else
+                p->step_speed = 2.0f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int sloping_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_through,
+                             int ignore_plats)
+{
+    /* Player.SlopingCollision Player.cs:19767. */
+    tr_vec4_t v;
+    if (ignore_plats || p->control_down || p->grappling[0] >= 0 || p->grav_dir == -1.0f)
+        p->stair_fall = 1;
+    v = tr_tick_slope_collision(sim, v2(p->position.x, p->position.y),
+                                v2(p->velocity.x, p->velocity.y), p->width, p->height,
+                                p->gravity, p->stair_fall ? 1 : 0);
+    if (sim->world.collision_stair_fall)
+        p->stair_fall = 1;
+    else if (!fall_through)
+        p->stair_fall = 0;
+    if (sim->world.collision_stair
+        && fabsf(v.y - p->position.y) > 8.0f + fabsf(p->velocity.x)) {
+        p->gfx_off_y -= v.y - p->position.y;
+        p->step_speed = 4.0f;
+    }
+    p->position.x = v.x;
+    p->position.y = v.y;
+    p->velocity.x = v.z;
+    p->velocity.y = v.w;
+    if (p->grav_dir == -1.0f && p->velocity.y == 0.0101f)
+        p->velocity.y = 0.0f;
+    return TR_TICK_OK;
+}
+
+static int aabb_line2(float px, float py, float w, float h, tr_vec2_t a, tr_vec2_t b)
+{
+    /* Collision.CheckAABBvLineCollision2 Collision.cs: segment vs box using
+     * the separating-axis line test. */
+    float minx = px;
+    float miny = py;
+    float maxx = px + w;
+    float maxy = py + h;
+    float dx = b.x - a.x;
+    float dy = b.y - a.y;
+    float t0 = 0.0f;
+    float t1 = 1.0f;
+    float pp[4];
+    float qq[4];
+    int k;
+    pp[0] = -dx; qq[0] = a.x - minx;
+    pp[1] = dx;  qq[1] = maxx - a.x;
+    pp[2] = -dy; qq[2] = a.y - miny;
+    pp[3] = dy;  qq[3] = maxy - a.y;
+    for (k = 0; k < 4; k++) {
+        if (pp[k] == 0.0f) {
+            if (qq[k] < 0.0f)
+                return 0;
+        } else {
+            float r = qq[k] / pp[k];
+            if (pp[k] < 0.0f) {
+                if (r > t1)
+                    return 0;
+                if (r > t0)
+                    t0 = r;
+            } else {
+                if (r < t0)
+                    return 0;
+                if (r < t1)
+                    t1 = r;
+            }
+        }
+    }
+    return 1;
+}
+
+static tr_ck_value_t g_conveyor_pts[TR_PUF_EDGE_CAP];
+
+static tr_ck_value_t *conveyor_list(tr_tick_sim_t *sim)
+{
+    tr_ck_section_t *sec;
+    int32_t i;
+    if (!sim->ck)
+        return NULL;
+    sec = &sim->ck->bin_section[0];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name
+            && strcmp(sec->fields[i].name, "Terraria.Collision._cacheForConveyorBelts") == 0)
+            return &sec->fields[i].value;
+    }
+    return NULL;
+}
+
+static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Collision.StepConveyorBelt Collision.cs:2823 for a Player. The
+     * Hitbox.Inflate result is discarded. GetEntityEdgeTiles left=false,
+     * right=false fills the cache (Collision.cs:2782). */
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t num5;
+    int32_t num6;
+    int32_t i;
+    int32_t n = 0;
+    int32_t acc = 0;
+    int32_t acc2 = 0;
+    int flag = 0;
+    int32_t bottom;
+    tr_ck_value_t *list;
+    float gd = p->grav_dir;
+
+    if (fabsf(p->gfx_off_y) > 2.0f || p->grap_count > 0 || p->pulley)
+        return TR_TICK_OK;
+    p->height -= 5;
+    p->position.y += 5.0f;
+    bottom = tr_f32_to_i32(p->position.y) + p->height;
+
+    num = tr_f32_to_i32(p->position.x);
+    num2 = tr_f32_to_i32(p->position.y);
+    num3 = tr_f32_to_i32(p->position.x + (float)p->width);
+    num4 = tr_f32_to_i32(p->position.y + (float)p->height);
+    if (num % 16 == 0)
+        num--;
+    if (num2 % 16 == 0)
+        num2--;
+    if (num3 % 16 == 0)
+        num3++;
+    if (num4 % 16 == 0)
+        num4++;
+    num5 = num3 / 16 - num / 16;
+    num6 = num4 / 16 - num2 / 16;
+    num /= 16;
+    num2 /= 16;
+    for (i = num; i <= num + num5; i++) {
+        if (n + 2 > TR_PUF_EDGE_CAP)
+            return fail_line(sim, "GetEntityEdgeTiles overflow Collision.cs:2782");
+        memset(&g_conveyor_pts[n], 0, sizeof(g_conveyor_pts[n]));
+        g_conveyor_pts[n].kind = TR_CK_KIND_POINT;
+        g_conveyor_pts[n].u.point.x = i;
+        g_conveyor_pts[n].u.point.y = num2;
+        n++;
+        memset(&g_conveyor_pts[n], 0, sizeof(g_conveyor_pts[n]));
+        g_conveyor_pts[n].kind = TR_CK_KIND_POINT;
+        g_conveyor_pts[n].u.point.x = i;
+        g_conveyor_pts[n].u.point.y = num2 + num6;
+        n++;
+    }
+    list = conveyor_list(sim);
+    if (!list || (list->kind != TR_CK_KIND_LIST && list->kind != TR_CK_KIND_ARRAY))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "missing Collision._cacheForConveyorBelts");
+    list->n = n;
+    list->u.seq.items = g_conveyor_pts;
+    sim->world.collision_cache_for_conveyor_belts = n;
+
+    for (i = 0; i < n; i++) {
+        int32_t tx = g_conveyor_pts[i].u.point.x;
+        int32_t ty = g_conveyor_pts[i].u.point.y;
+        int32_t type;
+        int32_t dir;
+        int32_t num5d;
+        int s;
+        tr_vec2_t ls;
+        tr_vec2_t ls2;
+        tr_vec2_t le;
+        tr_vec2_t le2;
+        float px;
+        float py;
+        float w;
+        float h;
+        if (!tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x, sim->world.max_tiles_y)
+            || (p->on_track && ty < bottom))
+            continue;
+        if (!t_active(sim, tx, ty) || !t_nactive(sim, tx, ty))
+            continue;
+        type = t_type(sim, tx, ty);
+        dir = tr_tile_sets_conveyor_direction(type);
+        if (dir == 0)
+            continue;
+        ls.x = ls2.x = (float)(tx * 16);
+        le.x = le2.x = (float)(tx * 16 + 16);
+        s = t_slope(sim, tx, ty);
+        switch (s) {
+        case 1:
+            ls2.y = (float)(ty * 16);
+            le2.y = le.y = ls.y = (float)(ty * 16 + 16);
+            break;
+        case 2:
+            le2.y = (float)(ty * 16);
+            ls2.y = le.y = ls.y = (float)(ty * 16 + 16);
+            break;
+        case 3:
+            le.y = ls2.y = le2.y = (float)(ty * 16);
+            ls.y = (float)(ty * 16 + 16);
+            break;
+        case 4:
+            ls.y = ls2.y = le2.y = (float)(ty * 16);
+            le.y = (float)(ty * 16 + 16);
+            break;
+        default:
+            if (t_half(sim, tx, ty))
+                ls2.y = le2.y = (float)(ty * 16 + 8);
+            else
+                ls2.y = le2.y = (float)(ty * 16);
+            ls.y = le.y = (float)(ty * 16 + 16);
+            break;
+        }
+        px = p->position.x - 0.0001f;
+        py = p->position.y - 0.0001f;
+        w = (float)p->width + 0.0001f * 2.0f;
+        h = (float)p->height + 0.0001f * 2.0f;
+        num5d = 0;
+        if (!tr_tile_sets_platforms(type) && aabb_line2(px, py, w, h, ls, le))
+            num5d--;
+        if (aabb_line2(px, py, w, h, ls2, le2))
+            num5d++;
+        if (num5d != 0) {
+            flag = 1;
+            acc += dir * num5d * (int32_t)gd;
+            if (left_slope(s))
+                acc2 += (int32_t)gd * -dir;
+            if (right_slope(s))
+                acc2 -= (int32_t)gd * -dir;
+        }
+    }
+    p->height += 5;
+    p->position.y -= 5.0f;
+    if (flag && acc != 0)
+        return fail_line(sim, "StepConveyorBelt push Collision.cs:2914");
+    return TR_TICK_OK;
+}
+
+static int update_touching_and_bounce(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                      int32_t i, int falling)
+{
+    int rc;
+    tr_ck_value_t *touched;
+    int32_t k;
+    rc = tr_tick_player_update_touching_tiles(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* TryBouncingBlocks Player.cs:28661. */
+    if (!p->wet && !p->shimmering && (p->velocity.y >= 5.0f || p->velocity.y <= -5.0f)) {
+        touched = ck_field(ck_player(sim, i), "TouchedTiles");
+        if (touched && touched->kind == TR_CK_KIND_LIST) {
+            for (k = 0; k < touched->n; k++) {
+                int32_t tx = touched->u.seq.items[k].u.point.x;
+                int32_t ty = touched->u.seq.items[k].u.point.y;
+                int32_t type = t_type(sim, tx, ty);
+                if (t_active(sim, tx, ty) && t_nactive(sim, tx, ty)
+                    && type >= 0 && type < 699 && sim->world.tile_bouncy[type])
+                    return fail_line(sim, "TryBouncingBlocks bounce Player.cs:28679");
+            }
+        }
+    }
+    (void)falling;
+    /* TryLandingOnDetonator Player.cs:28649. */
+    if (p->who_am_i == sim->world.my_player && p->velocity.y >= 3.0f) {
+        int32_t tx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
+        int32_t ty = tr_f32_to_i32((p->position.y + (float)p->height + 0.01f) / 16.0f);
+        if (t_active(sim, tx, ty) && t_type(sim, tx, ty) == 411
+            && t_frame_y(sim, tx, ty) == 0 && t_frame_x(sim, tx, ty) < 36)
+            return fail_line(sim, "TryLandingOnDetonator Wiring.HitSwitch Player.cs:28654");
+    }
+    return TR_TICK_OK;
+}
+
+static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_through,
+                         int ignore_plats)
+{
+    /* Player.DryCollision Player.cs:19614. */
+    int32_t num = p->on_track ? (p->height - 10) : p->height;
+    tr_vec2_t vel;
+    float len = sqrtf(p->velocity.x * p->velocity.x + p->velocity.y * p->velocity.y);
+    if (len > 16.0f)
+        return fail_line(sim, "DryCollision fast substeps Player.cs:19617");
+    vel = tr_tick_tile_collision(sim, v2(p->position.x, p->position.y),
+                                 v2(p->velocity.x, p->velocity.y), p->width, num,
+                                 fall_through, ignore_plats, tr_f32_to_i32(p->grav_dir));
+    p->velocity.x = vel.x;
+    p->velocity.y = vel.y;
+    if (sim->world.collision_up && p->grav_dir == 1.0f)
+        p->jump = 0;
+    if (p->water_walk || p->water_walk2)
+        return fail_line(sim, "DryCollision WaterCollision waterWalk Player.cs:19684");
+    p->position.x += p->velocity.x;
+    p->position.y += p->velocity.y;
+    return TR_TICK_OK;
+}
+
+static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
+{
+    /* Main.dust[6000], the slot a culled Dust.NewDust returns. */
+    tr_ck_section_t *sec;
+    int32_t k;
+    if (!sim->ck)
+        return NULL;
+    sec = &sim->ck->bin_section[3];
+    for (k = 0; k < sec->field_count; k++) {
+        if (sec->fields[k].name && strcmp(sec->fields[k].name, "Main.dust") == 0) {
+            tr_ck_value_t *arr = &sec->fields[k].value;
+            if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001
+                || arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
+                return NULL;
+            return &arr->u.seq.items[6000];
+        }
+    }
+    return NULL;
+}
+
+static float *dd_f32(tr_ck_value_t *d, const char *name)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    return (f && f->kind == TR_CK_KIND_F32) ? &f->u.f32 : NULL;
+}
+
+static tr_ck_value_t *dd_vec2(tr_ck_value_t *d, const char *name)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    return (f && f->kind == TR_CK_KIND_VEC2) ? f : NULL;
+}
+
+static void dd_bool(tr_ck_value_t *d, const char *name, int v)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = v ? 1 : 0;
+}
+
+static void dd_i32(tr_ck_value_t *d, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
+                           int32_t type)
+{
+    /* Player.MakeFloorDust Player.cs:19864, walk-dust arm. Dust.NewDust is
+     * culled off screen (Dust.cs:161) and the caller writes Main.dust[6000]. */
+    int32_t num2 = falling ? 20 : 1;
+    int32_t k;
+    tr_ck_value_t *d = dust_dummy(sim);
+    float *scale = d ? dd_f32(d, "scale") : NULL;
+    tr_ck_value_t *vel = d ? dd_vec2(d, "velocity") : NULL;
+    tr_ck_value_t *pos = d ? dd_vec2(d, "position") : NULL;
+    if (!scale || !vel || !pos)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] missing for MakeFloorDust Player.cs:20006");
+    if (falling && type == 666)
+        return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
+    for (k = 0; k < num2; k++) {
+        int flag2 = 1;
+        int32_t num3 = 76;
+        float num5;
+        if (type == 666)
+            return fail_line(sim, "MakeFloorDust 666 paint Player.cs:19903");
+        if (type == 53) num3 = 32;
+        if (type == 189) num3 = 16;
+        if (type == 0) num3 = 0;
+        if (type == 123) num3 = 53;
+        if (type == 57) num3 = 36;
+        if (type == 112) num3 = 14;
+        if (type == 234) num3 = 122;
+        if (type == 116) num3 = 51;
+        if (type == 196) num3 = 108;
+        if (type == 193) num3 = 4;
+        if (type == 195 || type == 199) num3 = 5;
+        if (type == 197) num3 = 4;
+        if (type == 229) num3 = 153;
+        if (type == 371) num3 = 243;
+        if (type == 460) num3 = 108;
+        if (type == 25) num3 = 37;
+        if (num3 == 32 && tr_rng_next_max(&sim->main_rand, 2, 19957u) == 0)
+            flag2 = 0;
+        if (num3 == 14 && tr_rng_next_max(&sim->main_rand, 2, 19960u) == 0)
+            flag2 = 0;
+        if (num3 == 51 && tr_rng_next_max(&sim->main_rand, 2, 19963u) == 0)
+            flag2 = 0;
+        if (num3 == 36 && tr_rng_next_max(&sim->main_rand, 2, 19966u) == 0)
+            flag2 = 0;
+        if (num3 == 0 && tr_rng_next_max(&sim->main_rand, 3, 19969u) != 0)
+            flag2 = 0;
+        if (num3 == 53 && tr_rng_next_max(&sim->main_rand, 3, 19973u) != 0)
+            flag2 = 0;
+        if (!falling) {
+            float num4 = fabsf(p->velocity.x) / 3.0f;
+            if ((float)tr_rng_next_max(&sim->main_rand, 100, 19990u) > num4 * 100.0f)
+                flag2 = 0;
+        }
+        if (!flag2)
+            continue;
+        num5 = p->velocity.x;
+        if (num5 > 6.0f)
+            num5 = 6.0f;
+        if (num5 < -6.0f)
+            num5 = -6.0f;
+        if (!(p->velocity.x != 0.0f || falling))
+            continue;
+        if (!sim->world.game_menu && !sim->world.game_paused && sim->world.net_mode != 2
+            && dust_rect_intersects(tr_f32_to_i32(p->position.x),
+                                    tr_f32_to_i32(p->position.y + (float)p->height - 2.0f),
+                                    10, 10,
+                                    tr_f32_to_i32(sim->world.screen_position.x
+                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
+                                    tr_f32_to_i32(sim->world.screen_position.y
+                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
+                                    sim->world.screen_width
+                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2,
+                                    sim->world.screen_height
+                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2))
+            return fail_line(sim, "MakeFloorDust on-screen Dust.NewDust Player.cs:20006");
+        if (p->grav_dir == -1.0f)
+            pos->u.vec2.y -= (float)(p->height + 4);
+        if (num3 == 76) {
+            *scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20012u) * 0.1f;
+            dd_bool(d, "noLight", 1);
+        }
+        if (num3 == 16 || num3 == 108 || num3 == 153)
+            *scale += (float)tr_rng_next_max(&sim->main_rand, 6, 20017u) * 0.1f;
+        if (num3 == 37) {
+            *scale += 0.25f;
+            dd_i32(d, "alpha", 50);
+        }
+        if (num3 == 5)
+            *scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
+        dd_bool(d, "noGravity", 1);
+        if (num3 == 322)
+            return fail_line(sim, "MakeFloorDust 322 Player.cs:20028");
+        if (num2 > 1) {
+            vel->u.vec2.x *= 1.2f;
+            vel->u.vec2.y *= 0.8f;
+            vel->u.vec2.y -= 1.0f;
+            vel->u.vec2.x *= 0.8f;
+            vel->u.vec2.y *= 0.8f;
+            *scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20043u) * 0.1f;
+            vel->u.vec2.x = (pos->u.vec2.x - (p->position.x + (float)(p->width / 2))) * 0.2f;
+            if (vel->u.vec2.y > 0.0f)
+                vel->u.vec2.y *= -1.0f;
+            vel->u.vec2.x += num5 * 0.3f;
+        } else {
+            vel->u.vec2.x *= 0.2f;
+            vel->u.vec2.y *= 0.2f;
+        }
+        pos->u.vec2.x -= num5 * 1.0f;
+        if (p->grav_dir == -1.0f)
+            vel->u.vec2.y *= -1.0f;
+    }
+    return TR_TICK_OK;
+}
+
+static int floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling)
+{
+    /* Player.FloorVisuals Player.cs:19792. */
+    int32_t num = tr_f32_to_i32((p->position.x + (float)(p->width / 2)) / 16.0f);
+    int32_t num2 = tr_f32_to_i32((p->position.y + (float)p->height) / 16.0f);
+    int32_t fx = -1;
+    int32_t num3 = -1;
+    if (p->grav_dir == -1.0f)
+        num2 = tr_f32_to_i32(p->position.y - 0.1f) / 16;
+    /* GetFloorTile Player.cs:19840. */
+    if (t_nactive(sim, num, num2) && m_solid(sim, t_type(sim, num, num2)))
+        fx = num;
+    else if (t_nactive(sim, num - 1, num2) && m_solid(sim, t_type(sim, num - 1, num2)))
+        fx = num - 1;
+    else if (t_nactive(sim, num + 1, num2) && m_solid(sim, t_type(sim, num + 1, num2)))
+        fx = num + 1;
+    if (fx >= 0)
+        num3 = t_type(sim, fx, num2);
+    if (num3 <= -1) {
+        p->slippy = 0;
+        p->slippy2 = 0;
+        p->sticky = 0;
+        p->powerrun = 0;
+        p->running_on_sand = 0;
+        return TR_TICK_OK;
+    }
+    p->sticky = num3 == 229;
+    p->slippy = tr_tile_sets_ice_skate_slippery(num3) ? 1 : 0;
+    p->slippy2 = num3 == 197;
+    p->powerrun = num3 == 198;
+    p->running_on_sand = (tr_tile_sets_conversion_sand(num3)
+                          || tr_tile_sets_conversion_sandstone(num3)
+                          || tr_tile_sets_conversion_hardened_sand(num3)) ? 1 : 0;
+    if (num3 == 666 && p->who_am_i == sim->world.my_player)
+        return fail_line(sim, "FloorVisuals AddBuff 120 Player.cs:19815");
+    if (t_slope(sim, num - 1, num2) != 0 || t_slope(sim, num, num2) != 0
+        || t_slope(sim, num + 1, num2) != 0)
+        num3 = -1;
+    if (!p->wet) {
+        /* MakeFloorDust Player.cs:19864. */
+        if (num3 == 659 || num3 == 667)
+            return fail_line(sim, "MakeFloorDust shimmer block Player.cs:19866");
+        if (num3 != 147 && num3 != 25 && num3 != 53 && num3 != 189 && num3 != 0
+            && num3 != 123 && num3 != 57 && num3 != 112 && num3 != 116 && num3 != 196
+            && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
+            && num3 != 234 && num3 != 371 && num3 != 460 && num3 != 666)
+            return TR_TICK_OK;
+        return make_floor_dust(sim, p, falling, num3);
+    }
+    return TR_TICK_OK;
+}
+
+static int borders_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.BordersMovement Player.cs:20060. */
+    if (p->position.x < sim->world.left_world + 640.0f + 16.0f) {
+        sim->world.camera_x = 0.0f;
+        p->position.x = sim->world.left_world + 640.0f + 16.0f;
+        p->velocity.x = 0.0f;
+    }
+    if (p->position.x + (float)p->width > sim->world.right_world - 640.0f - 32.0f) {
+        sim->world.camera_x = 0.0f;
+        p->position.x = sim->world.right_world - 640.0f - 32.0f - (float)p->width;
+        p->velocity.x = 0.0f;
+    }
+    if (p->position.y < sim->world.top_world + 640.0f + 16.0f)
+        return fail_line(sim, "BordersMovement top Player.cs:20073");
+    if (p->position.y > sim->world.bottom_world - 640.0f - 32.0f - (float)p->height) {
+        p->position.y = sim->world.bottom_world - 640.0f - 32.0f - (float)p->height;
+        p->velocity.y = 0.0f;
+    }
+    return TR_TICK_OK;
+}
+
+static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.PlayerFrame Player.cs:29529. Vanity/armor sets fail closed. */
+    const tr_tick_item_t *it = held_item(p);
+    int rc;
+    int flag3;
+    int flag4;
+    int32_t lh = p->leg_frame.h;
+    int32_t bh = p->body_frame.h;
+
+    if (p->swim_time > 0) {
+        p->swim_time--;
+        if (!p->wet)
+            p->swim_time = 0;
+    }
+    p->head = p->armor_head_slot[0];
+    p->body = p->armor_body_slot[1];
+    p->legs = p->armor_leg_slot[2];
+    if (p->armor_head_slot[10] >= 0)
+        p->head = p->armor_head_slot[10];
+    if (p->armor_body_slot[11] >= 0)
+        p->body = p->armor_body_slot[11];
+    if (p->armor_leg_slot[12] >= 0)
+        p->legs = p->armor_leg_slot[12];
+    if (!p->dead) {
+        rc = tr_tick_player_update_visible_accessories(sim, p->who_am_i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    p->wears_robe = 0;
+    if (p->head > 0 || p->body > 0 || p->legs > 0)
+        return fail_line(sim, "PlayerFrame armor SetMatch/visuals Player.cs:29548");
+    if (p->were_wolf || p->force_werewolf || p->merman || p->force_merman)
+        return fail_line(sim, "PlayerFrame werewolf/merman Player.cs:29634");
+    if (p->legs == 67 || p->legs == 140)
+        p->shoe = 0;
+    p->social_shadow_rocket_boots = 0;
+    p->social_ignore_light = 0;
+    p->social_ghost = 0;
+    p->armor_effect_draw_shadow = 0;
+    p->armor_effect_draw_shadow_subtle = 0;
+    p->armor_effect_draw_outlines = 0;
+    p->armor_effect_draw_shadow_lokis = 0;
+    p->armor_effect_draw_shadow_basilisk = 0;
+    p->armor_effect_draw_outlines_forbidden = 0;
+    p->armor_effect_draw_shadow_eoc_shield = 0;
+    if (!p->is_display_doll_or_inanimate) {
+        /* SetArmorEffectVisuals Player.cs:30551: armor sets and buffs. */
+        if (p->head > 0 || p->body > 0 || p->legs > 0)
+            return fail_line(sim, "SetArmorEffectVisuals Player.cs:30551");
+    }
+    /* hermesStepSound (unbound class) Player.cs:29690. */
+    {
+        tr_ck_value_t *hs = ck_field(ck_player(sim, p->who_am_i), "hermesStepSound");
+        tr_ck_value_t *ic = ck_field(hs, "IntendedCooldown");
+        if (ic && ic->kind == TR_CK_KIND_I32)
+            ic->u.i32 = 9;
+    }
+    if (p->webbed || p->frozen || p->stoned
+        || (sim->world.game_paused && !sim->world.game_menu))
+        return TR_TICK_OK;
+    p->drawing_football = 0;
+    if (p->has_football)
+        return fail_line(sim, "ShouldDrawFootball Player.cs:29866");
+    /* Item.GetDrawHitbox has no state writes. CanVisuallyHoldItem. */
+    flag3 = it->hold_style != 4 || !p->pulley;
+    flag4 = it->use_style != 14;
+    if (p->mount.active)
+        return fail_line(sim, "PlayerFrame mount Player.cs:29875");
+    if (p->legs != 140) {
+        if (p->swim_time > 0) {
+            p->leg_frame_counter += 2.0;
+            while (p->leg_frame_counter > 8.0) {
+                p->leg_frame_counter -= 8.0;
+                p->leg_frame.y += lh;
+            }
+            if (p->leg_frame.y < lh * 7)
+                p->leg_frame.y = lh * 19;
+            else if (p->leg_frame.y > lh * 19)
+                p->leg_frame.y = lh * 7;
+        } else if (p->velocity.y != 0.0f || p->grappling[0] > -1) {
+            p->leg_frame_counter = 0.0;
+            p->leg_frame.y = lh * 5;
+            if (p->wings == 22 || p->wings == 28 || p->wings == 45)
+                return fail_line(sim, "PlayerFrame always-animated wings Player.cs:29943");
+        } else if (p->velocity.x != 0.0f) {
+            if ((p->slippy || p->slippy2 || p->wind_pushed) && !p->control_left
+                && !p->control_right) {
+                p->leg_frame_counter = 0.0;
+                p->leg_frame.y = 0;
+            } else {
+                p->leg_frame_counter += (double)fabsf(p->velocity.x) * 1.3;
+                while (p->leg_frame_counter > 8.0) {
+                    p->leg_frame_counter -= 8.0;
+                    p->leg_frame.y += lh;
+                }
+                if (p->leg_frame.y < lh * 7)
+                    p->leg_frame.y = lh * 19;
+                else if (p->leg_frame.y > lh * 19)
+                    p->leg_frame.y = lh * 7;
+            }
+        } else {
+            p->leg_frame_counter = 0.0;
+            p->leg_frame.y = 0;
+        }
+    }
+    if (p->carpet_frame >= 0) {
+        p->leg_frame_counter = 0.0;
+        p->leg_frame.y = 0;
+    }
+    if (sand_storm(p)) {
+        return fail_line(sim, "PlayerFrame sandStorm Player.cs:29978");
+    } else if (p->item_animation > 0 && it->use_style != 10 && flag4) {
+        int32_t us = it->use_style;
+        double ia = (double)p->item_animation;
+        double im = (double)p->item_animation_max;
+        if (us == 1 || it->type == 0) {
+            if (ia < im * 0.333)
+                p->body_frame.y = bh * 3;
+            else if (ia < im * 0.666)
+                p->body_frame.y = bh * 2;
+            else
+                p->body_frame.y = bh;
+        } else if (us == 7) {
+            p->body_frame.y = ia > im * 0.5 ? bh * 3 : bh * 2;
+        } else if (us == 2) {
+            p->body_frame.y = bh * 3;
+        } else if (us == 11) {
+            if (ia > im * 0.5)
+                p->body_frame.y = bh * 4;
+            else if (ia > im * 0.15)
+                p->body_frame.y = bh * 3;
+            else
+                p->body_frame.y = bh * 2;
+        } else if (us == 9) {
+            p->body_frame.y = 0;
+        } else if (us == 6) {
+            float num19 = 1.0f - (float)p->item_animation / (float)p->item_animation_max;
+            num19 *= 6.0f;
+            if (num19 > 1.0f)
+                num19 = 1.0f;
+            p->body_frame.y = num19 >= 0.5f ? bh * 3 : bh * 2;
+        } else if (us == 3) {
+            p->body_frame.y = bh * 3;
+        } else if (us == 4) {
+            p->body_frame.y = bh * 2;
+        } else if (us == 8) {
+            p->body_frame.y = 0;
+        } else if (us == 12) {
+            p->body_frame.y = bh * 3;
+        } else if (us == 13) {
+            if (ia < im * 0.333)
+                p->body_frame.y = bh * 3;
+            else if (ia < im * 0.666)
+                p->body_frame.y = bh * 2;
+            else
+                p->body_frame.y = bh;
+        } else if (us == 5) {
+            if (it->type == 281 || it->type == 986) {
+                p->body_frame.y = bh * 2;
+            } else {
+                float num20 = p->item_rotation * (float)p->direction;
+                p->body_frame.y = bh * 3;
+                if ((double)num20 < -0.75) {
+                    p->body_frame.y = bh * 2;
+                    if (p->grav_dir == -1.0f)
+                        p->body_frame.y = bh * 4;
+                }
+                if ((double)num20 > 0.6) {
+                    p->body_frame.y = bh * 4;
+                    if (p->grav_dir == -1.0f)
+                        p->body_frame.y = bh * 2;
+                }
+            }
+        }
+    } else if (p->pulley) {
+        p->body_frame.y = p->pulley_dir == 2 ? bh : bh * 2;
+    } else if (flag3 && it->hold_style == 1) {
+        return fail_line(sim, "PlayerFrame holdStyle 1 Player.cs:30086");
+    } else if (flag3 && it->hold_style == 2 && (!p->wet || !it->no_wet)) {
+        p->body_frame.y = bh * 2;
+    } else if (flag3 && it->hold_style == 3) {
+        p->body_frame.y = bh * 3;
+    } else if (flag3 && it->hold_style == 5) {
+        p->body_frame.y = bh * 3;
+    } else if (flag3 && it->hold_style == 7) {
+        p->body_frame.y = bh * 11;
+    } else if (flag3 && it->hold_style == 4 && p->velocity.y == 0.0f && p->grav_dir == 1.0f) {
+        p->body_frame.y = 0;
+    } else if (p->shield_raised) {
+        p->body_frame.y = bh * 10;
+    } else if (p->grappling[0] >= 0) {
+        return fail_line(sim, "PlayerFrame grappling Player.cs:30113");
+    } else if (p->wet && p->can_float_in_water && !p->control_down) {
+        p->body_frame.y = bh * 10;
+    } else if (p->swim_time > 0) {
+        if (p->swim_time > 20)
+            p->body_frame.y = 0;
+        else if (p->swim_time > 10)
+            p->body_frame.y = bh * 5;
+        else
+            p->body_frame.y = 0;
+    } else if (p->velocity.y != 0.0f) {
+        if (p->sliding)
+            p->body_frame.y = bh * 3;
+        else if (sand_storm(p) || p->carpet_frame >= 0)
+            p->body_frame.y = bh * 6;
+        else if (p->eoc_dash > 0)
+            p->body_frame.y = bh * 6;
+        else if (p->wings > 0) {
+            if (p->wings == 22 || p->wings == 28 || p->wings == 45)
+                p->body_frame.y = 0;
+            else if (p->velocity.y > 0.0f)
+                p->body_frame.y = p->control_jump ? bh * 6 : bh * 5;
+            else
+                p->body_frame.y = bh * 6;
+        } else {
+            p->body_frame.y = bh * 5;
+        }
+        p->body_frame_counter = 0.0;
+    } else if (p->velocity.x != 0.0f) {
+        if (p->legs == 140)
+            return fail_line(sim, "PlayerFrame legs 140 Player.cs:30190");
+        p->body_frame_counter += (double)fabsf(p->velocity.x) * 1.5;
+        p->body_frame.y = p->leg_frame.y;
+    } else {
+        p->body_frame_counter = 0.0;
+        p->body_frame.y = 0;
+    }
+    if (p->legs == 217 && (p->sitting.is_sitting || p->sleeping.is_sleeping)) {
+        p->leg_frame_counter = 0.0;
+        p->leg_frame.y = lh * 5;
+    }
+    return TR_TICK_OK;
+}
+
+static void ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
+{
+    tr_ck_value_t *f = ck_field(obj, name);
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x = x;
+        f->u.vec2.y = y;
+    }
+}
+
+static void ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_field(obj, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static void ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
+{
+    tr_ck_value_t *f = ck_field(obj, name);
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = v;
+}
+
+static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.UpdateAdvancedShadows Player.cs:3009. _advancedShadows[] is an
+     * unbound EntityShadowInfo array on the checkpoint tree. */
+    tr_ck_value_t *arr;
+    p->available_advanced_shadows_count++;
+    if (p->available_advanced_shadows_count > 60)
+        p->available_advanced_shadows_count = 60;
+    if (++p->last_added_avanced_shadow >= 60)
+        p->last_added_avanced_shadow = 0;
+    arr = ck_field(ck_player(sim, p->who_am_i), "_advancedShadows");
+    if (arr && arr->kind == TR_CK_KIND_ARRAY && arr->u.seq.items
+        && p->last_added_avanced_shadow < arr->n) {
+        /* EntityShadowInfo.CopyPlayer EntityShadowInfo.cs:19. */
+        tr_ck_value_t *e = &arr->u.seq.items[p->last_added_avanced_shadow];
+        ck_set_vec2(e, "Position", p->position.x, p->position.y);
+        ck_set_f32(e, "Rotation", p->full_rotation);
+        ck_set_vec2(e, "Origin", p->full_rotation_origin.x, p->full_rotation_origin.y);
+        ck_set_i32(e, "Direction", p->direction);
+        ck_set_i32(e, "GravityDirection", tr_f32_to_i32(p->grav_dir));
+        if (p->body_frame.h != 0)
+            ck_set_i32(e, "BodyFrameIndex", p->body_frame.y / p->body_frame.h);
+    }
+}
+
+/* ---- the composed tail --------------------------------------------------- */
+
+static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
+                             int *done)
+{
+    int rc;
+    /* Player.cs:20517 UpdateMinionTarget (inside the myPlayer block). */
+    if (i == sim->world.my_player) {
+        rc = tr_tick_player_update_minion_target(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->ghost)
+        return fail_line(sim, "Player.Ghost Player.cs:20520");
+    if (p->dead) {
+        /* Player.cs:20524. UpdateDead, ResetProjectileCaches (9973),
+         * UpdateProjectileCaches, return. */
+        rc = tr_tick_player_update_dead(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->highest_storm_tiger_gem_original_damage = 0;
+        p->highest_abigail_counter_original_damage = 0;
+        memset(p->owned_projectile_counts, 0, sizeof(p->owned_projectile_counts));
+        rc = tr_tick_player_update_projectile_caches(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *done = 1;
+        return TR_TICK_OK;
+    }
+    /* TrySpawningFaelings Player.cs:14384. */
+    if (!p->was_in_shimmer_zone && zone_shimmer(p) && sim->world.net_mode != 1)
+        return fail_line(sim, "NPC.SpawnFaelings Player.cs:14386");
+    p->was_in_shimmer_zone = zone_shimmer(p) ? 1 : 0;
+    if (i == sim->world.my_player && p->has_lucy_the_axe)
+        return fail_line(sim, "LucyAxeMessage.TryPlayingIdleMessage Player.cs:20533");
+    /* Mount.FatigueRecovery Mount.cs:2312. */
+    if (p->velocity.y == 0.0f) {
+        if (p->mount.fatigue > 2.0f)
+            p->mount.fatigue -= 2.0f;
+        else
+            p->mount.fatigue = 0.0f;
+    }
+    /* Player.cs:20539. isControlledByFilm skips the local input block. */
+    if (i == sim->world.my_player && !p->is_controlled_by_film)
+        return fail_line(sim, "Player.Update local input block Player.cs:20539");
+    return TR_TICK_OK;
+}
+
+static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    int32_t tx;
+    int32_t ty;
+    const tr_tick_item_t *it;
+
+    /* Player.cs:21104-21171 fall damage and fallStart. */
+    rc = tr_player_fall(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs:21173. */
+    if (sim->world.net_mode != 1) {
+        /* NPC.BigMimicSummonCheck NPC.cs:58808 returns at once outside
+         * hardmode. */
+        if (p->chest == -1 && p->last_chest >= 0 && sim->world.hard_mode)
+            return fail_line(sim, "NPC.BigMimicSummonCheck Player.cs:21177");
+        if (p->last_chest != p->chest && p->chest >= 0)
+            return fail_line(sim, "Projectile.GasTrapCheck Player.cs:21183");
+        p->last_chest = p->chest;
+    }
+    if (p->mouse_interface)
+        p->delay_use_item = 1;
+    /* Player.cs:21193. */
+    tx = tr_f32_to_i32(((float)sim->world.mouse_x + sim->world.screen_position.x) / 16.0f);
+    ty = tr_f32_to_i32(((float)sim->world.mouse_y + sim->world.screen_position.y) / 16.0f);
+    if (p->grav_dir == -1.0f)
+        ty = tr_f32_to_i32((sim->world.screen_position.y + (float)sim->world.screen_height
+                            - (float)sim->world.mouse_y) / 16.0f);
+    if (tx >= sim->world.max_tiles_x - 5)
+        tx = sim->world.max_tiles_x - 5;
+    if (ty >= sim->world.max_tiles_y - 5)
+        ty = sim->world.max_tiles_y - 5;
+    if (tx < 5)
+        tx = 5;
+    if (ty < 5)
+        ty = 5;
+    it = held_item(p);
+    if (it->axe > 0 && !t_active(sim, tx, ty) && it->create_wall <= 0
+        && (it->hammer <= 0 || it->axe != 0)) {
+        if (t_active(sim, tx - 1, ty) && t_type(sim, tx - 1, ty) == 323) {
+            if (t_frame_y(sim, tx - 1, ty) > 4)
+                tx--;
+        } else if (t_active(sim, tx + 1, ty) && t_type(sim, tx + 1, ty) == 323
+                   && t_frame_y(sim, tx + 1, ty) < -4) {
+            tx++;
+        }
+    }
+    sim->world.player_tile_target_x = tx;
+    sim->world.player_tile_target_y = ty;
+    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209. The list is
+     * cleared; Main.CurrentFrameFlags is unbound and false on the tape. */
+    if (i == sim->world.my_player) {
+        tr_ck_value_t *lst = ck_field(ck_player(sim, i), "_projectilesToInteractWith");
+        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY))
+            lst->n = 0;
+    }
+    /* SmartCursorLookup needs Main.instance.IsActive, false on the
+     * dedicated tape. Player.cs:21233. */
+    return TR_TICK_OK;
+}
+
+static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    int32_t k;
+
+    rc = tr_tick_player_update_immunity(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs:21244. */
+    if (p->petal_timer > 0)
+        p->petal_timer--;
+    if (p->shadow_dodge_timer > 0)
+        p->shadow_dodge_timer--;
+    if (p->bone_glove_timer > 0)
+        p->bone_glove_timer--;
+    if (p->crystal_leaf_cooldown > 0)
+        p->crystal_leaf_cooldown--;
+    if (p->jump > 0 || p->velocity.y != 0.0f) {
+        /* ResetFloorFlags Player.cs:19827. */
+        p->slippy = 0;
+        p->slippy2 = 0;
+        p->sticky = 0;
+        p->powerrun = 0;
+        p->running_on_sand = 0;
+    }
+    /* Player.cs:21262. PotionDelayModifier is an unbound StatModifier;
+     * pStone changes it and fails closed below. */
+    p->potion_delay_time = sim->world.item_potion_delay;
+    p->restoration_delay_time = sim->world.item_restoration_delay;
+    p->mushroom_delay_time = sim->world.item_mushroom_delay;
+    if (p->p_stone)
+        return fail_line(sim, "PotionDelayModifier pStone Player.cs:21272");
+    if (p->yoraiz0r_eye > 0)
+        return fail_line(sim, "Yoraiz0rEye Player.cs:21281");
+    rc = tr_tick_player_reset_effects(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_tick_player_update_dyes(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* CreativePowers.GodmodePower is off outside Journey. Player.cs:21285. */
+    /* IsStandingStillForSpecialEffects Player.cs:2292. */
+    if ((double)fabsf(p->velocity.x) < 0.05 && (double)fabsf(p->velocity.y) < 0.05
+        && p->item_animation == 0)
+        p->afk_counter++;
+    else
+        p->afk_counter = 0;
+    /* Player.cs:21303. */
+    if (p->who_am_i == sim->world.my_player) {
+        sim->world.music_box2 = -1;
+        /* SceneMetrics environment buffs. The flags are schema-skipped
+         * auto-properties; derive them from the bound _tileCounts that
+         * biomes.c exports (SceneMetrics.cs:132-360). Frame-dependent
+         * sources fail closed when any such tile is in range. */
+        {
+            const int32_t *tc = sim->world.scene_metrics.tile_counts;
+            int32_t grave;
+            if (tc[49] > 0 || tc[372] > 0 || tc[646] > 0 || tc[215] > 0
+                || tc[405] > 0 || tc[506] > 0 || tc[42] > 0
+                || sim->world.scene_metrics.has_banner)
+                return fail_line(sim, "SceneMetrics candle/campfire/lantern buffs Player.cs:21305");
+            grave = tc[85] - tc[27] / 2;
+            if (tc[27] > 0 && !(grave > 16)) {
+                rc = tr_player_add_buff(sim, p, 146, 2, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (!p->behind_back_wall && zone_sandstorm(p))
+            return fail_line(sim, "AddBuff 194 sandstorm Player.cs:21334");
+    }
+    for (k = 0; k < TR_PUF_BUFF_COUNT; k++)
+        p->buff_immune[k] = 0;
+    rc = tr_tick_player_update_projectile_caches(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_tick_player_update_buffs(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->kb_buff)
+        return fail_line(sim, "kbBuff allKB Player.cs:21347");
+    if (p->who_am_i == sim->world.my_player) {
+        if (!p->on_fire && !p->poisoned)
+            p->trap_debuff_source = 0;
+        /* UpdatePet / UpdatePetLight Player.cs:14699: miscEquips are empty
+         * on the tape loadout (buffType 0). */
+        p->is_operating_another_entity = p->owned_projectile_counts[1020] > 0;
+    }
+    return TR_TICK_OK;
+}
+
+static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    int32_t k;
+    int flag13;
+
+    flag13 = p->wet && !p->lava_wet && !p->mount.active;
+    if (p->mount.active)
+        return fail_line(sim, "IsConsideredASlimeMount Player.cs:21357");
+    if (p->acc_merman && flag13)
+        return fail_line(sim, "accMerman merman Player.cs:21358");
+    p->merman = 0;
+    if (!flag13 && p->force_werewolf)
+        p->force_merman = 0;
+    if (p->force_merman && flag13)
+        p->wings = 0;
+    p->acc_merman = 0;
+    p->hide_merman = 0;
+    p->force_merman = 0;
+    if (p->wolf_acc && !p->merman && !sim->world.day_time && !p->were_wolf)
+        return fail_line(sim, "wolfAcc AddBuff 28 Player.cs:21376");
+    p->wolf_acc = 0;
+    p->hide_wolf = 0;
+    p->force_werewolf = 0;
+    if (p->who_am_i == sim->world.my_player) {
+        for (k = 0; k < TR_PUF_MAX_BUFFS; k++) {
+            if (p->buff_type[k] > 0 && p->buff_time[k] <= 0)
+                tr_player_del_buff(p, k);
+        }
+    }
+    p->beetle_defense = 0;
+    p->beetle_offense = 0;
+    p->set_solar = 0;
+    p->head = p->armor_head_slot[0];
+    p->body = p->armor_body_slot[1];
+    p->legs = p->armor_leg_slot[2];
+    rc = tr_tick_player_reset_visible_accessories(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->mount_fishron_special_counter > 0.0f)
+        p->mount_fishron_special_counter -= 1.0f;
+    if (p->portal_physics_time > 0)
+        p->portal_physics_time--;
+    rc = tr_tick_player_update_equips(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Main.npcShop is an unbound property, 0 on the tape. Player.cs:21399. */
+    p->discount_available = p->discount_equipped;
+    if (p->p_stone)
+        return fail_line(sim, "AdjustRemainingPotionSickness Player.cs:21402");
+    /* UpdatePermanentBoosters Player.cs:10463. statDefense is unbound. */
+    if (p->used_gummy_worm)
+        p->fishing_skill += 3;
+    if (p->used_ambrosia) {
+        p->pick_speed -= 0.05f;
+        p->tile_speed += 0.05f;
+        p->wall_speed += 0.05f;
+    }
+    rc = update_luck(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* ShimmerUnstuckHelper.Update ShimmerUnstuckHelper.cs:19. */
+    {
+        tr_tick_shimmer_unstuck_helper_t *h = &p->shimmer_unstuck_helper;
+        int flag = !p->shimmering && !p->shimmer_wet;
+        if (flag)
+            h->indefinite_protection_active = 0;
+        if (h->time_left_unstuck > 0 && !flag) {
+            h->indefinite_protection_active = 1;
+            h->time_left_unstuck = 120;
+        }
+        if (!h->indefinite_protection_active && h->time_left_unstuck > 0) {
+            h->time_left_unstuck--;
+        }
+    }
+    /* UpdatePortableStoolUsage Player.cs:23794. */
+    if (p->portable_stool_info.has_a_stool && p->control_up && !p->grav_control
+        && !p->mount.active && p->velocity.x == 0.0f && p->velocity.y == 0.0f
+        && !p->pulley && p->grappling[0] == -1)
+        return fail_line(sim, "UpdatePortableStoolUsage CanFitSpace Player.cs:23797");
+    if (p->velocity.y == 0.0f || p->control_jump)
+        p->portal_physics_flag = 0;
+    if (held_item(p)->type == 3384 || p->portal_physics_flag)
+        p->portal_physics_time = 30;
+    p->gem_count++;
+    if (p->gem_count >= 10) {
+        p->gem = -1;
+        p->owned_large_gems.value = 0;
+        p->gem_count = 0;
+        for (k = 0; k <= 58; k++) {
+            tr_tick_item_t *inv = &p->inventory[k];
+            if (inv->type == 0 || inv->stack == 0) {
+                if (inv->type != 0 || inv->stack != 0)
+                    return fail_line(sim, "Item.TurnToAir gem scan Player.cs:21430");
+            }
+            if (inv->type >= 1522 && inv->type <= 1527)
+                return fail_line(sim, "large gem ownership Player.cs:21433");
+            if (inv->type == 3643)
+                return fail_line(sim, "large gem 3643 Player.cs:21438");
+        }
+    }
+    /* UpdateArmorLights Player.cs:25065: lights only. */
+    rc = tr_tick_player_update_armor_sets(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->shadow_dodge && !p->on_hit_dodge)
+        return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
+    if (p->max_turrets_old != p->max_turrets)
+        return fail_line(sim, "UpdateMaxTurrets Player.cs:21455");
+    if ((p->merman || p->force_merman) && flag13)
+        p->wings = 0;
+    if (p->invis) {
+        if (p->item_animation == 0 && p->aggro > -750)
+            p->aggro = -750;
+        else if (p->aggro > -250)
+            p->aggro = -250;
+    }
+    if (held_item(p)->type == 3106 || p->shroomite_stealth || p->set_vortex)
+        return fail_line(sim, "stealth arms Player.cs:21476");
+    p->stealth = 1.0f;
+    if (p->mana_sick)
+        return fail_line(sim, "manaSick magicDamage Player.cs:21612");
+    if (p->tile_speed > 3.0f)
+        p->tile_speed = 3.0f;
+    p->tile_speed = 1.0f / p->tile_speed;
+    if (p->wall_speed > 3.0f)
+        p->wall_speed = 3.0f;
+    p->wall_speed = 1.0f / p->wall_speed;
+    if (p->slow_ogre_spit) {
+        p->move_speed /= 3.0f;
+        if (p->velocity.y == 0.0f && fabsf(p->velocity.x) > 1.0f)
+            p->velocity.x /= 2.0f;
+    } else if (p->dazed) {
+        p->move_speed /= 3.0f;
+    } else if (p->slow) {
+        p->move_speed /= 2.0f;
+    } else if (p->chilled) {
+        p->move_speed *= 0.75f;
+    }
+    if (p->shield_raised) {
+        p->move_speed /= 3.0f;
+        if (p->velocity.y == 0.0f && fabsf(p->velocity.x) > 3.0f)
+            p->velocity.x /= 2.0f;
+    }
+    if (sim->world.dd2_event_ongoing)
+        return fail_line(sim, "DD2Event.FindArenaHitbox Player.cs:21660");
+    if ((double)p->pick_speed < 0.3)
+        p->pick_speed = 0.3f;
+    rc = tr_tick_player_update_life_regen(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->soul_drain = 0;
+    rc = tr_tick_player_update_mana_regen(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->mana_regen_count < 0)
+        p->mana_regen_count = 0;
+    if (p->stat_mana > p->stat_mana_max2)
+        p->stat_mana = p->stat_mana_max2;
+    p->run_acceleration *= p->move_speed;
+    p->max_run_speed *= p->move_speed;
+    rc = tr_tick_player_update_jump_height(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    for (k = 0; k < TR_PUF_MAX_BUFFS; k++) {
+        if (p->buff_type[k] > 0 && p->buff_time[k] > 0
+            && p->buff_type[k] < TR_PUF_BUFF_COUNT && p->buff_immune[p->buff_type[k]])
+            tr_player_del_buff(p, k);
+    }
+    if (p->withered_weapon)
+        return fail_line(sim, "witheredWeapon allDamage Player.cs:21703");
+    p->last_tile_range_x = sim->world.player_tile_range_x;
+    p->last_tile_range_y = sim->world.player_tile_range_y;
+    /* movementAbilitiesCache.PasteInto PlayerMovementAccsCache.cs:48. */
+    if (p->movement_abilities_cache.ready_to_paste)
+        return fail_line(sim, "movementAbilitiesCache.PasteInto Player.cs:21719");
+    rc = refresh_or_consume_jumps(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!p->carpet) {
+        p->can_carpet = 0;
+        p->carpet_frame = -1;
+    } else if (p->velocity.y == 0.0f || p->sliding) {
+        p->can_carpet = 1;
+        p->carpet_time = 0;
+        p->carpet_frame = -1;
+        p->carpet_frame_counter = 0.0f;
+    }
+    if (p->grav_dir == -1.0f)
+        p->can_carpet = 0;
+    return TR_TICK_OK;
+}
+
+static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    int flag21 = 0;
+    int took_pulley = 0;
+
+    /* Player.cs:21784-21788 ropeCount and FindPulley. */
+    rc = tr_player_rope_find_pulley(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs:21789-21792. */
+    if (p->is_petting_animal)
+        return fail_line(sim, "UpdatePettingAnimal Player.cs:21789");
+    rc = tr_player_update_sitting(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_player_update_state(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    eye_helper_update(sim, p);
+    /* Player.cs:21793-22088 pulley, grapCount, forcedGravity, pulley climb. */
+    rc = tr_player_rope_pulley(sim, i, &took_pulley);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (took_pulley)
+        return TR_TICK_OK;
+    if (!(p->grappling[0] == -1 && !p->tongued)) {
+        /* Player.cs:22768. */
+        tr_player_update_control_holds(sim, p);
+        return TR_TICK_OK;
+    }
+    if (p->mount.active)
+        return fail_line(sim, "Player.Update mounted movement Player.cs:22089");
+    /* Player.cs:22089. */
+    if (p->wings_logic > 0 && p->velocity.y != 0.0f && !p->merman)
+        tr_player_wing_air_logic_tweaks_p(sim, p);
+    if (p->empress_brooch)
+        p->run_acceleration *= 1.75f;
+    if (p->has_magiluminescence && p->velocity.y == 0.0f) {
+        p->run_acceleration *= 1.75f;
+        p->max_run_speed *= 1.15f;
+        p->acc_run_speed *= 1.15f;
+        p->run_slowdown *= 1.75f;
+    }
+    if (p->shadow_armor) {
+        p->run_acceleration *= 1.75f;
+        p->max_run_speed *= 1.15f;
+        p->acc_run_speed *= 1.15f;
+        p->run_slowdown *= 1.75f;
+    }
+    if (p->sticky) {
+        p->max_run_speed *= 0.25f;
+        p->run_acceleration *= 0.25f;
+        p->run_slowdown *= 2.0f;
+        if (p->velocity.x > p->max_run_speed)
+            p->velocity.x = p->max_run_speed;
+        if (p->velocity.x < 0.0f - p->max_run_speed)
+            p->velocity.x = 0.0f - p->max_run_speed;
+    } else if (p->powerrun) {
+        p->max_run_speed *= 3.5f;
+        p->run_acceleration *= 1.0f;
+        p->run_slowdown *= 2.0f;
+    } else if (p->running_on_sand && p->desert_boots) {
+        float num43 = 1.75f;
+        p->max_run_speed *= num43;
+        p->acc_run_speed *= num43;
+        p->run_acceleration *= num43;
+        p->run_slowdown *= num43;
+    } else if (p->slippy2) {
+        p->run_acceleration *= 0.6f;
+        p->run_slowdown = 0.0f;
+        if (p->ice_skate) {
+            p->run_acceleration *= 3.5f;
+            p->max_run_speed *= 1.25f;
+        }
+    } else if (p->slippy) {
+        p->run_acceleration *= 0.7f;
+        if (p->ice_skate) {
+            p->run_acceleration *= 3.5f;
+            p->max_run_speed *= 1.25f;
+        } else {
+            p->run_slowdown *= 0.1f;
+        }
+    }
+    rc = tr_player_extra_jump_horizontal_speeds(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->carpet_frame != -1) {
+        p->run_acceleration *= 1.25f;
+        p->max_run_speed *= 1.5f;
+    }
+    if (held_item(p)->type == 3106 && p->stealth < 1.0f) {
+        float num44 = p->max_run_speed / 2.0f * (1.0f - p->stealth);
+        p->max_run_speed -= num44;
+        p->acc_run_speed = p->max_run_speed;
+    }
+    rc = horizontal_movement(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs:22207. */
+    if (p->forced_gravity > 0) {
+        p->grav_dir = -1.0f;
+    } else if ((p->grav_control || p->grav_control2) && p->control_up && p->release_up) {
+        return fail_line(sim, "gravControl flip Player.cs:22212");
+    } else if (!p->grav_control && !p->grav_control2) {
+        p->grav_dir = 1.0f;
+    }
+    tr_player_update_control_holds(sim, p);
+    p->sand_storm_logic_enabled = 0;
+    rc = tr_tick_player_jump_movement(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->wings_logic == 0)
+        p->wing_time = 0.0f;
+    if (p->rocket_boots == 0)
+        p->rocket_time = 0;
+    if (p->jump == 0) {
+        rc = cancel_all_jump_visual_effects(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = tr_player_dash_movement(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = wallslide_movement(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = carpet_movement(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* DoubleJumpVisuals Player.cs:18269 -> ExtraJumpLoader.JumpVisuals. */
+    if (any_extra_jump_active(p))
+        return fail_line(sim, "ExtraJumpLoader.JumpVisuals Player.cs:18271");
+    if (p->wings_logic > 0)
+        p->sand_storm_logic_enabled = 0;
+    if (((p->grav_dir == 1.0f && p->velocity.y > 0.0f - sim->world.player_jump_speed)
+         || (p->grav_dir == -1.0f && p->velocity.y < sim->world.player_jump_speed))
+        && p->velocity.y != 0.0f)
+        p->can_rocket = 1;
+    if (((p->velocity.y == 0.0f || p->sliding) && p->release_jump)
+        || (p->auto_jump && p->just_jumped)) {
+        /* mount.ResetFlightTime Mount.cs:4005, inactive mount. */
+        p->mount.fly_time = 0;
+        p->wing_time = (float)p->wing_time_max;
+    }
+    if (p->wings_logic > 0 && p->control_jump && p->wing_time > 0.0f && p->jump == 0
+        && p->velocity.y != 0.0f)
+        flag21 = 1;
+    if ((p->wings_logic == 22 || p->wings_logic == 28 || p->wings_logic == 30
+         || p->wings_logic == 32 || p->wings_logic == 29 || p->wings_logic == 33
+         || p->wings_logic == 35 || p->wings_logic == 37 || p->wings_logic == 45)
+        && p->control_jump && trying_to_hover_down(p) && p->wing_time > 0.0f)
+        flag21 = 1;
+    if (p->frozen || p->webbed || p->stoned) {
+        p->velocity.y += p->gravity;
+        if (p->velocity.y > p->max_fall_speed)
+            p->velocity.y = p->max_fall_speed;
+        p->sand_storm_logic_enabled = 0;
+        return cancel_all_jump_visual_effects(sim, p);
+    }
+    /* ItemLoader.WingUpdate is false without mods. */
+    if (flag21) {
+        rc = tr_player_wing_air_visuals_p(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_player_wing_movement_p(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = tr_player_wing_frame_p(sim, p, flag21);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->wings_logic > 0 && p->rocket_boots != 0 && p->velocity.y != 0.0f
+        && p->rocket_time != 0)
+        return fail_line(sim, "rocket-wing time Player.cs:22340");
+    tr_player_wing_flap_sound_p(p, flag21);
+    if (p->velocity.y == 0.0f || p->sliding || (p->auto_jump && p->just_jumped))
+        p->rocket_time = p->rocket_time_max;
+    if (p->empress_brooch)
+        p->rocket_time = p->rocket_time_max;
+    if ((p->wing_time == 0.0f || p->wings_logic == 0) && p->rocket_boots != 0
+        && p->control_jump && p->rocket_delay == 0 && p->can_rocket && p->rocket_release
+        && !any_extra_jump_usable(p))
+        return fail_line(sim, "rocket boots Player.cs:22372");
+    if (p->rocket_sound_delay > 0)
+        p->rocket_sound_delay--;
+    if (p->rocket_delay2 > 0)
+        p->rocket_delay2--;
+    if (p->rocket_delay == 0)
+        p->rocket_frame = 0;
+    if (p->rocket_delay > 0)
+        return fail_line(sim, "RocketBootVisuals Player.cs:22405");
+    if (!flag21) {
+        if (p->slow_fall && !trying_to_hover_down(p)) {
+            if (trying_to_hover_up(p))
+                p->gravity = p->gravity / 10.0f * p->grav_dir;
+            else
+                p->gravity = p->gravity / 3.0f * p->grav_dir;
+            p->velocity.y += p->gravity;
+        } else if (p->wings_logic > 0 && p->control_jump && p->velocity.y > 0.0f) {
+            return fail_line(sim, "wing glide Player.cs:22471");
+        } else if (p->cart_ramp_time <= 0) {
+            p->velocity.y += p->gravity * p->grav_dir;
+        } else {
+            p->cart_ramp_time--;
+        }
+    }
+    /* Player.cs:22741. Mount type 5 fails closed above. */
+    if (p->grav_dir == 1.0f) {
+        if (p->velocity.y > p->max_fall_speed)
+            p->velocity.y = p->max_fall_speed;
+        if (p->slow_fall && p->velocity.y > p->max_fall_speed / 3.0f && !trying_to_hover_down(p))
+            p->velocity.y = p->max_fall_speed / 3.0f;
+        if (p->slow_fall && p->velocity.y > p->max_fall_speed / 5.0f && trying_to_hover_up(p))
+            p->velocity.y = p->max_fall_speed / 10.0f;
+    } else {
+        if (p->velocity.y < 0.0f - p->max_fall_speed)
+            p->velocity.y = 0.0f - p->max_fall_speed;
+        if (p->slow_fall && p->velocity.y < (0.0f - p->max_fall_speed) / 3.0f
+            && !trying_to_hover_down(p))
+            p->velocity.y = (0.0f - p->max_fall_speed) / 3.0f;
+        if (p->slow_fall && p->velocity.y < (0.0f - p->max_fall_speed) / 5.0f
+            && trying_to_hover_up(p))
+            p->velocity.y = (0.0f - p->max_fall_speed) / 10.0f;
+    }
+    return TR_TICK_OK;
+}
+
+static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    /* Player.cs:22772-22789. mount.Active zeroes wingFrame (mounts fail
+     * closed earlier). */
+    tr_player_wing_hover_fall_p(p);
+    rc = tr_tick_player_grab_items(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_tick_player_look_for_tile_interactions(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->tongued)
+        return fail_line(sim, "tongued Player.cs:22793");
+    if (sim->world.my_player == p->who_am_i) {
+        /* WOFTongue Player.cs:18572. */
+        if (sim->world.wof_npc_index >= 0)
+            return fail_line(sim, "WOFTongue Player.cs:18574");
+        if (p->control_hook) {
+            if (p->release_hook)
+                return fail_line(sim, "QuickGrapple Player.cs:22838");
+            p->release_hook = 0;
+        } else {
+            p->release_hook = 1;
+        }
+        if (sim->player_talk_npc[i] >= 0) {
+            /* Player.cs:22846. talkNPC is 0 after the scenario restore. */
+            int32_t t = sim->player_talk_npc[i];
+            int32_t rx = tr_f32_to_i32(p->position.x + (float)(p->width / 2)
+                                       - (float)(sim->world.player_tile_range_x * 16));
+            int32_t ry = tr_f32_to_i32(p->position.y + (float)(p->height / 2)
+                                       - (float)(sim->world.player_tile_range_y * 16));
+            int32_t rw = sim->world.player_tile_range_x * 16 * 2;
+            int32_t rh = sim->world.player_tile_range_y * 16 * 2;
+            const tr_tick_npc_t *n;
+            if (t >= sim->npc_count || t >= TR_TICK_SIM_NPC_CAP)
+                return fail_line(sim, "talkNPC slot Player.cs:22848");
+            n = &sim->npcs[t];
+            if (!dust_rect_intersects(rx, ry, rw, rh, tr_f32_to_i32(n->position.x),
+                                      tr_f32_to_i32(n->position.y), n->width, n->height)
+                || p->chest != -1 || !n->active
+                || p->tile_entity_anchor.interact_entity_id != -1) {
+                /* SetTalkNPC(-1) Player.cs:3042. Shopping settings and the
+                 * achievement are unbound. */
+                sim->player_talk_npc[i] = -1;
+                sim->world.npc_chat_corner_item = 0;
+                rc = tr_tick_sim_intern(sim, "", 0, &sim->world.npc_chat_text);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (p->sign >= 0)
+            return fail_line(sim, "sign range Player.cs:22858");
+        if (sim->world.edit_sign || sim->world.edit_chest)
+            return fail_line(sim, "editSign/editChest Player.cs:22884");
+        rc = tr_tick_player_update_npc_collision(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_tick_player_apply_touch_damage(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* TryToShimmerUnstuck Player.cs:23518. LocalInputCache is a struct
+         * snapshot the tape never refreshes (unbound). */
+        {
+            int32_t ts = p->time_shimmering + (p->shimmering ? 1 : -10);
+            if (ts < 0)
+                ts = 0;
+            if (ts > 7200)
+                ts = 7200;
+            p->time_shimmering = ts;
+            if (ts >= 1200)
+                return fail_line(sim, "ShimmerUnstuck Player.cs:23525");
+        }
+    }
+    /* Player.cs:22967. */
+    if (p->control_right) {
+        p->release_right = 0;
+    } else {
+        p->release_right = 1;
+        p->right_timer = 7;
+    }
+    if (p->control_left) {
+        p->release_left = 0;
+    } else {
+        p->release_left = 1;
+        p->left_timer = 7;
+    }
+    p->release_down = !p->control_down;
+    if (p->right_timer > 0)
+        p->right_timer--;
+    else if (p->control_right)
+        p->right_timer = 7;
+    if (p->left_timer > 0)
+        p->left_timer--;
+    else if (p->control_left)
+        p->left_timer = 7;
+    rc = tr_tick_player_grapple_movement(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_tick_player_sticky_movement(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_player_check_drowning(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* Player.cs:22995-23276 waterWalk reset, lava, wet, honey, shimmer. */
+    return tr_player_lava_honey(sim, i);
+}
+
+static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    float num106;
+    int falling;
+    tr_vec2_t vector3;
+    int ignore_plats;
+    int fall_through;
+    int flag30;
+
+    /* Player.cs:23278. */
+    num106 = 1.0f + fabsf(p->velocity.x) / 3.0f;
+    if (p->gfx_off_y > 0.0f) {
+        p->gfx_off_y -= num106 * p->step_speed;
+        if (p->gfx_off_y < 0.0f)
+            p->gfx_off_y = 0.0f;
+    } else if (p->gfx_off_y < 0.0f) {
+        p->gfx_off_y += num106 * p->step_speed;
+        if (p->gfx_off_y > 0.0f)
+            p->gfx_off_y = 0.0f;
+    }
+    if (p->gfx_off_y > 32.0f)
+        p->gfx_off_y = 32.0f;
+    if (p->gfx_off_y < -32.0f)
+        p->gfx_off_y = -32.0f;
+    if (sim->world.my_player == i) {
+        if (!p->ice_skate) {
+            rc = check_ice_break(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = check_cracked_brick_break(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->shimmering)
+        return fail_line(sim, "shimmering movement Player.cs:23300");
+    /* Player.cs:23300. Mounts fail closed earlier. */
+    slope_down_movement(sim, p);
+    if (p->velocity.y == p->gravity) {
+        rc = step_down(sim, p, v2(p->velocity.x, p->velocity.y));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->grav_dir == -1.0f) {
+        if ((p->carpet_frame != -1 || p->velocity.y <= p->gravity) && !p->control_up) {
+            tr_vec2_t vv = v2(p->velocity.x, p->velocity.y);
+            rc = step_up(sim, p, &vv, -1, p->control_up);
+            if (rc != TR_TICK_OK)
+                return rc;
+            p->velocity.x = vv.x;
+            p->velocity.y = vv.y;
+        }
+    } else if ((p->carpet_frame != -1 || p->velocity.y >= p->gravity) && !p->control_down
+               && p->grappling[0] == -1) {
+        tr_vec2_t vv = v2(p->velocity.x, p->velocity.y);
+        rc = step_up(sim, p, &vv, 1, p->control_up);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->velocity.x = vv.x;
+        p->velocity.y = vv.y;
+    }
+    p->old_position = p->position;
+    p->old_direction = p->direction;
+    falling = 0;
+    if (p->velocity.y > p->gravity)
+        falling = 1;
+    if (p->velocity.y < 0.0f - p->gravity)
+        falling = 1;
+    vector3 = v2(p->velocity.x, p->velocity.y);
+    p->slide_dir = 0;
+    ignore_plats = 0;
+    fall_through = p->control_down;
+    if (p->grav_dir == -1.0f || p->going_down_with_grapple || p->pulley) {
+        ignore_plats = 1;
+        fall_through = 1;
+    }
+    p->on_track = 0;
+    flag30 = p->who_am_i == sim->world.my_player && !p->mount.active;
+    (void)flag30;
+    if (p->vortex_debuff)
+        return fail_line(sim, "vortexDebuff velocity Player.cs:23383");
+    if (p->tongued) {
+        return fail_line(sim, "tongued movement Player.cs:23389");
+    } else if (p->shimmer_wet || p->shimmering) {
+        return fail_line(sim, "ShimmerCollision Player.cs:23393");
+    } else if (p->honey_wet && !p->ignore_water) {
+        rc = tr_player_honey_collision(sim, i);
+    } else if (p->wet && !p->merman && !p->ignore_water && !p->trident) {
+        rc = tr_player_water_collision(sim, i);
+    } else {
+        rc = dry_collision(sim, p, fall_through, ignore_plats);
+    }
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = update_touching_and_bounce(sim, p, i, falling);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!p->shimmering && !p->tongued) {
+        rc = sloping_collision(sim, p, fall_through, ignore_plats);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!p->sitting.is_sitting && !p->sleeping.is_sleeping) {
+            rc = step_conveyor_belt(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    /* AchievementsHelper.HandleRunning has no tape state. Player.cs:23434. */
+    if (vector3.x != p->velocity.x) {
+        if (vector3.x < 0.0f)
+            p->slide_dir = -1;
+        else if (vector3.x > 0.0f)
+            p->slide_dir = 1;
+    }
+    if (p->grav_dir == 1.0f && sim->world.collision_up) {
+        p->velocity.y = 0.01f;
+        if (!p->merman)
+            p->jump = 0;
+    } else if (p->grav_dir == -1.0f && sim->world.collision_down) {
+        p->velocity.y = -0.01f;
+        if (!p->merman)
+            p->jump = 0;
+    }
+    if (p->velocity.y == 0.0f && p->grappling[0] == -1) {
+        rc = floor_visuals(sim, p, falling);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->who_am_i == sim->world.my_player && !p->shimmering) {
+        rc = tr_tick_player_switch_tiles(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    rc = tr_player_update_player_position(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return borders_movement(sim, p);
+}
+
+static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+{
+    int rc;
+    int32_t stack;
+    /* Player.cs:23465. */
+    p->num_minions = 0;
+    p->slots_minions = 0.0f;
+    if (sim->world.net_mode != 2 && p->mount.type != 8) {
+        /* ItemCheck_ManageRightClickFeatures Player.cs:25402. */
+        if (p->control_use_tile && p->selected_item != 58
+            && sim->world.my_player == p->who_am_i && !p->tile_interaction_happened
+            && p->release_use_item && !p->control_use_item && !p->mouse_interface)
+            return fail_line(sim, "ItemCheck_ManageRightClickFeatures Player.cs:25406");
+    }
+    /* ItemCheckWrapped Player.cs:25624. Gamepad and smart-select pointer
+     * are off on the tape. */
+    stack = held_item(p)->stack;
+    rc = tr_tick_player_item_check(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (stack != held_item(p)->stack) {
+        rc = tr_recipe_find_recipes(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->item_animation == 0)
+        p->last_visualized_selected_item = *held_item(p);
+    rc = player_frame(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (p->stat_life > p->stat_life_max2)
+        p->stat_life = p->stat_life_max2;
+    if (p->stat_mana > p->stat_mana_max2)
+        p->stat_mana = p->stat_mana_max2;
+    if (p->breath > p->breath_max)
+        p->breath = p->breath_max;
+    p->grappling[0] = -1;
+    p->grap_count = 0;
+    /* UpdateReleaseUseTile Player.cs:23813. */
+    {
+        int flag = !p->tile_interact_attempted;
+        if (p->lock_tile_interactions_timer > 0 && !p->release_use_tile)
+            flag = 0;
+        p->release_use_tile = flag ? 1 : 0;
+        if (p->lock_tile_interactions_timer > 0)
+            p->lock_tile_interactions_timer--;
+    }
+    update_advanced_shadows(sim, p);
+    return TR_TICK_OK;
+}
+
+int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
+{
+    tr_tick_player_t *p;
+    int rc;
+    int done = 0;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (i < 0 || i >= TR_TICK_SIM_PLAYER_CAP || i >= sim->player_count)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "player slot %d out of range", (int)i);
+    if (i != sim->world.my_player)
+        return fail_line(sim, "Player.Update remote slot Player.cs:20518");
+    if (!sim->ck || !sim->ck->world_owned)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.Update needs world tiles");
+    p = &sim->players[i];
+    if (p->mount.active)
+        return fail_line(sim, "Player.Update mount.Active Player.cs:20535");
+
+    rc = section_pre_input(sim, p, i, &done);
+    if (rc != TR_TICK_OK || done)
+        return rc;
+    rc = section_targets(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = section_effects(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = section_equips(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = section_movement(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = section_interact(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = section_collision(sim, p, i);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return section_item(sim, p, i);
+}

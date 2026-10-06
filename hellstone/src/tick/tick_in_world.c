@@ -171,6 +171,24 @@ int tr_tick_phase_popup(tr_tick_sim_t *sim, int32_t slot)
     return TR_TICK_OK;
 }
 
+static void update_shader_obstruction(tr_tick_player_t *p)
+{
+    /* Player.UpdateBiomes Player.cs 14245-14246. */
+    float v = p->shader_obstruction_internal_value;
+    float dir = p->behind_back_wall ? 1.0f : -1.0f;
+    v += dir * -0.005f;
+    if (v < -0.1f)
+        v = -0.1f;
+    if (v > 1.1f)
+        v = 1.1f;
+    p->shader_obstruction_internal_value = v;
+    if (v < 0.0f)
+        v = 0.0f;
+    if (v > 1.0f)
+        v = 1.0f;
+    p->storm_shader_obstruction = v;
+}
+
 int tr_tick_run_in_world(tr_tick_sim_t *sim)
 {
     int32_t i;
@@ -193,6 +211,27 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     if (rc != TR_TICK_OK)
         return rc;
 
+    /* player_update = full: the rest of Player.Update (Player.cs:20517 to
+     * the end, ItemCheck and GrabItems included) after UpdateBiomes. */
+    if (sim->player_update_full) {
+        int32_t slot = sim->world.my_player;
+        if (slot < 0 || slot >= sim->player_count || slot >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT, "myPlayer %d out of range",
+                                    (int)slot);
+        for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+            if (i != slot && sim->players[i].active)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED full Player.Update remote slot Player.cs:20518");
+        }
+        if (sim->players[slot].active) {
+            update_shader_obstruction(&sim->players[slot]);
+            tprof_begin(TPROF_PLAYER);
+            rc = tr_player_update_full_tail(sim, slot);
+            tprof_end(TPROF_PLAYER);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else
     /* Player.cs 21193-21208. Isolated player-step fixtures abort inside
      * UpdateBiomes, so this assignment lives on the in-world path. */
     {
@@ -222,21 +261,7 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
             sim->world.player_tile_target_y = ty;
             /* Player.cs 14245-14246. Filter/Sky calls are presentation;
              * these two stores still run on the tape after they succeed. */
-            {
-                float v = p->shader_obstruction_internal_value;
-                float dir = p->behind_back_wall ? 1.0f : -1.0f;
-                v += dir * -0.005f;
-                if (v < -0.1f)
-                    v = -0.1f;
-                if (v > 1.1f)
-                    v = 1.1f;
-                p->shader_obstruction_internal_value = v;
-                if (v < 0.0f)
-                    v = 0.0f;
-                if (v > 1.0f)
-                    v = 1.0f;
-                p->storm_shader_obstruction = v;
-            }
+            update_shader_obstruction(p);
             /* lastChest is Player.cs 21187, before the 21230 abort. */
             p->last_chest = p->chest;
             /* Player.ResetEffects / UpdateImmunity / 21244-21264 run after
@@ -430,7 +455,7 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
      * and GrabItems (28725) run after DoUpdateInWorld in
      * LuminiteTickTape.RunTicks. Skip ItemCheck when idle so e0 music_dist
      * stays 0. */
-    {
+    if (!sim->player_update_full) {
         int32_t slot = sim->world.my_player;
         if (slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP) {

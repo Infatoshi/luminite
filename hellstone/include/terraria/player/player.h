@@ -163,6 +163,18 @@ int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
 int tr_player_altar_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_rope_find_pulley(tr_tick_sim_t *sim, int32_t slot);
+int tr_player_rope_pulley(tr_tick_sim_t *sim, int32_t slot, int *took_pulley_arm);
+void tr_player_update_control_holds(tr_tick_sim_t *sim, tr_tick_player_t *p);
+void tr_player_wing_air_logic_tweaks_p(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_player_wing_movement_p(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_player_wing_air_visuals_p(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_player_wing_frame_p(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap);
+void tr_player_wing_flap_sound_p(tr_tick_player_t *p, int flag21);
+void tr_player_wing_hover_fall_p(tr_tick_player_t *p);
+/* Player.Update after UpdateBiomes for player_update = full
+ * (player_update_full.c). */
+int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_double_tap(tr_tick_sim_t *sim, int32_t slot);

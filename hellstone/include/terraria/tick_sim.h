@@ -105,6 +105,9 @@ typedef struct tr_tick_sim {
      * Player.Update aborts at 21230. Skip ResetEffects writes that
      * only run after that site. */
     int player_update_abort;
+    /* 1 for player_update = full tapes: Player.Update runs to the end
+     * (player_update_full.c), ItemCheck and GrabItems inside it. */
+    int player_update_full;
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
     int world_proj_id_fp_ready;
@@ -116,6 +119,11 @@ typedef struct tr_tick_sim {
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
      * random tile updates. Off (0) on every verified path. */
     int tile_updates_frozen;
+    /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
+     * return when all are done (tick_tape sets the state log's pool).
+     * NULL runs them in order. Store fingerprints entity slots with it. */
+    void (*par_for)(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
+    void *par_ud;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

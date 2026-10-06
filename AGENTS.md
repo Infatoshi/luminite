@@ -163,6 +163,22 @@ line ranges), C files, port status, transfer risk and the tests each needs.
 `scripts/csharp_index.py` writes `out/csharp/methods.tsv`, every method
 with its first and last line (regenerate after any strip patch; never
 commit it). Look a method up with `rg -w NAME out/csharp/methods.tsv`.
+
+Divergence lanes (since 2026-10-06): `scripts/lane.sh new NAME` makes a
+Mac worktree `~/dev/luminite-lanes/NAME` and a Tetra twin (branch
+`lane/NAME` off `statelog`); `lane.sh check NAME RUN` syncs, builds
+tick_tape and replays the cached oracle run `out/cs/statelog-dev/runs/RUN`
+(4 to 9 s for 64 to 1,024 ticks), printing the first divergent fields and
+RNG call; `lane.sh test NAME` runs make test; `lane.sh runs` lists runs.
+Oracle runs are made on Tetra with `out/cs/statelog-dev/oracle.sh NAME
+TICKS TAPE|- abort|full` (`INPUT=<scenario>` for a custom start; scenarios
+via `LUMINITE_OUT=<private dir> cs/luminite-tick.sh scenario`). A lane
+merges into `statelog` only after its runs are clean, `play-abort-1024`
+and `full-walk-256` show no divergence, and make test passes. tick_tape
+`statelog_threads` (default 16) sets capture threads; `statelog.py diff
+--follow` reads a log while it is written; `statelog.py rng` fails only on
+op, args or result (oracle site labels inside UpdateWorld are off by JIT
+inlining and are counted, not failed).
 <!-- /ai -->
 
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
