@@ -29,7 +29,7 @@ def parse_log(path):
             cur = {}
         for k, v, u in PAIR.findall(line.replace("│", " ") + " "):
             if k in ("Steps", "SPS", "score", "perf", "kill_share", "spawns", "err_rate",
-                     "episode_return", "hits", "gel", "Epoch"):
+                     "episode_return", "episode_length", "hits", "gel", "Epoch"):
                 cur[k] = num(v, u)
     if cur.get("Steps"):
         curve.append(cur)

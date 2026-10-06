@@ -94,10 +94,10 @@ def sweeps():
     start = os.path.join(ROOT, "sweep_start.txt")
     after = int(os.path.getmtime(start) * 1000) if os.path.exists(start) else None
     for f in glob.glob(os.path.join(PL, "logs", "terraria", "*.ini")):
-        try:
-            rid = int(os.path.basename(f).split(".")[0])
-        except ValueError:
+        m = re.search(r"(\d{10,})", os.path.basename(f))
+        if not m:
             continue
+        rid = int(m.group(1))
         if after is None or rid < after:
             continue
         s = text(f)
@@ -107,6 +107,8 @@ def sweeps():
             m = re.search(r"^\[%s\][^\[]*?^%s = ([^\n]+)" % (re.escape(sec), re.escape(key)), s, re.M | re.S)
             return m.group(1).strip() if m else None
         m = re.search(r"^env/score = ([^\n]+)", s, re.M)
+        ln = re.search(r"^env/episode_length = ([^\n]+)", s, re.M)
+        er = re.search(r"^env/err_rate = ([^\n]+)", s, re.M)
         st = re.search(r"^agent_steps = ([^\n]+)", s, re.M)
         sps = re.search(r"^SPS = ([^\n]+)", s, re.M)
         if not m:
@@ -120,7 +122,9 @@ def sweeps():
                     "hidden": get("policy", "hidden_size"), "layers": get("policy", "num_layers"),
                     "agents": get("vec", "total_agents"), "horizon": get("train", "horizon"),
                     "mb": get("train", "minibatch_size"), "total": get("train", "total_timesteps"),
-                    "approach": get("env", "r_approach")})
+                    "approach": get("env", "r_approach"),
+                    "length": float(ln.group(1).split(",")[-1]) if ln else None,
+                    "err": float(er.group(1).split(",")[-1]) if er else None})
     return out
 
 
