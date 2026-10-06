@@ -3169,3 +3169,55 @@ waited most of each rollout; fully async stepping is the fix); a roaming,
 fighting policy makes the sim about 1.5 to 2 times costlier per step
 (biome scan cache misses, item drops, liquids), so throughput fell from
 about 45k to 18k steps/s as the policy improved.
+
+<!-- ai: Claude -->
+## 2026-10-06: per-tick state log, full Player.Update oracle mode
+
+Owner's direction after the port coverage audit
+(out/reports/2026-10-06-port-coverage.html): compare the whole world and
+state every tick, not only the player update, with every available log on
+and written compactly (one base state, then small per-tick diffs).
+
+The C# harness is strip patches 0040 to 0077 on Tetra (the Mac copy had
+stopped at 0050; synced, still gitignored). New strip patch 0078
+(LuminiteStateLog.cs plus keys in LuminiteTickTape.cs, LuminiteTickOracle.cs
+and LuminiteTickCheckpoint.cs) adds tape keys `statelog`, `rng_trace`,
+`statelog_cold_period`, `statelog_hot_limit` and `player_update`.
+hellstone gains the same writer (tr_tick_statelog_* in tick_checkpoint.c,
+slot bytes taken from the collections digest buffer) and tick_tape keys
+`statelog`, `rng_trace`, `keep_going`, `player_update`; the reader is
+scripts/statelog.py. Format and usage: AGENTS.md (State log).
+
+Validation on the e3 play tape (1,024 ticks, sword fight with a slime):
+- Abort mode (the existing e0/e3 semantics): oracle and port logs agree on
+  every observed key and tile chunk on every tick; cold keys (inactive
+  slots, chests, tables over 64 KB) were re-checked about 4 times each.
+  tick_tape PASS. The logged oracle run reproduces all 1,024 RNG records
+  of tape-e3-v1/play-1024-d32, and its final tiles, world_globals,
+  generation_globals, structures, collections, work and random digests;
+  only identity (the oracle binary hash) differs.
+- Full mode needed three harness fixes before Player.Update ran to the
+  end, each logged as a repair event: null tModLoader fields left by
+  constructor-less restore (Player.NearbyModTorch, TileLoader.cs:692; filled
+  from a constructed Player), Main.Achievements missing on the dedicated
+  boot (AchievementsHelper.HandleRunning, Player.cs:23432; manager created
+  and AchievementInitializer.Load run), and pickup popup text needing fonts
+  (PopupText.cs:382; Main.showItemText off, no RNG involved, as the abort
+  tapes already did for GrabItems). It then ran all 1,024 ticks.
+- Port against the full oracle: diverges at tick 1. The oracle makes 246
+  Main.rand draws and the port 244; the first two oracle calls are
+  Player.CheckCrackedBrickBreak (Player.cs:19439, 19442), which the port
+  never calls. Fields that differ at tick 1: position and velocity (the
+  player walks 0.08 px in the oracle and does not move in the port),
+  body and leg frames, regen counters, release flags, run timers,
+  _nextTorchLuckCheckCenter and Collision._cacheForConveyorBelts. This is
+  the work list for porting the composed Player.Update.
+
+Cost: the oracle runs about 18 ticks/s with the log (encoding is 95% of
+the time; the per-tick work is about 12,500 hot keys, mostly liquid queue
+slots), the port about 22 ticks/s (sim_store and digest each tick). Logs
+for 1,024 ticks: state.zst 7.4 to 7.8 MB (about 5 MB is tick 0), rng.zst
+1.7 to 1.9 MB, events.zst under 30 KB. Runs live in
+out/cs/statelog-dev/runs on Tetra; the port builds in the worktree
+~/dev/luminite-statelog.
+<!-- /ai -->

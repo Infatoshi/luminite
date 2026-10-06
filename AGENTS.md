@@ -129,6 +129,32 @@ Run it on Tetra from a clone (`~/dev/luminite-rl`); runs/ is ignored.
 Its locomotion, frozen tile updates and arena are outside the verified
 tick (stardust/SPEC.md).
 
+<!-- ai: Claude -->
+State log (since 2026-10-06, branch statelog): any tape can log the whole
+state every tick and be diffed field by field against the port. Oracle
+tape keys (strip patch 0078): `statelog = <abs dir>` writes `state.zst`
+(tick 0 in full, then only what changed each tick, as byte ranges; one
+entry per schema field and per pool slot, tiles per 64x64 chunk) and
+`events.zst` (input changes, combat text, harness repairs, exceptions);
+`rng_trace = 1` adds `rng.zst` (every Main.rand call with its File.cs:line).
+Inactive slots and fields over `statelog_hot_limit` (65536 bytes) are cold:
+re-encoded every `statelog_cold_period` (256) ticks. `player_update = full`
+runs Player.Update to the end (ItemCheck and GrabItems in the game's order)
+instead of the e0 abort at Player.cs:21230; it turns Main.ignoreErrors off
+so any exception stops the tape, and logs each harness repair (null tML
+fields, achievements, showItemText off). Port:
+`tick_tape --conf C --set statelog=<dir> [--set rng_trace=1]
+[--set keep_going=1] [--set player_update=full]` writes the same format,
+every change every tick; keep_going logs RNG and digest mismatches and
+continues. Reader: `uv run --no-project --with zstandard python
+scripts/statelog.py summary|show|events|diff|rng`. `diff ORACLE PORT`
+prints the first ticks that disagree, by field, and compares a cold oracle
+key only on ticks the oracle re-encoded it. Cost: the oracle runs about 18
+ticks/s with the log on (encoding is 95% of that); about 2.4 KB of zstd per
+tick after a 5 MB tick 0. Dev runs: `out/cs/statelog-dev/` on Tetra
+(`run.sh`, `pair.sh`, `make_patch.sh`).
+<!-- /ai -->
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one

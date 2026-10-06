@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 
 enum { TR_TICK_MAX_DEPTH = 64 };
@@ -131,8 +132,10 @@ void tr_tick_checkpoint_release(tr_tick_checkpoint_t *ck)
     for (i = 0; i < 16; i++) {
         free(ck->col_slot_off[i]);
         free(ck->col_slot_len[i]);
+        free(ck->log_slot_touched[i]);
         ck->col_slot_off[i] = NULL;
         ck->col_slot_len[i] = NULL;
+        ck->log_slot_touched[i] = NULL;
         ck->col_nslots[i] = 0;
         ck->col_pool[i] = -1;
     }
@@ -3270,6 +3273,8 @@ static int collections_splice_slot(ck_ctx *ctx, tr_tick_checkpoint_t *ck,
     }
     if (n)
         memcpy(ck->pack_retain + at, bytes, n);
+    if (ck->log_slot_touched[field])
+        ck->log_slot_touched[field][slot] = 1;
     return TR_CK_OK;
 }
 
@@ -3614,4 +3619,618 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
         return rc;
     }
     return tr_tick_checkpoint_finish_root(ck, col);
+}
+
+/* ---- State log (LSL1) -------------------------------------------------
+ * Same stream format as LuminiteStateLog.cs; see tick_checkpoint.h. Keys
+ * are visited in a fixed order every capture; slot i of that order keeps
+ * the previous bytes, so no key lookup is needed after the first capture. */
+
+enum {
+    SL_OP_TICK = 1,
+    SL_OP_ENTRY = 2,
+    SL_OP_CHUNK = 3,
+    SL_OP_END = 4,
+    SL_OP_TEXT = 5,
+    SL_FLAG_FULL = 1,
+    SL_MERGE_GAP = 8
+};
+
+struct tr_tick_statelog {
+    FILE *state;
+    FILE *events;
+    char dir[4096];
+    int first;
+    int32_t nkeys;
+    int32_t ki;
+    uint8_t **prev;
+    size_t *prev_n;
+    int32_t nchunks;
+    uint8_t (*chunk_digest)[TR_CK_DIGEST_LEN];
+    uint8_t **chunk_prev;
+    uint8_t *scratch;
+    size_t scratch_cap;
+    int32_t tick;
+    int32_t changed;
+    int64_t entries;
+    int64_t chunks;
+    int64_t bytes_raw;
+    double encode_s;
+    int failed;
+    int32_t col_keys[16];
+    char *err;
+    size_t err_cap;
+};
+
+static const char *const k_log_prefix[TR_TICK_BIN_SECTION_COUNT] = {
+    "wg", "gg", "st", "co", "wk", "rn"
+};
+
+static void sl_put(tr_tick_statelog_t *log, const void *p, size_t n)
+{
+    if (n && fwrite(p, 1, n, log->state) != n)
+        log->failed = 1;
+}
+
+static void sl_u8(tr_tick_statelog_t *log, uint8_t v) { sl_put(log, &v, 1); }
+
+static void sl_i32(tr_tick_statelog_t *log, int32_t v)
+{
+    uint8_t b[4];
+    uint32_t u = (uint32_t)v;
+    b[0] = (uint8_t)u; b[1] = (uint8_t)(u >> 8); b[2] = (uint8_t)(u >> 16); b[3] = (uint8_t)(u >> 24);
+    sl_put(log, b, 4);
+}
+
+static void sl_u64(tr_tick_statelog_t *log, uint64_t v)
+{
+    sl_i32(log, (int32_t)(uint32_t)(v & 0xffffffffu));
+    sl_i32(log, (int32_t)(uint32_t)(v >> 32));
+}
+
+static void sl_str(tr_tick_statelog_t *log, const char *s, size_t n)
+{
+    sl_i32(log, (int32_t)n);
+    sl_put(log, s, n);
+}
+
+/* Header, ranges or full body, as LuminiteStateLog.Emit. */
+static void sl_body(tr_tick_statelog_t *log, const uint8_t *old, size_t old_n,
+                    const uint8_t *now, size_t n)
+{
+    size_t i;
+    int32_t count = 0;
+    int pass;
+    if (!old || old_n != n) {
+        sl_u8(log, SL_FLAG_FULL);
+        sl_i32(log, (int32_t)n);
+        sl_put(log, now, n);
+        log->bytes_raw += (int64_t)n;
+        return;
+    }
+    sl_u8(log, 0);
+    sl_i32(log, (int32_t)n);
+    /* Count first, then write: two passes over the same mismatch walk. */
+    for (pass = 0; pass < 2; pass++) {
+        i = 0;
+        if (pass == 1)
+            sl_i32(log, count);
+        while (i < n) {
+            size_t start;
+            size_t last;
+            size_t j;
+            while (i < n && old[i] == now[i])
+                i++;
+            if (i >= n)
+                break;
+            start = i;
+            last = i;
+            j = i + 1;
+            while (j < n) {
+                size_t run = 0;
+                while (j + run < n && old[j + run] == now[j + run])
+                    run++;
+                if (j + run >= n || run > SL_MERGE_GAP)
+                    break;
+                j += run;
+                last = j;
+                j++;
+            }
+            if (pass == 0)
+                count++;
+            else {
+                sl_i32(log, (int32_t)start);
+                sl_i32(log, (int32_t)(last - start + 1));
+                sl_put(log, now + start, last - start + 1);
+                log->bytes_raw += (int64_t)(last - start + 1 + 8);
+            }
+            i = last + 1;
+        }
+    }
+}
+
+static int sl_differs(const uint8_t *old, size_t old_n, const uint8_t *now, size_t n)
+{
+    return !old || old_n != n || memcmp(old, now, n) != 0;
+}
+
+/* Visit key index log->ki. bytes == NULL: unchanged by construction. The
+ * key name is (prefix, name, slot) and is only formatted when written. */
+static int sl_visit(tr_tick_statelog_t *log, const char *prefix, const char *name,
+                    size_t name_len, int32_t slot, int header, const uint8_t *bytes, size_t n)
+{
+    int32_t k = log->ki++;
+    char key[512];
+    int kl;
+    if (log->first) {
+        if (k >= log->nkeys) {
+            int32_t cap = log->nkeys ? log->nkeys * 2 : 4096;
+            uint8_t **p = (uint8_t **)realloc(log->prev, (size_t)cap * sizeof(*p));
+            size_t *pn;
+            if (!p) {
+                log->failed = 1;
+                return -1;
+            }
+            log->prev = p;
+            pn = (size_t *)realloc(log->prev_n, (size_t)cap * sizeof(*pn));
+            if (!pn) {
+                log->failed = 1;
+                return -1;
+            }
+            log->prev_n = pn;
+            memset(p + log->nkeys, 0, (size_t)(cap - log->nkeys) * sizeof(*p));
+            memset(pn + log->nkeys, 0, (size_t)(cap - log->nkeys) * sizeof(*pn));
+            log->nkeys = cap;
+        }
+    } else if (k >= log->nkeys) {
+        log->failed = 1;
+        snprintf(log->err, log->err_cap, "statelog key count grew past %d", (int)log->nkeys);
+        return -1;
+    }
+    if (!bytes)
+        return 0;
+    if (!sl_differs(log->prev[k], log->prev_n[k], bytes, n))
+        return 0;
+    if (slot >= 0)
+        kl = snprintf(key, sizeof(key), "%s:%.*s[%d]", prefix, (int)name_len, name, (int)slot);
+    else
+        kl = snprintf(key, sizeof(key), "%s:%.*s%s", prefix, (int)name_len, name, header ? "#" : "");
+    if (kl < 0 || (size_t)kl >= sizeof(key)) {
+        log->failed = 1;
+        snprintf(log->err, log->err_cap, "statelog key too long: %.*s", (int)name_len, name);
+        return -1;
+    }
+    sl_u8(log, SL_OP_ENTRY);
+    sl_str(log, key, (size_t)kl);
+    sl_body(log, log->prev[k], log->prev_n[k], bytes, n);
+    if (log->prev_n[k] != n) {
+        uint8_t *p = (uint8_t *)realloc(log->prev[k], n ? n : 1);
+        if (!p) {
+            log->failed = 1;
+            return -1;
+        }
+        log->prev[k] = p;
+        log->prev_n[k] = n;
+    }
+    memcpy(log->prev[k], bytes, n);
+    log->changed++;
+    log->entries++;
+    return 0;
+}
+
+/* Encode one value into log->scratch, growing it as needed. */
+static int sl_encode(tr_tick_statelog_t *log, const tr_ck_value_t *v, size_t *out_n)
+{
+    for (;;) {
+        ck_ctx ctx;
+        bout_t enc;
+        char e[256];
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.err = e;
+        ctx.err_cap = sizeof(e);
+        memset(&enc, 0, sizeof(enc));
+        enc.p = log->scratch;
+        enc.n = log->scratch_cap;
+        enc.ctx = &ctx;
+        if (encode_value(&enc, v) == TR_CK_OK) {
+            *out_n = enc.o;
+            return 0;
+        }
+        if (ctx.err_code != TR_CK_ERR_ARENA || log->scratch_cap > ((size_t)1 << 31)) {
+            snprintf(log->err, log->err_cap, "statelog encode: %s", e);
+            return -1;
+        }
+        free(log->scratch);
+        log->scratch_cap *= 2;
+        log->scratch = (uint8_t *)malloc(log->scratch_cap);
+        if (!log->scratch) {
+            snprintf(log->err, log->err_cap, "statelog scratch alloc");
+            return -1;
+        }
+    }
+}
+
+/* WriteArray's bytes before the first element, from a decoded array. */
+static int sl_array_header(tr_tick_statelog_t *log, const tr_ck_value_t *v, size_t *out_n)
+{
+    ck_ctx ctx;
+    bout_t enc;
+    char e[256];
+    int32_t r;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.err = e;
+    ctx.err_cap = sizeof(e);
+    memset(&enc, 0, sizeof(enc));
+    enc.p = log->scratch;
+    enc.n = log->scratch_cap;
+    enc.ctx = &ctx;
+    wr_u8(&enc, TR_CK_KIND_ARRAY);
+    wr_str(&enc, v->u.seq.type_name, v->u.seq.type_len);
+    wr_i32(&enc, v->u.seq.rank);
+    for (r = 0; r < v->u.seq.rank; r++)
+        wr_i32(&enc, v->u.seq.lengths[r]);
+    if (ctx.err_code != TR_CK_OK) {
+        snprintf(log->err, log->err_cap, "statelog array header: %s", e);
+        return -1;
+    }
+    *out_n = enc.o;
+    return 0;
+}
+
+static int sl_is_pool(const char *name, size_t n)
+{
+    static const char *const pools[] = {
+        "Main.npc", "Main.player", "Main.projectile", "Main.item", "Main.dust",
+        "Main.gore", "Main.chest", "Main.sign", "Main.liquid", "Main.liquidBuffer"
+    };
+    size_t i;
+    for (i = 0; i < sizeof(pools) / sizeof(pools[0]); i++) {
+        if (strlen(pools[i]) == n && memcmp(pools[i], name, n) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+/* A pool split from a decoded array value (work liquid pools). */
+static int sl_pool_from_value(tr_tick_statelog_t *log, const char *prefix,
+                              const char *name, size_t nlen, const tr_ck_value_t *v)
+{
+    size_t n;
+    int32_t i;
+    if (v->kind != TR_CK_KIND_ARRAY) {
+        if (sl_encode(log, v, &n) != 0)
+            return -1;
+        return sl_visit(log, prefix, name, nlen, -1, 0, log->scratch, n);
+    }
+    if (sl_array_header(log, v, &n) != 0)
+        return -1;
+    if (sl_visit(log, prefix, name, nlen, -1, 1, log->scratch, n) != 0)
+        return -1;
+    for (i = 0; i < v->n; i++) {
+        if (sl_encode(log, &v->u.seq.items[i], &n) != 0)
+            return -1;
+        if (sl_visit(log, prefix, name, nlen, i, 0, log->scratch, n) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+/* A pool split from packed bytes (collections chest/sign/dust/gore). */
+static int sl_pool_from_bytes(tr_tick_statelog_t *log, const char *name, size_t nlen,
+                              const uint8_t *p, size_t plen, int check)
+{
+    ck_ctx ctx;
+    bin_t b;
+    char e[256];
+    int32_t rank;
+    int32_t r;
+    int64_t total = 1;
+    int64_t s;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.err = e;
+    ctx.err_cap = sizeof(e);
+    memset(&b, 0, sizeof(b));
+    b.p = p;
+    b.n = plen;
+    b.ctx = &ctx;
+    if (rd_u8(&b) != TR_CK_KIND_ARRAY || skip_str_bytes(&b) != TR_CK_OK) {
+        snprintf(log->err, log->err_cap, "statelog %.*s is not an array", (int)nlen, name);
+        return -1;
+    }
+    rank = rd_i32(&b);
+    for (r = 0; r < rank && ctx.err_code == TR_CK_OK; r++)
+        total *= rd_i32(&b);
+    if (ctx.err_code != TR_CK_OK || rank < 1) {
+        snprintf(log->err, log->err_cap, "statelog %.*s header: %s", (int)nlen, name, e);
+        return -1;
+    }
+    if (sl_visit(log, "co", name, nlen, -1, 1, check ? p : NULL, b.o) != 0)
+        return -1;
+    for (s = 0; s < total; s++) {
+        size_t start = b.o;
+        if (skip_value(&b, 0) != TR_CK_OK) {
+            snprintf(log->err, log->err_cap, "statelog %.*s[%lld]: %s", (int)nlen, name, (long long)s, e);
+            return -1;
+        }
+        if (sl_visit(log, "co", name, nlen, (int32_t)s, 0, check ? p + start : NULL, b.o - start) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int sl_collections(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
+{
+    int32_t f;
+    if (!ck->pack_retain_ready || !ck->col_idx_ready) {
+        snprintf(log->err, log->err_cap, "statelog: collections not packed (call prepare_digest first)");
+        return -1;
+    }
+    for (f = 0; f < ck->col_nfields; f++) {
+        const char *name = tr_tick_packed_name(3, f);
+        size_t nlen = name ? strlen(name) : 0;
+        const uint8_t *payload = ck->pack_retain + ck->col_payload_off[f];
+        size_t plen = ck->col_payload_len[f];
+        if (!name) {
+            snprintf(log->err, log->err_cap, "statelog: collections field %d has no name", (int)f);
+            return -1;
+        }
+        if (ck->col_pool[f] != PACK_POOL_NONE) {
+            int32_t s;
+            int32_t ns = ck->col_nslots[f];
+            const uint8_t *head = payload;
+            size_t head_n = ns > 0 ? ck->col_slot_off[f][0] - ck->col_payload_off[f] : plen;
+            if (log->first) {
+                ck->log_slot_touched[f] = (uint8_t *)calloc((size_t)(ns > 0 ? ns : 1), 1);
+                if (!ck->log_slot_touched[f]) {
+                    snprintf(log->err, log->err_cap, "statelog touched alloc");
+                    return -1;
+                }
+            }
+            if (sl_visit(log, "co", name, nlen, -1, 1, log->first ? head : NULL, head_n) != 0)
+                return -1;
+            for (s = 0; s < ns; s++) {
+                int want = log->first || ck->log_slot_touched[f][s];
+                if (sl_visit(log, "co", name, nlen, s, 0,
+                             want ? ck->pack_retain + ck->col_slot_off[f][s] : NULL,
+                             ck->col_slot_len[f][s]) != 0)
+                    return -1;
+            }
+            memset(ck->log_slot_touched[f], 0, (size_t)(ns > 0 ? ns : 1));
+            continue;
+        }
+        if (sl_is_pool(name, nlen)) {
+            /* Only dust and gore are ever repacked
+             * (collections_field_always_repack); chest and sign bytes
+             * never change after load, so skip their keys unparsed. */
+            int32_t k0 = log->ki;
+            if (!log->first && !collections_field_always_repack(f)) {
+                log->ki += log->col_keys[f];
+                continue;
+            }
+            if (sl_pool_from_bytes(log, name, nlen, payload, plen, 1) != 0)
+                return -1;
+            if (log->first)
+                log->col_keys[f] = log->ki - k0;
+            continue;
+        }
+        if (sl_visit(log, "co", name, nlen, -1, 0, log->first ? payload : NULL, plen) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+static int sl_tiles(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
+{
+    static uint8_t buf[(size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_TILE_BYTES];
+    int32_t i;
+    if (!ck->world_owned || !ck->chunks || ck->chunk_count <= 0)
+        return 0;
+    if (log->first) {
+        log->nchunks = ck->chunk_count;
+        log->chunk_digest = calloc((size_t)ck->chunk_count, TR_CK_DIGEST_LEN);
+        log->chunk_prev = (uint8_t **)calloc((size_t)ck->chunk_count, sizeof(uint8_t *));
+        if (!log->chunk_digest || !log->chunk_prev) {
+            snprintf(log->err, log->err_cap, "statelog chunk alloc");
+            return -1;
+        }
+    }
+    for (i = 0; i < ck->chunk_count; i++) {
+        tr_ck_chunk_t *ch = &ck->chunks[i];
+        size_t o = 0;
+        size_t want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
+        int32_t x;
+        int32_t y;
+        if (!log->first && memcmp(log->chunk_digest[i], ch->digest, TR_CK_DIGEST_LEN) == 0)
+            continue;
+        memcpy(log->chunk_digest[i], ch->digest, TR_CK_DIGEST_LEN);
+        for (x = 0; x < ch->width; x++) {
+            for (y = 0; y < ch->height; y++) {
+                tr_tile_encode(&ck->world, tr_tile_id(&ck->world, ch->x + x, ch->y + y), buf + o);
+                o += (size_t)TR_TILE_RECORD_BYTES;
+            }
+        }
+        if (o != want)
+            return -1;
+        if (!sl_differs(log->chunk_prev[i], log->chunk_prev[i] ? want : 0, buf, want))
+            continue;
+        sl_u8(log, SL_OP_CHUNK);
+        sl_i32(log, ch->x / ck->chunk_size);
+        sl_i32(log, ch->y / ck->chunk_size);
+        sl_body(log, log->chunk_prev[i], log->chunk_prev[i] ? want : 0, buf, want);
+        if (!log->chunk_prev[i]) {
+            log->chunk_prev[i] = (uint8_t *)malloc(want);
+            if (!log->chunk_prev[i])
+                return -1;
+        }
+        memcpy(log->chunk_prev[i], buf, want);
+        log->changed++;
+        log->chunks++;
+    }
+    return 0;
+}
+
+static FILE *sl_zstd(const char *dir, const char *name, const char *level)
+{
+    char cmd[8192];
+    snprintf(cmd, sizeof(cmd), "zstd %s -q -f -o '%s/%s'", level, dir, name);
+    return popen(cmd, "w");
+}
+
+tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpoint_t *ck,
+                                          char *err, size_t err_cap)
+{
+    tr_tick_statelog_t *log;
+    if (!dir || !ck || strlen(dir) >= sizeof(log->dir)) {
+        snprintf(err, err_cap, "statelog: bad arguments");
+        return NULL;
+    }
+    if (mkdir_p(dir) != 0) {
+        snprintf(err, err_cap, "statelog: mkdir %s failed", dir);
+        return NULL;
+    }
+    log = (tr_tick_statelog_t *)calloc(1, sizeof(*log));
+    if (!log)
+        return NULL;
+    memcpy(log->dir, dir, strlen(dir) + 1);
+    log->first = 1;
+    log->scratch_cap = (size_t)4 << 20;
+    log->scratch = (uint8_t *)malloc(log->scratch_cap);
+    log->state = sl_zstd(dir, "state.zst", "-3 --long=27");
+    log->events = sl_zstd(dir, "events.zst", "-3");
+    if (!log->scratch || !log->state || !log->events) {
+        snprintf(err, err_cap, "statelog: could not start zstd in %s", dir);
+        if (log->state) pclose(log->state);
+        if (log->events) pclose(log->events);
+        free(log->scratch);
+        free(log);
+        return NULL;
+    }
+    sl_i32(log, 0x314C534C);
+    sl_i32(log, 1);
+    sl_i32(log, ck->width);
+    sl_i32(log, ck->height);
+    sl_i32(log, ck->chunk_size);
+    sl_i32(log, TR_CK_TILE_BYTES);
+    sl_i32(log, 1);
+    sl_i32(log, 0);
+    return log;
+}
+
+void tr_tick_statelog_text(tr_tick_statelog_t *log, int32_t tick, const char *channel,
+                           const char *text)
+{
+    if (!log)
+        return;
+    fprintf(log->events, "%d\t%s\t%s\n", (int)tick, channel, text);
+    sl_u8(log, SL_OP_TEXT);
+    sl_str(log, channel, strlen(channel));
+    sl_str(log, text, strlen(text));
+}
+
+int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                             int32_t tick, int64_t rand_draws, uint64_t rand_state,
+                             char *err, size_t err_cap)
+{
+    struct timespec t0;
+    struct timespec t1;
+    int sec;
+    if (!log || !ck)
+        return -1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    log->err = err;
+    log->err_cap = err_cap;
+    log->tick = tick;
+    log->ki = 0;
+    log->changed = 0;
+    sl_u8(log, SL_OP_TICK);
+    sl_i32(log, tick);
+    for (sec = 0; sec < TR_TICK_BIN_SECTION_COUNT; sec++) {
+        tr_ck_section_t *s = &ck->bin_section[sec];
+        int32_t f;
+        if (sec == 3) {
+            if (sl_collections(log, ck) != 0)
+                return -1;
+            continue;
+        }
+        for (f = 0; f < s->field_count; f++) {
+            tr_ck_field_t *fd = &s->fields[f];
+            size_t n;
+            if (sec == 4 && sl_is_pool(fd->name, (size_t)fd->name_len)) {
+                if (sl_pool_from_value(log, k_log_prefix[sec], fd->name, (size_t)fd->name_len, &fd->value) != 0)
+                    return -1;
+                continue;
+            }
+            if (sl_encode(log, &fd->value, &n) != 0)
+                return -1;
+            if (sl_visit(log, k_log_prefix[sec], fd->name, (size_t)fd->name_len, -1, 0, log->scratch, n) != 0)
+                return -1;
+        }
+    }
+    if (sl_tiles(log, ck) != 0) {
+        if (err_cap && !err[0])
+            snprintf(err, err_cap, "statelog tiles");
+        return -1;
+    }
+    if (log->first)
+        log->nkeys = log->ki;
+    else if (log->ki != log->nkeys) {
+        snprintf(err, err_cap, "statelog key count %d != %d", (int)log->ki, (int)log->nkeys);
+        return -1;
+    }
+    log->first = 0;
+    sl_u8(log, SL_OP_END);
+    sl_u64(log, (uint64_t)rand_draws);
+    sl_u64(log, rand_state);
+    sl_i32(log, 0);
+    sl_i32(log, 0);
+    sl_i32(log, log->changed);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    log->encode_s += (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    if (log->failed) {
+        snprintf(err, err_cap, "statelog write failed");
+        return -1;
+    }
+    return 0;
+}
+
+int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                           const char *summary_json)
+{
+    int rc = log->failed;
+    int32_t i;
+    char path[4200];
+    FILE *f;
+    if (pclose(log->state) != 0)
+        rc = 1;
+    if (pclose(log->events) != 0)
+        rc = 1;
+    snprintf(path, sizeof(path), "%s/statelog.json", log->dir);
+    f = fopen(path, "w");
+    if (f) {
+        fprintf(f, "{\n  \"format_version\": 1,\n  \"writer\": \"hellstone tick_tape\",\n"
+                   "  \"entry_records\": %lld,\n  \"chunk_records\": %lld,\n"
+                   "  \"bytes_raw\": %lld,\n  \"encode_ms\": %.3f%s%s\n}\n",
+                (long long)log->entries, (long long)log->chunks, (long long)log->bytes_raw,
+                log->encode_s * 1000.0, summary_json ? ",\n  " : "", summary_json ? summary_json : "");
+        if (fclose(f) != 0)
+            rc = 1;
+    } else
+        rc = 1;
+    for (i = 0; i < log->nkeys; i++)
+        free(log->prev[i]);
+    free(log->prev);
+    free(log->prev_n);
+    for (i = 0; i < log->nchunks; i++)
+        free(log->chunk_prev[i]);
+    free(log->chunk_prev);
+    free(log->chunk_digest);
+    free(log->scratch);
+    if (ck) {
+        for (i = 0; i < 16; i++) {
+            free(ck->log_slot_touched[i]);
+            ck->log_slot_touched[i] = NULL;
+        }
+    }
+    free(log);
+    return rc;
 }
