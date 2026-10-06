@@ -23,7 +23,7 @@ enum {
     TG_GRID_H = 15,
     TG_NPCS = 6,
     TG_ITEMS = 4,
-    TG_OBS = 11 + TG_GRID_W * TG_GRID_H + TG_NPCS * 5 + TG_ITEMS * 3 + 3 + 5,
+    TG_OBS = 11 + TG_GRID_W * TG_GRID_H + TG_NPCS * 5 + TG_ITEMS * 3 + 3 + 5 + 3,
     TG_INFO = 24
 };
 
@@ -500,7 +500,7 @@ TG_HD static void tg_reward_inputs(const tg_sim_t *sim, float *nearest_tiles, fl
 }
 
 /* obs[TG_OBS - tail .. TG_OBS) = NPCs, items, time, inventory; plus info. */
-enum { TG_OBS_TAIL = TG_NPCS * 5 + TG_ITEMS * 3 + 3 + 5 };
+enum { TG_OBS_TAIL = TG_NPCS * 5 + TG_ITEMS * 3 + 3 + 5 + 3 };
 
 TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
                               int32_t ticks)
@@ -514,6 +514,8 @@ TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int 
     float best_d[TG_NPCS];
     int32_t best_i[TG_NPCS];
     float nearest_hostile = 1e9f;
+    float nh_dx = 0.0f;
+    float nh_dy = 0.0f;
     int32_t hostile = 0;
     tg_obs_center(sim, &cx, &cy);
     for (k = 0; k < TG_NPCS; k++) {
@@ -532,8 +534,11 @@ TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int 
         d = sqrtf(dx * dx + dy * dy);
         if (tg_is_monster(n)) {
             hostile++;
-            if (d < nearest_hostile)
+            if (d < nearest_hostile) {
                 nearest_hostile = d;
+                nh_dx = dx;
+                nh_dy = dy;
+            }
         }
         for (k = 0; k < TG_NPCS; k++) {
             if (d < best_d[k]) {
@@ -609,6 +614,11 @@ TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int 
     obs[o++] = log1pf(stone) / 5.0f;
     obs[o++] = log1pf(wood) / 5.0f;
     obs[o++] = log1pf(coins) / 10.0f;
+    /* Nearest monster at any distance: the NPC slots above stop at 800 px
+     * and slimes spawn off screen, farther than that. */
+    obs[o++] = nearest_hostile < 1e8f ? tg_clampf(nh_dx / 1600.0f, -4.0f, 4.0f) : 0.0f;
+    obs[o++] = nearest_hostile < 1e8f ? tg_clampf(nh_dy / 1600.0f, -4.0f, 4.0f) : 0.0f;
+    obs[o++] = nearest_hostile < 1e8f ? 1.0f : 0.0f;
 
     if (info) {
         info[0] = cx / 16.0f;

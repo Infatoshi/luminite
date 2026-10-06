@@ -463,6 +463,21 @@ int main(int argc, char **argv)
                         snprintf(line, sizeof(line), "D %d %ld %s\n", i, ticks, msg);
                         goto out;
                     }
+                    {
+                        /* Observation: tick_env observe on the real sim
+                         * (what real_eval feeds the policy) vs the slim
+                         * tg_observe (what the GPU env feeds it). */
+                        static float ro[TE_OBS], ri[TE_INFO], so[TE_OBS], si[TE_INFO];
+                        int q;
+                        observe(sim, ro, ri, 0, 0, 0);
+                        tg_host_observe(slim, so, si);
+                        for (q = 0; q < TE_OBS; q++)
+                            if (memcmp(&ro[q], &so[q], sizeof(float))) {
+                                snprintf(line, sizeof(line), "D %d %ld obs[%d] real %.9g slim %.9g\n", i,
+                                         ticks, q, (double)ro[q], (double)so[q]);
+                                goto out;
+                            }
+                    }
                 }
             }
             snprintf(line, sizeof(line), "C %d %ld clean\n", i, ticks);

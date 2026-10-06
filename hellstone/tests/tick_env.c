@@ -59,7 +59,7 @@ enum {
     TE_GRID_H = 15,
     TE_NPCS = 6,
     TE_ITEMS = 4,
-    TE_OBS = 11 + TE_GRID_W * TE_GRID_H + TE_NPCS * 5 + TE_ITEMS * 3 + 3 + 5,
+    TE_OBS = 11 + TE_GRID_W * TE_GRID_H + TE_NPCS * 5 + TE_ITEMS * 3 + 3 + 5 + 3,
     TE_INFO = 24,
     TE_HEADER = 4096
 };
@@ -548,6 +548,8 @@ static void observe(const tr_tick_sim_t *sim, float *obs, float *info,
     float best_d[TE_NPCS];
     int32_t best_i[TE_NPCS];
     float nearest_hostile = 1e9f;
+    float nh_dx = 0.0f;
+    float nh_dy = 0.0f;
     int32_t hostile = 0;
 
     obs[o++] = clampf(p->velocity.x / 8.0f, -2.0f, 2.0f);
@@ -621,8 +623,11 @@ static void observe(const tr_tick_sim_t *sim, float *obs, float *info,
         d = sqrtf(dx * dx + dy * dy);
         if (is_monster(n)) {
             hostile++;
-            if (d < nearest_hostile)
+            if (d < nearest_hostile) {
                 nearest_hostile = d;
+                nh_dx = dx;
+                nh_dy = dy;
+            }
         }
         for (k = 0; k < TE_NPCS; k++) {
             if (d < best_d[k]) {
@@ -701,6 +706,11 @@ static void observe(const tr_tick_sim_t *sim, float *obs, float *info,
     obs[o++] = log1pf(stone) / 5.0f;
     obs[o++] = log1pf(wood) / 5.0f;
     obs[o++] = log1pf(coins) / 10.0f;
+    /* Nearest monster at any distance: the NPC slots above stop at 800 px
+     * and slimes spawn off screen, farther than that. */
+    obs[o++] = nearest_hostile < 1e8f ? clampf(nh_dx / 1600.0f, -4.0f, 4.0f) : 0.0f;
+    obs[o++] = nearest_hostile < 1e8f ? clampf(nh_dy / 1600.0f, -4.0f, 4.0f) : 0.0f;
+    obs[o++] = nearest_hostile < 1e8f ? 1.0f : 0.0f;
 
     info[0] = cx / 16.0f;
     info[1] = cy / 16.0f;

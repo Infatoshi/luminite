@@ -21,7 +21,7 @@
  * the checkpoint size. The MinGRU state is zero at episode start. Default
  * precision bf16 emulates the default (bf16) trainer's rollout forward;
  * fp32 is src/puffercpu.c's forward. --dump-obs writes episode 0's
- * observations (float32, 376 per step) for forward checks.
+ * observations (float32, TE_OBS per step) for forward checks.
  */
 #define main te_main
 #include "../../hellstone/tests/tick_env.c"
