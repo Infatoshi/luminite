@@ -1,0 +1,163 @@
+/* gpu_parity.cu: the slim arena tick on the GPU against the same code on
+ * the host, from the same init state, seeds and actions.
+ *
+ *   gpu_parity BLOB [envs] [ticks]
+ *
+ * Each env gets seed 1000 + i and hashed random actions (a hunt-biased mix
+ * so combat paths run). After every tick the GPU state is not visible, so
+ * the check compares the whole tg_sim_t byte for byte at the end, plus the
+ * tick at which each env stopped (unported site). The host side is the
+ * code the parity harness verifies against the real CPU tick, so a clean
+ * result here closes the chain real tick = host slim = GPU slim.
+ */
+#include "terraria.cu"
+
+#include <vector>
+
+__host__ __device__ static void gp_action(const tg_sim_t* sim, uint32_t env, uint32_t step, int32_t* a)
+{
+    uint32_t h = (uint32_t)env * 2654435761u ^ (step * 0x9e3779b9u + 0x7f4a7c15u);
+    h ^= h >> 16;
+    h *= 0x7feb352du;
+    h ^= h >> 15;
+    h *= 0x846ca68bu;
+    h ^= h >> 16;
+    a[0] = (int32_t)(h % 3u);
+    a[1] = (int32_t)((h >> 4) % 2u);
+    a[2] = (int32_t)((h >> 8) % 4u != 0u);
+    a[3] = (h >> 12) % 3u == 0u ? (int32_t)((h >> 16) % 8u) : 8;
+    a[4] = 0;
+    a[5] = 0;
+    (void)sim;
+}
+
+__global__ void gp_run(tg_sim_t* sims, int n, int ticks, int32_t* stop_tick)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    tg_sim_t* s = &sims[i];
+    int32_t a[6];
+    stop_tick[i] = ticks;
+    for (int t = 0; t < ticks; t++) {
+        gp_action(s, (uint32_t)i, (uint32_t)(t / 4), a);
+        if (tg_tick(s, a)) {
+            stop_tick[i] = t;
+            return;
+        }
+    }
+}
+
+int main(int argc, char** argv)
+{
+    const char* blob = argc > 1 ? argv[1] : "arena_init.bin";
+    int n = argc > 2 ? atoi(argv[2]) : 256;
+    int ticks = argc > 3 ? atoi(argv[3]) : 4000;
+    FILE* f = fopen(blob, "rb");
+    std::vector<unsigned char> buf;
+    int32_t hdr[8];
+    long size;
+    tg_sim_t init_host;
+    tg_ck_t ck_host;
+    if (!f) {
+        fprintf(stderr, "no blob %s\n", blob);
+        return 1;
+    }
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf.resize((size_t)size);
+    if (fread(buf.data(), 1, (size_t)size, f) != (size_t)size)
+        return 1;
+    fclose(f);
+    memcpy(hdr, buf.data(), sizeof(hdr));
+    if (hdr[2] != (int32_t)sizeof(tg_sim_t)) {
+        fprintf(stderr, "blob sim size %d != %zu\n", hdr[2], sizeof(tg_sim_t));
+        return 1;
+    }
+    /* Host copy of the init state bound to host tables. */
+    memcpy(&init_host, buf.data() + sizeof(hdr), sizeof(tg_sim_t));
+    {
+        size_t off = sizeof(hdr) + sizeof(tg_sim_t);
+        size_t cells = (size_t)hdr[3] * (size_t)hdr[4];
+        off += tg_bind_shared(&init_host.world, buf.data() + off);
+        memset(&ck_host, 0, sizeof(ck_host));
+        ck_host.world.width = hdr[3];
+        ck_host.world.height = hdr[4];
+        ck_host.world.tile_type = (uint16_t*)(buf.data() + off);
+        off += cells * 2;
+        ck_host.world.wall_type = (uint16_t*)(buf.data() + off);
+        off += cells * 2;
+        ck_host.world.liquid = (tr_liquid_t*)(buf.data() + off);
+        off += cells * sizeof(tr_liquid_t);
+        ck_host.world.state = (tr_tile_state_t*)(buf.data() + off);
+        init_host.ck = &ck_host;
+    }
+    /* Device init from the env loader. */
+    tg_load_blob(blob);
+    tg_sim_t init_dev;
+    cudaMemcpy(&init_dev, g_tg.init, sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+
+    std::vector<tg_sim_t> host(n), dev(n);
+    std::vector<int32_t> host_stop(n), dev_stop(n);
+    for (int i = 0; i < n; i++) {
+        dev[i] = init_dev;
+        tr_rng_stream_seed(&dev[i].main_rand, 1000 + i);
+    }
+    tg_sim_t* d_sims;
+    int32_t* d_stop;
+    cudaMalloc(&d_sims, (size_t)n * sizeof(tg_sim_t));
+    cudaMalloc(&d_stop, (size_t)n * sizeof(int32_t));
+    cudaMemcpy(d_sims, dev.data(), (size_t)n * sizeof(tg_sim_t), cudaMemcpyHostToDevice);
+    gp_run<<<(n + 63) / 64, 64>>>(d_sims, n, ticks, d_stop);
+    if (cudaDeviceSynchronize() != cudaSuccess) {
+        fprintf(stderr, "kernel failed %s\n", cudaGetErrorString(cudaGetLastError()));
+        return 1;
+    }
+    cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+    cudaMemcpy(dev_stop.data(), d_stop, (size_t)n * sizeof(int32_t), cudaMemcpyDeviceToHost);
+
+    int same = 0, stopped = 0;
+    for (int i = 0; i < n; i++) {
+        int32_t a[6];
+        tg_sim_t* s = &host[i];
+        *s = init_host;
+        tr_rng_stream_seed(&s->main_rand, 1000 + i);
+        host_stop[i] = ticks;
+        for (int t = 0; t < ticks; t++) {
+            gp_action(s, (uint32_t)i, (uint32_t)(t / 4), a);
+            if (tg_tick(s, a)) {
+                host_stop[i] = t;
+                break;
+            }
+        }
+        if (host_stop[i] < ticks)
+            stopped++;
+        /* Pointers differ (device vs host tables); compare everything else. */
+        host[i].ck = NULL;
+        dev[i].ck = NULL;
+        host[i].world.tile_solid = dev[i].world.tile_solid = NULL;
+        {
+            /* Clear every shared pointer the same way on both sides. */
+            tg_sim_t a2 = host[i], b2 = dev[i];
+            unsigned char zero_blob[1] = {0};
+            tg_bind_shared(&a2.world, zero_blob);
+            tg_bind_shared(&b2.world, zero_blob);
+            int eq = host_stop[i] == dev_stop[i] && memcmp(&a2, &b2, sizeof(a2)) == 0;
+            if (eq) {
+                same++;
+            } else if (i - same < 5) {
+                const unsigned char* x = (const unsigned char*)&a2;
+                const unsigned char* y = (const unsigned char*)&b2;
+                size_t off = 0;
+                while (off < sizeof(a2) && x[off] == y[off])
+                    off++;
+                printf("env %d differs: stop host %d gpu %d, first byte %zu of %zu\n", i,
+                       host_stop[i], dev_stop[i], off, sizeof(a2));
+            }
+        }
+    }
+    printf("GPU_PARITY envs %d ticks %d identical %d/%d (envs stopped on unported %d)\n", n, ticks,
+           same, n, stopped);
+    return same == n ? 0 : 1;
+}

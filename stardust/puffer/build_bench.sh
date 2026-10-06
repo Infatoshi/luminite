@@ -12,3 +12,8 @@ nvcc -std=c++17 -O3 -fmad=false -arch="${NVCC_ARCH:-sm_120}" -lineinfo \
     -I"$repo/stardust/arena" -I"$here/terraria" ${BENCH_FLAGS:-} \
     "$here/terraria/bench_env.cu" -o "$out" -lcurand
 echo "built $out"
+nvcc -std=c++17 -O3 -fmad=false -arch="${NVCC_ARCH:-sm_120}" \
+    -DPRECISION_FLOAT -I. -Isrc -Ivendor -Iraylib-5.5_linux_amd64/include \
+    -I"$repo/stardust/arena" -I"$here/terraria" -Xcompiler -ffp-contract=off \
+    "$here/terraria/gpu_parity.cu" -o "$(dirname "$out")/gpu_parity" -lcurand
+echo "built $(dirname "$out")/gpu_parity"
