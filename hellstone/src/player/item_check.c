@@ -1585,7 +1585,9 @@ static float instrument_pitch(const tr_tick_sim_t *sim, const tr_tick_player_t *
     vy = p->position.y + (float)p->height * 0.5f;
     dx = (float)sim->world.mouse_x + sim->world.screen_position.x - vx;
     dy = (float)sim->world.mouse_y + sim->world.screen_position.y - vy;
-    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    /* num * num + num2 * num2 is a float sum before Math.Sqrt. */
+    dist = dx * dx + dy * dy;
+    dist = (float)sqrt((double)dist);
     denom = (float)sim->world.screen_height / 1.0f;
     dist /= denom / 2.0f;
     if (dist > 1.0f)
@@ -1619,7 +1621,9 @@ static int play_instruments(tr_tick_sim_t *sim, tr_tick_player_t *p,
     vy = p->position.y + (float)p->height * 0.5f;
     dx = (float)sim->world.mouse_x + sim->world.screen_position.x - vx;
     dy = (float)sim->world.mouse_y + sim->world.screen_position.y - vy;
-    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    /* num * num + num2 * num2 is a float sum before Math.Sqrt. */
+    dist = dx * dx + dy * dy;
+    dist = (float)sqrt((double)dist);
     denom = (float)sim->world.screen_height / 1.0f;
     dist /= denom / 2.0f;
     if (dist > 1.0f)
