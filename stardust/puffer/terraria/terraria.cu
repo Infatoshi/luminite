@@ -1,0 +1,392 @@
+/* terraria.cu: PufferLib 5 GPU env over the slim arena tick.
+ *
+ * One CUDA thread steps one environment: frame_skip arena ticks
+ * (stardust/arena/arena_core.h, the same headers the parity harness checks
+ * against the real CPU tick), the tick_env observation (376 floats), and a
+ * shaped reward computed on the device. Episodes end at max_steps, on
+ * player death, or when a tick reaches a path the arena does not port
+ * (fail-closed, counted per site). Reset copies the exported init state
+ * (parity --export) and reseeds main_rand per episode.
+ *
+ * Actions: multidiscrete {3, 2, 2, 9}: move, jump, use, aim (item 0).
+ * [env] keys: init (blob path), max_steps, frame_skip, seed, and reward
+ * weights r_kill, r_dealt, r_hit, r_approach, r_err, r_gel.
+ */
+#ifndef PUFFER_TERRARIA_GPU_CU
+#define PUFFER_TERRARIA_GPU_CU
+
+#define PUF_BACKEND PUF_GPU
+
+#include <assert.h>
+#include <cuda_runtime.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#if defined(from_float) && !defined(PRECISION_FLOAT)
+typedef precision_t obs_t;
+#else
+typedef float obs_t;
+#endif
+#include "pufferenv.h"
+
+#include "arena_core.h"
+
+#define OBS_SIZE TG_OBS
+#define NUM_ATNS 4
+#define ACT_SIZES {3, 2, 2, 9}
+
+struct Log {
+    float score;          /* kills per episode */
+    float perf;           /* kills per 1000 steps */
+    float episode_return;
+    float episode_length;
+    float hits;
+    float dealt;
+    float gel;
+    float err_rate;
+    float n;
+};
+
+typedef struct {
+    float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel;
+    int32_t max_steps;
+    int32_t frame_skip;
+    uint32_t seed;
+} tg_cfg_t;
+
+struct Env {
+    Log log;
+    Agent agents[1]; /* CPU-path fields the trainer references */
+    int num_agents;
+    int tag;
+    int boundary_reached;
+    unsigned int rng;
+    int32_t steps;
+    int32_t ticks;
+    uint32_t episode;
+    float ret;
+    float kills;
+    float hits;
+    float dealt;
+    float prev_nearest;
+    float prev_gel;
+    tg_track_t track;
+    tg_sim_t sim;
+};
+
+enum { TG_ERR_HIST = 4096 };
+__device__ int g_tg_err_hist[TG_ERR_HIST];
+
+static struct {
+    Env* envs;
+    int n;
+    obs_t* observations;
+    float* actions;
+    float* rewards;
+    float* terminals;
+    float* obs_f32;
+    float* info_f32;
+    tg_sim_t* init;
+    tg_cfg_t cfg;
+    void* dev_blob;
+    tg_ck_t* dev_ck;
+    cudaStream_t stream;
+} g_tg;
+
+__device__ static uint32_t tg_hash(uint32_t x)
+{
+    x ^= x >> 16;
+    x *= 0x7feb352dU;
+    x ^= x >> 15;
+    x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+__device__ static void tg_begin_episode(Env* e, const tg_sim_t* init, const tg_cfg_t* cfg, int idx,
+                                        float* obs, float* info)
+{
+    int32_t seed;
+    e->sim = *init;
+    seed = (int32_t)(tg_hash(cfg->seed * 0x9e3779b9U ^ tg_hash((uint32_t)idx * 0x85ebca6bU
+                                                               + e->episode)) & 0x7fffffff);
+    tr_rng_stream_seed(&e->sim.main_rand, seed);
+    e->steps = 0;
+    e->ticks = 0;
+    e->ret = 0.0f;
+    e->kills = 0.0f;
+    e->hits = 0.0f;
+    e->dealt = 0.0f;
+    tg_track_init(&e->sim, &e->track);
+    tg_observe(&e->sim, obs, info, 0, 0, 0);
+    e->prev_nearest = info[17];
+    e->prev_gel = info[11];
+}
+
+__global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg, float* obs,
+                           float* info, float* rewards, float* terminals)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    Env* e = &envs[i];
+    e->num_agents = 1;
+    e->episode = 0;
+    memset(&e->log, 0, sizeof(e->log));
+    tg_begin_episode(e, init, &cfg, i, obs + (size_t)i * TG_OBS, info + (size_t)i * TG_INFO);
+    rewards[i] = 0.0f;
+    terminals[i] = 0.0f;
+}
+
+__global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
+                          const float* actions, float* obs, float* info, float* rewards,
+                          float* terminals)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    Env* e = &envs[i];
+    float* o = obs + (size_t)i * TG_OBS;
+    float* f = info + (size_t)i * TG_INFO;
+    int32_t a[6];
+    float dealt = 0.0f, kills = 0.0f, hits = 0.0f, taken = 0.0f;
+    int dead = 0;
+    int err = 0;
+    int k;
+    float r;
+    a[0] = (int32_t)actions[(size_t)i * NUM_ATNS + 0];
+    a[1] = (int32_t)actions[(size_t)i * NUM_ATNS + 1];
+    a[2] = (int32_t)actions[(size_t)i * NUM_ATNS + 2];
+    a[3] = (int32_t)actions[(size_t)i * NUM_ATNS + 3];
+    a[4] = 0;
+    a[5] = 0;
+    for (k = 0; k < cfg.frame_skip; k++) {
+        int rc = tg_tick(&e->sim, a);
+        e->ticks++;
+        if (rc) {
+            err = 1;
+            atomicAdd(&g_tg_err_hist[(uint32_t)e->sim.err_site % TG_ERR_HIST], 1);
+            break;
+        }
+        tg_track_step(&e->sim, &e->track, &dealt, &kills, &hits, &taken);
+        if (e->sim.players[0].dead || e->sim.players[0].stat_life <= 0) {
+            dead = 1;
+            break;
+        }
+    }
+    e->steps++;
+    tg_observe(&e->sim, o, f, dead, err, e->ticks);
+    {
+        float near = f[17];
+        float approach = 0.0f;
+        float gel = f[11];
+        if (near >= 0.0f && e->prev_nearest >= 0.0f) {
+            approach = e->prev_nearest - near;
+            approach = approach < -3.0f ? -3.0f : (approach > 3.0f ? 3.0f : approach);
+        }
+        r = cfg.r_kill * kills + cfg.r_dealt * dealt + cfg.r_hit * hits
+            + cfg.r_approach * approach - cfg.r_err * (float)err
+            + cfg.r_gel * fminf(fmaxf(gel - e->prev_gel, 0.0f), 5.0f) - 2.0f * (float)dead;
+        e->prev_nearest = near;
+        e->prev_gel = gel;
+    }
+    e->ret += r;
+    e->kills += kills;
+    e->hits += hits;
+    e->dealt += dealt;
+    rewards[i] = r;
+    if (err || dead || e->steps >= cfg.max_steps) {
+        terminals[i] = 1.0f;
+        e->log.score += e->kills;
+        e->log.perf += e->kills * 1000.0f / (float)e->steps;
+        e->log.episode_return += e->ret;
+        e->log.episode_length += (float)e->steps;
+        e->log.hits += e->hits;
+        e->log.dealt += e->dealt;
+        e->log.gel += f[11];
+        e->log.err_rate += (float)err;
+        e->log.n += 1.0f;
+        e->episode++;
+        tg_begin_episode(e, init, &cfg, i, o, f);
+    } else {
+        terminals[i] = 0.0f;
+    }
+}
+
+__global__ void tg_k_obs_out(const float* src, obs_t* dst, size_t count)
+{
+    size_t i = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    if (i < count) {
+#if defined(from_float) && !defined(PRECISION_FLOAT)
+        dst[i] = from_float(src[i]);
+#else
+        dst[i] = src[i];
+#endif
+    }
+}
+
+static float tg_kw(Dict* kwargs, const char* key, float dflt)
+{
+    DictItem* it = dict_find(kwargs, key);
+    return it ? (float)it->value : dflt;
+}
+
+/* Blob from `parity --export`: int32 header[8] (magic, version,
+ * sizeof(tg_sim_t), width, height), tg_sim_t, shared tables, then the tile
+ * arrays tile_type, wall_type, liquid, state. */
+static void tg_load_blob(const char* path)
+{
+    FILE* f = fopen(path, "rb");
+    int32_t hdr[8];
+    long size;
+    unsigned char* buf;
+    tg_sim_t host_init;
+    size_t n;
+    unsigned long shared_bytes;
+    tg_ck_t host_ck;
+    if (!f) {
+        fprintf(stderr, "terraria: cannot open init blob %s\n", path);
+        exit(1);
+    }
+    fseek(f, 0, SEEK_END);
+    size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    buf = (unsigned char*)malloc((size_t)size);
+    if (fread(buf, 1, (size_t)size, f) != (size_t)size) {
+        fprintf(stderr, "terraria: short read %s\n", path);
+        exit(1);
+    }
+    fclose(f);
+    memcpy(hdr, buf, sizeof(hdr));
+    if (hdr[0] != 0x41524e41 || hdr[2] != (int32_t)sizeof(tg_sim_t)) {
+        fprintf(stderr, "terraria: blob %s does not match this build (sim %d vs %zu)\n", path,
+                hdr[2], sizeof(tg_sim_t));
+        exit(1);
+    }
+    memcpy(&host_init, buf + sizeof(hdr), sizeof(tg_sim_t));
+    assert(cudaMalloc(&g_tg.dev_blob, (size_t)size) == cudaSuccess);
+    assert(cudaMemcpy(g_tg.dev_blob, buf, (size_t)size, cudaMemcpyHostToDevice) == cudaSuccess);
+    {
+        unsigned char* dev = (unsigned char*)g_tg.dev_blob;
+        size_t off = sizeof(hdr) + sizeof(tg_sim_t);
+        shared_bytes = tg_bind_shared(&host_init.world, dev + off);
+        off += shared_bytes;
+        n = (size_t)hdr[3] * (size_t)hdr[4];
+        memset(&host_ck, 0, sizeof(host_ck));
+        host_ck.world.width = hdr[3];
+        host_ck.world.height = hdr[4];
+        host_ck.world.tile_type = (uint16_t*)(dev + off);
+        off += n * sizeof(uint16_t);
+        host_ck.world.wall_type = (uint16_t*)(dev + off);
+        off += n * sizeof(uint16_t);
+        host_ck.world.liquid = (tr_liquid_t*)(dev + off);
+        off += n * sizeof(tr_liquid_t);
+        host_ck.world.state = (tr_tile_state_t*)(dev + off);
+        off += n * sizeof(tr_tile_state_t);
+        if (off != (size_t)size) {
+            fprintf(stderr, "terraria: blob size %ld, layout %zu\n", size, off);
+            exit(1);
+        }
+    }
+    assert(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)) == cudaSuccess);
+    assert(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice) == cudaSuccess);
+    host_init.ck = g_tg.dev_ck;
+    assert(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)) == cudaSuccess);
+    assert(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice) == cudaSuccess);
+    fprintf(stderr, "terraria: blob %s (%.1f MB), sim %zu B/env, Env %zu B/env, world %dx%d\n", path,
+            size / 1e6, sizeof(tg_sim_t), sizeof(Env), hdr[3], hdr[4]);
+    free(buf);
+}
+
+Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions, float* rewards,
+                    float* terminals)
+{
+    DictItem* init = dict_find(env_kwargs, "init");
+    const char* path = (init && init->str && init->str[0]) ? init->str : "arena_init.bin";
+    tg_load_blob(path);
+    g_tg.cfg.max_steps = (int32_t)tg_kw(env_kwargs, "max_steps", 1000);
+    g_tg.cfg.frame_skip = (int32_t)tg_kw(env_kwargs, "frame_skip", 4);
+    g_tg.cfg.seed = (uint32_t)tg_kw(env_kwargs, "seed", 1);
+    g_tg.cfg.r_kill = tg_kw(env_kwargs, "r_kill", 1.0f);
+    g_tg.cfg.r_dealt = tg_kw(env_kwargs, "r_dealt", 0.1f);
+    g_tg.cfg.r_hit = tg_kw(env_kwargs, "r_hit", 0.3f);
+    g_tg.cfg.r_approach = tg_kw(env_kwargs, "r_approach", 0.1f);
+    g_tg.cfg.r_err = tg_kw(env_kwargs, "r_err", 1.0f);
+    g_tg.cfg.r_gel = tg_kw(env_kwargs, "r_gel", 0.0f);
+    assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
+    assert(cudaMalloc(&g_tg.obs_f32, (size_t)n * TG_OBS * sizeof(float)) == cudaSuccess);
+    assert(cudaMalloc(&g_tg.info_f32, (size_t)n * TG_INFO * sizeof(float)) == cudaSuccess);
+    g_tg.n = n;
+    g_tg.observations = observations;
+    g_tg.actions = actions;
+    g_tg.rewards = rewards;
+    g_tg.terminals = terminals;
+    g_tg.stream = 0;
+    fprintf(stderr, "terraria: %d envs, %.2f GB env state\n", n, (double)n * sizeof(Env) / 1e9);
+    return g_tg.envs;
+}
+
+void puf_bind_stream(cudaStream_t stream) { g_tg.stream = stream; }
+
+void puf_init(Env* env, Dict*) { env->num_agents = 1; }
+
+#ifndef TG_BLOCK
+#define TG_BLOCK 64
+#endif
+
+void puf_reset(Env*)
+{
+    int n = g_tg.n;
+    size_t cnt = (size_t)n * TG_OBS;
+    tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK, 0, g_tg.stream>>>(
+        g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.obs_f32, g_tg.info_f32, g_tg.rewards,
+        g_tg.terminals);
+    tg_k_obs_out<<<(unsigned)((cnt + 255) / 256), 256, 0, g_tg.stream>>>(g_tg.obs_f32,
+                                                                       g_tg.observations, cnt);
+    assert(cudaGetLastError() == cudaSuccess);
+}
+
+void puf_step(Env*)
+{
+    int n = g_tg.n;
+    size_t cnt = (size_t)n * TG_OBS;
+    tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK, 0, g_tg.stream>>>(
+        g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.actions, g_tg.obs_f32, g_tg.info_f32,
+        g_tg.rewards, g_tg.terminals);
+    tg_k_obs_out<<<(unsigned)((cnt + 255) / 256), 256, 0, g_tg.stream>>>(g_tg.obs_f32,
+                                                                       g_tg.observations, cnt);
+    assert(cudaGetLastError() == cudaSuccess);
+}
+
+void puf_close(Env*)
+{
+    static int hist[TG_ERR_HIST];
+    int i;
+    cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist));
+    for (i = 0; i < TG_ERR_HIST; i++)
+        if (hist[i])
+            fprintf(stderr, "terraria: unported site %d (mod %d) x%d\n", i, TG_ERR_HIST, hist[i]);
+    cudaFree(g_tg.envs);
+    cudaFree(g_tg.obs_f32);
+    cudaFree(g_tg.info_f32);
+    cudaFree(g_tg.init);
+    cudaFree(g_tg.dev_ck);
+    cudaFree(g_tg.dev_blob);
+}
+
+void puf_render(Env*) {}
+
+void puf_log(Log* log, Dict* out)
+{
+    dict_set(out, "score", log->score);
+    dict_set(out, "perf", log->perf);
+    dict_set(out, "episode_return", log->episode_return);
+    dict_set(out, "episode_length", log->episode_length);
+    dict_set(out, "hits", log->hits);
+    dict_set(out, "dealt", log->dealt);
+    dict_set(out, "gel", log->gel);
+    dict_set(out, "err_rate", log->err_rate);
+}
+
+#endif

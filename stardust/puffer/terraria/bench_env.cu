@@ -1,0 +1,118 @@
+/* bench_env.cu: env-only throughput of the terraria GPU env (no policy).
+ *
+ *   bench_env BLOB [steps] [n1 n2 ...]
+ *
+ * For each env count n: reset, then `steps` env steps with hashed random
+ * actions generated on the device, timed with CUDA events. Prints env
+ * steps/s, game ticks/s (x frame_skip), unported-error rate, kills per
+ * 1000 steps, and bytes of env state. Built in the PufferLib tree by
+ * stardust/puffer/build_bench.sh (same flags as the trainer).
+ */
+#include "terraria.cu"
+
+#include <vector>
+
+__global__ void tg_k_random_actions(float* act, int n, uint32_t step)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n)
+        return;
+    uint32_t h = tg_hash((uint32_t)i * 2654435761u ^ tg_hash(step + 0x1234567u));
+    act[(size_t)i * NUM_ATNS + 0] = (float)(h % 3u);
+    act[(size_t)i * NUM_ATNS + 1] = (float)((h >> 4) % 2u);
+    act[(size_t)i * NUM_ATNS + 2] = (float)((h >> 8) % 2u);
+    act[(size_t)i * NUM_ATNS + 3] = (float)((h >> 12) % 9u);
+}
+
+int main(int argc, char** argv)
+{
+    const char* blob = argc > 1 ? argv[1] : "arena_init.bin";
+    int steps = argc > 2 ? atoi(argv[2]) : 200;
+    std::vector<int> counts;
+    for (int i = 3; i < argc; i++)
+        counts.push_back(atoi(argv[i]));
+    if (counts.empty())
+        counts = {1024, 4096, 16384, 65536};
+    tg_load_blob(blob);
+    g_tg.cfg.max_steps = 1000;
+    g_tg.cfg.frame_skip = 4;
+    g_tg.cfg.seed = 1;
+    g_tg.cfg.r_kill = 1.0f;
+    g_tg.cfg.r_dealt = 0.1f;
+    g_tg.cfg.r_hit = 0.3f;
+    g_tg.cfg.r_approach = 0.1f;
+    g_tg.cfg.r_err = 1.0f;
+    g_tg.cfg.r_gel = 0.0f;
+    printf("Env %zu B (sim %zu B)\n", sizeof(Env), sizeof(tg_sim_t));
+    for (int n : counts) {
+        Env* envs;
+        float *obs, *info, *rew, *term, *act;
+        cudaEvent_t e0, e1;
+        float ms = 0.0f;
+        Log total;
+        std::vector<Env> host(1);
+        if (cudaMalloc(&envs, (size_t)n * sizeof(Env)) != cudaSuccess) {
+            printf("n=%d: out of memory\n", n);
+            break;
+        }
+        cudaMalloc(&obs, (size_t)n * TG_OBS * sizeof(float));
+        cudaMalloc(&info, (size_t)n * TG_INFO * sizeof(float));
+        cudaMalloc(&rew, (size_t)n * sizeof(float));
+        cudaMalloc(&term, (size_t)n * sizeof(float));
+        cudaMalloc(&act, (size_t)n * NUM_ATNS * sizeof(float));
+        cudaEventCreate(&e0);
+        cudaEventCreate(&e1);
+        tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg, obs,
+                                                                info, rew, term);
+        for (int s = 0; s < 10; s++) {
+            tg_k_random_actions<<<(n + 255) / 256, 256>>>(act, n, (uint32_t)s);
+            tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg,
+                                                                   act, obs, info, rew, term);
+        }
+        cudaDeviceSynchronize();
+        cudaEventRecord(e0);
+        for (int s = 0; s < steps; s++) {
+            tg_k_random_actions<<<(n + 255) / 256, 256>>>(act, n, (uint32_t)(s + 10));
+            tg_k_step<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg,
+                                                                   act, obs, info, rew, term);
+        }
+        cudaEventRecord(e1);
+        cudaEventSynchronize(e1);
+        cudaEventElapsedTime(&ms, e0, e1);
+        if (cudaGetLastError() != cudaSuccess) {
+            printf("n=%d: kernel error %s\n", n, cudaGetErrorString(cudaGetLastError()));
+            break;
+        }
+        memset(&total, 0, sizeof(total));
+        {
+            std::vector<Env> all(n);
+            cudaMemcpy(all.data(), envs, (size_t)n * sizeof(Env), cudaMemcpyDeviceToHost);
+            for (int i = 0; i < n; i++) {
+                const float* src = (const float*)&all[i].log;
+                float* dst = (float*)&total;
+                for (size_t j = 0; j < sizeof(Log) / sizeof(float); j++)
+                    dst[j] += src[j];
+            }
+        }
+        double sps = (double)n * steps / (ms / 1e3);
+        printf("n=%7d steps/s %10.3fM ticks/s %10.3fM us/step %8.3f episodes %6.0f err %.4f "
+               "kills/1k %.3f state %.2f GB\n",
+               n, sps / 1e6, sps * g_tg.cfg.frame_skip / 1e6, ms * 1e3 / steps, total.n,
+               total.n > 0 ? total.err_rate / total.n : 0.0,
+               total.n > 0 ? total.perf / total.n : 0.0, (double)n * sizeof(Env) / 1e9);
+        cudaFree(envs);
+        cudaFree(obs);
+        cudaFree(info);
+        cudaFree(rew);
+        cudaFree(term);
+        cudaFree(act);
+    }
+    {
+        static int hist[TG_ERR_HIST];
+        cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist));
+        for (int i = 0; i < TG_ERR_HIST; i++)
+            if (hist[i])
+                printf("unported site %d x%d\n", i, hist[i]);
+    }
+    return 0;
+}
