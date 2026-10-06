@@ -119,11 +119,12 @@ int main(int argc, char** argv)
         cudaFree(act);
     }
     {
-        static int hist[TG_ERR_HIST];
+        static int hist[TG_ERR_HIST], site[TG_ERR_HIST];
         cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist));
+        cudaMemcpyFromSymbol(site, g_tg_err_site, sizeof(site));
         for (int i = 0; i < TG_ERR_HIST; i++)
             if (hist[i])
-                printf("unported site %d x%d\n", i, hist[i]);
+                printf("unported site %d x%d\n", site[i], hist[i]);
     }
     return 0;
 }

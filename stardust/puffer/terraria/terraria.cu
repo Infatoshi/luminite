@@ -80,7 +80,21 @@ struct Env {
 
 enum { TG_ERR_HIST = 4096 };
 static float g_tg_l2_mb;
+/* Unported-site histogram: open addressing on the site number. */
+__device__ int g_tg_err_site[TG_ERR_HIST];
 __device__ int g_tg_err_hist[TG_ERR_HIST];
+
+__device__ static void tg_err_count(int32_t site)
+{
+    uint32_t h = ((uint32_t)site * 2654435761u) % TG_ERR_HIST;
+    for (int k = 0; k < 64; k++, h = (h + 1) % TG_ERR_HIST) {
+        int prev = atomicCAS(&g_tg_err_site[h], 0, site);
+        if (prev == 0 || prev == site) {
+            atomicAdd(&g_tg_err_hist[h], 1);
+            return;
+        }
+    }
+}
 
 static struct {
     Env* envs;
@@ -193,7 +207,7 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         e->ticks++;
         if (rc) {
             err = 1;
-            atomicAdd(&g_tg_err_hist[(uint32_t)e->sim.err_site % TG_ERR_HIST], 1);
+            tg_err_count(e->sim.err_site);
             break;
         }
         tg_track_step(&e->sim, &e->track, &dealt, &kills, &hits, &taken);
@@ -445,12 +459,13 @@ void puf_step(Env*)
 
 void puf_close(Env*)
 {
-    static int hist[TG_ERR_HIST];
+    static int hist[TG_ERR_HIST], site[TG_ERR_HIST];
     int i;
     cudaMemcpyFromSymbol(hist, g_tg_err_hist, sizeof(hist));
+    cudaMemcpyFromSymbol(site, g_tg_err_site, sizeof(site));
     for (i = 0; i < TG_ERR_HIST; i++)
         if (hist[i])
-            fprintf(stderr, "terraria: unported site %d (mod %d) x%d\n", i, TG_ERR_HIST, hist[i]);
+            fprintf(stderr, "terraria: unported site %d x%d\n", site[i], hist[i]);
     cudaFree(g_tg.envs);
     cudaFree(g_tg.init);
     cudaFree(g_tg.dev_ck);

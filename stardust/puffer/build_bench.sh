@@ -6,6 +6,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 pl="${PUFFERLIB:-$HOME/dev/pufferlib-lum}"
 out="${1:-$repo/out/arena/bench_env}"
+"$repo/stardust/arena/build.sh" >/dev/null
 cd "$pl"
 nvcc -std=c++17 -O3 -fmad=false -arch="${NVCC_ARCH:-sm_120}" -lineinfo \
     -DPRECISION_FLOAT -I. -Isrc -Ivendor -Iraylib-5.5_linux_amd64/include \

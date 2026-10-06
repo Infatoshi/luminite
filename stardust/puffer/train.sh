@@ -21,8 +21,10 @@ ck="$(find "$dir/checkpoints" -name '*.bin' | sort | tail -1)"
 if [ -n "$ck" ] && [ -x "$repo/out/arena/real_eval" ]; then
     hidden="$(grep -oE 'hidden_size=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
     layers="$(grep -oE 'num_layers=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
-    "$repo/out/arena/real_eval" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
-        --episodes 256 --workers 24 --steps 1000 --seed0 50000 --greedy 0 \
-        --json "$dir/real_eval.json" > "$dir/real_eval.log" 2>&1 || true
+    for g in 0 1; do
+        "$repo/out/arena/real_eval" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
+            --episodes 256 --workers 24 --steps 1000 --seed0 50000 --greedy $g \
+            --json "$dir/real_eval_g$g.json" > "$dir/real_eval_g$g.log" 2>&1 || true
+    done
 fi
 echo "done $(date)" >> "$dir/train.log"
