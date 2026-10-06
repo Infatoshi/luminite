@@ -5,7 +5,7 @@ code needs it; gen_slim.py takes its C type from the layout. Each block is
 owned by one subsystem (comments) so parallel edits do not collide.
 """
 
-CAPS = {"npc": 8, "projectile": 8, "item": 8}
+CAPS = {"npc": 16, "projectile": 8, "item": 8}
 
 # Per-environment world scalars and small arrays.
 WORLD = [
@@ -164,10 +164,10 @@ SPARSE = {
     "npc.immune": [0, 255],
     "npc.player_interaction": [0],
     "player.npc_type_no_aggro": [],
-    "player.melee_npc_hit_cooldown": list(range(8)),   # by NPC slot (cap 8)
+    "player.melee_npc_hit_cooldown": list(range(CAPS["npc"])),   # by NPC slot
     "projectile.player_immune": [0],
-    "projectile.local_npc_immunity": list(range(8)),  # by NPC slot (cap 8)
-    "world.time_item_slot_cannot_be_reused_for": list(range(8)),  # by item slot (cap 8)
+    "projectile.local_npc_immunity": list(range(CAPS["npc"])),  # by NPC slot
+    "world.time_item_slot_cannot_be_reused_for": list(range(CAPS["item"])),  # by item slot
     # Only 210 and 211 are read (NPC.cs bee check); other writes are dropped.
     "world.npc_npcs_found_for_check_active": {"idx": [210, 211], "sink": True},
 }
