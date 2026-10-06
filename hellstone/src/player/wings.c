@@ -672,3 +672,34 @@ int tr_player_wings(tr_tick_sim_t *sim, int32_t slot)
     hover_fall(p);
     return TR_TICK_OK;
 }
+
+/* Exported pieces for the composed Player.Update (player_update_full.c). */
+void tr_player_wing_air_logic_tweaks_p(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    wing_air_logic_tweaks(sim, p);
+}
+
+int tr_player_wing_movement_p(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    return wing_movement(sim, p);
+}
+
+int tr_player_wing_air_visuals_p(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    return wing_air_visuals(sim, p);
+}
+
+int tr_player_wing_frame_p(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
+{
+    return wing_frame(sim, p, wing_flap);
+}
+
+void tr_player_wing_flap_sound_p(tr_tick_player_t *p, int flag21)
+{
+    flap_sound(p, flag21);
+}
+
+void tr_player_wing_hover_fall_p(tr_tick_player_t *p)
+{
+    hover_fall(p);
+}

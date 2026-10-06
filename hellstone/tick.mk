@@ -287,6 +287,7 @@ TICK_DRIVER_LINK := $(TICK_SRCS) $(TICK_BASE_SRCS) src/rng/rng_stream.c \
 	$(NPC_TICK_SRCS) $(PROJ_TICK_SRCS) $(TICK_ITEM_SUPPORT) $(TICK_WORLD_SUPPORT) $(TICK_SHARED_SUPPORT) \
 	src/tables/proj_sets.c $(TICK_TILE_CORE_SRCS)
 -include tick/player-movement.mk
+-include tick/player-update-full.mk
 -include tick/player.mk
 -include tick/player-buffs.mk
 -include tick/player-update-immunity.mk
