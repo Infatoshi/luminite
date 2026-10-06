@@ -308,6 +308,8 @@ TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
     rc = tg_run_in_world(sim);
     if (rc)
         return rc;
+    if (!tg_sparse_ok(sim))
+        return tg_fail(sim, TG_ERR_UNPORTED, 990001u); /* sparse array index outside the stored set */
     tg_locomotion(sim);
     for (q = 0; q < sim->npc_count; q++)
         if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)

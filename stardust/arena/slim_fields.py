@@ -5,7 +5,7 @@ code needs it; gen_slim.py takes its C type from the layout. Each block is
 owned by one subsystem (comments) so parallel edits do not collide.
 """
 
-CAPS = {"npc": 16, "projectile": 8, "item": 16}
+CAPS = {"npc": 8, "projectile": 8, "item": 8}
 
 # Per-environment world scalars and small arrays.
 WORLD = [
@@ -71,6 +71,10 @@ NPC = [
     # combat
     # spawn
 ]
+
+# Arrays stored sparsely: only these indices exist (arena: player 0 and the
+# non-player slot 255). Any other index must stay 0; the tick fails closed.
+SPARSE = {"npc.immune": [0, 255]}
 
 PROJECTILE = [
     "active", "type", "position", "velocity", "width", "height",

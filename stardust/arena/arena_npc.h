@@ -2173,9 +2173,12 @@ TG_HD static int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
     /* extraValue dust. NPC.cs 73794-73816. */
     if (sim->world.net_mode != 2 && npc->extra_value > 0)
         return TG_UNPORTED(sim, 73810);
-    for (i = 0; i < 256; i++) {
-        if (npc->immune[i] > 0)
-            npc->immune[i]--;
+    /* NPC.cs immune decay over all 256 entries. immune is sparse (slots 0
+     * and 255 stored, every other index 0 by tg_sparse_ok), so decaying
+     * the stored slots is the same loop. */
+    for (i = 0; i < 2; i++) {
+        if (npc->immune.v[i] > 0)
+            npc->immune.v[i]--;
     }
 
     if (!npc->no_gravity) {
