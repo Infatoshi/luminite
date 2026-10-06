@@ -22,7 +22,9 @@ import argparse
 import io
 import os
 import re
+import shutil
 import struct
+import subprocess
 import sys
 from collections import Counter
 
@@ -34,11 +36,22 @@ FLAG_FULL, FLAG_COLD = 1, 2
 
 
 def open_stream(path: str):
+    """The decompressed stream. With the zstd CLI on PATH it decompresses in
+    its own process, alongside the parsing here."""
     if os.path.isdir(path):
         path = os.path.join(path, "state.zst")
+    zstd = shutil.which("zstd")
+    if zstd and os.path.isfile(path):
+        proc = subprocess.Popen([zstd, "-dcq", "--long=31", path], stdout=subprocess.PIPE,
+                                bufsize=0)
+        _children.append(proc)
+        return io.BufferedReader(proc.stdout, 1 << 20)
     fh = open(path, "rb")
     dctx = zstandard.ZstdDecompressor(max_window_size=1 << 31)
     return io.BufferedReader(dctx.stream_reader(fh, read_size=1 << 20), 1 << 20)
+
+
+_children: list = []
 
 
 class Reader:
@@ -70,36 +83,53 @@ class Reader:
         return n, ranges
 
     def ticks(self):
+        # _i32/_str/_body inlined: this loop is most of a diff's time.
+        rd = self.f.read
+        i32 = I32.unpack
+        u32 = U32.unpack
+        u32x2 = U32X2.unpack
         cur = None
         pending_text = []
         while True:
-            b = self.f.read(1)
+            b = rd(1)
             if not b:
                 return
             op = b[0]
-            if op == OP_TICK:
+            if op == OP_ENTRY:
+                key = rd(i32(rd(4))[0]).decode("utf-8")
+                flags = rd(1)[0]
+                n = i32(rd(4))[0]
+                if flags & FLAG_FULL:
+                    body = rd(n)
+                else:
+                    body = []
+                    for _ in range(u32(rd(4))[0]):
+                        off, ln = u32x2(rd(8))
+                        body.append((off, rd(ln)))
+                cur["entries"].append((key, flags, n, body))
+            elif op == OP_TICK:
                 cur = {"tick": self._i32(), "entries": [], "chunks": [], "texts": pending_text}
                 pending_text = []
-            elif op == OP_ENTRY:
-                key = self._str()
-                flags = self.f.read(1)[0]
-                n, body = self._body(flags)
-                cur["entries"].append((key, flags, n, body))
             elif op == OP_CHUNK:
-                cx, cy = struct.unpack("<ii", self.f.read(8))
-                flags = self.f.read(1)[0]
+                cx, cy = struct.unpack("<ii", rd(8))
+                flags = rd(1)[0]
                 n, body = self._body(flags)
                 cur["chunks"].append(((cx, cy), flags, n, body))
             elif op == OP_TEXT:
                 item = (self._str(), self._str())
                 (cur["texts"] if cur is not None else pending_text).append(item)
             elif op == OP_END:
-                draws, state, hot, cold, changed = struct.unpack("<qQiii", self.f.read(28))
+                draws, state, hot, cold, changed = struct.unpack("<qQiii", rd(28))
                 cur.update(rand_draws=draws, rand_state=f"{state:016x}", hot=hot, cold=cold, changed=changed)
                 yield cur
                 cur = None
             else:
                 raise SystemExit(f"bad op {op}")
+
+
+I32 = struct.Struct("<i")
+U32 = struct.Struct("<I")
+U32X2 = struct.Struct("<II")
 
 
 def apply(old: bytes | None, flags: int, n: int, body) -> bytes:
@@ -377,23 +407,39 @@ class Observed:
             if sec in ("wg", "co", "wk", "rn") and not key.endswith("#") and "[" not in key and n <= self.hot_limit:
                 self.small.add(key)
 
-    @staticmethod
-    def active(raw):
+    _memo: dict = {}
+
+    @classmethod
+    def _decoded(cls, raw, what):
+        """active/count of one encoded value, memoized by its bytes (the
+        same liquid counter is asked about for every pending slot)."""
+        k = (what, raw)
+        v = cls._memo.get(k)
+        if v is not None:
+            return v
+        if len(cls._memo) > 4096:
+            cls._memo.clear()
+        try:
+            d = decode(raw)
+        except Exception:  # noqa: BLE001
+            d = None
+        if what == "active":
+            v = isinstance(d, dict) and d.get("active") is True
+        else:
+            v = 0 if d is None else d
+        cls._memo[k] = v
+        return v
+
+    @classmethod
+    def active(cls, raw):
         if raw is None:
             return False
-        try:
-            v = decode(raw)
-        except Exception:  # noqa: BLE001
-            return False
-        return isinstance(v, dict) and v.get("active") is True
+        return cls._decoded(raw, "active")
 
-    @staticmethod
-    def count(state, key):
+    @classmethod
+    def count(cls, state, key):
         raw = state.get(key)
-        try:
-            return decode(raw) if raw is not None else 0
-        except Exception:  # noqa: BLE001
-            return 0
+        return cls._decoded(raw, "count") if raw is not None else 0
 
     def checked(self, key, tick, touched, state, prev_state):
         if self.exact() or key in touched or key in self.small:

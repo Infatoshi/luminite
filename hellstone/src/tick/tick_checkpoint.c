@@ -3819,6 +3819,7 @@ struct tr_tick_statelog {
     int32_t nunits;
     int32_t units_cap;
     int32_t *order;
+    int32_t tile0;
     /* Capture parts, then prepare's parts after them (pre_part0 on). */
     sl_part_t *parts;
     int32_t nparts;
@@ -5558,7 +5559,9 @@ tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpo
             log->workers = NULL;
         }
     }
-    log->state = sl_zstd(dir, "state.zst", "-3 --long=27");
+    /* -T4 without --long: tick 0 is about 350 MB raw and --long=27
+     * compresses it about 3x slower for an 8% smaller file. */
+    log->state = sl_zstd(dir, "state.zst", "-3 -T4");
     log->events = sl_zstd(dir, "events.zst", "-3");
     if (!log->workers || !log->state || !log->events) {
         snprintf(err, err_cap, "statelog: could not start zstd in %s", dir);
@@ -5605,6 +5608,28 @@ void tr_tick_statelog_text(tr_tick_statelog_t *log, int32_t tick, const char *ch
     sl_fput(log, text, n);
 }
 
+/* Write a unit's buffer to the stream and add up its counts; returns its
+ * changed count. Tick 0 buffers are released (they hold full bodies). */
+static int32_t sl_flush_unit(tr_tick_statelog_t *log, sl_unit_t *u)
+{
+    sl_fput(log, u->out.p, u->out.n);
+    log->entries += u->entries;
+    log->chunks += u->chunks;
+    log->bytes_raw += u->bytes_raw;
+    if (u->out.cap > ((size_t)4 << 20)) {
+        free(u->out.p);
+        u->out.p = NULL;
+        u->out.cap = 0;
+    }
+    u->out.n = 0;
+    return u->changed;
+}
+
+static void sl_tile0_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    (void)sl_run_unit(log, log->cur_ck, &log->units[log->tile0 + i], w);
+}
+
 static void sl_part_capture_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
 {
     sl_part_task(log, w, i);
@@ -5634,15 +5659,38 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     }
     was_first = log->first;
     if (log->first) {
+        int32_t nt0;
         if (sl_build_units(log, ck, err, err_cap) != 0)
             return -1;
-        /* Sequential: grows the key table and fixes each unit's keys. */
-        for (i = 0; i < log->nunits; i++) {
+        (void)sl_start(log);
+        op = SL_OP_TICK;
+        sl_fput(log, &op, 1);
+        sl_fi32(log, tick);
+        /* Sequential: grows the key table and fixes each unit's keys.
+         * Each buffer goes to zstd as soon as it is full (tick 0 is the
+         * whole state, about 350 MB raw). Tile units come last. */
+        for (i = 0; i < log->nunits && log->units[i].kind != SL_U_TILES; i++) {
             sl_unit_t *u = &log->units[i];
             u->k0 = ki;
-            if (sl_run_unit(log, ck, u, &log->workers[0]) != 0)
-                break;
+            if (sl_run_unit(log, ck, u, &log->workers[0]) != 0) {
+                snprintf(err, err_cap, "%s", u->err);
+                return -1;
+            }
             ki += u->nk;
+            changed += sl_flush_unit(log, u);
+        }
+        /* Tile units touch no keys: on the pool. */
+        nt0 = i;
+        log->tile0 = nt0;
+        sl_parallel(log, log->nunits - nt0, sl_tile0_task);
+        for (i = nt0; i < log->nunits; i++) {
+            sl_unit_t *u = &log->units[i];
+            if (u->failed) {
+                snprintf(err, err_cap, "%s", u->err);
+                return -1;
+            }
+            u->k0 = ki;
+            changed += sl_flush_unit(log, u);
         }
     } else {
         int32_t f;
@@ -5667,31 +5715,25 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
         sl_parallel(log, log->cap_nparts, sl_part_capture_task);
         sl_parallel(log, log->nunits, sl_unit_task);
     }
-    for (i = 0; i < log->nunits; i++) {
-        if (log->units[i].failed) {
-            snprintf(err, err_cap, "%s", log->units[i].err);
-            return -1;
+    if (!was_first) {
+        for (i = 0; i < log->nunits; i++) {
+            if (log->units[i].failed) {
+                snprintf(err, err_cap, "%s", log->units[i].err);
+                return -1;
+            }
         }
-    }
-    op = SL_OP_TICK;
-    sl_fput(log, &op, 1);
-    sl_fi32(log, tick);
-    for (i = 0; i < log->nunits; i++) {
-        sl_unit_t *u = &log->units[i];
-        sl_fput(log, u->out.p, u->out.n);
-        changed += u->changed;
-        log->entries += u->entries;
-        log->chunks += u->chunks;
-        log->bytes_raw += u->bytes_raw;
-    }
-    if (was_first) {
+        op = SL_OP_TICK;
+        sl_fput(log, &op, 1);
+        sl_fi32(log, tick);
+        for (i = 0; i < log->nunits; i++)
+            changed += sl_flush_unit(log, &log->units[i]);
+    } else {
         log->nkeys = ki;
         log->first = 0;
         if (sl_plan_splits(log, ck) != 0) {
             snprintf(err, err_cap, "statelog split alloc");
             return -1;
         }
-        (void)sl_start(log);
     }
     sl_reorder(log);
     sl_fresh_clear(log);
