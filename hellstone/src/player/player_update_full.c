@@ -18,6 +18,8 @@
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
+#include "terraria/tables/item_sets.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_collision.h"
 #include "terraria/tile_query.h"
@@ -2643,6 +2645,52 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return borders_movement(sim, p);
 }
 
+static int manage_right_click_features(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.ItemCheck_ManageRightClickFeatures Player.cs:25402. CaptureManager
+     * is inactive; _projectilesToInteractWith is empty on the tape (the
+     * list is cleared and CurrentFrameFlags is false). */
+    const tr_tick_item_t *it = held_item(p);
+    int32_t type = it->type;
+    int flag = p->selected_item != 58 && p->control_use_tile
+        && sim->world.my_player == p->who_am_i && !p->tile_interaction_happened
+        && p->release_use_item && !p->control_use_item && !p->mouse_interface
+        && !sim->world.hovering_over_an_npc && !sim->world.smart_interact_showing_genuine;
+    int flag2 = flag;
+    if (!tr_item_sets_items_that_allow_repeated_right_click(type)
+        && !sim->world.mouse_right_release)
+        flag2 = 0;
+    if (flag2 && p->alt_function_use == 0) {
+        if (p->item_time == 0 && p->item_animation == 0
+            && (type == 5324 || type == 5329 || type == 5330 || type == 4346 || type == 5391
+                || type == 5325 || type == 4131 || type == 5323 || type == 5455
+                || type == 4767 || type == 5453 || type == 5309 || type == 5454
+                || type == 5358 || type == 5360 || type == 5361 || type == 5359
+                || type == 5437))
+            return fail_line(sim, "right-click ChangeItemType Player.cs:25499");
+        if (type == 3384 || type == 3858 || type == 4673
+            || (type == 3852 && p->item_animation == 0)
+            || (it->shoot > 0 && (tr_proj_sets_turret_feature(it->shoot)
+                                  || tr_proj_sets_minion_targetting_feature(it->shoot))))
+            return fail_line(sim, "right-click altFunctionUse Player.cs:25507");
+    }
+    if (!p->control_use_item && p->alt_function_use == 1)
+        p->alt_function_use = 0;
+    /* ItemCheck_ManageRightClickFeatures_ShieldRaise Player.cs:25545. */
+    if (flag && (type == 3823 || type == 4760) && p->has_raisable_shield)
+        return fail_line(sim, "shield raise Player.cs:25555");
+    if (p->shield_parry_cooldown > 0) {
+        p->shield_parry_cooldown--;
+        if (p->shield_parry_cooldown == 0)
+            return fail_line(sim, "shield parry ready dust Player.cs:25560");
+    }
+    if (p->shield_parry_time_left > 0 && ++p->shield_parry_time_left > 20)
+        p->shield_parry_time_left = 0;
+    if (p->shield_raised)
+        return fail_line(sim, "TryTogglingShield lower Player.cs:25577");
+    return TR_TICK_OK;
+}
+
 static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -2651,11 +2699,9 @@ static int section_item(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->num_minions = 0;
     p->slots_minions = 0.0f;
     if (sim->world.net_mode != 2 && p->mount.type != 8) {
-        /* ItemCheck_ManageRightClickFeatures Player.cs:25402. */
-        if (p->control_use_tile && p->selected_item != 58
-            && sim->world.my_player == p->who_am_i && !p->tile_interaction_happened
-            && p->release_use_item && !p->control_use_item && !p->mouse_interface)
-            return fail_line(sim, "ItemCheck_ManageRightClickFeatures Player.cs:25406");
+        rc = manage_right_click_features(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     /* ItemCheckWrapped Player.cs:25624. Gamepad and smart-select pointer
      * are off on the tape. */
