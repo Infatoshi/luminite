@@ -150,7 +150,11 @@ and `--phases 1` compares after each phase and resyncs. Push edits with
 `eval_ckpts.sh` scores intermediate checkpoints. `build_bench.sh` builds
 `bench_env` (env-only throughput) and `gpu_parity` (GPU against host,
 byte for byte). Any change to arena code must pass full parity and
-`gpu_parity` before it trains.
+`gpu_parity` before it trains. Arena options (tick_env, parity,
+real_eval and the GPU env alike): `--fence N` clamps the player within N
+tiles of the world spawn; `--battle 1` holds Player.enemySpawns on
+(`arena_init_battle.bin` for the GPU env). `parity --weights CKPT`
+drives the real side with a trained policy.
 <!-- /ai -->
 
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
