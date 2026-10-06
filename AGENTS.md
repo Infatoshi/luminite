@@ -153,6 +153,16 @@ key only on ticks the oracle re-encoded it. Cost: the oracle runs about 18
 ticks/s with the log on (encoding is 95% of that); about 2.4 KB of zstd per
 tick after a 5 MB tick 0. Dev runs: `out/cs/statelog-dev/` on Tetra
 (`run.sh`, `pair.sh`, `make_patch.sh`).
+
+C# reference for port work: the live oracle source,
+`cs/tModLoader/src/tModLoader/Terraria/` (tModLoader 1.4.4.9 plus strip
+0001-0078; the Mac copy was synced to Tetra's on 2026-10-06). C port RNG
+site numbers and oracle `rng.zst` sites are lines in this tree.
+`docs/subsystems.tsv` maps 427 subsystems to their C# methods (current
+line ranges), C files, port status, transfer risk and the tests each needs.
+`scripts/csharp_index.py` writes `out/csharp/methods.tsv`, every method
+with its first and last line (regenerate after any strip patch; never
+commit it). Look a method up with `rg -w NAME out/csharp/methods.tsv`.
 <!-- /ai -->
 
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
