@@ -580,15 +580,17 @@ def site_line(site: str) -> str:
 
 
 def cmd_rng(args):
-    """Walk both traces call by call; print the first call whose op, args,
-    result or source line differ, with context from both sides."""
+    """Walk both traces call by call; print the first call whose op, args or
+    result differ, with context from both sides. A call that agrees except
+    for its source line is counted, not failed: the oracle's stack frames
+    lose JIT-inlined helpers and then report the caller's line (for example
+    WorldGen.UpdateWorld 53141 where the port says 53267)."""
     a_hist, b_hist = [], []
+    site_only = Counter()
     for n, (a, b) in enumerate(zip(rng_lines(args.a), rng_lines(args.b))):
         a_hist = (a_hist + [a])[-args.context:]
         b_hist = (b_hist + [b])[-args.context:]
-        ka = a[:6] + [site_line(a[6])] if len(a) > 6 else a
-        kb = b[:6] + [site_line(b[6])] if len(b) > 6 else b
-        if ka != kb:
+        if a[:6] != b[:6]:
             print(f"first difference at trace line {n} (tick {a[0]} call {a[1]} vs tick {b[0]} call {b[1]})")
             print("  A (reference):")
             for row in a_hist:
@@ -597,7 +599,12 @@ def cmd_rng(args):
             for row in b_hist:
                 print("    " + "  ".join(row))
             return 1
+        if len(a) > 6 and len(b) > 6 and site_line(a[6]) != site_line(b[6]):
+            site_only[(a[6], b[6])] += 1
     print("rng traces agree on the common prefix")
+    if site_only:
+        top = ", ".join(f"{x} vs {y} ({c})" for (x, y), c in site_only.most_common(4))
+        print(f"  {sum(site_only.values())} calls agree in value but not site label: {top}")
     return 0
 
 
