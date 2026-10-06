@@ -32,6 +32,8 @@ static int tile_active(const tr_world_t *w, int32_t x, int32_t y)
     return (w->state[tid(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
 }
 
+static int16_t tile_frame_y_at(const tr_world_t *w, int32_t x, int32_t y);
+
 static int tile_actuated(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tile_in(w, x, y)) return 0;
@@ -165,8 +167,58 @@ static int find_resting_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         *floor_y = fy;
         return TR_TICK_OK;
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_007 chair search NPC.cs 39833");
+    *floor_x = fx;
+    *floor_y = fy;
+    /* Chair search. NPC.cs 39824-39878. */
+    {
+        const tr_world_t *w = &sim->ck->world;
+        int32_t best = -1;
+        int32_t bx = -1, by = -1;
+        int32_t i, j, k;
+        if (npc->type == 638 || npc->type == 656 || tr_npc_sets_is_town_slime(npc->type)
+            || npc->ai[0] == 5.0f)
+            return TR_TICK_OK;
+        for (i = fx - 7; i <= fx + 7; i++) {
+            for (j = fy + 1; j >= fy - 6; j--) {
+                int32_t d;
+                if (!tile_in(w, i, j))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_007 chair search out of world NPC.cs 39838");
+                if (!tile_active(w, i, j)
+                    || !tr_tile_sets_can_be_sat_on_for_npcs((int32_t)tile_type_at(w, i, j)))
+                    continue;
+                d = i32_abs(i - fx) + i32_abs(j - fy);
+                if (best == -1 || d < best) {
+                    best = d;
+                    bx = i;
+                    by = j;
+                }
+            }
+        }
+        if (best == -1)
+            return TR_TICK_OK;
+        {
+            uint16_t t2 = tile_type_at(w, bx, by);
+            if (t2 == 497 || t2 == 15) {
+                if (tile_frame_y_at(w, bx, by) % 40 != 0)
+                    by--;
+                by += 2;
+            } else if (t2 >= 693) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_007 modded chair NPC.cs 39865");
+            }
+        }
+        for (k = 0; k < 200 && k < sim->npc_count && k < TR_TICK_SIM_NPC_CAP; k++) {
+            const tr_tick_npc_t *o = &sim->npcs[k];
+            if (o->active && o->ai_style == 7 && o->town_npc && o->ai[0] == 5.0f
+                && (tr_f32_to_i32(o->position.x + (float)(o->width / 2)) >> 4) == bx
+                && (tr_f32_to_i32(o->position.y + (float)o->height + -2.0f) >> 4) == by)
+                return TR_TICK_OK;
+        }
+        *floor_x = bx;
+        *floor_y = by;
+    }
+    return TR_TICK_OK;
 }
 
 /* AI_007_TownEntities_IsInAGoodRestingSpot. NPC.cs 39790-39806. */
@@ -1148,9 +1200,36 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented AI_007 wet slime/frog walk NPC.cs 40444");
 
-        if (flag && !flag3 && !tr_npc_sets_town_critter(type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_007 rain/night home walk NPC.cs 40451");
+        if (flag && !flag3 && !tr_npc_sets_town_critter(type)) {
+            /* Rain or night: walk home, then sit. NPC.cs 40451-40480. */
+            if (sim->world.net_mode != 1) {
+                if (num6 == floor_x && num7 == floor_y) {
+                    if (npc->velocity.x != 0.0f)
+                        npc->net_update = 1;
+                    if (npc->velocity.x > 0.1f) {
+                        npc->velocity.x -= 0.1f;
+                    } else if (npc->velocity.x < -0.1f) {
+                        npc->velocity.x += 0.1f;
+                    } else {
+                        npc->velocity.x = 0.0f;
+                        rc = try_forcing_sitting(sim, npc, floor_x, floor_y);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
+                    if (tr_npc_sets_is_town_pet(type))
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                                "unimplemented AI_007 pet idle anim NPC.cs 40469");
+                } else {
+                    npc->direction = (num6 > floor_x) ? -1 : 1;
+                    npc->ai[0] = 1.0f;
+                    npc->ai[1] = 200.0f
+                        + (float)tr_rng_next_max(&sim->main_rand, 200, 40478u);
+                    npc->ai[2] = 0.0f;
+                    npc->local_ai[3] = 0.0f;
+                    npc->net_update = 1;
+                }
+            }
+            goto ai0_trailing;
+        }
 
         if (flag5)
             npc->velocity.x *= 0.5f;
@@ -1202,6 +1281,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
 
+    ai0_trailing:
         if (sim->world.net_mode != 1
             && (!flag || in_good_rest(sim, npc, num6, num7, floor_x, floor_y))) {
             if (num6 < floor_x - 25 || num6 > floor_x + 25) {
