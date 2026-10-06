@@ -102,50 +102,124 @@ static int can_hit_with_melee_weapon(tr_tick_sim_t *sim,
                                      ncx, ncy + (float)(npc->height / 3), 0, 0);
 }
 
+static void rotate_by(float x, float y, float radians, float *ox, float *oy)
+{
+    /* Utils.RotatedBy center default. Utils.cs 966-974. */
+    float c = (float)cos((double)radians);
+    float sn = (float)sin((double)radians);
+
+    *ox = x * c - y * sn;
+    *oy = x * sn + y * c;
+}
+
+static int aabb_v_line_width(float ox, float oy, float ow, float oh,
+                             float lsx, float lsy, float lex, float ley,
+                             float line_width)
+{
+    /* Collision.CheckAABBvLineCollision width overload. Collision.cs 224-310. */
+    float num = line_width * 0.5f;
+    float px = lsx;
+    float py = lsy;
+    float dw = lex - lsx;
+    float dh = ley - lsy;
+    float ax[4];
+    float ay[4];
+    float vx;
+    float vy;
+    float num2;
+    float num3;
+    float cp;
+    int result;
+    int i;
+
+    if (dw > 0.0f) {
+        dw += line_width;
+        px -= num;
+    } else {
+        px += dw - num;
+        dw = 0.0f - dw + line_width;
+    }
+    if (dh > 0.0f) {
+        dh += line_width;
+        py -= num;
+    } else {
+        py += dh - num;
+        dh = 0.0f - dh + line_width;
+    }
+    /* CheckAABBvAABBCollision. Collision.cs 153-159. */
+    if (!(ox < px + dw && oy < py + dh && ox + ow > px && oy + oh > py))
+        return 0;
+    vx = ox - lsx;
+    vy = oy - lsy;
+    num2 = sqrtf((lex - lsx) * (lex - lsx) + (ley - lsy) * (ley - lsy));
+    num3 = (float)atan2((double)(ley - lsy), (double)(lex - lsx));
+    rotate_by(vx, vy, 0.0f - num3, &ax[0], &ay[0]);
+    rotate_by(vx + ow, vy, 0.0f - num3, &ax[1], &ay[1]);
+    rotate_by(vx + ow, vy + oh, 0.0f - num3, &ax[2], &ay[2]);
+    rotate_by(vx, vy + oh, 0.0f - num3, &ax[3], &ay[3]);
+    cp = num2;
+    result = 0;
+    for (i = 0; i < 4; i++) {
+        if (fabsf(ay[i]) < num && ax[i] < cp && ax[i] >= 0.0f) {
+            cp = ax[i];
+            result = 1;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        int j = (i + 1) % 4;
+        float e1x = num2;
+        float e2x = ax[j] - ax[i];
+        float e2y = ay[j] - ay[i];
+        float d;
+        float t;
+        float u;
+
+        /* Edges (0,num)-(num2,num) and (0,-num)-(num2,-num). */
+        d = e1x * e2y;
+        if (d != 0.0f) {
+            float wx = ax[i];
+            float wy = ay[i] - num;
+
+            t = (wx * e2y - wy * e2x) / d;
+            if (t >= 0.0f && t <= 1.0f) {
+                u = (wx * 0.0f - wy * e1x) / d;
+                if (u >= 0.0f && u <= 1.0f) {
+                    result = 1;
+                    if (t * e1x < cp)
+                        cp = t * e1x;
+                }
+            }
+            wy = ay[i] - (0.0f - num);
+            t = (wx * e2y - wy * e2x) / d;
+            if (t >= 0.0f && t <= 1.0f) {
+                u = (wx * 0.0f - wy * e1x) / d;
+                if (u >= 0.0f && u <= 1.0f) {
+                    result = 1;
+                    if (t * e1x < cp)
+                        cp = t * e1x;
+                }
+            }
+        }
+    }
+    (void)cp;
+    return result;
+}
+
 static int colliding_rapier(const tr_tick_projectile_t *proj,
                             const tr_tick_npc_t *npc)
 {
-    /* Projectile.Colliding Projectile.cs 12460. Thickened-line AABB vs NPC.
-     * The rotated precise test follows only if this AABB hits; overlapping
-     * Blue Slime on tape-e3 hits both. */
-    float cx, cy, x0, y0, x1, y1, dx, dy, num, px, py, dw, dh, scale;
-    float nx, ny, nw, nh;
+    /* Projectile.Colliding shortswords Projectile.cs 12460-12466:
+     * CheckAABBvLineCollision(Center, Center + velocity * 6, 10 * scale). */
+    float cx;
+    float cy;
 
-    scale = proj->scale;
-    if (scale == 0.0f)
-        scale = 1.0f;
     cx = proj->position.x + (float)(proj->width / 2);
     cy = proj->position.y + (float)(proj->height / 2);
-    x0 = cx;
-    y0 = cy;
-    x1 = cx + proj->velocity.x * 6.0f;
-    y1 = cy + proj->velocity.y * 6.0f;
-    num = 10.0f * scale * 0.5f;
-    dx = x1 - x0;
-    dy = y1 - y0;
-    px = x0;
-    py = y0;
-    if (dx > 0.0f) {
-        dw = dx + 10.0f * scale;
-        px -= num;
-    } else {
-        px += dx - num;
-        dw = -dx + 10.0f * scale;
-    }
-    if (dy > 0.0f) {
-        dh = dy + 10.0f * scale;
-        py -= num;
-    } else {
-        py += dy - num;
-        dh = -dy + 10.0f * scale;
-    }
-    nx = npc->position.x;
-    ny = npc->position.y;
-    nw = (float)npc->width;
-    nh = (float)npc->height;
-    if (nx + nw <= px || nx >= px + dw || ny + nh <= py || ny >= py + dh)
-        return 0;
-    return 1;
+    return aabb_v_line_width(npc->position.x, npc->position.y,
+                             (float)npc->width, (float)npc->height, cx, cy,
+                             cx + proj->velocity.x * 6.0f,
+                             cy + proj->velocity.y * 6.0f,
+                             10.0f * proj->scale);
 }
 
 static int npc_type_ok(int32_t type)
@@ -3391,6 +3465,119 @@ int tr_npc_combat_player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                      int32_t player)
 {
     return player_interaction(sim, npc, player);
+}
+
+static int gore_update_plain(int32_t type)
+{
+    /* Gore.Update branches that end in the sticky TextureAssets read
+     * (Gore.cs 799) without drawing Main.rand: SpecialAI 0 (gore_new
+     * already refuses SpecialAI and LiquidDroplet types) and none of the
+     * per-type branches at Gore.cs 299-570, 629, 696, 834. */
+    if (type == 1217 || type == 1218 || (type >= 276 && type <= 282)
+        || (type >= 570 && type <= 572) || type == 11 || type == 12
+        || type == 13 || (type >= 61 && type <= 63) || type == 99
+        || (type >= 220 && type <= 222) || (type >= 375 && type <= 377)
+        || (type >= 435 && type <= 437) || (type >= 861 && type <= 862)
+        || type == 16 || type == 17 || type == 1201 || type == 1208
+        || type == 331 || (type >= 580 && type <= 582)
+        || (type >= 411 && type <= 430) || (type >= 907 && type <= 909)
+        || (type >= 1024 && type <= 1026))
+        return 0;
+    return 1;
+}
+
+int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
+{
+    /* Main.DoUpdateInWorld gore loop Main.cs 15354-15370, Gore.Update
+     * Gore.cs 261-870. The dedicated oracle has no gore textures, so a
+     * sticky gore throws at TextureAssets.Gore[type].IsLoaded (Gore.cs 799);
+     * Main.ignoreErrors catches it and the slot becomes new Gore()
+     * (Main.cs 15362). Nothing before that read draws Main.rand for the
+     * plain types, and every field set before it is discarded. */
+    tr_ck_field_t *f;
+    tr_ck_value_t *arr;
+    int32_t i;
+    int32_t lo;
+    int32_t hi;
+
+    if (!sim)
+        return TR_TICK_ERR_ARG;
+    if (sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.gore missing Main.cs 15354");
+    arr = &f->value;
+    lo = slot >= 0 ? slot : 0;
+    hi = slot >= 0 ? slot + 1 : arr->n;
+    if (hi > arr->n)
+        hi = arr->n;
+    if (hi > 600)
+        hi = 600;
+    for (i = lo; i < hi; i++) {
+        tr_ck_value_t *obj = &arr->u.seq.items[i];
+        tr_ck_value_t *v;
+        tr_ck_value_t *frame;
+        int32_t type;
+        int32_t tx;
+        int32_t ty;
+        float px;
+        float py;
+
+        v = ck_obj_field(obj, "active");
+        if (!v || v->kind != TR_CK_KIND_BOOL || !v->b)
+            continue;
+        if (!sim->world.ignore_errors)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.Update without ignoreErrors Gore.cs 799");
+        v = ck_obj_field(obj, "type");
+        type = (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
+        if (!gore_update_plain(type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.Update type=%d Gore.cs 299",
+                                    (int)type);
+        v = ck_obj_field(obj, "sticky");
+        if (!v || v->kind != TR_CK_KIND_BOOL || !v->b)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Gore.Update non-sticky Gore.cs 829");
+        v = ck_obj_field(obj, "position");
+        px = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.x : 0.0f;
+        py = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.y : 0.0f;
+        /* DeactivateIfOutsideOfWorld Gore.cs 245-258, ToTileCoordinates. */
+        tx = tr_f32_to_i32(px) >> 4;
+        ty = tr_f32_to_i32(py) >> 4;
+        if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
+            || ty >= sim->world.max_tiles_y) {
+            ck_set_bool(obj, "active", 0);
+            continue;
+        }
+        /* new Gore(): Gore.cs 16-29, Gore.TML.cs. */
+        ck_set_vec2(obj, "position", 0.0f, 0.0f);
+        ck_set_vec2(obj, "velocity", 0.0f, 0.0f);
+        ck_set_f32(obj, "rotation", 0.0f);
+        ck_set_f32(obj, "scale", 0.0f);
+        ck_set_i32(obj, "alpha", 0);
+        ck_set_i32(obj, "type", 0);
+        ck_set_f32(obj, "light", 0.0f);
+        ck_set_bool(obj, "active", 0);
+        ck_set_bool(obj, "sticky", 1);
+        ck_set_i32(obj, "timeLeft", sim->world.gore_gore_time);
+        ck_set_bool(obj, "behindTiles", 0);
+        ck_set_u8(obj, "frameCounter", 0);
+        ck_set_i32(obj, "realType", 0);
+        ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
+        frame = ck_obj_field(obj, "Frame");
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            ck_set_i32(frame, "PaddingX", 2);
+            ck_set_i32(frame, "PaddingY", 2);
+            ck_set_u8(frame, "ColumnCount", 1);
+            ck_set_u8(frame, "RowCount", 1);
+            ck_set_u8(frame, "_currentColumn", 0);
+            ck_set_u8(frame, "_currentRow", 0);
+        }
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

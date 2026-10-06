@@ -1403,7 +1403,7 @@ static int drop_money(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* NPCLoot_DropMoney NPC.cs 60712-60814. */
     luck = pl->luck;
-    if ((float)tr_rng_next_double(&sim->main_rand, 60716u) < fabsf(luck))
+    if ((float)tr_rng_next_double(&sim->main_rand, 60717u) < fabsf(luck))
         num2 = 2;
     for (i = 0; i < num2; i++) {
         float num3 = npc->value;
