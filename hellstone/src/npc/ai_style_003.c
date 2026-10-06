@@ -4,6 +4,8 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
+
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -276,6 +278,48 @@ static int groan_type(int32_t type)
         || type == 635;
 }
 
+static uint8_t tile_liquid_safe(const tr_world_t *w, int32_t x, int32_t y)
+{
+    /* Framing.GetTileSafely: out of world is a new Tile (liquid 0). */
+    if (!tile_in(w, x, y) || !w->liquid)
+        return 0;
+    return w->liquid[tid(w, x, y)].amount;
+}
+
+static int torch_zombie(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* Torch Zombie light and dust. NPC.cs 43323-43347. Lighting.AddLight
+     * is presentation; Next(30) and the culled Dust.NewDust are not. */
+    const tr_world_t *w = &sim->ck->world;
+    float px = npc->position.x + npc->net_offset.x;
+    float py = npc->position.y + npc->net_offset.y;
+    float cx = px + (float)(npc->width / 2);
+    int32_t ty = tr_f32_to_i32(py + 6.0f) / 16;
+    int32_t tx;
+    int32_t tx2;
+    float dx;
+    int32_t dslot = 6000;
+
+    if (npc->sprite_direction < 0) {
+        tx = tr_f32_to_i32(cx - 22.0f) / 16;
+        tx2 = tx + 1;
+        dx = cx - 22.0f;
+    } else {
+        tx = tr_f32_to_i32(cx + 14.0f) / 16;
+        tx2 = tx - 1;
+        dx = cx + 14.0f;
+    }
+    if (!tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x,
+                              sim->world.max_tiles_y)
+        || tile_liquid_safe(w, tx2, ty) != 0 || tile_liquid_safe(w, tx, ty) != 0)
+        return TR_TICK_OK;
+    if (tr_rng_next_max(&sim->main_rand, 30, npc->sprite_direction < 0 ? 43332u
+                                                                       : 43342u) != 0)
+        return TR_TICK_OK;
+    return tr_npc_dust_new(sim, dx, py + 6.0f, 1, 1, 6, 0.0f, 0.0f, 0, 0, 0, 0,
+                           0, 1.0f, &dslot);
+}
+
 static int prefix_special(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     int32_t t = npc->type;
@@ -294,7 +338,8 @@ static int prefix_special(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
     if (t == 415) return fail_line(sim, 43210);
     if (t == 428) return fail_line(sim, 43268);
     if (t == 427) return fail_line(sim, 43297);
-    if (t == 590 || t == 591) return fail_line(sim, 43323);
+    if (t == 590) return torch_zombie(sim, npc);
+    if (t == 591) return fail_line(sim, 43349);
     return TR_TICK_OK;
 }
 

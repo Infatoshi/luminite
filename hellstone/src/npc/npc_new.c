@@ -557,11 +557,22 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
         return rc;
     apply_live_scale(sim, npc);
     /* Net-id SetDefaults_ForNetId passes sizeScaleOverride, which recenters
-     * from the pre-scale hitbox. NPC.cs 11405-11417. Positive Type SetDefaults
-     * does not. */
+     * from the base type's own hitbox (width * scale after the base
+     * SetDefaults reset), not the hitbox the NPC had before the call.
+     * NPC.cs 11405-11417. Positive Type SetDefaults does not. */
     if (type < 0) {
-        npc->position.x = px + (float)(old_w / 2) - (float)(npc->width / 2);
-        npc->position.y = py + (float)old_h - (float)npc->height;
+        int32_t base = (int32_t)tr_npc_defaults_type(type);
+        int32_t bw = old_w;
+        int32_t bh = old_h;
+
+        if (tr_npc_defaults_index(base) >= 0) {
+            float bs = tr_npc_defaults_scale(base);
+
+            bw = (int32_t)((float)tr_npc_defaults_width(base) * bs);
+            bh = (int32_t)((float)tr_npc_defaults_height(base) * bs);
+        }
+        npc->position.x = px + (float)(bw / 2) - (float)(npc->width / 2);
+        npc->position.y = py + (float)bh - (float)npc->height;
     } else {
         npc->position.x = px;
         npc->position.y = py;
