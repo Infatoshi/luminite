@@ -4,6 +4,8 @@
 #include "terraria/tick_profile.h"
 
 #include <errno.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -3389,7 +3391,13 @@ static int collections_field_always_repack(int32_t f)
     return strcmp(n, "Main.dust") == 0 || strcmp(n, "Main.gore") == 0;
 }
 
-static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
+/* pre(ud, f, slot, &n): bytes encode_value would write for collections
+ * field f (slot -1: the whole field) or pool slot, already encoded by the
+ * caller; NULL to encode here. */
+typedef const uint8_t *(*col_pre_fn)(void *ud, int32_t f, int32_t slot, size_t *n);
+
+static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_pre_fn pre,
+                                    void *ud)
 {
     int32_t f;
     tr_ck_section_t *sec;
@@ -3409,10 +3417,19 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         int32_t n;
         if (pool == PACK_POOL_NONE) {
             bout_t enc;
+            const uint8_t *pb;
+            size_t pn = 0;
             if (!collections_field_always_repack(f))
                 continue;
             if (f >= sec->field_count)
                 return fail(ctx, TR_CK_ERR_SCHEMA, "collections field missing");
+            pb = pre ? pre(ud, f, -1, &pn) : NULL;
+            if (pb) {
+                if (collections_replace_payload(ctx, ck, f, pb, pn) != TR_CK_OK)
+                    return ctx->err_code;
+                tprof_count(TPROF_SLOTS_SPLICED, 1);
+                continue;
+            }
             if (!ck->pack_scratch)
                 return fail(ctx, TR_CK_ERR_ARENA, "collections splice scratch");
             memset(&enc, 0, sizeof(enc));
@@ -3436,8 +3453,17 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck)
         if (n > obj_n) n = obj_n;
         for (slot = 0; slot < n; slot++) {
             bout_t enc;
+            const uint8_t *pb;
+            size_t pn = 0;
             if (!dirty[slot])
                 continue;
+            pb = pre ? pre(ud, f, slot, &pn) : NULL;
+            if (pb) {
+                if (collections_splice_slot(ctx, ck, f, slot, pb, pn) != TR_CK_OK)
+                    return ctx->err_code;
+                tprof_count(TPROF_SLOTS_SPLICED, 1);
+                continue;
+            }
             if (!ck->pack_scratch)
                 return fail(ctx, TR_CK_ERR_ARENA, "collections splice scratch");
             memset(&enc, 0, sizeof(enc));
@@ -3510,10 +3536,9 @@ int tr_tick_checkpoint_finish_root(tr_tick_checkpoint_t *ck,
     return TR_CK_OK;
 }
 
-int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
-                                      tr_ck_arena_t *arena,
-                                      char *err,
-                                      size_t err_cap)
+static int prepare_digest(tr_tick_checkpoint_t *ck, tr_ck_arena_t *arena,
+                          char *err, size_t err_cap, int hash_sections,
+                          col_pre_fn pre, void *pre_ud)
 {
     int i;
     uint8_t got[TR_CK_DIGEST_LEN];
@@ -3554,9 +3579,11 @@ int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
                 snprintf(err, err_cap, "tile chunk size mismatch");
             return TR_CK_ERR_CHUNK;
         }
-        tr_ck_sha256(cat, cat_n, got);
-        memcpy(ck->section_digest[TR_TICK_SEC_TILES], got, TR_CK_DIGEST_LEN);
-        tr_ck_hex32(got, ck->section_hex[TR_TICK_SEC_TILES]);
+        if (hash_sections) {
+            tr_ck_sha256(cat, cat_n, got);
+            memcpy(ck->section_digest[TR_TICK_SEC_TILES], got, TR_CK_DIGEST_LEN);
+            tr_ck_hex32(got, ck->section_hex[TR_TICK_SEC_TILES]);
+        }
         tprof_end(TPROF_DIGEST_TILES);
     }
 
@@ -3578,7 +3605,7 @@ int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
             if (!ck->pack_retain_ready)
                 rc_pack = collections_retain_init(&pctx, ck, sec);
             if (rc_pack == TR_CK_OK)
-                rc_pack = collections_splice_dirty(&pctx, ck);
+                rc_pack = collections_splice_dirty(&pctx, ck, pre, pre_ud);
             tprof_end(TPROF_DIGEST_PACK);
             if (rc_pack == TR_CK_OK) {
                 sec->bytes = ck->pack_retain;
@@ -3590,6 +3617,8 @@ int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
             if (err && err_cap)
                 err[0] = 0;
         }
+        if (!hash_sections)
+            continue;
         if (tr_tick_section_sha256(sec, arena, got, err, err_cap) != TR_CK_OK) {
             tprof_end(TPROF_DIGEST_SECTIONS);
             return TR_CK_ERR_HASH;
@@ -3601,6 +3630,22 @@ int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
     }
     tprof_end(TPROF_DIGEST_SECTIONS);
     return TR_CK_OK;
+}
+
+int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
+                                      tr_ck_arena_t *arena,
+                                      char *err,
+                                      size_t err_cap)
+{
+    return prepare_digest(ck, arena, err, err_cap, 1, NULL, NULL);
+}
+
+int tr_tick_checkpoint_prepare_statelog(tr_tick_checkpoint_t *ck,
+                                        tr_ck_arena_t *arena,
+                                        char *err,
+                                        size_t err_cap)
+{
+    return prepare_digest(ck, arena, err, err_cap, 0, NULL, NULL);
 }
 
 int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
@@ -3636,116 +3681,333 @@ enum {
     SL_MERGE_GAP = 8
 };
 
+/* A capture is a list of units, each a contiguous run of keys in visit
+ * order (one schema field, a block of pool slots, one collections field,
+ * a block of tile chunks). The first capture runs them in order and
+ * records each unit's first key and key count; later captures run them on
+ * a thread pool, each unit into its own buffer, and write the buffers in
+ * unit order, so the stream is byte-identical to a sequential capture.
+ * Large values (a field over SL_SPLIT_BYTES, the dust array, a player
+ * object) are encoded as parts on the pool first: the header, then
+ * child ranges, which concatenate to encode_value's bytes. */
+enum {
+    SL_U_FIELD = 0,
+    SL_U_POOL = 1,
+    SL_U_COL = 2,
+    SL_U_TILES = 3,
+    /* Slots [s0, s1) of a collections pool kept as packed bytes (dust,
+     * gore, chest, sign), through the slot table log->col_off[f]. */
+    SL_U_COLP = 4,
+    SL_POOL_BLOCK = 2048,
+    SL_TILE_BLOCK = 128,
+    SL_SPLIT_BYTES = 64 * 1024,
+    SL_SPLIT_PARTS = 16
+};
+
+typedef struct {
+    uint8_t *p;
+    size_t n;
+    size_t cap;
+} sl_buf_t;
+
+/* Children [a, b) of a sequence or object value, encoded. */
+typedef struct {
+    const tr_ck_value_t *v;
+    int32_t a;
+    int32_t b;
+    int whole;
+    int ok;
+    sl_buf_t buf;
+    /* End offset in buf of each child a..b-1. */
+    uint32_t *ends;
+    int32_t ends_cap;
+} sl_part_t;
+
+/* A pool slot's value as of its last encoding: an object node and its
+ * field nodes, when every field is a pointer-free scalar. Equal nodes
+ * encode to equal bytes, so the slot is unchanged without encoding. */
+typedef struct {
+    tr_ck_value_t node;
+    tr_ck_value_t *fields;
+    int32_t cap;
+    int valid;
+} sl_shadow_t;
+
+typedef struct {
+    uint8_t kind;
+    uint8_t head;
+    int8_t sec;
+    int32_t f;
+    int32_t s0;
+    int32_t s1;
+    int32_t pool_n;
+    int32_t k0;
+    int32_t nk;
+    /* Split FIELD units: parts [part0, part0 + nparts) of log->parts. */
+    int32_t part0;
+    int32_t nparts;
+    /* POOL units: one per slot s0..s1-1. */
+    sl_shadow_t *shadow;
+    sl_buf_t out;
+    int32_t changed;
+    int64_t entries;
+    int64_t chunks;
+    int64_t bytes_raw;
+    int failed;
+    double cost;
+    char err[256];
+} sl_unit_t;
+
+/* One thread's scratch: encoder output, one chunk of tile records, the
+ * byte ranges of one changed key. */
+typedef struct {
+    tr_tick_statelog_t *log;
+    uint8_t *scratch;
+    size_t scratch_cap;
+    uint8_t *tiles;
+    size_t *ranges;
+    size_t ranges_cap;
+} sl_worker_t;
+
+typedef struct {
+    tr_tick_statelog_t *log;
+    tr_tick_checkpoint_t *ck;
+    sl_unit_t *u;
+    sl_worker_t *w;
+    int32_t ki;
+} sl_ctx;
+
+/* A value prepare_statelog splices into the collections bytes: field f,
+ * slot (-1 for a whole always-repacked field), its parts. */
+typedef struct {
+    int32_t f;
+    int32_t slot;
+    int32_t part0;
+    int32_t nparts;
+    sl_buf_t bytes;
+    int ok;
+    int used;
+} sl_pre_t;
+
+typedef void (*sl_task_fn)(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i);
+
 struct tr_tick_statelog {
     FILE *state;
     FILE *events;
     char dir[4096];
     int first;
     int32_t nkeys;
-    int32_t ki;
     uint8_t **prev;
     size_t *prev_n;
     int32_t nchunks;
     uint8_t (*chunk_digest)[TR_CK_DIGEST_LEN];
     uint8_t **chunk_prev;
-    uint8_t *scratch;
-    size_t scratch_cap;
     int32_t tick;
-    int32_t changed;
     int64_t entries;
     int64_t chunks;
     int64_t bytes_raw;
     double encode_s;
     int failed;
-    int32_t col_keys[16];
-    char *err;
-    size_t err_cap;
+    /* Packed collections pools: slot table (head end, then each slot's
+     * end) and the prepare value spliced as field f this tick, or -1. */
+    size_t *col_off[16];
+    int32_t col_off_cap[16];
+    int32_t col_ns[16];
+    int32_t col_pre[16];
+    int pre_checked;
+    sl_unit_t *units;
+    int32_t nunits;
+    int32_t units_cap;
+    int32_t *order;
+    /* Capture parts, then prepare's parts after them (pre_part0 on). */
+    sl_part_t *parts;
+    int32_t nparts;
+    int32_t parts_cap;
+    int32_t cap_nparts;
+    sl_pre_t *pre;
+    int32_t npre;
+    int32_t pre_cap;
+    int32_t pre_next;
+    int32_t *dirty_chunks;
+    int32_t ndirty_chunks;
+    /* Tile records prepare encoded for dirty chunk dirty_chunks[i], and
+     * chunk -> i + 1 for this tick (0: not encoded). */
+    uint8_t **dirty_enc;
+    int32_t dirty_enc_n;
+    int32_t *chunk_fresh;
+    tr_tick_checkpoint_t *cur_ck;
+    /* Thread pool, started at the second capture. */
+    int nthreads;
+    int started;
+    pthread_t *th;
+    sl_worker_t *workers;
+    pthread_mutex_t mu;
+    pthread_cond_t go;
+    pthread_cond_t done;
+    uint64_t gen;
+    atomic_int next;
+    int32_t task_n;
+    sl_task_fn task_fn;
+    void (*ext_fn)(void *arg, int32_t i);
+    void *ext_arg;
+    int busy;
+    int quit;
 };
 
 static const char *const k_log_prefix[TR_TICK_BIN_SECTION_COUNT] = {
     "wg", "gg", "st", "co", "wk", "rn"
 };
 
-static void sl_put(tr_tick_statelog_t *log, const void *p, size_t n)
+static int sl_buf_reserve(sl_buf_t *b, size_t need)
+{
+    size_t cap;
+    uint8_t *q;
+    if (need <= b->cap)
+        return 0;
+    cap = b->cap ? b->cap : (size_t)64 * 1024u;
+    while (cap < need)
+        cap *= 2u;
+    q = (uint8_t *)realloc(b->p, cap);
+    if (!q)
+        return -1;
+    b->p = q;
+    b->cap = cap;
+    return 0;
+}
+
+static void sl_put(sl_ctx *c, const void *p, size_t n)
+{
+    sl_buf_t *b = &c->u->out;
+    if (!n)
+        return;
+    if (sl_buf_reserve(b, b->n + n) != 0) {
+        c->u->failed = 1;
+        snprintf(c->u->err, sizeof(c->u->err), "statelog buffer alloc");
+        return;
+    }
+    memcpy(b->p + b->n, p, n);
+    b->n += n;
+}
+
+static void sl_u8(sl_ctx *c, uint8_t v) { sl_put(c, &v, 1); }
+
+static void sl_le32(uint8_t b[4], int32_t v)
+{
+    uint32_t u = (uint32_t)v;
+    b[0] = (uint8_t)u; b[1] = (uint8_t)(u >> 8); b[2] = (uint8_t)(u >> 16); b[3] = (uint8_t)(u >> 24);
+}
+
+static void sl_i32(sl_ctx *c, int32_t v)
+{
+    uint8_t b[4];
+    sl_le32(b, v);
+    sl_put(c, b, 4);
+}
+
+static void sl_str(sl_ctx *c, const char *s, size_t n)
+{
+    sl_i32(c, (int32_t)n);
+    sl_put(c, s, n);
+}
+
+static void sl_fput(tr_tick_statelog_t *log, const void *p, size_t n)
 {
     if (n && fwrite(p, 1, n, log->state) != n)
         log->failed = 1;
 }
 
-static void sl_u8(tr_tick_statelog_t *log, uint8_t v) { sl_put(log, &v, 1); }
-
-static void sl_i32(tr_tick_statelog_t *log, int32_t v)
+static void sl_fi32(tr_tick_statelog_t *log, int32_t v)
 {
     uint8_t b[4];
-    uint32_t u = (uint32_t)v;
-    b[0] = (uint8_t)u; b[1] = (uint8_t)(u >> 8); b[2] = (uint8_t)(u >> 16); b[3] = (uint8_t)(u >> 24);
-    sl_put(log, b, 4);
+    sl_le32(b, v);
+    sl_fput(log, b, 4);
 }
 
-static void sl_u64(tr_tick_statelog_t *log, uint64_t v)
+static void sl_fu64(tr_tick_statelog_t *log, uint64_t v)
 {
-    sl_i32(log, (int32_t)(uint32_t)(v & 0xffffffffu));
-    sl_i32(log, (int32_t)(uint32_t)(v >> 32));
+    sl_fi32(log, (int32_t)(uint32_t)(v & 0xffffffffu));
+    sl_fi32(log, (int32_t)(uint32_t)(v >> 32));
 }
 
-static void sl_str(tr_tick_statelog_t *log, const char *s, size_t n)
+/* First i >= from with old[i] != now[i], or n. */
+static size_t sl_skip_same(const uint8_t *old, const uint8_t *now, size_t from, size_t n)
 {
-    sl_i32(log, (int32_t)n);
-    sl_put(log, s, n);
+    size_t i = from;
+    while (i + 8 <= n) {
+        uint64_t a;
+        uint64_t b;
+        memcpy(&a, old + i, 8);
+        memcpy(&b, now + i, 8);
+        if (a != b)
+            break;
+        i += 8;
+    }
+    while (i < n && old[i] == now[i])
+        i++;
+    return i;
 }
 
-/* Header, ranges or full body, as LuminiteStateLog.Emit. */
-static void sl_body(tr_tick_statelog_t *log, const uint8_t *old, size_t old_n,
+/* Header, ranges or full body, as LuminiteStateLog.Emit: ranges of
+ * differing bytes, merged across equal gaps of at most SL_MERGE_GAP. */
+static void sl_body(sl_ctx *c, const uint8_t *old, size_t old_n,
                     const uint8_t *now, size_t n)
 {
-    size_t i;
-    int32_t count = 0;
-    int pass;
+    sl_worker_t *w = c->w;
+    size_t i = 0;
+    size_t nr = 0;
+    size_t r;
     if (!old || old_n != n) {
-        sl_u8(log, SL_FLAG_FULL);
-        sl_i32(log, (int32_t)n);
-        sl_put(log, now, n);
-        log->bytes_raw += (int64_t)n;
+        sl_u8(c, SL_FLAG_FULL);
+        sl_i32(c, (int32_t)n);
+        sl_put(c, now, n);
+        c->u->bytes_raw += (int64_t)n;
         return;
     }
-    sl_u8(log, 0);
-    sl_i32(log, (int32_t)n);
-    /* Count first, then write: two passes over the same mismatch walk. */
-    for (pass = 0; pass < 2; pass++) {
-        i = 0;
-        if (pass == 1)
-            sl_i32(log, count);
-        while (i < n) {
-            size_t start;
-            size_t last;
-            size_t j;
-            while (i < n && old[i] == now[i])
-                i++;
-            if (i >= n)
+    sl_u8(c, 0);
+    sl_i32(c, (int32_t)n);
+    for (;;) {
+        size_t start;
+        size_t last;
+        size_t j;
+        i = sl_skip_same(old, now, i, n);
+        if (i >= n)
+            break;
+        start = i;
+        last = i;
+        j = i + 1;
+        while (j < n) {
+            size_t run = 0;
+            while (j + run < n && old[j + run] == now[j + run])
+                run++;
+            if (j + run >= n || run > SL_MERGE_GAP)
                 break;
-            start = i;
-            last = i;
-            j = i + 1;
-            while (j < n) {
-                size_t run = 0;
-                while (j + run < n && old[j + run] == now[j + run])
-                    run++;
-                if (j + run >= n || run > SL_MERGE_GAP)
-                    break;
-                j += run;
-                last = j;
-                j++;
-            }
-            if (pass == 0)
-                count++;
-            else {
-                sl_i32(log, (int32_t)start);
-                sl_i32(log, (int32_t)(last - start + 1));
-                sl_put(log, now + start, last - start + 1);
-                log->bytes_raw += (int64_t)(last - start + 1 + 8);
-            }
-            i = last + 1;
+            j += run;
+            last = j;
+            j++;
         }
+        if (nr + 2 > w->ranges_cap) {
+            size_t cap = w->ranges_cap ? w->ranges_cap * 2 : 256;
+            size_t *q = (size_t *)realloc(w->ranges, cap * sizeof(*q));
+            if (!q) {
+                c->u->failed = 1;
+                snprintf(c->u->err, sizeof(c->u->err), "statelog ranges alloc");
+                return;
+            }
+            w->ranges = q;
+            w->ranges_cap = cap;
+        }
+        w->ranges[nr++] = start;
+        w->ranges[nr++] = last;
+        i = last + 1;
+    }
+    sl_i32(c, (int32_t)(nr / 2));
+    for (r = 0; r < nr; r += 2) {
+        size_t start = w->ranges[r];
+        size_t len = w->ranges[r + 1] - start + 1;
+        sl_i32(c, (int32_t)start);
+        sl_i32(c, (int32_t)len);
+        sl_put(c, now + start, len);
+        c->u->bytes_raw += (int64_t)(len + 8);
     }
 }
 
@@ -3754,12 +4016,26 @@ static int sl_differs(const uint8_t *old, size_t old_n, const uint8_t *now, size
     return !old || old_n != n || memcmp(old, now, n) != 0;
 }
 
-/* Visit key index log->ki. bytes == NULL: unchanged by construction. The
- * key name is (prefix, name, slot) and is only formatted when written. */
-static int sl_visit(tr_tick_statelog_t *log, const char *prefix, const char *name,
+static int sl_fail(sl_ctx *c, const char *fmt, ...)
+{
+    va_list ap;
+    if (!c->u->failed) {
+        va_start(ap, fmt);
+        vsnprintf(c->u->err, sizeof(c->u->err), fmt, ap);
+        va_end(ap);
+    }
+    c->u->failed = 1;
+    return -1;
+}
+
+/* Visit key index c->ki. bytes == NULL: unchanged by construction. The
+ * key name is (prefix, name, slot) and is only formatted when written.
+ * Only the first capture (sequential) grows the key table. */
+static int sl_visit(sl_ctx *c, const char *prefix, const char *name,
                     size_t name_len, int32_t slot, int header, const uint8_t *bytes, size_t n)
 {
-    int32_t k = log->ki++;
+    tr_tick_statelog_t *log = c->log;
+    int32_t k = c->ki++;
     char key[512];
     int kl;
     if (log->first) {
@@ -3767,25 +4043,19 @@ static int sl_visit(tr_tick_statelog_t *log, const char *prefix, const char *nam
             int32_t cap = log->nkeys ? log->nkeys * 2 : 4096;
             uint8_t **p = (uint8_t **)realloc(log->prev, (size_t)cap * sizeof(*p));
             size_t *pn;
-            if (!p) {
-                log->failed = 1;
-                return -1;
-            }
+            if (!p)
+                return sl_fail(c, "statelog key table alloc");
             log->prev = p;
             pn = (size_t *)realloc(log->prev_n, (size_t)cap * sizeof(*pn));
-            if (!pn) {
-                log->failed = 1;
-                return -1;
-            }
+            if (!pn)
+                return sl_fail(c, "statelog key table alloc");
             log->prev_n = pn;
             memset(p + log->nkeys, 0, (size_t)(cap - log->nkeys) * sizeof(*p));
             memset(pn + log->nkeys, 0, (size_t)(cap - log->nkeys) * sizeof(*pn));
             log->nkeys = cap;
         }
-    } else if (k >= log->nkeys) {
-        log->failed = 1;
-        snprintf(log->err, log->err_cap, "statelog key count grew past %d", (int)log->nkeys);
-        return -1;
+    } else if (k >= c->u->k0 + c->u->nk) {
+        return sl_fail(c, "statelog key count grew past %d", (int)log->nkeys);
     }
     if (!bytes)
         return 0;
@@ -3795,63 +4065,466 @@ static int sl_visit(tr_tick_statelog_t *log, const char *prefix, const char *nam
         kl = snprintf(key, sizeof(key), "%s:%.*s[%d]", prefix, (int)name_len, name, (int)slot);
     else
         kl = snprintf(key, sizeof(key), "%s:%.*s%s", prefix, (int)name_len, name, header ? "#" : "");
-    if (kl < 0 || (size_t)kl >= sizeof(key)) {
-        log->failed = 1;
-        snprintf(log->err, log->err_cap, "statelog key too long: %.*s", (int)name_len, name);
-        return -1;
-    }
-    sl_u8(log, SL_OP_ENTRY);
-    sl_str(log, key, (size_t)kl);
-    sl_body(log, log->prev[k], log->prev_n[k], bytes, n);
+    if (kl < 0 || (size_t)kl >= sizeof(key))
+        return sl_fail(c, "statelog key too long: %.*s", (int)name_len, name);
+    sl_u8(c, SL_OP_ENTRY);
+    sl_str(c, key, (size_t)kl);
+    sl_body(c, log->prev[k], log->prev_n[k], bytes, n);
     if (log->prev_n[k] != n) {
         uint8_t *p = (uint8_t *)realloc(log->prev[k], n ? n : 1);
-        if (!p) {
-            log->failed = 1;
-            return -1;
-        }
+        if (!p)
+            return sl_fail(c, "statelog prev alloc");
         log->prev[k] = p;
         log->prev_n[k] = n;
     }
     memcpy(log->prev[k], bytes, n);
-    log->changed++;
-    log->entries++;
+    c->u->changed++;
+    c->u->entries++;
     return 0;
 }
 
-/* Encode one value into log->scratch, growing it as needed. */
-static int sl_encode(tr_tick_statelog_t *log, const tr_ck_value_t *v, size_t *out_n)
+/* Encode v (part == NULL) or a part into *p, growing it as needed. */
+static int sl_encode_into(uint8_t **p, size_t *cap, const tr_ck_value_t *v, sl_part_t *part,
+                          size_t *out_n, char *e, size_t e_cap);
+
+/* Encode one value into the worker scratch, growing it as needed. */
+static int sl_encode(sl_ctx *c, const tr_ck_value_t *v, size_t *out_n)
 {
-    for (;;) {
+    char e[256];
+    if (sl_encode_into(&c->w->scratch, &c->w->scratch_cap, v, NULL, out_n, e, sizeof(e)) != 0)
+        return sl_fail(c, "statelog encode: %s", e);
+    if (c->log->first) {
+        /* The fast encoder must write encode_value's bytes. */
         ck_ctx ctx;
         bout_t enc;
-        char e[256];
+        uint8_t *ref = (uint8_t *)malloc(*out_n ? *out_n : 1);
+        int same;
+        if (!ref)
+            return sl_fail(c, "statelog encode check alloc");
         memset(&ctx, 0, sizeof(ctx));
         ctx.err = e;
         ctx.err_cap = sizeof(e);
         memset(&enc, 0, sizeof(enc));
-        enc.p = log->scratch;
-        enc.n = log->scratch_cap;
+        enc.p = ref;
+        enc.n = *out_n;
         enc.ctx = &ctx;
-        if (encode_value(&enc, v) == TR_CK_OK) {
-            *out_n = enc.o;
+        same = encode_value(&enc, v) == TR_CK_OK && enc.o == *out_n
+            && memcmp(ref, c->w->scratch, *out_n) == 0;
+        free(ref);
+        if (!same)
+            return sl_fail(c, "statelog fast encoder differs from encode_value (kind %u)",
+                           (unsigned)v->kind);
+    }
+    return 0;
+}
+
+static int sl_splittable(const tr_ck_value_t *v)
+{
+    return v->kind == TR_CK_KIND_ARRAY || v->kind == TR_CK_KIND_LIST
+        || v->kind == TR_CK_KIND_QUEUE || v->kind == TR_CK_KIND_HASHSET
+        || v->kind == TR_CK_KIND_OBJECT;
+}
+
+/* encode_value's bytes, written with one room check per value instead
+ * of one per field (the state log encodes the whole state every tick).
+ * err 1: out of room, grow and retry; 2: unknown kind. The first capture
+ * checks every key against encode_value (sl_encode). */
+typedef struct {
+    uint8_t *p;
+    size_t n;
+    size_t o;
+    int err;
+} fx_t;
+
+static int fx_room(fx_t *x, size_t k)
+{
+    if (x->err)
+        return 0;
+    if (k > x->n - x->o) {
+        x->err = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static void fx_u8(fx_t *x, uint8_t v)
+{
+    x->p[x->o++] = v;
+}
+
+static void fx_u16(fx_t *x, uint16_t v)
+{
+    uint8_t *q = x->p + x->o;
+    q[0] = (uint8_t)v;
+    q[1] = (uint8_t)(v >> 8);
+    x->o += 2;
+}
+
+static void fx_u32(fx_t *x, uint32_t v)
+{
+    uint8_t *q = x->p + x->o;
+    q[0] = (uint8_t)v;
+    q[1] = (uint8_t)(v >> 8);
+    q[2] = (uint8_t)(v >> 16);
+    q[3] = (uint8_t)(v >> 24);
+    x->o += 4;
+}
+
+static void fx_u64(fx_t *x, uint64_t v)
+{
+    fx_u32(x, (uint32_t)(v & 0xffffffffu));
+    fx_u32(x, (uint32_t)(v >> 32));
+}
+
+/* wr_str: -1 for a null string. */
+static void fx_str(fx_t *x, const char *s, int32_t len)
+{
+    if (s == NULL || len < 0) {
+        if (fx_room(x, 4))
+            fx_u32(x, 0xffffffffu);
+        return;
+    }
+    if (!fx_room(x, 4 + (size_t)len))
+        return;
+    fx_u32(x, (uint32_t)len);
+    if (len)
+        memcpy(x->p + x->o, s, (size_t)len);
+    x->o += (size_t)len;
+}
+
+static void fx_value(fx_t *x, const tr_ck_value_t *v);
+
+/* encode_seq's or encode_value's OBJECT bytes before the children. */
+static void fx_head(fx_t *x, const tr_ck_value_t *v)
+{
+    int32_t k;
+    if (!fx_room(x, 1))
+        return;
+    fx_u8(x, v->kind);
+    if (v->kind == TR_CK_KIND_OBJECT) {
+        fx_str(x, v->u.object.type_name, v->u.object.type_len);
+        if (fx_room(x, 4))
+            fx_u32(x, (uint32_t)v->n);
+        return;
+    }
+    fx_str(x, v->u.seq.type_name, v->u.seq.type_len);
+    if (v->kind == TR_CK_KIND_ARRAY) {
+        if (v->u.seq.rank < 0 || !fx_room(x, 4 + 4 * (size_t)v->u.seq.rank))
+            return;
+        fx_u32(x, (uint32_t)v->u.seq.rank);
+        for (k = 0; k < v->u.seq.rank; k++)
+            fx_u32(x, (uint32_t)v->u.seq.lengths[k]);
+    } else if (fx_room(x, 4)) {
+        fx_u32(x, (uint32_t)v->n);
+    }
+}
+
+static void fx_value(fx_t *x, const tr_ck_value_t *v)
+{
+    int32_t i;
+    /* 17 bytes covers every fixed-size kind. */
+    if (!fx_room(x, 32))
+        return;
+    switch (v->kind) {
+    case TR_CK_KIND_NULL:
+        fx_u8(x, TR_CK_KIND_NULL);
+        return;
+    case TR_CK_KIND_BOOL:
+        fx_u8(x, TR_CK_KIND_BOOL);
+        fx_u8(x, v->b);
+        return;
+    case TR_CK_KIND_I8:
+        fx_u8(x, TR_CK_KIND_I8);
+        fx_u8(x, (uint8_t)v->i8v);
+        return;
+    case TR_CK_KIND_U8:
+        fx_u8(x, TR_CK_KIND_U8);
+        fx_u8(x, v->u8v);
+        return;
+    case TR_CK_KIND_I16:
+        fx_u8(x, TR_CK_KIND_I16);
+        fx_u16(x, (uint16_t)v->u.i16);
+        return;
+    case TR_CK_KIND_U16:
+        fx_u8(x, TR_CK_KIND_U16);
+        fx_u16(x, v->u.u16);
+        return;
+    case TR_CK_KIND_I32:
+        fx_u8(x, TR_CK_KIND_I32);
+        fx_u32(x, (uint32_t)v->u.i32);
+        return;
+    case TR_CK_KIND_U32:
+        fx_u8(x, TR_CK_KIND_U32);
+        fx_u32(x, v->u.u32);
+        return;
+    case TR_CK_KIND_I64:
+        fx_u8(x, TR_CK_KIND_I64);
+        fx_u64(x, (uint64_t)v->u.i64);
+        return;
+    case TR_CK_KIND_U64:
+        fx_u8(x, TR_CK_KIND_U64);
+        fx_u64(x, v->u.u64);
+        return;
+    case TR_CK_KIND_F32:
+        fx_u8(x, TR_CK_KIND_F32);
+        fx_u32(x, bits_u32(v->u.f32));
+        return;
+    case TR_CK_KIND_F64:
+        fx_u8(x, TR_CK_KIND_F64);
+        fx_u64(x, bits_u64(v->u.f64));
+        return;
+    case TR_CK_KIND_STRING:
+        fx_u8(x, TR_CK_KIND_STRING);
+        fx_str(x, v->u.str.ptr, v->u.str.len);
+        return;
+    case TR_CK_KIND_ENUM:
+        fx_u8(x, TR_CK_KIND_ENUM);
+        fx_str(x, v->u.enumv.type_name, v->u.enumv.type_len);
+        if (fx_room(x, 4))
+            fx_u32(x, (uint32_t)v->u.enumv.raw);
+        return;
+    case TR_CK_KIND_GUID:
+        fx_u8(x, TR_CK_KIND_GUID);
+        memcpy(x->p + x->o, v->u.guid, 16);
+        x->o += 16;
+        return;
+    case TR_CK_KIND_DATETIME:
+        fx_u8(x, TR_CK_KIND_DATETIME);
+        fx_u64(x, (uint64_t)v->u.datetime.ticks);
+        fx_u32(x, (uint32_t)v->u.datetime.kind);
+        return;
+    case TR_CK_KIND_POINT:
+        fx_u8(x, TR_CK_KIND_POINT);
+        fx_u32(x, (uint32_t)v->u.point.x);
+        fx_u32(x, (uint32_t)v->u.point.y);
+        return;
+    case TR_CK_KIND_POINT16:
+        fx_u8(x, TR_CK_KIND_POINT16);
+        fx_u16(x, (uint16_t)v->u.point16.x);
+        fx_u16(x, (uint16_t)v->u.point16.y);
+        return;
+    case TR_CK_KIND_RECT:
+        fx_u8(x, TR_CK_KIND_RECT);
+        fx_u32(x, (uint32_t)v->u.rect.x);
+        fx_u32(x, (uint32_t)v->u.rect.y);
+        fx_u32(x, (uint32_t)v->u.rect.w);
+        fx_u32(x, (uint32_t)v->u.rect.h);
+        return;
+    case TR_CK_KIND_VEC2:
+        fx_u8(x, TR_CK_KIND_VEC2);
+        fx_u32(x, bits_u32(v->u.vec2.x));
+        fx_u32(x, bits_u32(v->u.vec2.y));
+        return;
+    case TR_CK_KIND_VEC2D:
+        fx_u8(x, TR_CK_KIND_VEC2D);
+        fx_u64(x, bits_u64(v->u.vec2d.x));
+        fx_u64(x, bits_u64(v->u.vec2d.y));
+        return;
+    case TR_CK_KIND_COLOR:
+        fx_u8(x, TR_CK_KIND_COLOR);
+        fx_u8(x, v->u.color.r);
+        fx_u8(x, v->u.color.g);
+        fx_u8(x, v->u.color.b);
+        fx_u8(x, v->u.color.a);
+        return;
+    case TR_CK_KIND_NULLABLE:
+        fx_u8(x, TR_CK_KIND_NULLABLE);
+        fx_value(x, v->u.inner);
+        return;
+    case TR_CK_KIND_ARRAY:
+    case TR_CK_KIND_LIST:
+    case TR_CK_KIND_QUEUE:
+    case TR_CK_KIND_HASHSET:
+        fx_head(x, v);
+        for (i = 0; i < v->n && !x->err; i++)
+            fx_value(x, &v->u.seq.items[i]);
+        return;
+    case TR_CK_KIND_DICT:
+        fx_u8(x, TR_CK_KIND_DICT);
+        fx_str(x, v->u.dict.type_name, v->u.dict.type_len);
+        if (!fx_room(x, 4))
+            return;
+        fx_u32(x, (uint32_t)v->n);
+        for (i = 0; i < v->n && !x->err; i++) {
+            fx_value(x, &v->u.dict.keys[i]);
+            fx_value(x, &v->u.dict.vals[i]);
+        }
+        return;
+    case TR_CK_KIND_TUPLE2:
+        fx_u8(x, TR_CK_KIND_TUPLE2);
+        fx_str(x, v->u.seq.type_name, v->u.seq.type_len);
+        fx_value(x, &v->u.seq.items[0]);
+        fx_value(x, &v->u.seq.items[1]);
+        return;
+    case TR_CK_KIND_OBJECT:
+        fx_head(x, v);
+        for (i = 0; i < v->n && !x->err; i++) {
+            fx_str(x, v->u.object.names[i], (int32_t)strlen(v->u.object.names[i]));
+            fx_value(x, &v->u.object.fields[i]);
+        }
+        return;
+    case TR_TICK_KIND_SLOT:
+        fx_u8(x, TR_TICK_KIND_SLOT);
+        fx_u8(x, v->u8v);
+        fx_u32(x, (uint32_t)v->u.i32);
+        return;
+    default:
+        x->err = 2;
+        return;
+    }
+}
+
+/* part->a == -1: the head. Otherwise children [a, b). */
+static void sl_encode_part(fx_t *x, sl_part_t *part)
+{
+    const tr_ck_value_t *v = part->v;
+    int32_t i;
+    if (part->a < 0) {
+        fx_head(x, v);
+        return;
+    }
+    for (i = part->a; i < part->b && !x->err; i++) {
+        if (v->kind == TR_CK_KIND_OBJECT)
+            fx_str(x, v->u.object.names[i], (int32_t)strlen(v->u.object.names[i]));
+        fx_value(x, v->kind == TR_CK_KIND_OBJECT ? &v->u.object.fields[i] : &v->u.seq.items[i]);
+        part->ends[i - part->a] = (uint32_t)x->o;
+    }
+}
+
+static int sl_encode_into(uint8_t **p, size_t *cap, const tr_ck_value_t *v, sl_part_t *part,
+                          size_t *out_n, char *e, size_t e_cap)
+{
+    for (;;) {
+        fx_t x;
+        x.p = *p;
+        x.n = *p ? *cap : 0;
+        x.o = 0;
+        x.err = 0;
+        if (part)
+            sl_encode_part(&x, part);
+        else
+            fx_value(&x, v);
+        if (!x.err) {
+            *out_n = x.o;
             return 0;
         }
-        if (ctx.err_code != TR_CK_ERR_ARENA || log->scratch_cap > ((size_t)1 << 31)) {
-            snprintf(log->err, log->err_cap, "statelog encode: %s", e);
+        if (x.err != 1 || *cap > ((size_t)1 << 31)) {
+            snprintf(e, e_cap, "cannot encode a value kind");
             return -1;
         }
-        free(log->scratch);
-        log->scratch_cap *= 2;
-        log->scratch = (uint8_t *)malloc(log->scratch_cap);
-        if (!log->scratch) {
-            snprintf(log->err, log->err_cap, "statelog scratch alloc");
+        free(*p);
+        *cap = *cap ? *cap * 2 : (size_t)64 * 1024u;
+        *p = (uint8_t *)malloc(*cap);
+        if (!*p) {
+            *cap = 0;
+            snprintf(e, e_cap, "alloc");
             return -1;
         }
     }
 }
 
+/* Point parts [p0, p0 + np) at v: the head, then np - 1 even child
+ * ranges. 0 when v no longer has the shape they were planned for. */
+static int sl_parts_aim(tr_tick_statelog_t *log, int32_t p0, int32_t np, const tr_ck_value_t *v)
+{
+    int32_t k;
+    int32_t nc;
+    if (np < 2 || !sl_splittable(v))
+        return 0;
+    nc = v->n;
+    for (k = 0; k < np; k++) {
+        sl_part_t *pt = &log->parts[p0 + k];
+        pt->v = v;
+        pt->whole = 0;
+        pt->ok = 0;
+        if (k == 0) {
+            pt->a = -1;
+            pt->b = -1;
+        } else {
+            pt->a = (int32_t)((int64_t)nc * (k - 1) / (np - 1));
+            pt->b = (int32_t)((int64_t)nc * k / (np - 1));
+        }
+    }
+    return 1;
+}
+
+static void sl_part_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    sl_part_t *pt = &log->parts[i];
+    char e[256];
+    (void)w;
+    pt->ok = 0;
+    if (!pt->v)
+        return;
+    if (!pt->whole && pt->b - pt->a > pt->ends_cap) {
+        int32_t cap = pt->b - pt->a;
+        uint32_t *q = (uint32_t *)realloc(pt->ends, (size_t)cap * sizeof(*q));
+        if (!q)
+            return;
+        pt->ends = q;
+        pt->ends_cap = cap;
+    }
+    if (sl_encode_into(&pt->buf.p, &pt->buf.cap, pt->whole ? pt->v : NULL, pt->whole ? NULL : pt,
+                       &pt->buf.n, e, sizeof(e)) == 0)
+        pt->ok = 1;
+}
+
+/* Concatenate parts into dst. 0 on success. */
+static int sl_parts_join(tr_tick_statelog_t *log, int32_t p0, int32_t np, uint8_t **dst,
+                         size_t *dst_cap, size_t *out_n)
+{
+    size_t n = 0;
+    int32_t k;
+    for (k = 0; k < np; k++) {
+        if (!log->parts[p0 + k].ok)
+            return -1;
+        n += log->parts[p0 + k].buf.n;
+    }
+    if (n > *dst_cap || !*dst) {
+        size_t cap = *dst_cap ? *dst_cap : (size_t)64 * 1024u;
+        uint8_t *q;
+        while (cap < n)
+            cap *= 2u;
+        q = (uint8_t *)malloc(cap);
+        if (!q)
+            return -1;
+        free(*dst);
+        *dst = q;
+        *dst_cap = cap;
+    }
+    n = 0;
+    for (k = 0; k < np; k++) {
+        sl_part_t *pt = &log->parts[p0 + k];
+        if (pt->buf.n)
+            memcpy(*dst + n, pt->buf.p, pt->buf.n);
+        n += pt->buf.n;
+    }
+    *out_n = n;
+    return 0;
+}
+
+static int32_t sl_add_parts(tr_tick_statelog_t *log, int32_t np)
+{
+    int32_t p0;
+    if (log->nparts + np > log->parts_cap) {
+        int32_t cap = log->parts_cap ? log->parts_cap : 256;
+        sl_part_t *q;
+        while (cap < log->nparts + np)
+            cap *= 2;
+        q = (sl_part_t *)realloc(log->parts, (size_t)cap * sizeof(*q));
+        if (!q)
+            return -1;
+        memset(q + log->parts_cap, 0, (size_t)(cap - log->parts_cap) * sizeof(*q));
+        log->parts = q;
+        log->parts_cap = cap;
+    }
+    p0 = log->nparts;
+    log->nparts += np;
+    return p0;
+}
+
 /* WriteArray's bytes before the first element, from a decoded array. */
-static int sl_array_header(tr_tick_statelog_t *log, const tr_ck_value_t *v, size_t *out_n)
+static int sl_array_header(sl_ctx *c, const tr_ck_value_t *v, size_t *out_n)
 {
     ck_ctx ctx;
     bout_t enc;
@@ -3861,18 +4534,16 @@ static int sl_array_header(tr_tick_statelog_t *log, const tr_ck_value_t *v, size
     ctx.err = e;
     ctx.err_cap = sizeof(e);
     memset(&enc, 0, sizeof(enc));
-    enc.p = log->scratch;
-    enc.n = log->scratch_cap;
+    enc.p = c->w->scratch;
+    enc.n = c->w->scratch_cap;
     enc.ctx = &ctx;
     wr_u8(&enc, TR_CK_KIND_ARRAY);
     wr_str(&enc, v->u.seq.type_name, v->u.seq.type_len);
     wr_i32(&enc, v->u.seq.rank);
     for (r = 0; r < v->u.seq.rank; r++)
         wr_i32(&enc, v->u.seq.lengths[r]);
-    if (ctx.err_code != TR_CK_OK) {
-        snprintf(log->err, log->err_cap, "statelog array header: %s", e);
-        return -1;
-    }
+    if (ctx.err_code != TR_CK_OK)
+        return sl_fail(c, "statelog array header: %s", e);
     *out_n = enc.o;
     return 0;
 }
@@ -3891,34 +4562,102 @@ static int sl_is_pool(const char *name, size_t n)
     return 0;
 }
 
-/* A pool split from a decoded array value (work liquid pools). */
-static int sl_pool_from_value(tr_tick_statelog_t *log, const char *prefix,
-                              const char *name, size_t nlen, const tr_ck_value_t *v)
+static int sl_leaf_kind(uint8_t k)
+{
+    return k == TR_CK_KIND_NULL || k == TR_CK_KIND_BOOL || k == TR_CK_KIND_I8
+        || k == TR_CK_KIND_U8 || k == TR_CK_KIND_I16 || k == TR_CK_KIND_U16
+        || k == TR_CK_KIND_I32 || k == TR_CK_KIND_U32 || k == TR_CK_KIND_I64
+        || k == TR_CK_KIND_U64 || k == TR_CK_KIND_F32 || k == TR_CK_KIND_F64
+        || k == TR_CK_KIND_POINT || k == TR_CK_KIND_POINT16 || k == TR_CK_KIND_RECT
+        || k == TR_CK_KIND_VEC2 || k == TR_CK_KIND_VEC2D || k == TR_CK_KIND_COLOR
+        || k == TR_CK_KIND_GUID || k == TR_CK_KIND_DATETIME || k == TR_TICK_KIND_SLOT;
+}
+
+static int sl_shadow_same(const sl_shadow_t *sh, const tr_ck_value_t *v)
+{
+    return sh->valid && memcmp(&sh->node, v, sizeof(*v)) == 0
+        && memcmp(sh->fields, v->u.object.fields, (size_t)v->n * sizeof(*v)) == 0;
+}
+
+/* Remember v after encoding it; object names and type names are schema
+ * strings that are never written. */
+static void sl_shadow_keep(sl_shadow_t *sh, const tr_ck_value_t *v)
+{
+    int32_t i;
+    sh->valid = 0;
+    if (v->kind != TR_CK_KIND_OBJECT || v->n < 0)
+        return;
+    for (i = 0; i < v->n; i++) {
+        if (!sl_leaf_kind(v->u.object.fields[i].kind))
+            return;
+    }
+    if (v->n > sh->cap) {
+        tr_ck_value_t *q = (tr_ck_value_t *)realloc(sh->fields, (size_t)v->n * sizeof(*q));
+        if (!q)
+            return;
+        sh->fields = q;
+        sh->cap = v->n;
+    }
+    memcpy(&sh->node, v, sizeof(*v));
+    if (v->n)
+        memcpy(sh->fields, v->u.object.fields, (size_t)v->n * sizeof(*v));
+    sh->valid = 1;
+}
+
+/* Slots [s0, s1) of a pool split from a decoded array value (work liquid
+ * pools), with the array header first when head is set. pool_n is the
+ * slot count of the first capture; -1 when the value was not an array. */
+static int sl_pool_from_value(sl_ctx *c, const char *prefix, const char *name, size_t nlen,
+                              const tr_ck_value_t *v, int head, int32_t s0, int32_t s1,
+                              int32_t pool_n)
 {
     size_t n;
     int32_t i;
     if (v->kind != TR_CK_KIND_ARRAY) {
-        if (sl_encode(log, v, &n) != 0)
+        if (pool_n != -1)
+            return sl_fail(c, "statelog %.*s is no longer an array", (int)nlen, name);
+        if (sl_encode(c, v, &n) != 0)
             return -1;
-        return sl_visit(log, prefix, name, nlen, -1, 0, log->scratch, n);
+        return sl_visit(c, prefix, name, nlen, -1, 0, c->w->scratch, n);
     }
-    if (sl_array_header(log, v, &n) != 0)
-        return -1;
-    if (sl_visit(log, prefix, name, nlen, -1, 1, log->scratch, n) != 0)
-        return -1;
-    for (i = 0; i < v->n; i++) {
-        if (sl_encode(log, &v->u.seq.items[i], &n) != 0)
+    if (pool_n != v->n)
+        return sl_fail(c, "statelog %.*s slot count %d != %d", (int)nlen, name, (int)v->n,
+                       (int)pool_n);
+    if (head) {
+        if (sl_array_header(c, v, &n) != 0)
             return -1;
-        if (sl_visit(log, prefix, name, nlen, i, 0, log->scratch, n) != 0)
+        if (sl_visit(c, prefix, name, nlen, -1, 1, c->w->scratch, n) != 0)
             return -1;
+    }
+    for (i = s0; i < s1; i++) {
+        const tr_ck_value_t *it = &v->u.seq.items[i];
+        sl_shadow_t *sh = c->u->shadow ? &c->u->shadow[i - s0] : NULL;
+        if (sh && !c->log->first && sl_shadow_same(sh, it)) {
+            if (sl_visit(c, prefix, name, nlen, i, 0, NULL, 0) != 0)
+                return -1;
+            continue;
+        }
+        if (sl_encode(c, it, &n) != 0)
+            return -1;
+        if (sl_visit(c, prefix, name, nlen, i, 0, c->w->scratch, n) != 0)
+            return -1;
+        if (sh)
+            sl_shadow_keep(sh, it);
     }
     return 0;
 }
 
-/* A pool split from packed bytes (collections chest/sign/dust/gore). */
-static int sl_pool_from_bytes(tr_tick_statelog_t *log, const char *name, size_t nlen,
-                              const uint8_t *p, size_t plen, int check)
+/* Slot table of packed collections pool f (chest/sign/dust/gore):
+ * col_off[f][0] is the end of the array head, col_off[f][s + 1] the end
+ * of slot s, offsets into the field payload. From the parts prepare
+ * spliced when it did, else by walking the bytes. */
+static int sl_col_table(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, int32_t f,
+                        char *err, size_t err_cap)
 {
+    const char *name = tr_tick_packed_name(3, f);
+    int nlen = name ? (int)strlen(name) : 0;
+    const uint8_t *p = ck->pack_retain + ck->col_payload_off[f];
+    size_t plen = ck->col_payload_len[f];
     ck_ctx ctx;
     bin_t b;
     char e[256];
@@ -3926,6 +4665,7 @@ static int sl_pool_from_bytes(tr_tick_statelog_t *log, const char *name, size_t 
     int32_t r;
     int64_t total = 1;
     int64_t s;
+    size_t *off;
     memset(&ctx, 0, sizeof(ctx));
     ctx.err = e;
     ctx.err_cap = sizeof(e);
@@ -3934,107 +4674,130 @@ static int sl_pool_from_bytes(tr_tick_statelog_t *log, const char *name, size_t 
     b.n = plen;
     b.ctx = &ctx;
     if (rd_u8(&b) != TR_CK_KIND_ARRAY || skip_str_bytes(&b) != TR_CK_OK) {
-        snprintf(log->err, log->err_cap, "statelog %.*s is not an array", (int)nlen, name);
+        snprintf(err, err_cap, "statelog %.*s is not an array", nlen, name);
         return -1;
     }
     rank = rd_i32(&b);
     for (r = 0; r < rank && ctx.err_code == TR_CK_OK; r++)
         total *= rd_i32(&b);
-    if (ctx.err_code != TR_CK_OK || rank < 1) {
-        snprintf(log->err, log->err_cap, "statelog %.*s header: %s", (int)nlen, name, e);
+    if (ctx.err_code != TR_CK_OK || rank < 1 || total < 0 || total > INT32_MAX - 1) {
+        snprintf(err, err_cap, "statelog %.*s header: %s", nlen, name, e);
         return -1;
     }
-    if (sl_visit(log, "co", name, nlen, -1, 1, check ? p : NULL, b.o) != 0)
-        return -1;
+    if (total + 1 > log->col_off_cap[f]) {
+        off = (size_t *)realloc(log->col_off[f], (size_t)(total + 1) * sizeof(*off));
+        if (!off) {
+            snprintf(err, err_cap, "statelog slot table alloc");
+            return -1;
+        }
+        log->col_off[f] = off;
+        log->col_off_cap[f] = (int32_t)(total + 1);
+    }
+    off = log->col_off[f];
+    log->col_ns[f] = (int32_t)total;
+    off[0] = b.o;
+    if (log->col_pre[f] >= 0) {
+        sl_pre_t *pre = &log->pre[log->col_pre[f]];
+        if (pre->used && pre->nparts >= 2 && pre->bytes.n == plen
+            && log->parts[pre->part0].buf.n == b.o
+            && log->parts[pre->part0].v->n == (int32_t)total) {
+            size_t base = b.o;
+            int32_t k;
+            for (k = 1; k < pre->nparts; k++) {
+                sl_part_t *pt = &log->parts[pre->part0 + k];
+                int32_t i;
+                for (i = pt->a; i < pt->b; i++)
+                    off[i + 1] = base + pt->ends[i - pt->a];
+                base += pt->buf.n;
+            }
+            if (base == plen && off[total] == plen)
+                return 0;
+        }
+    }
     for (s = 0; s < total; s++) {
-        size_t start = b.o;
         if (skip_value(&b, 0) != TR_CK_OK) {
-            snprintf(log->err, log->err_cap, "statelog %.*s[%lld]: %s", (int)nlen, name, (long long)s, e);
+            snprintf(err, err_cap, "statelog %.*s[%lld]: %s", nlen, name, (long long)s, e);
             return -1;
         }
-        if (sl_visit(log, "co", name, nlen, (int32_t)s, 0, check ? p + start : NULL, b.o - start) != 0)
-            return -1;
+        off[s + 1] = b.o;
     }
     return 0;
 }
 
-static int sl_collections(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
+/* SL_U_COLP: the head (when u->head) and slots [s0, s1) through the
+ * slot table. Chest and sign bytes never change after load (only dust
+ * and gore are repacked, collections_field_always_repack), so after the
+ * first capture their keys are skipped unread. */
+static int sl_colp(sl_ctx *c)
 {
-    int32_t f;
-    if (!ck->pack_retain_ready || !ck->col_idx_ready) {
-        snprintf(log->err, log->err_cap, "statelog: collections not packed (call prepare_digest first)");
-        return -1;
-    }
-    for (f = 0; f < ck->col_nfields; f++) {
-        const char *name = tr_tick_packed_name(3, f);
-        size_t nlen = name ? strlen(name) : 0;
-        const uint8_t *payload = ck->pack_retain + ck->col_payload_off[f];
-        size_t plen = ck->col_payload_len[f];
-        if (!name) {
-            snprintf(log->err, log->err_cap, "statelog: collections field %d has no name", (int)f);
-            return -1;
-        }
-        if (ck->col_pool[f] != PACK_POOL_NONE) {
-            int32_t s;
-            int32_t ns = ck->col_nslots[f];
-            const uint8_t *head = payload;
-            size_t head_n = ns > 0 ? ck->col_slot_off[f][0] - ck->col_payload_off[f] : plen;
-            if (log->first) {
-                ck->log_slot_touched[f] = (uint8_t *)calloc((size_t)(ns > 0 ? ns : 1), 1);
-                if (!ck->log_slot_touched[f]) {
-                    snprintf(log->err, log->err_cap, "statelog touched alloc");
-                    return -1;
-                }
-            }
-            if (sl_visit(log, "co", name, nlen, -1, 1, log->first ? head : NULL, head_n) != 0)
-                return -1;
-            for (s = 0; s < ns; s++) {
-                int want = log->first || ck->log_slot_touched[f][s];
-                if (sl_visit(log, "co", name, nlen, s, 0,
-                             want ? ck->pack_retain + ck->col_slot_off[f][s] : NULL,
-                             ck->col_slot_len[f][s]) != 0)
-                    return -1;
-            }
-            memset(ck->log_slot_touched[f], 0, (size_t)(ns > 0 ? ns : 1));
-            continue;
-        }
-        if (sl_is_pool(name, nlen)) {
-            /* Only dust and gore are ever repacked
-             * (collections_field_always_repack); chest and sign bytes
-             * never change after load, so skip their keys unparsed. */
-            int32_t k0 = log->ki;
-            if (!log->first && !collections_field_always_repack(f)) {
-                log->ki += log->col_keys[f];
-                continue;
-            }
-            if (sl_pool_from_bytes(log, name, nlen, payload, plen, 1) != 0)
-                return -1;
-            if (log->first)
-                log->col_keys[f] = log->ki - k0;
-            continue;
-        }
-        if (sl_visit(log, "co", name, nlen, -1, 0, log->first ? payload : NULL, plen) != 0)
-            return -1;
-    }
-    return 0;
-}
-
-static int sl_tiles(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
-{
-    static uint8_t buf[(size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_TILE_BYTES];
-    int32_t i;
-    if (!ck->world_owned || !ck->chunks || ck->chunk_count <= 0)
+    tr_tick_statelog_t *log = c->log;
+    tr_tick_checkpoint_t *ck = c->ck;
+    sl_unit_t *u = c->u;
+    int32_t f = u->f;
+    const char *name = tr_tick_packed_name(3, f);
+    size_t nlen = name ? strlen(name) : 0;
+    const uint8_t *p = ck->pack_retain + ck->col_payload_off[f];
+    const size_t *off = log->col_off[f];
+    int32_t s;
+    if (!log->first && !collections_field_always_repack(f)) {
+        c->ki += u->nk;
         return 0;
-    if (log->first) {
-        log->nchunks = ck->chunk_count;
-        log->chunk_digest = calloc((size_t)ck->chunk_count, TR_CK_DIGEST_LEN);
-        log->chunk_prev = (uint8_t **)calloc((size_t)ck->chunk_count, sizeof(uint8_t *));
-        if (!log->chunk_digest || !log->chunk_prev) {
-            snprintf(log->err, log->err_cap, "statelog chunk alloc");
-            return -1;
-        }
     }
-    for (i = 0; i < ck->chunk_count; i++) {
+    if (u->s1 > log->col_ns[f])
+        return sl_fail(c, "statelog %.*s slot count %d", (int)nlen, name, (int)log->col_ns[f]);
+    if (u->head && sl_visit(c, "co", name, nlen, -1, 1, p, off[0]) != 0)
+        return -1;
+    for (s = u->s0; s < u->s1; s++) {
+        if (sl_visit(c, "co", name, nlen, s, 0, p + off[s], off[s + 1] - off[s]) != 0)
+            return -1;
+    }
+    return 0;
+}
+
+/* Collections field f, from the packed bytes prepare_statelog spliced. */
+static int sl_collections_field(sl_ctx *c, int32_t f)
+{
+    tr_tick_statelog_t *log = c->log;
+    tr_tick_checkpoint_t *ck = c->ck;
+    const char *name = tr_tick_packed_name(3, f);
+    size_t nlen = name ? strlen(name) : 0;
+    const uint8_t *payload = ck->pack_retain + ck->col_payload_off[f];
+    size_t plen = ck->col_payload_len[f];
+    if (!name)
+        return sl_fail(c, "statelog: collections field %d has no name", (int)f);
+    if (ck->col_pool[f] != PACK_POOL_NONE) {
+        int32_t s;
+        int32_t ns = ck->col_nslots[f];
+        const uint8_t *head = payload;
+        size_t head_n = ns > 0 ? ck->col_slot_off[f][0] - ck->col_payload_off[f] : plen;
+        if (log->first) {
+            ck->log_slot_touched[f] = (uint8_t *)calloc((size_t)(ns > 0 ? ns : 1), 1);
+            if (!ck->log_slot_touched[f])
+                return sl_fail(c, "statelog touched alloc");
+        }
+        if (sl_visit(c, "co", name, nlen, -1, 1, log->first ? head : NULL, head_n) != 0)
+            return -1;
+        for (s = 0; s < ns; s++) {
+            int want = log->first || ck->log_slot_touched[f][s];
+            if (sl_visit(c, "co", name, nlen, s, 0,
+                         want ? ck->pack_retain + ck->col_slot_off[f][s] : NULL,
+                         ck->col_slot_len[f][s]) != 0)
+                return -1;
+        }
+        memset(ck->log_slot_touched[f], 0, (size_t)(ns > 0 ? ns : 1));
+        return 0;
+    }
+    return sl_visit(c, "co", name, nlen, -1, 0, log->first ? payload : NULL, plen);
+}
+
+/* Tile chunks [i0, i1). */
+static int sl_tiles(sl_ctx *c, int32_t i0, int32_t i1)
+{
+    tr_tick_statelog_t *log = c->log;
+    tr_tick_checkpoint_t *ck = c->ck;
+    uint8_t *buf = c->w->tiles;
+    int32_t i;
+    for (i = i0; i < i1; i++) {
         tr_ck_chunk_t *ch = &ck->chunks[i];
         size_t o = 0;
         size_t want = (size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES;
@@ -4043,30 +4806,717 @@ static int sl_tiles(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
         if (!log->first && memcmp(log->chunk_digest[i], ch->digest, TR_CK_DIGEST_LEN) == 0)
             continue;
         memcpy(log->chunk_digest[i], ch->digest, TR_CK_DIGEST_LEN);
-        for (x = 0; x < ch->width; x++) {
+        if (want > (size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_TILE_BYTES)
+            return sl_fail(c, "statelog tiles");
+        if (log->chunk_fresh && log->chunk_fresh[i]) {
+            buf = log->dirty_enc[log->chunk_fresh[i] - 1];
+            o = want;
+        } else {
+            buf = c->w->tiles;
+        }
+        for (x = 0; buf == c->w->tiles && x < ch->width; x++) {
             for (y = 0; y < ch->height; y++) {
                 tr_tile_encode(&ck->world, tr_tile_id(&ck->world, ch->x + x, ch->y + y), buf + o);
                 o += (size_t)TR_TILE_RECORD_BYTES;
             }
         }
         if (o != want)
-            return -1;
+            return sl_fail(c, "statelog tiles");
         if (!sl_differs(log->chunk_prev[i], log->chunk_prev[i] ? want : 0, buf, want))
             continue;
-        sl_u8(log, SL_OP_CHUNK);
-        sl_i32(log, ch->x / ck->chunk_size);
-        sl_i32(log, ch->y / ck->chunk_size);
-        sl_body(log, log->chunk_prev[i], log->chunk_prev[i] ? want : 0, buf, want);
+        sl_u8(c, SL_OP_CHUNK);
+        sl_i32(c, ch->x / ck->chunk_size);
+        sl_i32(c, ch->y / ck->chunk_size);
+        sl_body(c, log->chunk_prev[i], log->chunk_prev[i] ? want : 0, buf, want);
         if (!log->chunk_prev[i]) {
             log->chunk_prev[i] = (uint8_t *)malloc(want);
             if (!log->chunk_prev[i])
-                return -1;
+                return sl_fail(c, "statelog tiles");
         }
         memcpy(log->chunk_prev[i], buf, want);
-        log->changed++;
-        log->chunks++;
+        c->u->changed++;
+        c->u->chunks++;
     }
     return 0;
+}
+
+static int sl_run_unit(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, sl_unit_t *u,
+                       sl_worker_t *w)
+{
+    sl_ctx c;
+    struct timespec t0;
+    struct timespec t1;
+    int rc = 0;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    c.log = log;
+    c.ck = ck;
+    c.u = u;
+    c.w = w;
+    c.ki = u->k0;
+    u->out.n = 0;
+    u->changed = 0;
+    u->entries = 0;
+    u->chunks = 0;
+    u->bytes_raw = 0;
+    u->failed = 0;
+    u->err[0] = 0;
+    if (u->kind == SL_U_FIELD) {
+        tr_ck_field_t *fd = &ck->bin_section[u->sec].fields[u->f];
+        size_t n = 0;
+        /* Parts were aimed at this field's value and encoded first. */
+        if (!u->nparts || log->parts[u->part0].v != &fd->value
+            || sl_parts_join(log, u->part0, u->nparts, &w->scratch, &w->scratch_cap, &n) != 0)
+            rc = sl_encode(&c, &fd->value, &n);
+        if (rc == 0)
+            rc = sl_visit(&c, k_log_prefix[u->sec], fd->name, (size_t)fd->name_len, -1, 0,
+                          w->scratch, n);
+    } else if (u->kind == SL_U_POOL) {
+        tr_ck_field_t *fd = &ck->bin_section[u->sec].fields[u->f];
+        rc = sl_pool_from_value(&c, k_log_prefix[u->sec], fd->name, (size_t)fd->name_len,
+                                &fd->value, u->head, u->s0, u->s1, u->pool_n);
+    } else if (u->kind == SL_U_COL) {
+        rc = sl_collections_field(&c, u->f);
+    } else if (u->kind == SL_U_COLP) {
+        rc = sl_colp(&c);
+    } else {
+        rc = sl_tiles(&c, u->s0, u->s1);
+    }
+    if (rc == 0 && u->failed)
+        rc = -1;
+    if (rc == 0) {
+        if (log->first)
+            u->nk = c.ki - u->k0;
+        else if (c.ki != u->k0 + u->nk)
+            rc = sl_fail(&c, "statelog key count %d != %d", (int)(c.ki - u->k0), (int)u->nk);
+    }
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    u->cost = (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
+    return rc;
+}
+
+static sl_unit_t *sl_add_unit(tr_tick_statelog_t *log, uint8_t kind, int sec, int32_t f)
+{
+    sl_unit_t *u;
+    if (log->nunits == log->units_cap) {
+        int32_t cap = log->units_cap ? log->units_cap * 2 : 1024;
+        sl_unit_t *p = (sl_unit_t *)realloc(log->units, (size_t)cap * sizeof(*p));
+        if (!p)
+            return NULL;
+        log->units = p;
+        log->units_cap = cap;
+    }
+    u = &log->units[log->nunits++];
+    memset(u, 0, sizeof(*u));
+    u->kind = kind;
+    u->sec = (int8_t)sec;
+    u->f = f;
+    return u;
+}
+
+/* The unit list, from the checkpoint at the first capture. */
+static int sl_build_units(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, char *err,
+                          size_t err_cap)
+{
+    int sec;
+    int32_t i;
+    for (sec = 0; sec < TR_TICK_BIN_SECTION_COUNT; sec++) {
+        tr_ck_section_t *s = &ck->bin_section[sec];
+        int32_t f;
+        if (sec == 3) {
+            for (f = 0; f < ck->col_nfields; f++) {
+                const char *name = tr_tick_packed_name(3, f);
+                int32_t s0;
+                if (!name) {
+                    snprintf(err, err_cap, "statelog: collections field %d has no name", (int)f);
+                    return -1;
+                }
+                if (ck->col_pool[f] != PACK_POOL_NONE || !sl_is_pool(name, strlen(name))) {
+                    if (!sl_add_unit(log, SL_U_COL, sec, f))
+                        goto oom;
+                    continue;
+                }
+                if (sl_col_table(log, ck, f, err, err_cap) != 0)
+                    return -1;
+                s0 = 0;
+                do {
+                    sl_unit_t *u = sl_add_unit(log, SL_U_COLP, sec, f);
+                    if (!u)
+                        goto oom;
+                    u->head = s0 == 0;
+                    u->s0 = s0;
+                    u->s1 = log->col_ns[f] - s0 > SL_POOL_BLOCK ? s0 + SL_POOL_BLOCK : log->col_ns[f];
+                    s0 = u->s1;
+                } while (s0 < log->col_ns[f]);
+            }
+            continue;
+        }
+        for (f = 0; f < s->field_count; f++) {
+            tr_ck_field_t *fd = &s->fields[f];
+            sl_unit_t *u;
+            int32_t s0;
+            if (!(sec == 4 && sl_is_pool(fd->name, (size_t)fd->name_len))) {
+                if (!sl_add_unit(log, SL_U_FIELD, sec, f))
+                    goto oom;
+                continue;
+            }
+            if (fd->value.kind != TR_CK_KIND_ARRAY) {
+                u = sl_add_unit(log, SL_U_POOL, sec, f);
+                if (!u)
+                    goto oom;
+                u->pool_n = -1;
+                continue;
+            }
+            s0 = 0;
+            do {
+                u = sl_add_unit(log, SL_U_POOL, sec, f);
+                if (!u)
+                    goto oom;
+                u->head = s0 == 0;
+                u->s0 = s0;
+                u->s1 = fd->value.n - s0 > SL_POOL_BLOCK ? s0 + SL_POOL_BLOCK : fd->value.n;
+                u->pool_n = fd->value.n;
+                if (u->s1 > u->s0) {
+                    u->shadow = (sl_shadow_t *)calloc((size_t)(u->s1 - u->s0), sizeof(sl_shadow_t));
+                    if (!u->shadow)
+                        goto oom;
+                }
+                s0 = u->s1;
+            } while (s0 < fd->value.n);
+        }
+    }
+    if (ck->world_owned && ck->chunks && ck->chunk_count > 0) {
+        log->nchunks = ck->chunk_count;
+        log->chunk_digest = calloc((size_t)ck->chunk_count, TR_CK_DIGEST_LEN);
+        log->chunk_prev = (uint8_t **)calloc((size_t)ck->chunk_count, sizeof(uint8_t *));
+        log->dirty_chunks = (int32_t *)malloc((size_t)ck->chunk_count * sizeof(int32_t));
+        log->dirty_enc = (uint8_t **)calloc((size_t)ck->chunk_count, sizeof(uint8_t *));
+        log->chunk_fresh = (int32_t *)calloc((size_t)ck->chunk_count, sizeof(int32_t));
+        if (!log->chunk_digest || !log->chunk_prev || !log->dirty_chunks || !log->dirty_enc
+            || !log->chunk_fresh) {
+            snprintf(err, err_cap, "statelog chunk alloc");
+            return -1;
+        }
+        for (i = 0; i < ck->chunk_count; i += SL_TILE_BLOCK) {
+            sl_unit_t *u = sl_add_unit(log, SL_U_TILES, 0, 0);
+            if (!u)
+                goto oom;
+            u->s0 = i;
+            u->s1 = ck->chunk_count - i > SL_TILE_BLOCK ? i + SL_TILE_BLOCK : ck->chunk_count;
+        }
+    }
+    log->order = (int32_t *)malloc((size_t)(log->nunits > 0 ? log->nunits : 1) * sizeof(int32_t));
+    if (!log->order)
+        goto oom;
+    for (i = 0; i < log->nunits; i++)
+        log->order[i] = i;
+    return 0;
+oom:
+    snprintf(err, err_cap, "statelog unit alloc");
+    return -1;
+}
+
+/* After the first capture: split FIELD units whose bytes are large,
+ * keeping a split only if its parts rebuild the sequential bytes. */
+static int sl_plan_splits(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck)
+{
+    int32_t i;
+    for (i = 0; i < log->nunits; i++) {
+        sl_unit_t *u = &log->units[i];
+        tr_ck_value_t *v;
+        size_t n = 0;
+        size_t m = 0;
+        int32_t np;
+        int32_t p0;
+        int32_t k;
+        char e[256];
+        uint8_t *whole = NULL;
+        size_t whole_cap = 0;
+        uint8_t *joined = NULL;
+        size_t joined_cap = 0;
+        int same;
+        if (u->kind != SL_U_FIELD)
+            continue;
+        v = &ck->bin_section[u->sec].fields[u->f].value;
+        if (!sl_splittable(v) || v->n < 2)
+            continue;
+        if (sl_encode_into(&whole, &whole_cap, v, NULL, &n, e, sizeof(e)) != 0) {
+            free(whole);
+            continue;
+        }
+        if (n < (size_t)SL_SPLIT_BYTES) {
+            free(whole);
+            continue;
+        }
+        np = 1 + (v->n < SL_SPLIT_PARTS ? v->n : SL_SPLIT_PARTS);
+        p0 = sl_add_parts(log, np);
+        if (p0 < 0) {
+            free(whole);
+            return -1;
+        }
+        sl_parts_aim(log, p0, np, v);
+        for (k = 0; k < np; k++)
+            sl_part_task(log, NULL, p0 + k);
+        same = sl_parts_join(log, p0, np, &joined, &joined_cap, &m) == 0 && m == n
+            && memcmp(joined, whole, n) == 0;
+        free(whole);
+        free(joined);
+        if (!same) {
+            fprintf(stderr, "statelog: split of %s does not rebuild its bytes; not split\n",
+                    ck->bin_section[u->sec].fields[u->f].name);
+            for (k = 0; k < np; k++)
+                log->parts[p0 + k].v = NULL;
+            continue;
+        }
+        u->part0 = p0;
+        u->nparts = np;
+    }
+    log->cap_nparts = log->nparts;
+    return 0;
+}
+
+static int sl_worker_init(sl_worker_t *w)
+{
+    w->scratch_cap = (size_t)4 << 20;
+    w->scratch = (uint8_t *)malloc(w->scratch_cap);
+    w->tiles = (uint8_t *)malloc((size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE
+                                 * (size_t)TR_CK_TILE_BYTES);
+    return w->scratch && w->tiles ? 0 : -1;
+}
+
+static void sl_worker_free(sl_worker_t *w)
+{
+    free(w->scratch);
+    free(w->tiles);
+    free(w->ranges);
+}
+
+/* Run tasks 0..task_n-1 until none are left. */
+static void sl_drain(tr_tick_statelog_t *log, sl_worker_t *w)
+{
+    for (;;) {
+        int32_t i = (int32_t)atomic_fetch_add(&log->next, 1);
+        if (i >= log->task_n)
+            return;
+        log->task_fn(log, w, i);
+    }
+}
+
+static void *sl_thread(void *arg)
+{
+    sl_worker_t *w = (sl_worker_t *)arg;
+    tr_tick_statelog_t *log = w->log;
+    uint64_t seen = 0;
+    for (;;) {
+        pthread_mutex_lock(&log->mu);
+        while (!log->quit && log->gen == seen)
+            pthread_cond_wait(&log->go, &log->mu);
+        if (log->quit) {
+            pthread_mutex_unlock(&log->mu);
+            return NULL;
+        }
+        seen = log->gen;
+        pthread_mutex_unlock(&log->mu);
+        sl_drain(log, w);
+        pthread_mutex_lock(&log->mu);
+        if (--log->busy == 0)
+            pthread_cond_signal(&log->done);
+        pthread_mutex_unlock(&log->mu);
+    }
+}
+
+static void sl_stop(tr_tick_statelog_t *log)
+{
+    int i;
+    if (!log->started)
+        return;
+    pthread_mutex_lock(&log->mu);
+    log->quit = 1;
+    pthread_cond_broadcast(&log->go);
+    pthread_mutex_unlock(&log->mu);
+    for (i = 1; i < log->nthreads; i++)
+        pthread_join(log->th[i], NULL);
+    log->started = 0;
+}
+
+/* Workers[0] is the calling thread. */
+static int sl_start(tr_tick_statelog_t *log)
+{
+    int i;
+    sl_worker_t *w;
+    if (pthread_mutex_init(&log->mu, NULL) != 0)
+        return -1;
+    if (log->nthreads <= 1)
+        return 0;
+    w = (sl_worker_t *)realloc(log->workers, (size_t)log->nthreads * sizeof(sl_worker_t));
+    if (!w) {
+        log->nthreads = 1;
+        return 0;
+    }
+    log->workers = w;
+    for (i = 1; i < log->nthreads; i++)
+        memset(&log->workers[i], 0, sizeof(log->workers[i]));
+    log->th = (pthread_t *)calloc((size_t)log->nthreads, sizeof(pthread_t));
+    if (!log->th || pthread_cond_init(&log->go, NULL) != 0
+        || pthread_cond_init(&log->done, NULL) != 0)
+        goto single;
+    for (i = 1; i < log->nthreads; i++) {
+        log->workers[i].log = log;
+        if (sl_worker_init(&log->workers[i]) != 0)
+            goto single;
+    }
+    log->started = 1;
+    for (i = 1; i < log->nthreads; i++) {
+        if (pthread_create(&log->th[i], NULL, sl_thread, &log->workers[i]) != 0) {
+            int n = log->nthreads;
+            log->nthreads = i;
+            sl_stop(log);
+            log->nthreads = n;
+            goto single;
+        }
+    }
+    return 0;
+single:
+    /* Run on the calling thread; the output is the same. */
+    for (i = 1; i < log->nthreads; i++) {
+        if (log->workers)
+            sl_worker_free(&log->workers[i]);
+    }
+    log->started = 0;
+    log->nthreads = 1;
+    return 0;
+}
+
+/* fn(i) for i in [0, n), on the pool when it runs. */
+static void sl_parallel(tr_tick_statelog_t *log, int32_t n, sl_task_fn fn)
+{
+    int32_t i;
+    if (n <= 0)
+        return;
+    if (!log->started) {
+        for (i = 0; i < n; i++)
+            fn(log, &log->workers[0], i);
+        return;
+    }
+    pthread_mutex_lock(&log->mu);
+    log->task_fn = fn;
+    log->task_n = n;
+    atomic_store(&log->next, 0);
+    log->busy = log->nthreads - 1;
+    log->gen++;
+    pthread_cond_broadcast(&log->go);
+    pthread_mutex_unlock(&log->mu);
+    sl_drain(log, &log->workers[0]);
+    pthread_mutex_lock(&log->mu);
+    while (log->busy > 0)
+        pthread_cond_wait(&log->done, &log->mu);
+    pthread_mutex_unlock(&log->mu);
+}
+
+static void sl_ext_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    (void)w;
+    log->ext_fn(log->ext_arg, i);
+}
+
+void tr_tick_statelog_par_for(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg)
+{
+    tr_tick_statelog_t *log = (tr_tick_statelog_t *)ud;
+    log->ext_fn = fn;
+    log->ext_arg = arg;
+    sl_parallel(log, n, sl_ext_task);
+}
+
+static void sl_unit_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    (void)sl_run_unit(log, log->cur_ck, &log->units[log->order[i]], w);
+}
+
+typedef struct {
+    double cost;
+    int32_t i;
+} sl_rank_t;
+
+static int sl_rank_cmp(const void *a, const void *b)
+{
+    const sl_rank_t *x = (const sl_rank_t *)a;
+    const sl_rank_t *y = (const sl_rank_t *)b;
+    if (x->cost != y->cost)
+        return x->cost > y->cost ? -1 : 1;
+    return x->i < y->i ? -1 : (x->i > y->i);
+}
+
+/* Most expensive units (last capture) first. */
+static void sl_reorder(tr_tick_statelog_t *log)
+{
+    sl_rank_t *r = (sl_rank_t *)malloc((size_t)log->nunits * sizeof(*r));
+    int32_t i;
+    if (!r)
+        return;
+    for (i = 0; i < log->nunits; i++) {
+        r[i].cost = log->units[i].cost;
+        r[i].i = i;
+    }
+    qsort(r, (size_t)log->nunits, sizeof(*r), sl_rank_cmp);
+    for (i = 0; i < log->nunits; i++)
+        log->order[i] = r[i].i;
+    free(r);
+}
+
+/* ---- prepare_statelog on the pool ---- */
+
+/* Forget the chunk encodings of the last prepare. */
+static void sl_fresh_clear(tr_tick_statelog_t *log)
+{
+    int32_t i;
+    if (log->chunk_fresh) {
+        for (i = 0; i < log->ndirty_chunks; i++)
+            log->chunk_fresh[log->dirty_chunks[i]] = 0;
+    }
+    log->ndirty_chunks = 0;
+}
+
+/* Dirty tile chunk i of log->dirty_chunks: its digest, as
+ * tr_tick_checkpoint_refresh_dirty_tiles. */
+static void sl_chunk_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    tr_tick_checkpoint_t *ck = log->cur_ck;
+    int32_t c = log->dirty_chunks[i];
+    tr_ck_chunk_t *ch = &ck->chunks[c];
+    uint8_t *buf = log->dirty_enc[i];
+    size_t o = 0;
+    int32_t x;
+    int32_t y;
+    (void)w;
+    for (x = 0; x < ch->width; x++) {
+        for (y = 0; y < ch->height; y++) {
+            tr_tile_encode(&ck->world, tr_tile_id(&ck->world, ch->x + x, ch->y + y), buf + o);
+            o += (size_t)TR_TILE_RECORD_BYTES;
+        }
+    }
+    log->chunk_fresh[c] = i + 1;
+    tr_ck_sha256(buf, o, ch->digest);
+    tr_ck_hex32(ch->digest, ch->digest_hex);
+    memcpy(ck->chunk_digest_cat + (size_t)c * (size_t)TR_CK_DIGEST_LEN, ch->digest,
+           TR_CK_DIGEST_LEN);
+}
+
+static void sl_prep_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    if (i < log->ndirty_chunks)
+        sl_chunk_task(log, w, i);
+    else
+        sl_part_task(log, w, log->cap_nparts + (i - log->ndirty_chunks));
+}
+
+static sl_pre_t *sl_add_pre(tr_tick_statelog_t *log, int32_t f, int32_t slot)
+{
+    sl_pre_t *p;
+    if (log->npre == log->pre_cap) {
+        int32_t cap = log->pre_cap ? log->pre_cap * 2 : 64;
+        sl_pre_t *q = (sl_pre_t *)realloc(log->pre, (size_t)cap * sizeof(*q));
+        if (!q)
+            return NULL;
+        memset(q + log->pre_cap, 0, (size_t)(cap - log->pre_cap) * sizeof(*q));
+        log->pre = q;
+        log->pre_cap = cap;
+    }
+    p = &log->pre[log->npre++];
+    p->f = f;
+    p->slot = slot;
+    p->ok = 0;
+    p->used = 0;
+    p->bytes.n = 0;
+    return p;
+}
+
+/* One value to splice: split in parts when it has many children. */
+static int sl_plan_pre(tr_tick_statelog_t *log, int32_t f, int32_t slot, const tr_ck_value_t *v)
+{
+    sl_pre_t *p = sl_add_pre(log, f, slot);
+    int32_t np;
+    if (!p)
+        return -1;
+    np = sl_splittable(v) && v->n >= 2 ? 1 + (v->n < SL_SPLIT_PARTS ? v->n : SL_SPLIT_PARTS) : 0;
+    p->nparts = 0;
+    if (np) {
+        p->part0 = sl_add_parts(log, np);
+        if (p->part0 < 0)
+            return -1;
+        sl_parts_aim(log, p->part0, np, v);
+        p->nparts = np;
+        return 0;
+    }
+    /* A leaf: one part that is the whole value. */
+    p->part0 = sl_add_parts(log, 1);
+    if (p->part0 < 0)
+        return -1;
+    log->parts[p->part0].v = v;
+    log->parts[p->part0].a = 0;
+    log->parts[p->part0].b = 0;
+    log->parts[p->part0].whole = 1;
+    log->parts[p->part0].ok = 0;
+    p->nparts = -1;
+    return 0;
+}
+
+/* collections_splice_dirty asks for (f, slot) in its own order. */
+static const uint8_t *sl_pre_lookup(void *ud, int32_t f, int32_t slot, size_t *n)
+{
+    tr_tick_statelog_t *log = (tr_tick_statelog_t *)ud;
+    sl_pre_t *p;
+    if (log->pre_next >= log->npre)
+        return NULL;
+    p = &log->pre[log->pre_next];
+    if (p->f != f || p->slot != slot)
+        return NULL;
+    log->pre_next++;
+    if (!p->ok)
+        return NULL;
+    p->used = 1;
+    *n = p->bytes.n;
+    return p->bytes.p;
+}
+
+/* First parallel prepare: each pre-encoded value against encode_value. */
+static int sl_pre_check(tr_tick_statelog_t *log, const sl_pre_t *p)
+{
+    const tr_ck_value_t *v = log->parts[p->part0].v;
+    ck_ctx ctx;
+    bout_t enc;
+    char e[256];
+    uint8_t *ref = (uint8_t *)malloc(p->bytes.n ? p->bytes.n : 1);
+    int same;
+    if (!ref || !v) {
+        free(ref);
+        return -1;
+    }
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.err = e;
+    ctx.err_cap = sizeof(e);
+    memset(&enc, 0, sizeof(enc));
+    enc.p = ref;
+    enc.n = p->bytes.n;
+    enc.ctx = &ctx;
+    same = encode_value(&enc, v) == TR_CK_OK && enc.o == p->bytes.n
+        && memcmp(ref, p->bytes.p, p->bytes.n) == 0;
+    free(ref);
+    return same ? 0 : -1;
+}
+
+int tr_tick_statelog_prepare(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                             tr_ck_arena_t *arena, char *err, size_t err_cap)
+{
+    int32_t f;
+    int32_t i;
+    tr_ck_section_t *sec;
+    if (!log || !ck)
+        return TR_CK_ERR_ARG;
+    if (log->first || !ck->pack_retain_ready || !ck->col_idx_ready || !log->started)
+        return prepare_digest(ck, arena, err, err_cap, 0, NULL, NULL);
+    log->cur_ck = ck;
+    sl_fresh_clear(log);
+    /* Dirty tile chunks. */
+    if (ck->world_owned && ck->chunks && ck->chunk_count == log->nchunks
+        && ck->world.tile_type && ck->chunk_digest_cat && ck->chunk_dirty
+        && ck->chunk_dirty_any && log->dirty_chunks) {
+        for (i = 0; i < ck->chunk_count; i++) {
+            tr_ck_chunk_t *ch = &ck->chunks[i];
+            if (!ck->chunk_dirty[i])
+                continue;
+            if ((size_t)ch->width * (size_t)ch->height * (size_t)TR_CK_TILE_BYTES
+                > (size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_TILE_BYTES) {
+                log->ndirty_chunks = 0;
+                break;
+            }
+            log->dirty_chunks[log->ndirty_chunks++] = i;
+        }
+        while (log->dirty_enc_n < log->ndirty_chunks) {
+            uint8_t *q = (uint8_t *)malloc((size_t)TR_CK_CHUNK_SIZE * (size_t)TR_CK_CHUNK_SIZE
+                                           * (size_t)TR_CK_TILE_BYTES);
+            if (!q) {
+                log->ndirty_chunks = 0;
+                break;
+            }
+            log->dirty_enc[log->dirty_enc_n++] = q;
+        }
+    }
+    /* Collections values collections_splice_dirty will encode, in its
+     * order. */
+    log->nparts = log->cap_nparts;
+    log->npre = 0;
+    log->pre_next = 0;
+    for (f = 0; f < 16; f++)
+        log->col_pre[f] = -1;
+    sec = &ck->bin_section[3];
+    for (f = 0; f < ck->col_nfields; f++) {
+        int8_t pool = ck->col_pool[f];
+        const uint8_t *dirty;
+        int32_t dirty_n = 0;
+        tr_ck_value_t *objs;
+        int32_t obj_n = 0;
+        int32_t n;
+        int32_t s;
+        if (pool == PACK_POOL_NONE) {
+            if (collections_field_always_repack(f) && f < sec->field_count) {
+                if (sl_plan_pre(log, f, -1, &sec->fields[f].value) != 0)
+                    goto plain;
+                if (f < 16)
+                    log->col_pre[f] = log->npre - 1;
+            }
+            continue;
+        }
+        dirty = pool_dirty(ck, pool, &dirty_n);
+        objs = pool_objects(ck, pool, &obj_n);
+        if (!dirty || !objs)
+            continue;
+        n = ck->col_nslots[f];
+        if (n > dirty_n) n = dirty_n;
+        if (n > obj_n) n = obj_n;
+        for (s = 0; s < n; s++) {
+            if (dirty[s] && sl_plan_pre(log, f, s, &objs[s]) != 0)
+                goto plain;
+        }
+    }
+    {
+        int32_t nt = log->ndirty_chunks + (log->nparts - log->cap_nparts);
+        int32_t k;
+        sl_parallel(log, nt, sl_prep_task);
+        for (k = 0; k < log->npre; k++) {
+            sl_pre_t *p = &log->pre[k];
+            if (p->nparts == -1) {
+                sl_part_t *pt = &log->parts[p->part0];
+                size_t m = pt->buf.n;
+                p->ok = pt->ok && sl_buf_reserve(&p->bytes, m ? m : 1) == 0;
+                if (p->ok && m)
+                    memcpy(p->bytes.p, pt->buf.p, m);
+                p->bytes.n = m;
+            } else {
+                p->ok = sl_parts_join(log, p->part0, p->nparts, &p->bytes.p, &p->bytes.cap,
+                                      &p->bytes.n) == 0;
+            }
+            if (p->ok && !log->pre_checked && sl_pre_check(log, p) != 0) {
+                snprintf(err, err_cap, "statelog fast encoder differs from encode_value"
+                         " (collections field %d slot %d)", (int)p->f, (int)p->slot);
+                return TR_CK_ERR_SCHEMA;
+            }
+        }
+        log->pre_checked = 1;
+    }
+    if (log->ndirty_chunks) {
+        memset(ck->chunk_dirty, 0, (size_t)ck->chunk_count);
+        ck->chunk_dirty_any = 0;
+    }
+    return prepare_digest(ck, arena, err, err_cap, 0, sl_pre_lookup, log);
+plain:
+    log->npre = 0;
+    for (f = 0; f < 16; f++)
+        log->col_pre[f] = -1;
+    if (log->ndirty_chunks) {
+        sl_parallel(log, log->ndirty_chunks, sl_chunk_task);
+        memset(ck->chunk_dirty, 0, (size_t)ck->chunk_count);
+        ck->chunk_dirty_any = 0;
+    }
+    return prepare_digest(ck, arena, err, err_cap, 0, NULL, NULL);
 }
 
 static FILE *sl_zstd(const char *dir, const char *name, const char *level)
@@ -4093,38 +5543,71 @@ tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpo
         return NULL;
     memcpy(log->dir, dir, strlen(dir) + 1);
     log->first = 1;
-    log->scratch_cap = (size_t)4 << 20;
-    log->scratch = (uint8_t *)malloc(log->scratch_cap);
+    log->nthreads = 1;
+    {
+        int f;
+        for (f = 0; f < 16; f++)
+            log->col_pre[f] = -1;
+    }
+    log->workers = (sl_worker_t *)calloc(1, sizeof(sl_worker_t));
+    if (log->workers) {
+        log->workers[0].log = log;
+        if (sl_worker_init(&log->workers[0]) != 0) {
+            sl_worker_free(&log->workers[0]);
+            free(log->workers);
+            log->workers = NULL;
+        }
+    }
     log->state = sl_zstd(dir, "state.zst", "-3 --long=27");
     log->events = sl_zstd(dir, "events.zst", "-3");
-    if (!log->scratch || !log->state || !log->events) {
+    if (!log->workers || !log->state || !log->events) {
         snprintf(err, err_cap, "statelog: could not start zstd in %s", dir);
         if (log->state) pclose(log->state);
         if (log->events) pclose(log->events);
-        free(log->scratch);
+        if (log->workers)
+            sl_worker_free(&log->workers[0]);
+        free(log->workers);
         free(log);
         return NULL;
     }
-    sl_i32(log, 0x314C534C);
-    sl_i32(log, 1);
-    sl_i32(log, ck->width);
-    sl_i32(log, ck->height);
-    sl_i32(log, ck->chunk_size);
-    sl_i32(log, TR_CK_TILE_BYTES);
-    sl_i32(log, 1);
-    sl_i32(log, 0);
+    sl_fi32(log, 0x314C534C);
+    sl_fi32(log, 1);
+    sl_fi32(log, ck->width);
+    sl_fi32(log, ck->height);
+    sl_fi32(log, ck->chunk_size);
+    sl_fi32(log, TR_CK_TILE_BYTES);
+    sl_fi32(log, 1);
+    sl_fi32(log, 0);
     return log;
+}
+
+void tr_tick_statelog_set_threads(tr_tick_statelog_t *log, int nthreads)
+{
+    if (!log || !log->first)
+        return;
+    log->nthreads = nthreads < 1 ? 1 : (nthreads > 256 ? 256 : nthreads);
 }
 
 void tr_tick_statelog_text(tr_tick_statelog_t *log, int32_t tick, const char *channel,
                            const char *text)
 {
+    uint8_t op = SL_OP_TEXT;
+    size_t n;
     if (!log)
         return;
     fprintf(log->events, "%d\t%s\t%s\n", (int)tick, channel, text);
-    sl_u8(log, SL_OP_TEXT);
-    sl_str(log, channel, strlen(channel));
-    sl_str(log, text, strlen(text));
+    sl_fput(log, &op, 1);
+    n = strlen(channel);
+    sl_fi32(log, (int32_t)n);
+    sl_fput(log, channel, n);
+    n = strlen(text);
+    sl_fi32(log, (int32_t)n);
+    sl_fput(log, text, n);
+}
+
+static void sl_part_capture_task(tr_tick_statelog_t *log, sl_worker_t *w, int32_t i)
+{
+    sl_part_task(log, w, i);
 }
 
 int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
@@ -4133,57 +5616,94 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
 {
     struct timespec t0;
     struct timespec t1;
-    int sec;
+    uint8_t op;
+    int32_t changed = 0;
+    int32_t i;
+    int32_t ki = 0;
+    int was_first;
     if (!log || !ck)
         return -1;
     clock_gettime(CLOCK_MONOTONIC, &t0);
-    log->err = err;
-    log->err_cap = err_cap;
+    if (err_cap)
+        err[0] = 0;
     log->tick = tick;
-    log->ki = 0;
-    log->changed = 0;
-    sl_u8(log, SL_OP_TICK);
-    sl_i32(log, tick);
-    for (sec = 0; sec < TR_TICK_BIN_SECTION_COUNT; sec++) {
-        tr_ck_section_t *s = &ck->bin_section[sec];
+    log->cur_ck = ck;
+    if (!ck->pack_retain_ready || !ck->col_idx_ready) {
+        snprintf(err, err_cap, "statelog: collections not packed (call prepare_statelog first)");
+        return -1;
+    }
+    was_first = log->first;
+    if (log->first) {
+        if (sl_build_units(log, ck, err, err_cap) != 0)
+            return -1;
+        /* Sequential: grows the key table and fixes each unit's keys. */
+        for (i = 0; i < log->nunits; i++) {
+            sl_unit_t *u = &log->units[i];
+            u->k0 = ki;
+            if (sl_run_unit(log, ck, u, &log->workers[0]) != 0)
+                break;
+            ki += u->nk;
+        }
+    } else {
         int32_t f;
-        if (sec == 3) {
-            if (sl_collections(log, ck) != 0)
+        for (f = 0; f < ck->col_nfields && f < 16; f++) {
+            const char *name = tr_tick_packed_name(3, f);
+            if (ck->col_pool[f] == PACK_POOL_NONE && name && sl_is_pool(name, strlen(name))
+                && collections_field_always_repack(f)
+                && sl_col_table(log, ck, f, err, err_cap) != 0)
                 return -1;
-            continue;
         }
-        for (f = 0; f < s->field_count; f++) {
-            tr_ck_field_t *fd = &s->fields[f];
-            size_t n;
-            if (sec == 4 && sl_is_pool(fd->name, (size_t)fd->name_len)) {
-                if (sl_pool_from_value(log, k_log_prefix[sec], fd->name, (size_t)fd->name_len, &fd->value) != 0)
-                    return -1;
-                continue;
+        /* Parts of split fields, then every unit. */
+        for (i = 0; i < log->nunits; i++) {
+            sl_unit_t *u = &log->units[i];
+            if (u->nparts
+                && !sl_parts_aim(log, u->part0, u->nparts,
+                                 &ck->bin_section[u->sec].fields[u->f].value)) {
+                int32_t k;
+                for (k = 0; k < u->nparts; k++)
+                    log->parts[u->part0 + k].v = NULL;
             }
-            if (sl_encode(log, &fd->value, &n) != 0)
-                return -1;
-            if (sl_visit(log, k_log_prefix[sec], fd->name, (size_t)fd->name_len, -1, 0, log->scratch, n) != 0)
-                return -1;
+        }
+        sl_parallel(log, log->cap_nparts, sl_part_capture_task);
+        sl_parallel(log, log->nunits, sl_unit_task);
+    }
+    for (i = 0; i < log->nunits; i++) {
+        if (log->units[i].failed) {
+            snprintf(err, err_cap, "%s", log->units[i].err);
+            return -1;
         }
     }
-    if (sl_tiles(log, ck) != 0) {
-        if (err_cap && !err[0])
-            snprintf(err, err_cap, "statelog tiles");
-        return -1;
+    op = SL_OP_TICK;
+    sl_fput(log, &op, 1);
+    sl_fi32(log, tick);
+    for (i = 0; i < log->nunits; i++) {
+        sl_unit_t *u = &log->units[i];
+        sl_fput(log, u->out.p, u->out.n);
+        changed += u->changed;
+        log->entries += u->entries;
+        log->chunks += u->chunks;
+        log->bytes_raw += u->bytes_raw;
     }
-    if (log->first)
-        log->nkeys = log->ki;
-    else if (log->ki != log->nkeys) {
-        snprintf(err, err_cap, "statelog key count %d != %d", (int)log->ki, (int)log->nkeys);
-        return -1;
+    if (was_first) {
+        log->nkeys = ki;
+        log->first = 0;
+        if (sl_plan_splits(log, ck) != 0) {
+            snprintf(err, err_cap, "statelog split alloc");
+            return -1;
+        }
+        (void)sl_start(log);
     }
-    log->first = 0;
-    sl_u8(log, SL_OP_END);
-    sl_u64(log, (uint64_t)rand_draws);
-    sl_u64(log, rand_state);
-    sl_i32(log, 0);
-    sl_i32(log, 0);
-    sl_i32(log, log->changed);
+    sl_reorder(log);
+    sl_fresh_clear(log);
+    for (i = 0; i < 16; i++)
+        log->col_pre[i] = -1;
+    op = SL_OP_END;
+    sl_fput(log, &op, 1);
+    sl_fu64(log, (uint64_t)rand_draws);
+    sl_fu64(log, rand_state);
+    sl_fi32(log, 0);
+    sl_fi32(log, 0);
+    sl_fi32(log, changed);
     clock_gettime(CLOCK_MONOTONIC, &t1);
     log->encode_s += (double)(t1.tv_sec - t0.tv_sec) + (double)(t1.tv_nsec - t0.tv_nsec) * 1e-9;
     if (log->failed) {
@@ -4200,6 +5720,7 @@ int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     int32_t i;
     char path[4200];
     FILE *f;
+    sl_stop(log);
     if (pclose(log->state) != 0)
         rc = 1;
     if (pclose(log->events) != 0)
@@ -4224,7 +5745,37 @@ int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
         free(log->chunk_prev[i]);
     free(log->chunk_prev);
     free(log->chunk_digest);
-    free(log->scratch);
+    free(log->dirty_chunks);
+    for (i = 0; i < log->dirty_enc_n; i++)
+        free(log->dirty_enc[i]);
+    free(log->dirty_enc);
+    free(log->chunk_fresh);
+    for (i = 0; i < log->nunits; i++) {
+        sl_unit_t *u = &log->units[i];
+        if (u->shadow) {
+            int32_t k;
+            for (k = 0; k < u->s1 - u->s0; k++)
+                free(u->shadow[k].fields);
+            free(u->shadow);
+        }
+        free(u->out.p);
+    }
+    free(log->units);
+    free(log->order);
+    for (i = 0; i < log->parts_cap; i++) {
+        free(log->parts[i].buf.p);
+        free(log->parts[i].ends);
+    }
+    for (i = 0; i < 16; i++)
+        free(log->col_off[i]);
+    free(log->parts);
+    for (i = 0; i < log->pre_cap; i++)
+        free(log->pre[i].bytes.p);
+    free(log->pre);
+    for (i = 0; i < log->nthreads; i++)
+        sl_worker_free(&log->workers[i]);
+    free(log->workers);
+    free(log->th);
     if (ck) {
         for (i = 0; i < 16; i++) {
             free(ck->log_slot_touched[i]);

@@ -152,16 +152,36 @@ int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t
     return intern_str(sim, ptr, len, out);
 }
 
+static uint64_t pack_fp_step(uint64_t h, uint64_t w)
+{
+    h ^= w;
+    h = (h << 29) | (h >> 35);
+    return h * 0x9e3779b97f4a7c15ull;
+}
+
+/* Change fingerprint of one entity slot (players are about 70 KB each and
+ * statelog stores every tick). Four 64-bit lanes; each step is a
+ * bijection of the lane state for a fixed word, so a change confined to
+ * one word always changes the result. Only ever compared with itself. */
 static uint64_t pack_fp64(const void *p, size_t n)
 {
     const uint8_t *b = (const uint8_t *)p;
-    uint64_t h = 14695981039346656037ull;
-    size_t i;
-    for (i = 0; i < n; i++) {
-        h ^= b[i];
-        h *= 1099511628211ull;
+    uint64_t h0 = 14695981039346656037ull;
+    uint64_t h1 = 0x243f6a8885a308d3ull;
+    uint64_t h2 = 0x13198a2e03707344ull;
+    uint64_t h3 = 0xa4093822299f31d0ull;
+    uint64_t w[4];
+    size_t i = 0;
+    for (; i + 32 <= n; i += 32) {
+        memcpy(w, b + i, 32);
+        h0 = pack_fp_step(h0, w[0]);
+        h1 = pack_fp_step(h1, w[1]);
+        h2 = pack_fp_step(h2, w[2]);
+        h3 = pack_fp_step(h3, w[3]);
     }
-    return h;
+    for (; i < n; i++)
+        h0 = pack_fp_step(h0, b[i]);
+    return h0 ^ ((h1 << 17) | (h1 >> 47)) ^ ((h2 << 31) | (h2 >> 33)) ^ ((h3 << 47) | (h3 >> 17));
 }
 
 static void pack_fp_fill(tr_tick_sim_t *sim)
@@ -187,10 +207,57 @@ static void pack_fp_fill(tr_tick_sim_t *sim)
     sim->pack_fp_ready = 1;
 }
 
+enum { PACK_FP_ALL = TR_TICK_SIM_PLAYER_CAP + TR_TICK_SIM_NPC_CAP
+                    + TR_TICK_SIM_PROJECTILE_CAP + TR_TICK_SIM_ITEM_CAP };
+
+/* Slot fingerprints for pack_fp_mark: index i over players, then npcs,
+ * projectiles and items; task t covers [start[t], start[t + 1]). */
+typedef struct {
+    const tr_tick_sim_t *sim;
+    int32_t n[4];
+    uint64_t *out;
+    int32_t start[PACK_FP_ALL + 1];
+} pack_fp_job_t;
+
+static void pack_fp_slot(const pack_fp_job_t *job, int32_t i)
+{
+    const tr_tick_sim_t *sim = job->sim;
+    int32_t k = i;
+    if (k < job->n[0]) {
+        job->out[i] = pack_fp64(&sim->players[k], sizeof(sim->players[k]));
+        return;
+    }
+    k -= job->n[0];
+    if (k < job->n[1]) {
+        job->out[i] = pack_fp64(&sim->npcs[k], sizeof(sim->npcs[k]));
+        return;
+    }
+    k -= job->n[1];
+    if (k < job->n[2]) {
+        job->out[i] = pack_fp64(&sim->projectiles[k], sizeof(sim->projectiles[k]));
+        return;
+    }
+    k -= job->n[2];
+    job->out[i] = pack_fp64(&sim->items[k], sizeof(sim->items[k]));
+}
+
+static void pack_fp_task(void *arg, int32_t t)
+{
+    const pack_fp_job_t *job = (const pack_fp_job_t *)arg;
+    int32_t i;
+    for (i = job->start[t]; i < job->start[t + 1]; i++)
+        pack_fp_slot(job, i);
+}
+
 static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
 {
+    uint64_t fp[PACK_FP_ALL];
+    pack_fp_job_t job;
+    int32_t ntask = 0;
     int32_t i;
     int32_t n;
+    int32_t at;
+    int32_t total;
     if (!ck)
         return;
     memset(ck->player_slot_dirty, 0, sizeof(ck->player_slot_dirty));
@@ -200,38 +267,54 @@ static void pack_fp_mark(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
     if (n > (int32_t)sizeof(ck->player_slot_dirty)) n = (int32_t)sizeof(ck->player_slot_dirty);
-    for (i = 0; i < n; i++) {
-        uint64_t fp = pack_fp64(&sim->players[i], sizeof(sim->players[i]));
-        if (!sim->pack_fp_ready || sim->pack_fp_player[i] != fp)
-            ck->player_slot_dirty[i] = 1;
-        sim->pack_fp_player[i] = fp;
-    }
+    job.n[0] = n < 0 ? 0 : n;
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     if (n > (int32_t)sizeof(ck->npc_slot_dirty)) n = (int32_t)sizeof(ck->npc_slot_dirty);
-    for (i = 0; i < n; i++) {
-        uint64_t fp = pack_fp64(&sim->npcs[i], sizeof(sim->npcs[i]));
-        if (!sim->pack_fp_ready || sim->pack_fp_npc[i] != fp)
-            ck->npc_slot_dirty[i] = 1;
-        sim->pack_fp_npc[i] = fp;
-    }
+    job.n[1] = n < 0 ? 0 : n;
     n = sim->projectile_count;
     if (n > TR_TICK_SIM_PROJECTILE_CAP) n = TR_TICK_SIM_PROJECTILE_CAP;
     if (n > (int32_t)sizeof(ck->proj_slot_dirty)) n = (int32_t)sizeof(ck->proj_slot_dirty);
-    for (i = 0; i < n; i++) {
-        uint64_t fp = pack_fp64(&sim->projectiles[i], sizeof(sim->projectiles[i]));
-        if (!sim->pack_fp_ready || sim->pack_fp_proj[i] != fp)
-            ck->proj_slot_dirty[i] = 1;
-        sim->pack_fp_proj[i] = fp;
-    }
+    job.n[2] = n < 0 ? 0 : n;
     n = sim->item_count;
     if (n > TR_TICK_SIM_ITEM_CAP) n = TR_TICK_SIM_ITEM_CAP;
     if (n > (int32_t)sizeof(ck->item_slot_dirty)) n = (int32_t)sizeof(ck->item_slot_dirty);
-    for (i = 0; i < n; i++) {
-        uint64_t fp = pack_fp64(&sim->items[i], sizeof(sim->items[i]));
-        if (!sim->pack_fp_ready || sim->pack_fp_item[i] != fp)
+    job.n[3] = n < 0 ? 0 : n;
+    job.sim = sim;
+    job.out = fp;
+    total = job.n[0] + job.n[1] + job.n[2] + job.n[3];
+    /* One task per player (70 KB each), 32 slots per task otherwise. */
+    for (i = 0; i < total; i += i < job.n[0] ? 1 : 32)
+        job.start[ntask++] = i;
+    job.start[ntask] = total;
+    if (sim->par_for)
+        sim->par_for(sim->par_ud, ntask, pack_fp_task, &job);
+    else
+        for (i = 0; i < total; i++)
+            pack_fp_slot(&job, i);
+    at = 0;
+    for (i = 0; i < job.n[0]; i++) {
+        if (!sim->pack_fp_ready || sim->pack_fp_player[i] != fp[at + i])
+            ck->player_slot_dirty[i] = 1;
+        sim->pack_fp_player[i] = fp[at + i];
+    }
+    at += job.n[0];
+    for (i = 0; i < job.n[1]; i++) {
+        if (!sim->pack_fp_ready || sim->pack_fp_npc[i] != fp[at + i])
+            ck->npc_slot_dirty[i] = 1;
+        sim->pack_fp_npc[i] = fp[at + i];
+    }
+    at += job.n[1];
+    for (i = 0; i < job.n[2]; i++) {
+        if (!sim->pack_fp_ready || sim->pack_fp_proj[i] != fp[at + i])
+            ck->proj_slot_dirty[i] = 1;
+        sim->pack_fp_proj[i] = fp[at + i];
+    }
+    at += job.n[2];
+    for (i = 0; i < job.n[3]; i++) {
+        if (!sim->pack_fp_ready || sim->pack_fp_item[i] != fp[at + i])
             ck->item_slot_dirty[i] = 1;
-        sim->pack_fp_item[i] = fp;
+        sim->pack_fp_item[i] = fp[at + i];
     }
     sim->pack_fp_ready = 1;
 }

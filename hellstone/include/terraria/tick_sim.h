@@ -116,6 +116,11 @@ typedef struct tr_tick_sim {
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
      * random tile updates. Off (0) on every verified path. */
     int tile_updates_frozen;
+    /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
+     * return when all are done (tick_tape sets the state log's pool).
+     * NULL runs them in order. Store fingerprints entity slots with it. */
+    void (*par_for)(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
+    void *par_ud;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
