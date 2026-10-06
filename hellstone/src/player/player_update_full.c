@@ -56,6 +56,14 @@ static int zone_shimmer(const tr_tick_player_t *p) { return bit_of(p->zone5, 0);
 static int zone_dungeon(const tr_tick_player_t *p) { return bit_of(p->zone1, 0); }
 static int zone_lihzhard(const tr_tick_player_t *p) { return bit_of(p->zone4, 5); }
 
+static int sand_storm(const tr_tick_player_t *p)
+{
+    /* Player.sandStorm getter Player.cs:726: _sandStormLogicEnabled and
+     * the Sandstorm in a Bottle jump (ExtraJump index 5) Active. */
+    const tr_tick_extra_jump_state_t *st = &p->extra_jumps[5];
+    return p->sand_storm_logic_enabled && st->enabled && !st->disabled && st->active;
+}
+
 static int trying_to_hover_up(const tr_tick_player_t *p)
 {
     /* Player.TryingToHoverUp Player.cs:2740. */
@@ -492,7 +500,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             else
                 p->velocity.x = 0.0f;
         }
-        if (!p->sand_storm_logic_enabled && turn_ok)
+        if (!sand_storm(p) && turn_ok)
             p->direction = -1;
     } else if (p->control_right && p->velocity.x < p->max_run_speed) {
         if (p->velocity.x < 0.0f - p->run_slowdown)
@@ -504,7 +512,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             else
                 p->velocity.x = 0.0f;
         }
-        if (!p->sand_storm_logic_enabled && turn_ok)
+        if (!sand_storm(p) && turn_ok)
             p->direction = 1;
     } else if (p->control_left && p->velocity.x > 0.0f - p->acc_run_speed
                && p->dash_delay >= 0) {
@@ -1244,6 +1252,168 @@ static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_throu
     return TR_TICK_OK;
 }
 
+static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
+{
+    /* Main.dust[6000], the slot a culled Dust.NewDust returns. */
+    tr_ck_section_t *sec;
+    int32_t k;
+    if (!sim->ck)
+        return NULL;
+    sec = &sim->ck->bin_section[3];
+    for (k = 0; k < sec->field_count; k++) {
+        if (sec->fields[k].name && strcmp(sec->fields[k].name, "Main.dust") == 0) {
+            tr_ck_value_t *arr = &sec->fields[k].value;
+            if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001
+                || arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
+                return NULL;
+            return &arr->u.seq.items[6000];
+        }
+    }
+    return NULL;
+}
+
+static float *dd_f32(tr_ck_value_t *d, const char *name)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    return (f && f->kind == TR_CK_KIND_F32) ? &f->u.f32 : NULL;
+}
+
+static tr_ck_value_t *dd_vec2(tr_ck_value_t *d, const char *name)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    return (f && f->kind == TR_CK_KIND_VEC2) ? f : NULL;
+}
+
+static void dd_bool(tr_ck_value_t *d, const char *name, int v)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = v ? 1 : 0;
+}
+
+static void dd_i32(tr_ck_value_t *d, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_field(d, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
+                           int32_t type)
+{
+    /* Player.MakeFloorDust Player.cs:19864, walk-dust arm. Dust.NewDust is
+     * culled off screen (Dust.cs:161) and the caller writes Main.dust[6000]. */
+    int32_t num2 = falling ? 20 : 1;
+    int32_t k;
+    tr_ck_value_t *d = dust_dummy(sim);
+    float *scale = d ? dd_f32(d, "scale") : NULL;
+    tr_ck_value_t *vel = d ? dd_vec2(d, "velocity") : NULL;
+    tr_ck_value_t *pos = d ? dd_vec2(d, "position") : NULL;
+    if (!scale || !vel || !pos)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] missing for MakeFloorDust Player.cs:20006");
+    if (falling && type == 666)
+        return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
+    for (k = 0; k < num2; k++) {
+        int flag2 = 1;
+        int32_t num3 = 76;
+        float num5;
+        if (type == 666)
+            return fail_line(sim, "MakeFloorDust 666 paint Player.cs:19903");
+        if (type == 53) num3 = 32;
+        if (type == 189) num3 = 16;
+        if (type == 0) num3 = 0;
+        if (type == 123) num3 = 53;
+        if (type == 57) num3 = 36;
+        if (type == 112) num3 = 14;
+        if (type == 234) num3 = 122;
+        if (type == 116) num3 = 51;
+        if (type == 196) num3 = 108;
+        if (type == 193) num3 = 4;
+        if (type == 195 || type == 199) num3 = 5;
+        if (type == 197) num3 = 4;
+        if (type == 229) num3 = 153;
+        if (type == 371) num3 = 243;
+        if (type == 460) num3 = 108;
+        if (type == 25) num3 = 37;
+        if (num3 == 32 && tr_rng_next_max(&sim->main_rand, 2, 19957u) == 0)
+            flag2 = 0;
+        if (num3 == 14 && tr_rng_next_max(&sim->main_rand, 2, 19960u) == 0)
+            flag2 = 0;
+        if (num3 == 51 && tr_rng_next_max(&sim->main_rand, 2, 19963u) == 0)
+            flag2 = 0;
+        if (num3 == 36 && tr_rng_next_max(&sim->main_rand, 2, 19966u) == 0)
+            flag2 = 0;
+        if (num3 == 0 && tr_rng_next_max(&sim->main_rand, 3, 19969u) != 0)
+            flag2 = 0;
+        if (num3 == 53 && tr_rng_next_max(&sim->main_rand, 3, 19973u) != 0)
+            flag2 = 0;
+        if (!falling) {
+            float num4 = fabsf(p->velocity.x) / 3.0f;
+            if ((float)tr_rng_next_max(&sim->main_rand, 100, 19990u) > num4 * 100.0f)
+                flag2 = 0;
+        }
+        if (!flag2)
+            continue;
+        num5 = p->velocity.x;
+        if (num5 > 6.0f)
+            num5 = 6.0f;
+        if (num5 < -6.0f)
+            num5 = -6.0f;
+        if (!(p->velocity.x != 0.0f || falling))
+            continue;
+        if (!sim->world.game_menu && !sim->world.game_paused && sim->world.net_mode != 2
+            && dust_rect_intersects(tr_f32_to_i32(p->position.x),
+                                    tr_f32_to_i32(p->position.y + (float)p->height - 2.0f),
+                                    10, 10,
+                                    tr_f32_to_i32(sim->world.screen_position.x
+                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
+                                    tr_f32_to_i32(sim->world.screen_position.y
+                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
+                                    sim->world.screen_width
+                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2,
+                                    sim->world.screen_height
+                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2))
+            return fail_line(sim, "MakeFloorDust on-screen Dust.NewDust Player.cs:20006");
+        if (p->grav_dir == -1.0f)
+            pos->u.vec2.y -= (float)(p->height + 4);
+        if (num3 == 76) {
+            *scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20012u) * 0.1f;
+            dd_bool(d, "noLight", 1);
+        }
+        if (num3 == 16 || num3 == 108 || num3 == 153)
+            *scale += (float)tr_rng_next_max(&sim->main_rand, 6, 20017u) * 0.1f;
+        if (num3 == 37) {
+            *scale += 0.25f;
+            dd_i32(d, "alpha", 50);
+        }
+        if (num3 == 5)
+            *scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
+        dd_bool(d, "noGravity", 1);
+        if (num3 == 322)
+            return fail_line(sim, "MakeFloorDust 322 Player.cs:20028");
+        if (num2 > 1) {
+            vel->u.vec2.x *= 1.2f;
+            vel->u.vec2.y *= 0.8f;
+            vel->u.vec2.y -= 1.0f;
+            vel->u.vec2.x *= 0.8f;
+            vel->u.vec2.y *= 0.8f;
+            *scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20043u) * 0.1f;
+            vel->u.vec2.x = (pos->u.vec2.x - (p->position.x + (float)(p->width / 2))) * 0.2f;
+            if (vel->u.vec2.y > 0.0f)
+                vel->u.vec2.y *= -1.0f;
+            vel->u.vec2.x += num5 * 0.3f;
+        } else {
+            vel->u.vec2.x *= 0.2f;
+            vel->u.vec2.y *= 0.2f;
+        }
+        pos->u.vec2.x -= num5 * 1.0f;
+        if (p->grav_dir == -1.0f)
+            vel->u.vec2.y *= -1.0f;
+    }
+    return TR_TICK_OK;
+}
+
 static int floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling)
 {
     /* Player.FloorVisuals Player.cs:19792. */
@@ -1291,9 +1461,8 @@ static int floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling)
             && num3 != 193 && num3 != 195 && num3 != 197 && num3 != 199 && num3 != 229
             && num3 != 234 && num3 != 371 && num3 != 460 && num3 != 666)
             return TR_TICK_OK;
-        return fail_line(sim, "MakeFloorDust walk dust Player.cs:19893");
+        return make_floor_dust(sim, p, falling, num3);
     }
-    (void)falling;
     return TR_TICK_OK;
 }
 
@@ -1429,7 +1598,7 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->leg_frame_counter = 0.0;
         p->leg_frame.y = 0;
     }
-    if (p->sand_storm_logic_enabled) {
+    if (sand_storm(p)) {
         return fail_line(sim, "PlayerFrame sandStorm Player.cs:29978");
     } else if (p->item_animation > 0 && it->use_style != 10 && flag4) {
         int32_t us = it->use_style;
@@ -1524,7 +1693,7 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     } else if (p->velocity.y != 0.0f) {
         if (p->sliding)
             p->body_frame.y = bh * 3;
-        else if (p->sand_storm_logic_enabled || p->carpet_frame >= 0)
+        else if (sand_storm(p) || p->carpet_frame >= 0)
             p->body_frame.y = bh * 6;
         else if (p->eoc_dash > 0)
             p->body_frame.y = bh * 6;
@@ -1605,7 +1774,8 @@ static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
 /* ---- the composed tail --------------------------------------------------- */
 
-static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
+static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
+                             int *done)
 {
     int rc;
     /* Player.cs:20517 UpdateMinionTarget (inside the myPlayer block). */
@@ -1616,8 +1786,21 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     }
     if (p->ghost)
         return fail_line(sim, "Player.Ghost Player.cs:20520");
-    if (p->dead)
-        return fail_line(sim, "Player.Update dead UpdateDead Player.cs:20525");
+    if (p->dead) {
+        /* Player.cs:20524. UpdateDead, ResetProjectileCaches (9973),
+         * UpdateProjectileCaches, return. */
+        rc = tr_tick_player_update_dead(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->highest_storm_tiger_gem_original_damage = 0;
+        p->highest_abigail_counter_original_damage = 0;
+        memset(p->owned_projectile_counts, 0, sizeof(p->owned_projectile_counts));
+        rc = tr_tick_player_update_projectile_caches(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *done = 1;
+        return TR_TICK_OK;
+    }
     /* TrySpawningFaelings Player.cs:14384. */
     if (!p->was_in_shimmer_zone && zone_shimmer(p) && sim->world.net_mode != 1)
         return fail_line(sim, "NPC.SpawnFaelings Player.cs:14386");
@@ -1740,7 +1923,8 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (rc != TR_TICK_OK)
         return rc;
     /* CreativePowers.GodmodePower is off outside Journey. Player.cs:21285. */
-    if (fabsf(p->velocity.x) < 0.05f && (double)fabsf(p->velocity.y) < 0.05
+    /* IsStandingStillForSpecialEffects Player.cs:2292. */
+    if ((double)fabsf(p->velocity.x) < 0.05 && (double)fabsf(p->velocity.y) < 0.05
         && p->item_animation == 0)
         p->afk_counter++;
     else
@@ -2514,6 +2698,7 @@ int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_player_t *p;
     int rc;
+    int done = 0;
 
     if (!sim)
         return TR_TICK_ERR_ARG;
@@ -2527,8 +2712,8 @@ int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
     if (p->mount.active)
         return fail_line(sim, "Player.Update mount.Active Player.cs:20535");
 
-    rc = section_pre_input(sim, p, i);
-    if (rc != TR_TICK_OK)
+    rc = section_pre_input(sim, p, i, &done);
+    if (rc != TR_TICK_OK || done)
         return rc;
     rc = section_targets(sim, p, i);
     if (rc != TR_TICK_OK)
