@@ -24,6 +24,7 @@
 #include "terraria/tile_collision.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/world/door.h"
 
 #include <math.h>
 #include <string.h>
@@ -1774,6 +1775,247 @@ static void update_advanced_shadows(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
 }
 
+
+/* ---- DoorOpeningHelper (Player.cs:20494) -------------------------------- */
+
+enum { TR_PUF_DOOR_CAP = 16 };
+
+static const char *g_door_names[1] = { "tileCoordsForToggling" };
+static tr_ck_value_t g_door_items[TR_PUF_DOOR_CAP];
+static tr_ck_value_t g_door_fields[TR_PUF_DOOR_CAP];
+static const char k_door_type[] =
+    "Terraria.GameContent.DoorOpeningHelper+DoorOpenCloseTogglingInfo";
+
+typedef struct {
+    int32_t x, y, w, h;
+} puf_rect_t;
+
+static int prect_intersects(puf_rect_t a, puf_rect_t b)
+{
+    return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+}
+
+static puf_rect_t player_hitbox(const tr_tick_player_t *p)
+{
+    puf_rect_t r;
+    r.x = tr_f32_to_i32(p->position.x);
+    r.y = tr_f32_to_i32(p->position.y);
+    r.w = p->width;
+    r.h = p->height;
+    return r;
+}
+
+static int door_list(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_ck_value_t **list,
+                     tr_ck_value_t **time)
+{
+    tr_ck_value_t *helper = ck_field(ck_player(sim, p->who_am_i), "doorHelper");
+    *list = ck_field(helper, "_ongoingOpenDoors");
+    *time = ck_field(helper, "_timeWeCanOpenDoorsUsingVelocityAlone");
+    if (!*list || (*list)->kind != TR_CK_KIND_LIST || !*time || (*time)->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "player.doorHelper missing DoorOpeningHelper.cs:186");
+    /* Own the item storage so entries can be appended. */
+    if ((*list)->n > 0 && (*list)->u.seq.items != g_door_items) {
+        int32_t k;
+        if ((*list)->n > TR_PUF_DOOR_CAP)
+            return fail_line(sim, "doorHelper list overflow DoorOpeningHelper.cs:186");
+        for (k = 0; k < (*list)->n; k++) {
+            tr_ck_value_t *src = ck_field(&(*list)->u.seq.items[k], "tileCoordsForToggling");
+            if (!src || src->kind != TR_CK_KIND_POINT)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "doorHelper entry");
+            g_door_fields[k] = *src;
+        }
+    }
+    if ((*list)->n == 0 || (*list)->u.seq.items != g_door_items) {
+        int32_t k;
+        for (k = 0; k < TR_PUF_DOOR_CAP; k++) {
+            g_door_items[k].kind = TR_CK_KIND_OBJECT;
+            g_door_items[k].n = 1;
+            g_door_items[k].u.object.type_name = k_door_type;
+            g_door_items[k].u.object.type_len = (int32_t)(sizeof(k_door_type) - 1);
+            g_door_items[k].u.object.names = g_door_names;
+            g_door_items[k].u.object.fields = &g_door_fields[k];
+        }
+        (*list)->u.seq.items = g_door_items;
+    }
+    return TR_TICK_OK;
+}
+
+static int door_try_open(tr_tick_sim_t *sim, int32_t tx, int32_t ty, int32_t dir,
+                         int32_t grav, puf_rect_t hit, int *opened)
+{
+    /* CommonDoorOpeningInfoProvider.TryOpenDoor DoorOpeningHelper.cs:64. */
+    puf_rect_t r;
+    int ok = 0;
+    int rc;
+    *opened = 0;
+    r.x = tx * 16;
+    r.y = ty * 16;
+    r.w = 16;
+    r.h = 48;
+    if (grav == 1) {
+        r.h += 16;
+    } else if (grav == -1) {
+        r.y -= 16;
+        r.h += 16;
+    }
+    if (!prect_intersects(r, hit))
+        return TR_TICK_OK;
+    if (hit.y < r.y || hit.y + hit.h > r.y + r.h)
+        return TR_TICK_OK;
+    rc = tr_world_open_door(sim, tx, ty, dir, &ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t_type(sim, tx, ty) != 10) {
+        *opened = 1;
+        return TR_TICK_OK;
+    }
+    rc = tr_world_open_door(sim, tx, ty, -dir, &ok);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t_type(sim, tx, ty) != 10)
+        *opened = 1;
+    return TR_TICK_OK;
+}
+
+int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* DoorOpeningHelper.Update DoorOpeningHelper.cs:205. PreferenceSettings
+     * is EnabledForEverything. */
+    tr_ck_value_t *list;
+    tr_ck_value_t *timev;
+    puf_rect_t hb;
+    int32_t k;
+    int rc;
+
+    if (!sim->ck || !sim->ck->world_owned)
+        return TR_TICK_OK;
+    rc = door_list(sim, p, &list, &timev);
+    if (rc != TR_TICK_OK)
+        return rc;
+    hb = player_hitbox(p);
+    /* LookForDoorsToClose DoorOpeningHelper.cs:239. */
+    for (k = list->n - 1; k >= 0; k--) {
+        int32_t tx = g_door_fields[k].u.point.x;
+        int32_t ty = g_door_fields[k].u.point.y;
+        int remove = 0;
+        if (!t_active(sim, tx, ty) || t_type(sim, tx, ty) == 10) {
+            remove = 1;
+        } else if (t_type(sim, tx, ty) != 11) {
+            return fail_line(sim, "doorHelper tall gate close DoorOpeningHelper.cs:165");
+        } else {
+            puf_rect_t v;
+            int32_t num = t_frame_x(sim, tx, ty) % 72 / 18;
+            int32_t ix0;
+            int32_t iy0;
+            int32_t ix1;
+            int32_t iy1;
+            v.x = tx * 16;
+            v.y = ty * 16;
+            v.w = 16;
+            v.h = 48;
+            if (num == 1)
+                v.x -= 16;
+            else if (num == 2)
+                v.x += 16;
+            v.x -= 1;
+            v.w += 2;
+            /* Rectangle.Intersect: empty unless the boxes overlap. */
+            ix0 = v.x > hb.x ? v.x : hb.x;
+            iy0 = v.y > hb.y ? v.y : hb.y;
+            ix1 = (v.x + v.w) < (hb.x + hb.w) ? (v.x + v.w) : (hb.x + hb.w);
+            iy1 = (v.y + v.h) < (hb.y + hb.h) ? (v.y + v.h) : (hb.y + hb.h);
+            if (!(ix1 > ix0 && iy1 > iy0)) {
+                int closed = 0;
+                rc = tr_world_close_door(sim, tx, ty, 0, &closed);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                remove = 1;
+            }
+        }
+        if (remove) {
+            int32_t m;
+            for (m = k; m + 1 < list->n; m++)
+                g_door_fields[m] = g_door_fields[m + 1];
+            list->n--;
+        }
+    }
+    /* LookForDoorsToOpen DoorOpeningHelper.cs:256. */
+    {
+        int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
+        int32_t grav = tr_f32_to_i32(p->grav_dir);
+        puf_rect_t hit = hb;
+        float num2 = p->velocity.x;
+        float value;
+        int32_t num3;
+        puf_rect_t h2;
+        int32_t ux0;
+        int32_t uy0;
+        int32_t ux1;
+        int32_t uy1;
+        int32_t px0;
+        int32_t py0;
+        int32_t px1;
+        int32_t py1;
+        int32_t i;
+        int32_t j;
+        hit.y += 1;
+        hit.h -= 2;
+        if (num == 0 && timev->u.i32 == 0)
+            num2 = 0.0f;
+        value = (float)num + num2;
+        num3 = (value > 0.0f ? 1 : (value < 0.0f ? -1 : 0))
+            * tr_f64_to_i32(ceil((double)fabsf(value)));
+        hit.x += num3;
+        if (num == 0)
+            num = value > 0.0f ? 1 : (value < 0.0f ? -1 : 0);
+        if (!(num == 0 && p->velocity.x == 0.0f)) {
+            h2 = hb;
+            h2.x += num3;
+            ux0 = hb.x < h2.x ? hb.x : h2.x;
+            uy0 = hb.y < h2.y ? hb.y : h2.y;
+            ux1 = (hb.x + hb.w) > (h2.x + h2.w) ? (hb.x + hb.w) : (h2.x + h2.w);
+            uy1 = (hb.y + hb.h) > (h2.y + h2.h) ? (hb.y + hb.h) : (h2.y + h2.h);
+            /* TopLeft / BottomRight ToTileCoordinates. */
+            px0 = tr_f32_to_i32((float)ux0 / 16.0f);
+            py0 = tr_f32_to_i32((float)uy0 / 16.0f);
+            px1 = tr_f32_to_i32((float)ux1 / 16.0f);
+            py1 = tr_f32_to_i32((float)uy1 / 16.0f);
+            for (i = px0; i <= px1; i++) {
+                for (j = py0; j <= py1; j++) {
+                    int32_t type;
+                    int opened = 0;
+                    int32_t ty;
+                    if (!tr_worldgen_in_world(i, j, 3, sim->world.max_tiles_x,
+                                              sim->world.max_tiles_y))
+                        continue;
+                    type = t_type(sim, i, j);
+                    if (type == 388)
+                        return fail_line(sim, "doorHelper tall gate open DoorOpeningHelper.cs:131");
+                    if (type != 10)
+                        continue;
+                    ty = j - t_frame_y(sim, i, j) % 54 / 18;
+                    rc = door_try_open(sim, i, ty, num, grav, hit, &opened);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    if (opened) {
+                        if (list->n >= TR_PUF_DOOR_CAP)
+                            return fail_line(sim, "doorHelper list overflow DoorOpeningHelper.cs:327");
+                        memset(&g_door_fields[list->n], 0, sizeof(g_door_fields[0]));
+                        g_door_fields[list->n].kind = TR_CK_KIND_POINT;
+                        g_door_fields[list->n].u.point.x = i;
+                        g_door_fields[list->n].u.point.y = ty;
+                        list->n++;
+                    }
+                }
+            }
+        }
+    }
+    if (timev->u.i32 > 0)
+        timev->u.i32--;
+    return TR_TICK_OK;
+}
+
 /* ---- the composed tail --------------------------------------------------- */
 
 static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
@@ -2405,9 +2647,15 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_grab_items(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    rc = tr_tick_player_look_for_tile_interactions(sim, i);
-    if (rc != TR_TICK_OK)
-        return rc;
+    /* LookForTileInteractions Player.cs:25775 returns at once when
+     * Main.InGameUI.CurrentState == Main.BestiaryUI. On the dedicated boot
+     * both are null (BestiaryUI is built only when !dedServ, Main.cs:5912),
+     * so the tape oracle never interacts with tiles. */
+    if (!sim->world.ded_serv) {
+        rc = tr_tick_player_look_for_tile_interactions(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (p->tongued)
         return fail_line(sim, "tongued Player.cs:22793");
     if (sim->world.my_player == p->who_am_i) {
