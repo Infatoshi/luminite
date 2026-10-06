@@ -54,6 +54,11 @@ typedef struct {
     /* rng_trace = 1 (needs statelog): every Main.rand call with its C#
      * source line site, to <statelog>/rng.zst. */
     int rng_trace;
+    /* abort_pins = all: apply the aimed-tape pins (interact list null,
+     * releaseUseItem true) on every abort tape. Oracle runs recorded with
+     * strip patch 0078 (out/cs/statelog-dev/oracle.sh) pin all tapes; the
+     * older idle e0 gold tapes did not. */
+    int abort_pins_all;
     /* statelog_threads = N (default 16): state log encoder threads; the
      * log is the same for any N. */
     int statelog_threads;
@@ -322,6 +327,12 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 1 || v > 256)
             return fail_cfg(err, "statelog_threads must be 1..256", value);
         c->statelog_threads = (int)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "abort_pins") == 0) {
+        if (strcmp(value, "aimed") != 0 && strcmp(value, "all") != 0)
+            return fail_cfg(err, "abort_pins must be aimed or all", value);
+        c->abort_pins_all = strcmp(value, "all") == 0;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "keep_going") == 0) {
@@ -1731,7 +1742,7 @@ int main(int argc, char **argv)
                         obj->u.object.fields[fi].b = 1;
                 }
             }
-        } else if (aimed) {
+        } else if (aimed || cfg.abort_pins_all) {
             int32_t pi;
             int32_t fi;
             sim->player_update_abort = 1;
