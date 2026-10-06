@@ -80,6 +80,7 @@ struct Env {
 
 enum { TG_ERR_HIST = 4096 };
 static float g_tg_l2_mb;
+static int32_t g_tg_fence; /* [env] fence: tick_env --fence, tiles from spawn (0 off) */
 /* Unported-site histogram: open addressing on the site number. */
 __device__ int g_tg_err_site[TG_ERR_HIST];
 __device__ int g_tg_err_hist[TG_ERR_HIST];
@@ -359,6 +360,7 @@ static void tg_load_blob(const char* path)
     assert(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice) == cudaSuccess);
     host_init.ck = g_tg.dev_ck;
+    host_init.fence_tiles = g_tg_fence;
     assert(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice) == cudaSuccess);
     fprintf(stderr, "terraria: blob %s (%.1f MB), sim %zu B/env, Env %zu B/env, world %dx%d\n", path,
@@ -371,6 +373,7 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
 {
     DictItem* init = dict_find(env_kwargs, "init");
     const char* path = (init && init->str && init->str[0]) ? init->str : "arena_init.bin";
+    g_tg_fence = (int32_t)tg_kw(env_kwargs, "fence", 0);
     tg_load_blob(path);
     g_tg.cfg.max_steps = (int32_t)tg_kw(env_kwargs, "max_steps", 1000);
     g_tg.cfg.frame_skip = (int32_t)tg_kw(env_kwargs, "frame_skip", 4);

@@ -251,6 +251,7 @@ typedef struct {
     tg_rng_t main_rand;
     int32_t err;
     int32_t err_site;
+    int32_t fence_tiles; /* arena option (tick_env --fence), not tick state */
 } tg_sim_t;
 
 #endif""")

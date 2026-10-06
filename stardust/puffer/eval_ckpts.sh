@@ -10,6 +10,7 @@ run="$1"; every="${2:-1}"; eps="${3:-128}"; bin="${4:-$repo/out/arena/real_eval}
 dir="$repo/out/arena/runs/$run"
 hidden="$(grep -oE 'hidden_size=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
 layers="$(grep -oE 'num_layers=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
+fence="$(grep -oE 'env.fence=[0-9]+' "$dir/args" | tail -1 | cut -d= -f2 || true)"
 out="$dir/ckpt_real.jsonl"; : > "$out"
 i=0
 for ck in $(find "$dir/checkpoints" -name '*.bin' | sort); do
@@ -17,7 +18,7 @@ for ck in $(find "$dir/checkpoints" -name '*.bin' | sort); do
     [ $((i % every)) -eq 0 ] || continue
     step=$((10#$(basename "$ck" .bin)))
     "$bin" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
-        --episodes "$eps" --workers 24 --steps 1000 --seed0 70000 --greedy 0 --json "$dir/.ck.json" >/dev/null 2>&1 || continue
+        --episodes "$eps" --workers 24 --steps 1000 --seed0 70000 --greedy 0 ${fence:+--fence $fence} --json "$dir/.ck.json" >/dev/null 2>&1 || continue
     python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['summary']; print(json.dumps({'step': int(sys.argv[2]), 'real': s}))" "$dir/.ck.json" "$step" >> "$out"
 done
 rm -f "$dir/.ck.json"

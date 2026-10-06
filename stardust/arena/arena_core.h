@@ -294,6 +294,15 @@ TG_HD static void tg_locomotion(tg_sim_t *sim)
         p->position.x = 41.0f * 16.0f;
     if (p->position.x > (float)(sim->world.max_tiles_x - 42) * 16.0f)
         p->position.x = (float)(sim->world.max_tiles_x - 42) * 16.0f;
+    /* tick_env --fence (sim->fence_tiles): same clamp around the spawn. */
+    if (sim->fence_tiles > 0) {
+        float lo = (float)(sim->world.spawn_tile_x - sim->fence_tiles) * 16.0f;
+        float hi = (float)(sim->world.spawn_tile_x + sim->fence_tiles) * 16.0f;
+        if (p->position.x < lo)
+            p->position.x = lo;
+        if (p->position.x > hi)
+            p->position.x = hi;
+    }
 }
 
 /* One tick_env tick (one of frame_skip). Returns the tick rc; sim->err

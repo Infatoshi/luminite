@@ -313,6 +313,7 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--export")) export_path = argv[i + 1];
         else if (!strcmp(argv[i], "--verbose")) verbose = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--phases")) phase_mode = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
         else { fprintf(stderr, "unknown %s\n", argv[i]); return 2; }
     }
     mem = malloc(TE_ARENA);
@@ -379,6 +380,7 @@ int main(int argc, char **argv)
                 goto out;
             }
             slim->ck = &g_host_ck;
+            slim->fence_tiles = g_fence;
             for (st = 0; st < steps; st++) {
                 if (hunt)
                     hunt_action(sim, a, &rs);
@@ -434,6 +436,7 @@ int main(int argc, char **argv)
                                     }
                                     tg_import(slim, sim, msg, sizeof(msg));
                                     slim->ck = &g_host_ck;
+            slim->fence_tiles = g_fence;
                                 }
                             }
                         }

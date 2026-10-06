@@ -12,7 +12,7 @@ WORLD = [
     # core (locomotion, observation, tick loop)
     "max_tiles_x", "max_tiles_y", "world_surface", "time", "day_time",
     "player_jump_speed", "player_default_gravity", "net_mode", "my_player",
-    "mouse_x", "mouse_y",
+    "mouse_x", "mouse_y", "spawn_tile_x",
     # time / world / spawn phases
     "dont_starve_world", "player_jump_height", "map_fullscreen", "npc_free_cake",
     "override_for_expert_mode", "get_good_world", "remix_world", "rock_layer", "screen_position",

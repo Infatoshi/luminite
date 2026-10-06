@@ -85,6 +85,7 @@ static te_header *g_hdr;
 static int g_locomotion = 1;
 static int g_tile_updates = 1;
 static int g_arena = 0;
+static int g_fence = 0;
 static char g_frames[4096];
 static uint8_t *g_base;
 
@@ -124,6 +125,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_tile_updates = atoi(v);
         else if (strcmp(k, "--arena") == 0)
             g_arena = atoi(v);
+        else if (strcmp(k, "--fence") == 0)
+            g_fence = atoi(v);
         else if (strcmp(k, "--frames") == 0)
             snprintf(g_frames, sizeof(g_frames), "%s", v);
         else {
@@ -135,7 +138,7 @@ static int parse_args(te_cfg *c, int argc, char **argv)
         || c->max_steps < 1) {
         fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
                         "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
-                        "[--tile-updates 0|1] [--arena 0|1] [--frames DIR]\n");
+                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--frames DIR]\n");
         return 2;
     }
     return 0;
@@ -450,6 +453,16 @@ static void rl_locomotion(tr_tick_sim_t *sim)
         p->position.x = 41.0f * 16.0f;
     if (p->position.x > (float)(sim->world.max_tiles_x - 42) * 16.0f)
         p->position.x = (float)(sim->world.max_tiles_x - 42) * 16.0f;
+    /* --fence N: keep the player within N tiles of the world spawn, the
+     * way the world edge clamps it (an RL arena bound, off by default). */
+    if (g_fence > 0) {
+        float lo = (float)(sim->world.spawn_tile_x - g_fence) * 16.0f;
+        float hi = (float)(sim->world.spawn_tile_x + g_fence) * 16.0f;
+        if (p->position.x < lo)
+            p->position.x = lo;
+        if (p->position.x > hi)
+            p->position.x = hi;
+    }
 }
 
 static float clampf(float v, float lo, float hi)
