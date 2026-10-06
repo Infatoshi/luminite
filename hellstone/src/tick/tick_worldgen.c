@@ -557,65 +557,91 @@ static int drop_bait_spawn(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t typ
 static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
                               int32_t type)
 {
-    /* KillTile_DropBait WorldGen.cs 48789. Type 62 sets num3=250 then
-     * genRand.Next(num3) for jungle grub. Type 3 grass draws worm and
-     * grasshopper chances. Other bait types stay closed. */
+    /* KillTile_DropBait WorldGen.cs 48789-48920. TileLoader.DropCritterChance
+     * is a no-op without mods. GetClosestRollLuck stays closed for luck != 0. */
     int32_t num = -1;
     int32_t num2 = -1;
     int32_t num3 = -1;
+    int32_t num4 = -1;
     int32_t num6;
     int32_t closest;
+    int32_t frame_x = 0;
+    int32_t frame_y = 0;
+    int flower;
     int n_grub;
     int rc;
-    const tr_world_t *w;
-    int32_t frame_x;
+    const tr_world_t *w = wu_wc(sim);
+    const tr_tick_player_t *pl;
 
     switch (type) {
-    case 62:
-        num3 = 250;
+    case 3: case 61: case 62: case 73: case 74: case 185: case 186: case 187:
+    case 233: case 637:
         break;
-    case 3:
-        num = 400;
-        num2 = 100;
-        break;
-    case 61:
-    case 73:
-    case 74:
-    case 185:
-    case 186:
-    case 187:
-    case 233:
-    case 637:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_DropBait type=%d WorldGen.cs:48789",
-                                (int)type);
     default:
         return TR_TICK_OK;
     }
-    closest = player_for_tile(sim, x, y);
-    if (closest < 0)
-        closest = 0;
-    if (closest < TR_TICK_SIM_PLAYER_CAP
-        && sim->players[closest].flower_boots) {
-        w = wu_wc(sim);
-        frame_x = wu_in_array(w, x, y) ? wu_frame_x(w, x, y) : 0;
-        if (frame_x >= 108)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillTile_DropBait flowerBoots WorldGen.cs:48799");
+    if (wu_in_array(w, x, y)) {
+        frame_x = wu_frame_x(w, x, y);
+        frame_y = wu_frame_y(w, x, y);
     }
-    if (closest < TR_TICK_SIM_PLAYER_CAP
-        && (sim->players[closest].zone4.value & (uint8_t)(1u << 6)) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_DropBait ZoneGraveyard WorldGen.cs:48861");
+    closest = player_for_tile(sim, x, y);
+    if (closest < 0 || closest >= TR_TICK_SIM_PLAYER_CAP)
+        closest = 0;
+    pl = &sim->players[closest];
+    flower = pl->flower_boots && frame_x >= 108;
+    if (type == 3) {
+        num = 400;
+        num2 = 100;
+        if (flower) { num *= 10000; num2 *= 10000; }
+    }
+    if (type == 73) {
+        num = 200;
+        num2 = 50;
+        if (flower) { num *= 10000; num2 *= 10000; }
+    }
+    if (type == 637) {
+        num4 = 100;
+        if (flower) num4 *= 10000;
+    }
+    if (type == 61) {
+        num3 = 80;
+        if (flower) num3 *= 10000;
+    }
+    if (type == 74) {
+        num3 = 40;
+        if (flower) num3 *= 10000;
+    }
+    if (type == 62)
+        num3 = 250;
+    if (type == 185) {
+        if (frame_y == 0 && frame_x < 214)
+            num = 6;
+        if (frame_y == 18 && (frame_x < 214 || frame_x >= 1368))
+            num = 6;
+    } else if (type == 186) {
+        if (frame_x >= 378 && frame_x <= 700)
+            num = 6;
+    } else if (type == 187) {
+        if (frame_x >= 756 && frame_x <= 916)
+            num = 6;
+        if (frame_x <= 322)
+            num = 6;
+    } else if (type == 233) {
+        num3 = 10;
+    }
     num6 = 357;
+    if ((pl->zone4.value & (uint8_t)(1u << 6)) != 0)
+        num6 = 606; /* ZoneGraveyard */
     if (num > 0 && count_npc_type(sim, num6) < 5
         && wu_gen(sim, num, 48866u) == 0) {
         int32_t spawn = num6;
-        if (sim->players[closest < TR_TICK_SIM_PLAYER_CAP ? closest : 0].luck != 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48868");
-        if (wu_main(sim, sim->world.npc_gold_critter_chance, 48868u) == 0)
-            spawn = 448;
+        if (num6 == 357) {
+            if (pl->luck != 0.0f)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48868");
+            if (wu_main(sim, sim->world.npc_gold_critter_chance, 48868u) == 0)
+                spawn = 448;
+        }
         rc = drop_bait_spawn(sim, x, y, spawn);
         if (rc != TR_TICK_OK)
             return rc;
@@ -623,7 +649,7 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     if (num2 > 0 && count_npc_type(sim, 377) < 5
         && wu_gen(sim, num2, 48879u) == 0) {
         int32_t spawn = 377;
-        if (sim->players[closest < TR_TICK_SIM_PLAYER_CAP ? closest : 0].luck != 0.0f)
+        if (pl->luck != 0.0f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED KillTile_DropBait RollLuck WorldGen.cs:48881");
         if (wu_main(sim, sim->world.npc_gold_critter_chance, 48881u) == 0)
@@ -634,9 +660,25 @@ static int drop_bait_or_unimp(tr_tick_sim_t *sim, int32_t x, int32_t y,
     }
     n_grub = count_npc_type(sim, 485) + count_npc_type(sim, 486)
         + count_npc_type(sim, 487);
-    if (num3 > 0 && n_grub < 8 && wu_gen(sim, num3, 48892u) == 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED KillTile_DropBait jungle grub NPC WorldGen.cs:48892");
+    if (num3 > 0 && n_grub < 8 && wu_gen(sim, num3, 48892u) == 0) {
+        int32_t spawn = 485;
+        if (wu_gen(sim, 4, 48894u) == 0)
+            spawn = 486;
+        if (wu_gen(sim, 12, 48897u) == 0)
+            spawn = 487;
+        rc = drop_bait_spawn(sim, x, y, spawn);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (num4 > 0 && count_npc_type(sim, 654) + count_npc_type(sim, 653) < 8
+        && wu_gen(sim, num4, 48908u) == 0) {
+        int32_t spawn = 653;
+        if (wu_gen(sim, 2, 48910u) == 0)
+            spawn = 654;
+        rc = drop_bait_spawn(sim, x, y, spawn);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 

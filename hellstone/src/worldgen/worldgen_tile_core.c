@@ -5987,7 +5987,8 @@ static int plant_check(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         }
         return TR_WG_OK;
     }
-    return tr_worldgen_kill_tile_basic(sim, x, y);
+    /* KillTile with drops outside worldgen (WorldGen.cs 59745). */
+    return tr_worldgen_kill_tile(sim, x, y);
 }
 
 /* WorldGen.cs 33200-33326 CheckJunglePlant. */
