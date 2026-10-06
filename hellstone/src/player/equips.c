@@ -185,6 +185,12 @@ static int intern_set_bonus(tr_tick_sim_t *sim, tr_tick_player_t *p, const char 
     if (n > 2147483647u)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "setBonus too long Player.cs:13266");
+    /* The pool is append-only; keep the index when the text is unchanged
+     * so a per-tick reset does not exhaust it on long tapes. */
+    if (p->set_bonus >= 0 && p->set_bonus < sim->str_n
+        && sim->str_len[p->set_bonus] == (int32_t)n
+        && (n == 0 || memcmp(sim->str_buf + sim->str_off[p->set_bonus], s, n) == 0))
+        return TR_TICK_OK;
     if (tr_tick_sim_intern(sim, s, (int32_t)n, &p->set_bonus) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "setBonus intern Player.cs:13266");

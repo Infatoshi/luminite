@@ -1690,6 +1690,7 @@ int main(int argc, char **argv)
              * releaseUseItem true, the interact list kept, no abort. */
             int32_t pi;
             int32_t fi;
+            sim->player_update_full = 1;
             for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++)
                 sim->players[pi].release_use_item = 1;
             /* The oracle's full mode turns off Main.ignoreErrors (an
