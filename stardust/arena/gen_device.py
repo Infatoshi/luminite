@@ -52,6 +52,20 @@ DEVICE_ROOTS = [
 
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
+# Device-only fast paths: on the GPU, when sim->ck->tile_pack is set, these
+# collision_tile.c accessors read one packed uint32 per tile (type, flags,
+# liquid; see tg_tile_pack in arena_dev.h) instead of three arrays. The host
+# keeps the original body, so gpu_parity checks the fast path against it.
+FAST = {
+    "tile_active": "return (int)((p >> 16) & 1u);",
+    "tile_actuated": "return (int)((p >> 17) & 1u);",
+    "tile_half": "return (int)((p >> 18) & 1u);",
+    "tile_slope": "return (uint8_t)((p >> 19) & 7u);",
+    "tile_type": "return (uint16_t)(p & 0xffffu);",
+    "tile_liquid": "return (uint8_t)(p >> 24);",
+    "tile_liquid_type": "return (uint8_t)((p >> 22) & 3u);",
+}
+
 
 def strip_comments(s):
     return re.sub(r"/\*.*?\*/|//[^\n]*", lambda m: " " * 0 if m.group(0).startswith("//") else
@@ -193,6 +207,13 @@ def lift(path, roots, prefix=""):
             for t in tables:
                 body = re.sub(r"\b%s\b" % t, "TG_T(%s)" % t, body)
             body = re.sub(r"^\s*static\s+", "", body)
+            if path.endswith("collision_tile.c") and nm in FAST:
+                brace = body.index("{") + 1
+                body = (body[:brace] + "\n#ifdef __CUDA_ARCH__\n    {\n"
+                        "        uint32_t p;\n"
+                        "        if (tg_tile_pack_get(ctx, x, y, &p))\n"
+                        "            " + FAST[nm] + "\n"
+                        "    }\n#endif" + body[brace:])
             out.append("TG_HD static " + body)
     return "\n\n".join(out)
 

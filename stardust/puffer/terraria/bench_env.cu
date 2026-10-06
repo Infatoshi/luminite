@@ -29,6 +29,12 @@ __global__ void tg_k_random_actions(float* act, int n, uint32_t step)
 int main(int argc, char** argv)
 {
     const char* blob = argc > 1 ? argv[1] : "arena_init.bin";
+    if (argc > 1 && !strcmp(argv[1], "--no-pack")) {
+        g_tg_no_pack = 1;
+        argv++;
+        argc--;
+        blob = argc > 1 ? argv[1] : "arena_init.bin";
+    }
     if (argc > 1 && !strcmp(argv[1], "--skip-obs")) {
         g_skip_obs = 1;
         argv++;

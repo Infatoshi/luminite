@@ -100,6 +100,40 @@ enum { TR_TILE_SETS_COUNT = 693 };
 enum { TR_WALL_SETS_COUNT = 347 };
 #endif
 
+/* Packed tile record for the device collision fast path:
+ * bits 0-15 tile type, 16 active, 17 actuated, 18 half block,
+ * 19-21 slope, 22-23 liquid type (flags & 3), 24-31 liquid amount.
+ * Built once from the read-only world (tg_tile_pack_build). Returns 0
+ * (use the original accessor) when there is no pack; outside the world it
+ * returns 1 with p = 0, which every accessor maps to its tile_in false
+ * result. */
+TG_HD static inline uint32_t tg_tile_pack_one(const tr_world_t *w, size_t id)
+{
+    uint32_t bits = w->state[id].bits;
+    return (uint32_t)w->tile_type[id]
+        | ((bits & TR_STATE_ACTIVE) ? 1u << 16 : 0u)
+        | ((bits & TR_STATE_ACTUATED) ? 1u << 17 : 0u)
+        | ((bits & TR_STATE_HALF_BLOCK) ? 1u << 18 : 0u)
+        | (((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT) << 19)
+        | ((uint32_t)(w->liquid[id].flags & 3u) << 22)
+        | ((uint32_t)w->liquid[id].amount << 24);
+}
+
+TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t x, int32_t y,
+                                         uint32_t *p)
+{
+    const tg_ck_t *ck = (const tg_ck_t *)ctx->world; /* ctx->world is &sim->ck->world */
+    const tr_world_t *w = ctx->world;
+    if (!ck->tile_pack)
+        return 0;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
+        *p = 0;
+        return 1;
+    }
+    *p = ck->tile_pack[(size_t)y + (size_t)x * (size_t)w->height];
+    return 1;
+}
+
 #include "arena_dev_gen.inc"
 
 /* terraria/rng_stream.h draws on the slim stream: same arithmetic, same

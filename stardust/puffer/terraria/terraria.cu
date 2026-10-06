@@ -80,7 +80,8 @@ struct Env {
 
 enum { TG_ERR_HIST = 4096 };
 static float g_tg_l2_mb;
-static int32_t g_tg_fence; /* [env] fence: tick_env --fence, tiles from spawn (0 off) */
+static int32_t g_tg_fence;
+static int g_tg_no_pack; /* 1: device collision reads the three tile arrays (A/B tests) */ /* [env] fence: tick_env --fence, tiles from spawn (0 off) */
 /* Unported-site histogram: open addressing on the site number. */
 __device__ int g_tg_err_site[TG_ERR_HIST];
 __device__ int g_tg_err_hist[TG_ERR_HIST];
@@ -108,6 +109,7 @@ static struct {
     tg_cfg_t cfg;
     void* dev_blob;
     void* dev_sat;
+    void* dev_pack;
     tg_ck_t* dev_ck;
     cudaStream_t stream;
 } g_tg;
@@ -355,6 +357,17 @@ static void tg_load_blob(const char* path)
                == cudaSuccess);
         free(sat);
         host_ck.scene_sat = (const int32_t*)g_tg.dev_sat;
+        /* Packed tile records for the device collision fast path. */
+        {
+            uint32_t* pack = (uint32_t*)malloc(cells * sizeof(uint32_t));
+            for (size_t id = 0; id < cells; id++)
+                pack[id] = tg_tile_pack_one(&hck.world, id);
+            assert(cudaMalloc(&g_tg.dev_pack, cells * sizeof(uint32_t)) == cudaSuccess);
+            assert(cudaMemcpy(g_tg.dev_pack, pack, cells * sizeof(uint32_t), cudaMemcpyHostToDevice)
+                   == cudaSuccess);
+            free(pack);
+            host_ck.tile_pack = g_tg_no_pack ? NULL : (const uint32_t*)g_tg.dev_pack;
+        }
         fprintf(stderr, "terraria: scene tables %.0f MB\n", sat_n * 4.0 / 1e6);
     }
     assert(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)) == cudaSuccess);
@@ -474,6 +487,7 @@ void puf_close(Env*)
     cudaFree(g_tg.dev_ck);
     cudaFree(g_tg.dev_blob);
     cudaFree(g_tg.dev_sat);
+    cudaFree(g_tg.dev_pack);
 }
 
 void puf_render(Env*) {}

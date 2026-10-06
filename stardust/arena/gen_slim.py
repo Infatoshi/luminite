@@ -231,6 +231,7 @@ typedef struct {
 typedef struct {
     tr_world_t world;
     const int32_t *scene_sat; /* biome scan summed-area tables or NULL */
+    const uint32_t *tile_pack; /* GPU: packed tile records (arena_dev.h) or NULL */
 } tg_ck_t;
 
 /* Fail-closed status: a path the arena does not port sets err and the
