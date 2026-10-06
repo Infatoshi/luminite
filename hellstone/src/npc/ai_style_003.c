@@ -816,14 +816,13 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
         }
     }
 
-    if ((type == 31 || type == 294 || type == 295 || type == 296
+    if ((type == 31 || type == 294 || type == 295 || type == 296 || type == 47
          || type == 77 || type == 104 || type == 168 || type == 196
-         || type == 385 || type == 389 || type == 470
+         || type == 385 || type == 389 || type == 464 || type == 470
          || (type >= 524 && type <= 527))
-        && npc->velocity.y == 0.0f)
-        return fail_line(sim, 45717);
-    if ((type == 47 || type == 464) && npc->velocity.y == 0.0f) {
-        /* NPC.cs 45717-45757. Hop when close to the player and |vx| >= 1. */
+        && npc->velocity.y == 0.0f) {
+        /* NPC.cs 45717-45757. Hop when close to the player and |vx| >= 1.
+         * The type 586 arm inside is unreachable from this list. */
         int32_t num204 = 100;
         int32_t num205 = 50;
         float dx;

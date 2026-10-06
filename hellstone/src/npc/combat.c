@@ -301,14 +301,18 @@ static int combat_lane_verified_npc(int32_t type)
 {
     /* npc-combat lane fixtures (Tetra out/cs/statelog-dev/runs, abort mode,
      * no state or RNG divergence up to the tick named; night runs stop at
-     * the unported falling star). Hits and kills:
-     * vulture61-day (kill 182), eye190-night, eye191/192/193/194-night
-     * (kill 313), zpin-night (186), zslimed-night (187), zswamp-night (188),
-     * ztwiggy-night (189), zfemale-night (200, kill 76), ztorch-night (590).
-     * Slime net ids -3/-7/-8/-9 (type 1) die on slime*-day; -43 (type 2)
-     * dies on eye2v-night. */
-    return type == 61 || (type >= 186 && type <= 194) || type == 200
-        || type == 590;
+     * the unported falling star). Fights: vulture61-day, eye190..194-night,
+     * zpin/zslimed/zswamp/ztwiggy/zfemale/ztorch-night, slime*-day.
+     * Kills (npc.life 1, value and killCount 49 for coins and banner):
+     * kill-z3/zsmall/zbig/zbald/zpin/zslimed/zswamp/ztwig/zfem/ztorch,
+     * kill-eye2/eye2v/eye190..194, kill-skelsmall/skelbig/skel201..203,
+     * kill-bat49/bat51/bat150, kill-miner44, kill-viking167,
+     * kill-flinx185, kill-beetle217/218, kill-raven301,
+     * kill-lostgirl195 (dies as Nymph 196). */
+    return type == 44 || type == 51 || type == 61 || type == 132
+        || type == 150 || type == 167 || type == 185
+        || (type >= 186 && type <= 196) || (type >= 200 && type <= 203)
+        || type == 217 || type == 218 || type == 301 || type == 590;
 }
 
 static int combat_lane_pending_npc(int32_t type)
@@ -318,7 +322,7 @@ static int combat_lane_pending_npc(int32_t type)
         || type == 28 || type == 29 || type == 44 || type == 45 || type == 51
         || type == 53 || type == 69 || type == 73 || type == 111
         || type == 132 || type == 147 || type == 148 || type == 149
-        || type == 150 || type == 167 || (type >= 186 && type <= 195)
+        || type == 150 || type == 167 || (type >= 186 && type <= 196)
         || (type >= 200 && type <= 203) || type == 217 || type == 218
         || type == 225 || type == 301 || type == 302 || type == 316
         || (type >= 317 && type <= 324) || type == 331 || type == 332
@@ -1619,6 +1623,7 @@ static const hfx_t k_hfx[] = {
       { HG(675, 0, 0), HG(676, 0, 20), HG(677, 0, 20), HG(678, 0, 34), HG(678, 0, 34) } },
     /* Lost Girl NPC.cs 70441-70458. */
     { 195, 70441, 5, 150, 75, HFX_DEAD_2, 0, 5, { HG(254, 0, 0), BONES(255, 256) } },
+    { 196, 70441, 5, 150, 75, HFX_DEAD_2, 0, 5, { HG(254, 0, 0), BONES(255, 256) } },
     /* Giant Worm NPC.cs 71163-71176: gore type - 7 + 18. */
     { 10, 71163, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(21, 0, 0) } },
     { 11, 71163, 5, 50, 10, HFX_DEAD_25, 0, 1, { HU(22, 0, 0) } },
@@ -3806,6 +3811,16 @@ int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
                                 "Main.dust velocity Dust.cs 165");
     v->u.vec2.x *= mx;
     v->u.vec2.y *= my;
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         int v)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_bool(obj, name, v);
     return TR_TICK_OK;
 }
 
