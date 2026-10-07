@@ -2,10 +2,11 @@
  * Oracle: NPC.cs 13064-13775. Census ai_styles.json style=4 type 4.
  * Fixtures reach phase-1 hover (ai[0]==0, ai[1]==0), charge wind-up
  * (ai[1]==1), the first charge tick, and mid-charge (ai[1]==2).
- * Transform (ai[0]==1/2), phase 2 (ai[0]==3), enrage, day/dead despawn,
- * and servant NewNPC stays fail-closed. */
+ * Classic transform (ai[0]==1/2), phase 2 (ai[0]==3) and day/dead despawn
+ * are ported (critters lane); expert dash states stay fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -105,6 +106,191 @@ static void seek_xy(tr_tick_npc_t *npc, float want_x, float want_y, float acc)
         if (npc->velocity.y > 0.0f && want_y < 0.0f)
             npc->velocity.y -= acc;
     }
+}
+
+static float rand_spread(tr_tick_sim_t *sim, uint32_t site)
+{
+    /* (float)Main.rand.Next(-30, 31) * 0.2f */
+    return (float)tr_rng_next_range(&sim->main_rand, -30, 31, site) * 0.2f;
+}
+
+static int transform_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Spin up, shed the eye, spin down. NPC.cs 13331-13421. */
+    int rc;
+    int32_t ds;
+    float vx;
+    float vy;
+
+    if (npc->ai[0] == 1.0f || npc->ai[3] == 1.0f) {
+        npc->ai[2] += 0.005f;
+        if ((double)npc->ai[2] > 0.5)
+            npc->ai[2] = 0.5f;
+    } else {
+        npc->ai[2] -= 0.005f;
+        if (npc->ai[2] < 0.0f)
+            npc->ai[2] = 0.0f;
+    }
+    npc->rotation += npc->ai[2];
+    npc->ai[1] += 1.0f;
+    if (sim->world.get_good_world)
+        npc->reflects_projectiles = 1;
+    if (expert_mode(sim))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_004 expert transform servants NPC.cs 13355");
+
+    if (npc->ai[1] >= 100.0f) {
+        if (npc->ai[3] == 1.0f) {
+            npc->ai[3] = 0.0f;
+            npc->ai[1] = 0.0f;
+        } else {
+            npc->ai[0] += 1.0f;
+            npc->ai[1] = 0.0f;
+            if (npc->ai[0] == 3.0f) {
+                npc->ai[2] = 0.0f;
+            } else {
+                /* NPC.cs 13396-13405. Gores 8, 7, 6 twice; X roll then Y roll. */
+                int k;
+                static const int32_t gores[3] = {8, 7, 6};
+                for (k = 0; k < 2; k++) {
+                    int g;
+                    for (g = 0; g < 3; g++) {
+                        vx = rand_spread(sim, 13399u);
+                        vy = rand_spread(sim, 13399u);
+                        rc = tr_npc_gore_new(sim, npc->position.x, npc->position.y, vx, vy,
+                                             gores[g], 1.0f, NULL);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+                for (k = 0; k < 20; k++) {
+                    vx = rand_spread(sim, 13403u);
+                    vy = rand_spread(sim, 13403u);
+                    ds = 6000;
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 5, vx, vy, 0, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    }
+
+    /* NPC.cs 13412. */
+    vx = rand_spread(sim, 13411u);
+    vy = rand_spread(sim, 13411u);
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                         5, vx, vy, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->velocity.x *= 0.98f;
+    npc->velocity.y *= 0.98f;
+    if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+        npc->velocity.x = 0.0f;
+    if ((double)npc->velocity.y > -0.1 && (double)npc->velocity.y < 0.1)
+        npc->velocity.y = 0.0f;
+    return TR_TICK_OK;
+}
+
+static int phase2_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                       tr_tick_player_t *pl, float num7)
+{
+    /* Mouth phase, classic only. NPC.cs 13423-13772. Expert-only states
+     * 3/4/5 (dash chains, flag2/flag3) stay fail-closed. */
+    float good = sim->world.get_good_world ? 1.0f : 0.0f;
+
+    if (expert_mode(sim))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_004 expert phase 2 NPC.cs 13425");
+    if (npc->strength_multiplier != 1.0f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented journey GetAttackDamage NPC.cs 1182");
+    npc->defense = 0;
+    /* NPC.cs 13436-13437. Classic Lerp(23, 18, 0) = 23, then ScaledByStrength. */
+    npc->damage = tr_f32_to_i32((float)23 * 1.0f * npc->strength_multiplier);
+
+    if (npc->ai[1] == 0.0f) {
+        float num39 = 6.0f;
+        float num40 = 0.07f;
+        float vec_x = npc->position.x + (float)npc->width * 0.5f;
+        float vec_y = npc->position.y + (float)npc->height * 0.5f;
+        float num41 = pl->position.x + (float)(pl->width / 2) - vec_x;
+        float num42 = pl->position.y + (float)(pl->height / 2) - 120.0f - vec_y;
+        float num43 = (float)sqrt((double)(num41 * num41 + num42 * num42));
+        if (good != 0.0f) {
+            num39 += 1.0f;
+            num40 += 0.1f;
+        }
+        num43 = num39 / num43;
+        num41 *= num43;
+        num42 *= num43;
+        seek_xy(npc, num41, num42, num40);
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= 200.0f) {
+            npc->ai[1] = 1.0f;
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->target = 255;
+            npc->net_update = 1;
+        }
+    } else if (npc->ai[1] == 1.0f) {
+        /* NPC.cs 13509-13530. */
+        float num44 = 6.8f;
+        float vec_x;
+        float vec_y;
+        float num45;
+        float num46;
+        float num47;
+        npc->rotation = num7;
+        if (good != 0.0f)
+            num44 *= 1.2f;
+        vec_x = npc->position.x + (float)npc->width * 0.5f;
+        vec_y = npc->position.y + (float)npc->height * 0.5f;
+        num45 = pl->position.x + (float)(pl->width / 2) - vec_x;
+        num46 = pl->position.y + (float)(pl->height / 2) - vec_y;
+        num47 = (float)sqrt((double)(num45 * num45 + num46 * num46));
+        num47 = num44 / num47;
+        npc->velocity.x = num45 * num47;
+        npc->velocity.y = num46 * num47;
+        npc->ai[1] = 2.0f;
+        npc->net_update = 1;
+        if (npc->net_spam > 10)
+            npc->net_spam = 10;
+    } else if (npc->ai[1] == 2.0f) {
+        /* NPC.cs 13532-13580. */
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= 40.0f) {
+            npc->velocity.x *= 0.97f;
+            npc->velocity.y *= 0.97f;
+            if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+                npc->velocity.x = 0.0f;
+            if ((double)npc->velocity.y > -0.1 && (double)npc->velocity.y < 0.1)
+                npc->velocity.y = 0.0f;
+        } else {
+            npc->rotation = (float)atan2((double)npc->velocity.y,
+                                         (double)npc->velocity.x) - 1.57f;
+        }
+        if (npc->ai[2] >= 130.0f) {
+            npc->ai[3] += 1.0f;
+            npc->ai[2] = 0.0f;
+            npc->target = 255;
+            npc->rotation = num7;
+            if (npc->ai[3] >= 3.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[3] = 0.0f;
+                npc->net_update = 1;
+                if (npc->net_spam > 10)
+                    npc->net_spam = 10;
+            } else {
+                npc->ai[1] = 1.0f;
+            }
+        }
+    } else {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_004 expert dash state NPC.cs 13581");
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -230,22 +416,26 @@ int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (!dust_newdust_culled(sim, dust_x, dust_y))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Dust.NewDust on-screen NPC.cs 13140");
+        /* The velocity writes land on the culled dummy slot (critters lane). */
+        {
+            int rc4 = tr_npc_dust_scale_velocity(sim, 6000, 0.5f, 0.1f);
+            if (rc4 != TR_TICK_OK)
+                return rc4;
+        }
     }
 
     npc->reflects_projectiles = 0;
     /* NPC.cs 13146-13150. Day / dead despawn. */
     if (is_it_day(sim) || dead) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_004 day/dead despawn NPC.cs 13146");
+        npc->velocity.y -= 0.04f;
+        tr_npc_encourage_despawn(npc, 10);
+        return TR_TICK_OK;
     }
 
-    if (npc->ai[0] != 0.0f) {
-        if (npc->ai[0] == 1.0f || npc->ai[0] == 2.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_004 transform NPC.cs 13331");
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_004 phase-2 NPC.cs 13423");
-    }
+    if (npc->ai[0] == 1.0f || npc->ai[0] == 2.0f)
+        return transform_tick(sim, npc);
+    if (npc->ai[0] != 0.0f)
+        return phase2_tick(sim, npc, pl, num7);
 
     /* Phase 1. NPC.cs 13152-13328. */
     if (npc->ai[1] == 0.0f) {
@@ -301,8 +491,44 @@ int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 if (good)
                     num17 *= 0.8f;
                 if (npc->ai[3] >= num17) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented AI_004 servant NewNPC NPC.cs 13219");
+                    /* Servant of Cthulhu. NPC.cs 13219-13247 (critters lane).
+                     * Sound and the ten culled dusts draw no Main.rand. */
+                    float num18 = expert ? 6.0f : 5.0f;
+                    float num19 = pl->position.x + (float)(pl->width / 2) - vec_x;
+                    float num20 = pl->position.y + (float)(pl->height / 2) - vec_y;
+                    float num21 = (float)sqrt((double)(num19 * num19 + num20 * num20));
+                    float v3x;
+                    float v3y;
+                    float v2x;
+                    float v2y;
+                    npc->ai[3] = 0.0f;
+                    npc->rotation = num7;
+                    num21 = num18 / num21;
+                    v3x = num19 * num21;
+                    v3y = num20 * num21;
+                    v2x = vec_x + v3x * 10.0f;
+                    v2y = vec_y + v3y * 10.0f;
+                    if (sim->world.net_mode != 1) {
+                        int32_t slot = -1;
+                        int rc2 = tr_npc_new(sim, tr_f32_to_i32(v2x), tr_f32_to_i32(v2y), 5, 0,
+                                             0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                        if (rc2 != TR_TICK_OK)
+                            return rc2;
+                        if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                            sim->npcs[slot].velocity.x = v3x;
+                            sim->npcs[slot].velocity.y = v3y;
+                        }
+                    }
+                    {
+                        int k;
+                        for (k = 0; k < 10; k++) {
+                            int32_t ds = 6000;
+                            int rc3 = tr_npc_dust_new(sim, v2x, v2y, 20, 20, 5, v3x * 0.4f,
+                                                      v3y * 0.4f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                            if (rc3 != TR_TICK_OK)
+                                return rc3;
+                        }
+                    }
                 }
             }
         }
@@ -382,8 +608,13 @@ int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (expert)
             num28 = 0.65f;
         if ((float)npc->life < (float)npc->life_max * num28) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_004 half-life transform NPC.cs 13318");
+            npc->ai[0] = 1.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+            if (npc->net_spam > 10)
+                npc->net_spam = 10;
         }
     }
     return TR_TICK_OK;
@@ -398,10 +629,12 @@ int tr_npc_find_frame_style4(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style4_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

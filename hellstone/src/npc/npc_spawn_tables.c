@@ -172,12 +172,49 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
     if (!sim->world.day_time && sim->world.hard_mode
         && tr_rng_next_max(&sim->main_rand, 3, 64162u) == 0)
         return UNIMP(sim, 64162, "possessed armor");
-    if (sim->world.blood_moon && tr_rng_next_max(&sim->main_rand, 5, 64165u) < 2)
-        return UNIMP(sim, 64165, "blood zombie");
-    if (num3 == 147 || num3 == 161 || num3 == 163 || num3 == 164 || num3 == 162)
-        return UNIMP(sim, 64168, "snow zombie");
-    if (sim->world.raining && tr_rng_next_max(&sim->main_rand, 2, 64171u) == 0)
-        return UNIMP(sim, 64171, "rain zombie");
+    if (sim->world.blood_moon && tr_rng_next_max(&sim->main_rand, 5, 64165u) < 2) {
+        /* NPC.cs:64166. Next(2) != 0 is Drippler 490, else Blood Zombie 489. */
+        int32_t bt = tr_rng_next_max(&sim->main_rand, 2, 64166u) != 0 ? 490 : 489;
+
+        rc = spawn_new(sim, num, num2, bt, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        goto done;
+    }
+    if (num3 == 147 || num3 == 161 || num3 == 163 || num3 == 164 || num3 == 162) {
+        /* NPC.cs:64169. Hard-mode arms short-circuit before their rolls;
+         * expertMode is unbound (classic fixtures), so the last arm is 161. */
+        int32_t st = 161;
+
+        if (!zone_bit(p->zone4, 6) && sim->world.hard_mode
+            && tr_rng_next_max(&sim->main_rand, 4, 64169u) == 0)
+            st = 169;
+        else if (!zone_bit(p->zone4, 6) && sim->world.hard_mode
+                 && tr_rng_next_max(&sim->main_rand, 3, 64169u) == 0)
+            st = 155;
+        rc = spawn_new(sim, num, num2, st, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        goto done;
+    }
+    if (sim->world.raining && tr_rng_next_max(&sim->main_rand, 2, 64171u) == 0) {
+        /* NPC.cs:64172-64178. Umbrella / rain zombie and its two variants. */
+        rc = spawn_new(sim, num, num2, 223, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        if (tr_rng_next_max(&sim->main_rand, 3, 64173u) == 0) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 64174u) == 0)
+                rc = apply_variant(sim, slot, -54);
+            else
+                rc = apply_variant(sim, slot, -55);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        goto done;
+    }
     {
         int32_t num109 = tr_rng_next_max(&sim->main_rand, 7, 64181u);
         int32_t num110 = 12;

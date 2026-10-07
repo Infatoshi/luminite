@@ -13,6 +13,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
@@ -47,8 +48,6 @@ enum {
     TR_PLAYER_CACTUS_THORNS_DMG = 15,
     TR_PLAYER_FOOTBALL_ITEM = 4743,
     TR_PLAYER_INVIS_BUFF = 10,
-    TR_NPC_BANNER_SLIME = 69,
-    TR_NPC_BANNER_JUNGLE_SLIME = 90,
     TR_DUST_DUMMY = 6000
 };
 
@@ -233,6 +232,14 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
             return rc;
     }
     return TR_TICK_OK;
+}
+
+int tr_player_dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                       int32_t height, int32_t type, float speed_x, float speed_y,
+                       int32_t alpha, float scale, int32_t *out_slot)
+{
+    return dust_new(sim, pos, width, height, type, speed_x, speed_y, alpha, scale,
+                    out_slot);
 }
 
 static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32_t time)
@@ -764,15 +771,49 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
 
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner Item.cs:1897. Slime type 1 -> 69, jungle netID -6 -> 90. */
-    if (id == 1 || id == 302 || id == 333 || id == 334 || id == 335
-        || id == 336)
-        return TR_NPC_BANNER_SLIME;
-    if (id == -6)
-        return TR_NPC_BANNER_JUNGLE_SLIME;
-    if (id >= 0 && id < 688)
-        return 0;
-    return -1;
+    /* Item.NPCtoBanner Item.cs:1897. */
+    return tr_item_npc_to_banner(id);
+}
+
+static float banner_defense_mul(const tr_tick_sim_t *sim, int32_t banner)
+{
+    /* Player.ApplyBannerDefenseBuff Player.cs:17261-17268:
+     * IncomingDamageMultiplier *= BannerStrength Normal/ExpertDamageReceived. */
+    int32_t bitem;
+    uint32_t bits;
+    float eff;
+
+    if (banner <= 0 || banner >= 688 || !sim->world.scene_metrics.npc_banner_buff[banner])
+        return 1.0f;
+    bitem = tr_item_banner_to_item(banner);
+    if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+        return 1.0f;
+    bits = expert_mode(sim)
+        ? tr_item_sets_banner_strength_expert_damage_received_bits(bitem)
+        : tr_item_sets_banner_strength_normal_damage_received_bits(bitem);
+    memcpy(&eff, &bits, sizeof(eff));
+    return eff;
+}
+
+float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* Player.ApplyBannerOffenseBuff Player.cs:17248-17256:
+     * TargetDamageMultiplier *= BannerStrength Normal/ExpertDamageDealt. */
+    int32_t banner = npc_to_banner(npc_banner_id(npc));
+    int32_t bitem;
+    uint32_t bits;
+    float eff;
+
+    if (banner <= 0 || banner >= 688 || !sim->world.scene_metrics.npc_banner_buff[banner])
+        return 1.0f;
+    bitem = tr_item_banner_to_item(banner);
+    if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+        return 1.0f;
+    bits = expert_mode(sim)
+        ? tr_item_sets_banner_strength_expert_damage_dealt_bits(bitem)
+        : tr_item_sets_banner_strength_normal_damage_dealt_bits(bitem);
+    memcpy(&eff, &bits, sizeof(eff));
+    return eff;
 }
 
 static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -815,6 +856,8 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (npc->betsys_curse)
         def_flat -= 40.0f;
     dmg += flat_bonus;
+    /* ApplyBannerOffenseBuff Player.cs:17297; GetDamage NPC.TML.Hit.cs:215. */
+    dmg *= tr_player_banner_offense_mul(sim, npc);
     def = def_base + def_flat;
     if (def < 0.0f)
         def = 0.0f;
@@ -1530,18 +1573,62 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
 }
 
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t projectile_type, int32_t damage,
+                                   const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out)
 {
     int rc;
 
-    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:11852 then 31431.
-     * projectile_type is SourceProjectileType for DismountsPlayersOnHit. */
-    s_hurt_proj_type = projectile_type;
+    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:31428. The
+     * causing projectile makes PlayerLoader.ModifyHurt (PlayerLoader.cs:494)
+     * run CombinedHooks.ModifyHitByProjectile (CombinedHooks.cs:176-195):
+     * banner defense, resistCold, then SourceDamage *= EnemyDamageMultiplier.
+     * proj->type is SourceProjectileType for DismountsPlayersOnHit. */
+    s_hurt_incoming_mul = 1.0f;
+    if (proj->active) {
+        int32_t pt = proj->type;
+
+        s_hurt_incoming_mul *= banner_defense_mul(sim, proj->banner_id_to_respond_to);
+        if (p->resist_cold && proj->cold_damage)
+            s_hurt_incoming_mul *= 0.7f;
+        /* GameModeInfo.EnemyDamageMultiplier is 1 in classic (strip 0081). */
+        if (!proj->reflected
+            && !(pt >= 0 && pt < TR_PROJ_SETS_COUNT
+                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(pt))
+            && (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
+                || sim->world.get_good_world)) {
+            s_hurt_incoming_mul = 1.0f;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED EnemyDamageMultiplier != 1 CombinedHooks.cs:193");
+        }
+    }
+    s_hurt_proj_type = proj->type;
     rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
                         damage_out);
     s_hurt_proj_type = -1;
+    s_hurt_incoming_mul = 1.0f;
+    return rc;
+}
+
+int tr_player_hurt_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_npc_t *n,
+                            int32_t damage, int32_t hit_direction, int32_t cooldown_counter,
+                            int dodgeable, double *damage_out)
+{
+    int rc;
+
+    /* Player.Hurt(PlayerDeathReason.ByNPC) Player.cs:31428; ModifyHurt runs
+     * CombinedHooks.ModifyHitByNPC (CombinedHooks.cs:304): banner defense,
+     * then resistCold. */
+    s_hurt_incoming_mul = banner_defense_mul(sim, npc_to_banner(npc_banner_id(n)));
+    if (p->resist_cold && n->cold_damage)
+        s_hurt_incoming_mul *= 0.7f;
+    s_hurt_npc = n;
+    sim->death_npc_plus1 = (int32_t)(n - sim->npcs) + 1;
+    rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
+                        damage_out);
+    sim->death_npc_plus1 = 0;
+    s_hurt_incoming_mul = 1.0f;
+    s_hurt_npc = NULL;
     return rc;
 }
 
@@ -1917,15 +2004,13 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                     return rc;
             }
 
-            banner = npc_to_banner(npc_banner_id(n));
-            if (banner > 0 && banner < 688
-                && sim->world.scene_metrics.npc_banner_buff[banner])
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED ApplyBannerDefenseBuff Player.cs:17261");
-
+            /* CombinedHooks.ModifyHitByNPC CombinedHooks.cs:304:
+             * ApplyBannerDefenseBuff (Player.cs:17261), then resistCold. */
             s_hurt_incoming_mul = 1.0f;
+            banner = npc_to_banner(npc_banner_id(n));
+            s_hurt_incoming_mul *= banner_defense_mul(sim, banner);
             if (p->resist_cold && n->cold_damage)
-                s_hurt_incoming_mul = 0.7f;
+                s_hurt_incoming_mul *= 0.7f;
             s_hurt_npc = n;
 
             dodgeable = is_damage_dodgeable(sim, n);

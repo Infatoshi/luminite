@@ -157,7 +157,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
      * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
      * spike 174 (NPC.cs 46011). */
-    if (type == 81 || type == 82 || type == 174 || type == 508)
+    if (type == 81 || type == 82 || type == 174 || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */
@@ -228,6 +228,15 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 359 || type == 360 || type == 439 || type == 469
         || type == 485 || type == 495 || type == 507 || type == 659
         || type == 704)
+        return 1;
+    /* Hostile pre-hardmode shots (critters lane): hornet stinger 55. */
+    /* Queen Bee stinger 719. NPC.cs 21705 (critters lane). */
+    /* Deerclops ice spike 961 (AI_157). NPC.cs 32816 (critters lane). */
+    /* Deerclops shadow hand 965 (AI_187). NPC.cs 32638 (critters lane). */
+    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965)
+        return 1;
+    /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
+    if (type == 518)
         return 1;
     /* Town NPC AI_007 shots. NPC.cs 41016-41635. */
     if (type == 15 || type == 21 || type == 24 || type == 30 || type == 48

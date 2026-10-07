@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "terraria/client_frame.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 
@@ -111,6 +112,12 @@ typedef struct tr_tick_sim {
     /* 1 for player_update = full tapes: Player.Update runs to the end
      * (player_update_full.c), ItemCheck and GrabItems inside it. */
     int player_update_full;
+    /* 1 for the client-faithful full mode (oracle strip 0083): the
+     * LightingEngine ExportMetrics state runs SceneMetrics.ScanAndExportToMain
+     * (LightingEngine.cs:79-87, src/player/biomes.c). The state counter and
+     * its phase are src/tick/client_frame.c's; tr_client_frame_start sets
+     * this. */
+    int client_scene_scan;
     /* 1 + PlayerDeathReason.ByOther index for the next Player.KillMe, set
      * by a Hurt caller with a known source (0 fell, 2 lava). 0 keeps the
      * original ByOther(8) burned body. Reset after each KillMe. */
@@ -144,6 +151,8 @@ typedef struct tr_tick_sim {
      * NULL runs them in order. Store fingerprints entity slots with it. */
     void (*par_for)(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
     void *par_ud;
+    /* Client-faithful full mode (oracle strip 0083), src/tick/client_frame.c. */
+    tr_client_frame_t client;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
@@ -154,6 +163,15 @@ int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 
 int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out);
+
+/* Set *slot to "" without growing the string pool when it already is ""
+ * (interning on every reset filled the pool on long tapes). */
+static inline int tr_tick_sim_intern_empty(tr_tick_sim_t *sim, int32_t *slot)
+{
+    if (*slot >= 0 && *slot < sim->str_n && sim->str_len[*slot] == 0)
+        return 0;
+    return tr_tick_sim_intern(sim, "", 0, slot);
+}
 
 /* Write one Item object in the checkpoint tree from a typed item. */
 int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick_item_t *it);

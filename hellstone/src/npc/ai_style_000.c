@@ -293,6 +293,22 @@ static uint8_t tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
     return w->liquid[tr_tile_id(w, x, y)].amount;
 }
 
+/* WorldGen.SolidTile WorldGen.cs 51917; out of range is caught as false. */
+static int solid_tile(const tr_tick_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+{
+    uint32_t b;
+    int32_t t;
+    if (!w || x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    if (!(b & TR_STATE_ACTIVE))
+        return 0;
+    t = (int32_t)w->tile_type[tr_tile_id(w, x, y)];
+    return t < 699 && sim->world.tile_solid[t] && !sim->world.tile_solid_top[t]
+        && (b & TR_STATE_HALF_BLOCK) == 0 && (b & TR_STATE_SLOPE_MASK) == 0
+        && (b & TR_STATE_ACTUATED) == 0;
+}
+
 static void damp_velocity_x(tr_tick_npc_t *npc, float mul, double eps)
 {
     npc->velocity.x *= mul;
@@ -359,8 +375,40 @@ int tr_npc_ai_style_000(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         ty = tr_f32_to_i32(npc->position.y - 4.0f) / 16;
         liq = tile_liquid(&sim->ck->world, tx, ty);
         if (npc->wet || liq > 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_000 wet 376/579 NPC.cs 12994");
+            /* Float and drift toward land. NPC.cs 12994-13034. */
+            const tr_world_t *w = &sim->ck->world;
+            float cx = npc->position.x + (float)(npc->width / 2);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            int32_t dir = (cx / 16.0f > (float)(sim->world.max_tiles_x / 2)) ? -1 : 1;
+            int32_t num2 = 12;
+            int32_t num3 = tr_f32_to_i32(cx) / 16;
+            int32_t j = tr_f32_to_i32(cy) / 16;
+            int32_t k;
+            int flag = 0;
+            npc->velocity.y = -0.4f;
+            if (dir > 0) {
+                for (k = num3; k < num3 + num2; k++)
+                    if (solid_tile(sim, w, k, j))
+                        flag = 1;
+            } else {
+                for (k = num3; k > num3 - num2; k--)
+                    if (solid_tile(sim, w, k, j))
+                        flag = 1;
+            }
+            if (type == 579)
+                flag = 1;
+            if (flag) {
+                npc->velocity.x *= 0.99f;
+                if ((double)npc->velocity.x > -0.01 && (double)npc->velocity.x < 0.01)
+                    npc->velocity.x = 0.0f;
+                return TR_TICK_OK;
+            }
+            npc->velocity.x += (float)dir * 0.01f;
+            if (npc->velocity.x > 0.2f)
+                npc->velocity.x *= 0.95f;
+            if (npc->velocity.x < -0.2f)
+                npc->velocity.x *= 0.95f;
+            return TR_TICK_OK;
         }
         damp_velocity_x(npc, 0.93f, 0.1);
     } else {
@@ -372,21 +420,35 @@ int tr_npc_ai_style_000(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* VanillaFindFrame has no bound-NPC case. NPC.cs 50557 switch. dedServ
-     * keeps frame height 1. NPC.cs 50535-50547. */
+    int32_t num = 1;
+
+    /* VanillaFindFrame has no bound-NPC case. NPC.cs 50557 switch. Frame
+     * height: NPC.cs 50535-50547 (1 under dedServ). */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style0_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame style-0 type NPC.cs 50557");
+    }
+    if (npc->type == 376) {
+        /* Sleeping Angler. NPC.cs 53962-53969. */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 30.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y >= num * 2)
+                npc->frame.y = 0;
+        }
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;

@@ -5,9 +5,11 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
 #include <math.h>
@@ -128,6 +130,12 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
     if (npc->time_left > despawn_time)
         npc->time_left = despawn_time;
     npc->despawn_encouraged = 1;
+}
+
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode. Main.cs 2661-2673. */
+    return sim->world.override_for_expert_mode || sim->world.get_good_world;
 }
 
 static int is_head_spawn_type(int32_t type)
@@ -279,7 +287,7 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t child_i;
 
     if (is_head_spawn_type(type)) {
-        if (type != 7)
+        if (type != 7 && type != 13)
             return fail_line(sim, 38608);
         if (type < 13 || type > 15) {
             npc->ai[3] = (float)npc->who_am_i;
@@ -288,8 +296,8 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 8, 13, 38614u);
         if (type == 10)
             return fail_line(sim, 38616);
-        if (type == 13)
-            return fail_line(sim, 38618);
+        if (type == 13) /* GetEaterOfWorldsSegmentsCount. NPC.cs 38268-38274. */
+            npc->ai[2] = expert_mode(sim) ? 70.0f : 65.0f;
         if (type == 39)
             return fail_line(sim, 38621);
         if (type == 95)
@@ -304,13 +312,13 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
-        if (type != 8)
+        if (type != 8 && type != 14)
             return fail_line(sim, 38645);
         rc = spawn_segment(sim, npc, type);
         if (rc != TR_TICK_OK)
             return rc;
     } else {
-        if (type != 8)
+        if (type != 8 && type != 14)
             return fail_line(sim, 38649);
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
@@ -530,13 +538,14 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     && npc->position.y + (float)npc->height > vy
                     && npc->position.y < vy + 16.0f) {
                     flag2 = 1;
-                    /* Next(100) always runs on overlap. KillTile(fail, effectOnly)
-                     * is presentation: dust/gore/sound are suppressed under
-                     * dedServ before RNG, and effectOnly returns before tile
-                     * mutation. NPC.cs 38874-38875. */
+                    /* Next(100) always runs on overlap. KillTile(fail,
+                     * effectOnly) still rolls genRand for its culled dust.
+                     * NPC.cs 38874-38875. */
                     if (tr_rng_next_max(&sim->main_rand, 100, 38874u) == 0
                         && type != 117 && nact && solid) {
-                        /* no-op KillTile */
+                        int rc2 = tr_tick_kill_tile_effect_only(sim, tx, ty);
+                        if (rc2 != TR_TICK_OK)
+                            return rc2;
                     }
                 }
             }
@@ -898,9 +907,21 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1])) == NULL
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha >= 85)))
         return TR_TICK_OK;
-    /* NPC.cs 39424-39436. Dust.NewDust is unreached at alpha 0. */
-    if (npc->alpha > 0 && npc->life > 0)
-        return fail_line(sim, 39424);
+    /* NPC.cs 39424-39436. Fade-in dust; culled dusts write the dummy slot. */
+    if (npc->alpha > 0 && npc->life > 0) {
+        int k;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 14, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     {
         float dx = npc->position.x - npc->old_position.x;
         float dy = npc->position.y - npc->old_position.y;

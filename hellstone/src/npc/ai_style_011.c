@@ -275,9 +275,27 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         npc->ai[0] = 1.0f;
-        if (type != 68)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_011 hand NewNPC NPC.cs 14482");
+        if (type != 68) {
+            /* Two Skeletron Hands. NPC.cs 14481-14492 (critters lane). */
+            int32_t k;
+            for (k = 0; k < 2; k++) {
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y) + npc->height / 2, 36,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_011 hand slot NPC.cs 14482");
+                sim->npcs[slot].ai[0] = k == 0 ? -1.0f : 1.0f;
+                sim->npcs[slot].ai[1] = (float)npc->who_am_i;
+                if (k == 1)
+                    sim->npcs[slot].ai[3] = 150.0f;
+                sim->npcs[slot].target = npc->target;
+                sim->npcs[slot].net_update = 1;
+            }
+        }
     }
 
     /* NPC.cs 14496-14499. PlaySound is presentation under dedServ. */
@@ -444,11 +462,30 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x = num172 * num174;
         npc->velocity.y = num173 * num174;
     } else if (npc->ai[1] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_011 day enrage NPC.cs 14718");
+        /* Day enrage: spin straight at the player. NPC.cs 14718-14729. */
+        float vx;
+        float vy;
+        float num176;
+        float num177;
+        float num178;
+        npc->damage = 1000;
+        npc->defense = 9999;
+        npc->rotation += (float)npc->direction * 0.3f;
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        num176 = pl->position.x + (float)(pl->width / 2) - vx;
+        num177 = pl->position.y + (float)(pl->height / 2) - vy;
+        num178 = (float)sqrt((double)(num176 * num176 + num177 * num177));
+        num178 = 8.0f / num178;
+        npc->velocity.x = num176 * num178;
+        npc->velocity.y = num177 * num178;
     } else if (npc->ai[1] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_011 despawn NPC.cs 14730");
+        /* Despawn: sink and let timeLeft run out. NPC.cs 14730-14737. */
+        npc->velocity.y += 0.1f;
+        if (npc->velocity.y < 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.x *= 0.95f;
+        tr_npc_encourage_despawn(npc, 50);
     }
 
     /* NPC.cs 14739-14752. Classic / remaining-hands dust. */
@@ -471,10 +508,13 @@ int tr_npc_find_frame_style11(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style11_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

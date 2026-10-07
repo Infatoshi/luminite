@@ -7,7 +7,11 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tile_query.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -594,22 +598,429 @@ static int case0_chase(tr_tick_sim_t *sim, tr_tick_npc_t *npc, aimed_t *td)
     return TR_TICK_OK;
 }
 
+static int dc_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && w->tile_type && w->state && x >= 0 && y >= 0
+        && x < w->width && y < w->height;
+}
+
+static int active_walkable(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.ActiveAndWalkableTile. WorldGen.cs 51984-51999. OOB is false. */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    uint16_t t;
+    if (!dc_tile_in(w, x, y))
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    return (b & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+        && !(b & TR_STATE_ACTUATED);
+}
+
+static int solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile. WorldGen.cs 51917-51933. OOB is false. */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    uint16_t t;
+    if (!dc_tile_in(w, x, y))
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if (!(b & TR_STATE_ACTIVE) || t >= 699 || !sim->world.tile_solid[t]
+        || sim->world.tile_solid_top[t])
+        return 0;
+    if ((b & TR_STATE_HALF_BLOCK) || (b & TR_STATE_SLOPE_MASK) || (b & TR_STATE_ACTUATED))
+        return 0;
+    return 1;
+}
+
+static int spike_best_y(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t src_y, int32_t x,
+                        int32_t *out)
+{
+    /* AI_123_Deerclops_TryMakingSpike_FindBestY. NPC.cs 32820-32864. */
+    int32_t num = src_y;
+    aimed_t td;
+    int rc;
+    int32_t j;
+
+    rc = get_target_data(sim, npc, &td);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (td.type != k_target_none) {
+        float vx = (float)(td.x + td.w / 2);
+        float vy = (float)(td.y + td.h);
+        int32_t num2 = tr_f32_to_i32(vy / 16.0f);
+        int32_t num3 = (num2 - num > 0) ? 1 : (num2 - num < 0) ? -1 : 0;
+        int32_t num4 = num2 + num3 * 15;
+        int has = 0;
+        int32_t num5 = 0;
+        float num6 = INFINITY;
+        int32_t i;
+        for (i = num; i != num4; i += num3) {
+            if (active_walkable(sim, x, i)) {
+                float num7 = vec2_dist((float)(x * 16 + 8), (float)(i * 16 + 8), vx, vy);
+                if (!has || !(num7 >= num6)) {
+                    has = 1;
+                    num5 = i;
+                    num6 = num7;
+                }
+            }
+        }
+        if (has)
+            num = num5;
+    }
+    for (j = 0; j < 20; j++) {
+        if (num < 10)
+            break;
+        if (!solid_tile(sim, x, num))
+            break;
+        num--;
+    }
+    for (j = 0; j < 20; j++) {
+        if (num > sim->world.max_tiles_y - 10)
+            break;
+        if (active_walkable(sim, x, num))
+            break;
+        num++;
+    }
+    *out = num;
+    return TR_TICK_OK;
+}
+
+static int try_make_spike(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t src_x,
+                          int32_t src_y, int32_t dir, int32_t how_many,
+                          int32_t which_one, int32_t x_offset)
+{
+    /* AI_123_Deerclops_TryMakingSpike. NPC.cs 32806-32818. Ice spike 961. */
+    int32_t num2 = src_x + x_offset * dir;
+    int32_t num3;
+    int rc;
+    rc = spike_best_y(sim, npc, src_y, num2, &num3);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (active_walkable(sim, num2, num3)) {
+        float px = (float)(num2 * 16 + 8);
+        float py = (float)(num3 * 16 - 8);
+        float ang = (float)(which_one * dir) * 0.7f
+            * ((float)3.14159265358979323846 / 4.0f / (float)how_many);
+        /* Utils.RotatedBy((0,-1), ang). */
+        float c = (float)cos((double)ang);
+        float sn = (float)sin((double)ang);
+        float vx = 0.0f + (0.0f * c - (-1.0f) * sn);
+        float vy = 0.0f + (0.0f * sn + (-1.0f) * c);
+        float ai1 = 0.1f + (float)tr_rng_next_double(&sim->main_rand, 32816u) * 0.1f
+            + (float)x_offset * 1.1f / (float)how_many;
+        int32_t slot = -1;
+        rc = tr_projectile_new(sim, px, py, vx, vy, 961, 13, 0.0f, sim->world.my_player,
+                               0.0f, ai1, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int spikes_forward(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t num;
-    int32_t num2;
     int32_t num3;
+    int32_t sx;
+    int32_t sy;
+    int32_t num6;
+    int32_t num8;
+    int32_t num9;
+    int32_t i;
+    int rc;
 
     /* AI_123_Deerclops_MakeSpikesForward. NPC.cs 32712-32741. */
-    num = 9;
-    num2 = 4;
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
-    num3 = num * num2;
+    num3 = 9 * 4;
     if (npc->ai[1] < (float)num3)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_123_Deerclops_TryMakingSpike NPC.cs 32737");
+    sx = tr_f32_to_i32(npc_bottom_x(npc)) >> 4;
+    sy = tr_f32_to_i32(npc_bottom_y(npc)) >> 4;
+    sx += npc->direction * 3;
+    num6 = tr_f32_to_i32(npc->ai[1]) - num3;
+    num8 = num6 / 4 * 4;
+    num9 = num8 + 4;
+    if (num6 % 4 != 0)
+        num9 = num8;
+    for (i = num8; i < num9 && i < 20; i++) {
+        rc = try_make_spike(sim, npc, sx, sy, npc->direction, 20, i, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int spikes_both_sides(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t sx;
+    int32_t sy;
+    int32_t num4;
+    int32_t num6;
+    int32_t num7;
+    int32_t i;
+    int rc;
+
+    /* AI_123_Deerclops_MakeSpikesBothSides. NPC.cs 32743-32771. */
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    if (npc->ai[1] < 56.0f)
+        return TR_TICK_OK;
+    sx = tr_f32_to_i32(npc_bottom_x(npc)) >> 4;
+    sy = tr_f32_to_i32(npc_bottom_y(npc)) >> 4;
+    num4 = tr_f32_to_i32(npc->ai[1]) - 56;
+    num6 = num4 / 2 * 2;
+    num7 = num6 + 2;
+    if (num4 % 2 != 0)
+        num7 = num6;
+    for (i = num6; i >= 0 && i < num7 && i < 15; i++) {
+        rc = try_make_spike(sim, npc, sx, sy, npc->direction, 15, -i, i);
+        if (rc == TR_TICK_OK)
+            rc = try_make_spike(sim, npc, sx, sy, -npc->direction, 15, -i, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static void camera_punch_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc, uint32_t site)
+{
+    /* PunchCameraModifier direction: Main.rand.NextFloat() is drawn even on
+     * the server; the modifier itself is presentation. */
+    if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f)
+        (void)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static void rot_vec(float x, float y, float rad, float *ox, float *oy)
+{
+    /* Utils.RotatedBy around (0,0). Utils.cs 966-974. */
+    float c = (float)cos((double)rad);
+    float sn = (float)sin((double)rad);
+    *ox = 0.0f + (x * c - y * sn);
+    *oy = 0.0f + (x * sn + y * c);
+}
+
+static void insanity_shadow_hostile(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                                    float *px, float *py, float *vx, float *vy,
+                                    float *ai0, float *ai1)
+{
+    /* Projectile.RandomizeInsanityShadowFor(isHostile: true).
+     * Projectile.cs 29856-29905 (critters lane). */
+    const float k_pi = 3.14159274f; /* (float)Math.PI */
+    int32_t num = tr_rng_next_max(&sim->main_rand, 2, 29858u) * 2 - 1;
+    int32_t num2 = tr_rng_next_max(&sim->main_rand, 4, 29858u);
+    float num3 = 200.0f;
+    float num4 = 30.0f;
+    float num5 = 30.0f;
+    float num6 = ((float)tr_rng_next_double(&sim->main_rand, 29859u) * 2.0f - 1.0f)
+        * k_pi * 0.125f;
+    float cx = pl->position.x + (float)pl->width / 2.0f;
+    float cy = pl->position.y + (float)pl->height / 2.0f;
+    float rx, ry;
+
+    if (pl->velocity.x * (float)num > 0.0f)
+        num *= -1;
+    if (num2 == 0)
+        num4 += 10.0f;
+    rot_vec((float)num * (0.0f - num3), 0.0f, num6, &rx, &ry);
+    *px = cx + pl->velocity.x * num5 + rx;
+    *py = cy + pl->velocity.y * num5 + ry;
+    rot_vec((float)num * num3 / num4, 0.0f, num6, vx, vy);
+    *ai0 = 0.0f;
+    *ai1 = 0.0f;
+    if (num2 == 1 || num2 == 2) {
+        float a = k_pi * 2.0f * (float)tr_rng_next_double(&sim->main_rand,
+                                                          num2 == 1 ? 29871u : 29871u);
+        float ux = (float)cos((double)a);
+        float uy = (float)sin((double)a);
+        *px = cx - ux * num3;
+        *py = cy - uy * num3;
+        *ai0 = num2 == 1 ? 180.0f : 300.0f;
+        *ai1 = num2 == 1 ? a - k_pi / 2.0f : a;
+        *vx = ux * 4.0f;
+        *vy = uy * 4.0f;
+    }
+    if (num2 == 3) {
+        float f = k_pi * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 29871u);
+        float num9 = 60.0f;
+        float num10 = k_pi / 2.0f / num9
+            * ((float)tr_rng_next_double(&sim->main_rand, 29891u) * 2.0f - 1.0f);
+        float wx = (float)cos((double)f) * 8.0f;
+        float wy = (float)sin((double)f) * 8.0f;
+        int i;
+        *px = cx + pl->velocity.x * num9;
+        *py = cy + pl->velocity.y * num9;
+        for (i = 0; (float)i < num9; i++) {
+            float nx, ny;
+            *px -= wx;
+            *py -= wy;
+            rot_vec(wx, wy, 0.0f - num10, &nx, &ny);
+            wx = nx;
+            wy = ny;
+        }
+        *vx = wx;
+        *vy = wy;
+        *ai0 = 390.0f;
+        *ai1 = num10;
+    }
+}
+
+static int scream_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t which, int *halt,
+                       int *skip)
+{
+    /* Roar states 3 (ice scream), 5 (shadow hands), 7 (teleport home),
+     * 8 (despawn). NPC.cs 32560-32651. Sound at ai[1]==30 is presentation. */
+    int rc;
+    npc->ai[1] += 1.0f;
+    *halt = 1;
+    camera_punch_roll(sim, npc, which == 3 ? 32566u : which == 7 ? 32588u
+                                : which == 8 ? 32608u : 32632u);
+    if (which == 3) {
+        if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f && sim->world.net_mode != 2) {
+            /* NPC.cs 32568-32575. Insanity (buff 32) on the local player. */
+            tr_tick_player_t *pl = player_at(sim, sim->world.my_player);
+            if (!pl)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_123 myPlayer NPC.cs 32569");
+            if (!pl->dead && pl->active && find_buff_index(pl, 32) == -1
+                && vec2_len(pl->position.x + (float)pl->width * 0.5f - npc_center_x(npc),
+                            pl->position.y + (float)pl->height * 0.5f - npc_center_y(npc)) < 800.0f
+                && !pl->creative_god_mode) {
+                rc = tr_player_add_buff(sim, pl, 32, 720, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (npc->ai[1] == 30.0f) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (which == 7) {
+        if (npc->ai[1] == 40.0f) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (sim->world.net_mode != 1) {
+                /* NPC.cs 32594. Bottom = home tile. */
+                npc->net_update = 1;
+                npc->position.x = (float)(npc->home_tile_x * 16) - (float)npc->width / 2.0f;
+                npc->position.y = (float)(npc->home_tile_y * 16) - (float)npc->height;
+            }
+        }
+    } else if (which == 8) {
+        if (npc->ai[1] >= 40.0f) {
+            /* NPC.cs 32611-32618. */
+            npc->life = -1;
+            rc = tr_npc_combat_hit_effect(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->active = 0;
+            *skip = 1; /* NPC.cs 32618 returns before Movement */
+            return TR_TICK_OK;
+        }
+        return TR_TICK_OK;
+    } else {
+        if (npc->ai[1] == 30.0f) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (sim->world.net_mode != 1) {
+                /* NPC.cs 32636-32640. Six hostile shadow hands (965), damage 15. */
+                tr_tick_player_t *tp = player_at(sim, npc->target);
+                int k;
+                if (!tp)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "AI_123 shadow-hand target NPC.cs 32637");
+                for (k = 0; k < 6; k++) {
+                    float px, py, vx, vy, a0, a1;
+                    int32_t slot = -1;
+                    insanity_shadow_hostile(sim, tp, &px, &py, &vx, &vy, &a0, &a1);
+                    rc = tr_projectile_new(sim, px, py, vx, vy, 965, 15, 0.0f,
+                                           sim->world.my_player, a0, a1, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    }
+    if (npc->ai[1] >= 60.0f && which != 8) {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = 0.0f;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
+}
+
+static int go_home_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, aimed_t *td, int *halt,
+                        int *go_home)
+{
+    /* Run home / enrage. NPC.cs 32373-32426. */
+    int rc;
+    int run;
+    float hx;
+    float hy;
+    int flag2;
+    int near;
+    float num5;
+    int flag3;
+
+    rc = tr_npc_target_closest(sim, npc, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = get_target_data(sim, npc, td);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode != 1) {
+        rc = should_run_away(sim, npc, td, 0, &run);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!run) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->local_ai[1] = 0.0f;
+            npc->net_update = 1;
+            return TR_TICK_OK;
+        }
+        if (npc->time_left <= 0) {
+            npc->ai[0] = 8.0f;
+            npc->ai[1] = 0.0f;
+            npc->local_ai[1] = 0.0f;
+            npc->net_update = 1;
+            return TR_TICK_OK;
+        }
+    }
+    if (npc->direction != npc->old_direction)
+        npc->net_update = 1;
+    *go_home = 1;
+    npc->ai[1] += 1.0f;
+    hx = (float)(npc->home_tile_x * 16);
+    hy = (float)(npc->home_tile_y * 16);
+    flag2 = npc->position.y > hy + 1600.0f;
+    near = vec2_dist(npc_center_x(npc), npc_center_y(npc), hx, hy) < 1020.0f;
+    num5 = fmodf(npc->ai[1], 600.0f);
+    if (near && num5 < 420.0f)
+        *halt = 1;
+    flag3 = 0;
+    if (flag2 && npc->ai[1] >= 300.0f)
+        flag3 = 1;
+    if (!near && npc->ai[1] >= 1500.0f)
+        flag3 = 1;
+    if (flag3) {
+        npc->ai[0] = 7.0f;
+        npc->ai[1] = 0.0f;
+        npc->local_ai[1] = 0.0f;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -697,7 +1108,7 @@ int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
         break;
     case 1:
-        /* NPC.cs 32496-32505. Spike spawn stays fail-closed after the wind-up. */
+        /* NPC.cs 32496-32505. */
         npc->ai[1] += 1.0f;
         halt_movement = 1;
         rc = spikes_forward(sim, npc);
@@ -713,23 +1124,39 @@ int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_123 rubble attack NPC.cs 32517");
     case 3:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 ice scream NPC.cs 32560");
-    case 4:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 spikes both sides NPC.cs 32506");
     case 5:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 shadow-hand attack NPC.cs 32626");
-    case 6:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 go-home / enrage NPC.cs 32373");
     case 7:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 teleport home NPC.cs 32586");
     case 8:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 despawn NPC.cs 32607");
+        {
+            int skip = 0;
+            rc = scream_case(sim, npc, ai0, &halt_movement, &skip);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (skip)
+                return TR_TICK_OK;
+        }
+        break;
+    case 6:
+        rc = go_home_case(sim, npc, &td, &halt_movement, &go_home);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 4:
+        /* NPC.cs 32506-32515. */
+        npc->ai[1] += 1.0f;
+        halt_movement = 1;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = spikes_both_sides(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (npc->ai[1] >= 90.0f) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->net_update = 1;
+        }
+        break;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_123 ai[0]=%d NPC.cs 32370",
@@ -747,15 +1174,18 @@ int tr_npc_find_frame_style123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t num153;
     int32_t num154;
 
-    /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1.
-     * VanillaFindFrame type 668. NPC.cs 50558-50649. */
+    /* FindFrame. NPC.cs 50535-50547; 668 indexes frame.Y without the
+     * height. VanillaFindFrame type 668. NPC.cs 50558-50649. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style123_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

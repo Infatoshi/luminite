@@ -310,8 +310,10 @@ int tr_npc_find_frame_style1(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            return frc;
+        }
     }
     if (npc->ai_action == 0)
         num2 = ((npc->velocity.y < 0.0f) ? 2
@@ -338,10 +340,12 @@ int tr_npc_find_frame_style2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type != 2 && type != 190 && type != 191 && type != 192 && type != 193
@@ -511,10 +515,12 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     switch (type) {
@@ -554,6 +560,177 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 47:
     case 464:
         rc = bunny_find_frame(sim, npc, num);
+        break;
+    case 168:
+    case 470:
+        /* Corrupt / Crimson penguin share the penguin frames. NPC.cs 57954. */
+        rc = tr_npc_find_frame_critter(sim, npc, num);
+        break;
+    case 243:
+        /* VanillaFindFrame Ice Golem. NPC.cs 55462-55497. */
+        if (npc->frame_counter < 0.0) {
+            if (npc->velocity.y == 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter < -12.0) {
+                    if (npc->frame.y > num * 9)
+                        npc->frame.y = num * 11;
+                } else if (npc->frame_counter < -6.0) {
+                    if (npc->frame.y > num * 9)
+                        npc->frame.y = num * 12;
+                } else if (npc->frame_counter < 0.0) {
+                    npc->frame_counter = 0.0;
+                    if (npc->frame.y > num * 9)
+                        npc->frame.y = num * 11;
+                }
+            } else {
+                npc->frame_counter = -18.0;
+                npc->frame.y = npc->velocity.y < 0.0f ? num * 14 : num * 13;
+            }
+        } else {
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)fabsf(npc->velocity.x * 1.1f);
+            if (npc->frame_counter >= 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y > num * 9)
+                    npc->frame.y = 0;
+            }
+            if (npc->velocity.y < -2.0f || npc->velocity.y > 5.0f)
+                npc->frame_counter = -18.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 498: case 499: case 500: case 501: case 502:
+    case 503: case 504: case 505: case 506:
+        /* Salamanders. NPC.cs 53077-53120 (critters lane). */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                if (npc->ai[1] < 12.0f)
+                    npc->frame.y = num * 8;
+                else if (npc->ai[1] < 34.0f)
+                    npc->frame.y = num * 9;
+                else
+                    npc->frame.y = num * 8;
+                npc->frame_counter = 0.0;
+                break;
+            }
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+            if (npc->frame_counter > 4.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 7)
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 10;
+        }
+        break;
+    case 480:
+        /* VanillaFindFrame Medusa. NPC.cs 56938-56986. */
+        if (npc->velocity.y == 0.0f) {
+            int32_t count = sim->world.npc_frame_count[type];
+
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] < 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 3.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y >= count * num)
+                    npc->frame.y = num * 21;
+                else if (npc->frame.y < num * 21)
+                    npc->frame.y = num * 21;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 4.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 7)
+                    npc->frame.y = 0;
+            } else {
+                npc->frame_counter += (double)(1.0f + fabsf(npc->velocity.x));
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= count - 4)
+                    npc->frame.y = num * 10;
+                else if (npc->frame.y / num < 10)
+                    npc->frame.y = num * 10;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 8;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 471:
+        /* VanillaFindFrame Goblin Summoner. NPC.cs 57268-57340. */
+        if (npc->ai[3] < 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            npc->frame_counter += (double)(fabsf(sqrtf(npc->velocity.x * npc->velocity.x
+                                                       + npc->velocity.y * npc->velocity.y))
+                                           * 0.5f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter < 6.0) {
+                npc->frame.y = num * 17;
+            } else if (npc->frame_counter < 12.0) {
+                npc->frame.y = num * 18;
+            } else if (npc->frame_counter < 18.0) {
+                npc->frame.y = num * 19;
+            } else if (npc->frame_counter < 23.0) {
+                npc->frame.y = num * 18;
+            } else {
+                npc->frame.y = num * 18;
+                npc->frame_counter = 0.0;
+            }
+        } else if (npc->ai[3] == 1.0f) {
+            npc->frame.y = num * 16;
+            npc->frame_counter = 0.0;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 7.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 15)
+                    npc->frame.y = num * 2;
+                if (npc->frame.y / num < 2)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
         break;
     case 111:
         /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
@@ -621,6 +798,32 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         } else {
             npc->frame_counter = 0.0;
             npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 624:
+        /* VanillaFindFrame gnome. NPC.cs 58524-58549. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 9 * num;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 10 * num;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter > 8.0) {
+                int32_t num55 = npc->frame.y / num;
+                npc->frame_counter -= 8.0;
+                num55++;
+                if (num55 > 8)
+                    num55 = 1;
+                npc->frame.y = num55 * num;
+            }
         }
         rc = TR_TICK_OK;
         break;
@@ -835,10 +1038,12 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 23) {
@@ -848,6 +1053,42 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->position.y -= npc->net_offset.y;
             return rc;
         }
+    } else if (type == 42 || (type >= 231 && type <= 235)) {
+        /* Hornets. NPC.cs 56805-56822 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter < 2.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 4.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 6.0)
+            npc->frame.y = num * 2;
+        else if (npc->frame_counter < 8.0)
+            npc->frame.y = num;
+        else
+            npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 210 || type == 211) {
+        /* Bees. NPC.cs 56743-56786 (critters lane): no dust arm for bees. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        npc->rotation = npc->velocity.x * 0.2f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type != 6 && type != 173 && type != 5) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
@@ -880,10 +1121,13 @@ int tr_npc_find_frame_style6(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style6_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
@@ -906,10 +1150,12 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type >= 0 && tr_npc_sets_town_critter(npc->type))
         rc = tr_npc_find_frame_critter(sim, npc, num);
@@ -929,10 +1175,12 @@ int tr_npc_find_frame_style16(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 157) {
@@ -1030,10 +1278,12 @@ int tr_npc_find_frame_style24(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 611) {
@@ -1116,10 +1366,12 @@ int tr_npc_find_frame_style65(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type != 356 && type != 444 && type != 653 && type != 661) {
@@ -2550,6 +2802,11 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
     if (tr_npc_style125_supported_type(npc->type) && npc->ai_style == 125)
         return update_inner(sim, npc, slot);
     if (npc->type == 22 && npc->ai_style == 7)
+        return update_inner(sim, npc, slot);
+    /* SpawnNPC can place NPC.cavernMonsterType when that table is all 0
+     * (NPC.cs 64432): NewNPC(0) makes an active type-0 NPC with life 0,
+     * which UpdateNPC_Inner deactivates before AI (NPC.cs 73761-73766). */
+    if (npc->type == 0 && npc->life <= 0)
         return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",

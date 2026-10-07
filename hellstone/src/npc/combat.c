@@ -17,6 +17,9 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
+#include "terraria/tables/gore_sizes.h"
+#include "terraria/tile_collision.h"
+#include "terraria/tile_query.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/projectile_defaults.h"
@@ -313,12 +316,31 @@ static int combat_lane_verified_npc(int32_t type)
      * kill-bat49/bat51/bat150, kill-miner44, kill-viking167,
      * kill-flinx185, kill-beetle217/218, kill-raven301,
      * kill-lostgirl195 (dies as Nymph 196), kill-goblin73,
-     * kill-umbrella225, kill-ghost316. */
-    return type == 44 || type == 51 || type == 61 || type == 73 || type == 132
+     * kill-umbrella225, kill-ghost316, kill3-goblin29, kill2-tim45,
+     * kill-archer111, kill-greek481.
+     * After oracle patch 0081 (real stats) all of these were re-recorded as
+     * rk-* / rf-* and show no divergence. Firing windows: rf-archer111-night
+     * (arrow 81 from tick 91), rf-greek481-night (javelin 508 from tick
+     * 51). Hardmode: rf-medusa480-night, rk-medusa480,
+     * rf-summoner471-night (Chaos Ball 30 struck at tick 309),
+     * rk-summoner471. Fights without a kill: eyezor251-night (laser 83
+     * and hits, 400 ticks), vamp159-night (159 -> 158 bat -> 159 dive,
+     * hit dust, 300 ticks). Events (after oracle 0083, abort mode):
+     * goblin army gob-inv-day, rf-/rk-peon26-inv, rf-/rk-thief27-inv,
+     * rf-/rk-warrior28-inv (progress and the invasion end); blood moon
+     * bm-0, bz489-bm, drip490-bm, groom53-bm, bride536-bm, cbunny46-bm,
+     * cpeng148-bm and the rk-*-bm kills for 489, 490, 53, 536, 47, 168.
+     * Ice Golem: golem243-night (frost beam 257 and hits, 400 ticks). */
+    return type == 29 || type == 30 || type == 44 || type == 45 || type == 51
+        || type == 61 || type == 73 || type == 111 || type == 132
+        || type == 471 || type == 480 || type == 481
         || type == 150 || type == 167 || type == 185
         || (type >= 186 && type <= 196) || (type >= 200 && type <= 203)
         || type == 217 || type == 218 || type == 225 || type == 301
-        || type == 316 || type == 590;
+        || type == 316 || type == 590 || type == 251 || type == 158
+        || type == 159 || (type >= 26 && type <= 28) || type == 47
+        || type == 53 || type == 168 || type == 489 || type == 490
+        || type == 536 || type == 243;
 }
 
 static int combat_lane_pending_npc(int32_t type)
@@ -333,7 +355,9 @@ static int combat_lane_pending_npc(int32_t type)
         || type == 225 || type == 301 || type == 302 || type == 316
         || (type >= 317 && type <= 324) || type == 331 || type == 332
         || type == 471 || type == 480 || type == 481 || type == 536
-        || type == 590;
+        || type == 590 || type == 665 || type == 251 || type == 243 || type == 158 || type == 159
+        || type == 489 || type == 490 || type == 26 || type == 47
+        || type == 57 || type == 168;
 #else
     (void)type;
     return 0;
@@ -781,8 +805,24 @@ static int dust_new_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32_t ty
                     speed_y, alpha, cr, cg, cb, ca, scale, &slot);
 }
 
+static int gore_special_ai(int32_t t);
+static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                         int32_t type, float scale, int32_t *out_slot);
+
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale)
+{
+    return gore_new_slot(sim, x, y, vx, vy, type, scale, NULL);
+}
+
+int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale, int32_t *out_slot)
+{
+    return gore_new_slot(sim, x, y, vx, vy, type, scale, out_slot);
+}
+
+static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                         int32_t type, float scale, int32_t *out_slot)
 {
     tr_ck_field_t *f;
     tr_ck_value_t *arr;
@@ -802,7 +842,13 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
-    if (type == 860 || type == 892 || type == 893 || type == 825
+    if (out_slot)
+        *out_slot = 600;
+    /* Falling leaves (SpecialAI 3) are ported for full mode, where the
+     * gore textures are loaded (oracle strip 0080). */
+    if (gore_special_ai(type) == 3 && !sim->world.ignore_errors) {
+        /* handled below */
+    } else if (type == 860 || type == 892 || type == 893 || type == 825
         || type == 826 || type == 827 || type == 1014 || type == 1015
         || type == 1016 || (type >= 910 && type <= 925)
         || (type >= 1113 && type <= 1121)
@@ -885,11 +931,33 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     ck_set_i32(obj, "realType", 0);
     ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
-    tx = (int32_t)(x / 16.0f);
-    ty = (int32_t)(y / 16.0f);
+    if (gore_special_ai(type) == 3) {
+        /* NewGore SpecialAI 3. Gore.cs 1201-1213. GoreID.Sets.PaintedFallingLeaf
+         * is every SpecialAI 3 type. */
+        float nvx = ((float)tr_rng_next_double(&sim->main_rand, 1186u) - 0.5f) * 1.0f;
+        float nvy = (float)tr_rng_next_double(&sim->main_rand, 1186u)
+            * ((float)3.14159265358979323846 * 2.0f);
+        uint8_t row;
+        ck_set_vec2(obj, "velocity", nvx, nvy);
+        row = (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1191u);
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            ck_set_u8(frame, "ColumnCount", 32);
+            ck_set_u8(frame, "RowCount", 8);
+            ck_set_u8(frame, "_currentRow", row);
+        }
+        ck_set_u8(obj, "frameCounter",
+                  (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1195u));
+    }
+    /* DeactivateIfOutsideOfWorld. Gore.cs 245-258. */
+    tx = tr_f32_to_i32(x) >> 4;
+    ty = tr_f32_to_i32(y) >> 4;
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
-        || ty >= sim->world.max_tiles_y)
+        || ty >= sim->world.max_tiles_y) {
         ck_set_bool(obj, "active", 0);
+        return TR_TICK_OK;
+    }
+    if (out_slot)
+        *out_slot = num;
     return TR_TICK_OK;
 }
 
@@ -1583,6 +1651,14 @@ static const hfx_t k_hfx[] = {
       { HU(241, 0, 0), ZOMBIE_BODY, HU(242, 0, 0) } },
     { 187, 70562, 5, 100, 50, HFX_DEAD_25, 0, 4, { ZOMBIE_BODY } },
     { 189, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(246, 0, 0), ZOMBIE_BODY } },
+    { 251, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(372, 0, 0), ZOMBIE_BODY } },
+    /* Blood Zombie / Drippler NPC.cs 70326-70391. 490's two random gores
+     * are in hit_effect_table. */
+    { 489, 70326, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(722, 0, 0), BONES(723, 724) } },
+    { 490, 70374, 5, 100, 50, HFX_DEAD_25, 0, 3,
+      { HG(725, 0, 0), HG(726, 0, 0), HG(727, 0, 0) } },
+    /* Ice Golem NPC.cs 68992-69005 (no later branch). */
+    { 243, 68992, 161, 150, 200, HFX_DEAD_2, 0, 1, { HG(359, 0, 0) } },
     { 188, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(243, 0, 0), BONES(244, 245) } },
     { 200, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(262, 0, 0), BONES(263, 264) } },
     { 319, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(451, 0, 0), BONES(453, 452) } },
@@ -1606,12 +1682,24 @@ static const hfx_t k_hfx[] = {
       { HG(463, 0, 0), HG(465, 0, 20), HG(464, 0, 34), HG(464, 0, 34) } },
     { 324, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(466, 0, 0), BONES(467, 468) } },
     { 481, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(695, 0, 0), BONES(696, 697) } },
+    /* Scorpions NPC.cs 69933-69956. */
+    { 366, 69933, 203, 20, 10, HFX_DEAD_2, 0, 3, { HU(561, 0, 0), HU(562, 0, 0), HU(563, 0, 0) } },
+    { 367, 69933, 203, 20, 10, HFX_DEAD_2, 0, 3, { HU(564, 0, 0), HU(565, 0, 0), HU(566, 0, 0) } },
     /* Bats NPC.cs 69594-69630. */
     { 51, 69594, 5, 30, 15, HFX_DEAD_2, 0, 1, { HU(83, 0, 0) } },
     { 150, 69594, 5, 30, 15, HFX_DEAD_2, 0, 2, { HU(164, 0, 0), HU(165, 0, 0) } },
     /* Penguins NPC.cs 69848-69877. */
     { 148, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(160, 0, 0), HU(161, 0, 0) } },
     { 149, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(162, 0, 0), HU(163, 0, 0) } },
+    { 168, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(215, 0, 0), HU(216, 0, 0) } },
+    { 470, 69848, 5, 20, 10, HFX_DEAD_2, 0, 3,
+      { HU(673, 0, 0), HU(672, 0, 0), HU(674, 0, 0) } },
+    /* Corrupt / Crimson bunny and goldfish NPC.cs 70074-70104. */
+    { 47, 70074, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(78, 0, 0), HU(79, 0, 0) } },
+    { 57, 70074, 5, 20, 10, HFX_DEAD_2, 0, 1, { HU(84, 0, 0) } },
+    { 58, 70074, 5, 20, 10, HFX_DEAD_2, 0, 1, { HU(85, 0, 0) } },
+    { 464, 70074, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(668, 0, 0), HU(669, 0, 0) } },
+    { 465, 70074, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(670, 0, 0), HU(671, 0, 0) } },
     /* Snow Flinx NPC.cs 73153-73166. */
     { 185, 73153, 5, 100, 50, HFX_DEAD_25, 0, 1, { HG(240, 0, 0) } },
     /* Cochineal / Cyan beetle NPC.cs 71035-71060. */
@@ -1865,9 +1953,76 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (npc->type == 490) {
+        uint32_t site;
+
+        for (site = 70389u; site <= 70390u; site++) {
+            int32_t r = tr_rng_next_max(&sim->main_rand, 3, site);
+
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 725 + r, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (npc->type == 186 && tr_rng_next_max(&sim->main_rand, 2, 70744u) == 0)
         return gore_new(sim, npc->position.x, npc->position.y,
                         npc->velocity.x, npc->velocity.y, 242, 1.0f);
+    return TR_TICK_OK;
+}
+
+static void ck_get_vec2(tr_ck_value_t *obj, const char *name, float *x, float *y);
+
+static int gore_tweak(tr_tick_sim_t *sim, int32_t slot, float dvx, float dvy)
+{
+    /* Main.gore[slot].scale = 1f; velocity += (dvx, dvy). Slot 600 is the
+     * spare entry NewGore returns when no slot is free. */
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    tr_ck_value_t *obj;
+    float vx;
+    float vy;
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore missing NPC.cs 71602");
+    if (slot < 0 || slot >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore slot NPC.cs 71602");
+    obj = &f->value.u.seq.items[slot];
+    ck_set_f32(obj, "scale", 1.0f);
+    ck_get_vec2(obj, "velocity", &vx, &vy);
+    ck_set_vec2(obj, "velocity", vx + dvx, vy + dvy);
+    return TR_TICK_OK;
+}
+
+static int town_pet_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Town pet death puff. NPC.cs 71590-71617 (critters lane). */
+    static const float k_dv[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f} };
+    int i;
+    int rc;
+    for (i = 0; i < 25; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < 4; i++) {
+        int32_t g = tr_rng_next_range(&sim->main_rand, 61, 64, 71601u + 4u * (uint32_t)i);
+        int32_t slot = 600;
+        rc = gore_new_slot(sim, npc->position.x + (float)(npc->width / 2) - 24.0f,
+                           npc->position.y + (float)(npc->height / 2) - 24.0f,
+                           0.0f, 0.0f, g, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_tweak(sim, slot, k_dv[i][0], k_dv[i][1]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     return TR_TICK_OK;
 }
 
@@ -1878,6 +2033,26 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
      * (Dust.cs 161-165). Boss death gore comes from npc-death-events. */
     if (!npc->active)
         return TR_TICK_OK;
+    /* Town slimes have no type arm in VanillaHitEffect (NPC.cs 66064-73289).
+     * At life <= 0 only the party hat (66069, UsesPartyHat 50480-50501) and
+     * daybreak (66142) can act. Critters lane. */
+    if (npc->type >= 0 && tr_npc_sets_is_town_slime(npc->type)) {
+        int hat = npc->force_party_hat_on
+            || (npc->frame.h > 0 && npc->town_npc
+                && (sim->world.birthday_party_genuine_party
+                    || sim->world.birthday_party_manual_party));
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        if (hat && npc->town_npc)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect town slime party hat NPC.cs 66069");
+        if (npc->daybreak)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect town slime daybreak NPC.cs 66142");
+        if (tr_npc_sets_is_town_pet(npc->type))
+            return town_pet_death(sim, npc);
+        return TR_TICK_OK;
+    }
     if (npc->daybreak && npc->life <= 0) {
         int i;
         int rc;
@@ -1933,6 +2108,124 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     return rc;
             }
         }
+    }
+    if (npc->type == 82 || npc->type == 158 || npc->type == 159
+        || npc->type == 250 || npc->type == 253) {
+        /* Wraith / vampire / Reaper. NPC.cs 72445-72473. */
+        int32_t k, n;
+        int rc;
+
+        n = npc->life > 0 ? -1 : 20;
+        for (k = 0; n < 0 ? (double)k < dmg / (double)npc->life_max * 50.0 : k < n;
+             k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 54,
+                          0.0f, 0.0f, 50, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = tr_npc_gore_new_scaled_vel(sim, npc->position.x,
+                                        npc->position.y - 10.0f,
+                                        (float)hit_direction, 0.0f, 99,
+                                        npc->scale, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_new_scaled_vel(
+                sim, npc->position.x,
+                npc->position.y + (float)(npc->height / 2) - 15.0f,
+                (float)hit_direction, 0.0f, 99, npc->scale, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_new_scaled_vel(
+                sim, npc->position.x,
+                npc->position.y + (float)npc->height - 20.0f,
+                (float)hit_direction, 0.0f, 99, npc->scale, 0.3f);
+        return rc;
+    }
+    if (npc->type == 357) {
+        /* Worm. NPC.cs 69115-69126; no later branch matches 357. */
+        int32_t k;
+        int rc;
+
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (k = 0; k < 6; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 200,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f,
+                          &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+                rc = dust_set_no_gravity(sim, ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_f32(sim, ds, "scale", 1.2f * npc->scale);
+            } else {
+                rc = dust_set_f32(sim, ds, "scale", 0.7f * npc->scale);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 30 || npc->type == 665) {
+        /* Chaos Ball / Shadowflame. NPC.cs 73168-73178, alive or dead. */
+        int32_t k;
+        int rc;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 27,
+                          (0.0f - npc->velocity.x) * 0.2f,
+                          (0.0f - npc->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
+                          2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 27,
+                          (0.0f - npc->velocity.x) * 0.2f,
+                          (0.0f - npc->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
+                          1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 357 || npc->type == 606) {
+        /* Worm death dust. NPC.cs 69115-69139 (critters lane). The noGravity
+         * roll runs after each (possibly culled) Dust.NewDust. */
+        int32_t dtype = npc->type == 357 ? 200 : 124;
+        int k;
+        /* No other VanillaHitEffect arm takes these types; a living worm
+         * makes no dust. */
+        for (k = 0; k < 6 && npc->life <= 0; k++) {
+            int32_t dslot = TR_DUST_DUMMY;
+            int rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
+                              (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0,
+                              1.0f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+                dust_set_no_gravity(sim, dslot);
+                dust_set_f32(sim, dslot, "scale", 1.2f * npc->scale);
+            } else {
+                dust_set_f32(sim, dslot, "scale", 0.7f * npc->scale);
+            }
+        }
+        return TR_TICK_OK;
     }
     {
         int32_t t = npc->type;
@@ -3061,7 +3354,7 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                        tr_tick_projectile_t *proj, int crit,
                        float base_knockback, float luck,
-                       float extra_flat, float scaling_bonus,
+                       float extra_flat, float scaling_bonus, float target_mul,
                        int32_t *out_damage, float *out_knockback,
                        int32_t *out_dir)
 {
@@ -3090,6 +3383,8 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->betsys_curse)
         defense -= 40.0f;
     damage += flat_bonus;
+    /* TargetDamageMultiplier NPC.TML.Hit.cs:215 (banner, Projectile.cs:10989). */
+    damage *= target_mul;
     percent = cs_math_round(15.0);
     if (percent < 0)
         percent = 0;
@@ -3426,6 +3721,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         luck = flag ? pl->luck : 0.0f;
         rc = to_hit_info(sim, npc, proj, crit, num3, luck,
                          (float)tag_flat, scaling,
+                         flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f,
                          &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
@@ -3812,8 +4108,8 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 jdmg = (int32_t)((double)npc->damage * 1.3);
-                rc = tr_player_hurt(sim, hurt_pl, jdmg, -hurt_pl->direction,
-                                    -1, 1, NULL);
+                rc = tr_player_hurt_from_npc(sim, hurt_pl, npc, jdmg,
+                                             -hurt_pl->direction, -1, 1, NULL);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (i >= 0 && i < 200)
@@ -3963,6 +4259,53 @@ int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
     return TR_TICK_OK;
 }
 
+int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         float x, float y)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_vec2(obj, name, x, y);
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        float v)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_f32(obj, name, v);
+    return TR_TICK_OK;
+}
+
+/* Main.dust[slot].scale; 0 when the slot has no object (culled dummy). */
+float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return 0.0f;
+    v = ck_obj_field(obj, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        return v->u.f32;
+    return 0.0f;
+}
+
+int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        v->u.f32 += add;
+    return TR_TICK_OK;
+}
+
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
                              float ay)
 {
@@ -3980,6 +4323,23 @@ int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
     return TR_TICK_OK;
 }
 
+int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "position");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust position Dust.cs 165");
+    v->u.vec2.x += ax;
+    v->u.vec2.y += ay;
+    return TR_TICK_OK;
+}
+
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v)
 {
@@ -3987,6 +4347,44 @@ int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
 
     if (obj)
         ck_set_bool(obj, name, v);
+    return TR_TICK_OK;
+}
+
+int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
+                               float vy, int32_t type, float scale,
+                               float vel_mul)
+{
+    /* Gore.NewGore then Main.gore[num].velocity *= vel_mul. NewGore fills
+     * the first inactive slot (Gore.cs 1110-1120). */
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    int32_t slot = 600;
+    int32_t i;
+    int rc;
+
+    if (f && f->value.kind == TR_CK_KIND_ARRAY) {
+        for (i = 0; i < f->value.n && i < 600; i++) {
+            tr_ck_value_t *a = ck_obj_field(&f->value.u.seq.items[i], "active");
+
+            if (a && a->kind == TR_CK_KIND_BOOL && !a->b) {
+                slot = i;
+                break;
+            }
+        }
+    }
+    rc = gore_new(sim, x, y, vx, vy, type, scale);
+    if (rc != TR_TICK_OK || slot >= 600 || !f)
+        return rc;
+    {
+        tr_ck_value_t *obj = &f->value.u.seq.items[slot];
+        tr_ck_value_t *v = ck_obj_field(obj, "velocity");
+        tr_ck_value_t *t = ck_obj_field(obj, "type");
+
+        if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 == type && v
+            && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x *= vel_mul;
+            v->u.vec2.y *= vel_mul;
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -4007,6 +4405,500 @@ static int gore_update_plain(int32_t type)
         || (type >= 1024 && type <= 1026))
         return 0;
     return 1;
+}
+
+
+/* GoreID.Sets.SpecialAI. ID/GoreID.cs 23. */
+static int gore_special_ai(int32_t t)
+{
+    if (t == 860 || t == 892 || t == 893 || (t >= 1014 && t <= 1016))
+        return 1;
+    if (t >= 825 && t <= 827)
+        return 2;
+    if ((t >= 910 && t <= 925) || (t >= 1113 && t <= 1121)
+        || (t >= 1248 && t <= 1255) || t == 1257 || t == 1278
+        || t == 1007 || t == 1008)
+        return 3;
+    if (t >= 1087 && t <= 1090)
+        return 4;
+    if (t >= 1091 && t <= 1093)
+        return 5;
+    if (t >= 1202 && t <= 1204)
+        return 6;
+    if (t == 1225)
+        return 7;
+    return 0;
+}
+
+/* GoreID.Sets.DisappearSpeed / DisappearSpeedAlpha. ID/GoreID.cs 30, 37. */
+static int32_t gore_disappear_speed(int32_t t)
+{
+    if (t == 1007) return 3;
+    if (t == 1008) return 10;
+    if (t >= 1024 && t <= 1026) return 7;
+    return 1;
+}
+
+static int32_t gore_disappear_speed_alpha(int32_t t)
+{
+    if (t == 1007 || t == 1218) return 3;
+    if (t == 1008) return 10;
+    if (t >= 1024 && t <= 1026) return 7;
+    return 1;
+}
+
+/* GoreID.Sets.LiquidDroplet. */
+static int gore_liquid_droplet(int32_t t)
+{
+    return (t >= 706 && t <= 717) || t == 943 || t == 1147
+        || (t >= 1160 && t <= 1162);
+}
+
+static float ck_get_f32(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    return (v && v->kind == TR_CK_KIND_F32) ? v->u.f32 : 0.0f;
+}
+
+static int32_t ck_get_i32(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    return (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
+}
+
+static int ck_get_bool(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    return (v && v->kind == TR_CK_KIND_BOOL) ? (v->b != 0) : 0;
+}
+
+static uint8_t ck_get_u8(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    if (!v) return 0;
+    if (v->kind == TR_CK_KIND_U8) return v->u8v;
+    if (v->kind == TR_CK_KIND_I8) return (uint8_t)v->i8v;
+    return 0;
+}
+
+static void ck_get_vec2(tr_ck_value_t *obj, const char *name, float *x, float *y)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    *x = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.x : 0.0f;
+    *y = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.y : 0.0f;
+}
+
+static int gore_fail(tr_tick_sim_t *sim, const char *what, int32_t type, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Gore.Update %s type=%d Gore.cs %d",
+                            what, (int)type, (int)line);
+}
+
+
+/* Tile reads for the gore leaf update. Out-of-array reads as an empty tile. */
+static int gore_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && w->state && x >= 0 && y >= 0 && x < w->width && y < w->height;
+}
+
+static uint8_t gore_tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!gore_tile_in(w, x, y) || !w->liquid) return 0;
+    return w->liquid[tr_tile_id(w, x, y)].amount;
+}
+
+/* WorldGen.SolidTile(int, int). WorldGen.cs 51917. */
+static int gore_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint32_t bits;
+    uint16_t t;
+    if (!gore_tile_in(w, x, y)) return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    if (!(bits & TR_STATE_ACTIVE)) return 0;
+    t = w->tile_type[id];
+    if (t >= 699 || !sim->world.tile_solid[t] || sim->world.tile_solid_top[t]) return 0;
+    if (bits & (TR_STATE_HALF_BLOCK | TR_STATE_SLOPE_MASK | TR_STATE_ACTUATED)) return 0;
+    return 1;
+}
+
+/* Rectangle(x0,y0,w0,h0).Intersects(x1,y1,w1,h1). */
+static int gore_rect_hit(int32_t x0, int32_t y0, int32_t w0, int32_t h0,
+                         int32_t x1, int32_t y1, int32_t w1, int32_t h1)
+{
+    return x1 < x0 + w0 && x0 < x1 + w1 && y1 < y0 + h0 && y0 < y1 + h1;
+}
+
+/* Gore_UpdateLeaf. Gore.cs 880-971. Writes position, velocity, rotation,
+ * timeLeft, alpha and active through the pointers. */
+static int gore_update_leaf(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t type,
+                            float scale, float *px, float *py, float *vx, float *vy,
+                            float *rotation, int32_t *time_left, int32_t *alpha,
+                            int *active)
+{
+    const tr_world_t *w = &sim->ck->world;
+    float vecx = *px + 12.0f / 2.0f - 4.0f / 2.0f;
+    float vecy = *py + 12.0f / 2.0f - 4.0f / 2.0f;
+    float v2x;
+    float v2y;
+    vecy -= 4.0f;
+    v2x = *px - vecx;
+    v2y = *py - vecy;
+    if (*vy < 0.0f) {
+        float v3x = *vx;
+        float v3y = -0.2f;
+        int32_t num = (int32_t)((float)4 * 0.9f);
+        int32_t ptx = tr_f32_to_i32((float)num / 2.0f + vecx) >> 4;
+        int32_t pty = tr_f32_to_i32((float)num / 2.0f + vecy) >> 4;
+        int flag;
+        uint8_t liq;
+        tr_vec2_t p;
+        tr_vec2_t v;
+        if (!tr_worldgen_in_world(ptx, pty, 0, sim->world.max_tiles_x,
+                                  sim->world.max_tiles_y)) {
+            *active = 0;
+            return TR_TICK_OK;
+        }
+        liq = gore_tile_liquid(w, ptx, pty);
+        flag = liq > 0
+            && gore_rect_hit(ptx * 16, pty * 16 + liq / 16, 16, 16 - liq / 16,
+                             tr_f32_to_i32(vecx), tr_f32_to_i32(vecy) + 6, num, num);
+        if (flag)
+            return gore_fail(sim, "leaf in liquid", type, 903);
+        if (!gore_solid_tile(sim, ptx, pty + 1) && !flag) {
+            *vy = 0.1f;
+            *time_left = 0;
+            *alpha += 20;
+        }
+        p.x = vecx;
+        p.y = vecy;
+        v.x = v3x;
+        v.y = v3y;
+        v = tr_tick_tile_collision(sim, p, v, num, num, 0, 0, 1);
+        v3x = v.x;
+        v3x *= 0.94f;
+        if (!flag || ((double)v3x > -0.01 && (double)v3x < 0.01))
+            v3x = 0.0f;
+        if (*time_left > 0)
+            *time_left -= gore_disappear_speed(type);
+        else
+            *alpha += gore_disappear_speed_alpha(type);
+        *vx = v3x;
+        *px += *vx;
+        return TR_TICK_OK;
+    }
+    {
+        float c;
+        float sn;
+        float v4x;
+        float v4y;
+        float v5x;
+        float v5y;
+        int32_t num3 = 4;
+        tr_vec2_t p;
+        tr_vec2_t v;
+        tr_vec4_t s4;
+        int32_t gw = 0;
+        int32_t gh = 0;
+        uint8_t cols = 1;
+        uint8_t rows = 1;
+        tr_ck_value_t *frame = ck_obj_field(obj, "Frame");
+        float wdt;
+        float hgt;
+        int32_t p2x;
+        int32_t p2y;
+        uint8_t liq;
+
+        *vy += (float)3.14159265358979323846 / 180.0f;
+        /* Vector2.UnitY.RotatedBy(velocity.Y). Utils.cs 966-975. */
+        c = (float)cos((double)*vy);
+        sn = (float)sin((double)*vy);
+        v4x = (0.0f * c - 1.0f * sn) * 1.0f;
+        v4y = fabsf(0.0f * sn + 1.0f * c) * 1.0f;
+        if ((double)*py < sim->world.world_surface * 16.0)
+            v4x += sim->world.wind_speed_current * 4.0f;
+        v5x = v4x;
+        v5y = v4y;
+        p.x = vecx;
+        p.y = vecy;
+        v.x = v4x;
+        v.y = v4y;
+        v = tr_tick_tile_collision(sim, p, v, num3, num3, 0, 0, 1);
+        s4 = tr_tick_slope_collision(sim, p, v, num3, num3, 1.0f, 0);
+        *px = s4.x;
+        *py = s4.y;
+        v4x = s4.z;
+        v4y = s4.w;
+        *px += v2x;
+        *py += v2y;
+        if (v4x != v5x || v4y != v5y)
+            *vy = -1.0f;
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return gore_fail(sim, "leaf texture missing", type, 950);
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            cols = ck_get_u8(frame, "ColumnCount");
+            rows = ck_get_u8(frame, "RowCount");
+        }
+        if (cols == 0 || rows == 0)
+            return gore_fail(sim, "leaf frame", type, 950);
+        /* Width/Height: scale * GetSourceRectangle. Gore.cs 30-46. */
+        wdt = scale * (float)(gw / cols - (cols != 1 ? 2 : 0));
+        hgt = scale * (float)(gh / rows - (rows != 1 ? 2 : 0));
+        p2x = tr_f32_to_i32(wdt * 0.5f + *px) >> 4;
+        p2y = tr_f32_to_i32(hgt * 0.5f + *py) >> 4;
+        if (!tr_worldgen_in_world(p2x, p2y, 0, sim->world.max_tiles_x,
+                                  sim->world.max_tiles_y)) {
+            *active = 0;
+            return TR_TICK_OK;
+        }
+        liq = gore_tile_liquid(w, p2x, p2y);
+        if (liq > 0
+            && gore_rect_hit(p2x * 16, p2y * 16 + liq / 16, 16, 16 - liq / 16,
+                             tr_f32_to_i32(vecx), tr_f32_to_i32(vecy) + 6, num3, num3))
+            *vy = -1.0f;
+        *px += v4x;
+        *py += v4y;
+        *rotation = (float)atan2((double)v4y, (double)v4x)
+            + (float)3.14159265358979323846 / 2.0f;
+        if (*time_left > 0)
+            *time_left -= gore_disappear_speed(type);
+        else
+            *alpha += gore_disappear_speed_alpha(type);
+        return TR_TICK_OK;
+    }
+}
+
+/* Gore.Update with gore textures loaded (full mode, oracle strip 0080 gives
+ * TextureAssets.Gore their true sizes). Gore.cs 261-878. ModGore is null
+ * and GoreLoader.SetupUpdateType/TakeDownUpdateType do nothing for vanilla
+ * gores. Lighting.AddLight is presentation. */
+static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
+{
+    int32_t type = ck_get_i32(obj, "type");
+    int sticky = ck_get_bool(obj, "sticky");
+    int32_t alpha = ck_get_i32(obj, "alpha");
+    int32_t time_left = ck_get_i32(obj, "timeLeft");
+    float scale = ck_get_f32(obj, "scale");
+    float rotation = ck_get_f32(obj, "rotation");
+    float px, py, vx, vy;
+    int sa = gore_special_ai(type);
+    int flag = type >= 1024 && type <= 1026;
+    int active = 1;
+
+    ck_get_vec2(obj, "position", &px, &py);
+    ck_get_vec2(obj, "velocity", &vx, &vy);
+
+    if (sticky) {
+        /* DeactivateIfOutsideOfWorld. Gore.cs 245-258. */
+        int32_t tx = tr_f32_to_i32(px) >> 4;
+        int32_t ty = tr_f32_to_i32(py) >> 4;
+        float num;
+        if (!tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x,
+                                  sim->world.max_tiles_y)) {
+            ck_set_bool(obj, "active", 0);
+            return TR_TICK_OK;
+        }
+        num = (float)sqrt((double)(vx * vx + vy * vy));
+        if (num > 32.0f) {
+            float k = 32.0f / num;
+            vx *= k;
+            vy *= k;
+        }
+    }
+    if (sa >= 4)
+        return gore_fail(sim, "SpecialAI cloud/spark", type, 280);
+    if ((type == 1217 || type == 1218) && ck_get_u8(obj, "frameCounter") == 0)
+        return gore_fail(sim, "1217/1218 frame roll", type, 298);
+
+    if (type >= 276 && type <= 282) {
+        vx *= 0.98f;
+        vy *= 0.98f;
+        if (vy < scale)
+            vy += 0.05f;
+        if ((double)vy > 0.1) {
+            if (vx > 0.0f)
+                rotation += 0.01f;
+            else
+                rotation -= 0.01f;
+        }
+    }
+
+    if (type >= 570 && type <= 572) {
+        scale -= 0.001f;
+        if ((double)scale <= 0.01) {
+            scale = 0.01f;
+            time_left = 0;
+        }
+        sticky = 0;
+        rotation = vx * 0.1f;
+    } else if (gore_liquid_droplet(type)) {
+        return gore_fail(sim, "liquid droplet", type, 328);
+    } else if (type == 11 || type == 12 || type == 13 || type == 61 || type == 62
+               || type == 63 || type == 99 || type == 220 || type == 221
+               || type == 222 || (type >= 375 && type <= 377)
+               || (type >= 435 && type <= 437) || (type >= 861 && type <= 862)) {
+        vy *= 0.98f;
+        vx *= 0.98f;
+        scale -= 0.007f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+    } else if (type == 16 || type == 17) {
+        vy *= 0.98f;
+        vx *= 0.98f;
+        scale -= 0.01f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+    } else if (type == 1201 || type == 1208) {
+        return gore_fail(sim, "bubble/chum", type, 461);
+    } else if (type == 331) {
+        alpha += 5;
+        vy *= 0.95f;
+        vx *= 0.95f;
+        rotation = vx * 0.1f;
+    } else if (sa == 3) {
+        /* Gore.cs 555-561. */
+        tr_ck_value_t *frame = ck_obj_field(obj, "Frame");
+        uint8_t fc = (uint8_t)(ck_get_u8(obj, "frameCounter") + 1);
+        ck_set_u8(obj, "frameCounter", fc);
+        if (fc >= 8 && vy > 0.2f) {
+            uint8_t row = frame ? ck_get_u8(frame, "_currentRow") : 0;
+            int32_t num15 = row / 4;
+            ck_set_u8(obj, "frameCounter", 0);
+            row = (uint8_t)(row + 1);
+            if (row >= 4 + num15 * 4)
+                row = (uint8_t)(num15 * 4);
+            if (frame)
+                ck_set_u8(frame, "_currentRow", row);
+        }
+    } else if (sa != 1 && sa != 2) {
+        if (type >= 907 && type <= 909)
+            return gore_fail(sim, "bubble 907-909", type, 565);
+        else if (type == 1218)
+            return gore_fail(sim, "1218", type, 581);
+        else if (type < 411 || type > 430) {
+            vy += 0.2f;
+            rotation += vx * 0.05f;
+        } else {
+            rotation += vx * 0.1f;
+        }
+    }
+
+    if (type >= 580 && type <= 582) {
+        rotation = 0.0f;
+        vx *= 0.95f;
+    }
+    if (sa == 2)
+        return gore_fail(sim, "SpecialAI 2 smoke", type, 638);
+
+    if (type >= 411 && type <= 430) {
+        return gore_fail(sim, "411-430 balloon", type, 699);
+    } else if (sa != 3 && sa != 1) {
+        if (sticky) {
+            int32_t w = 0;
+            int32_t h = 0;
+            int32_t num36;
+            int32_t ext;
+            tr_vec2_t p2;
+            tr_vec2_t v2;
+            if (!tr_gore_texture_size(type, &w, &h))
+                return gore_fail(sim, "texture missing", type, 799);
+            num36 = w;
+            if (h < num36)
+                num36 = h;
+            if (flag)
+                num36 = 4;
+            num36 = (int32_t)((float)num36 * 0.9f);
+            ext = (int32_t)((float)num36 * scale);
+            p2.x = px;
+            p2.y = py;
+            v2.x = vx;
+            v2.y = vy;
+            v2 = tr_tick_tile_collision(sim, p2, v2, ext, ext, 0, 0, 1);
+            vx = v2.x;
+            vy = v2.y;
+            if (vy == 0.0f) {
+                if (flag)
+                    vx *= 0.94f;
+                else
+                    vx *= 0.97f;
+                if ((double)vx > -0.01 && (double)vx < 0.01)
+                    vx = 0.0f;
+            }
+            if (time_left > 0)
+                time_left -= gore_disappear_speed(type);
+            else
+                alpha += gore_disappear_speed_alpha(type);
+        } else {
+            alpha += 2 * gore_disappear_speed_alpha(type);
+        }
+    }
+
+    if (sa == 1)
+        return gore_fail(sim, "sail", type, 863);
+    if (sa == 3) {
+        int rc = gore_update_leaf(sim, obj, type, scale, &px, &py, &vx, &vy,
+                                  &rotation, &time_left, &alpha, &active);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        px += vx;
+        py += vy;
+    }
+    if (alpha >= 255)
+        active = 0;
+
+    ck_set_vec2(obj, "position", px, py);
+    ck_set_vec2(obj, "velocity", vx, vy);
+    ck_set_f32(obj, "rotation", rotation);
+    ck_set_f32(obj, "scale", scale);
+    ck_set_i32(obj, "alpha", alpha);
+    ck_set_i32(obj, "timeLeft", time_left);
+    ck_set_bool(obj, "sticky", sticky);
+    ck_set_bool(obj, "active", active);
+    return TR_TICK_OK;
+}
+
+static int gore_update_puff(int32_t type)
+{
+    /* Gore.cs 443 list: the non-sticky smoke / puff gores. */
+    return type == 11 || type == 12 || type == 13 || (type >= 61 && type <= 63)
+        || type == 99 || (type >= 220 && type <= 222)
+        || (type >= 375 && type <= 377) || (type >= 435 && type <= 437)
+        || (type >= 861 && type <= 862);
+}
+
+static void gore_puff_step(tr_ck_value_t *obj)
+{
+    /* Gore.Update for a non-sticky puff gore (Gore.cs 443-450, 829-831,
+     * 853-857): no texture read, so the dedicated oracle runs it to the
+     * end. DisappearSpeedAlpha is 1 for these types (GoreID.cs 37). */
+    tr_ck_value_t *vel = ck_obj_field(obj, "velocity");
+    tr_ck_value_t *pos = ck_obj_field(obj, "position");
+    tr_ck_value_t *sc = ck_obj_field(obj, "scale");
+    tr_ck_value_t *al = ck_obj_field(obj, "alpha");
+    tr_ck_value_t *ac = ck_obj_field(obj, "active");
+
+    if (!vel || !pos || !sc || !al || !ac)
+        return;
+    vel->u.vec2.y *= 0.98f;
+    vel->u.vec2.x *= 0.98f;
+    sc->u.f32 -= 0.007f;
+    if ((double)sc->u.f32 < 0.1) {
+        sc->u.f32 = 0.1f;
+        al->u.i32 = 255;
+    }
+    al->u.i32 += 2;
+    pos->u.vec2.x += vel->u.vec2.x;
+    pos->u.vec2.y += vel->u.vec2.y;
+    if (al->u.i32 >= 255)
+        ac->b = 0;
 }
 
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
@@ -4051,11 +4943,38 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
         v = ck_obj_field(obj, "active");
         if (!v || v->kind != TR_CK_KIND_BOOL || !v->b)
             continue;
-        if (!sim->world.ignore_errors)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Gore.Update without ignoreErrors Gore.cs 799");
+        if (!sim->world.ignore_errors) {
+            /* Full mode: textures carry their sizes, nothing throws. */
+            int rc = gore_update_full(sim, obj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            continue;
+        }
+        v = ck_obj_field(obj, "sticky");
+        if (v && v->kind == TR_CK_KIND_BOOL && !v->b) {
+            /* World lane: a non-sticky gore (falling-star 16/17) reads no
+             * texture until the light at Gore.cs 870-873, which throws
+             * when light > 0 and the slot becomes new Gore(); without
+             * light the update runs as in full mode. */
+            tr_ck_value_t *lv = ck_obj_field(obj, "light");
+            if (!lv || lv->kind != TR_CK_KIND_F32 || !(lv->u.f32 > 0.0f)) {
+                int rc = gore_update_full(sim, obj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                continue;
+            }
+            goto reset_gore;
+        }
         v = ck_obj_field(obj, "type");
         type = (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
+        if (gore_update_puff(type)) {
+            tr_ck_value_t *st = ck_obj_field(obj, "sticky");
+
+            if (st && st->kind == TR_CK_KIND_BOOL && !st->b) {
+                gore_puff_step(obj);
+                continue;
+            }
+        }
         if (!gore_update_plain(type))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Gore.Update type=%d Gore.cs 299",
@@ -4075,6 +4994,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             ck_set_bool(obj, "active", 0);
             continue;
         }
+    reset_gore:
         /* new Gore(): Gore.cs 16-29, Gore.TML.cs. */
         ck_set_vec2(obj, "position", 0.0f, 0.0f);
         ck_set_vec2(obj, "velocity", 0.0f, 0.0f);

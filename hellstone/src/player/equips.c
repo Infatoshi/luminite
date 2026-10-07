@@ -2659,8 +2659,12 @@ static int apply_armor_sound_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int find_buff_index(const tr_tick_player_t *p, int32_t type)
 {
     int32_t i;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] == type)
+    /* Player.FindBuffIndex Player.cs:3690. */
+    if (type >= 0 && type < (int32_t)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0]))
+        && p->buff_immune[type])
+        return -1;
+    for (i = 0; i < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); i++) {
+        if (p->buff_time[i] >= 1 && p->buff_type[i] == type)
             return (int)i;
     }
     return -1;
@@ -2688,6 +2692,62 @@ static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
     rh = sim->world.screen_height + num * 2;
     return rect_intersects(tr_f32_to_i32(x), tr_f32_to_i32(y), 10, 10,
                            rx, ry, rw, rh);
+}
+
+static int eyebrella_rain(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+{
+    /* DoEyebrellaRainEffect Player.cs:11858-11866 after Main.rand.Next(4)
+     * == 0. Main.rain is not in the schema; Rain.NewRainForced (Rain.cs:121)
+     * is taken to find a free slot (750 drops rarely fill up). */
+    const tr_world_t *w = &sim->ck->world;
+    float mount_offset = 0.0f;
+    float vx;
+    float vy;
+    int32_t tx;
+    int32_t ty;
+    size_t id;
+    int solid3;
+
+    if (p->mount.active) {
+        if (!tr_mount_supported(p->mount.type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED HeightOffsetHitboxCenter mount type %d Player.cs:2241",
+                                    (int)p->mount.type);
+        mount_offset = (float)tr_mount_player_offset_hitbox(p);
+    } else if (p->portable_stool_info.is_in_use) {
+        mount_offset = (float)(p->portable_stool_info.height_boost
+                               - p->portable_stool_info.visual_y_offset);
+    }
+    /* MountedCenter - (0, height * 0.5) + ((NextFloat - 0.5) * (width + 18), -30). */
+    vx = p->position.x + (float)(p->width / 2);
+    vy = p->position.y + 21.0f + mount_offset;
+    vy -= (float)p->height * 0.5f;
+    vx += (-0.5f + (float)tr_rng_next_double(&sim->main_rand, 11858u))
+        * (float)(p->width + 18);
+    vy += -30.0f;
+    tx = (int32_t)(vx / 16.0f);
+    ty = (int32_t)(vy / 16.0f);
+    /* WorldGen.InWorld(x, y) fluff 0. */
+    if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x || ty >= sim->world.max_tiles_y)
+        return TR_TICK_OK;
+    if (!w->state || tx >= w->width || ty >= w->height)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "eyebrella tile %d,%d", (int)tx, (int)ty);
+    id = tr_tile_id(w, tx, ty);
+    /* WorldGen.SolidTile3 WorldGen.cs:52120. */
+    solid3 = 0;
+    if ((w->state[id].bits & TR_STATE_ACTIVE) && !(w->state[id].bits & TR_STATE_ACTUATED)) {
+        uint16_t t = w->tile_type[id];
+        if (t < 699 && sim->world.tile_solid[t])
+            solid3 = !sim->world.tile_solid_top[t];
+    }
+    if (solid3 || (w->liquid && w->liquid[id].amount > 0))
+        return TR_TICK_OK;
+    /* Rain.NewRainForced Rain.cs:121-150: scale roll, then the type roll for
+     * vanilla water styles (Main.maxLiquidTypes 15). */
+    (void)tr_rng_next_range(&sim->main_rand, -20, 21, 138u);
+    if (sim->world.water_style < 15)
+        (void)tr_rng_next_max(&sim->main_rand, 3, 149u);
+    return TR_TICK_OK;
 }
 
 int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
@@ -2905,10 +2965,11 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         if (t0 == 5101 || t10 == 5101) {
             /* DoEyebrellaRainEffect Player.cs:11854. dedServ returns
              * before Main.rand. */
-            if (!(sim->world.net_mode == 2 || sim->world.ded_serv)) {
-                if (tr_rng_next_max(&sim->main_rand, 4, 11856u) != 0) {
-                    /* presentation rain spawn stays skipped. */
-                }
+            if (!(sim->world.net_mode == 2 || sim->world.ded_serv)
+                && tr_rng_next_max(&sim->main_rand, 4, 11856u) == 0) {
+                int rc_rain = eyebrella_rain(sim, p);
+                if (rc_rain != TR_TICK_OK)
+                    return rc_rain;
             }
             p->eyebrella_cloud = 1;
         }

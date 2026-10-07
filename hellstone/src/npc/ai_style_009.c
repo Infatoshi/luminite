@@ -3,6 +3,7 @@
  * Fixtures reach type 25 (Burning Sphere) and type 112 (Vile Spit).
  * Other registered types fail closed at the first unreached branch. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -419,6 +420,10 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->life -= npc->life;
     }
     if (npc->type == 112 || npc->type == 666) {
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "NPC.cs 69284");
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = hit_effect_type112(sim);
         if (rc != TR_TICK_OK)
             return rc;
@@ -491,6 +496,10 @@ static int style9_type112_ai(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x += npc->velocity.x;
         npc->position.y += npc->velocity.y;
         /* PlaySound is presentation; skipped under dedServ. NPC.cs 14263. */
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "NPC.cs 14264");
+        if (rc != TR_TICK_OK)
+            return rc;
         for (num122 = 0; num122 < 20; num122++) {
             rc = dust_mul_velocity(sim, 1.3f);
             if (rc != TR_TICK_OK)
@@ -562,10 +571,49 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             continue;
         }
         if (npc->type == 33) {
+            /* Water Sphere trail. NPC.cs 14313-14336 (critters lane). */
+            int num129;
+            for (num129 = 0; num129 < 3 && rc == TR_TICK_OK; num129++) {
+                float num130 = npc->velocity.x / 3.0f * (float)num126;
+                float num131 = npc->velocity.y / 3.0f * (float)num126;
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x + 2.0f, npc->position.y + 2.0f,
+                                     npc->width - 4, npc->height - 4, 172, 0.0f, 0.0f,
+                                     100, 0, 0, 0, 0, 1.2f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.5f,
+                                                  npc->velocity.y * 0.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_position(sim, ds, -num130, -num131);
+            }
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 5, 14329u) == 0) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x + 2.0f, npc->position.y + 2.0f,
+                                     npc->width - 4, npc->height - 4, 172, 0.0f, 0.0f,
+                                     100, 0, 0, 0, 0, 0.6f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.5f,
+                                                  npc->velocity.y * 0.5f);
+            }
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+            continue;
+        }
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "AI_009 dust NPC.cs 14300");
+        if (rc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_009 type 33 dust NPC.cs 14313");
+            return rc;
         }
         if (npc->type == 112 || npc->type == 666) {
             rc = dust_mul_velocity(sim, 0.3f);
@@ -641,10 +689,13 @@ int tr_npc_find_frame_style9(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;

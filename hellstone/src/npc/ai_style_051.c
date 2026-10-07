@@ -127,10 +127,9 @@ static int style51_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
 
 static int attack_damage_scaled(const tr_tick_npc_t *npc, float normal)
 {
-    /* NPC.GetAttackDamage_ScaledByStrength. NPC.cs 1168.
-     * Main.GameModeInfo is an empty schema layout after restore, so
-     * EnemyDamageMultiplier is 0. */
-    return tr_f32_to_i32(normal * 0.0f * npc->strength_multiplier);
+    /* NPC.GetAttackDamage_ScaledByStrength. NPC.cs 1168. Classic worlds
+     * run NormalMode (EnemyDamageMultiplier 1; oracle patch 0081). */
+    return tr_f32_to_i32(normal * 1.0f * npc->strength_multiplier);
 }
 
 static int attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,
@@ -487,10 +486,12 @@ int tr_npc_find_frame_style51(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style51_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

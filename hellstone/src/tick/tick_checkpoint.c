@@ -3391,6 +3391,27 @@ static int collections_field_always_repack(int32_t f)
     return strcmp(n, "Main.dust") == 0 || strcmp(n, "Main.gore") == 0;
 }
 
+static int collections_field_repack(const tr_tick_checkpoint_t *ck, int32_t f)
+{
+    if (collections_field_always_repack(f))
+        return 1;
+    return f >= 0 && f < 64 && ((ck->col_sticky_repack >> f) & 1u) != 0;
+}
+
+void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
+{
+    int32_t f;
+    if (!ck || !name)
+        return;
+    for (f = 0; f < ck->col_nfields && f < 64; f++) {
+        const char *n = tr_tick_packed_name(3, f);
+        if (n && strcmp(n, name) == 0) {
+            ck->col_sticky_repack |= (uint64_t)1u << f;
+            return;
+        }
+    }
+}
+
 /* pre(ud, f, slot, &n): bytes encode_value would write for collections
  * field f (slot -1: the whole field) or pool slot, already encoded by the
  * caller; NULL to encode here. */
@@ -3591,7 +3612,7 @@ static int collections_splice_dirty(ck_ctx *ctx, tr_tick_checkpoint_t *ck, col_p
             bout_t enc;
             const uint8_t *pb;
             size_t pn = 0;
-            if (!collections_field_always_repack(f))
+            if (!collections_field_repack(ck, f))
                 continue;
             if (f >= sec->field_count)
                 return fail(ctx, TR_CK_ERR_SCHEMA, "collections field missing");
@@ -4889,9 +4910,9 @@ static int sl_col_table(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, int32
 }
 
 /* SL_U_COLP: the head (when u->head) and slots [s0, s1) through the
- * slot table. Chest and sign bytes never change after load (only dust
- * and gore are repacked, collections_field_always_repack), so after the
- * first capture their keys are skipped unread. */
+ * slot table. Chest and sign bytes change only when repacked (dust and
+ * gore always, others once tr_tick_collections_touch marks them), so
+ * after the first capture other fields' keys are skipped unread. */
 static int sl_colp(sl_ctx *c)
 {
     tr_tick_statelog_t *log = c->log;
@@ -4903,7 +4924,7 @@ static int sl_colp(sl_ctx *c)
     const uint8_t *p = ck->pack_retain + ck->col_payload_off[f];
     const size_t *off = log->col_off[f];
     int32_t s;
-    if (!log->first && !collections_field_always_repack(f)) {
+    if (!log->first && !collections_field_repack(ck, f)) {
         c->ki += u->nk;
         return 0;
     }
@@ -4951,7 +4972,10 @@ static int sl_collections_field(sl_ctx *c, int32_t f)
         memset(ck->log_slot_touched[f], 0, (size_t)(ns > 0 ? ns : 1));
         return 0;
     }
-    return sl_visit(c, "co", name, nlen, -1, 0, log->first ? payload : NULL, plen);
+    /* Non-pool collections fields (TileEntity.*) change only when sim code
+     * marks them for repack (tr_tick_collections_touch). */
+    return sl_visit(c, "co", name, nlen, -1, 0,
+                    (log->first || collections_field_repack(ck, f)) ? payload : NULL, plen);
 }
 
 /* Tile chunks [i0, i1). */
@@ -5666,7 +5690,7 @@ int tr_tick_statelog_prepare(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
         int32_t n;
         int32_t s;
         if (pool == PACK_POOL_NONE) {
-            if (collections_field_always_repack(f) && f < sec->field_count) {
+            if (collections_field_repack(ck, f) && f < sec->field_count) {
                 if (sl_plan_pre(log, f, -1, &sec->fields[f].value) != 0)
                     goto plain;
                 if (f < 16)
@@ -5920,7 +5944,7 @@ int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
         for (f = 0; f < ck->col_nfields && f < 16; f++) {
             const char *name = tr_tick_packed_name(3, f);
             if (ck->col_pool[f] == PACK_POOL_NONE && name && sl_is_pool(name, strlen(name))
-                && collections_field_always_repack(f)
+                && collections_field_repack(ck, f)
                 && sl_col_table(log, ck, f, err, err_cap) != 0)
                 return -1;
         }

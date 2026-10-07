@@ -509,12 +509,11 @@ int tr_npc_ai_style_039(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
         npc->defense = npc->def_defense;
         npc->damage = npc->def_damage;
-        /* Main.GameModeInfo is an empty schema layout, so restore leaves the
-         * default struct (KnockbackToEnemiesMultiplier = 0). NPC.cs 20546-20551. */
+        /* NormalMode KnockbackToEnemiesMultiplier is 1. NPC.cs 20546-20551. */
         if (type >= 496 && type <= 497)
-            npc->knock_back_resist = 0.75f * 0.0f;
+            npc->knock_back_resist = 0.75f * 1.0f;
         else
-            npc->knock_back_resist = 0.3f * 0.0f;
+            npc->knock_back_resist = 0.3f * 1.0f;
 
         npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 400.0f) {
@@ -704,10 +703,12 @@ int tr_npc_find_frame_style39(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 417) {
@@ -717,12 +718,46 @@ int tr_npc_find_frame_style39(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented FindFrame type 417 NPC.cs 53335");
     }
     if (type == 496 || type == 497) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame type 496/497 NPC.cs 53194");
-    }
-    if (type != 153 && type != 154) {
+        /* VanillaFindFrame case 496/497 NPC.cs 53194-53233; the aiStyle 39
+         * overlay below then runs on top of it (58639). */
+        if (npc->ai[0] == 0.0f) {
+            npc->rotation = 0.0f;
+            if (npc->velocity.y == 0.0f)
+                npc->sprite_direction = npc->direction;
+            else if (npc->velocity.y < 0.0f)
+                npc->frame_counter = 0.0;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.1f);
+            if (npc->frame_counter < 6.0)
+                npc->frame.y = 0;
+            else if (npc->frame_counter < 12.0)
+                npc->frame.y = num;
+            else if (npc->frame_counter < 18.0)
+                npc->frame.y = num * 2;
+            else if (npc->frame_counter < 24.0)
+                npc->frame.y = num * 3;
+            else
+                npc->frame_counter = 0.0;
+        } else if (npc->ai[0] == 1.0f) {
+            npc->frame_counter = 0.0;
+            if (npc->ai[1] < 10.0f)
+                npc->frame.y = num * 4;
+            else if (npc->ai[1] < 20.0f)
+                npc->frame.y = num * 5;
+            else
+                npc->frame.y = num * 6;
+        } else if (npc->ai[0] == 5.0f) {
+            npc->frame_counter = 0.0;
+            if (npc->ai[1] < 10.0f)
+                npc->frame.y = num * 10;
+            else if (npc->ai[1] < 20.0f)
+                npc->frame.y = num * 11;
+            else
+                npc->frame.y = num * 3;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 7;
+        }
+    } else if (type != 153 && type != 154) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
