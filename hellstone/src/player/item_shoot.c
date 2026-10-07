@@ -667,6 +667,7 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
     case 39:
     case 42:
     case 65:

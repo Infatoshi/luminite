@@ -236,7 +236,8 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Queen Bee stinger 719. NPC.cs 21705 (critters lane). */
     /* Deerclops ice spike 961 (AI_157). NPC.cs 32816 (critters lane). */
     /* Deerclops shadow hand 965 (AI_187). NPC.cs 32638 (critters lane). */
-    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965)
+    /* Deerclops rubble 962 (AI_001). NPC.cs 32706 (critters lane). */
+    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
@@ -584,12 +585,19 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                                     "unimplemented golf ball cap Projectile.cs 9250");
     }
     if (owner == sim->world.my_player) {
-        if (type == 28 || type == 516 || type == 519 || type == 29 || type == 470
-            || type == 637 || type == 30 || type == 517 || type == 37
-            || type == 773 || type == 75 || type == 133 || type == 136
-            || type == 139)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile timeLeft Projectile.cs 9268");
+        /* Explosive fuses. Projectile.cs 9268-9334 (critters lane). */
+        static const int32_t k_fuse[][2] = {
+            {28, 180}, {516, 180}, {519, 180}, {29, 300}, {470, 300}, {637, 300},
+            {30, 180}, {517, 180}, {37, 180}, {773, 180}, {75, 180}, {133, 180},
+            {136, 180}, {139, 180}, {142, 180}, {397, 180}, {419, 600}, {420, 600},
+            {421, 600}, {422, 600}, {588, 180}, {779, 60}, {783, 60}, {443, 300},
+            {681, 600}, {684, 60}, {706, 120}
+        };
+        size_t fi;
+        for (fi = 0; fi < sizeof(k_fuse) / sizeof(k_fuse[0]); fi++) {
+            if (k_fuse[fi][0] == type)
+                proj->time_left = k_fuse[fi][1];
+        }
         if (type == 680 && owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP
             && sim->players[owner].set_squire_t2)
             proj->penetrate = 7;

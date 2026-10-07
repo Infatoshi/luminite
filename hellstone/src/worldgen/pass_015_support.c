@@ -2185,8 +2185,27 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                 return TR_WG15_OK;
             }
         }
-        if (is_boulder(type) && !sim->gen)
-            return TR_WG_ERR_UNIMPLEMENTED;
+        if (is_boulder(type) && !sim->gen) {
+            /* CheckBoulderChest. WorldGen.cs 34033-34049 (critters lane). */
+            int32_t num = (int32_t)w->state[id].frame_x / 18 * -1;
+            int32_t num2 = (int32_t)w->state[id].frame_y;
+            int32_t ay;
+            if (num < -1)
+                num += 2;
+            num += x;
+            while (num2 >= 36)
+                num2 -= 36;
+            num2 = y - num2 / 18;
+            ay = num2 - 1;
+            *src = 0;
+            if (num >= 0 && num + 1 < w->width && ay >= 0 && ay < w->height) {
+                size_t a = tr_tile_id(w, num, ay);
+                size_t b = tr_tile_id(w, num + 1, ay);
+                if (is_container((int32_t)w->tile_type[a]) || is_container((int32_t)w->tile_type[b]))
+                    *src = 1;
+            }
+            return TR_WG15_OK;
+        }
         if (type == 10 && is_locked_door_tile(w, id)) {
             *src = 1;
             return TR_WG15_OK;
