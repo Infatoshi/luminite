@@ -193,6 +193,9 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 908 || type == 971 || type == 975 || type == 977
         || type == 978)
         return 1;
+    /* Player.QuickGrapple hooks (AI_007). Player.cs 4602-4610 (player-full). */
+    if (tr_projectile_style7_supported_type(type))
+        return 1;
     /* Player.DashMovement solar hit. Player.cs 17886. Type 608 SolarWhipSwordExplosion. */
     if (type == 608)
         return 1;

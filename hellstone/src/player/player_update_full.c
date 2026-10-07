@@ -110,6 +110,210 @@ static tr_ck_value_t *ck_player(tr_tick_sim_t *sim, int32_t slot)
     return &sim->ck->players.objects[slot];
 }
 
+/* Player._blackListedTileCoordsForGrappling (HashSet<Point>, insertion
+ * order). Only myPlayer grapples here; the items live in the checkpoint
+ * player object. */
+enum { BL_CAP = 90 };
+static tr_ck_value_t s_bl_items[BL_CAP];
+
+static tr_ck_value_t *grapple_blacklist(tr_tick_sim_t *sim, int32_t who)
+{
+    tr_ck_value_t *pl = ck_player(sim, who);
+    tr_ck_value_t *h = pl ? ck_field(pl, "_blackListedTileCoordsForGrappling") : NULL;
+    if (!h || (h->kind != TR_CK_KIND_HASHSET && h->kind != TR_CK_KIND_LIST))
+        return NULL;
+    return h;
+}
+
+void tr_player_grapple_blacklist_clear(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.ClearGrapplingBlacklist Player.cs:4342. */
+    tr_ck_value_t *h = grapple_blacklist(sim, p->who_am_i);
+    if (h) {
+        h->n = 0;
+        if (h->u.seq.lengths)
+            h->u.seq.lengths[0] = 0;
+    }
+    p->black_listed_tile_coords_for_grappling = 0;
+}
+
+int tr_player_grapple_blacklisted(tr_tick_sim_t *sim, int32_t who, int32_t x, int32_t y)
+{
+    /* Player.IsBlacklistedForGrappling Player.cs:4347. */
+    tr_ck_value_t *h = grapple_blacklist(sim, who);
+    int32_t i;
+    if (!h)
+        return 0;
+    for (i = 0; i < h->n; i++)
+        if (h->u.seq.items[i].u.point.x == x && h->u.seq.items[i].u.point.y == y)
+            return 1;
+    return 0;
+}
+
+static int solid_tile_ij(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile WorldGen.cs:51917 (out of range -> false). */
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint32_t b;
+    uint16_t t;
+    if (x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    id = tr_tile_id(w, x, y);
+    b = w->state[id].bits;
+    t = w->tile_type[id];
+    return (b & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+        && !sim->world.tile_solid_top[t] && !(b & TR_STATE_HALF_BLOCK)
+        && !(b & TR_STATE_SLOPE_MASK) && !(b & TR_STATE_ACTUATED);
+}
+
+static int update_blacklist_for_grappling(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.UpdateBlacklistedTilesForGrappling Player.cs:4349. */
+    tr_ck_value_t *h = grapple_blacklist(sim, p->who_am_i);
+    int32_t i;
+    int32_t n = 0;
+    if (!h)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "_blackListedTileCoordsForGrappling missing");
+    for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+        int32_t px;
+        int32_t py;
+        int32_t j;
+        int32_t k;
+        if (!q->active || q->owner != p->who_am_i || q->ai_style != 7 || q->ai[0] != 2.0f)
+            continue;
+        /* Center.ToTileCoordinates. */
+        px = (int32_t)((q->position.x + (float)(q->width / 2)) / 16.0f);
+        py = (int32_t)((q->position.y + (float)(q->height / 2)) / 16.0f);
+        for (j = -1; j <= 1; j++) {
+            for (k = -1; k <= 1; k++) {
+                int32_t e;
+                int dup = 0;
+                if (solid_tile_ij(sim, px + j, py + k))
+                    continue;
+                for (e = 0; e < n; e++)
+                    if (s_bl_items[e].u.point.x == px + j && s_bl_items[e].u.point.y == py + k)
+                        dup = 1;
+                if (dup)
+                    continue;
+                if (n >= BL_CAP)
+                    return fail_line(sim, "grappling blacklist overflow");
+                memset(&s_bl_items[n], 0, sizeof(s_bl_items[n]));
+                s_bl_items[n].kind = TR_CK_KIND_POINT;
+                s_bl_items[n].u.point.x = px + j;
+                s_bl_items[n].u.point.y = py + k;
+                n++;
+            }
+        }
+    }
+    h->n = n;
+    h->u.seq.items = n ? s_bl_items : NULL;
+    if (h->u.seq.lengths)
+        h->u.seq.lengths[0] = n;
+    p->black_listed_tile_coords_for_grappling = n;
+    return TR_TICK_OK;
+}
+
+/* Player.QuickGrapple Player.cs:4378 (QuickGrapple_GetItemToUse 4602,
+ * UpdateBlacklistedTilesForGrappling 4349). PlayerInput
+ * .GrappleAndInteractAreShared is false on keyboard input. */
+static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    tr_ck_value_t *pl;
+    const tr_tick_item_t *item = NULL;
+    int32_t shoot;
+    int32_t i;
+    int can_use = 0;
+    int rc;
+    float vx;
+    float vy;
+    float cx;
+    float cy;
+    float num21;
+    float num22;
+    float num23;
+    int32_t slot = -1;
+
+    if (p->frozen || p->tongued || p->webbed || p->stoned || p->dead)
+        return TR_TICK_OK;
+    if (p->no_items)
+        return TR_TICK_OK;
+    if (p->mount.active)
+        return fail_line(sim, "QuickGrapple mount.Dismount Player.cs:4398");
+    /* miscEquips[4] first. */
+    pl = ck_player(sim, p->who_am_i);
+    {
+        tr_ck_value_t *me = pl ? ck_field(pl, "miscEquips") : NULL;
+        if (me && me->kind == TR_CK_KIND_ARRAY && me->n > 4) {
+            tr_ck_value_t *h = ck_field(&me->u.seq.items[4], "shoot");
+            if (h && h->kind == TR_CK_KIND_I32 && h->u.i32 > 0 && h->u.i32 < 1022
+                && sim->world.proj_hook[h->u.i32])
+                return fail_line(sim, "QuickGrapple miscEquips[4] hook Player.cs:4605");
+        }
+    }
+    for (i = 0; i < 58 && i < (int32_t)(sizeof(p->inventory) / sizeof(p->inventory[0])); i++) {
+        int32_t sh = p->inventory[i].shoot;
+        if (sh >= 0 && sh < 1022 && sim->world.proj_hook[sh]) {
+            item = &p->inventory[i];
+            break;
+        }
+    }
+    if (!item)
+        return TR_TICK_OK;
+    rc = tr_player_item_check_can_use(sim, p, item, &can_use);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!can_use)
+        return TR_TICK_OK;
+    shoot = item->shoot;
+    if (shoot == 73 || shoot == 165 || shoot == 372 || shoot == 652 || shoot == 256
+        || item->type == 3572)
+        return fail_line(sim, "QuickGrapple multi-hook item Player.cs:4415");
+    for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+        const tr_tick_projectile_t *q = &sim->projectiles[i];
+        if (q->active && q->owner == sim->world.my_player && q->type == shoot && q->ai[0] != 2.0f)
+            return TR_TICK_OK;
+    }
+    rc = update_blacklist_for_grappling(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode == 1)
+        return fail_line(sim, "QuickGrapple netMode 1 Player.cs:4470");
+    if (shoot >= 0 && shoot < 1022 && tr_proj_sets_single_grapple_hook(shoot)) {
+        p->grappling[0] = -1;
+        p->grap_count = 0;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type >= 0 && q->type < 1022
+                && tr_proj_sets_single_grapple_hook(q->type)) {
+                rc = tr_projectile_kill(sim, q);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    cx = p->position.x + (float)p->width * 0.5f;
+    cy = p->position.y + (float)p->height * 0.5f;
+    num21 = (float)sim->world.mouse_x + sim->world.screen_position.x - cx;
+    num22 = (float)sim->world.mouse_y + sim->world.screen_position.y - cy;
+    if (p->grav_dir == -1.0f)
+        num22 = sim->world.screen_position.y + (float)sim->world.screen_height
+            - (float)sim->world.mouse_y - cy;
+    num23 = (float)sqrt((double)(num21 * num21 + num22 * num22));
+    if ((isnan(num21) && isnan(num22)) || (num21 == 0.0f && num22 == 0.0f)) {
+        num21 = (float)p->direction;
+        num22 = 0.0f;
+        num23 = item->shoot_speed;
+    } else {
+        num23 = item->shoot_speed / num23;
+    }
+    vx = num21 * num23;
+    vy = num22 * num23;
+    return tr_projectile_new(sim, cx, cy, vx, vy, shoot, item->damage, item->knock_back,
+                             p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+}
+
 static int dust_rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
                                 int32_t bx, int32_t by, int32_t bw, int32_t bh)
 {
@@ -1943,7 +2147,40 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->body_frame_counter = 0.0;
         p->body_frame.y = bh * tr_mount_body_frame(p);
     } else if (p->grappling[0] >= 0) {
-        return fail_line(sim, "PlayerFrame grappling Player.cs:30113");
+        /* Player.cs 30141-30169. */
+        float vx0 = p->position.x + (float)p->width * 0.5f;
+        float vy0 = p->position.y + (float)p->height * 0.5f;
+        float num21 = 0.0f;
+        float num22 = 0.0f;
+        int32_t m;
+        p->sand_storm_logic_enabled = 0; /* sandStorm = false Player.cs:726 */
+        rc = cancel_all_jump_visual_effects(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (m = 0; m < p->grap_count; m++) {
+            int32_t gi = p->grappling[m];
+            const tr_tick_projectile_t *g;
+            if (gi < 0 || gi >= sim->projectile_count || gi >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "grappling[%d] = %d", (int)m, (int)gi);
+            g = &sim->projectiles[gi];
+            num21 += g->position.x + (float)(g->width / 2);
+            num22 += g->position.y + (float)(g->height / 2);
+        }
+        num21 /= (float)p->grap_count;
+        num22 /= (float)p->grap_count;
+        num21 -= vx0;
+        num22 -= vy0;
+        if (num22 < 0.0f && fabsf(num22) > fabsf(num21)) {
+            p->body_frame.y = bh * 2;
+            if (p->grav_dir == -1.0f)
+                p->body_frame.y = bh * 4;
+        } else if (num22 > 0.0f && fabsf(num22) > fabsf(num21)) {
+            p->body_frame.y = bh * 4;
+            if (p->grav_dir == -1.0f)
+                p->body_frame.y = bh * 2;
+        } else {
+            p->body_frame.y = bh * 3;
+        }
     } else if (p->wet && p->can_float_in_water && !p->control_down) {
         p->body_frame.y = bh * 10;
     } else if (p->swim_time > 0) {
@@ -3148,8 +3385,11 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         if (rc != TR_TICK_OK)
             return rc;
         if (p->control_hook) {
-            if (p->release_hook)
-                return fail_line(sim, "QuickGrapple Player.cs:22838");
+            if (p->release_hook) {
+                rc = quick_grapple(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             p->release_hook = 0;
         } else {
             p->release_hook = 1;
