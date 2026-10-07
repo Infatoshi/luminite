@@ -1304,7 +1304,8 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
         if (rl < 0) return UNIMP(sim, 62915, "RollLuck luck!=0");
         return spawn_at(sim, num, num2, rl == 0 ? 593 : 230);
     }
-    if (!sim->world.day_time && sim->world.num_clouds <= 55 && sim->starfall_boost > 3.0f
+    if (!sim->world.day_time && sim->world.num_clouds <= 55
+        && sim->client.cloud_bg_active == 0.f && sim->starfall_boost > 3.0f
         && flag33)
         return UNIMP(sim, 62925, "starfall critter arm reads Main.cloudBGActive (not bound)");
     if (!flag && !sim->world.day_time
