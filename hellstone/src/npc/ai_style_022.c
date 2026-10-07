@@ -233,15 +233,42 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->ai[2] = 0.0f;
 
     if (type == 316) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_022 type 316 distance NPC.cs 16834");
+        /* Ghost loses a dead or far target. NPC.cs 16834-16841. */
+        int k;
+
+        for (k = 0; k < 2; k++) {
+            float dx;
+            float dy;
+
+            pl = player_at(sim, npc->target);
+            dx = npc->position.x + (float)(npc->width / 2)
+                - (pl->position.x + (float)(pl->width / 2));
+            dy = npc->position.y + (float)(npc->height / 2)
+                - (pl->position.y + (float)(pl->height / 2));
+            if (!pl->dead && sqrtf(dx * dx + dy * dy) <= 3000.0f)
+                break;
+            if (k == 0) {
+                rc = tr_npc_target_closest(sim, npc, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                continue;
+            }
+            /* EncourageDespawn(10). NPC.cs 1439-1445. */
+            if (npc->time_left > 10)
+                npc->time_left = 10;
+            npc->despawn_encouraged = 1;
+            flag16 = 1;
+            flag17 = 1;
+        }
     }
 
     if (flag17) {
         /* NPC.cs 16843-16847. Next(-1, 2) when velocity.X == 0. */
         if (npc->velocity.x == 0.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_022 flag17 Next(-1,2) NPC.cs 16845");
+            /* NPC.cs 16845-16846. */
+            npc->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -1, 2,
+                                                       16845u) * 1.5f;
+            npc->net_update = 1;
         }
     } else if (npc->ai[2] >= 0.0f) {
         num298 = 16;

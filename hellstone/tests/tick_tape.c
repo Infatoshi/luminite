@@ -43,6 +43,25 @@ typedef struct {
     int render_nticks;
     int scene_cache_off;
     double budget_s;
+    /* statelog = <abs dir>: per-tick state log (tick_checkpoint.h). */
+    char statelog_dir[TR_TICK_TAPE_PATH];
+    /* keep_going = 1: a rand or digest mismatch is logged and the tape
+     * continues; the exit status still fails. */
+    int keep_going;
+    /* player_update = full: do not pin the Player.Update abort (the
+     * oracle's player_update = full tapes). */
+    int full_update;
+    /* rng_trace = 1 (needs statelog): every Main.rand call with its C#
+     * source line site, to <statelog>/rng.zst. */
+    int rng_trace;
+    /* abort_pins = all: apply the aimed-tape pins (interact list null,
+     * releaseUseItem true) on every abort tape. Oracle runs recorded with
+     * strip patch 0078 (out/cs/statelog-dev/oracle.sh) pin all tapes; the
+     * older idle e0 gold tapes did not. */
+    int abort_pins_all;
+    /* statelog_threads = N (default 16): state log encoder threads; the
+     * log is the same for any N. */
+    int statelog_threads;
 } tape_cfg;
 
 typedef struct {
@@ -65,6 +84,7 @@ typedef struct {
 static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
+    c->statelog_threads = 16;
 }
 
 /* bench = 2: user-space instructions retired by the tick loop, a
@@ -285,6 +305,46 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
             return fail_cfg(err, "ticks too large", value);
         c->ticks = (int32_t)v;
         c->have_ticks = 1;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "statelog") == 0) {
+        if (value[0] != '/')
+            return fail_cfg(err, "statelog must be absolute", value);
+        if (strlen(value) >= sizeof(c->statelog_dir))
+            return fail_cfg(err, "statelog too long", value);
+        memcpy(c->statelog_dir, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "rng_trace") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "rng_trace must be 0 or 1", value);
+        c->rng_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "statelog_threads") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 1 || v > 256)
+            return fail_cfg(err, "statelog_threads must be 1..256", value);
+        c->statelog_threads = (int)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "abort_pins") == 0) {
+        if (strcmp(value, "aimed") != 0 && strcmp(value, "all") != 0)
+            return fail_cfg(err, "abort_pins must be aimed or all", value);
+        c->abort_pins_all = strcmp(value, "all") == 0;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "keep_going") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "keep_going must be 0 or 1", value);
+        c->keep_going = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "player_update") == 0) {
+        if (strcmp(value, "abort") != 0 && strcmp(value, "full") != 0)
+            return fail_cfg(err, "player_update must be abort or full", value);
+        c->full_update = strcmp(value, "full") == 0;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "dump_tick") == 0) {
@@ -1447,6 +1507,74 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
     return 0;
 }
 
+static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
+{
+    static const char *const names[8] = {
+        "left", "right", "up", "down", "jump", "use", "interact", "grapple"
+    };
+    const uint8_t keys[8] = {
+        a->left, a->right, a->up, a->down, a->jump, a->use, a->interact, a->grapple
+    };
+    size_t o = 0;
+    int i;
+    out[0] = 0;
+    for (i = 0; i < 8; i++) {
+        if (keys[i])
+            o += (size_t)snprintf(out + o, cap - o, "%s%s", o ? "+" : "", names[i]);
+    }
+    for (i = 0; i < 10; i++) {
+        if (a->hotbar[i])
+            o += (size_t)snprintf(out + o, cap - o, "%shotbar%d", o ? "+" : "", i + 1);
+    }
+    snprintf(out + o, cap - o, " mouse %d,%d%s%s item %d", (int)a->mouse_x, (int)a->mouse_y,
+             a->mouse_left ? " L" : "", a->mouse_right ? " R" : "", (int)a->selected_item);
+}
+
+static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
+{
+    return a->left == b->left && a->right == b->right && a->up == b->up && a->down == b->down
+        && a->jump == b->jump && a->use == b->use && a->interact == b->interact
+        && a->grapple == b->grapple && a->mouse_left == b->mouse_left
+        && a->mouse_right == b->mouse_right && a->mouse_x == b->mouse_x
+        && a->mouse_y == b->mouse_y && a->selected_item == b->selected_item
+        && memcmp(a->hotbar, b->hotbar, sizeof(a->hotbar)) == 0;
+}
+
+/* Seconds tick_tape spent in store and prepare for the state log
+ * (statelog.json store_ms and prepare_ms; capture is encode_ms). */
+static double g_slog_store_s;
+static double g_slog_prepare_s;
+
+/* Store the sim into ck, splice collections, append one state-log tick. */
+static int statelog_tick(tr_tick_statelog_t *log, tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck,
+                         tr_ck_arena_t *arena, int32_t tick, int64_t draws)
+{
+    char err[512];
+    double t0 = wall_seconds();
+    double t1;
+    int rc = tr_tick_sim_store(sim, ck);
+    t1 = wall_seconds();
+    g_slog_store_s += t1 - t0;
+    if (rc != TR_TICK_OK) {
+        fprintf(stderr, "FAIL tick=%d statelog store rc=%d %s\n", (int)tick, rc, sim->err);
+        return -1;
+    }
+    err[0] = 0;
+    rc = tr_tick_statelog_prepare(log, ck, arena, err, sizeof(err));
+    g_slog_prepare_s += wall_seconds() - t1;
+    if (rc != TR_CK_OK) {
+        fprintf(stderr, "FAIL tick=%d statelog digest rc=%d %s\n", (int)tick, rc, err);
+        return -1;
+    }
+    err[0] = 0;
+    if (tr_tick_statelog_capture(log, ck, tick, draws, tr_rng_state_digest(&sim->main_rand),
+                                 err, sizeof(err)) != 0) {
+        fprintf(stderr, "FAIL tick=%d statelog %s\n", (int)tick, err);
+        return -1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     tape_cfg cfg;
@@ -1459,11 +1587,16 @@ int main(int argc, char **argv)
     char err[512];
     char json_path[TR_TICK_TAPE_PATH];
     int32_t run_ticks;
-    int32_t t;
+    int32_t t = 0;
     int rc;
     double t0;
     double elapsed;
     uint64_t draws_before;
+    uint64_t draws_origin = 0;
+    tr_tick_statelog_t *slog = NULL;
+    FILE *rng_out = NULL;
+    int mismatches = 0;
+    char note[9216];
     int32_t slot;
     double sim_s = 0.0;
     double load_s = 0.0;
@@ -1585,7 +1718,31 @@ int main(int argc, char **argv)
                 break;
             }
         }
-        if (aimed) {
+        if (cfg.full_update) {
+            /* LuminiteTickTape.PinTickIdentity with player_update = full:
+             * releaseUseItem true, the interact list kept, no abort. */
+            int32_t pi;
+            int32_t fi;
+            sim->player_update_full = 1;
+            for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++)
+                sim->players[pi].release_use_item = 1;
+            /* The oracle's full mode turns off Main.ignoreErrors (an
+             * exception stops the tape) and Main.showItemText (pickup
+             * popup text needs fonts). */
+            sim->world.ignore_errors = 0;
+            sim->world.show_item_text = 0;
+            for (pi = 0; pi < ck.players.count; pi++) {
+                tr_ck_value_t *obj = &ck.players.objects[pi];
+                if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+                    continue;
+                for (fi = 0; fi < obj->n; fi++) {
+                    if (obj->u.object.names[fi]
+                        && strcmp(obj->u.object.names[fi], "releaseUseItem") == 0
+                        && obj->u.object.fields[fi].kind == TR_CK_KIND_BOOL)
+                        obj->u.object.fields[fi].b = 1;
+                }
+            }
+        } else if (aimed || cfg.abort_pins_all) {
             int32_t pi;
             int32_t fi;
             sim->player_update_abort = 1;
@@ -1629,6 +1786,43 @@ int main(int argc, char **argv)
                          RENDER_W / 2, RENDER_H / 2) != 0)
             fprintf(stderr, "render tick0 failed\n");
         free(img);
+    }
+    if (cfg.statelog_dir[0]) {
+        if (cfg.workers > 1) {
+            fprintf(stderr, "statelog needs workers = 1\n");
+            goto fail;
+        }
+        err[0] = 0;
+        slog = tr_tick_statelog_open(cfg.statelog_dir, &ck, err, sizeof(err));
+        if (!slog) {
+            fprintf(stderr, "FAIL statelog open %s\n", err);
+            goto fail;
+        }
+        tr_tick_statelog_set_threads(slog, cfg.statelog_threads);
+        sim->par_for = tr_tick_statelog_par_for;
+        sim->par_ud = slog;
+        snprintf(note, sizeof(note), "input=%s tape=%s ticks=%d player_update=%s",
+                 meta.input, meta.action_tape, (int)run_ticks,
+                 cfg.full_update ? "full" : "abort");
+        tr_tick_statelog_text(slog, 0, "tape", note);
+        draws_origin = sim->main_rand.draw_count;
+        if (statelog_tick(slog, sim, &ck, &arena, 0, 0) != 0)
+            goto fail;
+        if (cfg.rng_trace) {
+            char cmd[TR_TICK_TAPE_PATH + 64];
+            snprintf(cmd, sizeof(cmd), "zstd -3 -q -f -o '%s/rng.zst'", cfg.statelog_dir);
+            rng_out = popen(cmd, "w");
+            if (!rng_out) {
+                fprintf(stderr, "FAIL rng_trace: could not start zstd\n");
+                goto fail;
+            }
+            sim->main_rand.verify = 1;
+            sim->main_rand.calls = sim->main_draws;
+            sim->main_rand.call_cap = TR_TICK_DRAW_CAP;
+        }
+    } else if (cfg.rng_trace) {
+        fprintf(stderr, "rng_trace needs statelog\n");
+        goto fail;
     }
     if (cfg.bench && cfg.workers > 1) {
         /* Workers block on a start pipe until all are forked, so their
@@ -1726,6 +1920,14 @@ worker:
         int32_t tick_number = t + 1;
 
         draws_before = sim->main_rand.draw_count;
+        if (rng_out) {
+            sim->main_rand.call_count = 0;
+            sim->main_rand.overflow = 0;
+        }
+        if (slog && (t == 0 || !same_action(&actions[t], &actions[t - 1]))) {
+            describe_action(&actions[t], note, sizeof(note));
+            tr_tick_statelog_text(slog, tick_number, "input", note);
+        }
         tick_t0 = wall_seconds();
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &actions[t]);
@@ -1739,6 +1941,8 @@ worker:
         if (rc == TR_TICK_ERR_UNIMPLEMENTED) {
             fprintf(stderr, "UNIMPLEMENTED tick=%d %s\n", (int)tick_number,
                     sim->err);
+            if (slog)
+                tr_tick_statelog_text(slog, tick_number, "unimplemented", sim->err);
             elapsed = wall_seconds() - t0;
             fprintf(stderr, "tape_stop tick=%d wall_s=%.4f\n", (int)tick_number,
                     elapsed);
@@ -1747,6 +1951,8 @@ worker:
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d phase-run rc=%d %s\n",
                     (int)tick_number, rc, sim->err);
+            if (slog)
+                tr_tick_statelog_text(slog, tick_number, "fail", sim->err);
             goto fail;
         }
         slot = sim->world.my_player;
@@ -1790,7 +1996,14 @@ worker:
                     (int)tick_number, (int)rec->tick);
             goto fail;
         }
-        if ((int64_t)draws != rec->rand_draws) {
+        if ((int64_t)draws != rec->rand_draws && cfg.keep_going) {
+            snprintf(note, sizeof(note), "rand_draws expected=%" PRId64 " actual=%" PRIu64,
+                     rec->rand_draws, draws);
+            fprintf(stderr, "MISMATCH tick=%d %s\n", (int)tick_number, note);
+            if (slog)
+                tr_tick_statelog_text(slog, tick_number, "mismatch", note);
+            mismatches++;
+        } else if ((int64_t)draws != rec->rand_draws) {
             uint64_t n;
             uint64_t i;
             uint64_t start;
@@ -1816,10 +2029,41 @@ worker:
             goto fail;
         }
         if (strcmp(state_hex, rec->rand_state) != 0) {
-            fprintf(stderr, "FAIL tick=%d rand_state expected=%s actual=%s\n",
+            fprintf(stderr, "%s tick=%d rand_state expected=%s actual=%s\n",
+                    cfg.keep_going ? "MISMATCH" : "FAIL",
                     (int)tick_number, rec->rand_state, state_hex);
-            goto fail;
+            if (!cfg.keep_going)
+                goto fail;
+            if (slog) {
+                snprintf(note, sizeof(note), "rand_state expected=%s actual=%s",
+                         rec->rand_state, state_hex);
+                tr_tick_statelog_text(slog, tick_number, "mismatch", note);
+            }
+            mismatches++;
         }
+        if (rng_out) {
+            static const char *const ops[7] = {
+                "?", "Next", "Next1", "Next2", "NextDouble", "NextBytes", "Peek"
+            };
+            uint64_t ci;
+            uint64_t nc = sim->main_rand.call_count;
+            if (nc > (uint64_t)TR_TICK_DRAW_CAP)
+                nc = (uint64_t)TR_TICK_DRAW_CAP;
+            for (ci = 0; ci < nc; ci++) {
+                const tr_rng_call_t *c = &sim->main_draws[ci];
+                if (c->op == TR_RNG_OP_NEXT_DOUBLE)
+                    fprintf(rng_out, "%d\t%" PRIu64 "\tNextDouble\t0\t0\t%016" PRIx64 "\t%u\n",
+                            (int)tick_number, ci, c->result_bits, c->site);
+                else
+                    fprintf(rng_out, "%d\t%" PRIu64 "\t%s\t%d\t%d\t%d\t%u\n", (int)tick_number, ci,
+                            c->op < 7 ? ops[c->op] : "?", c->arg0, c->arg1, c->result_i32, c->site);
+            }
+            if (sim->main_rand.overflow)
+                fprintf(rng_out, "%d\toverflow\n", (int)tick_number);
+        }
+        if (slog && statelog_tick(slog, sim, &ck, &arena, tick_number,
+                                  (int64_t)(sim->main_rand.draw_count - draws_origin)) != 0)
+            goto fail;
         /* Digest ticks rehash dirty 64x64 chunks only. TileFrame/KillTile
          * mark their written tiles; clean catalog slots stay cached. */
         if (cfg.dump_dir[0] && cfg.dump_tick == tick_number
@@ -1968,12 +2212,44 @@ worker:
                              cfg.tape_dir);
                 if (dir_exists(tick_dir))
                     compare_oracle_checkpoint(tick_dir, &ck);
+                if (cfg.keep_going) {
+                    if (slog) {
+                        snprintf(note, sizeof(note), "digest expected=%s actual=%s",
+                                 rec->digest, ck.root_hex);
+                        tr_tick_statelog_text(slog, tick_number, "mismatch", note);
+                    }
+                    mismatches++;
+                    continue;
+                }
                 goto fail;
             }
         }
     }
     if (col_hash_drain_cmp(stderr) != 0)
         goto fail;
+    if (rng_out && pclose(rng_out) != 0) {
+        rng_out = NULL;
+        fprintf(stderr, "FAIL rng_trace zstd\n");
+        goto fail;
+    }
+    rng_out = NULL;
+    if (slog) {
+        snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
+                 "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f",
+                 (int)run_ticks, mismatches, load_s * 1000.0, g_slog_store_s * 1000.0,
+                 g_slog_prepare_s * 1000.0);
+        sim->par_for = NULL;
+        if (tr_tick_statelog_close(slog, &ck, note) != 0) {
+            slog = NULL;
+            fprintf(stderr, "FAIL statelog close\n");
+            goto fail;
+        }
+        slog = NULL;
+    }
+    if (mismatches > 0) {
+        fprintf(stderr, "FAIL tape=%s mismatches=%d (keep_going)\n", cfg.tape_dir, mismatches);
+        goto fail;
+    }
 
     elapsed = wall_seconds() - t0;
     tprof_dump(stderr);
@@ -2088,6 +2364,19 @@ worker:
     return TR_TICK_TAPE_OK;
 
 fail:
+    if (rng_out)
+        (void)pclose(rng_out);
+    if (slog) {
+        snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
+                 "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f,\n"
+                 "  \"failed\": true",
+                 (int)t, mismatches, load_s * 1000.0, g_slog_store_s * 1000.0,
+                 g_slog_prepare_s * 1000.0);
+        if (sim)
+            sim->par_for = NULL;
+        (void)tr_tick_statelog_close(slog, &ck, note);
+        slog = NULL;
+    }
     {
         int ji;
         for (ji = 0; ji < COL_HASH_JOBS; ji++) {

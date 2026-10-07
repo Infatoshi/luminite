@@ -207,6 +207,9 @@ typedef struct tr_tick_checkpoint {
     void *col_sha_mids;
     int32_t col_sha_nmid;
     size_t col_sha_ready_n;
+    /* Set by collections splices while a state log is open: slot s of
+     * collections field f changed bytes since the last capture. */
+    uint8_t *log_slot_touched[16];
 } tr_tick_checkpoint_t;
 
 const char *tr_tick_schema_sha256_hex(void);
@@ -290,6 +293,14 @@ int tr_tick_checkpoint_prepare_digest(tr_tick_checkpoint_t *ck,
                                       char *err,
                                       size_t err_cap);
 
+/* prepare_digest minus the non-collections section hashes: dirty tile
+ * chunk digests and the collections splice, all the state log reads.
+ * Leaves section_digest stale; digest checks call prepare_digest. */
+int tr_tick_checkpoint_prepare_statelog(tr_tick_checkpoint_t *ck,
+                                        tr_ck_arena_t *arena,
+                                        char *err,
+                                        size_t err_cap);
+
 int tr_tick_checkpoint_hash_collections(tr_tick_checkpoint_t *ck,
                                         uint8_t digest[TR_CK_DIGEST_LEN]);
 
@@ -308,5 +319,38 @@ void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y);
 int tr_tick_checkpoint_refresh_dirty_tiles(tr_tick_checkpoint_t *ck);
 
 size_t tr_tick_entity_index(int32_t slot, int32_t count);
+
+/* Per-tick state log, format LSL1 (reader: scripts/statelog.py; oracle
+ * writer: LuminiteStateLog.cs in strip patch 0078). state.zst holds every
+ * entry and tile chunk at the first capture, then only what changed, as
+ * byte ranges. This writer is exact: every changed key every tick
+ * (cold_period 1). Entries are the checkpoint encoding split per schema
+ * field and per pool slot, keyed "<wg|gg|st|co|wk|rn>:<path>[slot]".
+ * Collections entity slots are the bytes the collections digest hashes. */
+typedef struct tr_tick_statelog tr_tick_statelog_t;
+
+tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpoint_t *ck,
+                                          char *err, size_t err_cap);
+/* Encode on n threads (default 1) from the second capture on; the
+ * stream is the same for any n. Call before the first capture. */
+void tr_tick_statelog_set_threads(tr_tick_statelog_t *log, int nthreads);
+/* fn(arg, i) for i in [0, n) on the log's threads (log is ud); in order
+ * on the caller before the threads start. Fits tr_tick_sim_t.par_for. */
+void tr_tick_statelog_par_for(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
+/* tr_tick_checkpoint_prepare_statelog with the encoding and tile
+ * hashing on the log's threads; same checkpoint bytes and digests. */
+int tr_tick_statelog_prepare(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                             tr_ck_arena_t *arena, char *err, size_t err_cap);
+/* ck must be current: tr_tick_sim_store, then tr_tick_statelog_prepare
+ * (or prepare_statelog, or prepare_digest). */
+int tr_tick_statelog_capture(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                             int32_t tick, int64_t rand_draws, uint64_t rand_state,
+                             char *err, size_t err_cap);
+/* Event line; attaches to the next capture's tick. */
+void tr_tick_statelog_text(tr_tick_statelog_t *log, int32_t tick, const char *channel,
+                           const char *text);
+/* Flushes, waits for zstd, writes statelog.json. Nonzero on failure. */
+int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
+                           const char *summary_json);
 
 #endif

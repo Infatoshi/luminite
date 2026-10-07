@@ -91,6 +91,9 @@ typedef struct tr_tick_sim {
     /* player.Craft reads this the way talk_npc is applied: tick_accept
      * copies conf `craft` before the phase. Recipe result item id. */
     int32_t craft_item_id;
+    /* Star.starfallBoost is static and schema-skipped: 1 at load
+     * (Star.cs 21), rolled by Star.NightSetup (Star.cs 25). */
+    float starfall_boost;
     char err[512];
     uint64_t pack_fp_player[TR_TICK_SIM_PLAYER_CAP];
     uint64_t pack_fp_npc[TR_TICK_SIM_NPC_CAP];
@@ -105,6 +108,16 @@ typedef struct tr_tick_sim {
      * Player.Update aborts at 21230. Skip ResetEffects writes that
      * only run after that site. */
     int player_update_abort;
+    /* 1 for player_update = full tapes: Player.Update runs to the end
+     * (player_update_full.c), ItemCheck and GrabItems inside it. */
+    int player_update_full;
+    /* 1 + PlayerDeathReason.ByOther index for the next Player.KillMe, set
+     * by a Hurt caller with a known source (0 fell, 2 lava). 0 keeps the
+     * original ByOther(8) burned body. Reset after each KillMe. */
+    int32_t death_other_reason_plus1;
+    /* 1 + the NPC slot for a PlayerDeathReason.ByNPC KillMe (DeathSource.NPC
+     * text, no ByOther draw). 0 when the source is not an NPC. */
+    int32_t death_npc_plus1;
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
     int world_proj_id_fp_ready;
@@ -116,6 +129,11 @@ typedef struct tr_tick_sim {
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
      * random tile updates. Off (0) on every verified path. */
     int tile_updates_frozen;
+    /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
+     * return when all are done (tick_tape sets the state log's pool).
+     * NULL runs them in order. Store fingerprints entity slots with it. */
+    void (*par_for)(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
+    void *par_ud;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

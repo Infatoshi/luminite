@@ -770,8 +770,9 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     (void)flag21;
     (void)flag24;
 
-    /* NPCLoader.ChooseSpawn NPCLoader.cs:1044. No mods: pool[0]=1, one NextDouble. */
-    (void)tr_rng_next_double(&sim->main_rand, 62194u);
+    /* NPCLoader.ChooseSpawn NPCLoader.cs:1044. No mods: pool[0]=1, one
+     * NextDouble at NPCLoader.cs:1067 (the site number is that line). */
+    (void)tr_rng_next_double(&sim->main_rand, 1067u);
 
     if (zone_bit(p->zone2, 3) || zone_bit(p->zone2, 2) || zone_bit(p->zone2, 4)
         || zone_bit(p->zone2, 1))
@@ -897,9 +898,49 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         return UNIMP(sim, 62516, "water spawn table");
     if (flag12)
         return UNIMP(sim, 62730, "town critter spawn table");
-    /* Underground fairy NPC.cs:63384. fairyLog false skips with no RNG. */
-    if (sim->world.npc_fairy_log)
-        return UNIMP(sim, 63384, "underground fairy");
+    /* Underground fairy NPC.cs:63384; SpawnNPC_CheckToSpawnUndergroundFairy
+     * NPC.cs 64575-64597. fairyLog false skips with no RNG. */
+    if (sim->world.npc_fairy_log) {
+        int32_t chance = 500;
+        int helpful = 0;
+        int32_t q;
+        if (sim->world.tenth_anniversary_world && !sim->world.get_good_world)
+            chance = 250;
+        if (sim->world.hard_mode)
+            chance = (int32_t)((float)chance * 1.66f);
+        rl = roll_luck(sim, p, chance, 64587u);
+        if (rl < 0)
+            return UNIMP(sim, 64587, "RollLuck luck!=0");
+        for (q = 0; q < 200 && q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++) {
+            const tr_tick_npc_t *o = &sim->npcs[q];
+            if (o->active && (o->type == 583 || o->type == 584 || o->type == 585)
+                && o->ai[2] > 1.0f) {
+                helpful = 1; /* AnyHelpfulFairies NPC.cs 73312 */
+                break;
+            }
+        }
+        if (rl == 0
+            && !((double)num2 < (sim->world.world_surface + sim->world.rock_layer) / 2.0
+                 || num2 >= sim->world.max_tiles_y - 300)
+            && !helpful) {
+            int32_t num98 = tr_rng_next_range(&sim->main_rand, 583, 586, 63385u);
+            if (sim->world.tenth_anniversary_world && !sim->world.get_good_world
+                && tr_rng_next_max(&sim->main_rand, 4, 63386u) != 0)
+                num98 = 583;
+            rc = spawn_new(sim, num, num2, num98, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            if (slot >= 0 && slot < 200) {
+                sim->npcs[slot].ai[2] = 2.0f;
+                rc = tr_npc_target_closest(sim, &sim->npcs[slot], 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                sim->npcs[slot].ai[3] = 0.0f;
+            }
+            goto done;
+        }
+    }
     if (!sim->world.remix_world && !flag7
         && (!sim->world.day_time || (w && tile_wall_at(w, num, num2) > 0))
         && w && tile_wall_at(w, num8, num9) == 244
@@ -1552,8 +1593,8 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
                 else if (ft == 368)
                     flag9 = 1;
                 else {
-                    int32_t num31 = tr_rng_next_range(&sim->main_rand, 20, 31, 62008u);
-                    int32_t num32 = tr_rng_next_range(&sim->main_rand, 1, 4, 62009u);
+                    int32_t num31 = tr_rng_next_range(&sim->main_rand, 20, 31, 62007u);
+                    int32_t num32 = tr_rng_next_range(&sim->main_rand, 1, 4, 62008u);
                     int32_t num33, num35;
                     if (num - num31 < 0)
                         num31 = num;
@@ -1564,7 +1605,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
                     if (num2 + num31 >= sim->world.max_tiles_y)
                         num31 = sim->world.max_tiles_y - num2 - 1;
                     for (num33 = num - num31; num33 <= num + num31; num33 += num32) {
-                        int32_t num34 = tr_rng_next_range(&sim->main_rand, 1, 4, 62023u);
+                        int32_t num34 = tr_rng_next_range(&sim->main_rand, 1, 4, 62022u);
                         for (num35 = num2 - num31; num35 <= num2 + num31; num35 += num34) {
                             int32_t tt = (int32_t)tile_type_at(tw, num33, num35);
                             if (tt == 367)
@@ -1640,7 +1681,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         if ((double)num2 < sim->world.rock_layer && num2 > 200
             && !zone_bit(p->zone1, 0) && !flag6) {
             if (tr_rng_next_max(&sim->main_rand, 3, 62101u) == 0) {
-                int32_t num44 = tr_rng_next_range(&sim->main_rand, 5, 15, 62103u);
+                int32_t num44 = tr_rng_next_range(&sim->main_rand, 5, 15, 62102u);
                 int32_t x, y;
                 if (num - num44 >= 0 && num + num44 < sim->world.max_tiles_x) {
                     for (x = num - num44; x < num + num44; x++) {

@@ -155,6 +155,55 @@ real_eval and the GPU env alike): `--fence N` clamps the player within N
 tiles of the world spawn; `--battle 1` holds Player.enemySpawns on
 (`arena_init_battle.bin` for the GPU env). `parity --weights CKPT`
 drives the real side with a trained policy.
+State log (since 2026-10-06, branch statelog): any tape can log the whole
+state every tick and be diffed field by field against the port. Oracle
+tape keys (strip patch 0078): `statelog = <abs dir>` writes `state.zst`
+(tick 0 in full, then only what changed each tick, as byte ranges; one
+entry per schema field and per pool slot, tiles per 64x64 chunk) and
+`events.zst` (input changes, combat text, harness repairs, exceptions);
+`rng_trace = 1` adds `rng.zst` (every Main.rand call with its File.cs:line).
+Inactive slots and fields over `statelog_hot_limit` (65536 bytes) are cold:
+re-encoded every `statelog_cold_period` (256) ticks. `player_update = full`
+runs Player.Update to the end (ItemCheck and GrabItems in the game's order)
+instead of the e0 abort at Player.cs:21230; it turns Main.ignoreErrors off
+so any exception stops the tape, and logs each harness repair (null tML
+fields, achievements, showItemText off). Port:
+`tick_tape --conf C --set statelog=<dir> [--set rng_trace=1]
+[--set keep_going=1] [--set player_update=full]` writes the same format,
+every change every tick; keep_going logs RNG and digest mismatches and
+continues. Reader: `uv run --no-project --with zstandard python
+scripts/statelog.py summary|show|events|diff|rng`. `diff ORACLE PORT`
+prints the first ticks that disagree, by field, and compares a cold oracle
+key only on ticks the oracle re-encoded it. Cost: the oracle runs about 18
+ticks/s with the log on (encoding is 95% of that); about 2.4 KB of zstd per
+tick after a 5 MB tick 0. Dev runs: `out/cs/statelog-dev/` on Tetra
+(`run.sh`, `pair.sh`, `make_patch.sh`).
+
+C# reference for port work: the live oracle source,
+`cs/tModLoader/src/tModLoader/Terraria/` (tModLoader 1.4.4.9 plus strip
+0001-0078; the Mac copy was synced to Tetra's on 2026-10-06). C port RNG
+site numbers and oracle `rng.zst` sites are lines in this tree.
+`docs/subsystems.tsv` maps 427 subsystems to their C# methods (current
+line ranges), C files, port status, transfer risk and the tests each needs.
+`scripts/csharp_index.py` writes `out/csharp/methods.tsv`, every method
+with its first and last line (regenerate after any strip patch; never
+commit it). Look a method up with `rg -w NAME out/csharp/methods.tsv`.
+
+Divergence lanes (since 2026-10-06): `scripts/lane.sh new NAME` makes a
+Mac worktree `~/dev/luminite-lanes/NAME` and a Tetra twin (branch
+`lane/NAME` off `statelog`); `lane.sh check NAME RUN` syncs, builds
+tick_tape and replays the cached oracle run `out/cs/statelog-dev/runs/RUN`
+(4 to 9 s for 64 to 1,024 ticks), printing the first divergent fields and
+RNG call; `lane.sh test NAME` runs make test; `lane.sh runs` lists runs.
+Oracle runs are made on Tetra with `out/cs/statelog-dev/oracle.sh NAME
+TICKS TAPE|- abort|full` (`INPUT=<scenario>` for a custom start; scenarios
+via `LUMINITE_OUT=<private dir> cs/luminite-tick.sh scenario`). A lane
+merges into `statelog` only after its runs are clean, `play-abort-1024`
+and `full-walk-256` show no divergence, and make test passes. tick_tape
+`statelog_threads` (default 16) sets capture threads; `statelog.py diff
+--follow` reads a log while it is written; `statelog.py rng` fails only on
+op, args or result (oracle site labels inside UpdateWorld are off by JIT
+inlining and are counted, not failed).
 <!-- /ai -->
 
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also

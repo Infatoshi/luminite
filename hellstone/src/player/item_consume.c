@@ -1102,6 +1102,15 @@ int tr_player_item_apply_potion_delay(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * Additive/Multiplicative/Base/Flat are 0, so ApplyTo is 0 and the
      * delay is not applied. Player.cs 42599 / StatModifier.cs 121. */
     actual = (int32_t)(((float)base_delay + 0.0f) * 0.0f * 0.0f + 0.0f);
+    if (sim->player_update_full) {
+        /* Full Player.Update sets PotionDelayModifier = StatModifier.Default
+         * each tick (Player.cs:21271; pStone fails closed there), so
+         * ApplyTo returns the base delay. */
+        actual = (int32_t)(((float)base_delay + 0.0f) * 1.0f * 1.0f + 0.0f);
+        if (actual > 0 && it->type == TR_ITEM_MUSHROOM)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED TryToResetHungerToNeutral Player.cs:42609");
+    }
     if (actual <= 0)
         return TR_TICK_OK;
     p->potion_delay = actual;

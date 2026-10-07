@@ -258,14 +258,10 @@ static int credits_update_time(tr_tick_sim_t *sim)
 }
 
 /* MysticLogFairiesEvent.UpdateTime. MysticLogFairiesEvent.cs 38-46.
- * IsAGoodTime is false during day. */
+ * Body in time_events.c. */
 static int mystic_update_time(tr_tick_sim_t *sim)
 {
-    if (sim->world.net_mode == 1) return TR_TICK_OK;
-    if (!sim->world.world_gen_mystic_logs_event.can_spawn_fairies) return TR_TICK_OK;
-    if (sim->world.day_time) return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented MysticLogFairiesEvent night spawn");
+    return tr_tick_time_mystic_update(sim);
 }
 
 /* TeleportPylonsSystem.Update. TeleportPylonsSystem.cs 27-37. */

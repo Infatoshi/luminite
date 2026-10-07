@@ -3266,4 +3266,174 @@ Packed tile records for the lifted collision accessors (exact) gave
 is warp-per-env kernels. Next for the score: more content (night,
 vultures, sand balls). Report: out/reports/2026-10-06-gpu-arena.html.
 Leases released 6:28 am.
+## 2026-10-06: per-tick state log, full Player.Update oracle mode
+
+Owner's direction after the port coverage audit
+(out/reports/2026-10-06-port-coverage.html): compare the whole world and
+state every tick, not only the player update, with every available log on
+and written compactly (one base state, then small per-tick diffs).
+
+The C# harness is strip patches 0040 to 0077 on Tetra (the Mac copy had
+stopped at 0050; synced, still gitignored). New strip patch 0078
+(LuminiteStateLog.cs plus keys in LuminiteTickTape.cs, LuminiteTickOracle.cs
+and LuminiteTickCheckpoint.cs) adds tape keys `statelog`, `rng_trace`,
+`statelog_cold_period`, `statelog_hot_limit` and `player_update`.
+hellstone gains the same writer (tr_tick_statelog_* in tick_checkpoint.c,
+slot bytes taken from the collections digest buffer) and tick_tape keys
+`statelog`, `rng_trace`, `keep_going`, `player_update`; the reader is
+scripts/statelog.py. Format and usage: AGENTS.md (State log).
+
+Validation on the e3 play tape (1,024 ticks, sword fight with a slime):
+- Abort mode (the existing e0/e3 semantics): oracle and port logs agree on
+  every observed key and tile chunk on every tick; cold keys (inactive
+  slots, chests, tables over 64 KB) were re-checked about 4 times each.
+  tick_tape PASS. The logged oracle run reproduces all 1,024 RNG records
+  of tape-e3-v1/play-1024-d32, and its final tiles, world_globals,
+  generation_globals, structures, collections, work and random digests;
+  only identity (the oracle binary hash) differs.
+- Full mode needed three harness fixes before Player.Update ran to the
+  end, each logged as a repair event: null tModLoader fields left by
+  constructor-less restore (Player.NearbyModTorch, TileLoader.cs:692; filled
+  from a constructed Player), Main.Achievements missing on the dedicated
+  boot (AchievementsHelper.HandleRunning, Player.cs:23432; manager created
+  and AchievementInitializer.Load run), and pickup popup text needing fonts
+  (PopupText.cs:382; Main.showItemText off, no RNG involved, as the abort
+  tapes already did for GrabItems). It then ran all 1,024 ticks.
+- Port against the full oracle: diverges at tick 1. The oracle makes 246
+  Main.rand draws and the port 244; the first two oracle calls are
+  Player.CheckCrackedBrickBreak (Player.cs:19439, 19442), which the port
+  never calls. Fields that differ at tick 1: position and velocity (the
+  player walks 0.08 px in the oracle and does not move in the port),
+  body and leg frames, regen counters, release flags, run timers,
+  _nextTorchLuckCheckCenter and Collision._cacheForConveyorBelts. This is
+  the work list for porting the composed Player.Update.
+
+Cost: the oracle runs about 18 ticks/s with the log (encoding is 95% of
+the time; the per-tick work is about 12,500 hot keys, mostly liquid queue
+slots), the port about 22 ticks/s (sim_store and digest each tick). Logs
+for 1,024 ticks: state.zst 7.4 to 7.8 MB (about 5 MB is tick 0), rng.zst
+1.7 to 1.9 MB, events.zst under 30 KB. Runs live in
+out/cs/statelog-dev/runs on Tetra; the port builds in the worktree
+~/dev/luminite-statelog.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06: real client render path measured (out/render-bench on Tetra)
+
+An instrumented copy of the client (not the live oracle tree) ran headless
+through SDL offscreen + NVIDIA EGL, at a fixed spawn view at noon on the
+seed-12345 small world, with gfxQuality forced High:
+- Tetra RTX PRO 6000 at 1152x864: 1,149 frames/s; update 0.15 ms, draw
+  0.72 ms of CPU, GPU busy 0.23 ms (nsys). At 1920x1080: 953 frames/s.
+- Anvil RTX 3090 (contended): 536 to 553 frames/s at 1152x864.
+- Mesa llvmpipe: 135 frames/s.
+
+Rendering dominates the client frame but is CPU-bound; the GPU idles 70
+to 77%. The frame is about 260 GL draws and 1,700 sprite quads on average
+(5,300 on a tile-refresh frame). All seven world render targets refresh
+every 4th draw frame, staggered, and lighting (CPU LightingEngine, 4-state
+cycle) produces new light every 4th draw.
+
+What blocks exact pixel matching against the client:
+- the 4-frame render-target and lighting cadence, tied to draw count;
+- per-process random seeds in LightMap, TileLightScanner and TileDrawing,
+  plus draw-time dust;
+- gfxQuality that auto-adjusts with the frame rate;
+- wall-clock liquid animation;
+- linear-filtered parallax backgrounds.
+
+The tile, wall and black render targets were bit-identical between the
+RTX PRO 6000 and the 3090, while llvmpipe differed by ±1 on 1.1% of tile
+pixels, so an NVIDIA GPU is the better pixel reference.
+
+A CUDA microbenchmark (render_micro.cu) did a tile + wall + light
+composite at 128x96 in 110 to 123 ns per env (8 to 9M/s, 4k to 64k envs)
+and at 256x192 in about 410 ns. Light propagation took about 868 ns per
+refresh per env. The sim step is about 250 ns. The estimated combined loop
+(not measured) is about 2.6M steps/s with static light and 1.7M with
+dynamic light, at 128x96.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06 evening: divergence lanes, oracle harness patch 0080
+
+Integration branch `statelog` now carries:
+- the composed full Player.Update (lane player-full), with ItemCheck and
+  GrabItems inside Player.Update;
+- a check loop about 5x faster (lane flywheel): 9.1 s instead of 44 s for
+  1,024 ticks, with byte-identical logs;
+- the odd-case player tapes, clean on every tick: slopes, half blocks, wall
+  and ceiling jumps, platforms, fall damage, swimming, honey, lava death,
+  ropes, torch placing and auto-opening doors;
+- `tick_tape abort_pins=all`, for oracle runs recorded with 0078 or later.
+
+Every merge re-ran make test, play-abort-1024 and full-walk-256 (no
+divergence). Both 54,000-tick day runs (abort and full) match through tick
+7199, about 1.79M Main.rand calls equal in value, and stop at
+`UNIMPLEMENTED WorldGen.cs:57055` (Old Man in the dungeon, world lane).
+Oracle RNG site labels inside WorldGen.UpdateWorld are off because of JIT
+inlining; `statelog.py rng` now counts these instead of failing.
+
+Strip patch 0080 (lane oracle-harness), installed at 18:05 by swapping
+the bin directory (running recordings kept the old files; the old bin is
+`bin/Release/net8.0.pre0080`):
+- In full mode, gore textures carry their real sizes, read from the XNB
+  headers; all 1,380 match hellstone asset_meta. Leaf gores no longer
+  crash tree chopping.
+- `LuminiteTickClock.Now` pins DateTime.Now to calendar_date for death
+  time, the tombstone text, the DPS meter and checkXMas/checkHalloween.
+- A placeholder Main.BestiaryUI lets right-click reach doors, chests and
+  signs.
+- New scenario key `liquid.fill = water|lava|honey|shimmer|0..3@x0,y0,x1,y1[,amount]`.
+
+full-walk-256 re-recorded on the new binary has the same records, the same
+seven non-identity section digests and no state-log divergence.
+pf-lava-128 was re-recorded (death date).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06 night: day runs clean, NPC combat widened, oracle 0079
+
+Merged into `statelog` after re-gating each lane (make test plus the gate
+runs):
+- **lane/npc-combat:** 46 more NPC types can be hit and killed with loot,
+  each verified on oracle fights: every zombie and demon eye variant, all
+  slime net ids, skeletons, bats, Vulture, Raven, Ghost, cavern enemies and
+  the Lost Girl/Nymph. It also fixed the shortsword CutTilesAt and the
+  precise rapier collision. play-full-1024 is now clean on all 1,024 ticks.
+- **lane/player-full round 3:** contact hits, mid-jump hits, slime hits
+  while swinging, healing potions and potion sickness, and death with the
+  killer's name in the tombstone text.
+- **lane/world:** abort-day-54000 and full-day-54000 match on every one of
+  54,000 ticks, across dusk into night, with final digests equal. The
+  fixes covered:
+  - the Old Man's dungeon spawn, walk, teleport home and night chair
+    search;
+  - antlion larvae, bee hive and plant kill drops, grass and moss
+    conversion;
+  - falling stars and Fallen Star effects, Mystic Log fairies, and the
+    desert fossil.
+
+  Every recorded night fight fixture also replays clean.
+
+Strip patch 0079 (oracle-speed lane) is installed, with a bin swap and a
+re-recorded play-full-1024 showing no divergence. Recording with the state
+log runs about 60 to 95 ticks/s instead of about 9; a recorded
+play-full-1024 took 18.9 s against about 69 s before. The decompressed
+state and events logs are byte-identical, checked over 1.87M values with
+`LUMINITE_STATELOG_VERIFY=1`. Only the RNG site labels move, because of JIT
+tiering.
+
+Open at the end of the day:
+- **Oracle harness bug:** the scenario and tape paths spawn NPCs with every
+  game-mode multiplier zeroed (lifeMax 6, damage 0, value 0). Fights match
+  in sequence but not in numbers, and the RL arena's "0-damage slimes"
+  likely come from this. Strip 0081 is in progress, together with the
+  respawn crash at Player.cs:19212 and tape keys for quick heal, quick
+  mana, quick buff, throw and mount.
+- Critters (AI_007) are being ported.
+- NPC combat follow-ups: an empty type-0 spawn, zombies bashing doors, the
+  Collision.up/down statics, and ranged enemies.
+- **World next:** full 86,400-tick cycles (the tick cap gets raised), weather
+  and events, and idle runs placed in each biome.
 <!-- /ai -->

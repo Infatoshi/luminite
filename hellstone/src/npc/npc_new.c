@@ -43,6 +43,19 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     if (!(npc->town_npc || (type >= 0 && tr_npc_sets_spawns_with_custom_name(type))
           || (type >= 0 && tr_npc_sets_acts_like_town_npc(type))))
         return TR_TICK_OK;
+    if (type == 37) {
+        /* Old Man: getNewNPCNameInner default "" (NPC.cs 1572), an empty
+         * list draws nothing (NPC.cs 1474-1478); the OldMan profile's
+         * GetNameForVariant repeats it. RollVariation is 0. */
+        if (tr_tick_sim_intern(sim, "", 0, &npc->given_name) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "GiveTownUniqueData intern NPC.cs 65313");
+        npc->town_npc_variation_index = 0;
+        if (sim->world.npc_shimmered_town_npcs[type])
+            npc->town_npc_variation_index = 1;
+        npc->needs_unique_info_update = 1;
+        return TR_TICK_OK;
+    }
     if (type == 22) {
         names = k_guide_names;
         count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
@@ -389,6 +402,10 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float dump_knock;
         if (!src->active || src == npc)
             continue;
+        /* ScaleStats returns early for friendly and town NPCs (NPC.cs
+         * 11692): their stats carry no multiplier. */
+        if (src->friendly || src->town_npc)
+            continue;
         if (tr_npc_defaults_index(src->type) < 0)
             continue;
         dump_dmg = tr_npc_defaults_damage(src->type);
@@ -411,10 +428,13 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dmg_mul = 0.0f;
         money_mul = 0.0f;
         knock_mul = 0.0f;
-    } else if (dmg_mul == 0.0f && knock_mul == 1.0f) {
-        /* 0x sample with no knock to infer (boss knockBackResist 0).
-         * ScaleStats_UseStrengthMultiplier still zeros knock. NPC.cs 11782. */
+    } else if (dmg_mul == 0.0f) {
+        /* A 0x damage sample is the zeroed GameModeData of the fixture
+         * harness, so money and knock are 0x too (ScaleStats_UseStrength
+         * Multiplier zeros knock, NPC.cs 11782). A sample whose value a
+         * scenario overrode (npc.value) must not revive the money scale. */
         knock_mul = 0.0f;
+        money_mul = 0.0f;
     }
     /* ScaleStats_UseStrengthMultiplier skips lifeMax and value for
      * ProjectileNPC. NPC.cs 11745-11767. Clamp to 6 also skips them.
@@ -424,6 +444,33 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->damage = (int32_t)((float)npc->damage * dmg_mul);
         npc->def_damage = npc->damage;
         npc->life = npc->life_max;
+        return;
+    }
+    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14
+        && npc->net_id != -15) {
+        /* SetDefaultsFromNetId with flag false (NPC.cs 1903-2584): the base
+         * SetDefaults ran ScaleStats (lifeMax clamped to 6, NPC.cs 11730),
+         * then life = (int)(life * scale) and lifeMax = life with no second
+         * clamp, so a small variant can sit at 5. */
+        int32_t base = npc->type;
+        int32_t l0;
+
+        if (tr_npc_defaults_index(base) >= 0) {
+            l0 = (int32_t)((float)tr_npc_defaults_lifeMax(base) * dmg_mul);
+            if (l0 < 6)
+                l0 = 6;
+            npc->life_max = (int32_t)((float)l0 * npc->scale);
+        } else {
+            npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
+            if (npc->life_max < 6)
+                npc->life_max = 6;
+        }
+        npc->damage = (int32_t)((float)npc->damage * dmg_mul);
+        npc->value = (float)(int32_t)(npc->value * money_mul);
+        npc->knock_back_resist *= knock_mul;
+        npc->life = npc->life_max;
+        npc->def_damage = npc->damage;
+        npc->def_defense = npc->defense;
         return;
     }
     npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
@@ -557,11 +604,22 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
         return rc;
     apply_live_scale(sim, npc);
     /* Net-id SetDefaults_ForNetId passes sizeScaleOverride, which recenters
-     * from the pre-scale hitbox. NPC.cs 11405-11417. Positive Type SetDefaults
-     * does not. */
+     * from the base type's own hitbox (width * scale after the base
+     * SetDefaults reset), not the hitbox the NPC had before the call.
+     * NPC.cs 11405-11417. Positive Type SetDefaults does not. */
     if (type < 0) {
-        npc->position.x = px + (float)(old_w / 2) - (float)(npc->width / 2);
-        npc->position.y = py + (float)old_h - (float)npc->height;
+        int32_t base = (int32_t)tr_npc_defaults_type(type);
+        int32_t bw = old_w;
+        int32_t bh = old_h;
+
+        if (tr_npc_defaults_index(base) >= 0) {
+            float bs = tr_npc_defaults_scale(base);
+
+            bw = (int32_t)((float)tr_npc_defaults_width(base) * bs);
+            bh = (int32_t)((float)tr_npc_defaults_height(base) * bs);
+        }
+        npc->position.x = px + (float)(bw / 2) - (float)(npc->width / 2);
+        npc->position.y = py + (float)bh - (float)npc->height;
     } else {
         npc->position.x = px;
         npc->position.y = py;

@@ -286,38 +286,15 @@ int tr_npc_find_frame_style42(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
-    case 196:
+    case 196: {
         /* VanillaFindFrame type 196 shares the humanoid switch. NPC.cs 52096
-         * and 52165-52928. Fixtures reach idle and airborne after Transform. */
-        if (npc->velocity.y == 0.0f) {
-            if (npc->direction == 1)
-                npc->sprite_direction = 1;
-            if (npc->direction == -1)
-                npc->sprite_direction = -1;
-            if (tr_npc_sets_is_town_slime(type))
-                npc->sprite_direction *= -1;
-            if (npc->ai[0] != 0.0f && npc->ai[0] != 1.0f) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented FindFrame type 196 ai[0] NPC.cs 52176");
-            }
-            if (npc->velocity.x == 0.0f) {
-                npc->frame.y = 0;
-                npc->frame_counter = 0.0;
-            } else {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented FindFrame type 196 walk NPC.cs 52819");
-            }
-        } else {
-            npc->frame_counter = 0.0;
-            npc->frame.y = num;
-        }
+         * and 52165-52928. */
+        int rc = tr_npc_find_frame_town_like(sim, npc, num);
+
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
-        return TR_TICK_OK;
+        return rc;
+    }
     default:
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

@@ -350,6 +350,13 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:20490");
         }
+        /* doorHelper.Update Player.cs:20494, in-world ticks only (the
+         * isolated step fixtures carry no door state). */
+        if (sim->in_world_tick) {
+            rc = tr_player_door_helper_update(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     if (p->run_sound_delay > 0)
