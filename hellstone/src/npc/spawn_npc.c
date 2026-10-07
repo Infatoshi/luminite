@@ -1121,6 +1121,307 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
     return TR_TICK_OK;
 }
 
+static int spawn_px(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int32_t slot;
+    return tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+}
+
+/* Duck flock: 1-3 ducks (gold by RollLuck) at a random x offset.
+ * NPC.cs 62816-62822. */
+static int duck_flock(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num, int32_t y)
+{
+    int32_t n = tr_rng_next_range(&sim->main_rand, 1, 4, 62817u);
+    int32_t i;
+    for (i = 0; i < n; i++) {
+        int rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62819u);
+        int32_t dx;
+        int rc;
+        if (rl < 0) return UNIMP(sim, 62819, "RollLuck luck!=0");
+        dx = tr_rng_next_range(&sim->main_rand, -16, 17, 62820u);
+        rc = spawn_px(sim, num * 16 + 8 + dx, y * 16 - 16, rl == 0 ? 613 : 612);
+        if (rc != TR_TICK_OK) return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int bird_roll(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num, int32_t num2,
+                     uint32_t site)
+{
+    int32_t c = tr_rng_next_max(&sim->main_rand, 4, site);
+    int rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, site);
+    if (rl < 0) return UNIMP(sim, (int)site, "RollLuck luck!=0");
+    if (rl == 0) return spawn_at(sim, num, num2, 442);
+    return spawn_at(sim, num, num2, c == 0 ? 297 : c == 1 ? 298 : 74);
+}
+
+/* SpawnNPC town critter table (flag12, player in town). NPC.cs 62730-63094.
+ * Gem critters, lava bait critters, frogs and the cloudBGActive star arm
+ * fail closed. *brk is the C# `break` out of the player loop (62891). */
+static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
+                              int32_t num2, int32_t num3, int32_t num49, int flag7,
+                              int flag15, int flag20, int flag21, int flag, int *brk)
+{
+    const tr_world_t *w = tiles(sim);
+    int32_t mx = sim->world.max_tiles_x;
+    const int32_t beach = 380;
+    int flag23 = (double)num2 <= sim->world.world_surface && (num < beach || num > mx - beach);
+    int flag33;
+    int rl;
+    int rc;
+    int32_t at;
+
+    *brk = 0;
+    if (sim->world.remix_world)
+        return UNIMP(sim, 62730, "remixWorld town critters");
+    if (zone_bit(p->zone4, 6)) {
+        if (!flag7)
+            return spawn_at(sim, num, num2,
+                            tr_rng_next_max(&sim->main_rand, 2, 62733u) == 0 ? 606 : 610);
+        return TR_TICK_OK;
+    }
+    if (!flag15 && flag23) {
+        if (flag7) {
+            int32_t num78 = -1, num79 = -1;
+            if ((double)num2 < sim->world.world_surface && num2 > 50) {
+                int32_t n;
+                for (n = num2 - 1; n > num2 - 50; n--) {
+                    if (tile_liquid_at(w, num, n) == 0 && !wg_solid_tile(sim, num, n)
+                        && !wg_solid_tile(sim, num, n + 1) && !wg_solid_tile(sim, num, n + 2)) {
+                        num78 = n + 2;
+                        if (!wg_solid_tile(sim, num, num78 + 1) && !wg_solid_tile(sim, num, num78 + 2))
+                            num79 = num78 + 2;
+                        break;
+                    }
+                }
+                if (num78 > num2) num78 = num2;
+                if (num79 > num2) num79 = num2;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 2, 62760u) == 0) {
+                int32_t num81 = tr_rng_next_max(&sim->main_rand, 3, 62761u);
+                if (num81 == 0 && num78 > 0)
+                    return spawn_at(sim, num, num78, 625);
+                if (num81 == 1 && num79 > 0)
+                    return spawn_at(sim, num, num79, 615);
+                if (num81 == 2) {
+                    int32_t num82 = num79 > 0 ? num79 : num2;
+                    rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62772u);
+                    if (rl < 0) return UNIMP(sim, 62772, "RollLuck luck!=0");
+                    return spawn_at(sim, num, num82, rl == 0 ? 627 : 626);
+                }
+                return TR_TICK_OK;
+            }
+            if (num78 > 0 && !flag15)
+                return spawn_at(sim, num, num78, 602);
+            return TR_TICK_OK;
+        }
+        return spawn_at(sim, num, num2, 602);
+    }
+    if ((num49 == 2 || num49 == 477 || num49 == 53) && !flag && sim->world.raining
+        && sim->world.day_time && tr_rng_next_max(&sim->main_rand, 2, 62788u) == 0
+        && (double)num2 <= sim->world.world_surface) {
+        int32_t cx, cy;
+        if (find_cattail_top(sim, w, num, num2, &cx, &cy)) {
+            int32_t extra;
+            rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62789u);
+            if (rl < 0) return UNIMP(sim, 62789, "RollLuck luck!=0");
+            rc = spawn_new(sim, cx, cy, rl == 0 ? 601 : roll_dragonfly(sim, num49), 0, &extra);
+            if (rc != TR_TICK_OK) return rc;
+            if (tr_rng_next_max(&sim->main_rand, 3, 62794u) == 0) {
+                rc = spawn_new(sim, cx - 1, cy, roll_dragonfly(sim, num49), 0, &extra);
+                if (rc != TR_TICK_OK) return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 3, 62797u) == 0) {
+                rc = spawn_new(sim, cx + 1, cy, roll_dragonfly(sim, num49), 0, &extra);
+                if (rc != TR_TICK_OK) return rc;
+            }
+            return TR_TICK_OK;
+        }
+    }
+    if (flag7) {
+        if (flag20 && num2 > 50 && tr_rng_next_max(&sim->main_rand, 3, 62801u) != 0
+            && sim->world.day_time) {
+            int32_t num83 = water_surface_above(sim, num, num2, &at);
+            if (num83 > num2) num83 = num2;
+            if (num83 > 0 && !flag15) {
+                if (num3 == 60 || num3 == 53) {
+                    if (tr_rng_next_max(&sim->main_rand, 3, 62816u) != 0 && !flag
+                        && sim->world.cloud_alpha == 0.0f)
+                        return duck_flock(sim, p, num, num83);
+                    return spawn_at(sim, num, num83, num3 == 60 ? 617 : 608);
+                }
+                if (tr_rng_next_max(&sim->main_rand, 5, 62844u) == 0 && (num3 == 2 || num3 == 477))
+                    return spawn_at(sim, num, num83, 616);
+                if (tr_rng_next_max(&sim->main_rand, 2, 62846u) == 0)
+                    return spawn_at(sim, num, num83, 362);
+                return spawn_at(sim, num, num83, 364);
+            }
+        }
+        if (num3 == 53 && num > beach && num < mx - beach)
+            return spawn_at(sim, num, num2, 607);
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62862u);
+        if (rl < 0) return UNIMP(sim, 62862, "RollLuck luck!=0");
+        return spawn_at(sim, num, num2, rl == 0 ? 592 : 55);
+    }
+    if (num49 == 147 || num49 == 161)
+        return spawn_at(sim, num, num2,
+                        tr_rng_next_max(&sim->main_rand, 2, 62870u) == 0 ? 148 : 149);
+    if (num49 == 60) {
+        if (sim->world.day_time && tr_rng_next_max(&sim->main_rand, 3, 62876u) != 0) {
+            int32_t c = tr_rng_next_max(&sim->main_rand, 5, 62877u);
+            return spawn_at(sim, num, num2, 671 + (c > 4 ? 4 : c));
+        }
+        return UNIMP(sim, 62896, "SpawnNPC_SpawnFrog");
+    }
+    if (num49 == 53)
+        return spawn_at(sim, num, num2, tr_rng_next_range(&sim->main_rand, 366, 368, 62900u));
+    if (num49 != 2 && num49 != 477 && num49 != 109 && num49 != 492
+        && !((double)num2 > sim->world.world_surface)) {
+        *brk = 1;
+        return TR_TICK_OK;
+    }
+    flag33 = flag20;
+    if (sim->world.raining && num2 <= underworld_layer(sim)) {
+        if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62907u) == 0)
+            return UNIMP(sim, 62908, "SpawnNPC_GetGemSquirrelToSpawn");
+        if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62909u) == 0)
+            return UNIMP(sim, 62910, "SpawnNPC_GetGemBunnyToSpawn");
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62911u);
+        if (rl < 0) return UNIMP(sim, 62911, "RollLuck luck!=0");
+        if (rl == 0) return spawn_at(sim, num, num2, 448);
+        if (tr_rng_next_max(&sim->main_rand, 3, 62913u) != 0)
+            return spawn_at(sim, num, num2, 357);
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62915u);
+        if (rl < 0) return UNIMP(sim, 62915, "RollLuck luck!=0");
+        return spawn_at(sim, num, num2, rl == 0 ? 593 : 230);
+    }
+    if (!sim->world.day_time && sim->world.num_clouds <= 55 && sim->starfall_boost > 3.0f
+        && flag33)
+        return UNIMP(sim, 62925, "starfall critter arm reads Main.cloudBGActive (not bound)");
+    if (!flag && !sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_friendly, 62928u) == 0
+        && flag33) {
+        int32_t t = num49 == 109 ? 358 : 355;
+        rc = spawn_at(sim, num, num2, t);
+        if (rc != TR_TICK_OK) return rc;
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 62934u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8 - 16, num2 * 16, t);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 62937u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8 + 16, num2 * 16, t);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 62940u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8, num2 * 16 - 16, t);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 62943u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8, num2 * 16 + 16, t);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (sim->world.cloud_alpha == 0.0f && !sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, 5, 62946u) == 0 && flag33)
+        return spawn_at(sim, num, num2, 611);
+    if (sim->world.day_time && sim->world.time < 18000.0
+        && tr_rng_next_max(&sim->main_rand, 3, 62949u) != 0 && flag33)
+        return bird_roll(sim, p, num, num2, 62950u);
+    if (!flag && !sim->world.raining && sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, sim->world.npc_stink_bug_chance, 62967u) == 0
+        && flag33) {
+        rc = spawn_at(sim, num, num2, 669);
+        if (rc != TR_TICK_OK) return rc;
+        if (tr_rng_next_max(&sim->main_rand, 4, 62969u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8 - 16, num2 * 16, 669);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 62972u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8 + 16, num2 * 16, 669);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (!flag && !sim->world.raining && sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, sim->world.npc_butterfly_chance, 62975u) == 0
+        && flag33) {
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62976u);
+        if (rl < 0) return UNIMP(sim, 62976, "RollLuck luck!=0");
+        rc = spawn_at(sim, num, num2, rl == 0 ? 444 : 356);
+        if (rc != TR_TICK_OK) return rc;
+        if (tr_rng_next_max(&sim->main_rand, 4, 62981u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8 - 16, num2 * 16, 356);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 62984u) == 0) {
+            rc = spawn_px(sim, num * 16 + 8 + 16, num2 * 16, 356);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (flag && !sim->world.raining && sim->world.day_time
+        && tr_rng_next_max(&sim->main_rand, sim->world.npc_butterfly_chance / 2, 62987u) == 0
+        && flag33) {
+        rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62988u);
+        if (rl < 0) return UNIMP(sim, 62988, "RollLuck luck!=0");
+        rc = spawn_at(sim, num, num2, rl == 0 ? 605 : 604);
+        if (rc != TR_TICK_OK) return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 62993u) != 0) {
+            rc = spawn_at(sim, num, num2, 604);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 62996u) == 0) {
+            rc = spawn_at(sim, num, num2, 604);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 62999u) == 0) {
+            rc = spawn_at(sim, num, num2, 604);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 63002u) == 0) {
+            rc = spawn_at(sim, num, num2, 604);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (tr_rng_next_max(&sim->main_rand, 2, 63005u) == 0 && flag33)
+        return bird_roll(sim, p, num, num2, 63006u);
+    if (num2 > underworld_layer(sim))
+        return UNIMP(sim, 63021, "SpawnNPC_SpawnLavaBaitCritters");
+    rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63032u);
+    if (rl < 0) return UNIMP(sim, 63032, "RollLuck luck!=0");
+    if (rl == 0)
+        return spawn_at(sim, num, num2, 443);
+    rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63035u);
+    if (rl < 0) return UNIMP(sim, 63035, "RollLuck luck!=0");
+    if (rl == 0 && flag33)
+        return spawn_at(sim, num, num2, 539);
+    if (sim->world.halloween && tr_rng_next_max(&sim->main_rand, 3, 63038u) != 0)
+        return spawn_at(sim, num, num2, 303);
+    if (sim->world.x_mas && tr_rng_next_max(&sim->main_rand, 3, 63041u) != 0)
+        return spawn_at(sim, num, num2, 337);
+    if (party_is_up(sim) && tr_rng_next_max(&sim->main_rand, 3, 63044u) != 0)
+        return spawn_at(sim, num, num2, 540);
+    if (tr_rng_next_max(&sim->main_rand, 3, 63047u) == 0) {
+        if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
+            if (tr_rng_next_max(&sim->main_rand, 5, 63063u) == 0)
+                return UNIMP(sim, 63064, "SpawnNPC_GetGemSquirrelToSpawn");
+            return TR_TICK_OK;
+        }
+        if (flag33)
+            return spawn_at(sim, num, num2,
+                            tr_rng_next_max(&sim->main_rand, 2, 63067u) == 0 ? 299 : 538);
+        return TR_TICK_OK;
+    }
+    if ((double)num2 >= sim->world.rock_layer && num2 <= underworld_layer(sim)) {
+        if (tr_rng_next_max(&sim->main_rand, 5, 63086u) == 0)
+            return UNIMP(sim, 63087, "SpawnNPC_GetGemBunnyToSpawn");
+        return TR_TICK_OK;
+    }
+    return spawn_at(sim, num, num2, 46);
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
@@ -1286,8 +1587,16 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         if (matched)
             goto done;
     }
-    if (flag12)
-        return UNIMP(sim, 62730, "town critter spawn table");
+    if (flag12) {
+        int brk = 0;
+        rc = town_critter_chain(sim, p, num, num2, num3, num49, flag7, flag15, flag20,
+                                flag21, too_windy, &brk);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (brk)
+            return TR_TICK_OK; /* C# `break` out of the player loop, NPC.cs 62891 */
+        goto done;
+    }
     /* Underground fairy NPC.cs:63384; SpawnNPC_CheckToSpawnUndergroundFairy
      * NPC.cs 64575-64597. fairyLog false skips with no RNG. */
     if (sim->world.npc_fairy_log) {
