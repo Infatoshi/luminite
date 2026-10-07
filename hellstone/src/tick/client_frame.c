@@ -1021,6 +1021,7 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     /* PinOutsideSchema, then WorldLoadStatics (in that order on the oracle). */
     sim->client.cloud_bg_active = 0.f;
     sim->client.cloud_bg_alpha = 0.f;
+    sim->client.partial_world_event_updates = 0.0;
     world_load_statics(sim);
     /* LightingEngine: Lighting.Initialize -> Rebuild (empty areas), state
      * pinned to ExportMetrics before the first draw. */
@@ -1309,7 +1310,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     /* MouseOversTryToClear Main.cs:14473 -> MouseOversClear 39863-39870. */
     p->cursor_item_icon_enabled = 0;
     p->cursor_item_icon_id = 0;
-    if (tr_tick_sim_intern(sim, "", 0, &p->cursor_item_icon_text) != 0)
+    /* "" once: interning every tick filled the string pool (tick 5622 of a
+     * day tape). */
+    if ((p->cursor_item_icon_text < 0 || p->cursor_item_icon_text >= sim->str_n
+         || sim->str_len[p->cursor_item_icon_text] != 0)
+        && tr_tick_sim_intern(sim, "", 0, &p->cursor_item_icon_text) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "client frame: intern cursor text");
     p->cursor_item_icon_push = 0;
     g->sign_hover = -1;

@@ -2039,6 +2039,102 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
 
 /* Sign.KillSign (Sign.cs 15-21) and the CheckSign drop (WorldGen.cs
  * 29476-29512). */
+/* Remove entry k from a checkpoint dictionary (keys/vals shift down). */
+static void ck_dict_remove(tr_ck_value_t *d, int32_t k)
+{
+    int32_t m;
+    for (m = k; m + 1 < d->n; m++) {
+        d->u.dict.keys[m] = d->u.dict.keys[m + 1];
+        d->u.dict.vals[m] = d->u.dict.vals[m + 1];
+    }
+    d->n--;
+}
+
+static tr_ck_value_t *ck_obj_get(tr_ck_value_t *o, const char *name)
+{
+    int32_t f;
+    if (!o || o->kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    for (f = 0; f < o->n; f++)
+        if (o->u.object.names[f] && strcmp(o->u.object.names[f], name) == 0)
+            return &o->u.object.fields[f];
+    return NULL;
+}
+
+static tr_ck_value_t *ck_section3(const char *a, const char *b)
+{
+    tr_ck_section_t *sec = &s_tick->ck->bin_section[3];
+    int32_t q;
+    for (q = 0; q < sec->field_count; q++)
+        if (sec->fields[q].name
+            && (strcmp(sec->fields[q].name, a) == 0 || strcmp(sec->fields[q].name, b) == 0))
+            return &sec->fields[q].value;
+    return NULL;
+}
+
+/* Item frame break (CheckSign type 395): TEItemFrame.Find + DropItem
+ * (WorldGen.cs 29457-29463, TEItemFrame.cs 75-114), the 3270 frame item,
+ * TEItemFrame.Kill (TEItemFrame.cs 65-73). A framed item fails closed. */
+static int item_frame_broken(int32_t fx, int32_t fy)
+{
+    tr_ck_value_t *bypos = ck_section3("TileEntity.ByPosition",
+                                       "Terraria.DataStructures.TileEntity.ByPosition");
+    tr_ck_value_t *byid = ck_section3("TileEntity.ByID", "Terraria.DataStructures.TileEntity.ByID");
+    int32_t k, id = -1, pk = -1;
+    int rc;
+
+    if (bypos && bypos->kind == TR_CK_KIND_DICT) {
+        for (k = 0; k < bypos->n; k++) {
+            tr_ck_value_t *key = &bypos->u.dict.keys[k];
+            tr_ck_value_t *te = &bypos->u.dict.vals[k];
+            tr_ck_value_t *tv = ck_obj_get(te, "type");
+            tr_ck_value_t *iv = ck_obj_get(te, "ID");
+            int32_t t = -1;
+            if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != fx || key->u.point16.y != fy)
+                continue;
+            if (tv && tv->kind == TR_CK_KIND_U8) t = tv->u8v;
+            else if (tv && tv->kind == TR_CK_KIND_I32) t = tv->u.i32;
+            if (t != (int32_t)s_tick->world.tile_entities_te_item_frame_my_entity_id)
+                break;
+            pk = k;
+            id = (iv && iv->kind == TR_CK_KIND_I32) ? iv->u.i32 : -1;
+            {
+                tr_ck_value_t *item = ck_obj_get(te, "item");
+                tr_ck_value_t *st = ck_obj_get(item, "stack");
+                if (!st || st->kind != TR_CK_KIND_I32) {
+                    tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TEItemFrame.item missing TEItemFrame.cs 108");
+                    return TR_WG_ERR_INVAL;
+                }
+                if (st->u.i32 > 0) {
+                    tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
+                                     "unimplemented TEItemFrame.DropItem framed item WorldGen.cs:29460");
+                    return TR_WG_ERR_UNIMPLEMENTED;
+                }
+            }
+            break;
+        }
+    } else if (bypos && bypos->kind != TR_CK_KIND_NULL && bypos->n != 0) {
+        tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TileEntity.ByPosition kind");
+        return TR_WG_ERR_INVAL;
+    }
+    rc = wg_new_item_32(fx, fy, 3270);
+    if (rc < 0)
+        return rc;
+    if (pk >= 0) {
+        ck_dict_remove(bypos, pk);
+        if (byid && byid->kind == TR_CK_KIND_DICT) {
+            for (k = 0; k < byid->n; k++) {
+                tr_ck_value_t *key = &byid->u.dict.keys[k];
+                if (key->kind == TR_CK_KIND_I32 && key->u.i32 == id) {
+                    ck_dict_remove(byid, k);
+                    break;
+                }
+            }
+        }
+    }
+    return TR_WG_OK;
+}
+
 int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t sign_x,
                             int32_t sign_y, int32_t type, int32_t style)
 {
@@ -2078,6 +2174,8 @@ int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_
             }
         }
     }
+    if (type == 395)
+        return item_frame_broken(sign_x, sign_y);
     switch (type) {
     case 85: {
         int32_t item = 321;

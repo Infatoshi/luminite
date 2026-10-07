@@ -420,15 +420,19 @@ int tr_npc_ai_style_000(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* VanillaFindFrame has no bound-NPC case. NPC.cs 50557 switch. dedServ
-     * keeps frame height 1. NPC.cs 50535-50547. */
+    int32_t num = 1;
+
+    /* VanillaFindFrame has no bound-NPC case. NPC.cs 50557 switch. Frame
+     * height: NPC.cs 50535-50547 (1 under dedServ). */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style0_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
@@ -437,12 +441,12 @@ int tr_npc_find_frame_style0(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented FindFrame style-0 type NPC.cs 50557");
     }
     if (npc->type == 376) {
-        /* Sleeping Angler. NPC.cs 53962-53969, frame height 1 (dedServ). */
+        /* Sleeping Angler. NPC.cs 53962-53969. */
         npc->frame_counter += 1.0;
         if (npc->frame_counter > 30.0) {
             npc->frame_counter = 0.0;
-            npc->frame.y += 1;
-            if (npc->frame.y >= 2)
+            npc->frame.y += num;
+            if (npc->frame.y >= num * 2)
                 npc->frame.y = 0;
         }
     }
