@@ -796,8 +796,8 @@ int tr_npc_ai_style_074(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x = 0.0f;
         npc->velocity.y = 0.0f;
         /* GetAttackDamage_ScaledByStrength. NPC.cs 1168 / 25761.
-         * GameModeInfo is an empty schema layout after restore. */
-        npc->damage = tr_f32_to_i32(80.0f * 0.0f * npc->strength_multiplier);
+         * NormalMode EnemyDamageMultiplier is 1 (oracle patch 0081). */
+        npc->damage = tr_f32_to_i32(80.0f * 1.0f * npc->strength_multiplier);
         npc->alpha = 255;
         /* Lighting.AddLight is presentation. NPC.cs 25763. */
         cx = entity_center_x(npc->position.x, npc->width);

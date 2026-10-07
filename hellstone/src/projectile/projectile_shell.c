@@ -626,13 +626,10 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
                                     "UNIMPLEMENTED resistCold ModifyHitByProjectile CombinedHooks.cs:182");
 
         /* Projectile.cs 11834 doubles, then CombinedHooks multiplies
-         * SourceDamage by GameModeInfo.EnemyDamageMultiplier. GameModeData
-         * restores 0 so GetDamage clamps to 1 unless the multiply is skipped. */
+         * SourceDamage by GameModeInfo.EnemyDamageMultiplier unless the
+         * projectile is reflected or ignores difficulty scaling. Classic
+         * worlds run NormalMode (multiplier 1, oracle patch 0081). */
         num54 = num51 * 2;
-        if (!proj->reflected
-            && !(proj_type_ok(proj->type)
-                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(proj->type)))
-            num54 = 1;
 
         if (proj->type == 961) {
             if (proj->penetrate == 1) {
