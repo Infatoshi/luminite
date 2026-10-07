@@ -1559,6 +1559,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
     int32_t num9;
     int flag4 = 0;
     int flag5 = 0;
+    int town_flag12 = 0; /* NPC.cs 61422 flag12, set by the townNPCs arms */
     int flag6 = 0;
     int32_t sh = sim->world.npc_s_height;
     uint16_t tile_type = 0;
@@ -1849,12 +1850,79 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
                      > (double)sim->world.max_tiles_x * 0.39 + 50.0)
                 || !((double)((p->position.x + (float)(p->width / 2)) / 16.0f)
                      < (double)sim->world.max_tiles_x * 0.61))) {
-            if (p->town_npcs == 1.0f || p->town_npcs == 2.0f
-                || p->town_npcs >= 3.0f)
-                return UNIMP(sim, 61732, "underworld townNPC spawnRate rand");
-        } else if (p->town_npcs == 1.0f || p->town_npcs == 2.0f
-                   || p->town_npcs >= 3.0f) {
-            return UNIMP(sim, 61769, "townNPC spawnRate rand");
+            /* NPC.cs 61732-61767. */
+            if (p->town_npcs == 1.0f) {
+                if (tr_rng_next_max(&sim->main_rand, 2, 61734u) == 0)
+                    flag5 = 1;
+                if (tr_rng_next_max(&sim->main_rand, 10, 61737u) == 0) {
+                    town_flag12 = 1;
+                    max_spawns = mul_f64(max_spawns, 0.5);
+                } else {
+                    spawn_rate = mul_f64(spawn_rate, 1.25);
+                }
+            } else if (p->town_npcs == 2.0f) {
+                if (tr_rng_next_max(&sim->main_rand, 4, 61745u) != 0)
+                    flag5 = 1;
+                if (tr_rng_next_max(&sim->main_rand, 5, 61748u) == 0) {
+                    town_flag12 = 1;
+                    max_spawns = mul_f64(max_spawns, 0.5);
+                } else {
+                    spawn_rate = mul_f64(spawn_rate, 1.5);
+                }
+            } else if (p->town_npcs >= 3.0f) {
+                if (tr_rng_next_max(&sim->main_rand, 10, 61756u) != 0)
+                    flag5 = 1;
+                if (tr_rng_next_max(&sim->main_rand, 3, 61759u) == 0) {
+                    town_flag12 = 1;
+                    max_spawns = mul_f64(max_spawns, 0.5);
+                } else {
+                    spawn_rate = mul_f32(spawn_rate, 2.0f);
+                }
+            }
+        } else if (p->town_npcs == 1.0f) {
+            /* NPC.cs 61769-61785. */
+            flag5 = 1;
+            if (zone_bit(p->zone4, 6)) {
+                spawn_rate = mul_f64(spawn_rate, 1.66);
+                if (tr_rng_next_max(&sim->main_rand, 9, 61773u) == 1) {
+                    town_flag12 = 1;
+                    max_spawns = mul_f64(max_spawns, 0.6);
+                }
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 61778u) == 1) {
+                town_flag12 = 1;
+                max_spawns = mul_f64(max_spawns, 0.6);
+            } else {
+                spawn_rate = mul_f32(spawn_rate, 2.0f);
+            }
+        } else if (p->town_npcs == 2.0f) {
+            /* NPC.cs 61786-61802. */
+            flag5 = 1;
+            if (zone_bit(p->zone4, 6)) {
+                spawn_rate = mul_f64(spawn_rate, 2.33);
+                if (tr_rng_next_max(&sim->main_rand, 6, 61790u) == 1) {
+                    town_flag12 = 1;
+                    max_spawns = mul_f64(max_spawns, 0.6);
+                }
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 61795u) != 0) {
+                town_flag12 = 1;
+                max_spawns = mul_f64(max_spawns, 0.6);
+            } else {
+                spawn_rate = mul_f32(spawn_rate, 3.0f);
+            }
+        } else if (p->town_npcs >= 3.0f) {
+            /* NPC.cs 61803-61818. */
+            flag5 = 1;
+            if (zone_bit(p->zone4, 6)) {
+                spawn_rate = mul_f32(spawn_rate, 3.0f);
+                if (tr_rng_next_max(&sim->main_rand, 3, 61807u) == 1) {
+                    town_flag12 = 1;
+                    max_spawns = mul_f64(max_spawns, 0.6);
+                }
+            } else {
+                if (!expert_mode(sim) || tr_rng_next_max(&sim->main_rand, 30, 61813u) != 0)
+                    town_flag12 = 1;
+                max_spawns = mul_f64(max_spawns, 0.6);
+            }
         }
     }
 
@@ -1884,7 +1952,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         int flag9 = 0;
         int flag10 = 0;
         int flag11 = 0;
-        int flag12 = 0;
+        int flag12 = town_flag12;
         int flag13 = 0;
         int flag15 = 0;
         int32_t sw = sim->world.npc_s_width;
