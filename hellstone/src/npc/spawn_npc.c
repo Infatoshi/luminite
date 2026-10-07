@@ -971,6 +971,156 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+/* Hornet family (non-hardmode hive and jungle). NPC.cs 63527-63570. */
+static int hornet_switch(tr_tick_sim_t *sim, int32_t num, int32_t num2, uint32_t site,
+                         int32_t *new_npc)
+{
+    static const int32_t types[6] = { 231, 232, 233, 234, 235, 42 };
+    static const int32_t var_a[6] = { -56, -58, -60, -62, -64, -16 };
+    static const int32_t var_b[6] = { -57, -59, -61, -63, -65, -17 };
+    int32_t c = tr_rng_next_max(&sim->main_rand, 8, site);
+    int32_t slot;
+    int rc;
+    if (c > 5)
+        c = 5;
+    rc = spawn_new(sim, num, num2, types[c], 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *new_npc = slot;
+    if (tr_rng_next_max(&sim->main_rand, 4, site) == 0)
+        return apply_variant(sim, slot, var_a[c]);
+    if (tr_rng_next_max(&sim->main_rand, 4, site) == 0)
+        return apply_variant(sim, slot, var_b[c]);
+    return TR_TICK_OK;
+}
+
+/* SpawnNPC chain NPC.cs 63488-63841 for a non-hardmode world (hardMode
+ * fails closed earlier at 63400): surface jungle, hive, marble, deep and
+ * surface jungle, sandstorm, crimson and corruption ground. */
+static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
+                           int32_t num2, int32_t num49, int32_t num50, int flag20,
+                           int *matched, int32_t *new_npc)
+{
+    const tr_world_t *w = tiles(sim);
+    int32_t slot;
+    int rc;
+
+    *matched = 0;
+    if (sim->world.hard_mode || sim->world.remix_world)
+        return UNIMP(sim, 63488, "hardMode/remix biome chain");
+    if (flag20 && zone_bit(p->zone1, 4) && !zone_bit(p->zone1, 6) && !zone_bit(p->zone1, 1)
+        && tr_rng_next_max(&sim->main_rand, 7, 63488u) == 0) {
+        *matched = 1;
+        if (sim->world.day_time && sim->world.time < 43200.00064373016
+            && tr_rng_next_max(&sim->main_rand, 3, 63489u) != 0) {
+            int32_t c = tr_rng_next_max(&sim->main_rand, 5, 63490u);
+            return spawn_new(sim, num, num2, 671 + (c > 4 ? 4 : c), 0, &slot);
+        }
+        return UNIMP(sim, 63509, "SpawnNPC_SpawnFrog");
+    }
+    if (num49 == 225 && tr_rng_next_max(&sim->main_rand, 2, 63512u) == 0) {
+        *matched = 1;
+        return hornet_switch(sim, num, num2, 63527u, new_npc);
+    }
+    if (num50 == 86 && tr_rng_next_max(&sim->main_rand, 8, 63614u) != 0) {
+        *matched = 1;
+        return hornet_switch(sim, num, num2, 63615u, new_npc);
+    }
+    if (num49 == 60 && (double)num2 > (sim->world.world_surface + sim->world.rock_layer) / 2.0) {
+        *matched = 1;
+        if (tr_rng_next_max(&sim->main_rand, 4, 63661u) == 0) {
+            rc = spawn_new(sim, num, num2, 204, 0, &slot);
+            *new_npc = slot;
+            return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 63664u) == 0) {
+            rc = spawn_new(sim, num, num2, 43, 0, &slot);
+            if (rc != TR_TICK_OK) return rc;
+            *new_npc = slot;
+            if (slot >= 0 && slot < 200) {
+                sim->npcs[slot].ai[0] = (float)num;
+                sim->npcs[slot].ai[1] = (float)num2;
+                sim->npcs[slot].net_update = 1;
+            }
+            return TR_TICK_OK;
+        }
+        return hornet_switch(sim, num, num2, 63670u, new_npc);
+    }
+    if (num49 == 60 && tr_rng_next_max(&sim->main_rand, 4, 63717u) == 0) {
+        *matched = 1;
+        rc = spawn_new(sim, num, num2, 51, 0, &slot);
+        *new_npc = slot;
+        return rc;
+    }
+    if (num49 == 60 && tr_rng_next_max(&sim->main_rand, 8, 63720u) == 0) {
+        *matched = 1;
+        rc = spawn_new(sim, num, num2, 56, 0, &slot);
+        if (rc != TR_TICK_OK) return rc;
+        *new_npc = slot;
+        if (slot >= 0 && slot < 200) {
+            sim->npcs[slot].ai[0] = (float)num;
+            sim->npcs[slot].ai[1] = (float)num2;
+            sim->npcs[slot].net_update = 1;
+        }
+        return TR_TICK_OK;
+    }
+    if (sim->world.sandstorm_happening && zone_bit(p->zone3, 7)
+        && tr_tile_sets_conversion_sand(num49) && sandstone_check(sim, w, num, num2)) {
+        int32_t t;
+        *matched = 1;
+        if (!sim->world.npc_downed_boss1) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 63728u) == 0)
+                t = 546;
+            else
+                t = tr_rng_next_max(&sim->main_rand, 2, 63728u) != 0 ? 69 : 61;
+        } else {
+            if (tr_rng_next_max(&sim->main_rand, 2, 63738u) == 0)
+                t = 546;
+            else
+                t = tr_rng_next_max(&sim->main_rand, 2, 63738u) != 0 ? 581 : 580;
+        }
+        rc = spawn_new(sim, num, num2, t, 0, &slot);
+        *new_npc = slot;
+        return rc;
+    }
+    if ((num49 == 204 && zone_bit(p->zone1, 6)) || num49 == 199 || num49 == 200
+        || num49 == 203 || num49 == 234 || num49 == 662) {
+        *matched = 1;
+        if ((tile_wall_at(w, num, num2) > 0 && tr_rng_next_max(&sim->main_rand, 4, 63796u) != 0)
+            || tr_rng_next_max(&sim->main_rand, 8, 63796u) == 0) {
+            rc = spawn_new(sim, num, num2, 239, 0, &slot);
+            *new_npc = slot;
+            return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 63799u) == 0) {
+            rc = spawn_new(sim, num, num2, 181, 0, &slot);
+            *new_npc = slot;
+            return rc;
+        }
+        rc = spawn_new(sim, num, num2, 173, 0, &slot);
+        if (rc != TR_TICK_OK) return rc;
+        *new_npc = slot;
+        if (tr_rng_next_max(&sim->main_rand, 3, 63804u) == 0)
+            return apply_variant(sim, slot, -22);
+        if (tr_rng_next_max(&sim->main_rand, 3, 63806u) == 0)
+            return apply_variant(sim, slot, -23);
+        return TR_TICK_OK;
+    }
+    if ((num49 == 22 && zone_bit(p->zone1, 1)) || num49 == 23 || num49 == 25 || num49 == 112
+        || num49 == 163 || num49 == 661) {
+        *matched = 1;
+        rc = spawn_new(sim, num, num2, 6, 0, &slot);
+        if (rc != TR_TICK_OK) return rc;
+        *new_npc = slot;
+        if (tr_rng_next_max(&sim->main_rand, 3, 63836u) == 0)
+            return apply_variant(sim, slot, -11);
+        if (tr_rng_next_max(&sim->main_rand, 3, 63838u) == 0)
+            return apply_variant(sim, slot, -12);
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
@@ -1265,9 +1415,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         new_npc = slot;
         goto done;
     }
-    if (flag20 && zone_bit(p->zone1, 4) && !zone_bit(p->zone1, 6)
-        && !zone_bit(p->zone1, 1))
-        return UNIMP(sim, 63488, "surface jungle spawn table");
+    {
+        int matched = 0;
+        rc = biome_mid_chain(sim, p, num, num2, num49, num50, flag20, &matched, &new_npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (matched)
+            goto done;
+    }
 
     if (flag20) {
         if (zone_bit(p->zone4, 6) && !flag7 && (num3 == 2 || num3 == 477)
