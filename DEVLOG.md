@@ -3646,3 +3646,60 @@ the other side's non-conflicting hunks. One merge was redone, and three
 earlier ones were audited (nothing lost). Conflicts are now resolved hunk by
 hunk.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: arena v3, the arena runs as a client (lane/arena)
+
+tick_env, parity and real_eval now run the tick the way the 0083 full
+tapes record it: a single-player client (`--client 1`, default; `--client
+0` is the old dedicated-server identity). The base scenario stays base-v2.
+The slim tick follows:
+- **lifted from hellstone:** the client frame (camera, LightingEngine
+  counter, input releases), weather, wind and clouds, the weather arms, and
+  the use and hold styles;
+- **the SceneMetrics scan** every fourth draw, read from summed-area
+  tables. Parity compares the exported values the tick reads (tile counts
+  27 and 85, shimmer, banners);
+- **on-screen dust:** a Main.dust pool (types 4, 5 and 32), compared slot
+  by slot, plus the live Main.gore count;
+- **buffs:** the SceneMetrics environment buffs (sunflower and the rest);
+- **NPCs:** client FindFrame heights, vulture and umbrella slime combat
+  with drops, gores and banners, and the flying fish AI. Hitting a flying
+  fish fails closed on both sides, because the CPU port does not cover it.
+
+Two parity fixes:
+- The slim now keeps its own copy of the tiles. Before this, a tombstone the
+  real tick placed on its death tick showed up in the slim mid-tick.
+- A fail-closed site reached after KillMe now ends the tick quietly
+  (`TG_DIED`), because the episode ends on that tick anyway.
+
+Parity, 12 variants (hunt, mix and random, each plain, fence 150,
+battle, and fence plus battle; 128 episodes each): 1,488 of 1,536 episodes
+clean over 5.40M ticks, with no divergence. The 48 stops:
+- 28 real: the antlion's on-screen dust (NPC.cs 16687);
+- 15 slim: the water spawn table (62516);
+- 3 slim: an on-screen water splash;
+- 2 real: hitting a flying fish.
+
+gpu_parity on 2048 envs over 4000 ticks is byte-identical (2048/2048) for
+both blobs. The slim sim is 57.4 KB per env (47.6 KB in v2).
+
+Env-only steps/s with bench_env, both runs on GPU 0 back to back:
+
+| Envs | v2 | v3 |
+|---|---|---|
+| 32k | 1.61M | 1.75M |
+| 65k | 1.66M | 1.74M |
+
+A v3 build with the scan switched off (`TG_BENCH_NO_SCAN`, measurement
+only) runs 1.72M and 1.71M. That is within noise of the build with the scan,
+so the scan has no measurable cost. Switching the scan off also changes the
+simulation (biome zones), so the comparison is approximate.
+
+Real-tick evals, 256 episodes at fence 150 with battle:
+- random policy on v3: 2.34 kills per 1000 steps, 57% deaths, 94.6 damage
+  taken, 829 steps per episode (v2: 2.67, 61%, 95.5, 814);
+- the v2b checkpoint on the v3 tick, sampled / greedy: 8.32 / 8.43 kills per
+  1000 steps, 3.1% / 1.2% deaths, 50.5 / 51.0 taken, 4.3% / 7.4% errors
+  (on v2: 9.05 / 8.95).
+<!-- /ai -->

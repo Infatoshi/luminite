@@ -298,6 +298,10 @@ TG_HD static int tg_scene_lighting_step(tg_sim_t *sim)
     int rc;
     if (sim->world.ded_serv)
         return TG_OK;
+#ifdef TG_BENCH_NO_SCAN
+    /* Measurement-only build (bench_env cost of the scan); not a tick. */
+    return TG_OK;
+#endif
     if (sim->players[0].acc_ore_finder)
         return TG_UNPORTED(sim, 84); /* ScanOreFinderData LightingEngine.cs:84 */
     rc = tg_scan_and_export(sim, &sim->players[0], &sc);
