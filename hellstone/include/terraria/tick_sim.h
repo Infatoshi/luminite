@@ -94,10 +94,6 @@ typedef struct tr_tick_sim {
     /* Star.starfallBoost is static and schema-skipped: 1 at load
      * (Star.cs 21), rolled by Star.NightSetup (Star.cs 25). */
     float starfall_boost;
-    /* 1 for oracle runs on strip 0081+: NPCs spawn with the real classic
-     * GameModeData (1x stats). 0 infers from a live sample (pre-0081
-     * fixtures zeroed it). tick_tape key npc_stats. */
-    int npc_stats_real;
     char err[512];
     uint64_t pack_fp_player[TR_TICK_SIM_PLAYER_CAP];
     uint64_t pack_fp_npc[TR_TICK_SIM_NPC_CAP];

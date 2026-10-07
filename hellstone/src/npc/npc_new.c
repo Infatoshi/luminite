@@ -424,12 +424,7 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (found)
             break;
     }
-    if (sim->npc_stats_real) {
-        found = 1;
-        dmg_mul = 1.0f;
-        money_mul = 1.0f;
-        knock_mul = 1.0f;
-    } else if (!found) {
+    if (!found) {
         dmg_mul = 0.0f;
         money_mul = 0.0f;
         knock_mul = 0.0f;

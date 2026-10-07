@@ -48,7 +48,6 @@ typedef struct {
     /* keep_going = 1: a rand or digest mismatch is logged and the tape
      * continues; the exit status still fails. */
     int keep_going;
-    int npc_stats_real;
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
@@ -334,14 +333,6 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "aimed") != 0 && strcmp(value, "all") != 0)
             return fail_cfg(err, "abort_pins must be aimed or all", value);
         c->abort_pins_all = strcmp(value, "all") == 0;
-        return TR_TICK_TAPE_OK;
-    }
-    if (strcmp(key, "npc_stats") == 0) {
-        /* infer: pre-0081 oracle runs, stats from a live sample, 0x when
-         * none (zeroed GameModeData). real: strip 0081 and later, 1x. */
-        if (strcmp(value, "infer") != 0 && strcmp(value, "real") != 0)
-            return fail_cfg(err, "npc_stats must be infer or real", value);
-        c->npc_stats_real = strcmp(value, "real") == 0;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "keep_going") == 0) {
@@ -1701,7 +1692,6 @@ int main(int argc, char **argv)
         }
     }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
-    sim->npc_stats_real = cfg.npc_stats_real;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
     sim->main_rand.verify = 0;
