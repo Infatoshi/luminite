@@ -209,6 +209,13 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
         return TR_TICK_ERR_ARG;
     sim->in_world_tick = 1;
 
+    /* Client frame replayed before the tick (strip 0083): the lighting
+     * cycle's SceneMetrics export on ticks 1, 5, 9, ... Player lane test
+     * hook until the client-port lane's lighting counter lands. */
+    rc = tr_scene_metrics_lighting_step(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
+
     /* UpdateParticleSystems skipped under TerraRL_Headless; tick oracle does
      * not set that flag, but the method is presentation. tileSolid[379] is
      * toggled around the entity loop; native tile-solid tables stay as dumped. */
@@ -479,11 +486,6 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
      * and GrabItems (28725) run after DoUpdateInWorld in
      * LuminiteTickTape.RunTicks. Skip ItemCheck when idle so e0 music_dist
      * stays 0. */
-    /* Client lighting's SceneMetrics export (0083 prep; off by default). */
-    rc = tr_scene_metrics_lighting_step(sim);
-    if (rc != TR_TICK_OK)
-        return rc;
-
     if (!sim->player_update_full) {
         int32_t slot = sim->world.my_player;
         if (slot >= 0 && slot < sim->player_count

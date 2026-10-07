@@ -1789,6 +1789,13 @@ int main(int argc, char **argv)
              * popup text needs fonts). */
             sim->world.ignore_errors = 0;
             sim->world.show_item_text = 0;
+            /* Player lane test switch for oracle strip 0083 until the
+             * client-port lane's client-mode switch lands: full mode as a
+             * client (Main.dedServ false, lighting-cycle SceneMetrics). */
+            if (getenv("LUMINITE_PF_CLIENT")) {
+                sim->world.ded_serv = 0;
+                sim->client_scene_scan = 1;
+            }
             for (pi = 0; pi < ck.players.count; pi++) {
                 tr_ck_value_t *obj = &ck.players.objects[pi];
                 if (!obj || obj->kind != TR_CK_KIND_OBJECT)
@@ -2033,7 +2040,7 @@ worker:
         if (slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP)
             sim->players[slot].is_controlled_by_film = 0;
-        sim->world.ded_serv = 1;
+        sim->world.ded_serv = getenv("LUMINITE_PF_CLIENT") && cfg.full_update ? 0 : 1;
         sim->world.net_mode = 0;
         sim->world.game_menu = 0;
         sim->world.my_player = 0;
