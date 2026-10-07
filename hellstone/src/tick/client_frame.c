@@ -1021,6 +1021,7 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     /* PinOutsideSchema, then WorldLoadStatics (in that order on the oracle). */
     sim->client.cloud_bg_active = 0.f;
     sim->client.cloud_bg_alpha = 0.f;
+    sim->client.partial_world_event_updates = 0.0;
     world_load_statics(sim);
     /* LightingEngine: Lighting.Initialize -> Rebuild (empty areas), state
      * pinned to ExportMetrics before the first draw. */

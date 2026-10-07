@@ -66,6 +66,8 @@ typedef struct {
      * (updateCloudLayer, rain roll Main.cs:56207, NPC.cs:62925). */
     float cloud_bg_active;
     float cloud_bg_alpha;
+    /* Main._partialWorldEventUpdates (instance field, Main.TML.cs:51). */
+    double partial_world_event_updates;
 } tr_client_frame_t;
 
 struct tr_tick_sim;
