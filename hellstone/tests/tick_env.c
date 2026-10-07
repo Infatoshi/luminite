@@ -876,11 +876,15 @@ static void observe(const tr_tick_sim_t *sim, float *obs, float *info,
     obs[o++] = (float)cos(sim->world.time / 54000.0 * 3.14159265);
 
     inv_counts(p, &coins, &gel, &dirt, &stone, &wood, &total);
-    obs[o++] = log1pf(gel) / 5.0f;
-    obs[o++] = log1pf(dirt) / 5.0f;
-    obs[o++] = log1pf(stone) / 5.0f;
-    obs[o++] = log1pf(wood) / 5.0f;
-    obs[o++] = log1pf(coins) / 10.0f;
+    /* Inventory counts squashed by x / (x + k): division rounds the same
+     * on the CPU and the GPU, log1pf does not (glibc and CUDA differ by an
+     * ulp on some values, which broke GPU-to-host observation parity once
+     * coins drop). */
+    obs[o++] = gel / (gel + 20.0f);
+    obs[o++] = dirt / (dirt + 50.0f);
+    obs[o++] = stone / (stone + 50.0f);
+    obs[o++] = wood / (wood + 50.0f);
+    obs[o++] = coins / (coins + 1000.0f);
     /* Nearest monster at any distance: the NPC slots above stop at 800 px
      * and slimes spawn off screen, farther than that. */
     obs[o++] = nearest_hostile < 1e8f ? clampf(nh_dx / 1600.0f, -4.0f, 4.0f) : 0.0f;

@@ -3437,3 +3437,42 @@ Open at the end of the day:
 - **World next:** full 86,400-tick cycles (the tick cap gets raised), weather
   and events, and idle runs placed in each biome.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06 night: arena v2 (base-v2 scenario, full Player.Update)
+
+Lane `lane/arena` (from arena-v2, then statelog 99a57e9 merged in). The GPU
+arena now runs on the base-v2 scenario (real NPC stats) and the composed,
+oracle-verified Player.Update, so slimes hurt and can kill the player.
+
+- **Scenario:** `TE_DEFAULT_SCENARIO` (base-v2) is the default for
+  tick_env, parity, real_eval and the exported blobs; `--input` overrides.
+- **Real tick:** tick_env `--player-full 1` (default) sets
+  `player_update_full`; RL actions are tape actions (no RL locomotion), the
+  fence clamps after the tick, `--battle` is a Battle buff (port gained
+  UpdateBuffs case 13), `--arena` despawns critters right after SpawnNPC
+  (`sim->arena_despawn_critters`, off on every verified path). An episode
+  ends on the tick the player dies. Port additions found by the arena:
+  light-flicker item visuals (one Next(90, 111)), slime net-id death names.
+- **Slim:** the Player.Update tail is lifted by gen_device.py SIM_LIFT from
+  20 hellstone sources (13k generated lines) instead of hand-ported; the
+  remaining hand code is checkpoint-tree and presentation stand-ins. Also
+  ported for real stats: precise shortsword collision, coin drops and
+  DoCoins, hearts and stars, slime body items, NormalMode NPC scaling, door
+  helper, item SetDefaults rows from the verified tables (blob v2).
+- **Parity (full mode):** hunt, mix and random, 128 episodes each, plain,
+  fence 150, battle, and fence 150 + battle: zero divergences. The death
+  tick compares life and the death flag (the slim's KillMe is terminal).
+  Stops are fail-closed only: vulture hits (10387) and sand balls (16648)
+  unfenced, rain NPCs 224/225 (13050), and the real tick's own tombstone
+  TileObject.Place over piles 185/187 and water spawn table.
+- **Speed (RTX PRO 6000, battle blob):** env-only 3.07M to 1.60M steps/s at
+  32k envs (3.13M to 1.65M at 65k); r15 training recipe 2.9M to 1.5M SPS.
+  sim state 36.3 KB to 47.6 KB per env. CPU real tick about 45 to 125 us
+  per tick.
+- **Random play** on the v2 arena (fence 150 + battle, real tick, 256
+  episodes): 2.67 kills per 1,000 steps (old arena 3.69), deaths in 61% of
+  episodes, 95 damage taken per episode.
+- Inventory observations are now x / (x + k) instead of log1pf, which
+  differed by an ulp between glibc and CUDA once coins dropped.
+<!-- /ai -->

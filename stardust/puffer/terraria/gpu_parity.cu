@@ -188,7 +188,8 @@ int main(int argc, char** argv)
             int eq = 1;
             for (int k = 0; k < TG_OBS; k++)
                 if (memcmp(&ho[k], &gobs[(size_t)i * TG_OBS + k], sizeof(float))) {
-                    if (i < 3)
+                    static int shown;
+                    if (shown++ < 8)
                         printf("env %d obs[%d] host %.9g gpu %.9g\n", i, k, ho[k], (float)gobs[(size_t)i * TG_OBS + k]);
                     eq = 0;
                 }
