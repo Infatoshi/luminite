@@ -10,6 +10,8 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/collision_query.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/world/door.h"
 
@@ -501,7 +503,7 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         || (type >= 449 && type <= 452) || type == 468 || type == 481
         || type == 411 || type == 409 || (type >= 498 && type <= 506)
         || type == 424 || type == 426 || type == 520)
-        return fail_line(sim, 44852);
+        return TR_TICK_OK; /* ranged fighters walk at NPC.cs 45332 */
 
     /* Default walk. NPC.cs 44277-44333. */
     num104 = 1.0f;
@@ -547,7 +549,168 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int mid_specials(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+static void ranged_ai2_from_dir(tr_tick_npc_t *npc, float x, float y)
+{
+    /* Aim frame. NPC.cs 45246-45259 / 45297-45310. */
+    if (fabsf(y) > fabsf(x) * 2.0f)
+        npc->ai[2] = y > 0.0f ? 1.0f : 5.0f;
+    else if (fabsf(x) > fabsf(y) * 2.0f)
+        npc->ai[2] = 3.0f;
+    else if (y > 0.0f)
+        npc->ai[2] = 2.0f;
+    else
+        npc->ai[2] = 4.0f;
+}
+
+static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Ranged fighters, Goblin Archer 111 and Greek Skeleton 481 only.
+     * NPC.cs 44852-45375. flag16 and flag17 are false for both. */
+    int32_t type = npc->type;
+    int32_t num157 = type == 111 ? 180 : 100;
+    int32_t num158 = num157 / 2;
+    const tr_tick_player_t *pl;
+    int rc;
+
+    if (npc->ai[1] > 0.0f)
+        npc->ai[1] -= 1.0f;
+    if (npc->just_hit) {
+        npc->ai[1] = 30.0f;
+        npc->ai[2] = 0.0f;
+    }
+    if (npc->confused)
+        npc->ai[2] = 0.0f;
+    if (npc->ai[2] > 0.0f) {
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (npc->ai[1] == (float)num158) {
+            float num159 = type == 111 ? 9.0f : 8.0f;
+            float chx = npc->position.x + (float)npc->width * 0.5f;
+            float chy = npc->position.y + (float)npc->height * 0.5f;
+            float num160;
+            float num161;
+            float num162;
+            float num163;
+            int32_t num164 = type == 111 ? 11 : 18;
+            int32_t num165 = type == 111 ? 81 : 508;
+
+            pl = player_at(sim, npc->target);
+            if (!pl)
+                return fail_line(sim, 45022);
+            if (type == 481)
+                chy -= 14.0f;
+            num160 = pl->position.x + (float)pl->width * 0.5f - chx;
+            if (type == 481)
+                num161 = fabsf(num160)
+                    * (float)tr_rng_next_range(&sim->main_rand, -10, 11, 45043u)
+                    * 0.0035f;
+            else
+                num161 = fabsf(num160) * 0.1f;
+            num162 = pl->position.y + (float)pl->height * 0.5f - chy - num161;
+            if (type == 481) {
+                num160 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45066u)
+                    * 0.4f;
+                num162 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45067u)
+                    * 0.4f;
+            } else {
+                num160 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45078u);
+                num162 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45079u);
+            }
+            num163 = sqrtf(num160 * num160 + num162 * num162);
+            npc->net_update = 1;
+            num163 = num159 / num163;
+            num160 *= num163;
+            num162 *= num163;
+            chx += num160;
+            chy += num162;
+            if (sim->world.net_mode != 1) {
+                int32_t slot = -1;
+
+                rc = tr_projectile_new(sim, chx, chy, num160, num162, num165,
+                                       num164, 0.0f, sim->world.my_player,
+                                       0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            ranged_ai2_from_dir(npc, num160, num162);
+        }
+        if (npc->velocity.y != 0.0f || npc->ai[1] <= 0.0f) {
+            npc->ai[2] = 0.0f;
+            npc->ai[1] = 0.0f;
+        } else {
+            npc->velocity.x *= 0.9f;
+            npc->sprite_direction = npc->direction;
+        }
+    }
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return fail_line(sim, 45277);
+    if (npc->ai[2] <= 0.0f && npc->velocity.y == 0.0f && npc->ai[1] <= 0.0f
+        && !pl->dead) {
+        tr_collision_query_t cq;
+        int flag20;
+
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        cq.tile_solid = sim->world.tile_solid;
+        cq.tile_solid_len = 699;
+        cq.tile_solid_top = sim->world.tile_solid_top;
+        cq.tile_solid_top_len = 699;
+        flag20 = tr_collision_can_hit(&cq, npc->position.x, npc->position.y,
+                                      npc->width, npc->height, pl->position.x,
+                                      pl->position.y, pl->width, pl->height);
+        if (pl->stealth == 0.0f && pl->item_animation == 0)
+            flag20 = 0;
+        if (flag20) {
+            float vx = npc->position.x + (float)npc->width * 0.5f;
+            float vy = npc->position.y + (float)npc->height * 0.5f;
+            float num170 = pl->position.x + (float)pl->width * 0.5f - vx;
+            float num171 = fabsf(num170) * 0.1f;
+            float num172 = pl->position.y + (float)pl->height * 0.5f - vy - num171;
+            float num173;
+            float num174 = type == 481 ? 400.0f : 700.0f;
+
+            num170 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45298u);
+            num172 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45299u);
+            num173 = sqrtf(num170 * num170 + num172 * num172);
+            if (num173 < num174) {
+                npc->net_update = 1;
+                npc->velocity.x *= 0.5f;
+                num173 = 10.0f / num173;
+                num170 *= num173;
+                num172 *= num173;
+                npc->ai[2] = 3.0f;
+                npc->ai[1] = (float)num157;
+                ranged_ai2_from_dir(npc, num170, num172);
+            }
+        }
+    }
+    if (npc->ai[2] <= 0.0f) {
+        /* NPC.cs 45312-45375 with num175 1, num176 0.07, num177 0.8. */
+        if (npc->velocity.x < -1.0f || npc->velocity.x > 1.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < 1.0f && npc->direction == 1) {
+            npc->velocity.x += 0.07f;
+            if (npc->velocity.x > 1.0f)
+                npc->velocity.x = 1.0f;
+        } else if (npc->velocity.x > -1.0f && npc->direction == -1) {
+            npc->velocity.x -= 0.07f;
+            if (npc->velocity.x < -1.0f)
+                npc->velocity.x = -1.0f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t t = npc->type;
     if (t >= 277 && t <= 280)
@@ -570,6 +733,8 @@ static int mid_specials(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
         return fail_line(sim, 44784);
     if (t == 389)
         return fail_line(sim, 44834);
+    if (t == 111 || t == 481)
+        return ranged_fighter(sim, npc);
     if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
         || t == 290 || t == 291 || t == 292 || t == 293 || t == 350
         || t == 379 || t == 380 || t == 381 || t == 382

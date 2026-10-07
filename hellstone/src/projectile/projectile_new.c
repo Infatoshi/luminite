@@ -154,6 +154,11 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     if (type == 12)
         return 1;
+    /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
+     * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
+     * spike 174 (NPC.cs 46011). */
+    if (type == 81 || type == 82 || type == 174 || type == 508)
+        return 1;
     /* Bunny pet re-summon from UpdateBuffs buffType 40. Player.cs 9275. */
     if (type == 111)
         return 1;
