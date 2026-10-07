@@ -7,6 +7,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 
 #include <math.h>
@@ -84,15 +85,21 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 14759-14766. Missing head kills the hand through HitEffect. */
     if (!parent->active || parent->ai_style != 11) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_012 parent-dead HitEffect NPC.cs 14762");
+        /* NPC.cs 14760-14766. ai[2] += 10 leaves no state branch below. */
+        npc->ai[2] += 10.0f;
+        if (npc->ai[2] > 50.0f || sim->world.net_mode != 2) {
+            npc->life = -1;
+            rc = tr_npc_combat_hit_effect(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->active = 0;
+        }
     }
 
     if (npc->ai[2] == 0.0f || npc->ai[2] == 3.0f) {
         /* NPC.cs 14769-14770. */
-        if (parent->ai[1] == 3.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 EncourageDespawn NPC.cs 14770");
+        if (parent->ai[1] == 3.0f) /* NPC.cs 14769-14770. */
+            tr_npc_encourage_despawn(npc, 10);
 
         if (parent->ai[1] != 0.0f) {
             /* Closer hover while the head spins. NPC.cs 14772-14807. */
