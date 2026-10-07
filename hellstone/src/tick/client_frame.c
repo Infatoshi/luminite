@@ -1141,6 +1141,96 @@ int tr_client_light_tiles(tr_tick_sim_t *sim)
                        sim->client.first_tile_y, sim->client.last_tile_y);
 }
 
+/* Camera modifiers (critters lane) --------------------------------------- */
+
+int tr_client_camera_punch(tr_tick_sim_t *sim, float start_x, float start_y,
+                           float dir_x, float dir_y, float strength, float cycles,
+                           int32_t frames, float falloff, int32_t uid)
+{
+    tr_client_frame_t *c = &sim->client;
+    int32_t i, j;
+    /* RemoveIdenticalModifiers. CameraModifierStack.cs 16-26. */
+    if (uid != 0) {
+        for (i = c->cam_mod_count - 1; i >= 0; i--) {
+            if (c->cam_mod[i].uid == uid) {
+                for (j = i; j + 1 < c->cam_mod_count; j++)
+                    c->cam_mod[j] = c->cam_mod[j + 1];
+                c->cam_mod_count--;
+            }
+        }
+    }
+    if (c->cam_mod_count >= (int32_t)(sizeof(c->cam_mod) / sizeof(c->cam_mod[0])))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED camera modifier stack overflow CameraModifierStack.cs:13");
+    i = c->cam_mod_count++;
+    c->cam_mod[i].start_x = start_x;
+    c->cam_mod[i].start_y = start_y;
+    c->cam_mod[i].dir_x = dir_x;
+    c->cam_mod[i].dir_y = dir_y;
+    c->cam_mod[i].strength = strength;
+    c->cam_mod[i].cycles = cycles;
+    c->cam_mod[i].frames = frames;
+    c->cam_mod[i].falloff = falloff;
+    c->cam_mod[i].lasted = 0;
+    c->cam_mod[i].uid = uid;
+    c->cam_mod[i].finished = 0;
+    return TR_TICK_OK;
+}
+
+static float remap_clamped(float v, float from_min, float from_max, float to_min, float to_max)
+{
+    /* Utils.Remap -> MathHelper.Lerp(toMin, toMax, GetLerpValue(clamped)). */
+    float t;
+    if (from_min < from_max) {
+        if (v < from_min) t = 0.0f;
+        else if (v > from_max) t = 1.0f;
+        else t = (v - from_min) / (from_max - from_min);
+    } else {
+        if (v < from_max) t = 1.0f;
+        else if (v > from_min) t = 0.0f;
+        else t = (v - from_min) / (from_max - from_min);
+    }
+    return to_min + (to_max - to_min) * t;
+}
+
+static void apply_camera_modifiers(tr_tick_sim_t *sim)
+{
+    /* CameraModifierStack.ApplyTo + PunchCameraModifier.Update. */
+    tr_client_frame_t *c = &sim->client;
+    tr_tick_world_t *g = &sim->world;
+    float ocx = g->screen_position.x + (float)g->screen_width / 2.0f;
+    float ocy = g->screen_position.y + (float)g->screen_height / 2.0f;
+    float px = g->screen_position.x, py = g->screen_position.y;
+    int32_t i, j;
+    for (i = c->cam_mod_count - 1; i >= 0; i--) {
+        if (c->cam_mod[i].finished) {
+            for (j = i; j + 1 < c->cam_mod_count; j++)
+                c->cam_mod[j] = c->cam_mod[j + 1];
+            c->cam_mod_count--;
+        }
+    }
+    for (i = 0; i < c->cam_mod_count; i++) {
+        float num, num2, num3, dx, dy;
+        num = (float)cos((double)((float)c->cam_mod[i].lasted / 60.0f * c->cam_mod[i].cycles
+                                  * (3.14159274f * 2.0f)));
+        num2 = remap_clamped((float)c->cam_mod[i].lasted, 0.0f, (float)c->cam_mod[i].frames,
+                             1.0f, 0.0f);
+        dx = c->cam_mod[i].start_x - ocx;
+        dy = c->cam_mod[i].start_y - ocy;
+        num3 = remap_clamped((float)sqrt((double)(dx * dx + dy * dy)), 0.0f,
+                             c->cam_mod[i].falloff, 1.0f, 0.0f);
+        if (c->cam_mod[i].falloff == -1.0f)
+            num3 = 1.0f;
+        px += c->cam_mod[i].dir_x * num * c->cam_mod[i].strength * num2 * num3;
+        py += c->cam_mod[i].dir_y * num * c->cam_mod[i].strength * num2 * num3;
+        c->cam_mod[i].lasted++;
+        if (c->cam_mod[i].lasted >= c->cam_mod[i].frames)
+            c->cam_mod[i].finished = 1;
+    }
+    g->screen_position.x = px;
+    g->screen_position.y = py;
+}
+
 /* Camera ------------------------------------------------------------------- */
 
 /* Main.ClampScreenPositionToWorld Main.cs:55549-55556 (zoom 1, no
@@ -1159,8 +1249,8 @@ static void clamp_screen(tr_tick_world_t *g)
 
 /* Main.DoDraw_UpdateCameraPosition Main.cs:54222-54520. The drone camera,
  * golf ball tracking and gamepad zoom arms are UNIMPLEMENTED (none is
- * reachable on a mouse client without those items); camera modifiers
- * (screen shake) and mod hooks are none on the tape. */
+ * reachable on a mouse client without those items); mod hooks are none.
+ * Camera modifiers (screen shake) apply at Main.cs:54514. */
 static int update_camera(tr_tick_sim_t *sim)
 {
     tr_tick_world_t *g = &sim->world;
@@ -1250,6 +1340,8 @@ static int update_camera(tr_tick_sim_t *sim)
             g->screen_position.y = value.y + (g->screen_position.y - value.y) * g->camera_lerp;
         }
     }
+    /* Main.cs:54514. */
+    apply_camera_modifiers(sim);
     g->screen_position.x = (float)tr_f32_to_i32(g->screen_position.x);
     g->screen_position.y = (float)tr_f32_to_i32(g->screen_position.y);
     clamp_screen(g);
@@ -1269,6 +1361,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         return TR_TICK_OK;
     p = &sim->players[g->my_player];
     /* The draw of the previous frame (Main.DoDraw), in its order. */
+    /* Strip 0085: the map timer, Main.cs:53442-53446. */
+    if (g->map_time > 0)
+        g->map_time--;
+    if (g->game_menu)
+        g->map_time = g->map_time_max;
     rc = update_camera(sim);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1282,6 +1379,30 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             rc = tr_client_light_tiles(sim);
         if (rc != TR_TICK_OK)
             return rc;
+        /* Strip 0085: Main.cs:53481. */
+        g->render_count = 99;
+    }
+    /* Strip 0085: DoDraw's cloudAlpha fade, Main.cs:53599-53621 (a
+     * dedicated server sets cloudAlpha = maxRaining in DoUpdate instead). */
+    {
+        float num4 = 0.0005f * (float)g->desired_world_events_update_rate;
+        if (g->game_menu)
+            num4 *= 20.f;
+        if (g->raining) {
+            if (g->cloud_alpha > g->max_raining) {
+                g->cloud_alpha -= num4;
+                if (g->cloud_alpha < g->max_raining)
+                    g->cloud_alpha = g->max_raining;
+            } else if (g->cloud_alpha < g->max_raining) {
+                g->cloud_alpha += num4;
+                if (g->cloud_alpha > g->max_raining)
+                    g->cloud_alpha = g->max_raining;
+            }
+        } else {
+            g->cloud_alpha -= num4;
+            if (g->cloud_alpha < 0.f)
+                g->cloud_alpha = 0.f;
+        }
     }
     rc = tr_client_frame_draw_bg(sim);
     if (rc != TR_TICK_OK)
@@ -1305,6 +1426,9 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         g->stack_split = 0;
     if (g->stack_split > 0)
         g->stack_split--;
+    /* Strip 0085: the black fade decays once per draw, Main.cs:54047-54055. */
+    if (!g->hide_ui && g->black_fade_in > 0)
+        g->black_fade_in -= 25;
 
     /* Main.DoUpdate, the client part, in its order. */
     /* MouseOversTryToClear Main.cs:14473 -> MouseOversClear 39863-39870. */

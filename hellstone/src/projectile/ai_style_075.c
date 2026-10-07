@@ -888,8 +888,9 @@ static int type_460_charge_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         vel.y = nrm.y * 1.5f;
         vel.x *= (10.0f - (float)num20 * 2.0f);
         vel.y *= (10.0f - (float)num20 * 2.0f);
-        vel.x /= 10.0f;
-        vel.y /= 10.0f;
+        /* FNA Vector2 / float multiplies by 1 / divider. */
+        vel.x *= 1.0f / 10.0f;
+        vel.y *= 1.0f / 10.0f;
         if (dust_set_vec2(slot, "velocity", vel) != 0
             || dust_set_bool(slot, "noGravity", 1) != 0
             || dust_set_f32(slot, "scale", num24) != 0)
@@ -1549,8 +1550,9 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (rc != TR_TICK_OK)
         return rc;
     dvel = vec_rotated_by(proj->velocity, 2.094395160675049);
-    dvel.x = -dvel.x / 10.0f;
-    dvel.y = -dvel.y / 10.0f;
+    /* FNA Vector2 / float multiplies by 1 / divider. */
+    dvel.x = -dvel.x * (1.0f / 10.0f);
+    dvel.y = -dvel.y * (1.0f / 10.0f);
     if (dust_set_vec2(slot, "position", vector28) != 0
         || dust_set_vec2(slot, "velocity", dvel) != 0
         || dust_set_color(slot, r, g, b, a) != 0
@@ -1566,8 +1568,9 @@ static int type_714_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (rc != TR_TICK_OK)
         return rc;
     dvel = vec_rotated_by(proj->velocity, -2.094395160675049);
-    dvel.x = -dvel.x / 10.0f;
-    dvel.y = -dvel.y / 10.0f;
+    /* FNA Vector2 / float multiplies by 1 / divider. */
+    dvel.x = -dvel.x * (1.0f / 10.0f);
+    dvel.y = -dvel.y * (1.0f / 10.0f);
     if (dust_set_vec2(slot, "position", vector28) != 0
         || dust_set_vec2(slot, "velocity", dvel) != 0
         || dust_set_color(slot, r, g, b, a) != 0

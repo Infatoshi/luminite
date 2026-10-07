@@ -120,16 +120,19 @@ static int ammo_zeros_weapon_damage(int32_t use_ammo)
     }
 }
 
-static int32_t get_weapon_damage(const tr_tick_item_t *it)
+static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. */
+    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. The
+     * ammo-class zeroing is the pre-0083 unrestored-modifier artifact; a
+     * client-faithful run (0083) restores the modifiers (critters lane). */
     int32_t v;
 
     v = tr_f32_to_i32((float)it->damage + 5.0e-6f);
     if (v < 0)
         v = 0;
-    if (ammo_zeros_weapon_damage(it->use_ammo)
-        || tr_item_sets_is_ranged_specialist_weapon(it->type))
+    if (!sim->client.on
+        && (ammo_zeros_weapon_damage(it->use_ammo)
+            || tr_item_sets_is_ranged_specialist_weapon(it->type)))
         return 0;
     return v;
 }
@@ -1847,7 +1850,7 @@ static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 dy = py - (float)bottom;
             else
                 dy = 0.0f;
-            d = (float)sqrt((double)d * (double)d + (double)dy * (double)dy);
+            d = (float)sqrt((double)(d * d + dy * dy));
         }
         if (best == -1 || d < best_d) {
             best = i;
@@ -2559,8 +2562,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (dy < 0.0f)
                         dy = -dy;
                     dy *= 1.3f;
-                    d = (float)sqrt((double)dx * (double)dx
-                                    + (double)dy * (double)dy);
+                    d = (float)sqrt((double)(dx * dx + dy * dy));
                     if (d > 200.0f)
                         tool_strategy = 5;
                 }
@@ -2615,7 +2617,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
         }
     }
-    weapon_damage = get_weapon_damage(item);
+    weapon_damage = get_weapon_damage(sim, item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2638,13 +2640,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     /* UpdatePlacementPreview Player.cs 36201. TileObject.CanPlace onlyCheck
      * is a no-op for tiles without TileObjectData.CustomPlace. */
-    if (p->who_am_i == sim->world.my_player && p->item_animation == 0) {
-        if (item->create_tile >= 0 && item->create_tile != 0
-            && item->create_tile != 4) {
-            /* CustomPlace is false for simple tiles; CanPlace is skipped. */
-            (void)item->create_tile;
-        }
-    }
+    rc = tr_player_update_placement_preview(sim, p, item);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->item_animation == 0 && p->alt_function_use == 2)
         p->alt_function_use = 0;
     /* GolfHelper.IsPlayerHoldingClub GolfHelper.cs:286. gravDir -1 skips use. */

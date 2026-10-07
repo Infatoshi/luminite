@@ -227,8 +227,9 @@ static tr_tick_vec2_t vec_normalize(tr_tick_vec2_t v)
 {
     /* Vector2.Normalize. Zero yields NaN, matching XNA. */
     float len = vec_length(v);
-    v.x /= len;
-    v.y /= len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    v.x *= 1.0f / len;
+    v.y *= 1.0f / len;
     return v;
 }
 

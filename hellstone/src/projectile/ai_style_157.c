@@ -10,6 +10,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -92,33 +93,6 @@ static tr_tick_vec2_t next_vector2_circular(tr_tick_sim_t *sim, float hw, float 
     return v;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     int32_t i;
@@ -131,7 +105,7 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
+static int dust_slot_at(tr_tick_sim_t *sim, int32_t idx, tr_ck_value_t **out)
 {
     tr_ck_section_t *sec;
     tr_ck_value_t *arr;
@@ -147,12 +121,12 @@ static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
             break;
         }
     }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001 || idx < 0 || idx > 6000)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust missing for NewDustPerfect Dust.cs 100");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &arr->u.seq.items[6000];
+    if (arr->u.seq.items[idx].kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] not an object", (int)idx);
+    *out = &arr->u.seq.items[idx];
     return TR_TICK_OK;
 }
 
@@ -216,27 +190,26 @@ static int dust_set_alpha(tr_ck_value_t *slot, int32_t alpha)
     return 0;
 }
 
-static int new_dust_perfect_culled(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
-                                   tr_tick_vec2_t vel, uint32_t site,
-                                   tr_ck_value_t **slot_out)
+static int new_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
+                            tr_tick_vec2_t vel, int32_t dtype, uint32_t site,
+                            tr_ck_value_t **slot_out)
 {
-    /* Dust.NewDustPerfect. Dust.cs 98-105. NewDust screen-culls at
-     * Dust.cs 161-165 (netMode 0 skips the dedicated-server return). */
+    /* Dust.NewDustPerfect. Dust.cs 98-105: NewDust(pos, 0, 0, type) (culled
+     * to the dummy 6000 off-screen), then position and velocity are set. */
     int rc;
+    int32_t ds = 6000;
     tr_ck_value_t *slot = NULL;
 
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDustPerfect on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    rc = dust_dummy_slot(sim, &slot);
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                         1.0f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = dust_slot_at(sim, ds, &slot);
     if (rc != TR_TICK_OK)
         return rc;
     if (dust_set_pos_vel(slot, pos, vel) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] pos/vel Projectile.cs %u",
-                                (unsigned)site);
+                                "Main.dust pos/vel Projectile.cs %u", (unsigned)site);
     if (slot_out)
         *slot_out = slot;
     return TR_TICK_OK;
@@ -297,7 +270,7 @@ static int style157_first_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         lerp = math_helper_lerp(0.2f, 0.7f, rng_next_float(sim, 36074u));
         vel.x = proj->velocity.x * num2 * lerp;
         vel.y = proj->velocity.y * num2 * lerp;
-        rc = new_dust_perfect_culled(sim, pos, vel, 36074u, &slot);
+        rc = new_dust_perfect(sim, pos, vel, dust_type, 36074u, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         add = next_vector2_circular(sim, 0.5f, 0.5f, 36075u);
@@ -308,7 +281,6 @@ static int style157_first_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (dust_set_scale(slot, scale) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].scale Projectile.cs 36076");
-        (void)dust_type;
     }
 
     /* Projectile.cs 36079-36084. */
@@ -320,7 +292,7 @@ static int style157_first_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         lerp = math_helper_lerp(0.2f, 0.5f, rng_next_float(sim, 36080u));
         vel.x += proj->velocity.x * num2 * lerp;
         vel.y += proj->velocity.y * num2 * lerp;
-        rc = new_dust_perfect_culled(sim, pos, vel, 36080u, &slot);
+        rc = new_dust_perfect(sim, pos, vel, dust_type, 36080u, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         add = next_vector2_circular(sim, 0.5f, 0.5f, 36081u);
@@ -361,7 +333,7 @@ static int style157_growth_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         lerp = math_helper_lerp(0.2f, 0.5f, rng_next_float(sim, site));
         vel.x = proj->velocity.x * num2 * lerp;
         vel.y = proj->velocity.y * num2 * lerp;
-        rc = new_dust_perfect_culled(sim, pos, vel, site, &slot);
+        rc = new_dust_perfect(sim, pos, vel, dust_type, site, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         add = next_vector2_circular(sim, 0.5f, 0.5f, site);
@@ -378,7 +350,6 @@ static int style157_growth_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].scale Projectile.cs %u",
                                     (unsigned)site);
-        (void)dust_type;
     }
     return TR_TICK_OK;
 }
@@ -418,10 +389,10 @@ int tr_projectile_ai_style_157_kill_visuals(tr_tick_sim_t *sim,
             pos.y = center.y + circ.y * proj->scale
                 + dir.y * num * 200.0f * proj->scale;
             vel = next_vector2_circular(sim, 3.0f, 3.0f, 50861u);
-            rc = new_dust_perfect_culled(sim, pos, vel, 50861u, &slot);
+            rc = new_dust_perfect(sim, pos, vel, 5, 50861u, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (dust_add_vel(slot, 0.0f, -0.3f) != 0)
+            if (dust_add_vel(slot, -0.0f, -0.3f) != 0)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                         "Main.dust[6000].velocity.Y Projectile.cs 50862");
             if (dust_add_vel(slot, proj->velocity.x * 0.2f,
@@ -447,10 +418,10 @@ int tr_projectile_ai_style_157_kill_visuals(tr_tick_sim_t *sim,
         pos.y = center.y + circ.y * proj->scale
             + dir.y * num * 200.0f * proj->scale;
         vel = next_vector2_circular(sim, 3.0f, 3.0f, 50871u);
-        rc = new_dust_perfect_culled(sim, pos, vel, 50871u, &slot);
+        rc = new_dust_perfect(sim, pos, vel, 16, 50871u, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        if (dust_add_vel(slot, 0.0f, -0.3f) != 0)
+        if (dust_add_vel(slot, -0.0f, -0.3f) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "Main.dust[6000].velocity.Y Projectile.cs 50872");
         if (dust_add_vel(slot, proj->velocity.x * 0.2f,

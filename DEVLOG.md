@@ -3703,3 +3703,51 @@ Real-tick evals, 256 episodes at fence 150 with battle:
   1000 steps, 3.1% / 1.2% deaths, 50.5 / 51.0 taken, 4.3% / 7.4% errors
   (on v2: 9.05 / 8.95).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: full day clean against the client-faithful oracle
+
+On statelog (cb753fc), the port replays with no divergence against the 0084
+oracle on v3-walk-256, v3-jump-256, v3-play-full-1024 and
+v3-full-day-54000 (all 54,000 ticks: dusk, weather, night spawns, falling
+stars). The 0084 oracle matched the real tModLoader client exactly on world
+RNG, tiles and state for the walk, jump and play tapes.
+
+Biome idles on 0084 that run their full 6,000 ticks with no divergence:
+jungle, cavern, desert, under, corrupt and snow. Beach and ebonsand still
+stop at owned sites.
+
+Merged this round:
+- **client-port:** the corruption Devourer spawn arm.
+- **world:**
+  - netID frame sizes for slime variants;
+  - the jungle spawn rate and the gnome check;
+  - the tile-entity update loop;
+  - splash dust, scorpions and shellies.
+- **npc-combat:** blood moon (Blood Zombie, Drippler, Groom/Bride, corrupt
+  critters), the goblin army through to the end of the invasion, slime
+  rain, frog slime aggro, and the Ice Golem and tall-gate damage paths.
+- **player:**
+  - projectile hurt modifiers (banner, Warmth);
+  - an on-screen dust audit (about 25 sites now fail closed instead of
+    assuming an off-screen camera);
+  - the blood-moon abort-mode early exit, mirroring the oracle swallowing
+    the Filters exception in UpdateBiomes;
+  - the npcChatText intern and snow floor dust.
+- **critters:** Skeletron enrage, despawn and hands, and Deerclops shadow
+  hands.
+
+Tooling: the C state-log writer now logs non-pool collections fields
+(TileEntity.*) whenever sim code marks them for repack
+(tr_tick_collections_touch). Every merge now runs make test plus spot gates
+on a second worktree before it is pushed. The tick-accept sweep passes
+2,661 of 2,673; the 12 failures are tape-e* confs, which tick_accept cannot
+read.
+
+Next:
+- arena v3 (slim tick on the client path, vultures and rain NPCs,
+  retrain);
+- the real client against the oracle at scale (day, biomes, night fight,
+  boss);
+- multi-tile placement; full-mode boss kills and the Wall of Flesh.
+<!-- /ai -->

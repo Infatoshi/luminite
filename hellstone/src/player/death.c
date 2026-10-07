@@ -141,6 +141,16 @@ static const char *npc_type_name(int32_t net_id)
     return "";
 }
 
+static const char *const k_suffocated[2] = {
+    " couldn't breathe.",
+    " was buried alive."
+};
+
+static const char *const k_licked[2] = {
+    " was licked.",
+    " got to 1st base with the Wall of Flesh!"
+};
+
 static const char *const k_burned[4] = {
     " couldn't put the fire out.",
     " was reduced to charcoal.",
@@ -944,6 +954,16 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
             suffix = k_fell[tr_rng_next_max(&sim->main_rand, 9, 981u)];
         } else if (other == 2) {
             suffix = k_lava[tr_rng_next_max(&sim->main_rand, 5, 987u)];
+        } else if (other == 7) {
+            /* DeathText.Suffocated_ Lang.cs:1002 (ByOther 7), Main.json 768-769. */
+            suffix = k_suffocated[tr_rng_next_max(&sim->main_rand, 2, 1002u)];
+        } else if (other == 12) {
+            /* DeathText.WasLicked_ Lang.cs:1017 (ByOther 12), Main.json 780-781. */
+            suffix = k_licked[tr_rng_next_max(&sim->main_rand, 2, 1017u)];
+        } else if (other != -1 && other != 8) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillMe death text ByOther(%d) Lang.cs:945",
+                                    (int)other);
         } else {
             burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
             suffix = k_burned[burned];

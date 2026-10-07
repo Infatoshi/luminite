@@ -86,7 +86,7 @@ static int can_hit_with_melee_weapon(tr_tick_sim_t *sim,
     ncy = npc->position.y + (float)(npc->height / 2);
     dx = pcx - ncx;
     dy = pcy - ncy;
-    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    dist = (float)sqrt((double)(dx * dx + dy * dy));
     if (dist > proj->owner_hit_check_distance)
         return 0;
     combat_init_cq(sim, &cq);
@@ -296,7 +296,11 @@ static int combat_supported_proj(int32_t type)
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
     if (type == 12)
         return 1;
-    return type == 1 || type == 2 || type == 3 || type == 101 || type == 195
+    /* Musket ball 14 (critters lane WoF kill): no type arm in Damage
+     * (Projectile.cs 10185-11875) or StatusNPC. */
+    /* Grenade 30 (critters lane EoW kill): the explosive arm at
+     * Projectile.cs 10993 is expert-only. */
+    return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
 
@@ -387,6 +391,8 @@ static int combat_supported_npc(int32_t type)
         || type == 346 || type == 371 || type == 379 || type == 414
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
+        /* The Hungry 115/116 and Deerclops 668 (critters lane). */
+        || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type) || combat_lane_pending_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -733,10 +739,24 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
     if (type == 80)
         ck_set_i32(dust, "alpha", 50);
-    if (type == 34 || type == 35 || type == 152)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust type %d WetCollision Dust.cs 265",
-                                (int)type);
+    if (type == 34 || type == 35 || type == 152) {
+        /* Dust.cs 265-270 (critters lane). */
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+        tr_ck_value_t *dpos = ck_obj_field(dust, "position");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.1f;
+            vel->u.vec2.y *= 0.1f;
+            vel->u.vec2.y = -0.5f;
+        }
+        if (type == 34 && dpos && dpos->kind == TR_CK_KIND_VEC2) {
+            tr_vec2_t p;
+            p.x = dpos->u.vec2.x;
+            p.y = dpos->u.vec2.y - 8.0f;
+            if (!tr_tick_wet_collision(sim, p, 4, 4))
+                ck_set_bool(dust, "active", 0);
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -1093,6 +1113,120 @@ static int hit_effect_skeletron(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return rc;
     return gore_new(sim, npc->position.x, npc->position.y,
                     npc->velocity.x, npc->velocity.y, 57, 1.0f);
+}
+
+static int hit_effect_deerclops(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                int32_t hit_direction, double dmg)
+{
+    /* VanillaHitEffect type 668. NPC.cs 66291-66313 (critters lane). */
+    int i;
+    int rc;
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    float by = npc->position.y + (float)npc->height;
+    float vx = npc->velocity.x * 0.6f;
+    float vy = npc->velocity.y * 0.6f;
+    float sc = npc->scale;
+
+    if (npc->life > 0) {
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+            rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 120; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        float a, m;
+        rc = tr_npc_dust_new(sim, npc->position.x - 15.0f, npc->position.y - 15.0f,
+                             npc->width + 30, npc->height + 30, 5, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.5f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Utils.NextVector2Circular(4, 4): unit(NextFloat * 2pi) * 4 * NextFloat. */
+        a = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 66302u);
+        m = (float)tr_rng_next_double(&sim->main_rand, 66302u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", (float)cos((double)a) * 4.0f * m,
+                                  (float)sin((double)a) * 4.0f * m);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((rc = gore_new(sim, cx + -10.0f, by + 0.0f, vx, vy, 1274, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx + 10.0f, by + 0.0f, vx, vy, 1274, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx, cy, vx, vy, 1272, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx + -10.0f, cy + 0.0f, vx, vy, 1273, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx + 10.0f, cy + 0.0f, vx, vy, 1273, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx, npc->position.y, vx, vy, 1270, sc)) != TR_TICK_OK) return rc;
+    return gore_new(sim, cx, npc->position.y, vx, vy, 1271, sc);
+}
+
+static int hit_effect_hungry(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction)
+{
+    /* VanillaHitEffect types 115/116. NPC.cs 70995-71018 (critters lane). */
+    int i;
+    int rc;
+    int n = 20;
+
+    if (npc->life > 0) {
+        n = 5;
+    } else if (npc->type == 115 && sim->world.net_mode != 1) {
+        int32_t slot = -1;
+        rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                        tr_f32_to_i32(npc->position.y + (float)npc->height), 116, 0,
+                        0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        n = 10;
+    }
+    for (i = 0; i < n; i++) {
+        rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->life > 0 || npc->type == 115)
+        return TR_TICK_OK;
+    rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                  132, npc->scale);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                    133, npc->scale);
+}
+
+static int hit_effect_lava_bat_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                     int32_t hit_direction, double dmg)
+{
+    /* Lava Slime / Hellbat / Lava Bat. NPC.cs 69424-69474 (critters lane). */
+    int i;
+    int rc;
+    int n = 40;
+    if (npc->life > 0)
+        n = -1;
+    for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 80.0 : i < n; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 6,
+                             (float)(hit_direction * 2), -1.0f, npc->alpha, 0, 0, 0, 0, 1.5f,
+                             &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 8, 69428u) != 0) {
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    if ((sim->world.override_for_expert_mode || sim->world.get_good_world) && npc->type == 59
+        && sim->world.net_mode != 1 && !sim->world.remix_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect expert lava slime spill NPC.cs 69441");
+    if ((npc->type == 151 || npc->type == 60) && sim->world.net_mode != 1
+        && sim->world.remix_world && sim->world.get_good_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect remix lava spill NPC.cs 69455");
+    return TR_TICK_OK;
 }
 
 static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -2325,6 +2459,12 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_king_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 35 || npc->type == 36)
         return hit_effect_skeletron(sim, npc, hit_direction, dmg);
+    if (npc->type == 668)
+        return hit_effect_deerclops(sim, npc, hit_direction, dmg);
+    if (npc->type == 115 || npc->type == 116)
+        return hit_effect_hungry(sim, npc, hit_direction);
+    if (npc->type == 59 || npc->type == 60 || npc->type == 151)
+        return hit_effect_lava_bat_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
@@ -3079,13 +3219,44 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       npc->velocity.x, npc->velocity.y, 137, scale);
         if (rc != TR_TICK_OK)
             return rc;
-        /* Extra hell-background dust NPC.cs 70972 only when the player is
-         * in the underworld. Fixtures spawn at y=2000 so this is skipped. */
+        /* Extra hell-background dust NPC.cs 70972-70993 when the player is in
+         * the underworld (critters lane). num566 uses screenWidth as written. */
         if (!(sim->players[sim->world.my_player].position.y / 16.0f
               > (float)(sim->world.max_tiles_y - 250)))
             return TR_TICK_OK;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect WoF underworld dust NPC.cs 70972");
+        {
+            int32_t num565 = tr_f32_to_i32(sim->world.screen_position.y);
+            int32_t num566 = num565 + sim->world.screen_width;
+            int32_t num567 = tr_f32_to_i32(npc->position.x);
+            int32_t num568, num569, num570, k;
+            if (npc->direction > 0)
+                num567 -= 80;
+            num568 = num567 + 140;
+            num569 = num567;
+            for (num570 = num565; num570 < num566; num570 += 50) {
+                for (; num569 < num568; num569 += 46) {
+                    float gvx, gvy;
+                    int32_t gt;
+                    for (k = 0; k < 5; k++) {
+                        int32_t ds = TR_DUST_DUMMY;
+                        float sx = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70986u) * 0.1f;
+                        float sy = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70986u) * 0.1f;
+                        rc = tr_npc_dust_new(sim, (float)num569, (float)num570, 32, 32, 5, sx, sy,
+                                             0, 0, 0, 0, 0, 1.0f, &ds);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    gvx = (float)tr_rng_next_range(&sim->main_rand, -80, 81, 70988u) * 0.1f;
+                    gvy = (float)tr_rng_next_range(&sim->main_rand, -60, 21, 70988u) * 0.1f;
+                    gt = tr_rng_next_range(&sim->main_rand, 140, 143, 70988u);
+                    rc = gore_new(sim, (float)num569, (float)num570, gvx, gvy, gt, 1.0f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                num569 = num567;
+            }
+        }
+        return TR_TICK_OK;
     }
     if (combat_supported_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types
@@ -3525,7 +3696,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
     if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
-        || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690)
         return TR_TICK_OK;
@@ -3548,6 +3719,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int32_t hit_damage = 1;
     float hit_knockback = 0.0f;
     int32_t hit_dir = 0;
+    int32_t dir_at_modifiers = 0;
     int32_t banner;
     float luck;
     float num3;
@@ -3705,6 +3877,20 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             (void)tr_rng_next_double(&sim->main_rand, 761u);
             (void)tr_rng_next_double(&sim->main_rand, 761u);
         }
+        /* GetIncomingStrikeModifiers captured the hit direction first
+         * (Projectile.cs 10480); the arm below only turns the projectile. */
+        dir_at_modifiers = proj->direction;
+        if (proj->ai_style == 16) {
+            /* Explosive contact: short fuse, face away. Projectile.cs
+             * 10852-10859 (critters lane). */
+            if (proj->time_left > 3)
+                proj->time_left = 3;
+            if (npc->position.x + (float)(npc->width / 2)
+                < proj->position.x + (float)(proj->width / 2))
+                proj->direction = -1;
+            else
+                proj->direction = 1;
+        }
 
         banner = npc_to_banner(npc_banner_id(npc));
         if (banner < 0) {
@@ -3725,6 +3911,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                          &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
+        hit_dir = dir_at_modifiers;
     }
 
     /* StatusNPC. Projectile.cs 9427-9756. Type 1/3 with meleeEnchant 0 and
@@ -4276,6 +4463,16 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
 
     if (obj)
         ck_set_f32(obj, name, v);
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        int32_t v)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_i32(obj, name, v);
     return TR_TICK_OK;
 }
 

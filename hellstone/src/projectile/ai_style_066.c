@@ -347,8 +347,9 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         vector44.y = center5.y - center.y;
         num572 = vec_len(vector44);
         if (num572 != 0.0f) {
-            vector44.x /= num572;
-            vector44.y /= num572;
+            /* FNA Vector2.Normalize multiplies by 1 / Length. */
+            vector44.x *= 1.0f / num572;
+            vector44.y *= 1.0f / num572;
         }
         if (num572 > 200.0f) {
             num573 = 6.0f;
@@ -421,8 +422,9 @@ int tr_projectile_ai_style_066(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (num577 > 70.0f) {
             if (num577 != 0.0f) {
-                vector45.x /= num577;
-                vector45.y /= num577;
+                /* FNA Vector2.Normalize multiplies by 1 / Length. */
+                vector45.x *= 1.0f / num577;
+                vector45.y *= 1.0f / num577;
             }
             vector45.x *= num575;
             vector45.y *= num575;

@@ -134,8 +134,12 @@ static void vec_normalize_mul(tr_tick_vec2_t *v, float scale)
     float len;
 
     len = vec_len(*v);
-    v->x = (v->x / len) * scale;
-    v->y = (v->y / len) * scale;
+    /* FNA Vector2.Normalize: multiply by 1 / Length, then scale. */
+    {
+        float inv = 1.0f / len;
+        v->x = (v->x * inv) * scale;
+        v->y = (v->y * inv) * scale;
+    }
 }
 
 int tr_projectile_ai_style_093_on_tile_collide(tr_tick_sim_t *sim,

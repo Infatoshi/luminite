@@ -396,12 +396,14 @@ static int pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
     *knock_back += item->knock_back;
     /* CombineWith unrestored arrow/bullet/specialist zeros Additive, so
      * ApplyTo is Flat (weapon GetWeaponDamage already 0 + sand/quiver). */
-    if (item->ammo == TR_AMMO_ARROW || item->ammo == TR_AMMO_STAKE
+    /* A client-faithful run (0083) restores the modifiers: ApplyTo is
+     * item.damage + Flat there (Player.cs 44033; critters lane). */
+    if (!sim->client.on && (item->ammo == TR_AMMO_ARROW || item->ammo == TR_AMMO_STAKE
         || item->ammo == TR_AMMO_BULLET || item->ammo == TR_AMMO_ROCKET
         || item->ammo == TR_AMMO_SOLUTION || item->ammo == 169
         || item->ammo == 75 || item->ammo == 23 || item->ammo == 71
         || item->ammo == 283 || item->ammo == 949 || item->ammo == 931
-        || item->ammo == 1261 || item->ammo == 1785 || item->ammo == 3108)
+        || item->ammo == 1261 || item->ammo == 1785 || item->ammo == 3108))
         damage = flat;
     else
         damage = tr_f32_to_i32((float)item->damage + (float)flat + 5.0e-6f);
@@ -665,6 +667,7 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
     case 39:
     case 42:
     case 65:

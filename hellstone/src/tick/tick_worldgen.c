@@ -2124,6 +2124,8 @@ static int item_frame_broken(int32_t fx, int32_t fy)
     if (rc < 0)
         return rc;
     if (pk >= 0) {
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByID");
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByPosition");
         ck_dict_remove(bypos, pk);
         if (byid && byid->kind == TR_CK_KIND_DICT) {
             for (k = 0; k < byid->n; k++) {

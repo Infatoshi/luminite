@@ -103,7 +103,10 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->forced_gravity > 0)
         p->forced_gravity--;
     p->grav_control2 = 0;
-    /* PlayerLoader.ModifyMaxStats: no ModPlayer hooks. Player.cs:15617 */
+    /* PlayerLoader.ModifyMaxStats Player.cs:15617: ResetMaxStatsToVanilla
+     * (PlayerLoader.cs 108-112), then no ModPlayer hooks (critters lane). */
+    p->stat_life_max = 100 + p->consumed_life_crystals * 20 + p->consumed_life_fruit * 5;
+    p->stat_mana_max = 20 + p->consumed_mana_crystals * 20;
     p->stat_life_max2 = p->stat_life_max;
     p->stat_mana_max2 = p->stat_mana_max;
     p->chloro_ammo_cost80 = 0;

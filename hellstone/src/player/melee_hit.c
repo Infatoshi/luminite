@@ -1841,8 +1841,9 @@ int tr_player_melee_on_hit(tr_tick_sim_t *sim, tr_tick_player_t *p, float x,
                                    pr->position.y + (float)(pr->height / 2)));
             len = vec2_length(vector);
             if (len > 0.0f) {
-                vector.x /= len;
-                vector.y /= len;
+                /* FNA Vector2.Normalize multiplies by 1 / Length. */
+                vector.x *= 1.0f / len;
+                vector.y *= 1.0f / len;
             }
             vector = vec2_scale(vector, 20.0f);
             rc = spawn_proj(sim,

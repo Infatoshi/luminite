@@ -8,10 +8,11 @@
  * Overlap with npc-death-loot loot.c: tr_npc_check_dead, tr_npc_loot,
  * drop tables, DropMoney / DropHeals. Overlap with npc-combat-strike
  * combat.c: tr_npc_strike_npc and tr_npc_combat_projectile_damage_npcs.
- * Integrator keeps one copy of those symbols. WorldGen.StartHardmode on
- * this tick only sets Main.hardMode; smCallBack is ThreadPool. */
+ * Integrator keeps one copy of those symbols. WorldGen.StartHardmode runs
+ * smCallBack synchronously inside the death call (oracle strip 0085). */
 
 #include "terraria/npc/npc.h"
+#include "terraria/world/hardmode_start.h"
 
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
@@ -631,14 +632,18 @@ static int create_brick_box(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 static int start_hardmode_on_wof(tr_tick_sim_t *sim)
 {
     /* WorldGen.StartHardmode WorldGen.cs 19601-19606 plus SetEventFlagCleared
-     * game event 19 NPC.cs 60650-60660. smCallBack is ThreadPool; this tick
-     * only writes Main.hardMode. */
+     * game event 19 NPC.cs 60650-60660. */
     uint8_t was = sim->world.hard_mode;
 
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
-    if (!sim->world.hard_mode)
-        sim->world.hard_mode = 1;
+    /* WorldGen.StartHardmode: hardMode then smCallBack, synchronous in tape
+     * mode since strip 0085 (critters lane). */
+    {
+        int rc = tr_world_start_hardmode(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (sim->world.npc_downed_mech_boss1 && sim->world.npc_downed_mech_boss2
         && sim->world.npc_downed_mech_boss3 && !was) {
         /* Main.NewText Lang.misc[32] is presentation. */

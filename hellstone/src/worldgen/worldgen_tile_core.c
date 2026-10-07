@@ -3001,6 +3001,30 @@ static int check_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckLogicTiles WorldGen.cs:30741: 419 needs a 419/420 below; any tile off the
+ * 18-px grid is killed. */
+static int check_logic_tiles(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int rc;
+
+    if (type == 419 && in_array(w, x, y + 1)) {
+        size_t below = tr_tile_id(w, x, y + 1);
+        if (!(w->state[below].bits & TR_STATE_ACTIVE)
+            || (w->tile_type[below] != 420 && w->tile_type[below] != 419)) {
+            rc = tr_worldgen_kill_tile(sim, x, y);
+            return rc < 0 ? rc : TR_WG_OK;
+        }
+    }
+    id = tr_tile_id(w, x, y);
+    if (w->state[id].frame_x % 18 != 0 || w->state[id].frame_y % 18 != 0) {
+        rc = tr_worldgen_kill_tile(sim, x, y);
+        return rc < 0 ? rc : TR_WG_OK;
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 30822-30883 PlaceAlch */
 int tr_worldgen_place_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                            int32_t style)
@@ -8047,6 +8071,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 144:
         case 656:
             return check_1x1(sim, i, j, num);
+        case 419:
+        case 420:
+        case 423:
+        case 424:
+        case 429:
+        case 445:
+            /* WorldGen.cs TileFrame -> CheckLogicTiles. */
+            return check_logic_tiles(sim, i, j, num);
         case 137:
             /* WorldGen.cs TileFrame has no Check* for dart traps 137. */
             return TR_WG_OK;
@@ -8692,6 +8724,21 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
                                    &left, &right, &up_left, &up_right,
                                    &down_left, &down_right);
+    } else if (num == 211) {
+        /* Chlorophyte. WorldGen.cs 61780-61782 (critters lane). */
+        merge_lookfor(59, 60, &up);
+        merge_lookfor(59, 60, &down);
+        merge_lookfor(59, 60, &left);
+        merge_lookfor(59, 60, &right);
+        tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
+                                   &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
+    } else if (num == 60) {
+        /* Jungle grass treats chlorophyte as mud. WorldGen.cs 61788-61790. */
+        merge_lookfor(59, 211, &up);
+        merge_lookfor(59, 211, &down);
+        merge_lookfor(59, 211, &left);
+        merge_lookfor(59, 211, &right);
     } else if (num == 225 || num == 226) {
         /* WorldGen.cs 61784-61788 Hive and Lihzahrd Brick TileMergeAttempt(-2, Mud). */
         tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
@@ -9272,6 +9319,7 @@ static int place_tile_type_supported(int32_t num)
     case 314:
     case 332:
     case 411:
+    case 129:
     case 178:
     case 184:
     case 219:
@@ -10286,6 +10334,20 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
         w->state[id].frame_y = (int16_t)(18 * style);
+        break;
+    case 129:
+        /* Crystal shard. WorldGen.cs 43145-43151 (critters lane). */
+        if (tr_worldgen_solid_tile(sim, i - 1, j, 0) > 0
+            || tr_worldgen_solid_tile(sim, i + 1, j, 0) > 0
+            || tr_worldgen_solid_tile(sim, i, j - 1, 0) > 0
+            || tr_worldgen_solid_tile(sim, i, j + 1, 0) > 0) {
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = (uint16_t)num;
+            w->state[id].frame_x = (int16_t)(style * 18);
+            rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+            if (rc < 0)
+                return rc;
+        }
         break;
     case 178:
         /* WorldGen.cs 43153-43160 case 178. */

@@ -191,8 +191,9 @@ static tr_tick_vec2_t vec_safe_norm_unitx(tr_tick_vec2_t v)
     len = vec_len(v);
     if (len == 0.0f || len != len)
         return z;
-    z.x = v.x / len;
-    z.y = v.y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    z.x = v.x * (1.0f / len);
+    z.y = v.y * (1.0f / len);
     return z;
 }
 
