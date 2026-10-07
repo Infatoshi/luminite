@@ -7,6 +7,8 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
 
 #include <math.h>
 
@@ -460,10 +462,20 @@ int tr_tick_player_update_mana_regen(tr_tick_sim_t *sim, int32_t slot)
         if (p->stat_mana < p->stat_mana_max2)
             continue;
         if (p->who_am_i == sim->world.my_player && flag) {
-            /* SoundEngine.PlaySound is suppressed on Main.dedServ Player.cs:16528.
-             * Dust.NewDust still draws Main.rand when netMode != 2 Player.cs:16530. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED mana full Dust.NewDust Player.cs:16530");
+            /* Player.cs 16528-16535: PlaySound is presentation; the dust
+             * scale Next(20, 26) is drawn before NewDust. */
+            int i;
+            for (i = 0; i < 5; i++) {
+                int32_t ds = 6000;
+                float sc = (float)tr_rng_next_range(&sim->main_rand, 20, 26, 16530u) * 0.1f;
+                rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height,
+                                     45, 0.0f, 0.0f, 255, 0, 0, 0, 0, sc, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            }
         }
         p->stat_mana = p->stat_mana_max2;
     }

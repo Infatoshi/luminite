@@ -10,6 +10,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -297,7 +298,10 @@ int tr_npc_ai_style_013(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!tile_active_at(&sim->ck->world, tx, ty)) {
         /* NPC.cs 14981-14985. */
         npc->life = -1;
-        rc = hit_effect_plant(sim, npc);
+        if (type == 43 || type == 56 || type == 175)
+            rc = hit_effect_plant(sim, npc);
+        else
+            rc = tr_npc_combat_hit_effect(sim, npc);
         if (rc != TR_TICK_OK) return rc;
         npc->active = 0;
         return TR_TICK_OK;

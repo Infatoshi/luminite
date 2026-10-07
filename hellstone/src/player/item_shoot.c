@@ -93,20 +93,6 @@ static int32_t cs_math_round(double x)
     return (int32_t)(n + 1);
 }
 
-static int32_t get_weapon_crit(const tr_tick_item_t *it)
-{
-    /* Player.GetWeaponCrit Player.cs 43684. GetTotalCritChance is 4 for
-     * Melee/MeleeNoSpeed/Ranged/Magic (and SummonMeleeSpeed inheriting
-     * melee). Default and Summon are 0. */
-    float crit;
-    int32_t dc;
-
-    dc = tr_item_defaults_damage_class_type_id((uint32_t)it->type);
-    crit = (float)it->crit;
-    if (dc == 2 || dc == 3 || dc == 4 || dc == 5 || dc == 7)
-        crit += 4.0f;
-    return tr_f32_to_i32(crit + 5.0e-6f);
-}
 
 static float get_weapon_knockback(const tr_tick_item_t *it, float base_kb)
 {
@@ -423,14 +409,12 @@ static int pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int apply_item_time(const tr_tick_item_t *sitem, tr_tick_player_t *p)
+static int apply_item_time(tr_tick_sim_t *sim, const tr_tick_item_t *sitem, tr_tick_player_t *p)
 {
-    /* Player.ApplyItemTime Player.cs 3082. TotalUseTime with speed 1. */
+    /* Player.ApplyItemTime Player.cs 3082. */
     int32_t frames;
 
-    frames = sitem->use_time;
-    if (frames < 1)
-        frames = 1;
+    frames = tr_player_total_use_time(sim, p, (float)sitem->use_time, sitem);
     p->item_time = frames;
     p->item_time_max = frames;
     return TR_TICK_OK;
@@ -495,9 +479,10 @@ static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
 
-static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
+int tr_player_change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
 {
-    /* Player.ChangeDir Player.cs 35069. */
+    /* Player.ChangeDir Player.cs 35069; the arm/item flip (35100-35104)
+     * runs after both branches. */
     int32_t num;
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
@@ -507,26 +492,22 @@ static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
         return TR_TICK_OK;
     if (!p->pulley || p->pulley_dir != 2) {
         p->direction = dir;
-        return TR_TICK_OK;
-    }
-    if (p->pulley_dir == 2 && dir == p->direction)
-        return TR_TICK_OK;
-    num = (int32_t)(p->position.x + (float)(p->width / 2)) / 16 * 16
-        + 8 - p->width / 2;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    fill_collision_ctx(sim, &ctx);
-    pos.x = (float)num;
-    pos.y = p->position.y;
-    if (!tr_collision_solid_collision(&ctx, pos, p->width, p->height)) {
+    } else {
+        num = (int32_t)(p->position.x + (float)(p->width / 2)) / 16 * 16
+            + 8 - p->width / 2;
+        if (!sim->ck)
+            return TR_TICK_OK;
+        fill_collision_ctx(sim, &ctx);
+        pos.x = (float)num;
+        pos.y = p->position.y;
+        if (tr_collision_solid_collision(&ctx, pos, p->width, p->height))
+            return TR_TICK_OK;
         if (p->who_am_i == sim->world.my_player)
             sim->world.camera_x = sim->world.camera_x + p->position.x
                 - (float)num;
         p->pulley_dir = 1;
         p->position.x = (float)num;
         p->direction = dir;
-    } else {
-        return TR_TICK_OK;
     }
     p->composite_back_arm.rotation *= -1.0f;
     p->composite_front_arm.rotation *= -1.0f;
@@ -627,13 +608,13 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int apply_stats_from_item(tr_tick_projectile_t *proj,
+static int apply_stats_from_item(tr_tick_sim_t *sim, const tr_tick_player_t *p, tr_tick_projectile_t *proj,
                                  const tr_tick_item_t *sitem)
 {
     /* Projectile.ApplyStatsFromSource Projectile.TML.cs 119 with
      * EntitySource_ItemUse_WithAmmo. originalDamage is then overwritten
      * to item.damage. */
-    proj->crit += get_weapon_crit(sitem);
+    proj->crit += tr_player_weapon_crit(sim, p, sitem);
     proj->armor_penetration += sitem->armor_penetration;
     if (sitem->damage >= 0)
         proj->original_damage = sitem->damage;
@@ -658,7 +639,7 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "NewProjectile slot %d Player.cs:40875", slot);
     proj = &sim->projectiles[slot];
-    apply_stats_from_item(proj, sitem);
+    apply_stats_from_item(sim, p, proj, sitem);
     if (slot_out)
         *slot_out = slot;
     return TR_TICK_OK;
@@ -989,9 +970,11 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sitem->type != 39 && sitem->type != 96 && sitem->type != 739) {
         const char *clr;
 
-        if (tr_item_defaults_damage_class_type_id((uint32_t)sitem->type) == 2
+        int32_t sdc = tr_item_defaults_damage_class_type_id((uint32_t)sitem->type);
+        /* sItem.melee (CountsAsClass Melee: Melee, MeleeNoSpeed) Player.cs 39272. */
+        if ((sdc == 2 || sdc == 3)
             && !tr_proj_sets_no_melee_speed_velocity_scaling(proj_to_shoot))
-            speed = speed / 1.0f;
+            speed /= tr_player_inverse_melee_speed(sim, p);
         /* Vanilla 1.4.4 items use Ranged/Magic, not ThrowingDamageClass.
          * ThrownVelocity default is 1. Player.cs 39272. */
         clr = tr_item_defaults_damage_class_clr_type((uint32_t)sitem->type);
@@ -1044,7 +1027,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!can_shoot)
         return TR_TICK_OK;
     if (p->who_am_i != sim->world.my_player) {
-        apply_item_time(sitem, p);
+        apply_item_time(sim, sitem, p);
         return TR_TICK_OK;
     }
     knock_back = get_weapon_knockback(sitem, knock_back);
@@ -1066,7 +1049,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         proj_to_shoot = 968;
     if (sitem->fishing_pole > 0 && p->override_fishing_bobber > -1)
         proj_to_shoot = p->override_fishing_bobber;
-    apply_item_time(sitem, p);
+    apply_item_time(sim, sitem, p);
     rc = mounted_center(sim, p, &point_x, &point_y);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1098,11 +1081,11 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     num = value_x * vec_x + value_y * vec_y;
     if (flag) {
         if (num > 0.0f) {
-            rc = change_dir(sim, p, 1);
+            rc = tr_player_change_dir(sim, p, 1);
             if (rc != TR_TICK_OK)
                 return rc;
         } else {
-            rc = change_dir(sim, p, -1);
+            rc = tr_player_change_dir(sim, p, -1);
             if (rc != TR_TICK_OK)
                 return rc;
         }

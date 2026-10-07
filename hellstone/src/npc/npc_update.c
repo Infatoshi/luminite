@@ -561,6 +561,150 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 508:
+    case 532:
+    case 580:
+    case 582:
+        /* VanillaFindFrame antlion chargers. NPC.cs 53238-53262. */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = num;
+            break;
+        }
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = 0;
+            break;
+        }
+        if (npc->direction < 0 && npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        if (npc->direction > 0 && npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->frame.y / num < 2)
+            npc->frame.y = num * 2;
+        npc->frame_counter += (double)(1.0f + fabsf(npc->velocity.x) / 2.0f);
+        if (npc->frame_counter > 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+            npc->frame.y = num * 2;
+        break;
+    case 482: {
+        /* VanillaFindFrame Granite Golem. NPC.cs case 482. */
+        int32_t cnt = sim->world.npc_frame_count[type];
+
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] < 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 3.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y >= cnt * num)
+                    npc->frame.y = num * 11;
+                else if (npc->frame.y < num * 11)
+                    npc->frame.y = num * 11;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 1.0;
+                npc->frame.y = 0;
+            } else {
+                npc->frame_counter += (double)(0.2f + fabsf(npc->velocity.x));
+                if (npc->frame_counter > 8.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= cnt - 10)
+                    npc->frame.y = num * 2;
+                else if (npc->frame.y / num < 2)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
+    }
+    case 220:
+        /* VanillaFindFrame Sea Snail. NPC.cs 56613-56622. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 10.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 257:
+    case 258: {
+        /* VanillaFindFrame Anomura Fungus / Mushi Ladybug. NPC.cs 57803-57864. */
+        int turning;
+
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+        }
+        turning = npc->velocity.y != 0.0f
+            || (npc->direction == -1 && npc->velocity.x > 0.0f)
+            || (npc->direction == 1 && npc->velocity.x < 0.0f);
+        rc = TR_TICK_OK;
+        if (type == 257) {
+            if (turning) {
+                npc->frame_counter = 0.0;
+                npc->frame.y = num * 4;
+                break;
+            }
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter = 0.0;
+                npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter < 8.0)
+                npc->frame.y = 0;
+            else if (npc->frame_counter < 16.0)
+                npc->frame.y = num;
+            else if (npc->frame_counter < 24.0)
+                npc->frame.y = num * 2;
+            else if (npc->frame_counter < 32.0)
+                npc->frame.y = num * 3;
+            else
+                npc->frame_counter = 0.0;
+            break;
+        }
+        if (turning) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 1.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 5 || npc->frame.y < num * 3)
+                npc->frame.y = num * 3;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter < 8.0)
+                npc->frame.y = 0;
+            else if (npc->frame_counter < 16.0)
+                npc->frame.y = num;
+            else if (npc->frame_counter < 24.0)
+                npc->frame.y = num * 2;
+            else
+                npc->frame_counter = 0.0;
+        }
+        break;
+    }
     case 168:
     case 470:
         /* Corrupt / Crimson penguin share the penguin frames. NPC.cs 57954. */
@@ -1467,19 +1611,33 @@ static void update_gravity(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     npc->vanilla_max_fall_speed = 10.0f;
     npc->vanilla_gravity = 0.3f;
     if (!npc->gravity_ignores_type) {
-        if (npc->type == 541) {
-            /* UpdateNPC_UpdateGravity. NPC.cs 74152-74153. */
+        /* UpdateNPC_UpdateGravity type arms. NPC.cs 74129-74159. */
+        int32_t t = npc->type;
+
+        if (t == 258) {
+            *gravity = 0.1f;
+            if (npc->velocity.y > 3.0f)
+                npc->velocity.y = 3.0f;
+        } else if (t == 425 && npc->ai[2] == 1.0f) {
+            *gravity = 0.1f;
+        } else if ((t == 576 || t == 577) && npc->ai[0] > 0.0f && npc->ai[1] == 2.0f) {
+            *gravity = 0.45f;
+            if (npc->velocity.y > 32.0f)
+                npc->velocity.y = 32.0f;
+        } else if (t == 427 && npc->ai[2] == 1.0f) {
+            *gravity = 0.1f;
+            if (npc->velocity.y > 4.0f)
+                npc->velocity.y = 4.0f;
+        } else if (t == 426) {
+            *gravity = 0.1f;
+            if (npc->velocity.y > 3.0f)
+                npc->velocity.y = 3.0f;
+        } else if (t == 541) {
             *gravity = 0.0f;
-            npc->vanilla_gravity = *gravity;
-        } else if (npc->type == 258 || npc->type == 425 || npc->type == 576
-            || npc->type == 577 || npc->type == 427 || npc->type == 426
-            || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
-            /* Type 1 never takes these. Keep fail-closed if they appear. */
-            if (npc->type != 1) {
-                *gravity = 0.1f;
-                npc->vanilla_gravity = *gravity;
-            }
+        } else if (npc->ai_style == 7 && npc->ai[0] == 25.0f) {
+            *gravity = 0.0f;
         }
+        npc->vanilla_gravity = *gravity;
     }
     if (!npc->gravity_ignores_space) {
         num = (float)sim->world.max_tiles_x / 4200.0f;

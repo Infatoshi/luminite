@@ -3562,28 +3562,39 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 38) {
+        /* Harpy feather. Projectile.cs 55346-55350: ten dusts. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 42,
+                                 proj->velocity.x * 0.1f, proj->velocity.y * 0.1f,
+                                 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 83 || proj->type == 84 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type == 38 || proj->type == 81 || proj->type == 82 || proj->type == 174) {
-        /* Projectile.cs 53660 (81), 54745-54749 (82) and 55346-55349 (38,
-         * critters lane): ten dusts; type 174 has no Kill visual arm. Sound
+    } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
+               || proj->type == 176) {
+        /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
+         * critters lane); types 174 and 176 have no Kill visual arm. Sound
          * is presentation. */
         int k;
-        for (k = 0; k < 10 && proj->type != 174; k++) {
+        for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
             int32_t ds = 6000;
             if (proj->type == 81)
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
-            else if (proj->type == 82)
-                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
-                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
             else
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
-                                     proj->height, 42, proj->velocity.x * 0.1f,
-                                     proj->velocity.y * 0.1f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -3643,7 +3654,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
-                   && proj->type != 174 && proj->type != 508 && proj->type != 83 && proj->type != 84
+                   && proj->type != 174 && proj->type != 176 && proj->type != 508
+                   && proj->type != 38
+                   && proj->type != 83 && proj->type != 84
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80

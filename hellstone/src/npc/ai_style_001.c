@@ -144,6 +144,70 @@ static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int spiked_jungle_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Spiked Jungle Slime. NPC.cs 46167-46213 (expertMode arm fails closed). */
+    const tr_tick_player_t *pl;
+    tr_collision_query_t cq;
+    float cx, cy, num28, num29, num30;
+    int ti;
+
+    if (npc->local_ai[0] > 0.0f)
+        npc->local_ai[0] -= 1.0f;
+    ti = npc->target;
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Spiked Jungle Slime target NPC.cs 46172");
+    pl = &sim->players[ti];
+    if (npc->wet || pl->npc_type_no_aggro[npc->type])
+        return TR_TICK_OK;
+    cx = npc->position.x + (float)npc->width * 0.5f;
+    cy = npc->position.y + (float)npc->height * 0.5f;
+    num28 = pl->position.x + (float)pl->width * 0.5f - cx;
+    num29 = pl->position.y - cy;
+    num30 = (float)sqrt((double)(num28 * num28 + num29 * num29));
+    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        return fail_proj(sim, 46177);
+    if (!(num30 < 400.0f))
+        return TR_TICK_OK;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y - 20.0f,
+                              npc->width, npc->height + 20, pl->position.x,
+                              pl->position.y, pl->width, pl->height)
+        || npc->velocity.y != 0.0f)
+        return TR_TICK_OK;
+    npc->ai[0] = -80.0f;
+    if (npc->velocity.y == 0.0f)
+        npc->velocity.x *= 0.9f;
+    if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+        int32_t slot = -1;
+        int rc;
+
+        num29 = pl->position.y - cy
+            - (float)tr_rng_next_range(&sim->main_rand, -30, 20, 46202u);
+        num29 -= num30 * 0.05f;
+        num28 = pl->position.x - cx
+            - (float)tr_rng_next_range(&sim->main_rand, -20, 20, 46204u);
+        num30 = (float)sqrt((double)(num28 * num28 + num29 * num29));
+        num30 = 7.0f / num30;
+        num28 *= num30;
+        num29 *= num30;
+        npc->local_ai[0] = 65.0f;
+        rc = tr_projectile_new(sim, cx, cy, num28, num29, 176, 13, 0.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_npc_projectile_from_npc(sim, npc, slot);
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int flag;
@@ -276,8 +340,15 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return src;
         flag = 1;
     }
-    if (type == 535 || type == 658 || type == 659 || type == 204)
+    if (type == 535 || type == 658 || type == 659)
         return fail_proj(sim, 46017);
+    if (type == 204) {
+        int src = spiked_jungle_slime(sim, npc);
+
+        if (src != TR_TICK_OK)
+            return src;
+        flag = 1;
+    }
 
     if (type == 377 || type == 446) {
         if (npc->local_ai[2] < 90.0f)

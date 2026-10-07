@@ -205,20 +205,11 @@ static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p,
                            const tr_tick_item_t *it, float multiplier)
 {
     float use;
-    float mult;
     int32_t frames;
 
     /* Player.ApplyItemTime Player.cs 3082. ItemLoader.UseItem is null. */
-    (void)sim;
     use = (float)it->use_time * multiplier;
-    mult = 1.0f;
-    if (!tr_item_defaults_attack_speed_only_affects_weapon_animation(
-            (uint32_t)it->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED TotalUseTime attackSpeed Player.cs:3087");
-    frames = tr_f32_to_i32(use * mult);
-    if (frames < 1)
-        frames = 1;
+    frames = tr_player_total_use_time(sim, p, use, it);
     p->item_time = frames;
     p->item_time_max = frames;
     return TR_TICK_OK;

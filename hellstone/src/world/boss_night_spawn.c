@@ -3,11 +3,12 @@
  * Main.cs:56438-56494 (consume) and 56584-56666 (rolls).
  * Chat / NetMessage / AchievementsHelper are culled under dedServ netMode 0:
  * NewText is chat plus PlaySound, and PlaySound returns before RNG.
- * Player.statDefense is an empty DefenseStat layout and restores at 0. */
+ * Player.statDefense: src/player/defense.c (0 for a restored player). */
 
 #include "terraria/world/boss_night_spawn.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/player/defense.h"
 #include "terraria/tables/npc_sets.h"
 
 #include <stdint.h>
@@ -21,12 +22,6 @@ enum {
     TR_NPC_DEERCLOPS = 668
 };
 
-static int player_stat_defense(const tr_tick_player_t *p)
-{
-    /* DefenseStat is schema-unbound (empty object layout). Restore leaves 0. */
-    (void)p;
-    return 0;
-}
 
 static int player_zone_snow(const tr_tick_player_t *p)
 {
@@ -126,7 +121,7 @@ int tr_tick_boss_night_start_night_rolls(tr_tick_sim_t *sim)
             if (!p->active)
                 continue;
             if (p->consumed_life_crystals >= 5
-                && player_stat_defense(p) > 10) {
+                && tr_player_stat_defense(sim, p) > 10) {
                 flag = 1;
                 break;
             }
@@ -272,7 +267,7 @@ int tr_tick_boss_night_event_spawns(tr_tick_sim_t *sim, double num4, double time
                     continue;
                 if (p->town_npcs > 0.f)
                     continue;
-                def = player_stat_defense(p);
+                def = tr_player_stat_defense(sim, p);
                 if (!(p->stat_life_max2 >= 200 || def >= 9))
                     continue;
                 if (npc_any_danger(sim))

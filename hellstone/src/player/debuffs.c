@@ -387,8 +387,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->slow = 1;
         return TR_TICK_OK;
     case 33:
-        /* Weak Player.cs:9715. meleeDamage/meleeSpeed/statDefense are TML
-         * StatModifier/DefenseStat and stay unbound in the typed sim. */
+        /* Weak Player.cs:9715. meleeDamage is a TML StatModifier and stays
+         * unbound in the typed sim. */
+        tr_player_defense_add(sim, p, -4);
+        tr_player_attack_speed_add(sim, p, 2, -0.051f); /* meleeSpeed */
         p->move_speed -= 0.1f;
         return TR_TICK_OK;
     case 35:
@@ -443,8 +445,9 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->suffocating = 1;
         return TR_TICK_OK;
     case 69:
-        /* Ichor Player.cs:8263. statDefense is unbound DefenseStat. */
+        /* Ichor Player.cs:8263. */
         p->ichor = 1;
+        tr_player_defense_add(sim, p, -15);
         return TR_TICK_OK;
     case 70:
         /* Venom Player.cs:9564. */
@@ -463,8 +466,8 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->on_fire3 = 1;
         return TR_TICK_OK;
     case 5:
-        /* Ironskin Player.cs:8190: statDefense += 8. DefenseStat is an empty
-         * layout, so nothing stored changes. */
+        /* Ironskin Player.cs:8190. */
+        tr_player_defense_add(sim, p, 8);
         return TR_TICK_OK;
     case 146:
         /* Happy! (sunflower) Player.cs:9055. */
@@ -488,8 +491,8 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->mana_regen_bonus += 10;
         return TR_TICK_OK;
     case 215:
-        /* Bast Defense Player.cs:8288: statDefense += 5; DefenseStat is an
-         * empty layout. */
+        /* Bast Defense Player.cs:8288. */
+        tr_player_defense_add(sim, p, 5);
         return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */

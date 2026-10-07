@@ -2,13 +2,13 @@
  * Oracle: Player.cs. Dedicated-server netMode 0.
  *
  * Player.armor[] is an Item[] and stays unbound in the typed sim; this
- * body reads the retained checkpoint objects. DefenseStat is an empty
- * layout (Positive/Negative are private setters plus AddableFloat /
- * MultipliableFloat), so statDefense writes are not stored. extraJumps
- * is a value array and is written back on the checkpoint tree.
- * Player.damageData is skipped as tmodloader_hook, so GetDamage /
- * GetCritChance / GetAttackSpeed / GetKnockback / GetArmorPenetration
- * writes are not stored. Item references (starCloakItem, equippedWings)
+ * body reads the retained checkpoint objects. DefenseStat (schema-empty)
+ * lives in sim->player_defense (defense.c). extraJumps is a value array
+ * and is written back on the checkpoint tree. Player.damageData is
+ * skipped as tmodloader_hook: GetAttackSpeed lives in
+ * sim->player_attack_speed / player_crit_bonus (attack_speed.c); GetDamage /
+ * GetKnockback / GetArmorPenetration writes are not stored. Item
+ * references (starCloakItem, equippedWings)
  * stay unbound entity references.
  */
 
@@ -320,19 +320,24 @@ static int grant_prefix_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  int32_t prefix)
 {
     /* Player.GrantPrefixBenefits Player.cs:11551. PrefixID 62-80.
-     * statDefense / allCrit / allDamage / meleeSpeed write DefenseStat or
-     * damageData and are not stored. */
+     * allDamage writes damageData and is not stored; meleeSpeed, crit and
+     * statDefense live in sim (attack_speed.c, defense.c). */
     if (prefix == 0)
         return TR_TICK_OK;
-    if (prefix == 62 || prefix == 63 || prefix == 64 || prefix == 65)
+    if (prefix >= 62 && prefix <= 65) {
+        tr_player_defense_add(sim, p, prefix - 61); /* Player.cs:11554-11563 */
         return TR_TICK_OK;
+    }
     if (prefix == 66) {
         p->stat_mana_max2 += 20;
         return TR_TICK_OK;
     }
-    if (prefix == 67 || prefix == 68 || prefix == 69 || prefix == 70
-        || prefix == 71 || prefix == 72)
+    if (prefix == 67 || prefix == 68) {
+        tr_player_crit_add(sim, p, 1, prefix == 67 ? 2.0f : 4.0f); /* allCrit Player.cs:11568-11577 */
         return TR_TICK_OK;
+    }
+    if (prefix == 69 || prefix == 70 || prefix == 71 || prefix == 72)
+        return TR_TICK_OK; /* allDamage: damageData not stored */
     if (prefix == 73) {
         p->move_speed += 0.01f;
         return TR_TICK_OK;
@@ -349,8 +354,12 @@ static int grant_prefix_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed += 0.04f;
         return TR_TICK_OK;
     }
-    if (prefix == 77 || prefix == 78 || prefix == 79 || prefix == 80)
+    if (prefix >= 77 && prefix <= 80) {
+        /* meleeSpeed += 0.01f..0.04f Player.cs:11639-11648 */
+        static const float hasty[4] = {0.01f, 0.02f, 0.03f, 0.04f};
+        tr_player_attack_speed_add(sim, p, 2, hasty[prefix - 77]);
         return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED GrantPrefixBenefits prefix %d Player.cs:11551",
                             (int)prefix);
@@ -610,7 +619,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (item_i32(item, "lifeRegen", &life_regen) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "armor lifeRegen Player.cs:10676");
-    /* statDefense += defense: DefenseStat unbound. */
+    tr_player_defense_add(sim, p, defense);
     p->life_regen += life_regen;
     if (item_i32(item, "shieldSlot", &shield) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -631,7 +640,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 3799:
             { /* skipped minionDamage += 0.1f */ }
-            { /* skipped magicCrit += 20 */ }
+            tr_player_crit_add(sim, p, 5, 20.0f); /* magicCrit */
             p->move_speed += 0.2f;
             break;
         case 3800:
@@ -644,12 +653,12 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 3802:
             { /* skipped minionDamage += 0.15f */ }
-            { /* skipped meleeCrit += 15 */ }
+            tr_player_crit_add(sim, p, 2, 15.0f); /* meleeCrit */
             p->move_speed += 0.15f;
             break;
         case 3806:
             p->max_turrets++;
-            { /* skipped meleeSpeed += 0.2f */ }
+            tr_player_attack_speed_add(sim, p, 2, 0.2f); /* meleeSpeed */
             break;
         case 3807:
             { /* skipped meleeDamage += 0.2f */ }
@@ -657,12 +666,12 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 3808:
             { /* skipped minionDamage += 0.1f */ }
-            { /* skipped meleeCrit += 15 */ }
+            tr_player_crit_add(sim, p, 2, 15.0f); /* meleeCrit */
             p->move_speed += 0.2f;
             break;
         case 3803:
             p->max_turrets++;
-            { /* skipped rangedCrit += 10 */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             break;
         case 3804:
             { /* skipped rangedDamage += 0.2f */ }
@@ -684,7 +693,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 3873:
             { /* skipped minionDamage += 0.2f */ }
-            { /* skipped meleeCrit += 20 */ }
+            tr_player_crit_add(sim, p, 2, 20.0f); /* meleeCrit */
             p->move_speed += 0.2f;
             break;
         case 3874:
@@ -699,13 +708,13 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 3876:
             { /* skipped minionDamage += 0.2f */ }
-            { /* skipped magicCrit += 25 */ }
+            tr_player_crit_add(sim, p, 5, 25.0f); /* magicCrit */
             p->move_speed += 0.2f;
             break;
         case 3877:
             p->max_turrets += 2;
             { /* skipped minionDamage += 0.1f */ }
-            { /* skipped rangedCrit += 10 */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             break;
         case 3878:
             { /* skipped minionDamage += 0.25f */ }
@@ -714,7 +723,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 3879:
             { /* skipped minionDamage += 0.25f */ }
-            { /* skipped rangedCrit += 10 */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             p->move_speed += 0.2f;
             break;
         case 3880:
@@ -723,13 +732,13 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
             { /* skipped meleeDamage += 0.2f */ }
             break;
         case 3881:
-            { /* skipped meleeSpeed += 0.2f */ }
-            { /* skipped meleeCrit += 5 */ }
+            tr_player_attack_speed_add(sim, p, 2, 0.2f); /* meleeSpeed */
+            tr_player_crit_add(sim, p, 2, 5.0f); /* meleeCrit */
             { /* skipped minionDamage += 0.2f */ }
             break;
         case 3882:
             { /* skipped minionDamage += 0.2f */ }
-            { /* skipped meleeCrit += 20 */ }
+            tr_player_crit_add(sim, p, 2, 20.0f); /* meleeCrit */
             p->move_speed += 0.3f;
             break;
     }
@@ -765,37 +774,37 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         { /* skipped armorPenetration += 5 */ }
     if (type == 2277) {
         { /* skipped allDamage += 0.05f */ }
-        { /* skipped allCrit += 5 */ }
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
         p->move_speed += 0.1f;
     }
     if (type == 2279) {
         { /* skipped magicDamage += 0.06f */ }
-        { /* skipped magicCrit += 6 */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
         p->mana_cost -= 0.1f;
     }
     if (type == 3109 || type == 4008)
         p->night_vision = 1;
     if (type == 256 || type == 257 || type == 258) {
-        { /* skipped allCrit += 3 */ }
+        tr_player_crit_add(sim, p, 1, 3.0f); /* allCrit */
     }
     if (type == 3374)
-        { /* skipped rangedCrit += 4 */ }
+        tr_player_crit_add(sim, p, 4, 4.0f); /* rangedCrit */
     if (type == 3375)
         { /* skipped rangedDamage += 0.05f */ }
     if (type == 3376)
-        { /* skipped rangedCrit += 4 */ }
+        tr_player_crit_add(sim, p, 4, 4.0f); /* rangedCrit */
     if (type == 151 || type == 959 || type == 152 || type == 153)
         { /* skipped rangedDamage += 0.05f */ }
     if (type == 2275) {
         { /* skipped magicDamage += 0.06f */ }
-        { /* skipped magicCrit += 6 */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
     }
     if (type == 123 || type == 124 || type == 125)
         { /* skipped magicDamage += 0.09f */ }
     if (type == 228 || type == 960) {
         p->stat_mana_max2 += 40;
-        { /* skipped magicCrit += 6 */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
     }
     if (type == 229 || type == 961) {
         p->stat_mana_max2 += 20;
@@ -803,25 +812,25 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 230 || type == 962) {
         p->stat_mana_max2 += 20;
-        { /* skipped magicCrit += 6 */ }
+        tr_player_crit_add(sim, p, 5, 6.0f); /* magicCrit */
     }
     if (type == 100 || type == 101 || type == 102) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 956 || type == 957 || type == 958) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 792 || type == 793 || type == 794) {
         { /* skipped allDamage += 0.03f */ }
     }
     if (type == 231)
-        { /* skipped meleeCrit += 7 */ }
+        tr_player_crit_add(sim, p, 2, 7.0f); /* meleeCrit */
     if (type == 232)
         { /* skipped meleeDamage += 0.07f */ }
     if (type == 233)
-        { /* skipped meleeSpeed += 0.07f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.07f); /* meleeSpeed */
     if (type == 371) {
-        { /* skipped magicCrit += 9 */ }
+        tr_player_crit_add(sim, p, 5, 9.0f); /* magicCrit */
         { /* skipped magicDamage += 0.1f */ }
         p->stat_mana_max2 += 40;
     }
@@ -831,10 +840,10 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 373) {
         { /* skipped rangedDamage += 0.1f */ }
-        { /* skipped rangedCrit += 10 */ }
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
     }
     if (type == 374) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 375) {
         { /* skipped allDamage += 0.03f */ }
@@ -845,77 +854,77 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->stat_mana_max2 += 60;
     }
     if (type == 377) {
-        { /* skipped meleeCrit += 8 */ }
+        tr_player_crit_add(sim, p, 2, 8.0f); /* meleeCrit */
         { /* skipped meleeDamage += 0.1f */ }
     }
     if (type == 378) {
         { /* skipped rangedDamage += 0.12f */ }
-        { /* skipped rangedCrit += 7 */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
     }
     if (type == 379) {
         { /* skipped allDamage += 0.07f */ }
     }
     if (type == 380) {
-        { /* skipped allCrit += 10 */ }
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
     }
     if (type >= 2367 && type <= 2369)
         p->fishing_skill += 5;
     if (type == 400) {
         { /* skipped magicDamage += 0.12f */ }
-        { /* skipped magicCrit += 12 */ }
+        tr_player_crit_add(sim, p, 5, 12.0f); /* magicCrit */
         p->stat_mana_max2 += 80;
     }
     if (type == 401) {
-        { /* skipped meleeCrit += 7 */ }
+        tr_player_crit_add(sim, p, 2, 7.0f); /* meleeCrit */
         { /* skipped meleeDamage += 0.14f */ }
     }
     if (type == 402) {
         { /* skipped rangedDamage += 0.14f */ }
-        { /* skipped rangedCrit += 10 */ }
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
     }
     if (type == 403) {
         { /* skipped allDamage += 0.08f */ }
     }
     if (type == 404) {
-        { /* skipped allCrit += 7 */ }
+        tr_player_crit_add(sim, p, 1, 7.0f); /* allCrit */
         p->move_speed += 0.05f;
     }
     if (type == 1205) {
         { /* skipped meleeDamage += 0.12f */ }
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
     }
     if (type == 1206) {
         { /* skipped rangedDamage += 0.09f */ }
-        { /* skipped rangedCrit += 9 */ }
+        tr_player_crit_add(sim, p, 4, 9.0f); /* rangedCrit */
     }
     if (type == 1207) {
         { /* skipped magicDamage += 0.09f */ }
-        { /* skipped magicCrit += 9 */ }
+        tr_player_crit_add(sim, p, 5, 9.0f); /* magicCrit */
         p->stat_mana_max2 += 60;
     }
     if (type == 1208) {
         { /* skipped allDamage += 0.03f */ }
-        { /* skipped allCrit += 2 */ }
+        tr_player_crit_add(sim, p, 1, 2.0f); /* allCrit */
     }
     if (type == 1209) {
         { /* skipped allDamage += 0.02f */ }
-        { /* skipped allCrit += 1 */ }
+        tr_player_crit_add(sim, p, 1, 1.0f); /* allCrit */
     }
     if (type == 1210) {
         { /* skipped meleeDamage += 0.11f */ }
-        { /* skipped meleeSpeed += 0.11f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.11f); /* meleeSpeed */
         p->move_speed += 0.07f;
     }
     if (type == 1211) {
-        { /* skipped rangedCrit += 15 */ }
+        tr_player_crit_add(sim, p, 4, 15.0f); /* rangedCrit */
         p->move_speed += 0.08f;
     }
     if (type == 1212) {
-        { /* skipped magicCrit += 18 */ }
+        tr_player_crit_add(sim, p, 5, 18.0f); /* magicCrit */
         p->stat_mana_max2 += 80;
     }
     if (type == 1213) {
-        { /* skipped allCrit += 6 */ }
+        tr_player_crit_add(sim, p, 1, 6.0f); /* allCrit */
     }
     if (type == 1214) {
         p->move_speed += 0.11f;
@@ -923,54 +932,54 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1215) {
         { /* skipped meleeDamage += 0.09f */ }
-        { /* skipped meleeCrit += 9 */ }
-        { /* skipped meleeSpeed += 0.09f */ }
+        tr_player_crit_add(sim, p, 2, 9.0f); /* meleeCrit */
+        tr_player_attack_speed_add(sim, p, 2, 0.09f); /* meleeSpeed */
     }
     if (type == 1216) {
         { /* skipped rangedDamage += 0.16f */ }
-        { /* skipped rangedCrit += 7 */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
     }
     if (type == 1217) {
         { /* skipped magicDamage += 0.16f */ }
-        { /* skipped magicCrit += 7 */ }
+        tr_player_crit_add(sim, p, 5, 7.0f); /* magicCrit */
         p->stat_mana_max2 += 100;
     }
     if (type == 1218) {
         { /* skipped allDamage += 0.04f */ }
-        { /* skipped allCrit += 3 */ }
+        tr_player_crit_add(sim, p, 1, 3.0f); /* allCrit */
     }
     if (type == 1219) {
         { /* skipped allDamage += 0.03f */ }
-        { /* skipped allCrit += 3 */ }
+        tr_player_crit_add(sim, p, 1, 3.0f); /* allCrit */
         p->move_speed += 0.06f;
     }
     if (type == 558 || type == 4898) {
         { /* skipped magicDamage += 0.12f */ }
-        { /* skipped magicCrit += 12 */ }
+        tr_player_crit_add(sim, p, 5, 12.0f); /* magicCrit */
         p->stat_mana_max2 += 100;
     }
     if (type == 559 || type == 4896) {
-        { /* skipped meleeCrit += 10 */ }
+        tr_player_crit_add(sim, p, 2, 10.0f); /* meleeCrit */
         { /* skipped meleeDamage += 0.1f */ }
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
     }
     if (type == 553 || type == 4897) {
         { /* skipped rangedDamage += 0.15f */ }
-        { /* skipped rangedCrit += 8 */ }
+        tr_player_crit_add(sim, p, 4, 8.0f); /* rangedCrit */
     }
     if (type == 4873 || type == 4899) {
         { /* skipped minionDamage += 0.1f */ }
         p->max_minions++;
     }
     if (type == 551 || type == 4900) {
-        { /* skipped allCrit += 7 */ }
+        tr_player_crit_add(sim, p, 1, 7.0f); /* allCrit */
     }
     if (type == 552 || type == 4901) {
         { /* skipped allDamage += 0.07f */ }
         p->move_speed += 0.08f;
     }
     if (type == 4982) {
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
         p->mana_cost -= 0.1f;
     }
     if (type == 4983) {
@@ -978,12 +987,12 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->huntress_ammo_cost90 = 1;
     }
     if (type == 4984) {
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
         p->move_speed += 0.2f;
     }
     if (type == 1001) {
         { /* skipped meleeDamage += 0.16f */ }
-        { /* skipped meleeCrit += 6 */ }
+        tr_player_crit_add(sim, p, 2, 6.0f); /* meleeCrit */
     }
     if (type == 1002) {
         { /* skipped rangedDamage += 0.16f */ }
@@ -996,45 +1005,45 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1004) {
         { /* skipped allDamage += 0.05f */ }
-        { /* skipped allCrit += 7 */ }
+        tr_player_crit_add(sim, p, 1, 7.0f); /* allCrit */
     }
     if (type == 1005) {
-        { /* skipped allCrit += 8 */ }
+        tr_player_crit_add(sim, p, 1, 8.0f); /* allCrit */
         p->move_speed += 0.05f;
     }
     if (type == 2189) {
         p->stat_mana_max2 += 60;
         p->mana_cost -= 0.13f;
         { /* skipped magicDamage += 0.1f */ }
-        { /* skipped magicCrit += 10 */ }
+        tr_player_crit_add(sim, p, 5, 10.0f); /* magicCrit */
     }
     if (type == 1504) {
         { /* skipped magicDamage += 0.07f */ }
-        { /* skipped magicCrit += 7 */ }
+        tr_player_crit_add(sim, p, 5, 7.0f); /* magicCrit */
     }
     if (type == 1505) {
         { /* skipped magicDamage += 0.08f */ }
         p->move_speed += 0.08f;
     }
     if (type == 1546) {
-        { /* skipped rangedCrit += 5 */ }
+        tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
         { /* skipped arrowDamage *= 1.15f */ }
     }
     if (type == 1547) {
-        { /* skipped rangedCrit += 5 */ }
+        tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
         { /* skipped bulletDamage *= 1.15f */ }
     }
     if (type == 1548) {
-        { /* skipped rangedCrit += 5 */ }
+        tr_player_crit_add(sim, p, 4, 5.0f); /* rangedCrit */
         { /* skipped specialistDamage *= 1.15f */ }
     }
     if (type == 1549) {
-        { /* skipped rangedCrit += 13 */ }
+        tr_player_crit_add(sim, p, 4, 13.0f); /* rangedCrit */
         { /* skipped rangedDamage += 0.13f */ }
         p->ammo_cost80 = 1;
     }
     if (type == 1550) {
-        { /* skipped rangedCrit += 7 */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
         p->move_speed += 0.12f;
     }
     if (type == 1282) {
@@ -1067,10 +1076,10 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         { /* skipped meleeDamage += 0.06f */ }
     if (type == 1317) {
         { /* skipped meleeDamage += 0.08f */ }
-        { /* skipped meleeCrit += 8 */ }
+        tr_player_crit_add(sim, p, 2, 8.0f); /* meleeCrit */
     }
     if (type == 1318)
-        { /* skipped meleeCrit += 4 */ }
+        tr_player_crit_add(sim, p, 2, 4.0f); /* meleeCrit */
     if (type == 2199 || type == 2202)
         p->aggro += 250;
     if (type == 2201)
@@ -1079,16 +1088,16 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         { /* skipped meleeDamage += 0.06f */ }
     if (type == 2200) {
         { /* skipped meleeDamage += 0.08f */ }
-        { /* skipped meleeCrit += 8 */ }
-        { /* skipped meleeSpeed += 0.06f */ }
+        tr_player_crit_add(sim, p, 2, 8.0f); /* meleeCrit */
+        tr_player_attack_speed_add(sim, p, 2, 0.06f); /* meleeSpeed */
         p->move_speed += 0.06f;
     }
     if (type == 2201) {
         { /* skipped meleeDamage += 0.05f */ }
-        { /* skipped meleeCrit += 5 */ }
+        tr_player_crit_add(sim, p, 2, 5.0f); /* meleeCrit */
     }
     if (type == 2202) {
-        { /* skipped meleeSpeed += 0.06f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.06f); /* meleeSpeed */
         p->move_speed += 0.06f;
     }
     if (type == 684) {
@@ -1096,12 +1105,12 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
         { /* skipped meleeDamage += 0.16f */ }
     }
     if (type == 685) {
-        { /* skipped meleeCrit += 11 */ }
-        { /* skipped rangedCrit += 11 */ }
+        tr_player_crit_add(sim, p, 2, 11.0f); /* meleeCrit */
+        tr_player_crit_add(sim, p, 4, 11.0f); /* rangedCrit */
     }
     if (type == 686) {
         p->move_speed += 0.08f;
-        { /* skipped meleeSpeed += 0.1f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed */
     }
     if (type == 5068) {
         p->max_minions++;
@@ -1153,7 +1162,7 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 2763) {
         p->aggro += 300;
-        { /* skipped meleeCrit += 26 */ }
+        tr_player_crit_add(sim, p, 2, 26.0f); /* meleeCrit */
         p->life_regen += 2;
     }
     if (type == 2764) {
@@ -1163,33 +1172,33 @@ static int grant_armor_benefits(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 2765) {
         p->aggro += 300;
-        { /* skipped meleeSpeed += 0.15f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.15f); /* meleeSpeed */
         p->move_speed += 0.15f;
         p->life_regen += 2;
     }
     if (type == 2757) {
-        { /* skipped rangedCrit += 7 */ }
+        tr_player_crit_add(sim, p, 4, 7.0f); /* rangedCrit */
         { /* skipped rangedDamage += 0.16f */ }
     }
     if (type == 2758) {
         p->ammo_cost75 = 1;
-        { /* skipped rangedCrit += 12 */ }
+        tr_player_crit_add(sim, p, 4, 12.0f); /* rangedCrit */
         { /* skipped rangedDamage += 0.12f */ }
     }
     if (type == 2759) {
-        { /* skipped rangedCrit += 8 */ }
+        tr_player_crit_add(sim, p, 4, 8.0f); /* rangedCrit */
         { /* skipped rangedDamage += 0.08f */ }
         p->move_speed += 0.1f;
     }
     if (type == 2760) {
         p->stat_mana_max2 += 60;
         p->mana_cost -= 0.15f;
-        { /* skipped magicCrit += 7 */ }
+        tr_player_crit_add(sim, p, 5, 7.0f); /* magicCrit */
         { /* skipped magicDamage += 0.07f */ }
     }
     if (type == 2761) {
         { /* skipped magicDamage += 0.09f */ }
-        { /* skipped magicCrit += 9 */ }
+        tr_player_crit_add(sim, p, 5, 9.0f); /* magicCrit */
     }
     if (type == 2762) {
         p->move_speed += 0.1f;
@@ -1562,7 +1571,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->kb_glove = 1;
             p->auto_reuse_glove = 1;
             p->melee_scale_glove = 1;
-            { /* skipped meleeSpeed += 0.12f */ }
+            tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
             p->aggro += 400;
             break;
         case 3993:
@@ -1637,7 +1646,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->fire_walk = 1;
             break;
         case 4005:
-            { /* skipped rangedCrit += 10 */ }
+            tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
             { /* skipped rangedDamage += 0.1f */ }
             p->aggro -= 400;
             break;
@@ -1677,7 +1686,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 3015) {
         p->aggro -= 400;
         { /* skipped allDamage += 0.05f */ }
-        { /* skipped allCrit += 5 */ }
+        tr_player_crit_add(sim, p, 1, 5.0f); /* allCrit */
     }
     if (type == 3016)
         p->aggro += 400;
@@ -1968,12 +1977,12 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if ((type == 1300 || type == 1858 || type == 4005) && (held_use_ammo == 97 || held_use_ammo == 1783 || held_use_ammo == 1836 || held_use_ammo == 23 || held_use_ammo == 780))
         p->scope = 1;
     if (type == 1858) {
-        { /* skipped rangedCrit += 10 */ }
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit */
         { /* skipped rangedDamage += 0.1f */ }
     }
     if (type == 1301) {
         { /* skipped allDamage += 0.1f */ }
-        { /* skipped allCrit += 8 */ }
+        tr_player_crit_add(sim, p, 1, 8.0f); /* allCrit */
     }
     if (type == 111)
         p->stat_mana_max2 += 20;
@@ -2007,7 +2016,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         { /* skipped starCloakItem_beeCloakOverrideItem = currentItem */ }
     }
     if (type == 1248) {
-        { /* skipped allCrit += 10 */ }
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
     }
     if (type == 854)
         p->discount_equipped = 1;
@@ -2104,7 +2113,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     if (type == 211) {
         p->auto_reuse_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
     }
     if (type == 223)
         p->mana_cost -= 0.06f;
@@ -2252,13 +2261,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->auto_reuse_glove = 1;
         p->melee_scale_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
     }
     if (type == 1343) {
         p->kb_glove = 1;
         p->auto_reuse_glove = 1;
         p->melee_scale_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
         { /* skipped meleeDamage += 0.12f */ }
         p->magma_stone = 1;
     }
@@ -2298,7 +2307,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->auto_reuse_glove = 1;
         p->melee_scale_glove = 1;
-        { /* skipped meleeSpeed += 0.12f */ }
+        tr_player_attack_speed_add(sim, p, 2, 0.12f); /* meleeSpeed */
         { /* skipped meleeDamage += 0.12f */ }
     }
     if (type == 898) {
@@ -2880,8 +2889,10 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         p->fishing_skill += 10;
     if (p->sky_stone_effects) {
         p->life_regen += 2;
-        /* statDefense += 4: DefenseStat unbound. Player.cs:10567. */
-        /* meleeSpeed += 0.1f / allDamage / allCrit: damageData skipped. */
+        tr_player_defense_add(sim, p, 4); /* Player.cs:10567 */
+        tr_player_attack_speed_add(sim, p, 2, 0.1f); /* meleeSpeed Player.cs:10568 */
+        tr_player_crit_add(sim, p, 1, 2.0f); /* allCrit Player.cs:10570 */
+        /* allDamage: damageData skipped. */
         p->pick_speed -= 0.15f;
         /* minionKB += 0.5f: GetKnockback Summon, damageData skipped. */
     }
@@ -3019,7 +3030,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "1 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense++ unbound. */
+        tr_player_defense_add(sim, p, 1); /* Player.cs:13274 */
     }
     if (p->head == 278 && p->body == 246 && p->legs == 234) {
         rc = intern_set_bonus(sim, p, "Reduces damage from touching lava");
@@ -3033,7 +3044,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "2 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense += 2 unbound. */
+        tr_player_defense_add(sim, p, 2); /* Player.cs:13284 */
     }
     if ((p->head == 3 && p->body == 3 && p->legs == 3)
         || ((p->head == 73 || p->head == 4) && p->body == 4 && p->legs == 4)
@@ -3042,13 +3053,13 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "3 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense += 3 unbound. */
+        tr_player_defense_add(sim, p, 3); /* Player.cs:13289 */
     }
     if (p->head == 50 && p->body == 31 && p->legs == 30) {
         rc = intern_set_bonus(sim, p, "4 defense");
         if (rc != TR_TICK_OK)
             return rc;
-        /* statDefense += 4 unbound. */
+        tr_player_defense_add(sim, p, 4); /* Player.cs:13294 */
     }
     if (p->head == 112 && p->body == 75 && p->legs == 64) {
         rc = intern_set_bonus(sim, p, "10% increased damage");
@@ -3078,7 +3089,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% increased ranged critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
-        /* rangedCrit unbound. */
+        tr_player_crit_add(sim, p, 4, 10.0f); /* rangedCrit Player.cs:13325 */
     }
 
     if (p->head == 157 && p->body == 105 && p->legs == 98) {
@@ -3213,7 +3224,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "10% increased magic critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
-        /* magicCrit unbound. */
+        tr_player_crit_add(sim, p, 5, 10.0f); /* magicCrit Player.cs:13445 */
     }
     if (p->head == 159 && ((p->body >= 58 && p->body <= 63) || p->body == 167 || p->body == 213)) {
         rc = intern_set_bonus(sim, p, "Increases maximum mana by 60");
@@ -3348,7 +3359,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             rc = intern_set_bonus(sim, p, "15% increased melee speed");
             if (rc != TR_TICK_OK)
                 return rc;
-            /* meleeSpeed unbound. */
+            tr_player_attack_speed_add(sim, p, 2, 0.15f); /* meleeSpeed Player.cs:13553 */
         } else if (p->head == 31) {
             rc = intern_set_bonus(sim, p, "20% chance to save ammo");
             if (rc != TR_TICK_OK)
@@ -3366,7 +3377,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             rc = intern_set_bonus(sim, p, "10% increased melee critical strike chance");
             if (rc != TR_TICK_OK)
                 return rc;
-            /* meleeCrit unbound. */
+            tr_player_crit_add(sim, p, 2, 10.0f); /* meleeCrit Player.cs:13568 */
         } else if (p->head == 34) {
             rc = intern_set_bonus(sim, p, "20% chance to save ammo");
             if (rc != TR_TICK_OK)
@@ -3384,7 +3395,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             rc = intern_set_bonus(sim, p, "20% increased melee and movement speed");
             if (rc != TR_TICK_OK)
                 return rc;
-            /* meleeSpeed unbound. */
+            tr_player_attack_speed_add(sim, p, 2, 0.2f); /* meleeSpeed Player.cs:13583 */
             p->move_speed += 0.2f;
         } else if (p->head == 37) {
             rc = intern_set_bonus(sim, p, "25% chance to save ammo");
@@ -3435,7 +3446,8 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
         rc = intern_set_bonus(sim, p, "Allows the ability to dash\n10% increased damage and critical strike chance");
         if (rc != TR_TICK_OK)
             return rc;
-        /* allDamage / allCrit unbound. */
+        tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit Player.cs:13636 */
+        /* allDamage unbound. */
         p->dash_type = 5;
     }
     if (p->head == 82 && p->body == 53 && p->legs == 48) {
@@ -3657,7 +3669,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             return rc;
         /* minionDamage unbound. */
         p->whip_range_multiplier += 0.3f;
-        /* summonerWeaponSpeedBonus unbound. */
+        tr_player_attack_speed_add(sim, p, 7, 1.15f - 1.0f); /* summonerWeaponSpeedBonus += num17 - 1 Player.cs:13834 */
     }
 
     rc = apply_armor_sound_dust(sim, p, player, slot);
