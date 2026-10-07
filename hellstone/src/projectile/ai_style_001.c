@@ -138,8 +138,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
-    if (proj->type == 14 || proj->type == 83 || proj->type == 257)
-    if (proj->type == 14 || proj->type == 55)
+    if (proj->type == 14 || proj->type == 55 || proj->type == 83
+        || proj->type == 257)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
