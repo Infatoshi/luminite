@@ -323,14 +323,17 @@ static int combat_lane_verified_npc(int32_t type)
      * (arrow 81 from tick 91), rf-greek481-night (javelin 508 from tick
      * 51). Hardmode: rf-medusa480-night, rk-medusa480,
      * rf-summoner471-night (Chaos Ball 30 struck at tick 309),
-     * rk-summoner471. */
+     * rk-summoner471. Fights without a kill: eyezor251-night (laser 83
+     * and hits, 400 ticks), vamp159-night (159 -> 158 bat -> 159 dive,
+     * hit dust, 300 ticks). */
     return type == 29 || type == 30 || type == 44 || type == 45 || type == 51
         || type == 61 || type == 73 || type == 111 || type == 132
         || type == 471 || type == 480 || type == 481
         || type == 150 || type == 167 || type == 185
         || (type >= 186 && type <= 196) || (type >= 200 && type <= 203)
         || type == 217 || type == 218 || type == 225 || type == 301
-        || type == 316 || type == 590;
+        || type == 316 || type == 590 || type == 251 || type == 158
+        || type == 159;
 }
 
 static int combat_lane_pending_npc(int32_t type)
@@ -345,7 +348,7 @@ static int combat_lane_pending_npc(int32_t type)
         || type == 225 || type == 301 || type == 302 || type == 316
         || (type >= 317 && type <= 324) || type == 331 || type == 332
         || type == 471 || type == 480 || type == 481 || type == 536
-        || type == 590 || type == 665;
+        || type == 590 || type == 665 || type == 251 || type == 243 || type == 158 || type == 159;
 #else
     (void)type;
     return 0;
@@ -1639,6 +1642,9 @@ static const hfx_t k_hfx[] = {
       { HU(241, 0, 0), ZOMBIE_BODY, HU(242, 0, 0) } },
     { 187, 70562, 5, 100, 50, HFX_DEAD_25, 0, 4, { ZOMBIE_BODY } },
     { 189, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(246, 0, 0), ZOMBIE_BODY } },
+    { 251, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(372, 0, 0), ZOMBIE_BODY } },
+    /* Ice Golem NPC.cs 68992-69005 (no later branch). */
+    { 243, 68992, 161, 150, 200, HFX_DEAD_2, 0, 1, { HG(359, 0, 0) } },
     { 188, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(243, 0, 0), BONES(244, 245) } },
     { 200, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(262, 0, 0), BONES(263, 264) } },
     { 319, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(451, 0, 0), BONES(453, 452) } },
@@ -1989,6 +1995,44 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     return rc;
             }
         }
+    }
+    if (npc->type == 82 || npc->type == 158 || npc->type == 159
+        || npc->type == 250 || npc->type == 253) {
+        /* Wraith / vampire / Reaper. NPC.cs 72445-72473. */
+        int32_t k, n;
+        int rc;
+
+        n = npc->life > 0 ? -1 : 20;
+        for (k = 0; n < 0 ? (double)k < dmg / (double)npc->life_max * 50.0 : k < n;
+             k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 54,
+                          0.0f, 0.0f, 50, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = tr_npc_gore_new_scaled_vel(sim, npc->position.x,
+                                        npc->position.y - 10.0f,
+                                        (float)hit_direction, 0.0f, 99,
+                                        npc->scale, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_new_scaled_vel(
+                sim, npc->position.x,
+                npc->position.y + (float)(npc->height / 2) - 15.0f,
+                (float)hit_direction, 0.0f, 99, npc->scale, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_gore_new_scaled_vel(
+                sim, npc->position.x,
+                npc->position.y + (float)npc->height - 20.0f,
+                (float)hit_direction, 0.0f, 99, npc->scale, 0.3f);
+        return rc;
     }
     if (npc->type == 357) {
         /* Worm. NPC.cs 69115-69126; no later branch matches 357. */
@@ -4190,6 +4234,44 @@ int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
     return TR_TICK_OK;
 }
 
+int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
+                               float vy, int32_t type, float scale,
+                               float vel_mul)
+{
+    /* Gore.NewGore then Main.gore[num].velocity *= vel_mul. NewGore fills
+     * the first inactive slot (Gore.cs 1110-1120). */
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    int32_t slot = 600;
+    int32_t i;
+    int rc;
+
+    if (f && f->value.kind == TR_CK_KIND_ARRAY) {
+        for (i = 0; i < f->value.n && i < 600; i++) {
+            tr_ck_value_t *a = ck_obj_field(&f->value.u.seq.items[i], "active");
+
+            if (a && a->kind == TR_CK_KIND_BOOL && !a->b) {
+                slot = i;
+                break;
+            }
+        }
+    }
+    rc = gore_new(sim, x, y, vx, vy, type, scale);
+    if (rc != TR_TICK_OK || slot >= 600 || !f)
+        return rc;
+    {
+        tr_ck_value_t *obj = &f->value.u.seq.items[slot];
+        tr_ck_value_t *v = ck_obj_field(obj, "velocity");
+        tr_ck_value_t *t = ck_obj_field(obj, "type");
+
+        if (t && t->kind == TR_CK_KIND_I32 && t->u.i32 == type && v
+            && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x *= vel_mul;
+            v->u.vec2.y *= vel_mul;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int gore_update_plain(int32_t type)
 {
     /* Gore.Update branches that end in the sticky TextureAssets read
@@ -4667,6 +4749,42 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
     return TR_TICK_OK;
 }
 
+static int gore_update_puff(int32_t type)
+{
+    /* Gore.cs 443 list: the non-sticky smoke / puff gores. */
+    return type == 11 || type == 12 || type == 13 || (type >= 61 && type <= 63)
+        || type == 99 || (type >= 220 && type <= 222)
+        || (type >= 375 && type <= 377) || (type >= 435 && type <= 437)
+        || (type >= 861 && type <= 862);
+}
+
+static void gore_puff_step(tr_ck_value_t *obj)
+{
+    /* Gore.Update for a non-sticky puff gore (Gore.cs 443-450, 829-831,
+     * 853-857): no texture read, so the dedicated oracle runs it to the
+     * end. DisappearSpeedAlpha is 1 for these types (GoreID.cs 37). */
+    tr_ck_value_t *vel = ck_obj_field(obj, "velocity");
+    tr_ck_value_t *pos = ck_obj_field(obj, "position");
+    tr_ck_value_t *sc = ck_obj_field(obj, "scale");
+    tr_ck_value_t *al = ck_obj_field(obj, "alpha");
+    tr_ck_value_t *ac = ck_obj_field(obj, "active");
+
+    if (!vel || !pos || !sc || !al || !ac)
+        return;
+    vel->u.vec2.y *= 0.98f;
+    vel->u.vec2.x *= 0.98f;
+    sc->u.f32 -= 0.007f;
+    if ((double)sc->u.f32 < 0.1) {
+        sc->u.f32 = 0.1f;
+        al->u.i32 = 255;
+    }
+    al->u.i32 += 2;
+    pos->u.vec2.x += vel->u.vec2.x;
+    pos->u.vec2.y += vel->u.vec2.y;
+    if (al->u.i32 >= 255)
+        ac->b = 0;
+}
+
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
 {
     /* Main.DoUpdateInWorld gore loop Main.cs 15354-15370, Gore.Update
@@ -4733,6 +4851,14 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
         }
         v = ck_obj_field(obj, "type");
         type = (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
+        if (gore_update_puff(type)) {
+            tr_ck_value_t *st = ck_obj_field(obj, "sticky");
+
+            if (st && st->kind == TR_CK_KIND_BOOL && !st->b) {
+                gore_puff_step(obj);
+                continue;
+            }
+        }
         if (!gore_update_plain(type))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Gore.Update type=%d Gore.cs 299",

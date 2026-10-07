@@ -966,8 +966,17 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return UNIMP(sim, 62721, "bound Goblin RollLuck");
     if (sim->world.hard_mode)
         return UNIMP(sim, 62724, "bound Wizard RollLuck");
-    if (sim->world.npc_downed_boss3)
-        return UNIMP(sim, 62727, "Old Shaking Chest slime RollLuck");
+    if (sim->world.npc_downed_boss3) {
+        /* Old Shaking Chest slime. NPC.cs 62727-62729 (critters lane):
+         * RollLuck(20) draws first, then the cheap tests. */
+        rl = roll_luck(sim, p, 20, 62727u);
+        if (rl < 0) return UNIMP(sim, 62727, "RollLuck luck!=0");
+        if (rl == 0 && !flag7 && flag21 && num2 < sim->world.max_tiles_y - 210
+            && !sim->world.npc_unlocked_slime_old_spawn && !any_npcs(sim, 685)) {
+            *matched = 1;
+            return spawn_at(sim, num, num2, 685);
+        }
+    }
     return TR_TICK_OK;
 }
 

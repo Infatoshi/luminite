@@ -883,8 +883,31 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t type = npc->type;
     float num104;
 
-    if (type == 159 || type == 349)
-        return fail_line(sim, 43685);
+    if (type == 159 || type == 349) {
+        /* NPC.cs 43685-43709. */
+        if (type == 159 && ((npc->velocity.x > 0.0f && npc->direction < 0)
+                            || (npc->velocity.x < 0.0f && npc->direction > 0)))
+            npc->velocity.x *= 0.95f;
+        if (npc->velocity.x < -6.0f || npc->velocity.x > 6.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < 6.0f && npc->direction == 1) {
+            if (npc->velocity.y == 0.0f && npc->velocity.x < 0.0f)
+                npc->velocity.x *= 0.99f;
+            npc->velocity.x += 0.07f;
+            if (npc->velocity.x > 6.0f)
+                npc->velocity.x = 6.0f;
+        } else if (npc->velocity.x > -6.0f && npc->direction == -1) {
+            if (npc->velocity.y == 0.0f && npc->velocity.x > 0.0f)
+                npc->velocity.x *= 0.99f;
+            npc->velocity.x -= 0.07f;
+            if (npc->velocity.x < -6.0f)
+                npc->velocity.x = -6.0f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 199)
         return fail_line(sim, 43710);
     if (type == 120 || type == 166 || type == 213 || type == 258
@@ -1027,10 +1050,52 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43979);
     if (type == 287)
         return fail_line(sim, 44005);
-    if (type == 243)
-        return fail_line(sim, 44023);
-    if (type == 251)
-        return fail_line(sim, 44043);
+    if (type == 243) {
+        /* NPC.cs 44023-44042. Speeds up as life drops. */
+        float num87 = 1.0f;
+        float num88 = 0.07f;
+
+        num87 += (1.0f - (float)npc->life / (float)npc->life_max) * 1.5f;
+        num88 += (1.0f - (float)npc->life / (float)npc->life_max) * 0.15f;
+        if (npc->velocity.x < 0.0f - num87 || npc->velocity.x > num87) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.7f;
+                npc->velocity.y *= 0.7f;
+            }
+        } else if (npc->velocity.x < num87 && npc->direction == 1) {
+            npc->velocity.x += num88;
+            if (npc->velocity.x > num87)
+                npc->velocity.x = num87;
+        } else if (npc->velocity.x > 0.0f - num87 && npc->direction == -1) {
+            npc->velocity.x -= num88;
+            if (npc->velocity.x < 0.0f - num87)
+                npc->velocity.x = 0.0f - num87;
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 251) {
+        /* NPC.cs 44043-44062. Speeds up as life drops. */
+        float num87 = 1.0f;
+        float num88 = 0.08f;
+
+        num87 += (1.0f - (float)npc->life / (float)npc->life_max) * 2.0f;
+        num88 += (1.0f - (float)npc->life / (float)npc->life_max) * 0.2f;
+        if (npc->velocity.x < 0.0f - num87 || npc->velocity.x > num87) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.7f;
+                npc->velocity.y *= 0.7f;
+            }
+        } else if (npc->velocity.x < num87 && npc->direction == 1) {
+            npc->velocity.x += num88;
+            if (npc->velocity.x > num87)
+                npc->velocity.x = num87;
+        } else if (npc->velocity.x > 0.0f - num87 && npc->direction == -1) {
+            npc->velocity.x -= num88;
+            if (npc->velocity.x < 0.0f - num87)
+                npc->velocity.x = 0.0f - num87;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 386)
         return fail_line(sim, 44063);
     if (type == 460)
@@ -1303,6 +1368,85 @@ static int can_stick_to_walls(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc
     return 0;
 }
 
+static int shooter_243_251(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Ice Golem 243 (NPC.cs 44714-44747, Frost Beam 257) and Eyezor 251
+     * (44749-44782, Death Laser 83). */
+    int golem = npc->type == 243;
+    const tr_tick_player_t *pl;
+    float num132;
+    float cx;
+    float pcx;
+    tr_collision_query_t cq;
+
+    if (golem) {
+        if (npc->just_hit && tr_rng_next_max(&sim->main_rand, 3, 44715u) == 0)
+            npc->ai[2] -= (float)tr_rng_next_max(&sim->main_rand, 30, 44716u);
+    } else if (npc->just_hit) {
+        npc->ai[2] -= (float)tr_rng_next_max(&sim->main_rand, 30, 44751u);
+    }
+    if (npc->ai[2] < 0.0f)
+        npc->ai[2] = 0.0f;
+    if (npc->confused)
+        npc->ai[2] = 0.0f;
+    npc->ai[2] += 1.0f;
+    num132 = golem ? (float)tr_rng_next_range(&sim->main_rand, 30, 900, 44725u)
+                   : (float)tr_rng_next_range(&sim->main_rand, 60, 1800, 44760u);
+    num132 *= (float)npc->life / (float)npc->life_max;
+    num132 += golem ? 30.0f : 15.0f;
+    if (sim->world.net_mode == 1 || !(npc->ai[2] >= num132) || npc->velocity.y != 0.0f)
+        return TR_TICK_OK;
+    pl = player_at(sim, npc->target);
+    if (!pl)
+        return fail_line(sim, golem ? 44728 : 44763);
+    if (pl->dead || pl->frozen)
+        return TR_TICK_OK;
+    cx = npc->position.x + (float)(npc->width / 2);
+    pcx = pl->position.x + (float)(pl->width / 2);
+    if (!((npc->direction > 0 && cx < pcx) || (npc->direction < 0 && cx > pcx)))
+        return TR_TICK_OK;
+    medusa_cq(sim, &cq);
+    if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                              npc->height, pl->position.x, pl->position.y,
+                              pl->width, pl->height))
+        return TR_TICK_OK;
+    {
+        float vx = npc->position.x + (float)npc->width * 0.5f;
+        float vy = npc->position.y + (golem ? 20.0f : 12.0f);
+        float dx;
+        float dy;
+        float len;
+        int32_t slot = -1;
+        int rc;
+
+        vx += (float)((golem ? 10 : 6) * npc->direction);
+        dx = pl->position.x + (float)pl->width * 0.5f - vx;
+        dy = pl->position.y + (float)pl->height * 0.5f - vy;
+        dx += (float)tr_rng_next_range(&sim->main_rand, -40, 41, golem ? 44733u : 44768u);
+        if (golem)
+            dy += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 44734u);
+        else
+            dy += (float)tr_rng_next_range(&sim->main_rand, -30, 0, 44769u);
+        len = (float)sqrt((double)(dx * dx + dy * dy));
+        npc->net_update = 1;
+        len = 15.0f / len;
+        dx *= len;
+        dy *= len;
+        vx += dx * 3.0f;
+        vy += dy * 3.0f;
+        rc = tr_projectile_new(sim, vx, vy, dx, dy, golem ? 257 : 83,
+                               golem ? 32 : 30, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->ai[2] = 0.0f;
+    }
+    return TR_TICK_OK;
+}
+
 static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t t = npc->type;
@@ -1337,8 +1481,25 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         else
             npc->rotation += npc->velocity.x * 0.08f;
     }
-    if (t == 159 && sim->world.net_mode != 1)
-        return fail_line(sim, 44662);
+    if (t == 159 && sim->world.net_mode != 1) {
+        /* Vampire flies off as a bat. NPC.cs 44662-44668. */
+        const tr_tick_player_t *vp = player_at(sim, npc->target);
+        float dx;
+        float dy;
+
+        if (!vp)
+            return fail_line(sim, 44664);
+        dx = vp->position.x + (float)vp->width * 0.5f
+            - (npc->position.x + (float)npc->width * 0.5f);
+        dy = vp->position.y + (float)vp->height * 0.5f
+            - (npc->position.y + (float)npc->height * 0.5f);
+        if ((float)sqrt((double)(dx * dx + dy * dy)) > 300.0f) {
+            int trc = tr_npc_transform(sim, npc, 158);
+
+            if (trc != TR_TICK_OK)
+                return trc;
+        }
+    }
     if (sim->world.net_mode != 1) {
         int32_t num131 = -1;
 
@@ -1363,10 +1524,12 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
         }
     }
-    if (t == 243)
-        return fail_line(sim, 44714);
-    if (t == 251)
-        return fail_line(sim, 44749);
+    if (t == 243 || t == 251) {
+        int src = shooter_243_251(sim, npc);
+
+        if (src != TR_TICK_OK)
+            return src;
+    }
     if (t == 386)
         return fail_line(sim, 44784);
     if (t == 389)
@@ -1465,6 +1628,8 @@ static int bash_door(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t tx,
         }
     }
     if (tile_type_at(w, tx, ty) == 388)
+        /* WorldGen.ShiftTallGate (WorldGen.cs 36746) is world lane code;
+         * the port sits in the npc-combat lane report. */
         return fail_line(sim, 45616);
     return TR_TICK_OK;
 }
