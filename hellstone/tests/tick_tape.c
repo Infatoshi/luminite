@@ -57,6 +57,10 @@ typedef struct {
     /* rng_trace_gen = 1 (needs statelog): every WorldGen.genRand call, to
      * <statelog>/rng-gen.zst, same columns (oracle strip patch 0082). */
     int rng_trace_gen;
+    /* light_log = 0|1|2|3 (needs statelog): the 0083 client frame's light
+     * map to <statelog>/light.zst, the oracle's LuminiteLightLog format
+     * (strip 0088; 3 = 2 here, the port writes no light-src.zst). */
+    int light_log;
     /* abort_pins = all: apply the aimed-tape pins (interact list null,
      * releaseUseItem true) on every abort tape. Oracle runs recorded with
      * strip patch 0078 (out/cs/statelog-dev/oracle.sh) pin all tapes; the
@@ -320,6 +324,12 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strlen(value) >= sizeof(c->statelog_dir))
             return fail_cfg(err, "statelog too long", value);
         memcpy(c->statelog_dir, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "light_log") == 0) {
+        if (value[0] < '0' || value[0] > '3' || value[1] != 0)
+            return fail_cfg(err, "light_log must be 0, 1, 2 or 3", value);
+        c->light_log = value[0] - '0';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "rng_trace_gen") == 0) {
@@ -1931,8 +1941,12 @@ int main(int argc, char **argv)
             sim->gen_rand.calls = sim->gen_draws;
             sim->gen_rand.call_cap = TR_TICK_DRAW_CAP;
         }
-    } else if (cfg.rng_trace || cfg.rng_trace_gen) {
-        fprintf(stderr, "rng_trace and rng_trace_gen need statelog\n");
+        if (cfg.light_log && tr_light_log_open(sim, cfg.statelog_dir, cfg.light_log > 2 ? 2 : cfg.light_log) != 0) {
+            fprintf(stderr, "FAIL light_log: could not start zstd\n");
+            goto fail;
+        }
+    } else if (cfg.rng_trace || cfg.rng_trace_gen || cfg.light_log) {
+        fprintf(stderr, "rng_trace, rng_trace_gen and light_log need statelog\n");
         goto fail;
     }
     if (cfg.bench && cfg.workers > 1) {
@@ -2046,6 +2060,7 @@ worker:
         tick_t0 = wall_seconds();
         /* LuminiteClientFrame.BeforeTick (0083): the client frame before the
          * tape line. */
+        tr_light_log_tick(sim, tick_number);
         rc = tr_client_frame_before_tick(sim, tick_number);
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "%s tick=%d client-frame %s\n",
@@ -2357,6 +2372,7 @@ worker:
         goto fail;
     }
     rng_gen_out = NULL;
+    tr_light_log_close(sim);
     if (slog) {
         snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
                  "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f",

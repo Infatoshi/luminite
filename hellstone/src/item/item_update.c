@@ -56,21 +56,19 @@ static int item_type_ok(int32_t type)
     return type >= 0 && type < TR_ITEM_DEFAULTS_COUNT;
 }
 
-static int visual_uses_rand(int32_t type)
-{
-    /* Item.cs 50051-50123, 50370-50387. Type 183 only calls Lighting.AddLight
-     * (presentation; no rand). */
-    if (type == 5043 || type == 3191 || type == 520 || type == 3454
-        || type == 521 || type == 3455 || type == 547 || type == 3453
-        || type == 548 || type == 575 || type == 549 || type == 58
-        || type == 1734 || type == 1867 || type == 184 || type == 1735
-        || type == 1868 || type == 4143 || type == 522 || type == 1332
-        || type == 501)
-        return 1;
-    if (tr_item_sets_boss_bag(type))
-        return 1;
-    return 0;
-}
+#define LV_CX (it->position.x + (float)(it->width / 2))
+#define LV_CY (it->position.y + (float)(it->height / 2))
+#define LV_I_HALF ((int32_t)((it->position.x + (float)(it->width / 2)) / 16.0f))
+#define LV_J_HALF ((int32_t)((it->position.y + (float)(it->height / 2)) / 16.0f))
+#define LV_I_WIDTH ((int32_t)((it->position.x + (float)it->width) / 16.0f))
+#define LV_ADD(i, j, r, g, b) do { rc = tr_light_add(sim, (i), (j), (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
+#define LV_ADD_POS(r, g, b) do { rc = tr_light_add_pos(sim, LV_CX, LV_CY, (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
+/* Lighting.AddLight(Vector2, int torchID) Lighting.cs:156-160: (int)X / 16. */
+#define LV_ADD_TORCH_POS(t) do { float lr_, lg_, lb_; tr_light_torch_color(sim, (t), &lr_, &lg_, &lb_); \
+        rc = tr_light_add(sim, (int32_t)LV_CX / 16, (int32_t)LV_CY / 16, lr_, lg_, lb_); if (rc != TR_TICK_OK) return rc; } while (0)
+#define LV_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
+static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
+#include "item_visual.inc"
 
 static int expert_mode(const tr_tick_sim_t *sim)
 {
@@ -1655,24 +1653,11 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         it->being_grabbed = 0;
     }
 
-    if (visual_uses_rand(it->type)) {
-        /* Item.cs 50051-50110: glowing drops (hearts, mana stars, souls,
-         * ...) roll Main.rand.Next(90, 111) for Lighting.AddLight only
-         * (critters lane, pot hearts). Type 501 dust and boss bags stay
-         * closed. */
-        if (it->type == 501 || tr_item_sets_boss_bag(it->type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
-        (void)tr_rng_next_range(&sim->main_rand, 90, 111, 50092u);
-    }
-    if (it->type == 75) {
-        rc = fallen_star_visual(sim, it);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    /* Item.cs 50370 type 183 calls Lighting.AddLight. Presentation; no rand.
-     * LuminiteTickTape.BootAndFreeze now calls Lighting.Initialize the same
-     * way LuminiteTickStep does, so AddLight does not throw. */
+    /* Item.UpdateItem_VisualEffects Item.cs:50049-50390: the per-frame
+     * lights of glowing drops (light.c) and the draws they make. */
+    rc = item_visual_effects(sim, it);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (it->time_since_item_spawned < 2147483547) {
         int32_t decay = tr_item_sets_item_spawn_decay_speed(it->type);
         it->time_since_item_spawned += decay;

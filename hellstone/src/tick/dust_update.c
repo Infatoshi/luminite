@@ -1,7 +1,7 @@
 /* Dust.UpdateDust. Dust.cs 406-2016. Off-screen NewDust never activates a
  * slot, so only dust spawned on screen reaches here. Type 43 (reads
- * Lighting.GetColor) and customData arms on an unknown-kind slot fail
- * closed. Lighting.AddLight is presentation; ModDust and ChildSafety
+ * customData arms on an unknown-kind slot fail closed. Lighting.AddLight
+ * feeds the client frame's light map (light.c) where ported; ModDust and ChildSafety
  * (Disabled = true, ChildSafety.cs 22) are no-ops. */
 
 #include "world_update_priv.h"
@@ -131,6 +131,148 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
         if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)                            \
             DFAIL(line, "customData");                                           \
     } while (0)
+
+/* The light of the torch-dust group (Dust.cs 832-959), as a function of the
+ * dust's state at that point of UpdateDust (strip 0088 light map). */
+#define DL_ADD(r, g, b) do { int rc_ = tr_light_add(sim, (int32_t)(px / 16.0f), (int32_t)(py / 16.0f), (r), (g), (b)); \
+        if (rc_ != TR_TICK_OK) return rc_; } while (0)
+#define DL_TORCH(t, a) do { int rc_ = tr_light_add_torch(sim, (int32_t)(px / 16.0f), (int32_t)(py / 16.0f), (t), (a)); \
+        if (rc_ != TR_TICK_OK) return rc_; } while (0)
+#define DL_UNIMP(line, what) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, \
+        "unimplemented Dust.UpdateDust type=%d %s Dust.cs %d", (int)type, what, (int)(line))
+static int dust_torch_light(tr_tick_sim_t *sim, int32_t type, float px, float py, float sc,
+                            int nl, int nle, int custom)
+{
+        if (!nl && !nle) {
+            float num56 = sc * 1.4f;
+            if (type == 29) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_ADD(num56 * 0.1f, num56 * 0.4f, num56);
+            }
+            else if (type == 75) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                if (custom == TR_DUST_CUSTOM_OTHER)
+                    DL_UNIMP(851, "type 75 float customData light");
+                DL_TORCH(8, num56);
+            }
+            else if (type == 169) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(11, num56);
+            }
+            else if (type == 135) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(9, num56);
+            }
+            else if (type == 158) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(10, num56);
+            }
+            else if (type == 228) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_ADD(num56 * 0.7f, num56 * 0.65f, num56 * 0.3f);
+            }
+            else if (type == 229) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_ADD(num56 * 0.3f, num56 * 0.65f, num56 * 0.7f);
+            }
+            else if (type == 242) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(15, num56);
+            }
+            else if (type == 293) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                num56 *= 0.95f;
+                DL_TORCH(16, num56);
+            }
+            else if (type == 294) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(17, num56);
+            }
+            else if (type >= 59 && type <= 65) {
+                if (num56 > 0.8f)
+                    num56 = 0.8f;
+
+                DL_TORCH(1 + type - 59, num56);
+            }
+            else if (type == 127) {
+                num56 *= 1.3f;
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_ADD(num56, num56 * 0.45f, num56 * 0.2f);
+            }
+            else if (type == 187) {
+                num56 *= 1.3f;
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_ADD(num56 * 0.2f, num56 * 0.45f, num56);
+            }
+            else if (type == 295) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(18, num56);
+            }
+            else if (type == 296) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(19, num56);
+            }
+            else if (type == 297) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(20, num56);
+            }
+            else if (type == 298) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(21, num56);
+            }
+            else if (type == 307) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(22, num56);
+            }
+            else if (type == 310) {
+                if (num56 > 1.0f)
+                    num56 = 1.0f;
+
+                DL_TORCH(23, num56);
+            }
+            else {
+                if (num56 > 0.6f)
+                    num56 = 0.6f;
+
+                DL_ADD(num56, num56 * 0.65f, num56 * 0.4f);
+            }
+        }
+    return TR_TICK_OK;
+}
 
 /* NewDust(position, w, h, type) then noGravity and scale, as the 159, 164,
  * 173 and 160/162 arms do. */
@@ -296,6 +438,11 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *VY += 0.05f;
             if (type == 229 || type == 228 || type == 279)
                 CUSTOM(815);
+            {
+                int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i]);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
         } else if (type == 306) {
             if (!NG)
                 *VY += 0.05f;
@@ -422,8 +569,18 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             if (!NG)
                 *VY += 0.1f;
         } else if (type >= 244 && type <= 247) {
-            /* Lighting.GetColor feeds only AddLight here. */
+            /* Dust.cs 1203-1260: coin glints light by the light map. */
+            uint8_t lr, lg, lb, num70;
+            float n71, n72, n73, n74 = 1.0f;
             *ROT += 0.1f * *SC;
+            tr_light_get_color_rgb(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), &lr, &lg, &lb);
+            num70 = (uint8_t)((lr + lg + lb) / 3);
+            n71 = ((float)num70 / 270.0f + 1.0f) / 2.0f;
+            n72 = ((float)num70 / 270.0f + 1.0f) / 2.0f;
+            n73 = ((float)num70 / 270.0f + 1.0f) / 2.0f;
+            n71 *= *SC * 0.9f;
+            n72 *= *SC * 0.9f;
+            n73 *= *SC * 0.9f;
             if (*AL < 255) {
                 *SC += 0.09f;
                 if (*SC >= 1.0f) {
@@ -436,8 +593,56 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 if ((double)*SC < 0.5)
                     *SC -= 0.01f;
             }
+            if (type == 244) { n71 *= 0.8862745f; n72 *= 0.4627451f; n73 *= 0.29803923f; n74 = 0.9f; }
+            else if (type == 245) { n71 *= 0.5137255f; n72 *= 0.6745098f; n73 *= 0.6784314f; n74 = 1.0f; }
+            else if (type == 246) { n71 *= 0.8f; n72 *= 0.70980394f; n73 *= 24.0f / 85.0f; n74 = 1.1f; }
+            else if (type == 247) { n71 *= 0.6f; n72 *= 0.6745098f; n73 *= 37.0f / 51.0f; n74 = 1.2f; }
+            n71 *= n74;
+            n72 *= n74;
+            n73 *= n74;
+            if (!NLE) {
+                int rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), n71, n72, n73);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
         } else if (type == 43) {
-            DFAIL(1247, "Lighting.GetColor deactivates");
+            /* Dust.cs 1261-1295: dims out by the light map. */
+            uint8_t lr, lg, lb;
+            float n75, n76, n77, n78, n79, n80;
+            if (!cv || cv->kind != TR_CK_KIND_COLOR)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].color Dust.cs 1267", (int)i);
+            *ROT += 0.1f * *SC;
+            tr_light_get_color_rgb(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), &lr, &lg, &lb);
+            n75 = (float)lr / 270.0f;
+            n76 = (float)lg / 270.0f;
+            n77 = (float)lb / 270.0f;
+            n78 = (float)cv->u.color.r / 255.0f;
+            n79 = (float)cv->u.color.g / 255.0f;
+            n80 = (float)cv->u.color.b / 255.0f;
+            n75 *= *SC * 1.07f * n78;
+            n76 *= *SC * 1.07f * n79;
+            n77 *= *SC * 1.07f * n80;
+            if (*AL < 255) {
+                *SC += 0.09f;
+                if (*SC >= 1.0f) {
+                    *SC = 1.0f;
+                    *AL = 255;
+                }
+            } else {
+                if ((double)*SC < 0.8)
+                    *SC -= 0.01f;
+                if ((double)*SC < 0.5)
+                    *SC -= 0.01f;
+            }
+            if ((double)n75 < 0.05 && (double)n76 < 0.05 && (double)n77 < 0.05) {
+                act->b = 0;
+            } else if (!NLE) {
+                int rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), n75, n76, n77);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)
+                DFAIL(1291, "customData Player");
         } else if (type == 15 || type == 57 || type == 58 || type == 274 || type == 292) {
             *VY *= 0.98f;
             *VX *= 0.98f;

@@ -76,6 +76,8 @@ typedef struct {
         int32_t frames, lasted, uid, finished;
     } cam_mod[16];
     int32_t cam_mod_count;
+    /* Main.DiscoStyle (private static; 0 at the tape start under strip 0088). */
+    int32_t disco_style;
 } tr_client_frame_t;
 
 struct tr_tick_sim;

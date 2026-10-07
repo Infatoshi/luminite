@@ -298,8 +298,7 @@ static uint8_t tile_liquid_safe(const tr_world_t *w, int32_t x, int32_t y)
 
 static int torch_zombie(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    /* Torch Zombie light and dust. NPC.cs 43323-43347. Lighting.AddLight
-     * is presentation; Next(30) and the culled Dust.NewDust are not. */
+    /* Torch Zombie light and dust. NPC.cs 43323-43347. */
     const tr_world_t *w = &sim->ck->world;
     float px = npc->position.x + npc->net_offset.x;
     float py = npc->position.y + npc->net_offset.y;
@@ -323,6 +322,11 @@ static int torch_zombie(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
                               sim->world.max_tiles_y)
         || tile_liquid_safe(w, tx2, ty) != 0 || tile_liquid_safe(w, tx, ty) != 0)
         return TR_TICK_OK;
+    {
+        int rcl = tr_light_add(sim, tx, ty, 1.0f, 0.95f, 0.8f);
+        if (rcl != TR_TICK_OK)
+            return rcl;
+    }
     if (tr_rng_next_max(&sim->main_rand, 30, npc->sprite_direction < 0 ? 43332u
                                                                        : 43342u) != 0)
         return TR_TICK_OK;

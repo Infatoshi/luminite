@@ -26,6 +26,8 @@
 #include "terraria/world/update_world.h"
 #include "world_update_priv.h"
 
+#include "terraria/npc/combat.h"
+
 #include <math.h>
 #include <string.h>
 
@@ -480,64 +482,145 @@ static int check_can_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tr_player_item_check_can_use(sim, p, it, out);
 }
 
+static void held_rotate(float *x, float *y, float radians)
+{
+    /* Utils.RotatedBy about the origin. */
+    float c = (float)cos((double)radians), sn = (float)sin((double)radians);
+    float nx = *x * c - *y * sn;
+    float ny = *x * sn + *y * c;
+    *x = nx;
+    *y = ny;
+}
+
+static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                       float *px, float *py)
+{
+    /* Player.RotatedRelativePoint(pos) Player.cs:2941-2965 (addGfxOffY). */
+    float num = p->full_rotation;
+    float vx = p->position.x + (float)(p->width / 2);
+    float vy = p->position.y + (float)p->height + p->gfx_off_y;
+    int32_t num2 = tr_mount_player_offset(p) / 2 + 4;
+    float v2x = 0.0f, v2y = (float)(-num2), rx = 0.0f, ry = (float)num2, dx, dy;
+    if (p->sleeping.is_sleeping || p->sitting.is_sitting)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED RotatedRelativePoint sleeping/sitting offset Player.cs:2954");
+    held_rotate(&rx, &ry, num);
+    v2x += rx;
+    v2y += ry;
+    *py += p->gfx_off_y;
+    dx = *px - vx;
+    dy = *py - vy;
+    held_rotate(&dx, &dy, num);
+    *px = vx + dx + v2x;
+    *py = vy + dy + v2y;
+    return TR_TICK_OK;
+}
+
 static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 const tr_tick_item_t *it)
 {
     int32_t max_value;
     int32_t draw;
+    int32_t style;
+    int32_t num;
+    float lr, lg, lb, lx, ly;
     tr_tick_vec2_t pos;
-    tr_ck_value_t *slot = NULL;
     int rc;
 
-    /* ItemCheck_EmitHeldItemLight Player.cs 41164. Dust.NewDust is
-     * presentation; the Next(maxValue) gate still runs on netMode 0. */
+    /* ItemCheck_EmitHeldItemLight Player.cs 41168-41258 (torches). Dust.NewDust
+     * is on screen only under the 0083 client frame. */
+    if (p->unlocked_biome_torches && p->builder_acc_status[11] == 0 && it->type == 8)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED BiomeTorchHoldStyle Player.cs:33242");
+    style = it->type;
     if (!((tr_item_sets_torches(it->type) && !p->wet)
-          || tr_item_sets_water_torches(it->type)))
+          || tr_item_sets_water_torches(style)))
         return TR_TICK_OK;
     if (p->pulley || p->happy_fun_torch_time)
         return TR_TICK_OK;
+    /* Player.cs 41182-41218: the torch id of the held style. */
+    switch (style) {
+    case 523: num = 8; break;
+    case 974: num = 9; break;
+    case 1245: num = 10; break;
+    case 1333: num = 11; break;
+    case 2274: num = 12; break;
+    case 3004: num = 13; break;
+    case 3045: num = 14; break;
+    case 3114: num = 15; break;
+    case 4383: num = 16; break;
+    case 4384: num = 17; break;
+    case 4385: num = 18; break;
+    case 4386: num = 19; break;
+    case 4387: num = 20; break;
+    case 4388: num = 21; break;
+    case 5293: num = 22; break;
+    case 5353: num = 23; break;
+    default: num = style >= 427 ? style - 426 : 0; break;
+    }
+    if (num < 0)
+        num = 0;
+    if (num > 23)
+        num = 23;
+    tr_light_torch_color(sim, num, &lr, &lg, &lb);
     max_value = 30;
     if (p->item_animation > 0)
         max_value = 7;
-    draw = tr_rng_next_max(&sim->main_rand, max_value, 41221u);
-    if (draw != 0)
-        return TR_TICK_OK;
-    /* Player.cs 41220 / 41238. NewDust Dust.cs 164 off-screen returns 6000
-     * with no extra RNG, then Next(3) and dummy writes still run. */
-    if (p->direction == -1) {
-        pos.x = p->item_location.x - 16.0f;
-        pos.y = p->item_location.y - 14.0f * p->grav_dir;
-    } else {
-        pos.x = p->item_location.x + 6.0f;
-        pos.y = p->item_location.y - 14.0f * p->grav_dir;
+    draw = tr_rng_next_max(&sim->main_rand, max_value, 41225u);
+    if (draw == 0) {
+        /* Player.cs 41226-41236 / 41243-41253: NewDust (Main.dust[6000] when
+         * culled), noGravity on Next(3) != 0, velocity, RotatedRelativePoint. */
+        static const int32_t torch_dust[24] = {
+            6, 59, 60, 61, 62, 63, 64, 65, 75, 135, 158, 169,
+            156, 234, 66, 242, 293, 294, 295, 296, 297, 298, 307, 310
+        };
+        int32_t num3 = torch_dust[num];
+        int32_t dslot = 6000;
+        float dx, dy, vx, vy;
+        if (p->direction == -1) {
+            pos.x = p->item_location.x - 16.0f;
+            pos.y = p->item_location.y - 14.0f * p->grav_dir;
+        } else {
+            pos.x = p->item_location.x + 6.0f;
+            pos.y = p->item_location.y - 14.0f * p->grav_dir;
+        }
+        rc = tr_npc_dust_new(sim, pos.x, pos.y, 4, 4, num3, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &dslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 41227u) != 0)
+            (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+        rc = tr_npc_dust_get_vec2(sim, dslot, "velocity", &vx, &vy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vx *= 0.3f;
+        vy *= 0.3f;
+        vy -= 1.5f;
+        (void)tr_npc_dust_set_vec2(sim, dslot, "velocity", vx, vy);
+        rc = tr_npc_dust_get_vec2(sim, dslot, "position", &dx, &dy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = held_rotated_relative_point(sim, p, &dx, &dy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_vec2(sim, dslot, "position", dx, dy);
+        if (num3 == 66) {
+            (void)tr_npc_dust_set_color(sim, dslot, "color", (uint8_t)sim->world.disco_r,
+                                        (uint8_t)sim->world.disco_g, (uint8_t)sim->world.disco_b, 255);
+            (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+        }
     }
-    if (dust_on_screen(sim, pos))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED EmitHeldItemLight Dust Player.cs:41222");
-    rc = dust_dummy_slot(sim, &slot);
+    /* Player.cs 41239 / 41256: the held torch light. */
+    if (p->direction == -1) {
+        lx = p->item_location.x - 12.0f + p->velocity.x;
+        ly = p->item_location.y - 14.0f + p->velocity.y;
+    } else {
+        lx = p->item_location.x + 12.0f + p->velocity.x;
+        ly = p->item_location.y - 14.0f + p->velocity.y;
+    }
+    rc = held_rotated_relative_point(sim, p, &lx, &ly);
     if (rc != TR_TICK_OK)
         return rc;
-    if (tr_rng_next_max(&sim->main_rand, 3, 41223u) != 0)
-        dust_write_bool(slot, "noGravity", 1);
-    {
-        tr_ck_value_t *vel;
-        tr_ck_value_t *dpos;
-
-        vel = ck_obj_field(slot, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity EmitHeldItemLight");
-        vel->u.vec2.x *= 0.3f;
-        vel->u.vec2.y *= 0.3f;
-        vel->u.vec2.y -= 1.5f;
-        /* RotatedRelativePoint identity when fullRotation 0. Player.cs 41229. */
-        dpos = ck_obj_field(slot, "position");
-        if (!dpos || dpos->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position EmitHeldItemLight");
-        (void)dpos;
-    }
-    return TR_TICK_OK;
+    return tr_light_add_pos(sim, lx, ly, lr, lg, lb);
 }
 
 static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
