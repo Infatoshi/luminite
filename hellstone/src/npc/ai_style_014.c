@@ -453,8 +453,19 @@ int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 634:
         /* VanillaFindFrame bat/harpy group. NPC.cs 56733-56789. */
         if (type == 60) {
-            /* Dust.NewDust is presentation; skipped with no RNG under
-             * the screen-cull / netMode path. Type 60 is not fixtured. */
+            /* Hellbat fire. NPC.cs 56747-56750 (critters lane): real
+             * Dust.NewDust; off-screen it returns the dummy 6000. */
+            int32_t ds = 6000;
+            int frc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                      npc->height, 6, npc->velocity.x * 0.2f,
+                                      npc->velocity.y * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (frc == TR_TICK_OK)
+                frc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (frc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return frc;
+            }
         }
         if (type == 634) {
             npc->position.x -= npc->net_offset.x;
