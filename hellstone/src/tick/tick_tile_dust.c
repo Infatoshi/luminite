@@ -1951,9 +1951,20 @@ int tr_world_make_tile_dust(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t T,
     }
     if (T == 323)
         return dust_at(sim, (float)(i * 16 + FY), y, num, 0, 0, 0, 0, 0, 1.0f, &slot);
-    if (T == 314)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented MakeTileDust 314 (fadeIn reads the new dust's scale) WorldGen.cs 51061");
+    if (T == 314) {
+        /* WorldGen.cs 51048-51053. Velocity args draw genRand x then y. */
+        int32_t vx = GR2(-2, 3, 51049u);
+        int32_t vy = GR2(-2, 3, 51049u);
+        float sc;
+        rc = tr_npc_dust_new(sim, x, y, 16, 16, 213, (float)vx, (float)vy, 0, 0, 0, 0, 0,
+                             1.0f, &slot);
+        if (rc != TR_TICK_OK) return rc;
+        rc = tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        if (rc != TR_TICK_OK) return rc;
+        sc = tr_npc_dust_get_scale(sim, slot);
+        return tr_npc_dust_set_f32(sim, slot, "fadeIn",
+                                   sc + 1.0f + 0.01f * (float)GR2(0, 51, 51051u));
+    }
     if (flag) {
         rc = dust_at(sim, x, y, num, 75, 0, 0, 0, 0, 0.75f, &slot);
         if (rc != TR_TICK_OK) return rc;

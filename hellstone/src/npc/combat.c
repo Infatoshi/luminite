@@ -4069,6 +4069,20 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
     return TR_TICK_OK;
 }
 
+/* Main.dust[slot].scale; 0 when the slot has no object (culled dummy). */
+float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return 0.0f;
+    v = ck_obj_field(obj, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        return v->u.f32;
+    return 0.0f;
+}
+
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
 {
     tr_ck_value_t *obj = dust_array_item(sim, slot);
