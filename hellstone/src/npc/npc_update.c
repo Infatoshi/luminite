@@ -1038,6 +1038,26 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
+    } else if (type == 210 || type == 211) {
+        /* Bees. NPC.cs 56743-56786 (critters lane): no dust arm for bees. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        npc->rotation = npc->velocity.x * 0.2f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type != 6 && type != 173 && type != 5) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

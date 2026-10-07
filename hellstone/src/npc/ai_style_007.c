@@ -1386,6 +1386,9 @@ int tr_npc_style7_supported_type(int32_t type)
 {
     if (type == 37)
         return 1;
+    /* Town slimes (King Slime first kill spawns 670). Critters lane. */
+    if (type >= 0 && tr_npc_sets_is_town_slime(type))
+        return 1;
     return type >= 0 && tr_npc_sets_town_critter(type);
 }
 
@@ -1411,7 +1414,8 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     memset(&c, 0, sizeof c);
     type = npc->type;
     if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type)
-        && !(type >= 0 && tr_npc_sets_town_critter(type)))
+        && !(type >= 0 && tr_npc_sets_town_critter(type))
+        && !(type >= 0 && tr_npc_sets_is_town_slime(type)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
     if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))
@@ -1711,8 +1715,20 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     if (rc != TR_TICK_OK) return rc;
 
-    if (c.flag8 && npc->wet)
-        return fail_line(sim, "town slime wet", 41801);
+    if (c.flag8 && npc->wet) {
+        /* Town slime swims up. NPC.cs 41801-41814 (critters lane). */
+        int32_t num84 = tr_f32_to_i32((npc->position.x + (float)npc->width / 2.0f) / 16.0f);
+        if (npc->collide_x || (num84 < 5 && npc->direction == -1)
+            || (num84 > sim->world.max_tiles_x - 5 && npc->direction == 1)) {
+            npc->direction *= -1;
+            npc->velocity.x *= -0.25f;
+            npc->net_update = 1;
+        }
+        npc->velocity.y *= 0.9f;
+        npc->velocity.y -= 0.5f;
+        if (npc->velocity.y < -15.0f)
+            npc->velocity.y = -15.0f;
+    }
     if ((c.flag6 || c.flag7) && npc->wet)
         return fail_line(sim, "frog/goldfish wet", 41816);
 
