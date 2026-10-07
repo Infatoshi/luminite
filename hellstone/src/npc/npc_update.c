@@ -1549,6 +1549,33 @@ static tr_ck_value_t *npc_ck_slot(tr_tick_sim_t *sim, int32_t slot)
     return &npcs->u.seq.items[slot];
 }
 
+void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = npc_ck_slot(sim, slot);
+    tr_ck_value_t *arr;
+    int32_t i;
+    if (!obj)
+        return;
+    arr = ck_obj_field(obj, "oldPos");
+    if (arr && (arr->kind == TR_CK_KIND_ARRAY || arr->kind == TR_CK_KIND_LIST)
+        && arr->u.seq.items) {
+        for (i = 0; i < arr->n; i++) {
+            if (arr->u.seq.items[i].kind == TR_CK_KIND_VEC2) {
+                arr->u.seq.items[i].u.vec2.x = 0.0f;
+                arr->u.seq.items[i].u.vec2.y = 0.0f;
+            }
+        }
+    }
+    arr = ck_obj_field(obj, "oldRot");
+    if (arr && (arr->kind == TR_CK_KIND_ARRAY || arr->kind == TR_CK_KIND_LIST)
+        && arr->u.seq.items) {
+        for (i = 0; i < arr->n; i++) {
+            if (arr->u.seq.items[i].kind == TR_CK_KIND_F32)
+                arr->u.seq.items[i].u.f32 = 0.0f;
+        }
+    }
+}
+
 static void trail_shift_vec2(tr_ck_value_t *arr)
 {
     int32_t i;

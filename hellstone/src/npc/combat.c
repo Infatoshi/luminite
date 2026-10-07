@@ -1839,6 +1839,11 @@ static const hfx_t k_hfx[] = {
     { 51, 69594, 5, 30, 15, HFX_DEAD_2, 0, 1, { HU(83, 0, 0) } },
     { 150, 69594, 5, 30, 15, HFX_DEAD_2, 0, 2, { HU(164, 0, 0), HU(165, 0, 0) } },
     { 93, 69594, 5, 30, 15, HFX_DEAD_2, 0, 1, { HU(107, 0, 0) } },
+    /* Bound Wizard NPC.cs 71425-71455 (non-shimmer gores). */
+    /* Webbed Stylist NPC.cs 71733-71755 (bound, so altTexture 0, no shimmer). */
+    { 354, 71733, 5, 100, 50, HFX_DEAD_25, 0, 6,
+      { HU(544, 0, 0), HU(543, 0, 0), HU(546, 0, 20), HU(546, 0, 20), HU(545, 0, 34), HU(545, 0, 34) } },
+    { 106, 71425, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(127, 0, 0), HU(128, 0, 20), HU(128, 0, 20), HU(129, 0, 34), HU(129, 0, 34) } },
     /* Icy Merman NPC.cs 70480-70497. */
     { 206, 70480, 137, 150, 75, HFX_DEAD_2, 0, 5, { HG(273, 0, 0), BONES(274, 275) } },
     /* Penguins NPC.cs 69848-69877. */
@@ -2377,6 +2382,25 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             } else {
                 dust_set_f32(sim, dslot, "scale", 0.7f * npc->scale);
             }
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 120 || npc->type == 137 || npc->type == 138) {
+        /* Chaos Elemental, Illuminant Bat/Slime. NPC.cs 69355-69369
+         * (critters lane): dust 71, alpha 200, velocity *= 1.5. */
+        int k, rc;
+        int n = 50;
+        for (k = 0; npc->life > 0 ? (double)k < dmg / (double)npc->life_max * 50.0 : k < n;
+             k++) {
+            int32_t dslot = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 71,
+                          npc->life > 0 ? 0.0f : (float)hit_direction, 0.0f, 200, 0, 0,
+                          0, 0, 1.0f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_mul_vel(sim, dslot, 1.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_TICK_OK;
     }

@@ -204,8 +204,20 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (type == 81) {
         flag = 1;
-        (void)tr_rng_next_max(&sim->main_rand, 30, 45892u);
-        /* Dust skipped under dedServ. Next(30) still runs. */
+        if (tr_rng_next_max(&sim->main_rand, 30, 45892u) == 0) {
+            /* NPC.cs 45893-45896: dust 14 at position + netOffset,
+             * velocity *= 0.3 (critters lane). */
+            int32_t ds = 6000;
+            int rc0 = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                      npc->position.y + npc->net_offset.y, npc->width,
+                                      npc->height, 14, 0.0f, 0.0f, npc->alpha,
+                                      npc->color.r, npc->color.g, npc->color.b,
+                                      npc->color.a, 1.0f, &ds);
+            if (rc0 == TR_TICK_OK)
+                rc0 = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc0 != TR_TICK_OK)
+                return rc0;
+        }
     }
 
     if ((type == 377 || type == 446) && npc->target != 255) {

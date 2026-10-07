@@ -68,6 +68,52 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
     npc->despawn_encouraged = 1;
 }
 
+/* Flying-eye axis steering, NPC.cs 39604-39690 shape: accelerate by acc
+ * toward the facing side, extra when beyond the cap, and "back" when moving
+ * the other way (added with the facing sign; the C# adds +back when facing
+ * -1 for the eyes and subtracts 0.2 for type 116, so back is signed). */
+static void steer_x(tr_tick_npc_t *npc, float cap, float acc, float extra, float back)
+{
+    if (npc->direction == -1 && npc->velocity.x > -cap) {
+        npc->velocity.x -= acc;
+        if (npc->velocity.x > cap)
+            npc->velocity.x -= extra;
+        else if (npc->velocity.x > 0.0f)
+            npc->velocity.x += back;
+        if (npc->velocity.x < -cap)
+            npc->velocity.x = -cap;
+    } else if (npc->direction == 1 && npc->velocity.x < cap) {
+        npc->velocity.x += acc;
+        if (npc->velocity.x < -cap)
+            npc->velocity.x += extra;
+        else if (npc->velocity.x < 0.0f)
+            npc->velocity.x -= back;
+        if (npc->velocity.x > cap)
+            npc->velocity.x = cap;
+    }
+}
+
+static void steer_y(tr_tick_npc_t *npc, float cap, float acc, float extra, float back)
+{
+    if (npc->direction_y == -1 && npc->velocity.y > -cap) {
+        npc->velocity.y -= acc;
+        if (npc->velocity.y > cap)
+            npc->velocity.y -= extra;
+        else if (npc->velocity.y > 0.0f)
+            npc->velocity.y += back;
+        if (npc->velocity.y < -cap)
+            npc->velocity.y = -cap;
+    } else if (npc->direction_y == 1 && npc->velocity.y < cap) {
+        npc->velocity.y += acc;
+        if (npc->velocity.y < -cap)
+            npc->velocity.y += extra;
+        else if (npc->velocity.y < 0.0f)
+            npc->velocity.y -= back;
+        if (npc->velocity.y > cap)
+            npc->velocity.y = cap;
+    }
+}
+
 int tr_npc_ai_style_002(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t type;
@@ -120,14 +166,50 @@ int tr_npc_ai_style_002(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented AI_002 pigron NPC.cs 39479");
     }
     if (type == 116) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_002 type 116 NPC.cs 39551");
-    }
-    if (type == 133) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_002 wandering eye NPC.cs 39604");
-    }
-
+        /* The Hungry II. NPC.cs 39551-39602 (critters lane); AddLight is
+         * presentation. */
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        steer_x(npc, 6.0f, 0.1f, 0.1f, -0.2f);
+        if (npc->direction_y == -1 && npc->velocity.y > -2.5f) {
+            npc->velocity.y -= 0.04f;
+            if (npc->velocity.y > 2.5f)
+                npc->velocity.y -= 0.05f;
+            else if (npc->velocity.y > 0.0f)
+                npc->velocity.y -= 0.15f;
+            if (npc->velocity.y < -2.5f)
+                npc->velocity.y = -2.5f;
+        } else if (npc->direction_y == 1 && npc->velocity.y < 1.5f) {
+            npc->velocity.y += 0.04f;
+            if (npc->velocity.y < -2.5f)
+                npc->velocity.y += 0.05f;
+            else if (npc->velocity.y < 0.0f)
+                npc->velocity.y += 0.15f;
+            if (npc->velocity.y > 2.5f)
+                npc->velocity.y = 2.5f;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 40, 39596u) == 0) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                 npc->position.y + npc->net_offset.y
+                                     + (float)npc->height * 0.25f,
+                                 npc->width, (int32_t)((float)npc->height * 0.5f), 5,
+                                 npc->velocity.x, 2.0f, 0, 0, 0, 0, 0, 1.0f, &dslot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, dslot, 0.5f, 0.1f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (type == 133) {
+        /* Wandering Eye. NPC.cs 39604-39690 (critters lane). */
+        if ((double)npc->life < (double)npc->life_max * 0.5) {
+            steer_x(npc, 6.0f, 0.1f, 0.1f, 0.05f);
+            steer_y(npc, 4.0f, 0.1f, 0.1f, 0.05f);
+        } else {
+            steer_x(npc, 4.0f, 0.1f, 0.1f, 0.05f);
+            steer_y(npc, 1.5f, 0.04f, 0.05f, 0.03f);
+        }
+    } else
     /* Generic flying-eye steering. NPC.cs 39692-39737. */
     {
         float num2 = 4.0f;

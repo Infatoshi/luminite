@@ -393,6 +393,10 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     /* Field initializers SetDefaults does not overwrite. NPC.cs 112, 462. */
     npc->direction_y = 1;
     npc->last_interaction = 255;
+    /* oldPos / oldRot are zeroed for the whole TrailCacheLength, including
+     * the checkpoint array past the typed prefix. NPC.cs 2711-2716. */
+    if (npc >= sim->npcs && npc < sim->npcs + TR_TICK_SIM_NPC_CAP)
+        tr_npc_trail_reset_ck(sim, (int32_t)(npc - sim->npcs));
     return TR_TICK_OK;
 }
 

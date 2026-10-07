@@ -5,6 +5,10 @@
  * Fixtures reach type 56. Other registered types fail closed at the first
  * unreached branch. */
 
+#include "terraria/collision_tile.h"
+#include "terraria/collision_query.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -441,8 +445,56 @@ int tr_npc_ai_style_013(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
 
     if (type == 101 && !player_dead_or_ghost(pl)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_013 type 101 projectile NPC.cs 15143");
+        /* Clinger cursed flame. NPC.cs 15143-15167 (critters lane). */
+        if (npc->just_hit)
+            npc->local_ai[0] = 0.0f;
+        npc->local_ai[0] += 1.0f;
+        if (npc->local_ai[0] >= 120.0f) {
+            tr_collision_ctx_t ctx;
+            tr_collision_query_t cq;
+            int hit;
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            hit = !tr_collision_solid_collision(&ctx, (tr_vec2_t){ npc->position.x, npc->position.y },
+                                                npc->width, npc->height)
+                && tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                        npc->height, pl->position.x, pl->position.y,
+                                        pl->width, pl->height);
+            if (hit) {
+                float cx = npc->position.x + (float)npc->width * 0.5f;
+                float cy = npc->position.y + (float)npc->height * 0.5f;
+                float dx = pl->position.x + (float)pl->width * 0.5f - cx
+                    + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 15150u);
+                float dy = pl->position.y + (float)pl->height * 0.5f - cy
+                    + (float)tr_rng_next_range(&sim->main_rand, -10, 11, 15151u);
+                float len = (float)sqrt((double)(dx * dx + dy * dy));
+                /* GetAttackDamage_ForProjectiles(22, 17.6). NPC.cs 1188. */
+                int32_t dmg = tr_f32_to_i32((sim->world.override_for_expert_mode
+                                              || sim->world.get_good_world) ? 17.6f : 22.0f);
+                int32_t slot = -1;
+                int rc2;
+                len = 10.0f / len;
+                dx *= len;
+                dy *= len;
+                rc2 = tr_projectile_new(sim, cx, cy, dx, dy, 96, dmg, 0.0f,
+                                        sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                rc2 = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                    sim->projectiles[slot].time_left = 300;
+                npc->local_ai[0] = 0.0f;
+            } else {
+                npc->local_ai[0] = 100.0f;
+            }
+        }
     }
 
     if (type != 260 || player_dead_or_ghost(pl))

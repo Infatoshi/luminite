@@ -488,8 +488,37 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 38467);
 
     if (sim->world.net_mode != 1) {
-        if (type == 87 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38473);
+        if (type == 87 && npc->ai[0] == 0.0f) {
+            /* Wyvern body: 14 segments in one pass. NPC.cs 38473-38504
+             * (critters lane). */
+            int32_t num13 = npc->who_am_i;
+            int m;
+            npc->ai[3] = (float)npc->who_am_i;
+            npc->real_life = npc->who_am_i;
+            for (m = 0; m < 14; m++) {
+                int32_t num14 = (m == 1 || m == 8) ? 88
+                    : (m == 11 ? 90 : (m == 12 ? 91 : (m == 13 ? 92 : 89)));
+                int32_t slot;
+                tr_tick_npc_t *seg;
+                tr_tick_npc_t *prev;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y + (float)npc->height),
+                                num14, npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                seg = npc_at(sim, slot);
+                prev = npc_at(sim, num13);
+                if (!seg || !prev)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_006 Wyvern NewNPC slot %d NPC.cs 38495", slot);
+                seg->ai[3] = (float)npc->who_am_i;
+                seg->real_life = npc->who_am_i;
+                seg->ai[1] = (float)num13;
+                copy_interactions(seg, npc);
+                prev->ai[0] = (float)slot;
+                num13 = slot;
+            }
+        }
         if (type == 454 && npc->ai[0] == 0.0f)
             return fail_line(sim, 38507);
         if (type == 513 && npc->ai[0] == 0.0f)
@@ -875,8 +904,36 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     }
                 }
 
-                if (type == 87)
-                    return fail_line(sim, 39281);
+                if (type == 87) {
+                    /* Wyvern dive and climb. NPC.cs 39280-39299 (critters lane). */
+                    const tr_tick_player_t *tp = player_at(sim, npc->target);
+                    if (!tp)
+                        return fail_line(sim, 39287);
+                    if (((npc->velocity.x > 0.0f && num55 < 0.0f)
+                         || (npc->velocity.x < 0.0f && num55 > 0.0f)
+                         || (npc->velocity.y > 0.0f && num56 < 0.0f)
+                         || (npc->velocity.y < 0.0f && num56 > 0.0f))
+                        && fabsf(npc->velocity.x) + fabsf(npc->velocity.y) > num53 / 2.0f
+                        && num68 < 300.0f) {
+                        flag6 = 1;
+                        if (fabsf(npc->velocity.x) + fabsf(npc->velocity.y) < num52) {
+                            npc->velocity.x *= 1.1f;
+                            npc->velocity.y *= 1.1f;
+                        }
+                    }
+                    if (npc->position.y > tp->position.y
+                        || (double)(tp->position.y / 16.0f) > sim->world.world_surface
+                        || tp->dead) {
+                        flag6 = 1;
+                        if (fabsf(npc->velocity.x) < num52 / 2.0f) {
+                            if (npc->velocity.x == 0.0f)
+                                npc->velocity.x -= (float)npc->direction;
+                            npc->velocity.x *= 1.1f;
+                        } else if (npc->velocity.y > 0.0f - num52) {
+                            npc->velocity.y -= num53;
+                        }
+                    }
+                }
                 if (type == 454 || type == 621)
                     return fail_line(sim, 39302);
 
