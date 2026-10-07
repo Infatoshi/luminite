@@ -580,7 +580,7 @@ static int is_supported_frame_center(int32_t type)
         || type == 200 || type == 224
         || type == TR_TILE_HIVE || type == TR_TILE_LIHZARD
         || type == TR_TILE_HONEY || type == 48
-        || type == 232
+        || type == 232 || type == 659 /* ShimmerBlock (critters lane) */
         || (type >= 255 && type <= 268)
         || type == 30 || type == 124 || type == 158 || type == 190
         /* Jungle hut bricks that are not tileMergeDirt: red brick 45 and
