@@ -7,6 +7,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_defaults.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tick_checkpoint.h"
 
 #include <string.h>
 
@@ -372,7 +373,7 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     return TR_TICK_OK;
 }
 
-static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+static void apply_inferred_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t i;
     int32_t n;
@@ -484,6 +485,109 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->def_defense = npc->defense;
 }
 
+typedef struct {
+    float life;
+    float damage;
+    float money;
+    float knock;
+    int expert;
+    int journey;
+} game_mode_t;
+
+static int game_mode_read(const tr_tick_sim_t *sim, game_mode_t *gm)
+{
+    /* Main._currentGameModeInfo (GameModeData), world-globals section. */
+    const tr_ck_section_t *sec;
+    const tr_ck_value_t *obj = NULL;
+    int32_t i;
+    int got = 0;
+
+    if (!sim->ck)
+        return 0;
+    sec = &sim->ck->bin_section[0];
+    for (i = 0; i < sec->field_count; i++) {
+        if (sec->fields[i].name
+            && strcmp(sec->fields[i].name, "Main._currentGameModeInfo") == 0) {
+            obj = &sec->fields[i].value;
+            break;
+        }
+    }
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
+        return 0;
+    memset(gm, 0, sizeof(*gm));
+    for (i = 0; i < obj->n; i++) {
+        const char *nm = obj->u.object.names[i];
+        const tr_ck_value_t *v = &obj->u.object.fields[i];
+
+        if (!nm)
+            continue;
+        if (v->kind == TR_CK_KIND_F32) {
+            if (strcmp(nm, "EnemyMaxLifeMultiplier") == 0) { gm->life = v->u.f32; got |= 1; }
+            else if (strcmp(nm, "EnemyDamageMultiplier") == 0) { gm->damage = v->u.f32; got |= 2; }
+            else if (strcmp(nm, "EnemyMoneyDropMultiplier") == 0) { gm->money = v->u.f32; got |= 4; }
+            else if (strcmp(nm, "KnockbackToEnemiesMultiplier") == 0) { gm->knock = v->u.f32; got |= 8; }
+        } else if (v->kind == TR_CK_KIND_BOOL) {
+            if (strcmp(nm, "IsExpertMode") == 0) gm->expert = v->b;
+            else if (strcmp(nm, "IsJourneyMode") == 0) gm->journey = v->b;
+        }
+    }
+    return got == 15;
+}
+
+static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC.ScaleStats NPC.cs 11690-11733 with the checkpoint's live
+     * GameModeData (oracle patch 0081 restores it; older fixtures carry
+     * the zeroed object, which reproduces their 0x stats). Normal,
+     * non-journey only. The defaults table is the raw 1x SetDefaults. */
+    game_mode_t gm;
+    int projectile_npc = npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type);
+
+    if (!game_mode_read(sim, &gm)) {
+        apply_inferred_scale(sim, npc);
+        return TR_TICK_OK;
+    }
+    if (!(npc->type >= 0 && tr_npc_sets_needs_expert_scaling(npc->type))
+        && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
+            || npc->town_npc))
+        return TR_TICK_OK;
+    if (gm.expert || gm.journey || sim->world.get_good_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented ScaleStats expert/journey/getGoodWorld NPC.cs 11706");
+    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14
+        && npc->net_id != -15 && tr_npc_defaults_index(npc->type) >= 0) {
+        /* SetDefaultsFromNetId flag false (NPC.cs 1903-2584): ScaleStats ran
+         * on the base type, then life/damage/value are scaled by `scale`
+         * with no second clamp. */
+        int32_t l0 = (int32_t)((float)tr_npc_defaults_lifeMax(npc->type) * gm.life);
+        int32_t d0 = (int32_t)((float)tr_npc_defaults_damage(npc->type) * gm.damage);
+        float v0 = (float)(int32_t)(tr_npc_defaults_value(npc->type) * gm.money);
+
+        if (l0 < 6)
+            l0 = 6;
+        npc->life_max = (int32_t)((float)l0 * npc->scale);
+        npc->damage = (int32_t)((float)d0 * npc->scale);
+        npc->value = (float)(int32_t)(v0 * npc->scale);
+        npc->knock_back_resist *= gm.knock;
+        npc->life = npc->life_max;
+        npc->def_damage = npc->damage;
+        npc->def_defense = npc->defense;
+        return TR_TICK_OK;
+    }
+    if (!projectile_npc) {
+        npc->value = (float)(int32_t)(npc->value * gm.money);
+        npc->life_max = (int32_t)((float)npc->life_max * gm.life);
+    }
+    npc->damage = (int32_t)((float)npc->damage * gm.damage);
+    npc->knock_back_resist *= gm.knock;
+    if (!projectile_npc && npc->life_max < 6)
+        npc->life_max = 6;
+    npc->life = npc->life_max;
+    npc->def_damage = npc->damage;
+    npc->def_defense = npc->defense;
+    return TR_TICK_OK;
+}
+
 int tr_npc_can_release_npcs(const tr_tick_sim_t *sim, int32_t who)
 {
     /* NPC.CanReleaseNPCs. NPC.cs 61111-61137. */
@@ -552,7 +656,9 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     rc = apply_set_defaults(sim, npc, type);
     if (rc != TR_TICK_OK)
         return rc;
-    apply_live_scale(sim, npc);
+    rc = apply_live_scale(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
     npc->who_am_i = slot;
     rc = give_town_unique_data(sim, npc, type);
     if (rc != TR_TICK_OK)
@@ -602,7 +708,9 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
     rc = apply_set_defaults(sim, npc, type);
     if (rc != TR_TICK_OK)
         return rc;
-    apply_live_scale(sim, npc);
+    rc = apply_live_scale(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* Net-id SetDefaults_ForNetId passes sizeScaleOverride, which recenters
      * from the base type's own hitbox (width * scale after the base
      * SetDefaults reset), not the hitbox the NPC had before the call.
