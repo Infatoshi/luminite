@@ -907,7 +907,7 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
             npc->frame.y = num * 4;
         }
         return TR_TICK_OK;
-    case 148: case 149: {
+    case 148: case 149: case 168: case 470: {
         /* Penguins. NPC.cs 57954-58011. */
         int32_t num50 = 0;
         if (npc->local_ai[0] == 2.0f) num50 = 3;

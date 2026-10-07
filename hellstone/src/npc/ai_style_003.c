@@ -133,6 +133,8 @@ static int zone_graveyard(const tr_tick_player_t *pl)
     return bits_get(pl->zone4, 6);
 }
 
+static int expert_mode(const tr_tick_sim_t *sim);
+
 static float npc_center_x(const tr_tick_npc_t *npc)
 {
     return npc->position.x + (float)(npc->width / 2);
@@ -1137,8 +1139,24 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num104 = 1.05f;
     if (type == 632)
         num104 = 0.8f;
-    if (type == 489)
-        return fail_line(sim, 44306);
+    if (type == 489) {
+        /* Blood Zombie speeds up as it closes in. NPC.cs 44306-44313. */
+        int32_t bt = npc->target;
+        const tr_tick_player_t *bp;
+        float bx, by, num105;
+
+        if (bt < 0 || bt >= TR_TICK_SIM_PLAYER_CAP)
+            return fail_line(sim, 44307);
+        bp = &sim->players[bt];
+        bx = pl_center_x(bp) - npc_center_x(npc);
+        by = pl_center_y(bp) - (npc->position.y + (float)(npc->height / 2));
+        num105 = (float)sqrt((double)(bx * bx + by * by));
+        num105 *= 0.0025f;
+        if ((double)num105 > 1.5)
+            num105 = 1.5f;
+        num104 = !expert_mode(sim) ? (2.5f - num105) : (3.0f - num105);
+        num104 *= 0.8f;
+    }
     if (type == 489 || type == 3 || type == 132 || type == 186 || type == 187
         || type == 188 || type == 189 || type == 200 || type == 223
         || type == 331 || type == 332)
@@ -1334,7 +1352,6 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int expert_mode(const tr_tick_sim_t *sim);
 
 static int can_stick_to_walls(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {

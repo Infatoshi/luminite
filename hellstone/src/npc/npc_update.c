@@ -561,6 +561,11 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 168:
+    case 470:
+        /* Corrupt / Crimson penguin share the penguin frames. NPC.cs 57954. */
+        rc = tr_npc_find_frame_critter(sim, npc, num);
+        break;
     case 243:
         /* VanillaFindFrame Ice Golem. NPC.cs 55462-55497. */
         if (npc->frame_counter < 0.0) {
