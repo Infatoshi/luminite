@@ -1515,20 +1515,22 @@ static int update_critter_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * PlaySound is presentation; Next still runs (GOAL.md D2). */
     if (sim->world.net_mode == 2)
         return TR_TICK_OK;
-    if (type == 611 && !sim->world.day_time) {
-        if (tr_rng_next_max(&sim->main_rand, 700, 75200u) == 0) {
-            /* SoundEngine.PlaySound skipped under dedServ. */
-        }
-    }
-    /* Gold duck. NPC.cs 75203. PlaySound is presentation. */
+    if (type == 611 && !sim->world.day_time)
+        (void)tr_rng_next_max(&sim->main_rand, 700, 75200u);
     if (type >= 602 && type <= 603 && sim->world.day_time)
         (void)tr_rng_next_max(&sim->main_rand, 1200, 75203u);
-    /* Duck / mallard. NPC.cs 75206-75208. PlaySound is presentation. */
-    if (type >= 362 && type <= 365 && sim->world.day_time)
-        (void)tr_rng_next_max(&sim->main_rand, 200, 75207u);
-    if (type == 74 || type == 297 || type == 298 || type == 442
-        || type == 671 || type == 672 || type == 673 || type == 674
-        || type == 675) {
+    if (type >= 362 && type <= 365) {
+        if (sim->world.day_time)
+            (void)tr_rng_next_max(&sim->main_rand, 200, 75207u);
+    } else if (type == 361 || type == 445 || type == 687) {
+        /* Frogs. NPC.cs 75210-75212. */
+        if ((double)fabsf(npc->velocity.x) < 0.5
+            && (!sim->world.day_time
+                || (double)npc->position.y > sim->world.world_surface * 16.0))
+            (void)tr_rng_next_max(&sim->main_rand, 200, 75211u);
+    } else if (type == 74 || type == 297 || type == 298 || type == 442
+               || type == 671 || type == 672 || type == 673 || type == 674
+               || type == 675) {
         if (!sim->world.day_time || !(sim->world.time < 18000.0))
             return TR_TICK_OK;
         if (tr_rng_next_max(&sim->main_rand, 400, 75219u) != 0)
@@ -1539,6 +1541,9 @@ static int update_critter_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             (void)tr_rng_next_max(&sim->main_rand, 3, 75233u);
         if (type == 442)
             (void)tr_rng_next_max(&sim->main_rand, 5, 75249u);
+    } else if (type == 300 || type == 447 || type == 610) {
+        /* Mouse. NPC.cs 75267-75268. */
+        (void)tr_rng_next_max(&sim->main_rand, 1800, 75268u);
     }
     return TR_TICK_OK;
 }
