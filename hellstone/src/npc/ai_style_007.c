@@ -1527,7 +1527,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num8 = (float)tr_npc_sets_danger_detect_range(type);
 
     if (!c.flag6 && sim->world.net_mode != 1 && !c.flag3) {
-        rc = tr_npc_ai_007_search_hostiles(sim, npc, num8, &c.flag13, &flag14,
+        rc = tr_npc_ai_007_search_hostiles(sim, npc, num8, c.floor_x, &c.flag13, &flag14,
                                            &num11, &num12, &num13);
         if (rc != TR_TICK_OK) return rc;
     }

@@ -243,19 +243,6 @@ static int tile_slope(const tr_world_t *w, int32_t x, int32_t y)
                  >> TR_STATE_SLOPE_SHIFT);
 }
 
-/* WorldGen.SolidOrSlopedTile. WorldGen.cs 51879-51895. */
-static int solid_or_sloped(const tr_world_t *w, int32_t x, int32_t y)
-{
-    int32_t type;
-    if (!tile_in(w, x, y)) return 0;
-    if (!tile_active(w, x, y)) return 0;
-    type = (int32_t)tile_type_at(w, x, y);
-    if (!tr_worldgen_tbl_solid(type) || tr_worldgen_tbl_solid_top(type))
-        return 0;
-    if (tile_actuated(w, x, y)) return 0;
-    return 1;
-}
-
 /* WorldGen.SolidTile. WorldGen.cs 51917. OOB is false. */
 static int solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
@@ -577,29 +564,8 @@ int tr_npc_ai_007_plot_avoided(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
                                   (float)npc->width);
 }
 
-static int home_floor_x(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t *out_x)
-{
-    /* AI_007_FindGoodRestingSpot daytime path. NPC.cs 39808-39828. */
-    int32_t fx;
-    int32_t fy;
-    fx = npc->home_tile_x;
-    fy = npc->home_tile_y;
-    if (fx == -1 || fy == -1) {
-        *out_x = fx;
-        return TR_TICK_OK;
-    }
-    while (!solid_or_sloped(&sim->ck->world, fx, fy)
-           && fy < sim->world.max_tiles_y - 20)
-        fy++;
-    if (!sim->world.day_time)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 night rest for flee NPC.cs 39833");
-    *out_x = fx;
-    return TR_TICK_OK;
-}
-
 int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                                  float num8, int *flag13, int *flag14,
+                                  float num8, int32_t floor_x, int *flag13, int *flag14,
                                   int32_t *num11, int32_t *num12, int32_t *num13)
 {
     int32_t m;
@@ -728,7 +694,6 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->ai[0] != 1.0f) {
         /* NPC.cs 40402-40426. */
         int32_t num6;
-        int32_t floor_x = 0;
         int32_t tile_x;
         int32_t tile_y;
         int flag6;
@@ -749,9 +714,6 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
              + (float)(15 * npc->direction)) / 16.0f);
         tile_y = tr_f32_to_i32(
             (npc->position.y + (float)npc->height - 16.0f) / 16.0f);
-        rc = home_floor_x(sim, npc, &floor_x);
-        if (rc != TR_TICK_OK)
-            return rc;
         rc = tr_npc_ai_007_walk_prediction(sim, npc, num6, floor_x, flag9, drowning,
                                  tile_x, tile_y, &keepwalking, &avoid_falling);
         if (rc != TR_TICK_OK)
