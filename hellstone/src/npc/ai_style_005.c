@@ -5,6 +5,8 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
+
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -303,13 +305,37 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             && type != 210 && type != 211 && type != 252
             && (type < 231 || type > 235)
             && tr_rng_next_max(&sim->main_rand, 20, 38074u) == 0) {
-            /* Dust.NewDust skipped; sentinel slot write is in FindFrame
-             * only when type 23 always spawns. Next(20)==0 is presentation. */
+            /* NPC.cs 38075-38081. Culled NewDust returns the shared dummy
+             * slot, which still takes the velocity scale. */
+            int32_t ds = 6000;
+            int drc = tr_npc_dust_new(sim, npc->position.x,
+                                      npc->position.y + (float)npc->height * 0.25f,
+                                      npc->width,
+                                      (int32_t)((float)npc->height * 0.5f),
+                                      type == 173 ? 5 : 18, npc->velocity.x, 2.0f,
+                                      75, npc->color.r, npc->color.g,
+                                      npc->color.b, npc->color.a, npc->scale, &ds);
+
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.1f);
+            if (drc != TR_TICK_OK)
+                return drc;
         }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
     } else if (type != 252 && tr_rng_next_max(&sim->main_rand, 40, 38086u) == 0) {
-        /* Dust.NewDust skipped. */
+        /* NPC.cs 38086-38090. Culled dust; the dummy slot takes the scale. */
+        int32_t ds = 6000;
+        int drc = tr_npc_dust_new(sim, npc->position.x,
+                                  npc->position.y + (float)npc->height * 0.25f,
+                                  npc->width, (int32_t)((float)npc->height * 0.5f),
+                                  5, npc->velocity.x, 2.0f, 0, 0, 0, 0, 0, 1.0f,
+                                  &ds);
+
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
 
     if ((type == 6 || type == 94 || type == 173 || type == 619) && npc->wet) {

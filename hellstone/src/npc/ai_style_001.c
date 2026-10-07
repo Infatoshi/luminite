@@ -216,8 +216,22 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type == 183 || type == 304 || type == 667)
         flag = 1;
 
-    if (type == 147)
-        (void)tr_rng_next_max(&sim->main_rand, 10, 45917u);
+    if (type == 147 && tr_rng_next_max(&sim->main_rand, 10, 45917u) == 0) {
+        /* NPC.cs 45917-45923. Culled dust; the dummy slot takes noGravity
+         * and the velocity scale. */
+        int32_t ds = 6000;
+        int drc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                  npc->position.y + npc->net_offset.y,
+                                  npc->width, npc->height, 76, 0.0f, 0.0f, 0, 0,
+                                  0, 0, 0, 1.0f, &ds);
+
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
+    }
 
     if (type == 667) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
