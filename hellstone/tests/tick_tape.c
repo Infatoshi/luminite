@@ -25,7 +25,7 @@ enum {
     TR_TICK_TAPE_FAIL = 1,
     TR_TICK_TAPE_CONFIG = 2,
     TR_TICK_TAPE_PATH = 4096,
-    TR_TICK_TAPE_MAX_TICKS = 65536
+    TR_TICK_TAPE_MAX_TICKS = 1048576 /* 12 day/night cycles of 86400 */
 };
 
 #define TR_TICK_TAPE_ARENA ((size_t)3 * 1024 * 1024 * 1024)
