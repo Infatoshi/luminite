@@ -34,6 +34,8 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* The next kill_tile_basic skips its dust loop (the caller ran it). */
+void tr_worldgen_kill_dust_done(void);
 /* KillTile dust loop: KillTile_GetTileDustAmount calls of
  * KillTile_MakeTileDust (WorldGen.cs 46377-46380), only their genRand
  * rolls; Dust.NewDust itself is the caller's. Returns the dust count. */
@@ -46,6 +48,10 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
 /* KillTile with DropBait/DropItems when !gen. Defaults to noItem during
  * worldgen. Tick overrides this so TileFrame vine breaks match 46522. */
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* KillTile_MakeTileDust (WorldGen.cs 49144) outside worldgen; returns 0
+ * when handled, 1 to fall back to the genRand-only roll, <0 on error. */
+int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
+                          int32_t frame_x, int32_t frame_y, int32_t liquid);
 /* WorldGen.DropDoorItem WorldGen.cs 51118 (no-op unless a tick is attached). */
 int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                int32_t door_style);

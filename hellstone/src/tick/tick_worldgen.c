@@ -27,6 +27,7 @@
 #include "terraria/worldgen_place_wall.h"
 #include "terraria/world/orb_smash.h"
 #include "terraria/world/tile_drops.h"
+#include "terraria/world/tile_dust.h"
 
 #include <math.h>
 #include <string.h>
@@ -758,6 +759,22 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return tr_tick_kill_tile_fail(sim, x, y);
         }
     }
+    if (wu_in_array(w, x, y) && wu_active(w, x, y) && !sim->world.world_gen_gen) {
+        /* KillTile dust (WorldGen.cs 46377-46380) comes before DropBait and
+         * DropItems (46521); kill_tile_basic then skips its own loop. */
+        int drc;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        drc = tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 0);
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        if (drc < 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, drc, 46380, "KillTile_MakeTileDust", x, y);
+        }
+        tr_worldgen_kill_dust_done();
+    }
     if (wu_in_array(w, x, y) && wu_active(w, x, y)
         && !sim->world.world_gen_gen && !sim->world.world_gen_stop_drops
         && sim->world.net_mode != 1) {
@@ -1275,27 +1292,19 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return rc;
         }
     } else {
-        rc = dust_on_screen(sim, x, y, &on_screen);
-        if (rc != TR_TICK_OK) {
+        /* KillTile_MakeTileDust x GetTileDustAmount(fail). WorldGen.cs
+         * 46377-46380; NewDust culls off screen inside. */
+        int drc;
+        (void)on_screen;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        drc = tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 1);
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        if (drc < 0) {
             if (attached_here)
                 tr_tick_wg_detach(sim);
-            return rc;
-        }
-        if (!on_screen) {
-            /* KillTile_MakeTileDust rolls genRand for the dust type before
-             * Dust.NewDust culls it. WorldGen.cs 46377-46380. */
-            s_wg.gen_rand = sim->gen_rand;
-            s_wg.main_rand = sim->main_rand;
-            (void)tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 1);
-            sim->gen_rand = s_wg.gen_rand;
-            sim->main_rand = s_wg.main_rand;
-        }
-        if (on_screen) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED KillTile fail Dust.NewDust WorldGen.cs:46380");
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
+            return map_rc(sim, drc, 46380, "KillTile_MakeTileDust", x, y);
         }
     }
     if (tr_tile_sets_is_shakeable(type)) {
@@ -1457,6 +1466,25 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     s_wg.main_rand = s_tick->main_rand;
     if (rc == TR_TICK_OK)
         return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
+int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
+                          int32_t frame_x, int32_t frame_y, int32_t liquid)
+{
+    int rc;
+    (void)sim;
+    if (!s_tick)
+        return 1;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_world_make_tile_dust(s_tick, x, y, type, frame_x, frame_y, liquid);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return 0;
     if (rc == TR_TICK_ERR_UNIMPLEMENTED)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_ERR_INVAL;

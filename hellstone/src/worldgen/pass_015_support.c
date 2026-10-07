@@ -2429,6 +2429,32 @@ static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t fr
 
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 
+/* Set by the tick's KillTile when it already made this tile's dust ahead
+ * of DropBait/DropItems (WorldGen.cs 46377 before 46521); consumed by the
+ * next kill_tile_basic. */
+static int g_kill_dust_done;
+
+void tr_worldgen_kill_dust_done(void)
+{
+    g_kill_dust_done = 1;
+}
+
+/* One KillTile_MakeTileDust: the tick's full table and NewDust outside
+ * worldgen, else the genRand-only roll. */
+static int tile_dust_one(tr_worldgen_sim_t *sim, int32_t x, int32_t y, size_t id,
+                         int32_t type)
+{
+    tr_world_t *w = sim->world;
+    if (!sim->gen) {
+        int r = tr_worldgen_tile_dust(sim, x, y, type, w->state[id].frame_x,
+                                      w->state[id].frame_y, w->liquid[id].amount);
+        if (r <= 0)
+            return r;
+    }
+    kill_tile_make_dust(sim, type, w->state[id].frame_x, w->state[id].frame_y);
+    return 0;
+}
+
 /* WorldGen.cs 46171-46194 AttemptFossilShattering. fossilBreak is a
  * reentrancy guard, not checkpoint leftover. */
 static int g_fossil_break;
@@ -2476,6 +2502,18 @@ static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
     }
     g_fossil_break = 0;
     return TR_WG15_OK;
+}
+
+/* KillTile_MakeTileDust outside worldgen: the tick body
+ * (tick_worldgen.c) does the full dust-type table and Dust.NewDust and
+ * returns 0. This weak default returns 1 so callers keep the genRand-only
+ * roll. */
+__attribute__((weak)) int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x,
+                                                int32_t y, int32_t type, int32_t frame_x,
+                                                int32_t frame_y, int32_t liquid)
+{
+    (void)sim; (void)x; (void)y; (void)type; (void)frame_x; (void)frame_y; (void)liquid;
+    return 1;
 }
 
 /* WorldGen.DropDoorItem is Item.NewItem, a no-op during worldgen. The
@@ -2560,7 +2598,11 @@ int tr_worldgen_kill_tile_dust_rolls(tr_worldgen_sim_t *sim, int32_t x, int32_t 
     type = (int32_t)w->tile_type[id];
     n = kill_tile_dust_amount(type, w->state[id].frame_x, fail);
     for (d = 0; d < n; d++)
-        kill_tile_make_dust(sim, type, w->state[id].frame_x, w->state[id].frame_y);
+    {
+        int r = tile_dust_one(sim, x, y, id, type);
+        if (r < 0)
+            return r;
+    }
     return n;
 }
 
@@ -2620,9 +2662,14 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         int dust_count = kill_tile_dust_amount(type, w->state[id].frame_x, fail);
         int d;
 
-        for (d = 0; d < dust_count; d++)
-            kill_tile_make_dust(sim, type, w->state[id].frame_x,
-                                w->state[id].frame_y);
+        if (g_kill_dust_done)
+            dust_count = 0; /* the tick ran it before the drops */
+        g_kill_dust_done = 0;
+        for (d = 0; d < dust_count; d++) {
+            int r = tile_dust_one(sim, x, y, id, type);
+            if (r < 0)
+                return r;
+        }
     }
 
     /* WorldGen.cs 46386 AttemptFossilShattering after effectOnly. */
