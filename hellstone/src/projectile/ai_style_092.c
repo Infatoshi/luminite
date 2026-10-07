@@ -139,8 +139,9 @@ static tr_tick_vec2_t safe_normalize(tr_tick_vec2_t v, tr_tick_vec2_t def)
     if ((v.x == 0.0f && v.y == 0.0f) || v.x != v.x || v.y != v.y)
         return def;
     len = vec_length(v);
-    v.x /= len;
-    v.y /= len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    v.x *= 1.0f / len;
+    v.y *= 1.0f / len;
     return v;
 }
 

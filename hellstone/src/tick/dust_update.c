@@ -657,8 +657,10 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                     num107 = (1.0f - *SC) * 20.0f;
                     ux *= 0.0f - num107;
                     uy *= 0.0f - num107;
-                    *VX = (*VX * 4.0f + ux) / 5.0f;
-                    *VY = (*VY * 4.0f + uy) / 5.0f;
+                    /* (velocity * 4f + vector6) / 5f: FNA Vector2 / float
+                     * multiplies by 1 / 5f (Dust.cs 1797). */
+                    *VX = (*VX * 4.0f + ux) * (1.0f / 5.0f);
+                    *VY = (*VY * 4.0f + uy) * (1.0f / 5.0f);
                 }
             } else if (type == 46 || type == 213 || type == 260) {
                 *SC += 0.1f;

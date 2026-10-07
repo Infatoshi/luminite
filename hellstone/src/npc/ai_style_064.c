@@ -283,8 +283,12 @@ static int type_677_bounds_and_flee(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             float nx;
             float ny;
             float num1023 = 2.0f;
-            zero_x /= num1020;
-            zero_y /= num1020;
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            {
+                float inv_div = 1.0f / num1020;
+                zero_x *= inv_div;
+                zero_y *= inv_div;
+            }
             zero_x *= num1023;
             zero_y *= num1023;
             npc->velocity.x += zero_x;

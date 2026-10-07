@@ -3001,6 +3001,30 @@ static int check_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckLogicTiles WorldGen.cs:30741: 419 needs a 419/420 below; any tile off the
+ * 18-px grid is killed. */
+static int check_logic_tiles(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int rc;
+
+    if (type == 419 && in_array(w, x, y + 1)) {
+        size_t below = tr_tile_id(w, x, y + 1);
+        if (!(w->state[below].bits & TR_STATE_ACTIVE)
+            || (w->tile_type[below] != 420 && w->tile_type[below] != 419)) {
+            rc = tr_worldgen_kill_tile(sim, x, y);
+            return rc < 0 ? rc : TR_WG_OK;
+        }
+    }
+    id = tr_tile_id(w, x, y);
+    if (w->state[id].frame_x % 18 != 0 || w->state[id].frame_y % 18 != 0) {
+        rc = tr_worldgen_kill_tile(sim, x, y);
+        return rc < 0 ? rc : TR_WG_OK;
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 30822-30883 PlaceAlch */
 int tr_worldgen_place_alch(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                            int32_t style)
@@ -8047,6 +8071,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 144:
         case 656:
             return check_1x1(sim, i, j, num);
+        case 419:
+        case 420:
+        case 423:
+        case 424:
+        case 429:
+        case 445:
+            /* WorldGen.cs TileFrame -> CheckLogicTiles. */
+            return check_logic_tiles(sim, i, j, num);
         case 137:
             /* WorldGen.cs TileFrame has no Check* for dart traps 137. */
             return TR_WG_OK;

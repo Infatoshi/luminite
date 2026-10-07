@@ -727,8 +727,12 @@ int tr_npc_ai_style_108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 vy = 0.0f;
             }
             speed = vec2_len(npc->velocity.x, npc->velocity.y);
-            npc->velocity.x = (npc->velocity.x * (num12 - 1.0f) + vx * (speed + num13)) / num12;
-            npc->velocity.y = (npc->velocity.y * (num12 - 1.0f) + vy * (speed + num13)) / num12;
+            {
+                /* NPC.cs 49696: FNA Vector2 / float multiplies by 1 / divider. */
+                float inv_div = 1.0f / num12;
+                npc->velocity.x = (npc->velocity.x * (num12 - 1.0f) + vx * (speed + num13)) * inv_div;
+                npc->velocity.y = (npc->velocity.y * (num12 - 1.0f) + vy * (speed + num13)) * inv_div;
+            }
         }
         if (flag2 && solid_collision(sim, npc)) {
             npc->ai[0] = 3.0f;

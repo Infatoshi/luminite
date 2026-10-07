@@ -210,6 +210,7 @@ static int te_int(const tr_ck_value_t *v, int32_t *out)
     case TR_CK_KIND_U8: *out = v->u8v; return 1;
     case TR_CK_KIND_I8: *out = v->i8v; return 1;
     case TR_CK_KIND_BOOL: *out = v->b ? 1 : 0; return 1;
+    case TR_CK_KIND_ENUM: *out = v->u.enumv.raw; return 1;
     default: return 0;
     }
 }

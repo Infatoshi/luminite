@@ -1161,8 +1161,10 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         ny = (float)acc2;
         len = sqrtf(nx * nx + ny * ny);
         if (len != 0.0f) {
-            nx = nx / len * 2.5f;
-            ny = ny / len * 2.5f;
+            /* Vector2.Normalize(...) * 2.5f (Collision.cs 2919): FNA
+             * multiplies by 1 / Length. */
+            nx = nx * (1.0f / len) * 2.5f;
+            ny = ny * (1.0f / len) * 2.5f;
         }
         fill_ctx(sim, &ctx);
         pos.x = npc->position.x;

@@ -66,7 +66,7 @@ static float entity_center_y(float pos_y, int32_t height)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length: Sqrt((double)X * (double)X + (double)Y * (double)Y). */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static float vec2_distance(float x1, float y1, float x2, float y2)
@@ -207,8 +207,9 @@ static int style84_first_attack_dash(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         vy = (pl_cy + ry) - c2y;
         n2->ai[0] = 1.0f;
         n2->ai[1] = num14 * 2.0f;
-        vx2 = vx / num14;
-        vy2 = vy / num14;
+        /* FNA Vector2 / float multiplies by 1 / divider. */
+        vx2 = vx * (1.0f / num14);
+        vy2 = vy * (1.0f / num14);
         n2->velocity.x = vx2;
         n2->velocity.y = vy2;
         if (npc->who_am_i >= n2->who_am_i) {
