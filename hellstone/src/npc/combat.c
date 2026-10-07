@@ -313,8 +313,17 @@ static int combat_lane_verified_npc(int32_t type)
      * kill-bat49/bat51/bat150, kill-miner44, kill-viking167,
      * kill-flinx185, kill-beetle217/218, kill-raven301,
      * kill-lostgirl195 (dies as Nymph 196), kill-goblin73,
-     * kill-umbrella225, kill-ghost316. */
-    return type == 44 || type == 51 || type == 61 || type == 73 || type == 132
+     * kill-umbrella225, kill-ghost316, kill3-goblin29, kill2-tim45,
+     * kill-archer111, kill-greek481.
+     * After oracle patch 0081 (real stats) all of these were re-recorded as
+     * rk-* / rf-* and show no divergence. Firing windows: rf-archer111-night
+     * (arrow 81 from tick 91), rf-greek481-night (javelin 508 from tick
+     * 51). Hardmode: rf-medusa480-night, rk-medusa480,
+     * rf-summoner471-night (Chaos Ball 30 struck at tick 309),
+     * rk-summoner471. */
+    return type == 29 || type == 30 || type == 44 || type == 45 || type == 51
+        || type == 61 || type == 73 || type == 111 || type == 132
+        || type == 471 || type == 480 || type == 481
         || type == 150 || type == 167 || type == 185
         || (type >= 186 && type <= 196) || (type >= 200 && type <= 203)
         || type == 217 || type == 218 || type == 225 || type == 301
@@ -333,7 +342,7 @@ static int combat_lane_pending_npc(int32_t type)
         || type == 225 || type == 301 || type == 302 || type == 316
         || (type >= 317 && type <= 324) || type == 331 || type == 332
         || type == 471 || type == 480 || type == 481 || type == 536
-        || type == 590;
+        || type == 590 || type == 665;
 #else
     (void)type;
     return 0;
@@ -1848,6 +1857,36 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     return rc;
             }
         }
+    }
+    if (npc->type == 30 || npc->type == 665) {
+        /* Chaos Ball / Shadowflame. NPC.cs 73168-73178, alive or dead. */
+        int32_t k;
+        int rc;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 27,
+                          (0.0f - npc->velocity.x) * 0.2f,
+                          (0.0f - npc->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
+                          2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 27,
+                          (0.0f - npc->velocity.x) * 0.2f,
+                          (0.0f - npc->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
+                          1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     {
         int handled = 0;
@@ -3852,6 +3891,39 @@ int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
                                 "Main.dust position Dust.cs 165");
     v->u.vec2.x = (v->u.vec2.x + cx) / 2.0f;
     v->u.vec2.y = (v->u.vec2.y + cy) / 2.0f;
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         float x, float y)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_vec2(obj, name, x, y);
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        float v)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_f32(obj, name, v);
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        v->u.f32 += add;
     return TR_TICK_OK;
 }
 

@@ -32,6 +32,11 @@ int tr_npc_projectile_from_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                int32_t slot);
 int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
                            float cy);
+int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         float x, float y);
+int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        float v);
+int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
                              float ay);
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
