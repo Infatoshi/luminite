@@ -18,8 +18,9 @@ for ck in $(find "$dir/checkpoints" -name '*.bin' | sort); do
     i=$((i + 1))
     [ $((i % every)) -eq 0 ] || continue
     step=$((10#$(basename "$ck" .bin)))
+    ${SLOT:-$HOME/dev/luminite/out/cs/statelog-dev/slot.sh} \
     "$bin" --weights "$ck" ${hidden:+--hidden $hidden} ${layers:+--layers $layers} \
-        --episodes "$eps" --workers 24 --steps 1000 --seed0 70000 --greedy 0 ${fence:+--fence $fence} ${battle:+--battle $battle} --json "$dir/.ck.json" >/dev/null 2>&1 || continue
+        --episodes "$eps" --workers 8 --steps 1000 --seed0 70000 --greedy 0 ${fence:+--fence $fence} ${battle:+--battle $battle} --json "$dir/.ck.json" >/dev/null 2>&1 || continue
     python3 -c "import json,sys; s=json.load(open(sys.argv[1]))['summary']; print(json.dumps({'step': int(sys.argv[2]), 'real': s}))" "$dir/.ck.json" "$step" >> "$out"
 done
 rm -f "$dir/.ck.json"
