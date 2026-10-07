@@ -630,6 +630,29 @@ static int cancel_all_jump_visual_effects(tr_tick_sim_t *sim, tr_tick_player_t *
     return TR_TICK_OK;
 }
 
+static int spawn_fast_run_particles(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.SpawnFastRunParticles Player.cs 17051-17138 (critters lane).
+     * Sound is presentation; runSoundDelay is state (IntendedCooldown 9, or
+     * 6 with legs 140, Player.cs 29693/29709). Only the default dust arm. */
+    int32_t num = 0;
+    int32_t ds = 6000;
+    int rc;
+    if (p->grav_dir == -1.0f)
+        num -= p->height;
+    if (p->run_sound_delay == 0 && p->velocity.y == 0.0f)
+        p->run_sound_delay = p->legs == 140 ? 6 : 9;
+    if (p->wings == 3 || p->sail_dash || p->desert_dash || p->cold_dash || p->fairy_boots
+        || p->hellfire_treads)
+        return fail_line(sim, "SpawnFastRunParticles accessory arm Player.cs:17065");
+    rc = tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y + (float)p->height + (float)num,
+                         p->width + 8, 4, 16, (0.0f - p->velocity.x) * 0.5f,
+                         p->velocity.y * 0.5f, 50, 0, 0, 0, 0, 1.5f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+    return rc;
+}
+
 static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.HorizontalMovement Player.cs:16687. Mounts fail closed by the
@@ -707,7 +730,11 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 p->velocity.x = 0.0f;
         }
         if (p->velocity.x < 0.0f - num && p->velocity.y == 0.0f && !p->mount.active)
-            return fail_line(sim, "SpawnFastRunParticles Player.cs:16845");
+        {
+            int frc = spawn_fast_run_particles(sim, p);
+            if (frc != TR_TICK_OK)
+                return frc;
+        }
     } else if (p->control_right && p->velocity.x < p->acc_run_speed
                && p->dash_delay >= 0) {
         if (turn_ok)
@@ -726,7 +753,11 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 p->velocity.x = 0.0f;
         }
         if (p->velocity.x > num && p->velocity.y == 0.0f && !p->mount.active)
-            return fail_line(sim, "SpawnFastRunParticles Player.cs:16875");
+        {
+            int frc = spawn_fast_run_particles(sim, p);
+            if (frc != TR_TICK_OK)
+                return frc;
+        }
     } else if (p->velocity.y == 0.0f) {
         if (p->velocity.x > p->run_slowdown)
             p->velocity.x -= p->run_slowdown;
@@ -3043,8 +3074,8 @@ static int wof_tongue(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     return rc;
             }
         }
-        dx = w->position.x + (float)(w->width / 2) - (p->position.x + (float)p->width / 2.0f);
-        dy = w->position.y + (float)(w->height / 2) - (p->position.y + (float)p->height / 2.0f);
+        dx = w->position.x + (float)(w->width / 2) - (p->position.x + (float)(p->width / 2));
+        dy = w->position.y + (float)(w->height / 2) - (p->position.y + (float)(p->height / 2));
         if ((float)sqrt((double)(dx * dx + dy * dy)) > 3000.0f)
             return fail_line(sim, "WOFTongue KillMe ByOther(11) Player.cs:18619");
         if (w->position.x < 608.0f || w->position.x > (float)((sim->world.max_tiles_x - 38) * 16))
@@ -3087,10 +3118,10 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             if (sim->world.override_for_expert_mode || sim->world.get_good_world)
                 return fail_line(sim, "tongued expert pull Player.cs:22805");
             w = &sim->npcs[sim->world.wof_npc_index];
-            num72 = w->position.x + (float)w->width / 2.0f + (float)(w->direction * 200);
-            y7 = w->position.y + (float)w->height / 2.0f;
-            num73 = num72 - (p->position.x + (float)p->width / 2.0f);
-            num74 = y7 - (p->position.y + (float)p->height / 2.0f);
+            num72 = w->position.x + (float)(w->width / 2) + (float)(w->direction * 200);
+            y7 = w->position.y + (float)(w->height / 2);
+            num73 = num72 - (p->position.x + (float)(p->width / 2));
+            num74 = y7 - (p->position.y + (float)(p->height / 2));
             num75 = (float)sqrt((double)(num73 * num73 + num74 * num74));
             if (num75 > num76) {
                 num77 = num76 / num75;

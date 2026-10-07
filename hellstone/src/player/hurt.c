@@ -1203,6 +1203,15 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
 }
 
 static float s_hurt_incoming_mul = 1.0f;
+/* Hurt(pvp: true) from BombsHurtPlayers (critters lane): immune 8,
+ * Player.cs:31796. Defense effectiveness 0.5 is moot while statDefense is
+ * unbound (0). Reset after each call. */
+static int s_hurt_pvp = 0;
+
+void tr_player_hurt_set_pvp(int pvp)
+{
+    s_hurt_pvp = pvp;
+}
 static const tr_tick_npc_t *s_hurt_npc;
 static int32_t s_hurt_proj_type = -1;
 
@@ -1504,7 +1513,9 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     switch (cooldown_counter) {
     case -1:
         p->immune = 1;
-        if (p->long_invince)
+        if (s_hurt_pvp)
+            immune_time = 8;
+        else if (p->long_invince)
             immune_time = (num2 == 1.0) ? 40 : 80;
         else
             immune_time = (num2 == 1.0) ? 20 : 40;

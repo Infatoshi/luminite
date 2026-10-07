@@ -8724,6 +8724,21 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         tile_core_merge_eight_pred(num, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
                                    &left, &right, &up_left, &up_right,
                                    &down_left, &down_right);
+    } else if (num == 211) {
+        /* Chlorophyte. WorldGen.cs 61780-61782 (critters lane). */
+        merge_lookfor(59, 60, &up);
+        merge_lookfor(59, 60, &down);
+        merge_lookfor(59, 60, &left);
+        merge_lookfor(59, 60, &right);
+        tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
+                                   &left, &right, &up_left, &up_right,
+                                   &down_left, &down_right);
+    } else if (num == 60) {
+        /* Jungle grass treats chlorophyte as mud. WorldGen.cs 61788-61790. */
+        merge_lookfor(59, 211, &up);
+        merge_lookfor(59, 211, &down);
+        merge_lookfor(59, 211, &left);
+        merge_lookfor(59, 211, &right);
     } else if (num == 225 || num == 226) {
         /* WorldGen.cs 61784-61788 Hive and Lihzahrd Brick TileMergeAttempt(-2, Mud). */
         tile_core_merge_eight_pred(-2, TR_TILE_CORE_MERGE_PRED_MUD, &up, &down,
@@ -9304,6 +9319,7 @@ static int place_tile_type_supported(int32_t num)
     case 314:
     case 332:
     case 411:
+    case 129:
     case 178:
     case 184:
     case 219:
@@ -10318,6 +10334,20 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
         w->state[id].frame_y = (int16_t)(18 * style);
+        break;
+    case 129:
+        /* Crystal shard. WorldGen.cs 43145-43151 (critters lane). */
+        if (tr_worldgen_solid_tile(sim, i - 1, j, 0) > 0
+            || tr_worldgen_solid_tile(sim, i + 1, j, 0) > 0
+            || tr_worldgen_solid_tile(sim, i, j - 1, 0) > 0
+            || tr_worldgen_solid_tile(sim, i, j + 1, 0) > 0) {
+            w->state[id].bits |= TR_STATE_ACTIVE;
+            w->tile_type[id] = (uint16_t)num;
+            w->state[id].frame_x = (int16_t)(style * 18);
+            rc = tr_worldgen_square_tile_frame(sim, i, j, 1);
+            if (rc < 0)
+                return rc;
+        }
         break;
     case 178:
         /* WorldGen.cs 43153-43160 case 178. */

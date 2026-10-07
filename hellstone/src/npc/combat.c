@@ -298,7 +298,9 @@ static int combat_supported_proj(int32_t type)
         return 1;
     /* Musket ball 14 (critters lane WoF kill): no type arm in Damage
      * (Projectile.cs 10185-11875) or StatusNPC. */
-    return type == 1 || type == 2 || type == 3 || type == 14 || type == 101 || type == 195
+    /* Grenade 30 (critters lane EoW kill): the explosive arm at
+     * Projectile.cs 10993 is expert-only. */
+    return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
 
@@ -390,7 +392,7 @@ static int combat_supported_npc(int32_t type)
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
-        || type == 115 || type == 116 || type == 668
+        || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type) || combat_lane_pending_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -1119,8 +1121,8 @@ static int hit_effect_deerclops(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     /* VanillaHitEffect type 668. NPC.cs 66291-66313 (critters lane). */
     int i;
     int rc;
-    float cx = npc->position.x + (float)npc->width / 2.0f;
-    float cy = npc->position.y + (float)npc->height / 2.0f;
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
     float by = npc->position.y + (float)npc->height;
     float vx = npc->velocity.x * 0.6f;
     float vy = npc->velocity.y * 0.6f;
@@ -1190,6 +1192,41 @@ static int hit_effect_hungry(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit
         return rc;
     return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
                     133, npc->scale);
+}
+
+static int hit_effect_lava_bat_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                     int32_t hit_direction, double dmg)
+{
+    /* Lava Slime / Hellbat / Lava Bat. NPC.cs 69424-69474 (critters lane). */
+    int i;
+    int rc;
+    int n = 40;
+    if (npc->life > 0)
+        n = -1;
+    for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 80.0 : i < n; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 6,
+                             (float)(hit_direction * 2), -1.0f, npc->alpha, 0, 0, 0, 0, 1.5f,
+                             &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 8, 69428u) != 0) {
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    if ((sim->world.override_for_expert_mode || sim->world.get_good_world) && npc->type == 59
+        && sim->world.net_mode != 1 && !sim->world.remix_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect expert lava slime spill NPC.cs 69441");
+    if ((npc->type == 151 || npc->type == 60) && sim->world.net_mode != 1
+        && sim->world.remix_world && sim->world.get_good_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect remix lava spill NPC.cs 69455");
+    return TR_TICK_OK;
 }
 
 static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -2426,6 +2463,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_deerclops(sim, npc, hit_direction, dmg);
     if (npc->type == 115 || npc->type == 116)
         return hit_effect_hungry(sim, npc, hit_direction);
+    if (npc->type == 59 || npc->type == 60 || npc->type == 151)
+        return hit_effect_lava_bat_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
@@ -3200,8 +3239,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     int32_t gt;
                     for (k = 0; k < 5; k++) {
                         int32_t ds = TR_DUST_DUMMY;
-                        float sx = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70985u) * 0.1f;
-                        float sy = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70985u) * 0.1f;
+                        float sx = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70986u) * 0.1f;
+                        float sy = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70986u) * 0.1f;
                         rc = tr_npc_dust_new(sim, (float)num569, (float)num570, 32, 32, 5, sx, sy,
                                              0, 0, 0, 0, 0, 1.0f, &ds);
                         if (rc != TR_TICK_OK)
@@ -3657,7 +3696,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
     if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
-        || proj->type == 14 || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690)
         return TR_TICK_OK;
@@ -3680,6 +3719,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int32_t hit_damage = 1;
     float hit_knockback = 0.0f;
     int32_t hit_dir = 0;
+    int32_t dir_at_modifiers = 0;
     int32_t banner;
     float luck;
     float num3;
@@ -3837,6 +3877,20 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             (void)tr_rng_next_double(&sim->main_rand, 761u);
             (void)tr_rng_next_double(&sim->main_rand, 761u);
         }
+        /* GetIncomingStrikeModifiers captured the hit direction first
+         * (Projectile.cs 10480); the arm below only turns the projectile. */
+        dir_at_modifiers = proj->direction;
+        if (proj->ai_style == 16) {
+            /* Explosive contact: short fuse, face away. Projectile.cs
+             * 10852-10859 (critters lane). */
+            if (proj->time_left > 3)
+                proj->time_left = 3;
+            if (npc->position.x + (float)(npc->width / 2)
+                < proj->position.x + (float)(proj->width / 2))
+                proj->direction = -1;
+            else
+                proj->direction = 1;
+        }
 
         banner = npc_to_banner(npc_banner_id(npc));
         if (banner < 0) {
@@ -3857,6 +3911,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                          &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
+        hit_dir = dir_at_modifiers;
     }
 
     /* StatusNPC. Projectile.cs 9427-9756. Type 1/3 with meleeEnchant 0 and

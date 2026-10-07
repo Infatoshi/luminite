@@ -467,8 +467,8 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
              * pass, so it reduces to that one player when active. */
             int32_t num371 = 0;
             if (pl->active) {
-                float ncx = npc->position.x + (float)npc->width / 2.0f;
-                float pcx = pl->position.x + (float)pl->width / 2.0f;
+                float ncx = npc->position.x + (float)(npc->width / 2);
+                float pcx = pl->position.x + (float)(pl->width / 2);
                 num371 = (ncx < pcx) ? 1 : -1;
             }
             npc->direction = num371;

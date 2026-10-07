@@ -559,8 +559,8 @@ static int solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 static int camera_punch_down(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float dir_y)
 {
     /* PunchCameraModifier(Center, (0, dir_y), 20, 6, 30, 1000, "Deerclops"). */
-    return tr_client_camera_punch(sim, npc->position.x + (float)npc->width / 2.0f,
-                                  npc->position.y + (float)npc->height / 2.0f,
+    return tr_client_camera_punch(sim, npc->position.x + (float)(npc->width / 2),
+                                  npc->position.y + (float)(npc->height / 2),
                                   0.0f, dir_y, 20.0f, 6.0f, 30, 1000.0f,
                                   TR_CAM_UID_DEERCLOPS);
 }
@@ -735,8 +735,8 @@ static int camera_punch_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc, uint32_t si
      * the camera stack only moves the client screen. */
     if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f) {
         float f = (float)tr_rng_next_double(&sim->main_rand, site) * (3.14159274f * 2.0f);
-        return tr_client_camera_punch(sim, npc->position.x + (float)npc->width / 2.0f,
-                                      npc->position.y + (float)npc->height / 2.0f,
+        return tr_client_camera_punch(sim, npc->position.x + (float)(npc->width / 2),
+                                      npc->position.y + (float)(npc->height / 2),
                                       (float)cos((double)f), (float)sin((double)f),
                                       20.0f, 6.0f, 20, 1000.0f, TR_CAM_UID_DEERCLOPS);
     }
@@ -767,8 +767,8 @@ static void insanity_shadow_hostile(tr_tick_sim_t *sim, const tr_tick_player_t *
     float num5 = 30.0f;
     float num6 = ((float)tr_rng_next_double(&sim->main_rand, 29859u) * 2.0f - 1.0f)
         * k_pi * 0.125f;
-    float cx = pl->position.x + (float)pl->width / 2.0f;
-    float cy = pl->position.y + (float)pl->height / 2.0f;
+    float cx = pl->position.x + (float)(pl->width / 2);
+    float cy = pl->position.y + (float)(pl->height / 2);
     float rx, ry;
 
     if (pl->velocity.x * (float)num > 0.0f)
@@ -858,7 +858,7 @@ static int scream_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t which, in
             if (sim->world.net_mode != 1) {
                 /* NPC.cs 32594. Bottom = home tile. */
                 npc->net_update = 1;
-                npc->position.x = (float)(npc->home_tile_x * 16) - (float)npc->width / 2.0f;
+                npc->position.x = (float)(npc->home_tile_x * 16) - (float)(npc->width / 2);
                 npc->position.y = (float)(npc->home_tile_y * 16) - (float)npc->height;
             }
         }
@@ -972,6 +972,75 @@ static int go_home_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, aimed_t *td, int
     return TR_TICK_OK;
 }
 
+static int shoot_rubble_up(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t sx, int32_t sy,
+                           int32_t which_one)
+{
+    /* AI_123_Deerclops_ShootRubbleUp(howMany 20, distanced 1, upBias 200).
+     * NPC.cs 32689-32709. The aimed vector is overwritten by RotatedBy. */
+    int32_t num2 = which_one * 1;
+    int32_t i;
+    for (i = 0; i < 35; i++) {
+        int32_t num3 = sx + num2 * npc->direction;
+        int32_t num4 = sy + i;
+        if (solid_tile(sim, num3, num4)) {
+            float ang = (float)(which_one * npc->direction) * 0.7f
+                * ((float)3.14159265358979323846 / 4.0f / 20.0f);
+            float c = (float)cos((double)ang);
+            float sn = (float)sin((double)ang);
+            float vx = 0.0f + (0.0f * c - (-1.0f) * sn);
+            float vy = 0.0f + (0.0f * sn + (-1.0f) * c);
+            int32_t num5;
+            float spd;
+            int32_t slot = -1;
+            int rc;
+            (void)tr_rng_next_max(&sim->main_rand, sim->world.proj_frames[962] * 4, 32702u);
+            num5 = 6 + tr_rng_next_max(&sim->main_rand, 6, 32703u);
+            spd = 8.0f + (float)tr_rng_next_double(&sim->main_rand, 32704u) * 8.0f;
+            rc = tr_projectile_new(sim, (float)(num3 * 16 + 8), (float)(num4 * 16 - 8),
+                                   vx * spd, vy * spd, 962, 18, 0.0f, sim->world.my_player,
+                                   0.0f, (float)num5, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return tr_npc_projectile_from_npc(sim, npc, slot);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int rubble_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, aimed_t *td, int *halt)
+{
+    /* Rubble attack. NPC.cs 32517-32557. Sounds are presentation. */
+    const int32_t num9 = 8 * 4;
+    (void)td;
+    npc->ai[1] += 1.0f;
+    *halt = 1;
+    if (sim->world.net_mode != 1 && npc->ai[1] >= (float)num9) {
+        int32_t sx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) >> 4;
+        int32_t sy = tr_f32_to_i32(npc->position.y) >> 4;
+        int32_t num11 = tr_f32_to_i32(npc->ai[1]) - num9;
+        int32_t j;
+        int rc;
+        sx += npc->direction * 3;
+        sy -= 10;
+        if (num11 == 0) {
+            rc = camera_punch_down(sim, npc, -1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (j = num11; j < num11 + 1 && j < 20; j++) {
+            rc = shoot_rubble_up(sim, npc, sx, sy, j);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->ai[1] >= 60.0f) {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = 0.0f;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int halt_movement;
@@ -1072,8 +1141,10 @@ int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         break;
     case 2:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_123 rubble attack NPC.cs 32517");
+        rc = rubble_case(sim, npc, &td, &halt_movement);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
     case 3:
     case 5:
     case 7:
