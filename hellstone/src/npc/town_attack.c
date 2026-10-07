@@ -145,12 +145,6 @@ static int32_t i32_abs(int32_t v)
     return v < 0 ? -v : v;
 }
 
-static int i32_sign(int32_t v)
-{
-    if (v > 0) return 1;
-    if (v < 0) return -1;
-    return 0;
-}
 
 static float f32_clamp(float v, float lo, float hi)
 {
@@ -234,17 +228,7 @@ static int16_t tile_frame_y(const tr_world_t *w, int32_t x, int32_t y)
     return w->state[tid(w, x, y)].frame_y;
 }
 
-static uint8_t tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
-{
-    if (!tile_in(w, x, y) || !w->liquid) return 0;
-    return w->liquid[tid(w, x, y)].amount;
-}
 
-static int tile_lava(const tr_world_t *w, int32_t x, int32_t y)
-{
-    if (!tile_in(w, x, y)) return 0;
-    return tr_worldgen_tile_lava(w, tid(w, x, y));
-}
 
 static int tile_half(const tr_world_t *w, int32_t x, int32_t y)
 {
@@ -584,66 +568,13 @@ static int plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
     return plot_line(p2x, p2y, p3x, p3y, plot_inner_line, &outer, 1);
 }
 
-/* AI_007_TownEntities_GetWalkPrediction. NPC.cs 42279-42341. */
-static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                               int32_t my_tile_x, int32_t home_floor_x,
-                               int can_breath, int drowning,
-                               int32_t tile_x, int32_t tile_y,
-                               int *keepwalking, int *avoid_falling)
+/* Utils.PlotTileLine(Top, Bottom, width, SearchAvoidedByNPCs). NPC.cs 42285. */
+int tr_npc_ai_007_plot_avoided(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    int near_home;
-    int j;
-    int num = 0;
-    int lava = 0;
-    int32_t hit_x = 0;
-    int32_t hit_y = 0;
-    const tr_world_t *w = &sim->ck->world;
-
-    *keepwalking = 0;
-    *avoid_falling = 1;
-    near_home = (my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35);
-    if (npc->town_npc && npc->ai[1] < 30.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PlotTileLine SearchAvoidedByNPCs NPC.cs 42285");
-    }
-    if (!*keepwalking && drowning)
-        *keepwalking = 1;
-    if (*avoid_falling
-        && (tr_npc_sets_town_critter(npc->type)
-            || (!near_home
-                && npc->direction == i32_sign(home_floor_x - my_tile_x))))
-        *avoid_falling = 0;
-    if (!*avoid_falling)
-        return TR_TICK_OK;
-
-    for (j = -1; j <= 4; j++) {
-        int32_t y = tile_y + j;
-        if (tile_liquid(w, tile_x, y) > 0) {
-            num++;
-            if (tile_lava(w, tile_x, y)) {
-                lava = 1;
-                break;
-            }
-        }
-        if (tile_nactive(w, tile_x, y)
-            && tr_worldgen_tbl_solid((int32_t)tile_type_at(w, tile_x, y))) {
-            if (num > 0) {
-                hit_x = tile_x;
-                hit_y = y;
-            }
-            *avoid_falling = 0;
-            break;
-        }
-    }
-    *avoid_falling = *avoid_falling || lava;
-    if ((double)num >= ceil((float)npc->height / 16.0f))
-        *avoid_falling = 1;
-    if (!*avoid_falling && hit_x != 0 && hit_y != 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetWalkPrediction DrownCollision NPC.cs 42339");
-    }
-    (void)can_breath;
-    return TR_TICK_OK;
+    return plot_tile_line_avoided(sim, npc_center_x(npc), npc->position.y,
+                                  npc_center_x(npc),
+                                  npc->position.y + (float)npc->height,
+                                  (float)npc->width);
 }
 
 static int home_floor_x(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t *out_x)
@@ -835,7 +766,7 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         rc = home_floor_x(sim, npc, &floor_x);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = get_walk_prediction(sim, npc, num6, floor_x, flag9, drowning,
+        rc = tr_npc_ai_007_walk_prediction(sim, npc, num6, floor_x, flag9, drowning,
                                  tile_x, tile_y, &keepwalking, &avoid_falling);
         if (rc != TR_TICK_OK)
             return rc;

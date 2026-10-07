@@ -1,15 +1,25 @@
-/* Exact port of NPC.AI_007_TownEntities for NPC type 37 (Old Man).
- * Oracle: NPC.cs 39955-42169. Unreached branches stay fail-closed. */
+/* Exact port of NPC.AI_007_TownEntities: town NPCs and town critters.
+ * Oracle: NPC.cs 39790-42373. Combat states, the hostile search and the
+ * social chain live in town_attack.c. Unreached branches stay fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
+#include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 
 #include <math.h>
 #include <string.h>
+
+static int fail_line(tr_tick_sim_t *sim, const char *what, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented AI_007 %s NPC.cs %d", what, (int)line);
+}
 
 static int tile_in(const tr_world_t *w, int32_t x, int32_t y)
 {
@@ -46,6 +56,18 @@ static uint16_t tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
     return w->tile_type[tid(w, x, y)];
 }
 
+static int16_t tile_frame_x(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return w->state[tid(w, x, y)].frame_x;
+}
+
+static int16_t tile_frame_y(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return w->state[tid(w, x, y)].frame_y;
+}
+
 static uint8_t tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tile_in(w, x, y) || !w->liquid) return 0;
@@ -58,6 +80,51 @@ static int tile_lava(const tr_world_t *w, int32_t x, int32_t y)
     return tr_worldgen_tile_lava(w, tid(w, x, y));
 }
 
+static int tile_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (int)((w->state[tid(w, x, y)].bits & TR_STATE_SLOPE_MASK)
+                 >> TR_STATE_SLOPE_SHIFT);
+}
+
+static int tile_half(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!tile_in(w, x, y)) return 0;
+    return (w->state[tid(w, x, y)].bits & TR_STATE_HALF_BLOCK) != 0;
+}
+
+static int tile_top_slope(const tr_world_t *w, int32_t x, int32_t y)
+{
+    int s = tile_slope(w, x, y);
+    return s == 1 || s == 2;
+}
+
+/* Main.tileSolid / Main.tileSolidTop. Types past 698 never reach here. */
+static int msolid(const tr_tick_sim_t *sim, uint16_t type)
+{
+    return type < 699 && sim->world.tile_solid[type] != 0;
+}
+
+static int msolid_top(const tr_tick_sim_t *sim, uint16_t type)
+{
+    return type < 699 && sim->world.tile_solid_top[type] != 0;
+}
+
+/* tile.nactive() && Main.tileSolid[type]. */
+static int nactive_solid(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    return tile_nactive(w, x, y) && msolid(sim, tile_type_at(w, x, y));
+}
+
+/* tile.nactive() && Main.tileSolid[type] && !Main.tileSolidTop[type]. */
+static int nactive_full_solid(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t t = tile_type_at(w, x, y);
+    return tile_nactive(w, x, y) && msolid(sim, t) && !msolid_top(sim, t);
+}
+
 static int32_t i32_abs(int32_t v)
 {
     return v < 0 ? -v : v;
@@ -68,6 +135,12 @@ static int i32_sign(int32_t v)
     if (v > 0) return 1;
     if (v < 0) return -1;
     return 0;
+}
+
+static int32_t to_tile_coord(float x)
+{
+    /* Vector2.ToTileCoordinates. Utils.cs 1035. */
+    return tr_f32_to_i32(x) >> 4;
 }
 
 /* WorldGen.SolidOrSlopedTile. WorldGen.cs 51879-51895. */
@@ -83,15 +156,97 @@ static int solid_or_sloped(const tr_world_t *w, int32_t x, int32_t y)
     return 1;
 }
 
+/* WorldGen.SolidTile(x, y). WorldGen.cs 51917. OOB is false. */
+static int solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t t;
+    if (!tile_in(w, x, y) || !tile_active(w, x, y))
+        return 0;
+    t = tile_type_at(w, x, y);
+    if (!msolid(sim, t) || msolid_top(sim, t))
+        return 0;
+    if (tile_half(w, x, y) || tile_slope(w, x, y) != 0)
+        return 0;
+    if (tile_actuated(w, x, y))
+        return 0;
+    return 1;
+}
+
 static float npc_center_x(const tr_tick_npc_t *npc)
 {
     return npc->position.x + (float)(npc->width / 2);
 }
 
-static int in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+static float npc_center_y(const tr_tick_npc_t *npc)
 {
-    return tr_worldgen_in_world(x, y, 0, sim->world.max_tiles_x,
+    return npc->position.y + (float)(npc->height / 2);
+}
+
+static float vec_dist(float ax, float ay, float bx, float by)
+{
+    float dx = ax - bx;
+    float dy = ay - by;
+    return (float)sqrt((double)(dx * dx + dy * dy));
+}
+
+static int in_world(const tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t fluff)
+{
+    return tr_worldgen_in_world(x, y, fluff, sim->world.max_tiles_x,
                                 sim->world.max_tiles_y);
+}
+
+static void fill_cq(tr_tick_sim_t *sim, tr_collision_query_t *cq)
+{
+    tr_collision_query_init(cq, &sim->ck->world);
+    cq->max_tiles_x = sim->world.max_tiles_x;
+    cq->max_tiles_y = sim->world.max_tiles_y;
+    cq->tile_solid = sim->world.tile_solid;
+    cq->tile_solid_len = 699;
+    cq->tile_solid_top = sim->world.tile_solid_top;
+    cq->tile_solid_top_len = 699;
+}
+
+/* Collision.DrownCollision. Collision.cs 316. */
+static int drown_collision(tr_tick_sim_t *sim, float x, float y, int32_t w,
+                           int32_t h, int include_slopes, int *out)
+{
+    tr_collision_query_t cq;
+    fill_cq(sim, &cq);
+    if (tr_collision_drown_collision(&cq, x, y, w, h, 1.0f, include_slopes, out)
+        != TR_CQ_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "AI_007 DrownCollision threw Collision.cs 316");
+    return TR_TICK_OK;
+}
+
+/* Collision.SolidTiles(int, int, int, int). Collision.cs 2472. */
+static int solid_tiles(tr_tick_sim_t *sim, int32_t x0, int32_t x1, int32_t y0,
+                       int32_t y1, int *out)
+{
+    tr_collision_query_t cq;
+    fill_cq(sim, &cq);
+    if (tr_collision_solid_tiles(&cq, x0, x1, y0, y1, out) != TR_CQ_OK)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "AI_007 SolidTiles threw Collision.cs 2472");
+    return TR_TICK_OK;
+}
+
+/* Collision.SolidTilesVersatile. Collision.cs 2459-2468. */
+static int solid_tiles_versatile(tr_tick_sim_t *sim, int32_t x0, int32_t x1,
+                                 int32_t y0, int32_t y1, int *out)
+{
+    int32_t t;
+    if (x0 > x1) { t = x0; x0 = x1; x1 = t; }
+    if (y0 > y1) { t = y0; y0 = y1; y1 = t; }
+    return solid_tiles(sim, x0, x1, y0, y1, out);
+}
+
+static int can_hit_line(tr_tick_sim_t *sim, float x1, float y1, float x2, float y2)
+{
+    tr_collision_query_t cq;
+    fill_cq(sim, &cq);
+    return tr_collision_can_hit_line(&cq, x1, y1, 0, 0, x2, y2, 0, 0);
 }
 
 static int is_like_town(const tr_tick_npc_t *npc)
@@ -109,6 +264,14 @@ static int32_t player_talk_npc(const tr_tick_sim_t *sim, int32_t i)
     if (!sim || i < 0 || i >= TR_TICK_SIM_PLAYER_CAP)
         return 0;
     return sim->player_talk_npc[i];
+}
+
+static int player_can_talk(const tr_tick_player_t *pl)
+{
+    /* Player.CanBeTalkedTo. Player.cs 2713-2718. ShouldNotDraw is unbound 0. */
+    if (!pl->active || pl->dead)
+        return 0;
+    return pl->stealth == 1.0f;
 }
 
 static int expert_mode(const tr_tick_sim_t *sim)
@@ -129,41 +292,66 @@ static int master_mode(const tr_tick_sim_t *sim)
     return 0;
 }
 
+static int32_t npc_limit(const tr_tick_sim_t *sim)
+{
+    int32_t n = sim->npc_count;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    if (n > 200) n = 200;
+    return n;
+}
+
+static int32_t player_limit(const tr_tick_sim_t *sim)
+{
+    int32_t n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    if (n > 255) n = 255;
+    return n;
+}
+
 static void update_home(tr_tick_npc_t *npc, int homeless, int32_t x, int32_t y)
 {
-    /* UpdateHomeTileState. NPC.cs 39928-39938. NetMessage skipped. */
+    /* UpdateHomeTileState. NPC.cs 39928-39938. GetHouseholdStatus is a pure
+     * read and NetMessage.SendData has no clients to reach. */
     npc->homeless = homeless ? 1u : 0u;
     npc->home_tile_x = x;
     npc->home_tile_y = y;
 }
 
-/* AI_007_FindGoodRestingSpot. NPC.cs 39808-39879. Daytime returns home floor. */
-static int find_resting_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                             int32_t my_x, int32_t my_y,
-                             int32_t *floor_x, int32_t *floor_y)
+/* (Bottom + UnitY * -2).ToTileCoordinates(). */
+static void sit_point(const tr_tick_npc_t *npc, int32_t *x, int32_t *y)
 {
-    int32_t fx;
-    int32_t fy;
-    (void)my_x;
-    (void)my_y;
-    fx = npc->home_tile_x;
-    fy = npc->home_tile_y;
-    if (fx == -1 || fy == -1) {
-        *floor_x = fx;
-        *floor_y = fy;
-        return TR_TICK_OK;
+    *x = to_tile_coord(npc_center_x(npc));
+    *y = to_tile_coord(npc->position.y + (float)npc->height - 2.0f);
+}
+
+/* Any other aiStyle 7 town NPC sitting (ai[0] == 5) on tile (x, y). */
+static int seat_taken(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t i;
+    int32_t n = npc_limit(sim);
+    for (i = 0; i < n; i++) {
+        const tr_tick_npc_t *o = &sim->npcs[i];
+        int32_t ox;
+        int32_t oy;
+        if (!o->active || o->ai_style != 7 || !o->town_npc || o->ai[0] != 5.0f)
+            continue;
+        sit_point(o, &ox, &oy);
+        if (ox == x && oy == y)
+            return 1;
     }
-    while (!solid_or_sloped(&sim->ck->world, fx, fy)
-           && fy < sim->world.max_tiles_y - 20)
-        fy++;
-    if (sim->world.day_time
-        || (npc->ai[0] == 5.0f && i32_abs(my_x - fx) < 7 && i32_abs(my_y - fy) < 7)) {
-        *floor_x = fx;
-        *floor_y = fy;
-        return TR_TICK_OK;
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_007 chair search NPC.cs 39833");
+    return 0;
+}
+
+/* NPC.SitDown on a vanilla chair. NPC.TML.cs 107-124 with
+ * TileLoader.ModifySittingTargetInfo adding the vanilla Y offset back. */
+static void sit_down(tr_tick_npc_t *npc, const tr_world_t *w, int32_t ax, int32_t ay)
+{
+    int32_t dir = (tile_frame_x(w, ax, ay) != 0) ? 1 : -1;
+    float bx = (float)(ax * 16 + 8) + (float)(dir * 2);
+    float by = (float)(ay * 16 + 16);
+    npc->direction = dir;
+    npc->position.x = bx - (float)(npc->width / 2);
+    npc->position.y = by - (float)npc->height;
 }
 
 /* AI_007_TownEntities_IsInAGoodRestingSpot. NPC.cs 39790-39806. */
@@ -183,28 +371,179 @@ static int in_good_rest(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     return 0;
 }
 
-/* AI_007_TownEntities_GetWalkPrediction. NPC.cs 42279-42341.
- * PlotTileLine is only reached when townNPC && ai[1] < 30. */
-static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                               int32_t my_tile_x, int32_t home_floor_x,
-                               int can_breath, int drowning,
-                               int32_t tile_x, int32_t tile_y,
-                               int *keepwalking, int *avoid_falling)
+/* AI_007_FindGoodRestingSpot. NPC.cs 39808-39879. */
+static int find_resting_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                             int32_t my_x, int32_t my_y,
+                             int32_t *floor_x, int32_t *floor_y)
 {
+    const tr_world_t *w = &sim->ck->world;
+    int32_t fx = npc->home_tile_x;
+    int32_t fy = npc->home_tile_y;
+    int32_t best = -1;
+    int32_t bx = -1;
+    int32_t by = -1;
+    int32_t i;
+    int32_t j;
+    int32_t type = npc->type;
+
+    *floor_x = fx;
+    *floor_y = fy;
+    if (fx == -1 || fy == -1)
+        return TR_TICK_OK;
+    while (!solid_or_sloped(w, fx, fy) && fy < sim->world.max_tiles_y - 20)
+        fy++;
+    *floor_y = fy;
+    if (sim->world.day_time
+        || (npc->ai[0] == 5.0f && i32_abs(my_x - fx) < 7 && i32_abs(my_y - fy) < 7))
+        return TR_TICK_OK;
+    if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type)
+        || npc->ai[0] == 5.0f)
+        return TR_TICK_OK;
+    /* Chair scan, NPC.cs 39839-39855: x in [fx-7, fx+7], y from fy+1 down
+     * to fy-6. */
+    for (i = fx - 7; i <= fx + 7; i++) {
+        for (j = fy + 1; j >= fy - 6; j--) {
+            int32_t d;
+            if (!tile_in(w, i, j))
+                return fail_line(sim, "chair scan out of world", 39843);
+            if (!tile_active(w, i, j)
+                || !tr_tile_sets_can_be_sat_on_for_npcs((int32_t)tile_type_at(w, i, j)))
+                continue;
+            d = i32_abs(i - fx) + i32_abs(j - fy);
+            if (best == -1 || d < best) {
+                best = d;
+                bx = i;
+                by = j;
+            }
+        }
+    }
+    if (best == -1)
+        return TR_TICK_OK;
+    {
+        uint16_t t = tile_type_at(w, bx, by);
+        if (t == 497 || t == 15) {
+            if (tile_frame_y(w, bx, by) % 40 != 0)
+                by--;
+            by += 2;
+        } else if (t >= 693) {
+            return fail_line(sim, "modded chair", 39867);
+        }
+    }
+    if (seat_taken(sim, bx, by))
+        return TR_TICK_OK;
+    *floor_x = bx;
+    *floor_y = by;
+    return TR_TICK_OK;
+}
+
+/* AI_007_TryForcingSitting. NPC.cs 39881-39926. */
+static void try_forcing_sitting(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                int32_t hx, int32_t hy)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint16_t t = tile_type_at(w, hx, hy - 1);
+    int flag = !tr_npc_sets_cannot_sit_on_furniture(npc->type)
+        && !tr_npc_sets_is_town_slime(npc->type) && npc->ai[0] != 5.0f;
+    int32_t px;
+    int32_t py;
+
+    if (flag)
+        flag = tile_active(w, hx, hy - 1)
+            && tr_tile_sets_can_be_sat_on_for_npcs((int32_t)t);
+    if (flag) {
+        int16_t fy = tile_frame_y(w, hx, hy - 1);
+        flag = t != 15 || fy < 1080 || fy > 1098;
+    }
+    if (flag) {
+        sit_point(npc, &px, &py);
+        if (seat_taken(sim, px, py))
+            flag = 0;
+    }
+    if (!flag)
+        return;
+    npc->ai[0] = 5.0f;
+    npc->ai[1] = (float)(900 + tr_rng_next_max(&sim->main_rand, 10800, 39910u));
+    /* SitDown(new Point(hx, hy - 1)): vanilla Y-1 then hook Y+1. */
+    sit_down(npc, w, hx, hy - 1);
+    npc->velocity.x = 0.0f;
+    npc->velocity.y = 0.0f;
+    npc->local_ai[3] = 0.0f;
+    npc->net_update = 1;
+}
+
+/* AI_007_AttemptToPlayIdleAnimationsForPets. NPC.cs 42345-42373. */
+static void pet_idle(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t chance)
+{
+    int32_t num = 3;
+    int32_t type = npc->type;
+    if (!(npc->velocity.x == 0.0f && sim->world.net_mode != 1
+          && tr_rng_next_max(&sim->main_rand, chance, 42347u) == 0))
+        return;
+    if (type == 638)
+        num = 2;
+    if (tr_npc_sets_is_town_slime(type))
+        num = 0;
+    npc->ai[0] = (num == 0) ? 20.0f
+        : (float)tr_rng_next_range(&sim->main_rand, 20, 20 + num, 42355u);
+    npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 300, 42356u));
+    if (npc->ai[0] == 20.0f && type == 637)
+        npc->ai[1] = (float)(500 + tr_rng_next_max(&sim->main_rand, 200, 42358u));
+    if (npc->ai[0] == 21.0f && type == 638)
+        npc->ai[1] = (float)(100 + tr_rng_next_max(&sim->main_rand, 100, 42361u));
+    if (npc->ai[0] == 22.0f && type == 656)
+        npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 200, 42364u));
+    if (npc->ai[0] == 20.0f && tr_npc_sets_is_town_slime(type))
+        npc->ai[1] = (float)(180 + tr_rng_next_max(&sim->main_rand, 240, 42367u));
+    npc->ai[2] = 0.0f;
+    npc->local_ai[3] = 0.0f;
+    npc->net_update = 1;
+}
+
+/* AI_007_TownEntities_GetWalkPrediction. NPC.cs 42279-42341. */
+int tr_npc_ai_007_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                  int32_t my_tile_x, int32_t home_floor_x,
+                                  int can_breathe, int drowning,
+                                  int32_t tile_x, int32_t tile_y,
+                                  int *keepwalking, int *avoid_falling)
+{
+    const tr_world_t *w = &sim->ck->world;
     int near_home;
     int j;
     int num = 0;
     int lava = 0;
     int32_t hit_x = 0;
     int32_t hit_y = 0;
-    const tr_world_t *w = &sim->ck->world;
 
+    (void)can_breathe;
     *keepwalking = 0;
     *avoid_falling = 1;
     near_home = (my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35);
     if (npc->town_npc && npc->ai[1] < 30.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PlotTileLine SearchAvoidedByNPCs NPC.cs 42285");
+        *keepwalking = !tr_npc_ai_007_plot_avoided(sim, npc);
+        if (!*keepwalking) {
+            /* Hitbox inflated 20 px each side. NPC.cs 42287-42296. */
+            int32_t hx = tr_f32_to_i32(npc->position.x) - 20;
+            int32_t hy = tr_f32_to_i32(npc->position.y);
+            int32_t hw = npc->width + 40;
+            int32_t hh = npc->height;
+            int32_t i;
+            int32_t n = npc_limit(sim);
+            for (i = 0; i < n; i++) {
+                const tr_tick_npc_t *o = &sim->npcs[i];
+                int32_t ox;
+                int32_t oy;
+                if (!o->active || !o->friendly || i == npc->who_am_i
+                    || o->velocity.x != 0.0f)
+                    continue;
+                ox = tr_f32_to_i32(o->position.x);
+                oy = tr_f32_to_i32(o->position.y);
+                if (ox < hx + hw && hx < ox + o->width
+                    && oy < hy + hh && hy < oy + o->height) {
+                    *keepwalking = 1;
+                    break;
+                }
+            }
+        }
     }
     if (!*keepwalking && drowning)
         *keepwalking = 1;
@@ -225,8 +564,7 @@ static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 break;
             }
         }
-        if (tile_nactive(w, tile_x, y)
-            && tr_worldgen_tbl_solid((int32_t)tile_type_at(w, tile_x, y))) {
+        if (nactive_solid(sim, tile_x, y)) {
             if (num > 0) {
                 hit_x = tile_x;
                 hit_y = y;
@@ -236,17 +574,22 @@ static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
     }
     *avoid_falling = *avoid_falling || lava;
-    if ((double)num >= ceil((float)npc->height / 16.0f))
+    if ((double)num >= ceil((double)((float)npc->height / 16.0f)))
         *avoid_falling = 1;
     if (!*avoid_falling && hit_x != 0 && hit_y != 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetWalkPrediction DrownCollision NPC.cs 42339");
+        /* p.ToWorldCoordinates(8, 0) + (-width / 2, -height). NPC.cs 42338. */
+        float vx = (float)(hit_x * 16) + 8.0f + (float)(-npc->width / 2);
+        float vy = (float)(hit_y * 16) + 0.0f + (float)(-npc->height);
+        int out = 0;
+        int rc = drown_collision(sim, vx, vy, npc->width, npc->height, 0, &out);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *avoid_falling = out;
     }
-    (void)can_breath;
     return TR_TICK_OK;
 }
 
-static int apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float *out_num2)
+static void apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float *out_num2)
 {
     float num2 = 1.0f;
     /* NPC.cs 39977-39982. */
@@ -257,103 +600,738 @@ static int apply_defense(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float *out_num2
     else
         npc->defense = npc->dryad_ward ? (npc->def_defense + 6) : npc->def_defense;
 
-    if (!is_like_town(npc)) {
-        if (out_num2)
-            *out_num2 = num2;
+    if (is_like_town(npc)) {
+        /* NPC.cs 39984-40059. NPCLoader.BuffTownNPC has no mods. */
+        if (sim->world.npc_combat_book_was_used) { num2 += 0.2f; npc->defense += 6; }
+        if (sim->world.npc_combat_book_volume_two_was_used) { num2 += 0.2f; npc->defense += 6; }
+        if (sim->world.npc_downed_boss1) { num2 += 0.1f; npc->defense += 3; }
+        if (sim->world.npc_downed_boss2) { num2 += 0.1f; npc->defense += 3; }
+        if (sim->world.npc_downed_boss3) { num2 += 0.1f; npc->defense += 3; }
+        if (sim->world.npc_downed_queen_bee) { num2 += 0.1f; npc->defense += 3; }
+        if (sim->world.hard_mode) { num2 += 0.4f; npc->defense += 12; }
+        if (sim->world.npc_downed_queen_slime) { num2 += 0.15f; npc->defense += 6; }
+        if (sim->world.npc_downed_mech_boss1) { num2 += 0.15f; npc->defense += 6; }
+        if (sim->world.npc_downed_mech_boss2) { num2 += 0.15f; npc->defense += 6; }
+        if (sim->world.npc_downed_mech_boss3) { num2 += 0.15f; npc->defense += 6; }
+        if (sim->world.npc_downed_plant_boss) { num2 += 0.15f; npc->defense += 8; }
+        if (sim->world.npc_downed_empress_of_light) { num2 += 0.15f; npc->defense += 8; }
+        if (sim->world.npc_downed_golem_boss) { num2 += 0.15f; npc->defense += 8; }
+        if (sim->world.npc_downed_ancient_cultist) { num2 += 0.15f; npc->defense += 8; }
+    }
+    *out_num2 = num2;
+}
+
+/* Collision.StepDown, gravDir 1, waterWalk false. Collision.cs 2536-2586. */
+static void step_down(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    const tr_world_t *w = &sim->ck->world;
+    float vx = npc->position.x + npc->velocity.x;
+    float vy = (float)floor((double)((npc->position.y + (float)npc->height) / 16.0f))
+        * 16.0f - (float)npc->height;
+    int32_t x0 = tr_f32_to_i32(vx / 16.0f);
+    int32_t x1 = tr_f32_to_i32((vx + (float)npc->width) / 16.0f);
+    int32_t y0 = tr_f32_to_i32((vy + (float)npc->height + 4.0f) / 16.0f);
+    int32_t num4 = npc->height / 16 + ((npc->height % 16 != 0) ? 1 : 0);
+    float num5 = (float)((y0 + num4) * 16);
+    float num6 = sim->world.bottom_world / 16.0f - 42.0f;
+    float num10;
+    int32_t i;
+    int32_t j;
+
+    for (i = x0; i <= x1; i++) {
+        for (j = y0; j <= y0 + 1; j++) {
+            uint16_t t;
+            if (!in_world(sim, i, j, 1))
+                continue;
+            t = tile_type_at(w, i, j);
+            if ((float)j >= num6
+                || (tile_nactive(w, i, j) && (msolid(sim, t) || msolid_top(sim, t)))) {
+                int32_t num9 = j * 16;
+                float r1x = (float)(i * 16);
+                float r1y = (float)(j * 16 - 17);
+                if (tile_half(w, i, j))
+                    num9 += 8;
+                /* Utils.FloatIntersect(i*16, j*16-17, 16, 16, position, w, h). */
+                if (!(r1x > npc->position.x + (float)npc->width
+                      || r1y > npc->position.y + (float)npc->height
+                      || r1x + 16.0f < npc->position.x
+                      || r1y + 16.0f < npc->position.y)
+                    && (float)num9 < num5)
+                    num5 = (float)num9;
+            }
+        }
+    }
+    num10 = num5 - (npc->position.y + (float)npc->height);
+    if (num10 > 7.0f && num10 < 17.0f) {
+        npc->step_speed = 1.5f;
+        if (num10 > 9.0f)
+            npc->step_speed = 2.5f;
+        npc->gfx_off_y += npc->position.y + (float)npc->height - num5;
+        npc->position.y = num5 - (float)npc->height;
+    }
+}
+
+/* Collision.StepUp, gravDir 1, specialChecksMode 1. Collision.cs 2588-2667. */
+static void step_up(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int holds_matching)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = 0;
+    float vx;
+    float vy = npc->position.y;
+    int32_t num2;
+    int32_t num3;
+    int32_t num4;
+    int32_t i;
+    int32_t j;
+    int flag = 1;
+    int flag2;
+    int flag3;
+    int flag4;
+    int flag5 = 1;
+    float cx = npc_center_x(npc);
+    uint16_t t;
+    uint16_t t2;
+
+    if (npc->velocity.x < 0.0f)
+        num = -1;
+    if (npc->velocity.x > 0.0f)
+        num = 1;
+    vx = npc->position.x + npc->velocity.x;
+    num2 = tr_f32_to_i32((vx + (float)(npc->width / 2)
+                          + (float)((npc->width / 2 + 1) * num)) / 16.0f);
+    num3 = tr_f32_to_i32((vy + (float)npc->height - 1.0f) / 16.0f);
+    num4 = npc->height / 16 + ((npc->height % 16 != 0) ? 1 : 0);
+    /* Main.tile[num2, num3] == null only off the array. */
+    if (!tile_in(w, num2, num3))
+        return;
+    for (i = 1; i < num4 + 2; i++) {
+        if (!in_world(sim, num2, num3 - i, 0))
+            return;
+    }
+    if (!in_world(sim, num2 - num, num3 - num4, 0))
+        return;
+    for (j = 2; j < num4 + 1; j++) {
+        if (!in_world(sim, num2, num3 - j, 0))
+            return;
+        t = tile_type_at(w, num2, num3 - j);
+        flag = flag && (!tile_nactive(w, num2, num3 - j) || !msolid(sim, t)
+                        || msolid_top(sim, t));
+    }
+    t = tile_type_at(w, num2 - num, num3 - num4);
+    flag2 = !tile_nactive(w, num2 - num, num3 - num4) || !msolid(sim, t)
+        || msolid_top(sim, t);
+
+    t = tile_type_at(w, num2, num3 - 1);
+    t2 = tile_type_at(w, num2, num3 - (num4 + 1));
+    flag3 = !tile_nactive(w, num2, num3 - 1) || !msolid(sim, t) || msolid_top(sim, t)
+        || (tile_slope(w, num2, num3 - 1) == 1 && cx > (float)(num2 * 16))
+        || (tile_slope(w, num2, num3 - 1) == 2 && cx < (float)(num2 * 16 + 16))
+        || (tile_half(w, num2, num3 - 1)
+            && (!tile_nactive(w, num2, num3 - (num4 + 1)) || !msolid(sim, t2)
+                || msolid_top(sim, t2)));
+    t = tile_type_at(w, num2, num3);
+    t2 = tile_type_at(w, num2, num3 - 1);
+    flag5 = !tr_tile_sets_ignored_by_npc_step_up((int32_t)t);
+    {
+        int s = tile_slope(w, num2, num3);
+        int top = tile_top_slope(w, num2, num3);
+        flag4 = (tile_nactive(w, num2, num3)
+                 && (!top || (s == 1 && cx < (float)(num2 * 16))
+                     || (s == 2 && cx > (float)(num2 * 16 + 16)))
+                 && (!top || npc->position.y + (float)npc->height > (float)(num3 * 16))
+                 && ((msolid(sim, t) && !msolid_top(sim, t))
+                     || (holds_matching
+                         && ((msolid_top(sim, t) && tile_frame_y(w, num2, num3) == 0)
+                             || tr_tile_sets_platforms((int32_t)t))
+                         && (!msolid(sim, t2) || !tile_nactive(w, num2, num3 - 1))
+                         && flag5)))
+            || (tile_half(w, num2, num3 - 1) && tile_nactive(w, num2, num3 - 1));
+        flag4 = flag4 && (!msolid_top(sim, t) || !msolid_top(sim, t2));
+    }
+    if (!((float)(num2 * 16) < vx + (float)npc->width)
+        || !((float)(num2 * 16 + 16) > vx))
+        return;
+    if (!(flag4 && flag3 && flag && flag2))
+        return;
+    {
+        float num5 = (float)(num3 * 16);
+        float num6;
+        if (tile_half(w, num2, num3 - 1))
+            num5 -= 8.0f;
+        else if (tile_half(w, num2, num3))
+            num5 += 8.0f;
+        if (!(num5 < vy + (float)npc->height))
+            return;
+        num6 = vy + (float)npc->height - num5;
+        if ((double)num6 <= 16.1) {
+            npc->gfx_off_y += npc->position.y + (float)npc->height - num5;
+            npc->position.y = num5 - (float)npc->height;
+            if (num6 < 9.0f)
+                npc->step_speed = 1.0f;
+            else
+                npc->step_speed = 2.0f;
+        }
+    }
+}
+
+typedef struct {
+    int flag;   /* rain / night / eclipse / slime rain */
+    int flag3;  /* a player talks to this NPC */
+    int flag5;  /* mouse / rat */
+    int flag6;  /* goldfish walkers */
+    int flag7;  /* frogs */
+    int flag8;  /* town slime */
+    int flag9;
+    int flag13; /* hostile in range */
+    int32_t num6;
+    int32_t num7;
+    int32_t floor_x;
+    int32_t floor_y;
+} ai7_ctx_t;
+
+/* ai[0] == 0, idle. NPC.cs 40435-40563. */
+static int state_idle(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c)
+{
+    int32_t type = npc->type;
+    int32_t num16 = (type == 638) ? 60 : 120;
+    int critter = tr_npc_sets_town_critter(type);
+    int rc;
+
+    if (npc->local_ai[3] > 0.0f)
+        npc->local_ai[3] -= 1.0f;
+
+    if ((c->flag7 || c->flag8) && npc->wet) {
+        npc->ai[0] = 1.0f;
+        npc->ai[1] = (float)(200 + tr_rng_next_range(&sim->main_rand, 500, 700, 40446u));
+        npc->ai[2] = 0.0f;
+        npc->local_ai[3] = 0.0f;
+        npc->net_update = 1;
+    } else if (c->flag && !c->flag3 && !critter) {
+        if (sim->world.net_mode != 1) {
+            if (c->num6 == c->floor_x && c->num7 == c->floor_y) {
+                if (npc->velocity.x != 0.0f)
+                    npc->net_update = 1;
+                if (npc->velocity.x > 0.1f) {
+                    npc->velocity.x -= 0.1f;
+                } else if (npc->velocity.x < -0.1f) {
+                    npc->velocity.x += 0.1f;
+                } else {
+                    npc->velocity.x = 0.0f;
+                    try_forcing_sitting(sim, npc, c->floor_x, c->floor_y);
+                }
+                if (tr_npc_sets_is_town_pet(type))
+                    pet_idle(sim, npc, num16 * 4);
+            } else {
+                npc->direction = (c->num6 > c->floor_x) ? -1 : 1;
+                npc->ai[0] = 1.0f;
+                npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 200, 40478u));
+                npc->ai[2] = 0.0f;
+                npc->local_ai[3] = 0.0f;
+                npc->net_update = 1;
+            }
+        }
+    } else {
+        if (c->flag5)
+            npc->velocity.x *= 0.5f;
+        if (npc->velocity.x > 0.1f)
+            npc->velocity.x -= 0.1f;
+        else if (npc->velocity.x < -0.1f)
+            npc->velocity.x += 0.1f;
+        else
+            npc->velocity.x = 0.0f;
+
+        if (sim->world.net_mode != 1) {
+            int flag16 = 1;
+            int keep = 0;
+            int avoid = 0;
+            int32_t tile_x2;
+            int32_t tile_y2;
+
+            if (!c->flag3 && tr_npc_sets_is_town_pet(type) && npc->ai[1] >= 100.0f
+                && npc->ai[1] <= 150.0f)
+                pet_idle(sim, npc, num16);
+            if (npc->ai[1] > 0.0f)
+                npc->ai[1] -= 1.0f;
+            tile_x2 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)
+                                     + (float)(15 * npc->direction)) / 16.0f);
+            tile_y2 = tr_f32_to_i32((npc->position.y + (float)npc->height - 16.0f)
+                                    / 16.0f);
+            rc = tr_npc_ai_007_walk_prediction(sim, npc, c->num6, c->floor_x, c->flag9,
+                                               npc->wet && !c->flag9, tile_x2, tile_y2,
+                                               &keep, &avoid);
+            if (rc != TR_TICK_OK) return rc;
+            if (npc->wet && !c->flag9) {
+                int drowning3 = 0;
+                rc = drown_collision(sim, npc->position.x, npc->position.y,
+                                     npc->width, npc->height, 1, &drowning3);
+                if (rc != TR_TICK_OK) return rc;
+                /* AI_007_TownEntities_CheckIfWillDrown returns its argument. */
+                if (drowning3) {
+                    npc->ai[0] = 1.0f;
+                    npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 300, 40512u));
+                    npc->ai[2] = 0.0f;
+                    if (critter)
+                        npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 200, 400, 40515u);
+                    npc->local_ai[3] = 0.0f;
+                    npc->net_update = 1;
+                }
+            }
+            if (avoid)
+                flag16 = 0;
+            if (npc->ai[1] <= 0.0f) {
+                if (flag16 && !avoid) {
+                    npc->ai[0] = 1.0f;
+                    npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 300, 40528u));
+                    npc->ai[2] = 0.0f;
+                    if (critter)
+                        npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 200, 400, 40531u);
+                    npc->local_ai[3] = 0.0f;
+                    npc->net_update = 1;
+                } else {
+                    npc->direction *= -1;
+                    npc->ai[1] = (float)(60 + tr_rng_next_max(&sim->main_rand, 120, 40538u));
+                    npc->net_update = 1;
+                }
+            }
+        }
+    }
+
+    if (sim->world.net_mode != 1
+        && (!c->flag || in_good_rest(sim, npc, c->num6, c->num7, c->floor_x, c->floor_y))) {
+        if (c->num6 < c->floor_x - 25 || c->num6 > c->floor_x + 25) {
+            if (npc->local_ai[3] == 0.0f) {
+                if (c->num6 < c->floor_x - 50 && npc->direction == -1) {
+                    npc->direction = 1;
+                    npc->net_update = 1;
+                } else if (c->num6 > c->floor_x + 50 && npc->direction == 1) {
+                    npc->direction = -1;
+                    npc->net_update = 1;
+                }
+            }
+        } else if (tr_rng_next_max(&sim->main_rand, 80, 40558u) == 0
+                   && npc->local_ai[3] == 0.0f) {
+            npc->local_ai[3] = 200.0f;
+            npc->direction *= -1;
+            npc->net_update = 1;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* ai[0] == 1, walking. NPC.cs 40565-40924. */
+static int state_walk(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t type = npc->type;
+    int critter = tr_npc_sets_town_critter(type);
+    int flag11 = c->flag8;
+    int flag12 = c->flag8;
+    int flag17 = 0;
+    int flag18;
+    float num17;
+    float num18;
+    int rc;
+
+    if (sim->world.net_mode != 1 && c->flag
+        && in_good_rest(sim, npc, c->num6, c->num7, c->floor_x, c->floor_y) && !critter) {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = (float)(200 + tr_rng_next_max(&sim->main_rand, 200, 40568u));
+        npc->local_ai[3] = 60.0f;
+        npc->net_update = 1;
         return TR_TICK_OK;
     }
 
-    if (sim->world.npc_combat_book_was_used) {
-        num2 += 0.2f;
-        npc->defense += 6;
+    if (!c->flag9) {
+        rc = drown_collision(sim, npc->position.x, npc->position.y, npc->width,
+                             npc->height, 1, &flag17);
+        if (rc != TR_TICK_OK) return rc;
     }
-    if (sim->world.npc_combat_book_volume_two_was_used) {
-        num2 += 0.2f;
-        npc->defense += 6;
+    if (!flag17) {
+        uint16_t tt = tile_type_at(w, c->num6, c->num7);
+        int dungeon = (tt < 699 && sim->world.tile_dungeon[tt]) ? 1 : 0;
+        if (sim->world.net_mode != 1 && !npc->homeless && !dungeon
+            && (c->num6 < c->floor_x - 35 || c->num6 > c->floor_x + 35)) {
+            if (npc->position.x < (float)(c->floor_x * 16) && npc->direction == -1)
+                npc->ai[1] -= 5.0f;
+            else if (npc->position.x > (float)(c->floor_x * 16) && npc->direction == 1)
+                npc->ai[1] -= 5.0f;
+        }
+        npc->ai[1] -= 1.0f;
     }
-    if (sim->world.npc_downed_boss1) {
-        num2 += 0.1f;
-        npc->defense += 3;
+    if (npc->ai[1] <= 0.0f) {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = (float)(300 + tr_rng_next_max(&sim->main_rand, 300, 40587u));
+        npc->ai[2] = 0.0f;
+        if (critter)
+            npc->ai[1] -= (float)tr_rng_next_max(&sim->main_rand, 100, 40590u);
+        else
+            npc->ai[1] += (float)tr_rng_next_max(&sim->main_rand, 900, 40592u);
+        npc->local_ai[3] = 60.0f;
+        npc->net_update = 1;
     }
-    if (sim->world.npc_downed_boss2) {
-        num2 += 0.1f;
-        npc->defense += 3;
+
+    if (npc->close_door) {
+        float tx = (npc->position.x + (float)(npc->width / 2)) / 16.0f;
+        if (tx > (float)(npc->door_x + 2) || tx < (float)(npc->door_x - 2))
+            return fail_line(sim, "close door", 40597);
     }
-    if (sim->world.npc_downed_boss3) {
-        num2 += 0.1f;
-        npc->defense += 3;
+
+    num17 = 1.0f;
+    num18 = 0.07f;
+    if (type == 614 && c->flag13) {
+        num17 = 1.5f;
+        num18 = 0.1f;
+    } else if (type == 299 || type == 539 || type == 538
+               || (type >= 639 && type <= 645)) {
+        num17 = 1.5f;
+    } else if (c->flag6) {
+        if (npc->wet) {
+            num18 = 1.0f;
+            num17 = 2.0f;
+        } else {
+            num18 = 0.07f;
+            num17 = 0.5f;
+        }
     }
-    if (sim->world.npc_downed_queen_bee) {
-        num2 += 0.1f;
-        npc->defense += 3;
+    if (type == 625) {
+        if (npc->wet) {
+            num18 = 1.0f;
+            num17 = 2.5f;
+        } else {
+            num18 = 0.07f;
+            num17 = 0.2f;
+        }
     }
-    if (sim->world.hard_mode) {
-        num2 += 0.4f;
-        npc->defense += 12;
+    if (c->flag5) {
+        num17 = 2.0f;
+        num18 = 1.0f;
     }
-    if (sim->world.npc_downed_queen_slime) {
-        num2 += 0.15f;
-        npc->defense += 6;
+    if (npc->friendly && (c->flag13 || flag17)) {
+        float num19;
+        num17 = 1.5f;
+        num19 = 1.0f - (float)npc->life / (float)npc->life_max;
+        num17 += num19 * 0.9f;
+        num18 = 0.1f;
     }
-    if (sim->world.npc_downed_mech_boss1) {
-        num2 += 0.15f;
-        npc->defense += 6;
+    if (flag11 && npc->wet) {
+        num17 = 2.0f;
+        num18 = 0.2f;
     }
-    if (sim->world.npc_downed_mech_boss2) {
-        num2 += 0.15f;
-        npc->defense += 6;
+
+    if (c->flag7 && npc->wet) {
+        if (fabsf(npc->velocity.x) < 0.05f && fabsf(npc->velocity.y) < 0.05f)
+            npc->velocity.x += num17 * 10.0f * (float)npc->direction;
+        else
+            npc->velocity.x *= 0.9f;
+    } else if (npc->velocity.x < 0.0f - num17 || npc->velocity.x > num17) {
+        if (npc->velocity.y == 0.0f) {
+            npc->velocity.x *= 0.8f;
+            npc->velocity.y *= 0.8f;
+        }
+    } else if (npc->velocity.x < num17 && npc->direction == 1) {
+        npc->velocity.x += num18;
+        if (npc->velocity.x > num17)
+            npc->velocity.x = num17;
+    } else if (npc->velocity.x > 0.0f - num17 && npc->direction == -1) {
+        npc->velocity.x -= num18;
+        if (npc->velocity.x > num17)
+            npc->velocity.x = num17;
     }
-    if (sim->world.npc_downed_mech_boss3) {
-        num2 += 0.15f;
-        npc->defense += 6;
+
+    flag18 = 1;
+    if ((float)(npc->home_tile_y * 16 - 32) > npc->position.y)
+        flag18 = 0;
+    if (!flag18 && npc->velocity.y == 0.0f)
+        step_down(sim, npc);
+    if (npc->velocity.y >= 0.0f)
+        step_up(sim, npc, flag18);
+
+    if (npc->velocity.y == 0.0f) {
+        int32_t num20 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)
+                                       + (float)(15 * npc->direction)) / 16.0f);
+        int32_t num21 = tr_f32_to_i32((npc->position.y + (float)npc->height - 16.0f)
+                                      / 16.0f);
+        int32_t num22 = 180;
+        int keep3 = 0;
+        int avoid3 = 0;
+        int flag19 = 0;
+        int flag20 = 0;
+        int flag21;
+        uint16_t t3;
+        uint16_t t4;
+        uint16_t t5;
+
+        rc = tr_npc_ai_007_walk_prediction(sim, npc, c->num6, c->floor_x, c->flag9,
+                                           flag17, num20, num21, &keep3, &avoid3);
+        if (rc != TR_TICK_OK) return rc;
+        if (npc->wet && !c->flag9 && npc->town_npc) {
+            flag20 = flag17;
+            if (flag20 && npc->local_ai[3] <= 0.0f)
+                return fail_line(sim, "town NPC swim jump", 40720);
+        }
+        if (avoid3 && !flag19) {
+            int32_t num26 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2))
+                                          / 16.0f);
+            int32_t num27 = 0;
+            int32_t k;
+            for (k = -1; k <= 1; k++) {
+                if (nactive_solid(sim, num26 + k, num21 + 1))
+                    num27++;
+            }
+            if (num27 <= 2) {
+                if (npc->velocity.x != 0.0f)
+                    npc->net_update = 1;
+                keep3 = 0;
+                avoid3 = 0;
+                npc->ai[0] = 0.0f;
+                npc->ai[1] = (float)(50 + tr_rng_next_max(&sim->main_rand, 50, 40746u));
+                npc->ai[2] = 0.0f;
+                npc->local_ai[3] = 40.0f;
+            }
+        }
+        if (npc->position.x == npc->local_ai[3] && !flag19) {
+            npc->direction *= -1;
+            npc->net_update = 1;
+            npc->local_ai[3] = (float)num22;
+        }
+        if (flag17 && !flag19) {
+            if (npc->local_ai[3] > (float)num22)
+                npc->local_ai[3] = (float)num22;
+            if (npc->local_ai[3] > 0.0f)
+                npc->local_ai[3] -= 1.0f;
+        } else {
+            npc->local_ai[3] = -1.0f;
+        }
+
+        t3 = tile_type_at(w, num20, num21);
+        t4 = tile_type_at(w, num20, num21 - 1);
+        t5 = tile_type_at(w, num20, num21 - 2);
+        flag21 = npc->height / 16 < 3;
+        /* TileLoader.IsClosedDoor: vanilla closed doors are type 10. */
+        if ((npc->town_npc || tr_npc_sets_allow_door_interaction(type))
+            && tile_nactive(w, num20, num21 - 2) && (t5 == 10 || t5 == 388)
+            && (tr_rng_next_max(&sim->main_rand, 10, 40777u) == 0 || c->flag)) {
+            return fail_line(sim, "open door", 40778);
+        } else {
+            if ((npc->velocity.x < 0.0f && npc->direction == -1)
+                || (npc->velocity.x > 0.0f && npc->direction == 1)) {
+                int flag22 = 0;
+                int flag23 = 0;
+                int solid = 0;
+                int solid2 = 0;
+                if (nactive_full_solid(sim, num20, num21 - 2)
+                    && (!flag21 || nactive_full_solid(sim, num20, num21 - 1))) {
+                    rc = solid_tiles_versatile(sim, num20 - npc->direction * 2,
+                                               num20 - npc->direction, num21 - 5,
+                                               num21 - 1, &solid);
+                    if (rc != TR_TICK_OK) return rc;
+                    if (!solid) {
+                        rc = solid_tiles(sim, num20, num20, num21 - 5, num21 - 3, &solid2);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
+                    if (!solid && !solid2) {
+                        npc->velocity.y = -6.0f;
+                        npc->net_update = 1;
+                    } else if (c->flag5) {
+                        if (solid_tile(sim,
+                                       tr_f32_to_i32(npc_center_x(npc) / 16.0f) + npc->direction,
+                                       tr_f32_to_i32(npc_center_y(npc) / 16.0f))) {
+                            npc->direction *= -1;
+                            npc->velocity.x *= 0.0f;
+                            npc->net_update = 1;
+                        }
+                    } else if (c->flag13) {
+                        flag23 = 1;
+                        flag22 = 1;
+                    } else if (!flag20) {
+                        flag22 = 1;
+                    }
+                } else if (nactive_full_solid(sim, num20, num21 - 1)) {
+                    rc = solid_tiles_versatile(sim, num20 - npc->direction * 2,
+                                               num20 - npc->direction, num21 - 4,
+                                               num21 - 1, &solid);
+                    if (rc != TR_TICK_OK) return rc;
+                    if (!solid) {
+                        rc = solid_tiles(sim, num20, num20, num21 - 4, num21 - 2, &solid2);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
+                    if (!solid && !solid2) {
+                        npc->velocity.y = -5.0f;
+                        npc->net_update = 1;
+                    } else if (c->flag13) {
+                        flag23 = 1;
+                        flag22 = 1;
+                    } else {
+                        flag22 = 1;
+                    }
+                } else if (npc->position.y + (float)npc->height - (float)(num21 * 16) > 20.0f
+                           && tile_nactive(w, num20, num21) && msolid(sim, t3)
+                           && !tile_top_slope(w, num20, num21)) {
+                    rc = solid_tiles_versatile(sim, num20 - npc->direction * 2, num20,
+                                               num21 - 3, num21 - 1, &solid);
+                    if (rc != TR_TICK_OK) return rc;
+                    if (!solid) {
+                        npc->velocity.y = -4.4f;
+                        npc->net_update = 1;
+                    } else if (c->flag13) {
+                        flag23 = 1;
+                        flag22 = 1;
+                    } else {
+                        flag22 = 1;
+                    }
+                } else if (avoid3) {
+                    if (!flag20)
+                        flag22 = 1;
+                    if (c->flag13)
+                        flag23 = 1;
+                } else if (flag12) {
+                    rc = solid_tiles_versatile(sim, num20 - npc->direction * 2,
+                                               num20 - npc->direction, num21 - 2,
+                                               num21 - 1, &solid);
+                    if (rc != TR_TICK_OK) return rc;
+                    if (!solid) {
+                        npc->velocity.y = -5.0f;
+                        npc->net_update = 1;
+                    }
+                }
+                (void)t4;
+                if (flag23) {
+                    keep3 = 0;
+                    npc->velocity.x = 0.0f;
+                    npc->ai[0] = 8.0f;
+                    npc->ai[1] = 240.0f;
+                    npc->net_update = 1;
+                }
+                if (flag22) {
+                    npc->direction *= -1;
+                    npc->velocity.x *= -1.0f;
+                    npc->net_update = 1;
+                }
+                if (keep3) {
+                    npc->ai[1] = 90.0f;
+                    npc->net_update = 1;
+                }
+                if (npc->velocity.y < 0.0f)
+                    npc->local_ai[3] = npc->position.x;
+            }
+            if (npc->velocity.y < 0.0f && npc->wet)
+                npc->velocity.y *= 1.2f;
+            if (npc->velocity.y < 0.0f && critter && !c->flag5)
+                npc->velocity.y *= 1.2f;
+        }
+    } else if (flag12 && !npc->wet) {
+        int32_t num29 = tr_f32_to_i32(npc_center_x(npc) / 16.0f);
+        int32_t num30 = tr_f32_to_i32((npc->position.y + (float)npc->height - 16.0f)
+                                      / 16.0f);
+        int32_t num31 = 0;
+        int32_t a;
+        int32_t b;
+        for (a = -1; a <= 1; a++) {
+            for (b = 1; b <= 6; b++) {
+                if (tile_liquid(w, num29 + a, num30 + b) > 0
+                    || nactive_solid(sim, num29 + a, num30 + b))
+                    num31++;
+            }
+        }
+        if (num31 <= 2) {
+            if (npc->velocity.x != 0.0f)
+                npc->net_update = 1;
+            npc->velocity.x *= 0.2f;
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = (float)(50 + tr_rng_next_max(&sim->main_rand, 50, 40919u));
+            npc->ai[2] = 0.0f;
+            npc->local_ai[3] = 40.0f;
+        }
     }
-    if (sim->world.npc_downed_plant_boss) {
-        num2 += 0.15f;
-        npc->defense += 8;
+    return TR_TICK_OK;
+}
+
+/* ai[0] == 3, 4, 5, 8, 9, 16, 17, 20-23. NPC.cs 40945-40974. */
+static int state_pause(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c)
+{
+    npc->velocity.x *= 0.8f;
+    npc->ai[1] -= 1.0f;
+    if (npc->ai[0] == 8.0f && npc->ai[1] < 60.0f && c->flag13) {
+        npc->ai[1] = 180.0f;
+        npc->net_update = 1;
     }
-    if (sim->world.npc_downed_empress_of_light) {
-        num2 += 0.15f;
-        npc->defense += 8;
+    if (npc->ai[0] == 5.0f) {
+        /* Main.sittingManager.AddNPC only feeds drawing. */
+        int32_t x;
+        int32_t y;
+        sit_point(npc, &x, &y);
+        if (!tile_in(&sim->ck->world, x, y))
+            return fail_line(sim, "sit tile out of world", 40954);
+        if (!tr_tile_sets_can_be_sat_on_for_npcs(
+                (int32_t)tile_type_at(&sim->ck->world, x, y)))
+            npc->ai[1] = 0.0f;
     }
-    if (sim->world.npc_downed_golem_boss) {
-        num2 += 0.15f;
-        npc->defense += 8;
+    if (npc->ai[1] <= 0.0f) {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = (float)(60 + tr_rng_next_max(&sim->main_rand, 60, 40969u));
+        npc->ai[2] = 0.0f;
+        npc->local_ai[3] = (float)(30 + tr_rng_next_max(&sim->main_rand, 60, 40971u));
+        npc->net_update = 1;
     }
-    if (sim->world.npc_downed_ancient_cultist) {
-        num2 += 0.15f;
-        npc->defense += 8;
+    return TR_TICK_OK;
+}
+
+/* ai[0] == 6, 7, 18, 19: facing a player. NPC.cs 40975-40998. */
+static int state_face_player(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    int32_t num34;
+    const tr_tick_player_t *pl = NULL;
+    if (npc->ai[0] == 18.0f && (npc->local_ai[3] < 1.0f || npc->local_ai[3] > 2.0f))
+        npc->local_ai[3] = 2.0f;
+    npc->velocity.x *= 0.8f;
+    npc->ai[1] -= 1.0f;
+    num34 = (int32_t)npc->ai[2];
+    if (num34 >= 0 && num34 < player_limit(sim))
+        pl = &sim->players[num34];
+    if (num34 < 0 || num34 > 255)
+        npc->ai[1] = 0.0f;
+    else if (!pl)
+        return fail_line(sim, "talk player slot", 40981);
+    else if (!player_can_talk(pl)
+             || vec_dist(pl->position.x + (float)(pl->width / 2),
+                         pl->position.y + (float)(pl->height / 2),
+                         npc_center_x(npc), npc_center_y(npc)) > 200.0f
+             || !can_hit_line(sim, npc_center_x(npc), npc->position.y,
+                              pl->position.x + (float)(pl->width / 2), pl->position.y))
+        npc->ai[1] = 0.0f;
+    if (npc->ai[1] > 0.0f) {
+        int32_t num35 = (npc_center_x(npc) < pl->position.x + (float)(pl->width / 2))
+            ? 1 : -1;
+        if (num35 != npc->direction)
+            npc->net_update = 1;
+        npc->direction = num35;
+    } else {
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = (float)(60 + tr_rng_next_max(&sim->main_rand, 60, 40994u));
+        npc->ai[2] = 0.0f;
+        npc->local_ai[3] = (float)(30 + tr_rng_next_max(&sim->main_rand, 60, 40996u));
+        npc->net_update = 1;
     }
-    if (out_num2)
-        *out_num2 = num2;
     return TR_TICK_OK;
 }
 
 int tr_npc_style7_supported_type(int32_t type)
 {
-    return type == 37;
+    if (type == 37)
+        return 1;
+    return type >= 0 && tr_npc_sets_town_critter(type);
 }
 
 int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int flag;
-    int flag3 = 0;
-    int flag5;
-    int flag6;
-    int flag7;
-    int flag8;
-    int flag9;
-    int flag13 = 0;
+    ai7_ctx_t c;
     int flag14 = 0;
     int rc;
     int32_t type;
     int32_t num = 300;
-    int32_t num6;
-    int32_t num7;
     int32_t num11 = 0;
     int32_t num12 = -1;
     int32_t num13 = -1;
-    int32_t floor_x = 0;
-    int32_t floor_y = 0;
     int32_t j;
     int32_t pn;
     float num2 = 1.0f;
@@ -363,56 +1341,80 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_007 has no sim");
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_007 has no checkpoint");
+    memset(&c, 0, sizeof c);
     type = npc->type;
-    if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type))
+    if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type)
+        && !(type >= 0 && tr_npc_sets_town_critter(type)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
     if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))
         num = 0;
 
-    flag = sim->world.raining ? 1 : 0;
+    c.flag = sim->world.raining ? 1 : 0;
     if (!sim->world.day_time)
-        flag = 1;
+        c.flag = 1;
     if (sim->world.eclipse)
-        flag = 1;
+        c.flag = 1;
     if (sim->world.slime_rain)
-        flag = 1;
+        c.flag = 1;
 
     /* NPC.cs 39957. IsShimmerVariant: townNpcVariationIndex==1 && set. */
     if (type >= 0 && type < 688)
         sim->world.npc_shimmered_town_npcs[type] =
             (npc->town_npc_variation_index == 1
              && tr_npc_sets_shimmer_town_transform(type)) ? 1u : 0u;
+    if (type == 441)
+        return fail_line(sim, "Tax Collector GivenName", 39958);
 
-    rc = apply_defense(sim, npc, &num2);
-    if (rc != TR_TICK_OK) return rc;
+    apply_defense(sim, npc, &num2);
 
     if (type == 142 && sim->world.net_mode != 1 && !sim->world.x_mas)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Santa strike NPC.cs 40064");
+        return fail_line(sim, "Santa strike", 40064);
+    if ((type == 148 || type == 149) && npc->local_ai[0] == 0.0f)
+        npc->local_ai[0] = (float)tr_rng_next_range(&sim->main_rand, 1, 5, 40071u);
+    if (type == 124)
+        return fail_line(sim, "Mechanic boomerang search", 40073);
+    if ((type == 362 || type == 364 || type == 602 || type == 608)
+        && sim->world.net_mode != 1
+        && (npc->velocity.y > 4.0f || npc->velocity.y < -4.0f || npc->wet))
+        return fail_line(sim, "duck Transform", 40085);
+    /* Saved-* flags (NPC.cs 40094-40118) are set in the hostile search. */
 
     npc->dont_take_damage = 0;
     if (npc->ai[0] == 25.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 shimmer state NPC.cs 40122");
+        return fail_line(sim, "shimmer state", 40122);
 
-    if (type >= 0 && tr_npc_sets_town_critter(type) && npc->target == 255)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented town critter TargetClosest NPC.cs 40198");
-    if (npc->home_tile_x == -1 && npc->home_tile_y == -1
-        && npc->velocity.y == 0.0f && !npc->shimmering) {
-        /* UpdateHomeTileState. NPC.cs 40213-40215 / 39928-39938.
-         * GetHouseholdStatus is a pure read. NetMessage.SendData returns
-         * immediately when netMode == 0. Overlap: npc-style7. */
+    if (type >= 0 && tr_npc_sets_town_critter(type) && npc->target == 255) {
+        /* NPC.cs 40198-40211. */
+        const tr_tick_player_t *tp;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        if (npc->target < 0 || npc->target >= player_limit(sim))
+            return fail_line(sim, "critter target slot", 40200);
+        tp = &sim->players[npc->target];
+        if (npc->position.x < tp->position.x) {
+            npc->direction = 1;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->position.x > tp->position.x) {
+            npc->direction = -1;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->home_tile_x == -1)
+            update_home(npc, npc->homeless,
+                        tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                        npc->home_tile_y);
+    } else if (npc->home_tile_x == -1 && npc->home_tile_y == -1
+               && npc->velocity.y == 0.0f && !npc->shimmering) {
+        /* NPC.cs 40213-40215. (int)Center.X / 16. */
         int32_t hx = tr_f32_to_i32(npc_center_x(npc)) / 16;
-        int32_t hy = tr_f32_to_i32(npc->position.y + (float)npc->height + 4.0f)
-            / 16;
-        update_home(npc, npc->homeless ? 1 : 0, hx, hy);
+        int32_t hy = tr_f32_to_i32(npc->position.y + (float)npc->height + 4.0f) / 16;
+        update_home(npc, npc->homeless, hx, hy);
     }
 
-    num6 = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
-    num7 = tr_f32_to_i32(npc->position.y + (float)npc->height + 1.0f) / 16;
-    rc = find_resting_spot(sim, npc, num6, num7, &floor_x, &floor_y);
+    c.num6 = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
+    c.num7 = tr_f32_to_i32(npc->position.y + (float)npc->height + 1.0f) / 16;
+    rc = find_resting_spot(sim, npc, c.num6, c.num7, &c.floor_x, &c.floor_y);
     if (rc != TR_TICK_OK) return rc;
 
     npc->direction_y = -1;
@@ -420,13 +1422,12 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->direction = 1;
 
     if (npc->ai[0] != 24.0f) {
-        pn = sim->player_count;
-        if (pn > TR_TICK_SIM_PLAYER_CAP) pn = TR_TICK_SIM_PLAYER_CAP;
-        for (j = 0; j < pn && j < 255; j++) {
+        pn = player_limit(sim);
+        for (j = 0; j < pn; j++) {
             tr_tick_player_t *pl = &sim->players[j];
             if (!pl->active) continue;
             if (player_talk_npc(sim, j) != npc->who_am_i) continue;
-            flag3 = 1;
+            c.flag3 = 1;
             if (npc->ai[0] != 0.0f)
                 npc->net_update = 1;
             npc->ai[0] = 0.0f;
@@ -441,167 +1442,112 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[3] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Old Man despawn ai[3] NPC.cs 40246");
+        return fail_line(sim, "despawn ai[3]", 40246);
 
     if (type == 37 && sim->world.net_mode != 1) {
         update_home(npc, 0, sim->world.dungeon_x, sim->world.dungeon_y);
         if (sim->world.npc_downed_boss3)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Old Man downedBoss3 NPC.cs 40259");
+            return fail_line(sim, "Old Man downedBoss3", 40259);
     }
+    if (type == 368)
+        return fail_line(sim, "Travelling Merchant", 40265);
+    if (type == 369 && npc->homeless && npc->wet)
+        return fail_line(sim, "Angler wet", 40279);
 
-    if (!in_world(sim, num6, num7))
+    if (!in_world(sim, c.num6, c.num7, 0))
         return TR_TICK_OK;
     if (sim->world.net_mode == 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client section load AI_007 NPC.cs 40296");
+        return fail_line(sim, "client section load", 40296);
 
     {
-        uint16_t tt = tile_type_at(&sim->ck->world, num6, num7);
+        uint16_t tt = tile_type_at(&sim->ck->world, c.num6, c.num7);
         int dungeon = (tt < 699 && sim->world.tile_dungeon[tt]) ? 1 : 0;
         if (!npc->homeless && sim->world.net_mode != 1 && npc->town_npc
-            && (flag || (type == 37 && dungeon))
-            && !in_good_rest(sim, npc, num6, num7, floor_x, floor_y)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_007 teleport home NPC.cs 40299");
-        }
+            && (c.flag || (type == 37 && dungeon))
+            && !in_good_rest(sim, npc, c.num6, c.num7, c.floor_x, c.floor_y))
+            return fail_line(sim, "teleport home", 40299);
     }
 
-    flag5 = (type == 300 || type == 447 || type == 610);
-    flag6 = (type == 616 || type == 617 || type == 625);
-    flag7 = (type == 361 || type == 445 || type == 687);
-    flag8 = tr_npc_sets_is_town_slime(type);
-    flag9 = flag6 || flag7;
+    c.flag5 = (type == 300 || type == 447 || type == 610);
+    c.flag6 = (type == 616 || type == 617 || type == 625);
+    c.flag7 = (type == 361 || type == 445 || type == 687);
+    c.flag8 = tr_npc_sets_is_town_slime(type);
+    c.flag9 = c.flag6 || c.flag7;
     num8 = 200.0f;
     if (tr_npc_sets_danger_detect_range(type) != -1)
         num8 = (float)tr_npc_sets_danger_detect_range(type);
 
-    if (!flag6 && sim->world.net_mode != 1 && !flag3) {
-        rc = tr_npc_ai_007_search_hostiles(sim, npc, num8, &flag13, &flag14,
+    if (!c.flag6 && sim->world.net_mode != 1 && !c.flag3) {
+        rc = tr_npc_ai_007_search_hostiles(sim, npc, num8, &c.flag13, &flag14,
                                            &num11, &num12, &num13);
         if (rc != TR_TICK_OK) return rc;
     }
 
     if (npc->ai[0] == 0.0f) {
-        int keepwalking = 0;
-        int avoid = 0;
-        int flag16 = 1;
-        int32_t tile_x2;
-        int32_t tile_y2;
-        int drowning2;
-
-        if (npc->local_ai[3] > 0.0f)
-            npc->local_ai[3] -= 1.0f;
-
-        if ((flag7 || flag8) && npc->wet)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_007 wet slime/frog walk NPC.cs 40444");
-
-        if (flag && !flag3 && !tr_npc_sets_town_critter(type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_007 rain/night home walk NPC.cs 40451");
-
-        if (flag5)
-            npc->velocity.x *= 0.5f;
-        if (npc->velocity.x > 0.1f)
-            npc->velocity.x -= 0.1f;
-        else if (npc->velocity.x < -0.1f)
-            npc->velocity.x += 0.1f;
-        else
-            npc->velocity.x = 0.0f;
-
+        rc = state_idle(sim, npc, &c);
+    } else if (npc->ai[0] == 1.0f) {
+        rc = state_walk(sim, npc, &c);
+    } else if (npc->ai[0] == 2.0f || npc->ai[0] == 11.0f) {
+        /* NPC.cs 40926-40943. */
         if (sim->world.net_mode != 1) {
-            if (!flag3 && tr_npc_sets_is_town_pet(type) && npc->ai[1] >= 100.0f
-                && npc->ai[1] <= 150.0f)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_007 pet idle anim NPC.cs 40497");
-            if (npc->ai[1] > 0.0f)
-                npc->ai[1] -= 1.0f;
-            tile_x2 = tr_f32_to_i32(
-                (npc->position.x + (float)(npc->width / 2)
-                 + (float)(15 * npc->direction)) / 16.0f);
-            tile_y2 = tr_f32_to_i32(
-                (npc->position.y + (float)npc->height - 16.0f) / 16.0f);
-            drowning2 = npc->wet && !flag9;
-            rc = get_walk_prediction(sim, npc, num6, floor_x, flag9, drowning2,
-                                     tile_x2, tile_y2, &keepwalking, &avoid);
-            if (rc != TR_TICK_OK) return rc;
-            if (npc->wet && !flag9)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_007 drown walk NPC.cs 40508");
-            if (avoid)
-                flag16 = 0;
-            if (npc->ai[1] <= 0.0f) {
-                if (flag16 && !avoid) {
-                    npc->ai[0] = 1.0f;
-                    npc->ai[1] = 200.0f
-                        + (float)tr_rng_next_max(&sim->main_rand, 300, 40528u);
-                    npc->ai[2] = 0.0f;
-                    if (tr_npc_sets_town_critter(type))
-                        npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand,
-                                                               200, 400, 40531u);
-                    npc->local_ai[3] = 0.0f;
-                    npc->net_update = 1;
-                } else {
-                    npc->direction *= -1;
-                    npc->ai[1] = 60.0f
-                        + (float)tr_rng_next_max(&sim->main_rand, 120, 40538u);
-                    npc->net_update = 1;
-                }
-            }
-        }
-
-        if (sim->world.net_mode != 1
-            && (!flag || in_good_rest(sim, npc, num6, num7, floor_x, floor_y))) {
-            if (num6 < floor_x - 25 || num6 > floor_x + 25) {
-                if (npc->local_ai[3] == 0.0f) {
-                    if (num6 < floor_x - 50 && npc->direction == -1) {
-                        npc->direction = 1;
-                        npc->net_update = 1;
-                    } else if (num6 > floor_x + 50 && npc->direction == 1) {
-                        npc->direction = -1;
-                        npc->net_update = 1;
-                    }
-                }
-            } else if (tr_rng_next_max(&sim->main_rand, 80, 40558u) == 0
-                       && npc->local_ai[3] == 0.0f) {
-                npc->local_ai[3] = 200.0f;
+            npc->local_ai[3] -= 1.0f;
+            if (tr_rng_next_max(&sim->main_rand, 60, 40929u) == 0
+                && npc->local_ai[3] == 0.0f) {
+                npc->local_ai[3] = 60.0f;
                 npc->direction *= -1;
                 npc->net_update = 1;
             }
         }
-    } else if (npc->ai[0] == 3.0f || npc->ai[0] == 4.0f) {
-        /* Talking. NPC.cs 40945-40974. */
-        npc->velocity.x *= 0.8f;
         npc->ai[1] -= 1.0f;
-        if (npc->ai[1] <= 0.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_007 talk expire NPC.cs 40967");
+        npc->velocity.x *= 0.8f;
+        if (npc->ai[1] <= 0.0f) {
+            npc->local_ai[3] = 40.0f;
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = (float)(60 + tr_rng_next_max(&sim->main_rand, 60, 40941u));
+            npc->net_update = 1;
+        }
+        rc = TR_TICK_OK;
+    } else if (npc->ai[0] == 3.0f || npc->ai[0] == 4.0f || npc->ai[0] == 5.0f
+               || npc->ai[0] == 8.0f || npc->ai[0] == 9.0f || npc->ai[0] == 16.0f
+               || npc->ai[0] == 17.0f || npc->ai[0] == 20.0f || npc->ai[0] == 21.0f
+               || npc->ai[0] == 22.0f || npc->ai[0] == 23.0f) {
+        rc = state_pause(sim, npc, &c);
+    } else if (npc->ai[0] == 6.0f || npc->ai[0] == 7.0f || npc->ai[0] == 18.0f
+               || npc->ai[0] == 19.0f) {
+        rc = state_face_player(sim, npc);
     } else if (npc->ai[0] == 10.0f || npc->ai[0] == 12.0f || npc->ai[0] == 13.0f
                || npc->ai[0] == 14.0f || npc->ai[0] == 15.0f) {
-        rc = tr_npc_ai_007_attack_state(sim, npc, num2, flag13, num11, num12,
-                                        num13);
-        if (rc != TR_TICK_OK) return rc;
+        rc = tr_npc_ai_007_attack_state(sim, npc, num2, c.flag13, num11, num12, num13);
+    } else if (npc->ai[0] == 24.0f) {
+        /* NPC.cs 41784-41798. Lighting.AddLight is presentation. */
+        npc->velocity.x *= 0.8f;
+        npc->ai[1] -= 1.0f;
+        npc->local_ai[3] += 1.0f;
+        npc->direction = 1;
+        npc->sprite_direction = 1;
+        if (npc->ai[1] <= 0.0f) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 480.0f;
+            npc->ai[2] = 0.0f;
+            npc->local_ai[1] = 480.0f;
+            npc->net_update = 1;
+        }
+        rc = TR_TICK_OK;
     } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 ai[0]=%g NPC.cs 40565",
-                                (double)npc->ai[0]);
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "unimplemented AI_007 ai[0]=%g NPC.cs 40565",
+                              (double)npc->ai[0]);
     }
-
-    if (flag8 && npc->wet)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 town slime wet NPC.cs 41801");
-    if ((flag6 || flag7) && npc->wet)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 frog/goldfish wet NPC.cs 41816");
-
-    rc = tr_npc_ai_007_social_attack(sim, npc, flag3, flag13, flag14, num,
-                                     num11, num12, num13);
     if (rc != TR_TICK_OK) return rc;
 
-    if (type == 681 || type == 683 || type == 687)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 lighting NPC.cs 42153");
+    if (c.flag8 && npc->wet)
+        return fail_line(sim, "town slime wet", 41801);
+    if ((c.flag6 || c.flag7) && npc->wet)
+        return fail_line(sim, "frog/goldfish wet", 41816);
+
+    rc = tr_npc_ai_007_social_attack(sim, npc, c.flag3, c.flag13, flag14, num,
+                                     num11, num12, num13);
+    if (rc != TR_TICK_OK) return rc;
+    /* Types 681/683/687 only add light. NPC.cs 42153-42168. */
     return TR_TICK_OK;
 }

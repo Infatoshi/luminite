@@ -842,7 +842,10 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    rc = tr_npc_find_frame_town_like(sim, npc, num);
+    if (npc->type >= 0 && tr_npc_sets_town_critter(npc->type))
+        rc = tr_npc_find_frame_critter(sim, npc, num);
+    else
+        rc = tr_npc_find_frame_town_like(sim, npc, num);
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return rc;
