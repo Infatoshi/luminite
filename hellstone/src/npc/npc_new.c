@@ -411,10 +411,13 @@ static void apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         dmg_mul = 0.0f;
         money_mul = 0.0f;
         knock_mul = 0.0f;
-    } else if (dmg_mul == 0.0f && knock_mul == 1.0f) {
-        /* 0x sample with no knock to infer (boss knockBackResist 0).
-         * ScaleStats_UseStrengthMultiplier still zeros knock. NPC.cs 11782. */
+    } else if (dmg_mul == 0.0f) {
+        /* A 0x damage sample is the zeroed GameModeData of the fixture
+         * harness, so money and knock are 0x too (ScaleStats_UseStrength
+         * Multiplier zeros knock, NPC.cs 11782). A sample whose value a
+         * scenario overrode (npc.value) must not revive the money scale. */
         knock_mul = 0.0f;
+        money_mul = 0.0f;
     }
     /* ScaleStats_UseStrengthMultiplier skips lifeMax and value for
      * ProjectileNPC. NPC.cs 11745-11767. Clamp to 6 also skips them.
