@@ -775,6 +775,27 @@ static int32_t npc_to_banner(int32_t id)
     return tr_item_npc_to_banner(id);
 }
 
+float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* Player.ApplyBannerOffenseBuff Player.cs:17248-17256:
+     * TargetDamageMultiplier *= BannerStrength Normal/ExpertDamageDealt. */
+    int32_t banner = npc_to_banner(npc_banner_id(npc));
+    int32_t bitem;
+    uint32_t bits;
+    float eff;
+
+    if (banner <= 0 || banner >= 688 || !sim->world.scene_metrics.npc_banner_buff[banner])
+        return 1.0f;
+    bitem = tr_item_banner_to_item(banner);
+    if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+        return 1.0f;
+    bits = expert_mode(sim)
+        ? tr_item_sets_banner_strength_expert_damage_dealt_bits(bitem)
+        : tr_item_sets_banner_strength_normal_damage_dealt_bits(bitem);
+    memcpy(&eff, &bits, sizeof(eff));
+    return eff;
+}
+
 static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                tr_tick_npc_t *npc, int32_t npc_slot,
                                int32_t damage, float knockback, int32_t direction)
@@ -815,6 +836,8 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (npc->betsys_curse)
         def_flat -= 40.0f;
     dmg += flat_bonus;
+    /* ApplyBannerOffenseBuff Player.cs:17297; GetDamage NPC.TML.Hit.cs:215. */
+    dmg *= tr_player_banner_offense_mul(sim, npc);
     def = def_base + def_flat;
     if (def < 0.0f)
         def = 0.0f;
@@ -842,10 +865,6 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     hit.knockback = kb;
 
-    banner = npc_to_banner(npc_banner_id(npc));
-    if (banner > 0 && banner < 688 && sim->world.scene_metrics.npc_banner_buff[banner])
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyBannerOffenseBuff Player.cs:17297");
     rc = tr_npc_strike_npc_hit(sim, npc_slot, &hit, 0, 0, &dealt);
     if (rc != TR_TICK_OK)
         return rc;
