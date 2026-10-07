@@ -17,6 +17,9 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
+#include "terraria/tables/gore_sizes.h"
+#include "terraria/tile_collision.h"
+#include "terraria/tile_query.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/projectile_defaults.h"
@@ -4009,6 +4012,268 @@ static int gore_update_plain(int32_t type)
     return 1;
 }
 
+
+/* GoreID.Sets.SpecialAI. ID/GoreID.cs 23. */
+static int gore_special_ai(int32_t t)
+{
+    if (t == 860 || t == 892 || t == 893 || (t >= 1014 && t <= 1016))
+        return 1;
+    if (t >= 825 && t <= 827)
+        return 2;
+    if ((t >= 910 && t <= 925) || (t >= 1113 && t <= 1121)
+        || (t >= 1248 && t <= 1255) || t == 1257 || t == 1278
+        || t == 1007 || t == 1008)
+        return 3;
+    if (t >= 1087 && t <= 1090)
+        return 4;
+    if (t >= 1091 && t <= 1093)
+        return 5;
+    if (t >= 1202 && t <= 1204)
+        return 6;
+    if (t == 1225)
+        return 7;
+    return 0;
+}
+
+/* GoreID.Sets.DisappearSpeed / DisappearSpeedAlpha. ID/GoreID.cs 30, 37. */
+static int32_t gore_disappear_speed(int32_t t)
+{
+    if (t == 1007) return 3;
+    if (t == 1008) return 10;
+    if (t >= 1024 && t <= 1026) return 7;
+    return 1;
+}
+
+static int32_t gore_disappear_speed_alpha(int32_t t)
+{
+    if (t == 1007 || t == 1218) return 3;
+    if (t == 1008) return 10;
+    if (t >= 1024 && t <= 1026) return 7;
+    return 1;
+}
+
+/* GoreID.Sets.LiquidDroplet. */
+static int gore_liquid_droplet(int32_t t)
+{
+    return (t >= 706 && t <= 717) || t == 943 || t == 1147
+        || (t >= 1160 && t <= 1162);
+}
+
+static float ck_get_f32(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    return (v && v->kind == TR_CK_KIND_F32) ? v->u.f32 : 0.0f;
+}
+
+static int32_t ck_get_i32(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    return (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
+}
+
+static int ck_get_bool(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    return (v && v->kind == TR_CK_KIND_BOOL) ? (v->b != 0) : 0;
+}
+
+static uint8_t ck_get_u8(tr_ck_value_t *obj, const char *name)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    if (!v) return 0;
+    if (v->kind == TR_CK_KIND_U8) return v->u8v;
+    if (v->kind == TR_CK_KIND_I8) return (uint8_t)v->i8v;
+    return 0;
+}
+
+static void ck_get_vec2(tr_ck_value_t *obj, const char *name, float *x, float *y)
+{
+    tr_ck_value_t *v = ck_obj_field(obj, name);
+    *x = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.x : 0.0f;
+    *y = (v && v->kind == TR_CK_KIND_VEC2) ? v->u.vec2.y : 0.0f;
+}
+
+static int gore_fail(tr_tick_sim_t *sim, const char *what, int32_t type, int32_t line)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented Gore.Update %s type=%d Gore.cs %d",
+                            what, (int)type, (int)line);
+}
+
+/* Gore.Update with gore textures loaded (full mode, oracle strip 0080 gives
+ * TextureAssets.Gore their true sizes). Gore.cs 261-878. ModGore is null
+ * and GoreLoader.SetupUpdateType/TakeDownUpdateType do nothing for vanilla
+ * gores. Lighting.AddLight is presentation. */
+static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
+{
+    int32_t type = ck_get_i32(obj, "type");
+    int sticky = ck_get_bool(obj, "sticky");
+    int32_t alpha = ck_get_i32(obj, "alpha");
+    int32_t time_left = ck_get_i32(obj, "timeLeft");
+    float scale = ck_get_f32(obj, "scale");
+    float rotation = ck_get_f32(obj, "rotation");
+    float px, py, vx, vy;
+    int sa = gore_special_ai(type);
+    int flag = type >= 1024 && type <= 1026;
+    int active = 1;
+
+    ck_get_vec2(obj, "position", &px, &py);
+    ck_get_vec2(obj, "velocity", &vx, &vy);
+
+    if (sticky) {
+        /* DeactivateIfOutsideOfWorld. Gore.cs 245-258. */
+        int32_t tx = tr_f32_to_i32(px) >> 4;
+        int32_t ty = tr_f32_to_i32(py) >> 4;
+        float num;
+        if (!tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x,
+                                  sim->world.max_tiles_y)) {
+            ck_set_bool(obj, "active", 0);
+            return TR_TICK_OK;
+        }
+        num = (float)sqrt((double)(vx * vx + vy * vy));
+        if (num > 32.0f) {
+            float k = 32.0f / num;
+            vx *= k;
+            vy *= k;
+        }
+    }
+    if (sa >= 4)
+        return gore_fail(sim, "SpecialAI cloud/spark", type, 280);
+    if ((type == 1217 || type == 1218) && ck_get_u8(obj, "frameCounter") == 0)
+        return gore_fail(sim, "1217/1218 frame roll", type, 298);
+
+    if (type >= 276 && type <= 282) {
+        vx *= 0.98f;
+        vy *= 0.98f;
+        if (vy < scale)
+            vy += 0.05f;
+        if ((double)vy > 0.1) {
+            if (vx > 0.0f)
+                rotation += 0.01f;
+            else
+                rotation -= 0.01f;
+        }
+    }
+
+    if (type >= 570 && type <= 572) {
+        scale -= 0.001f;
+        if ((double)scale <= 0.01) {
+            scale = 0.01f;
+            time_left = 0;
+        }
+        sticky = 0;
+        rotation = vx * 0.1f;
+    } else if (gore_liquid_droplet(type)) {
+        return gore_fail(sim, "liquid droplet", type, 328);
+    } else if (type == 11 || type == 12 || type == 13 || type == 61 || type == 62
+               || type == 63 || type == 99 || type == 220 || type == 221
+               || type == 222 || (type >= 375 && type <= 377)
+               || (type >= 435 && type <= 437) || (type >= 861 && type <= 862)) {
+        vy *= 0.98f;
+        vx *= 0.98f;
+        scale -= 0.007f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+    } else if (type == 16 || type == 17) {
+        vy *= 0.98f;
+        vx *= 0.98f;
+        scale -= 0.01f;
+        if ((double)scale < 0.1) {
+            scale = 0.1f;
+            alpha = 255;
+        }
+    } else if (type == 1201 || type == 1208) {
+        return gore_fail(sim, "bubble/chum", type, 461);
+    } else if (type == 331) {
+        alpha += 5;
+        vy *= 0.95f;
+        vx *= 0.95f;
+        rotation = vx * 0.1f;
+    } else if (sa == 3) {
+        return gore_fail(sim, "leaf frame", type, 556);
+    } else if (sa != 1 && sa != 2) {
+        if (type >= 907 && type <= 909)
+            return gore_fail(sim, "bubble 907-909", type, 565);
+        else if (type == 1218)
+            return gore_fail(sim, "1218", type, 581);
+        else if (type < 411 || type > 430) {
+            vy += 0.2f;
+            rotation += vx * 0.05f;
+        } else {
+            rotation += vx * 0.1f;
+        }
+    }
+
+    if (type >= 580 && type <= 582) {
+        rotation = 0.0f;
+        vx *= 0.95f;
+    }
+    if (sa == 2)
+        return gore_fail(sim, "SpecialAI 2 smoke", type, 638);
+
+    if (type >= 411 && type <= 430) {
+        return gore_fail(sim, "411-430 balloon", type, 699);
+    } else if (sa != 3 && sa != 1) {
+        if (sticky) {
+            int32_t w = 0;
+            int32_t h = 0;
+            int32_t num36;
+            int32_t ext;
+            tr_vec2_t p2;
+            tr_vec2_t v2;
+            if (!tr_gore_texture_size(type, &w, &h))
+                return gore_fail(sim, "texture missing", type, 799);
+            num36 = w;
+            if (h < num36)
+                num36 = h;
+            if (flag)
+                num36 = 4;
+            num36 = (int32_t)((float)num36 * 0.9f);
+            ext = (int32_t)((float)num36 * scale);
+            p2.x = px;
+            p2.y = py;
+            v2.x = vx;
+            v2.y = vy;
+            v2 = tr_tick_tile_collision(sim, p2, v2, ext, ext, 0, 0, 1);
+            vx = v2.x;
+            vy = v2.y;
+            if (vy == 0.0f) {
+                if (flag)
+                    vx *= 0.94f;
+                else
+                    vx *= 0.97f;
+                if ((double)vx > -0.01 && (double)vx < 0.01)
+                    vx = 0.0f;
+            }
+            if (time_left > 0)
+                time_left -= gore_disappear_speed(type);
+            else
+                alpha += gore_disappear_speed_alpha(type);
+        } else {
+            alpha += 2 * gore_disappear_speed_alpha(type);
+        }
+    }
+
+    if (sa == 1)
+        return gore_fail(sim, "sail", type, 863);
+    px += vx;
+    py += vy;
+    if (alpha >= 255)
+        active = 0;
+
+    ck_set_vec2(obj, "position", px, py);
+    ck_set_vec2(obj, "velocity", vx, vy);
+    ck_set_f32(obj, "rotation", rotation);
+    ck_set_f32(obj, "scale", scale);
+    ck_set_i32(obj, "alpha", alpha);
+    ck_set_i32(obj, "timeLeft", time_left);
+    ck_set_bool(obj, "sticky", sticky);
+    ck_set_bool(obj, "active", active);
+    return TR_TICK_OK;
+}
+
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
 {
     /* Main.DoUpdateInWorld gore loop Main.cs 15354-15370, Gore.Update
@@ -4051,9 +4316,13 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
         v = ck_obj_field(obj, "active");
         if (!v || v->kind != TR_CK_KIND_BOOL || !v->b)
             continue;
-        if (!sim->world.ignore_errors)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Gore.Update without ignoreErrors Gore.cs 799");
+        if (!sim->world.ignore_errors) {
+            /* Full mode: textures carry their sizes, nothing throws. */
+            int rc = gore_update_full(sim, obj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            continue;
+        }
         v = ck_obj_field(obj, "type");
         type = (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
         if (!gore_update_plain(type))
