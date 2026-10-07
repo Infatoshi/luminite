@@ -1258,8 +1258,23 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         if (tr_rng_next_max(&sim->main_rand, 80, 62430u) == 0)
             return UNIMP(sim, 62430, "bartender spawn");
     }
-    if ((w && tile_wall_at(w, num, num2) == 62) || flag11)
-        return UNIMP(sim, 62433, "spider cave spawn table");
+    if ((w && tile_wall_at(w, num, num2) == 62) || flag11) {
+        /* Spider cave. NPC.cs 62433-62444. */
+        int is62 = w && tile_wall_at(w, num, num2) == 62;
+        int flag30 = flag21 && num2 < sim->world.max_tiles_y - 210;
+        if (sim->world.dont_starve_world)
+            flag30 = num2 < sim->world.max_tiles_y - 210;
+        if (is62 && tr_rng_next_max(&sim->main_rand, 8, 62438u) == 0 && !flag7 && flag30
+            && !sim->world.npc_saved_stylist && !any_npcs(sim, 354))
+            rc = spawn_new(sim, num, num2, 354, 0, &slot);
+        else if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 10, 62440u) != 0)
+            rc = spawn_new(sim, num, num2, 163, 0, &slot);
+        else
+            rc = spawn_new(sim, num, num2, 164, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
     if (flag13)
         return UNIMP(sim, 62445, "desert cave spawn table");
     {
