@@ -3568,3 +3568,34 @@ Next: the roughly 130 light calls still dropped (dust types, projectiles,
 NPCs, wings); the 2-day and week runs on 0089; hardmode spawn tables;
 accessories.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 evening: tape confs in the accept sweep, stale tape-e fixtures re-recorded
+
+The tick-accept sweep passed 2,661 of 2,673 confs; its summary hid the 12
+failures because they were all tape-e* names. 11 of them are tape replays
+(a `tape =` key) that tick_accept cannot read. `scripts/accept-sweep.sh
+WORKTREE OUT` now sends those to tick_tape and everything else to
+tick_accept, every job through slot.sh, and lists every failure (full logs
+in OUT.logs). Tetra's `out/cs/statelog-dev/accept-sweep.sh` hands off to it
+when the swept worktree has it.
+
+Replayed on tick_tape, 3 tape confs passed and 8 failed: the e0 and
+e0-dense idle-4096, jump-256 and walk-right-256 at tick 109 (Main.rand draws
+318 expected, 321 actual), the e3 play-1024 pair at tick 904 (339 against
+340). The fixtures were recorded on 2026-09-08 and 09-11. The live oracle,
+on the same input and tape, also draws 321 and 340, and the port replays
+those fresh recordings with no state divergence (jump-256 needs
+`abort_pins = all`, as check.sh sets for runs recorded since strip 0078).
+The 12th failure, tape-e2/spawn-day-slime, is a tick_accept phase conf:
+its first differing collections field is `Main.npc[1].damage`, 0 in the
+fixture against 6 in the port. The 2026-09-07 fixture predates strip 0081
+(zeroed NPC game-mode stats).
+
+All nine were re-recorded on the live oracle as `-v2` copies beside the
+originals (same input, tape, ticks, digest_every, checkpoint_every; the
+spawn fixture from a fresh idle-120-v2 tick-108 checkpoint), and the confs
+point at them, the tape confs with `abort_pins = all`. The originals stay.
+Sweep on lane harness2: 2,673 of 2,673 pass (tick_accept 2,662,
+tick_tape 11). make test passes.
+<!-- /ai -->
