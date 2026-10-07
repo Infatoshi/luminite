@@ -2444,20 +2444,37 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     /* Player.cs:21303. */
     if (p->who_am_i == sim->world.my_player) {
         sim->world.music_box2 = -1;
-        /* SceneMetrics environment buffs. The flags are schema-skipped
-         * auto-properties; derive them from the bound _tileCounts that
-         * biomes.c exports (SceneMetrics.cs:132-360). Frame-dependent
-         * sources fail closed when any such tile is in range. */
+        /* SceneMetrics environment buffs Player.cs:21305-21330. The flags
+         * and candle counts are schema-skipped auto-properties kept by
+         * biomes.c from the last persisted scan; HasSunflower derives from
+         * the bound _tileCounts (SceneMetrics.cs:315-330). */
         {
+            static const int32_t k_env_order[8] = {86, 157, 350, 87, 215, 158, 89, 146};
             const int32_t *tc = sim->world.scene_metrics.tile_counts;
+            tr_scene_env_t env;
+            int on[8];
             int32_t grave;
-            if (tc[49] > 0 || tc[372] > 0 || tc[646] > 0 || tc[215] > 0
-                || tc[405] > 0 || tc[506] > 0 || tc[42] > 0
-                || sim->world.scene_metrics.has_banner)
-                return fail_line(sim, "SceneMetrics candle/campfire/lantern buffs Player.cs:21305");
+            int32_t e;
+
+            tr_scene_env_get(sim, &env);
             grave = tc[85] - tc[27] / 2;
-            if (tc[27] > 0 && !(grave > 16)) {
-                rc = tr_player_add_buff(sim, p, 146, 2, 0);
+            on[0] = env.water_candle > 0;
+            on[1] = env.peace_candle > 0;
+            on[2] = env.shadow_candle > 0;
+            on[3] = env.has_campfire;
+            on[4] = env.has_cat_bast;
+            on[5] = env.has_star_in_bottle;
+            on[6] = env.has_heart_lantern;
+            on[7] = tc[27] > 0 && !(grave > 16);
+            for (e = 0; e < 8; e++) {
+                if (!on[e])
+                    continue;
+                rc = tr_player_add_buff(sim, p, k_env_order[e], 2, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (sim->world.scene_metrics.has_banner) {
+                rc = tr_player_add_buff(sim, p, 147, 2, 0);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
