@@ -3,6 +3,7 @@
  * Unreached enrage, despawn, mech-queen, HitEffect, and laser fire stay
  * fail-closed. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -361,6 +362,10 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                             && npc_at(sim, tr_f32_to_i32(npc->ai[1]))
                             && npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha < 128)) {
             if (npc->alpha != 0) {
+                rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                                 npc->width, npc->height, 128, "NPC.cs 37351");
+                if (rc != TR_TICK_OK)
+                    return rc;
                 rc = dust_dummy_nogravity_nolight(sim);
                 if (rc != TR_TICK_OK)
                     return rc;

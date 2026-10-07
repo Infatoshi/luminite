@@ -7,6 +7,7 @@
  */
 
 #include "terraria/item/item.h"
+#include "terraria/dust_cull.h"
 #include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
@@ -312,6 +313,10 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         it->stack = 0;
     }
     if (it->type == 4143 && it->time_since_item_spawned > 300) {
+        rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                         it->width, it->height, 64, "Item.cs:49495");
+        if (rc != TR_TICK_OK)
+            return rc;
         for (k = 0; k < 20; k++) {
             /* Color.Lerp argument is evaluated before the culled NewDust. */
             (void)tr_rng_next_double(&sim->main_rand, 49495u);
@@ -324,6 +329,10 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         int32_t num = tr_rng_next_range(&sim->main_rand, 18, 24, 49506u);
         float cx = it->position.x + (float)(it->width / 2);
         float cy = it->position.y + (float)(it->height / 2);
+        rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                         it->width, it->height, 64, "Item.cs:49508");
+        if (rc != TR_TICK_OK)
+            return rc;
         slot = dust_dummy(sim);
         if (!slot)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -494,6 +503,10 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
         num7 = (int32_t)((float)num6 * num2);
         npc->extra_value += num7;
         if (sim->world.net_mode == 0) {
+            rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                             0, 0, 64, "NPC.moneyPing Item.cs:49959");
+            if (rc != TR_TICK_OK)
+                return rc;
             rc = money_ping_dummy(sim);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -773,8 +786,11 @@ static int shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
 
     /* Item.ShimmerEffect Item.cs 49263. PlaySound skipped under dedServ.
      * NewDust culls off-screen; dummy slot 6000 still takes scale and color. */
-    (void)cx;
-    (void)cy;
+    {
+        int rc = tr_dust_require_culled_near(sim, cx, cy, 0, 0, 64, "Item.ShimmerEffect Item.cs:49263");
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     slot = dust_dummy(sim);
     if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,

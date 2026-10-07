@@ -8,6 +8,7 @@
  * sits before NewDust and still runs.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/projectile/projectile.h"
@@ -125,6 +126,12 @@ static int style8_dust_type27(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     int num98;
     int rc;
 
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                                proj->width, proj->height, 128, "ai_style_008.c style8_dust_type27");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     /* Projectile.cs 18042-18064. Five dummy writes, then Next(5), optional sixth. */
     for (num98 = 0; num98 < 5; num98++) {
         float num99 = proj->velocity.x / 3.0f * (float)num98;
@@ -182,7 +189,12 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (proj->type == 15) {
-        int rc = style8_dust_type15(sim);
+        int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                             proj->width, proj->height, 128,
+                                             "Projectile.cs 18066");
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = style8_dust_type15(sim);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -263,6 +275,12 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
     int i;
     int rc;
 
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                                proj->width, proj->height, 128, "ai_style_008.c tr_projectile_ai_style_008_kill_visuals");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "aiStyle 8 kill visuals has no sim");
     if (!tr_projectile_style8_supported_type(proj->type)) {
