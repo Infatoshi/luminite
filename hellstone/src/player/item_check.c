@@ -11,6 +11,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -486,7 +487,6 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t max_value;
     int32_t draw;
     tr_tick_vec2_t pos;
-    tr_ck_value_t *slot = NULL;
     int rc;
 
     /* ItemCheck_EmitHeldItemLight Player.cs 41164. Dust.NewDust is
@@ -499,45 +499,76 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
     max_value = 30;
     if (p->item_animation > 0)
         max_value = 7;
-    draw = tr_rng_next_max(&sim->main_rand, max_value, 41221u);
-    if (draw != 0)
-        return TR_TICK_OK;
-    /* Player.cs 41220 / 41238. NewDust Dust.cs 164 off-screen returns 6000
-     * with no extra RNG, then Next(3) and dummy writes still run. */
-    if (p->direction == -1) {
-        pos.x = p->item_location.x - 16.0f;
-        pos.y = p->item_location.y - 14.0f * p->grav_dir;
-    } else {
-        pos.x = p->item_location.x + 6.0f;
-        pos.y = p->item_location.y - 14.0f * p->grav_dir;
-    }
-    if (dust_on_screen(sim, pos))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED EmitHeldItemLight Dust Player.cs:41222");
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (tr_rng_next_max(&sim->main_rand, 3, 41223u) != 0)
-        dust_write_bool(slot, "noGravity", 1);
     {
-        tr_ck_value_t *vel;
-        tr_ck_value_t *dpos;
-
-        vel = ck_obj_field(slot, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity EmitHeldItemLight");
-        vel->u.vec2.x *= 0.3f;
-        vel->u.vec2.y *= 0.3f;
-        vel->u.vec2.y -= 1.5f;
-        /* RotatedRelativePoint identity when fullRotation 0. Player.cs 41229. */
-        dpos = ck_obj_field(slot, "position");
-        if (!dpos || dpos->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].position EmitHeldItemLight");
-        (void)dpos;
+        /* Torch style Player.cs 41169-41210 (BiomeTorchHoldStyle 33242). */
+        static const int32_t k_torch_dust[24] = {
+            6, 59, 60, 61, 62, 63, 64, 65, 75, 135, 158, 169, 156, 234, 66, 242, 293,
+            294, 295, 296, 297, 298, 307, 310
+        };
+        int32_t num2 = it->type;
+        int32_t num = 0;
+        int32_t num3;
+        int32_t ds = 6000;
+        if (p->unlocked_biome_torches && p->builder_acc_status[11] == 0 && num2 == 8)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED BiomeTorchHoldStyle Player.cs:33242");
+        switch (num2) {
+        case 523: num = 8; break;
+        case 974: num = 9; break;
+        case 1245: num = 10; break;
+        case 1333: num = 11; break;
+        case 2274: num = 12; break;
+        case 3004: num = 13; break;
+        case 3045: num = 14; break;
+        case 3114: num = 15; break;
+        case 4383: num = 16; break;
+        case 4384: num = 17; break;
+        case 4385: num = 18; break;
+        case 4386: num = 19; break;
+        case 4387: num = 20; break;
+        case 4388: num = 21; break;
+        case 5293: num = 22; break;
+        case 5353: num = 23; break;
+        default:
+            if (num2 >= 427)
+                num = num2 - 426;
+            break;
+        }
+        if (num < 0)
+            num = 0;
+        if (num > 23)
+            num = 23;
+        num3 = k_torch_dust[num];
+        draw = tr_rng_next_max(&sim->main_rand, max_value, 41221u);
+        if (draw != 0)
+            return TR_TICK_OK;
+        if (p->direction == -1) {
+            pos.x = p->item_location.x - 16.0f;
+            pos.y = p->item_location.y - 14.0f * p->grav_dir;
+        } else {
+            pos.x = p->item_location.x + 6.0f;
+            pos.y = p->item_location.y - 14.0f * p->grav_dir;
+        }
+        if (num3 == 66)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED EmitHeldItemLight disco dust Player.cs:41227");
+        if (p->full_rotation != 0.0f)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED EmitHeldItemLight RotatedRelativePoint Player.cs:41226");
+        rc = tr_npc_dust_new(sim, pos.x, pos.y, 4, 4, num3, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                             1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 41223u) != 0) {
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.5f);
+        return rc;
     }
-    return TR_TICK_OK;
 }
 
 static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
