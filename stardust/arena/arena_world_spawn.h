@@ -154,68 +154,50 @@ TG_HD static int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32_t typ
     return TG_OK;
 }
 
-/* apply_live_scale (ScaleStats with the dump's 0x multipliers inferred from
- * another live NPC, NPC.cs 11690). */
-TG_HD static void tg_apply_live_scale(tg_sim_t *sim, tg_npc_t *npc)
+/* npc_new.c apply_live_scale: NPC.ScaleStats NPC.cs 11690-11733 with the
+ * world's GameModeData, NormalMode for a classic world (every enemy
+ * multiplier 1, GameModeData.cs 9-37); expert and getGoodWorld fail
+ * closed. Net-id variants -65..-11 (but -14, -15) rescale the base row by
+ * `scale` (SetDefaultsFromNetId, NPC.cs 1903-2584). */
+TG_HD static int tg_apply_live_scale(tg_sim_t *sim, tg_npc_t *npc)
 {
-    int32_t i;
-    float dmg_mul = 1.0f;
-    float money_mul = 1.0f;
-    float knock_mul = 1.0f;
-    int found = 0;
     int t = npc->type;
     int flags_t = (t >= 0 && t < 688) ? TG_T(tg_npcdump_flags)[t] : 0;
+    int projectile_npc = t >= 0 && (flags_t & 4);
 
     if (!(t >= 0 && (flags_t & 2))
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly || npc->town_npc))
-        return;
-    for (i = 0; i < sim->npc_count; i++) {
-        tg_npc_t *src = &sim->npcs[i];
-        int32_t dump_dmg;
-        float dump_val;
-        float dump_knock;
-        if (!src->active || src == npc)
-            continue;
-        if (src->type < 0 || src->type >= 688 || !(TG_T(tg_npcdump_flags)[src->type] & 1))
-            continue;
-        dump_dmg = TG_T(tg_npcdump_damage)[src->type];
-        dump_val = TG_T(tg_npcdump_value)[src->type];
-        dump_knock = TG_T(tg_npcdump_knock)[src->type];
-        if (dump_dmg > 0) {
-            dmg_mul = (float)src->damage / (float)dump_dmg;
-            found = 1;
-        }
-        if (dump_val > 0.0f)
-            money_mul = src->value / dump_val;
-        if (dump_knock > 0.0f)
-            knock_mul = src->knock_back_resist / dump_knock;
-        else if (found)
-            knock_mul = dmg_mul;
-        if (found)
-            break;
-    }
-    if (!found) {
-        dmg_mul = 0.0f;
-        money_mul = 0.0f;
-        knock_mul = 0.0f;
-    } else if (dmg_mul == 0.0f && knock_mul == 1.0f) {
-        knock_mul = 0.0f;
-    }
-    if (t >= 0 && (flags_t & 4)) {
-        npc->damage = (int32_t)((float)npc->damage * dmg_mul);
-        npc->def_damage = npc->damage;
+        return TG_OK;
+    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        return TG_UNPORTED(sim, 11706);
+    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14 && npc->net_id != -15
+        && t >= 0 && t < 688 && (flags_t & 1)) {
+        int32_t l0 = (int32_t)((float)TG_T(tg_npcdump_lifemax)[t] * 1.0f);
+        int32_t d0 = (int32_t)((float)TG_T(tg_npcdump_damage)[t] * 1.0f);
+        float v0 = (float)(int32_t)(TG_T(tg_npcdump_value)[t] * 1.0f);
+        if (l0 < 6)
+            l0 = 6;
+        npc->life_max = (int32_t)((float)l0 * npc->scale);
+        npc->damage = (int32_t)((float)d0 * npc->scale);
+        npc->value = (float)(int32_t)(v0 * npc->scale);
+        npc->knock_back_resist *= 1.0f;
         npc->life = npc->life_max;
-        return;
+        npc->def_damage = npc->damage;
+        npc->def_defense = npc->defense;
+        return TG_OK;
     }
-    npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
-    npc->damage = (int32_t)((float)npc->damage * dmg_mul);
-    npc->value = (float)(int32_t)(npc->value * money_mul);
-    npc->knock_back_resist *= knock_mul;
-    if (npc->life_max < 6)
+    if (!projectile_npc) {
+        npc->value = (float)(int32_t)(npc->value * 1.0f);
+        npc->life_max = (int32_t)((float)npc->life_max * 1.0f);
+    }
+    npc->damage = (int32_t)((float)npc->damage * 1.0f);
+    npc->knock_back_resist *= 1.0f;
+    if (!projectile_npc && npc->life_max < 6)
         npc->life_max = 6;
     npc->life = npc->life_max;
     npc->def_damage = npc->damage;
     npc->def_defense = npc->defense;
+    return TG_OK;
 }
 
 /* tr_npc_new (NPC.NewNPC NPC.cs 65240). Slots past TG_NPC_CAP fail with
@@ -255,7 +237,9 @@ TG_HD static int tg_npc_new(tg_sim_t *sim, int32_t x, int32_t y, int32_t type, i
         return rc;
     if (flags & 2)
         return TG_UNPORTED(sim, 65286); /* SpawnFromLastEmptySlot */
-    tg_apply_live_scale(sim, npc);
+    rc = tg_apply_live_scale(sim, npc);
+    if (rc)
+        return rc;
     npc->who_am_i = slot;
     if (flags & 1)
         return TG_UNPORTED(sim, 65313); /* GiveTownUniqueData */
@@ -294,11 +278,23 @@ TG_HD static int tg_npc_set_defaults_keep_place(tg_sim_t *sim, tg_npc_t *npc, in
     int rc = tg_apply_set_defaults(sim, npc, type, &flags);
     if (rc)
         return rc;
-    tg_apply_live_scale(sim, npc);
-    /* SetDefaults_ForNetId recenters from the pre-scale hitbox. NPC.cs 11405. */
+    rc = tg_apply_live_scale(sim, npc);
+    if (rc)
+        return rc;
+    /* SetDefaults_ForNetId passes sizeScaleOverride, which recenters from
+     * the base type's own hitbox (width * scale after the base SetDefaults
+     * reset). NPC.cs 11405-11417 (npc_new.c keep_place). */
     if (type < 0) {
-        npc->position.x = px + (float)(old_w / 2) - (float)(npc->width / 2);
-        npc->position.y = py + (float)old_h - (float)npc->height;
+        int32_t base = npc->type;
+        int32_t bw = old_w;
+        int32_t bh = old_h;
+        if (base >= 0 && base < 688 && (TG_T(tg_npcdump_flags)[base] & 1)) {
+            float bs = TG_T(tg_npcdump_scale)[base];
+            bw = (int32_t)((float)TG_T(tg_npcdump_width)[base] * bs);
+            bh = (int32_t)((float)TG_T(tg_npcdump_height)[base] * bs);
+        }
+        npc->position.x = px + (float)(bw / 2) - (float)(npc->width / 2);
+        npc->position.y = py + (float)bh - (float)npc->height;
     } else {
         npc->position.x = px;
         npc->position.y = py;

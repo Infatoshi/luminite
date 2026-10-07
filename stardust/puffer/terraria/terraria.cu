@@ -270,9 +270,29 @@ static float tg_kw(Dict* kwargs, const char* key, float dflt)
     return it ? (float)it->value : dflt;
 }
 
+/* Version 2 blobs end with the item def rows (parity.c export_blob):
+ * int32 count, int32 pad, int16 index[TG_ITEM_TYPES], tg_item_def_t
+ * rows[count]. Binds ck's pointers into base (host or device copy of the
+ * blob) and returns the offset past the section. */
+static size_t tg_blob_item_section(int32_t version, const unsigned char* host, unsigned char* base,
+                                   size_t off, tg_ck_t* ck)
+{
+    int32_t cnt;
+    if (version < 2)
+        return off;
+    memcpy(&cnt, host + off, sizeof(cnt));
+    off += 8;
+    ck->item_def_index = (const int16_t*)(base + off);
+    off += (size_t)TG_ITEM_TYPES * sizeof(int16_t);
+    ck->item_defs = (const tg_item_def_t*)(base + off);
+    off += (size_t)cnt * sizeof(tg_item_def_t);
+    return off;
+}
+
 /* Blob from `parity --export`: int32 header[8] (magic, version,
  * sizeof(tg_sim_t), width, height), tg_sim_t, shared tables, then the tile
- * arrays tile_type, wall_type, liquid, state. */
+ * arrays tile_type, wall_type, liquid, state, then (version 2) the item
+ * def rows. */
 static void tg_load_blob(const char* path)
 {
     FILE* f = fopen(path, "rb");
@@ -322,6 +342,7 @@ static void tg_load_blob(const char* path)
         off += n * sizeof(tr_liquid_t);
         host_ck.world.state = (tr_tile_state_t*)(dev + off);
         off += n * sizeof(tr_tile_state_t);
+        off = tg_blob_item_section(hdr[1], buf, dev, off, &host_ck);
         if (off != (size_t)size) {
             fprintf(stderr, "terraria: blob size %ld, layout %zu\n", size, off);
             exit(1);

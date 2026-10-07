@@ -98,6 +98,8 @@ int main(int argc, char** argv)
         ck_host.world.liquid = (tr_liquid_t*)(buf.data() + off);
         off += cells * sizeof(tr_liquid_t);
         ck_host.world.state = (tr_tile_state_t*)(buf.data() + off);
+        off += cells * sizeof(tr_tile_state_t);
+        tg_blob_item_section(hdr[1], buf.data(), buf.data(), off, &ck_host);
         init_host.ck = &ck_host;
     }
     /* Device init from the env loader. */
