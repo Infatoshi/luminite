@@ -18,6 +18,8 @@
 
 int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height, int32_t type);
+int tr_worldgen_pot_break(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
+                          int32_t y2, int32_t style, int32_t type);
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
                                 int32_t origin_y, int crimson);
 int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
@@ -5649,10 +5651,30 @@ static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     if (!flag)
         return TR_WG_OK;
     if (!sim->gen) {
-        /* Outside worldgen a broken pot runs the full KillTile, real
-         * Gore.NewGore and SpawnThingsFromPot. WorldGen.cs 40990-41062. */
-        fprintf(stderr, "UNIMP CheckPot outside worldgen x=%d y=%d\n", (int)i, (int)j);
-        return TR_WG_ERR_UNIMPLEMENTED;
+        /* Outside worldgen: full KillTile on each cell, real Gore.NewGore
+         * and SpawnThingsFromPot. WorldGen.cs 40988-41076 (critters lane). */
+        int prc;
+        sim->destroy_object = true;
+        for (k = num; k < num + 2; k++) {
+            for (l = num2; l < num2 + 2; l++) {
+                size_t id_kl;
+                if (!in_array(w, k, l)) {
+                    sim->destroy_object = false;
+                    return TR_WG_CS_EXCEPTION;
+                }
+                id_kl = tr_tile_id(w, k, l);
+                if ((int32_t)w->tile_type[id_kl] == type && active_at(w, id_kl)) {
+                    prc = tr_worldgen_kill_tile(sim, k, l);
+                    if (prc < 0) {
+                        sim->destroy_object = false;
+                        return prc;
+                    }
+                }
+            }
+        }
+        prc = tr_worldgen_pot_break(sim, i, j, num, num2, num4, type);
+        sim->destroy_object = false;
+        return prc;
     }
     sim->destroy_object = true;
     for (k = num; k < num + 2; k++) {
