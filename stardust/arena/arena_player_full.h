@@ -902,7 +902,48 @@ TG_HD static inline int wu_set_work_i32(tg_sim_t *sim, int idx, int32_t x)
     return 0;
 }
 
+/* The light map (oracle strips 0088/0089, src/tick/light.c): the scan, blur
+ * and present at the lighting counter's phases and the light sources. It
+ * lives in sim->light, which nothing the arena's tick reads except the
+ * dust types 43 and 213/260 colour arms (dust_update.c 576, 615), which
+ * the slim pool does not port (they fail closed at NewDust). Presentation
+ * here: no-ops. */
+TG_HD static inline void tr_light_reset(tg_sim_t *sim) { (void)sim; }
+TG_HD static inline int tr_light_scan(tg_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h)
+{
+    (void)sim; (void)x; (void)y; (void)w; (void)h;
+    return TG_OK;
+}
+TG_HD static inline int tr_light_blur_present(tg_sim_t *sim) { (void)sim; return TG_OK; }
+TG_HD static inline int tr_light_log_scan(tg_sim_t *sim) { (void)sim; return TG_OK; }
+TG_HD static inline int tr_light_log_present(tg_sim_t *sim) { (void)sim; return TG_OK; }
+TG_HD static inline void tr_light_update_global_brightness(tg_sim_t *sim) { (void)sim; }
+
 namespace tgl_client_frame {
+/* client_frame.c sky_colors (strip 0089): SetBackColor and the tile colour
+ * are presentation; Main.atmo (UpdateAtmosphereTransparencyToSkyColor,
+ * Main.cs:54860-54873) gates UpdateWeather's lightning, so it is kept. */
+TG_HD static int sky_colors(tg_sim_t *sim)
+{
+    tg_world_t *g = &sim->world;
+    float num = (float)g->max_tiles_x / 4200.f;
+    num *= num;
+    g->atmo = (float)((double)((g->screen_position.y + (float)(g->screen_height / 2)) / 16.f
+                               - (65.f + 10.f * num))
+                      / (g->world_surface / 5.0));
+    if (g->atmo < 0.f)
+        g->atmo = 0.f;
+    if (g->atmo > 1.f)
+        g->atmo = 1.f;
+    if (g->game_menu || g->net_mode == 2)
+        g->atmo = 1.f;
+    return TG_OK;
+}
+
+/* client_frame.c animate_colors (Main.cs:14751-14753): cursor, tile glow
+ * and disco colours, presentation. */
+TG_HD static inline void animate_colors(tg_sim_t *sim) { (void)sim; }
+
 /* Main.cs:14756-14758 tile and wall animation: Main.tileFrame /
  * wallFrame on the animation stream, presentation for the arena. */
 TG_HD static inline void animate_walls(tg_world_t *w) { (void)w; }
@@ -954,6 +995,22 @@ TG_HD static int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p);
 TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type);
 TG_HD static int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
 TG_HD static int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
+/* Player.QuickGrapple Player.cs:4398 (player_update_full.c quick_grapple):
+ * the hook key, which the arena never presses. */
+TG_HD static int quick_grapple(tg_sim_t *sim, tg_player_t *p)
+{
+    (void)p;
+    return TG_UNPORTED(sim, 4398);
+}
+}
+
+/* Player.ClearGrapplingBlacklist Player.cs:4342 (player_update_full.c):
+ * the HashSet lives in the checkpoint tree (empty here); its count field is
+ * kept. */
+TG_HD static void tr_player_grapple_blacklist_clear(tg_sim_t *sim, tg_player_t *p)
+{
+    (void)sim;
+    p->black_listed_tile_coords_for_grappling = 0;
 }
 
 #include "arena_player_gen.inc"

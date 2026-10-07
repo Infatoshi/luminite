@@ -325,7 +325,7 @@ SIM_LIFT = [
     ("src/tick/client_frame.c",
      ["tr_client_frame_before_tick", "tr_client_frame_after_action", "tr_client_light_tiles",
       "tr_client_reset_wind_counter"],
-     ["animate_walls", "animate_tiles", "animate_weather_vane"],
+     ["animate_walls", "animate_tiles", "animate_weather_vane", "sky_colors", "animate_colors"],
      {"sim->str_n": "TG_STR_N_NONE", "sim->str_len": "tg_str_len_none"}),
     ("src/tick/client_frame_world.c", ["tr_client_frame_world_steps", "tr_client_frame_draw_bg"],
      []),
@@ -336,7 +336,8 @@ SIM_LIFT = [
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
-      "movement_cache_paste_into"]),
+      "movement_cache_paste_into", "quick_grapple", "update_blacklist_for_grappling",
+      "s_bl_items", "grapple_blacklist"]),
 ]
 
 
