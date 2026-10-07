@@ -641,6 +641,25 @@ static int mouse_over_door(tr_tick_player_t *p, const tr_world_t *w, int32_t my_
     return TR_TICK_OK;
 }
 
+/* Player.TileInteractionsMouseOver torch arm. Player.cs:26292. */
+static void mouse_over_torch(tr_tick_player_t *p, const tr_world_t *w, int32_t my_x,
+                             int32_t my_y)
+{
+    static const int32_t k_icon[24] = {
+        8, 0, 0, 0, 0, 0, 0, 0, 523, 974, 1245, 1333,
+        2274, 3004, 3045, 3114, 4383, 4384, 4385, 4386, 4387, 4388, 5293, 5353,
+    };
+    int32_t num15;
+
+    p->no_throw = 2;
+    p->cursor_item_icon_enabled = 1;
+    num15 = (int32_t)tile_frame_y(w, my_x, my_y) / 22;
+    if (num15 >= 0 && num15 < 24 && k_icon[num15] != 0)
+        p->cursor_item_icon_id = k_icon[num15];
+    else
+        p->cursor_item_icon_id = 426 + num15;
+}
+
 static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t my_x, int32_t my_y)
 {
@@ -657,6 +676,10 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     type = tile_type_at(w, my_x, my_y);
     if (type == TR_DOOR_CLOSED || type == TR_DOOR_OPEN)
         return mouse_over_door(p, w, my_x, my_y);
+    if (type == 4) {
+        mouse_over_torch(p, w, my_x, my_y);
+        return TR_TICK_OK;
+    }
     rc = tr_player_chest_mouse_over(sim, p, my_x, my_y);
     if (rc != TR_TICK_OK)
         return rc;
