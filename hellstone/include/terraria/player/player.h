@@ -83,6 +83,9 @@ int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Skipped SceneMetrics environment properties (SceneMetrics.cs:60-70). */
 typedef struct {
+    /* SceneMetrics.EvilTileCount, BloodTileCount, JungleTileCount,
+     * MushroomTileCount after the last export (SetBackColor, strip 0088). */
+    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles;
     int32_t water_candle;
     int32_t peace_candle;
     int32_t shadow_candle;

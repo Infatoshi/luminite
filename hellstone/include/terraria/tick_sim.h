@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "terraria/client_frame.h"
+#include "terraria/light.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 
@@ -156,6 +157,8 @@ typedef struct tr_tick_sim {
     int32_t ambient_wind_updates;
     int32_t ambient_wind_spot_n;
     int32_t ambient_wind_spot[64][2];
+    /* The 0083 client frame's light map (src/tick/light.c). */
+    tr_light_t light;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
