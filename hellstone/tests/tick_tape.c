@@ -54,6 +54,9 @@ typedef struct {
     /* rng_trace = 1 (needs statelog): every Main.rand call with its C#
      * source line site, to <statelog>/rng.zst. */
     int rng_trace;
+    /* rng_trace_gen = 1 (needs statelog): every WorldGen.genRand call, to
+     * <statelog>/rng-gen.zst, same columns (oracle strip patch 0082). */
+    int rng_trace_gen;
     /* abort_pins = all: apply the aimed-tape pins (interact list null,
      * releaseUseItem true) on every abort tape. Oracle runs recorded with
      * strip patch 0078 (out/cs/statelog-dev/oracle.sh) pin all tapes; the
@@ -313,6 +316,12 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strlen(value) >= sizeof(c->statelog_dir))
             return fail_cfg(err, "statelog too long", value);
         memcpy(c->statelog_dir, value, strlen(value) + 1);
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "rng_trace_gen") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "rng_trace_gen must be 0 or 1", value);
+        c->rng_trace_gen = value[0] == '1';
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "rng_trace") == 0) {
@@ -1517,6 +1526,30 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
     return 0;
 }
 
+/* One tick of an RNG call trace: tick, call index, op, args, result
+ * (NextDouble as the double's bits), C# source line. */
+static void dump_rng_calls(FILE *out, int32_t tick, const tr_rng_call_t *calls,
+                           uint64_t count, int overflow)
+{
+    static const char *const ops[7] = {
+        "?", "Next", "Next1", "Next2", "NextDouble", "NextBytes", "Peek"
+    };
+    uint64_t ci;
+    if (count > (uint64_t)TR_TICK_DRAW_CAP)
+        count = (uint64_t)TR_TICK_DRAW_CAP;
+    for (ci = 0; ci < count; ci++) {
+        const tr_rng_call_t *c = &calls[ci];
+        if (c->op == TR_RNG_OP_NEXT_DOUBLE)
+            fprintf(out, "%d\t%" PRIu64 "\tNextDouble\t0\t0\t%016" PRIx64 "\t%u\n",
+                    (int)tick, ci, c->result_bits, c->site);
+        else
+            fprintf(out, "%d\t%" PRIu64 "\t%s\t%d\t%d\t%d\t%u\n", (int)tick, ci,
+                    c->op < 7 ? ops[c->op] : "?", c->arg0, c->arg1, c->result_i32, c->site);
+    }
+    if (overflow)
+        fprintf(out, "%d\toverflow\n", (int)tick);
+}
+
 static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
 {
     static const char *const names[13] = {
@@ -1610,6 +1643,7 @@ int main(int argc, char **argv)
     uint64_t draws_origin = 0;
     tr_tick_statelog_t *slog = NULL;
     FILE *rng_out = NULL;
+    FILE *rng_gen_out = NULL;
     int mismatches = 0;
     char note[9216];
     int32_t slot;
@@ -1844,8 +1878,20 @@ int main(int argc, char **argv)
             sim->main_rand.calls = sim->main_draws;
             sim->main_rand.call_cap = TR_TICK_DRAW_CAP;
         }
-    } else if (cfg.rng_trace) {
-        fprintf(stderr, "rng_trace needs statelog\n");
+        if (cfg.rng_trace_gen) {
+            char cmd[TR_TICK_TAPE_PATH + 64];
+            snprintf(cmd, sizeof(cmd), "zstd -3 -q -f -o '%s/rng-gen.zst'", cfg.statelog_dir);
+            rng_gen_out = popen(cmd, "w");
+            if (!rng_gen_out) {
+                fprintf(stderr, "FAIL rng_trace_gen: could not start zstd\n");
+                goto fail;
+            }
+            sim->gen_rand.verify = 1;
+            sim->gen_rand.calls = sim->gen_draws;
+            sim->gen_rand.call_cap = TR_TICK_DRAW_CAP;
+        }
+    } else if (cfg.rng_trace || cfg.rng_trace_gen) {
+        fprintf(stderr, "rng_trace and rng_trace_gen need statelog\n");
         goto fail;
     }
     if (cfg.bench && cfg.workers > 1) {
@@ -1947,6 +1993,10 @@ worker:
         if (rng_out) {
             sim->main_rand.call_count = 0;
             sim->main_rand.overflow = 0;
+        }
+        if (rng_gen_out) {
+            sim->gen_rand.call_count = 0;
+            sim->gen_rand.overflow = 0;
         }
         if (slog && (t == 0 || !same_action(&actions[t], &actions[t - 1]))) {
             describe_action(&actions[t], note, sizeof(note));
@@ -2065,26 +2115,12 @@ worker:
             }
             mismatches++;
         }
-        if (rng_out) {
-            static const char *const ops[7] = {
-                "?", "Next", "Next1", "Next2", "NextDouble", "NextBytes", "Peek"
-            };
-            uint64_t ci;
-            uint64_t nc = sim->main_rand.call_count;
-            if (nc > (uint64_t)TR_TICK_DRAW_CAP)
-                nc = (uint64_t)TR_TICK_DRAW_CAP;
-            for (ci = 0; ci < nc; ci++) {
-                const tr_rng_call_t *c = &sim->main_draws[ci];
-                if (c->op == TR_RNG_OP_NEXT_DOUBLE)
-                    fprintf(rng_out, "%d\t%" PRIu64 "\tNextDouble\t0\t0\t%016" PRIx64 "\t%u\n",
-                            (int)tick_number, ci, c->result_bits, c->site);
-                else
-                    fprintf(rng_out, "%d\t%" PRIu64 "\t%s\t%d\t%d\t%d\t%u\n", (int)tick_number, ci,
-                            c->op < 7 ? ops[c->op] : "?", c->arg0, c->arg1, c->result_i32, c->site);
-            }
-            if (sim->main_rand.overflow)
-                fprintf(rng_out, "%d\toverflow\n", (int)tick_number);
-        }
+        if (rng_out)
+            dump_rng_calls(rng_out, tick_number, sim->main_draws, sim->main_rand.call_count,
+                           sim->main_rand.overflow);
+        if (rng_gen_out)
+            dump_rng_calls(rng_gen_out, tick_number, sim->gen_draws, sim->gen_rand.call_count,
+                           sim->gen_rand.overflow);
         if (slog && statelog_tick(slog, sim, &ck, &arena, tick_number,
                                   (int64_t)(sim->main_rand.draw_count - draws_origin)) != 0)
             goto fail;
@@ -2257,6 +2293,12 @@ worker:
         goto fail;
     }
     rng_out = NULL;
+    if (rng_gen_out && pclose(rng_gen_out) != 0) {
+        rng_gen_out = NULL;
+        fprintf(stderr, "FAIL rng_trace_gen zstd\n");
+        goto fail;
+    }
+    rng_gen_out = NULL;
     if (slog) {
         snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
                  "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f",
@@ -2390,6 +2432,8 @@ worker:
 fail:
     if (rng_out)
         (void)pclose(rng_out);
+    if (rng_gen_out)
+        (void)pclose(rng_gen_out);
     if (slog) {
         snprintf(note, sizeof(note), "\"ticks_run\": %d,\n  \"mismatches\": %d,\n"
                  "  \"load_ms\": %.3f,\n  \"store_ms\": %.3f,\n  \"prepare_ms\": %.3f,\n"

@@ -372,7 +372,9 @@ static int combat_supported_npc(int32_t type)
         || type == 346 || type == 371 || type == 379 || type == 414
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
-        || combat_lane_verified_npc(type) || combat_lane_pending_npc(type);
+        || combat_lane_verified_npc(type) || combat_lane_pending_npc(type)
+        /* Town critters (critters lane). */
+        || (type >= 0 && tr_npc_sets_town_critter(type));
 }
 
 enum {
@@ -1714,6 +1716,89 @@ static int hfx_zombie_blue_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                     0, 80, 255, 100, 1.0f, &slot);
 }
 
+/* VanillaHitEffect living-dust group death gores. NPC.cs 69738-69845
+ * (critters lane). Gore.NewGore draws Main.rand. */
+static int critter_death_gores(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                               int32_t hit_direction)
+{
+    static const struct { int16_t type; int16_t g[4]; } k_gores[] = {
+        { 67, { 95, 95, 96, 0 } },
+        { 55, { 553, 554, 0, 0 } },
+        { 230, { 553, 554, 0, 0 } },
+        { 615, { 1198, 1199, 1200, 1200 } },
+        { 74, { 100, 0, 0, 0 } },
+        { 297, { 431, 0, 0, 0 } },
+        { 298, { 432, 0, 0, 0 } },
+        { 299, { 433, 0, 0, 0 } },
+        { 538, { 897, 0, 0, 0 } },
+        { 300, { 434, 0, 0, 0 } },
+        { 610, { 1163, 0, 0, 0 } },
+        { 626, { 1197, 0, 0, 0 } },
+        { 102, { 116, 0, 0, 0 } },
+        { 224, { 312, 313, 0, 0 } },
+        { 616, { 1166, 1167, 1168, 1168 } },
+        { 617, { 1169, 1170, 1171, 1171 } },
+        { 625, { 1194, 1195, 1196, 1196 } },
+    };
+    float px = npc->position.x;
+    float py = npc->position.y;
+    float vx = npc->velocity.x;
+    float vy = npc->velocity.y;
+    int32_t t = npc->type;
+    size_t k;
+    int i;
+    int rc;
+
+    if (t == 46 || t == 303 || t == 337 || t == 540) {
+        rc = gore_new(sim, px, py, vx, vy, 76, 1.0f);
+        if (rc != TR_TICK_OK) return rc;
+        rc = gore_new(sim, px, py, vx, vy, 77, 1.0f);
+        if (rc != TR_TICK_OK) return rc;
+        if (t == 303) {
+            for (i = 0; i < 10; i++) {
+                rc = dust_new_npc(sim, npc, 193, (float)(2 * hit_direction), -2.0f,
+                                  0, 0, 0, 0, 0, 1.0f);
+                if (rc != TR_TICK_OK) return rc;
+            }
+        }
+        if (t == 540)
+            return gore_new(sim, px, py, vx, vy, 926, 1.0f);
+        return TR_TICK_OK;
+    }
+    if (t >= 671 && t <= 675) {
+        /* Dragonfly gores: one at position, two at Center +-4. */
+        static const int16_t k_a[5] = { 1277, 1280, 1282, 1284, 1286 };
+        static const int16_t k_b[5] = { 1279, 1281, 1283, 1285, 1287 };
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        rc = gore_new(sim, px, py, vx, vy, k_a[t - 671], 1.0f);
+        if (rc != TR_TICK_OK) return rc;
+        rc = gore_new(sim, cx + 4.0f, cy, vx, vy, k_b[t - 671], 1.0f);
+        if (rc != TR_TICK_OK) return rc;
+        return gore_new(sim, cx + -4.0f, cy, vx, vy, k_b[t - 671], 1.0f);
+    }
+    if (t == 587) {
+        for (i = 0; i < 50; i++) {
+            rc = dust_new_npc(sim, npc, 5, 2.5f * (float)hit_direction, -2.5f,
+                              0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        rc = gore_new(sim, px, py, vx, vy, 1104, 1.0f);
+        if (rc != TR_TICK_OK) return rc;
+        return gore_new(sim, px, py, vx, vy, 1105, 1.0f);
+    }
+    for (k = 0; k < sizeof k_gores / sizeof k_gores[0]; k++) {
+        if (k_gores[k].type != t)
+            continue;
+        for (i = 0; i < 4 && k_gores[k].g[i] != 0; i++) {
+            rc = gore_new(sim, px, py, vx, vy, k_gores[k].g[i], 1.0f);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             int32_t hit_direction, double dmg, int *handled)
 {
@@ -1887,6 +1972,29 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         return TR_TICK_OK;
+    }
+    {
+        int32_t t = npc->type;
+        if ((t >= 442 && t <= 448) || t == 539 || t == 592 || t == 593
+            || t == 601 || t == 605 || t == 627) {
+            /* Gold critter sparkle dust, the only VanillaHitEffect arm these
+             * types reach. NPC.cs 68676-68686 (critters lane). The dust type
+             * roll runs before Dust.NewDust's screen cull. */
+            int n = npc->life > 0 ? 10 : 20;
+            int i;
+            for (i = 0; i < n; i++) {
+                int32_t dt = tr_rng_next_range(&sim->main_rand, 232, 234,
+                                               npc->life > 0 ? 68679u : 68684u);
+                int rc = npc->life > 0
+                    ? dust_new_npc(sim, npc, dt, (float)hit_direction, -1.0f,
+                                   0, 0, 0, 0, 0, 1.0f)
+                    : dust_new_npc(sim, npc, dt, (float)(2 * hit_direction), -2.0f,
+                                   0, 0, 0, 0, 0, 1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
     }
     {
         int handled = 0;
@@ -2082,7 +2190,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            return TR_TICK_OK;
+            return critter_death_gores(sim, npc, hit_direction);
         }
     }
     if (npc->type == 2 || npc->type == 6 || npc->type == 21 || npc->type == 49) {
