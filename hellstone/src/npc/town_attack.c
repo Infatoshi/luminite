@@ -145,12 +145,6 @@ static int32_t i32_abs(int32_t v)
     return v < 0 ? -v : v;
 }
 
-static int i32_sign(int32_t v)
-{
-    if (v > 0) return 1;
-    if (v < 0) return -1;
-    return 0;
-}
 
 static float f32_clamp(float v, float lo, float hi)
 {
@@ -234,17 +228,7 @@ static int16_t tile_frame_y(const tr_world_t *w, int32_t x, int32_t y)
     return w->state[tid(w, x, y)].frame_y;
 }
 
-static uint8_t tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
-{
-    if (!tile_in(w, x, y) || !w->liquid) return 0;
-    return w->liquid[tid(w, x, y)].amount;
-}
 
-static int tile_lava(const tr_world_t *w, int32_t x, int32_t y)
-{
-    if (!tile_in(w, x, y)) return 0;
-    return tr_worldgen_tile_lava(w, tid(w, x, y));
-}
 
 static int tile_half(const tr_world_t *w, int32_t x, int32_t y)
 {
@@ -257,19 +241,6 @@ static int tile_slope(const tr_world_t *w, int32_t x, int32_t y)
     if (!tile_in(w, x, y)) return 0;
     return (int)((w->state[tid(w, x, y)].bits & TR_STATE_SLOPE_MASK)
                  >> TR_STATE_SLOPE_SHIFT);
-}
-
-/* WorldGen.SolidOrSlopedTile. WorldGen.cs 51879-51895. */
-static int solid_or_sloped(const tr_world_t *w, int32_t x, int32_t y)
-{
-    int32_t type;
-    if (!tile_in(w, x, y)) return 0;
-    if (!tile_active(w, x, y)) return 0;
-    type = (int32_t)tile_type_at(w, x, y);
-    if (!tr_worldgen_tbl_solid(type) || tr_worldgen_tbl_solid_top(type))
-        return 0;
-    if (tile_actuated(w, x, y)) return 0;
-    return 1;
 }
 
 /* WorldGen.SolidTile. WorldGen.cs 51917. OOB is false. */
@@ -584,130 +555,17 @@ int tr_npc_plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
     return plot_line(p2x, p2y, p3x, p3y, plot_inner_line, &outer, 1);
 }
 
-/* GetWalkPrediction keepwalking. NPC.cs 42285-42297: blocked by a tile
- * NPCs avoid on the Top-Bottom line, or a standing friendly NPC within
- * 20 px of the hitbox. */
-int tr_npc_walk_prediction_keepwalking(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
-                                       int *keepwalking)
+/* Utils.PlotTileLine(Top, Bottom, width, SearchAvoidedByNPCs). NPC.cs 42285. */
+int tr_npc_ai_007_plot_avoided(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    int32_t hx, hy, hw, hh;
-    int32_t i, n;
-    float cx = npc_center_x(npc);
-
-    *keepwalking = !tr_npc_plot_tile_line_avoided(sim, cx, npc->position.y, cx,
-                                                  npc->position.y + (float)npc->height,
-                                                  (float)npc->width);
-    if (*keepwalking)
-        return TR_TICK_OK;
-    hx = tr_f32_to_i32(npc->position.x) - 20;
-    hy = tr_f32_to_i32(npc->position.y);
-    hw = npc->width + 40;
-    hh = npc->height;
-    n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
-    if (n > 200) n = 200;
-    for (i = 0; i < n; i++) {
-        const tr_tick_npc_t *o = &sim->npcs[i];
-        int32_t ox, oy;
-        if (!o->active || !o->friendly || i == npc->who_am_i || o->velocity.x != 0.0f)
-            continue;
-        ox = tr_f32_to_i32(o->position.x);
-        oy = tr_f32_to_i32(o->position.y);
-        if (ox < hx + hw && hx < ox + o->width && oy < hy + hh && hy < oy + o->height) {
-            *keepwalking = 1;
-            break;
-        }
-    }
-    return TR_TICK_OK;
-}
-
-/* AI_007_TownEntities_GetWalkPrediction. NPC.cs 42279-42341. */
-static int get_walk_prediction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                               int32_t my_tile_x, int32_t home_floor_x,
-                               int can_breath, int drowning,
-                               int32_t tile_x, int32_t tile_y,
-                               int *keepwalking, int *avoid_falling)
-{
-    int near_home;
-    int j;
-    int rc;
-    int num = 0;
-    int lava = 0;
-    int32_t hit_x = 0;
-    int32_t hit_y = 0;
-    const tr_world_t *w = &sim->ck->world;
-
-    *keepwalking = 0;
-    *avoid_falling = 1;
-    near_home = (my_tile_x >= home_floor_x - 35 && my_tile_x <= home_floor_x + 35);
-    if (npc->town_npc && npc->ai[1] < 30.0f) {
-        rc = tr_npc_walk_prediction_keepwalking(sim, npc, keepwalking);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
-    if (!*keepwalking && drowning)
-        *keepwalking = 1;
-    if (*avoid_falling
-        && (tr_npc_sets_town_critter(npc->type)
-            || (!near_home
-                && npc->direction == i32_sign(home_floor_x - my_tile_x))))
-        *avoid_falling = 0;
-    if (!*avoid_falling)
-        return TR_TICK_OK;
-
-    for (j = -1; j <= 4; j++) {
-        int32_t y = tile_y + j;
-        if (tile_liquid(w, tile_x, y) > 0) {
-            num++;
-            if (tile_lava(w, tile_x, y)) {
-                lava = 1;
-                break;
-            }
-        }
-        if (tile_nactive(w, tile_x, y)
-            && tr_worldgen_tbl_solid((int32_t)tile_type_at(w, tile_x, y))) {
-            if (num > 0) {
-                hit_x = tile_x;
-                hit_y = y;
-            }
-            *avoid_falling = 0;
-            break;
-        }
-    }
-    *avoid_falling = *avoid_falling || lava;
-    if ((double)num >= ceil((float)npc->height / 16.0f))
-        *avoid_falling = 1;
-    if (!*avoid_falling && hit_x != 0 && hit_y != 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented GetWalkPrediction DrownCollision NPC.cs 42339");
-    }
-    (void)can_breath;
-    return TR_TICK_OK;
-}
-
-static int home_floor_x(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t *out_x)
-{
-    /* AI_007_FindGoodRestingSpot daytime path. NPC.cs 39808-39828. */
-    int32_t fx;
-    int32_t fy;
-    fx = npc->home_tile_x;
-    fy = npc->home_tile_y;
-    if (fx == -1 || fy == -1) {
-        *out_x = fx;
-        return TR_TICK_OK;
-    }
-    while (!solid_or_sloped(&sim->ck->world, fx, fy)
-           && fy < sim->world.max_tiles_y - 20)
-        fy++;
-    if (!sim->world.day_time)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 night rest for flee NPC.cs 39833");
-    *out_x = fx;
-    return TR_TICK_OK;
+    return tr_npc_plot_tile_line_avoided(sim, npc_center_x(npc), npc->position.y,
+                                  npc_center_x(npc),
+                                  npc->position.y + (float)npc->height,
+                                  (float)npc->width);
 }
 
 int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                                  float num8, int *flag13, int *flag14,
+                                  float num8, int32_t floor_x, int *flag13, int *flag14,
                                   int32_t *num11, int32_t *num12, int32_t *num13)
 {
     int32_t m;
@@ -731,20 +589,6 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     if (n > 200) n = 200;
-
-    /* AI_007 saved-* flags. NPC.cs 40094-40118. Lives here because
-     * ai_style_007.c cannot be edited from this lane. */
-    switch (type) {
-    case 588: sim->world.npc_saved_golfer = 1; break;
-    case 441: sim->world.npc_saved_tax_collector = 1; break;
-    case 107: sim->world.npc_saved_goblin = 1; break;
-    case 108: sim->world.npc_saved_wizard = 1; break;
-    case 124: sim->world.npc_saved_mech = 1; break;
-    case 353: sim->world.npc_saved_stylist = 1; break;
-    case 369: sim->world.npc_saved_angler = 1; break;
-    case 550: sim->world.npc_saved_bartender = 1; break;
-    default: break;
-    }
 
     /* UpdateNPC_CastLights RNG for types this lane reaches. NPC.cs 75295 / 75331.
      * Lighting.AddLight is presentation. The draw lives in npc_update.c for
@@ -850,7 +694,6 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->ai[0] != 1.0f) {
         /* NPC.cs 40402-40426. */
         int32_t num6;
-        int32_t floor_x = 0;
         int32_t tile_x;
         int32_t tile_y;
         int flag6;
@@ -871,10 +714,7 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
              + (float)(15 * npc->direction)) / 16.0f);
         tile_y = tr_f32_to_i32(
             (npc->position.y + (float)npc->height - 16.0f) / 16.0f);
-        rc = home_floor_x(sim, npc, &floor_x);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = get_walk_prediction(sim, npc, num6, floor_x, flag9, drowning,
+        rc = tr_npc_ai_007_walk_prediction(sim, npc, num6, floor_x, flag9, drowning,
                                  tile_x, tile_y, &keepwalking, &avoid_falling);
         if (rc != TR_TICK_OK)
             return rc;
