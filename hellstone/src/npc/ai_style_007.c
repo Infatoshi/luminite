@@ -774,6 +774,32 @@ static void step_up(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int holds_matching)
     }
 }
 
+/* AI_007_TownEntities_TeleportToHome. NPC.cs 42243-42277. */
+static int teleport_to_home(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                            int32_t hx, int32_t hy)
+{
+    static const int32_t k_off[3] = { 0, -1, 1 };
+    int i;
+    for (i = 0; i < 3; i++) {
+        int32_t num2 = hx + k_off[i];
+        int solid = 0;
+        if (npc->type != 37) {
+            int rc = solid_tiles(sim, num2 - 1, num2 + 1, hy - 3, hy - 1, &solid);
+            if (rc != TR_TICK_OK) return rc;
+        }
+        if (npc->type == 37 || !solid) {
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->position.x = (float)(num2 * 16 + 8 - npc->width / 2);
+            npc->position.y = (float)(hy * 16 - npc->height) - 0.1f;
+            npc->net_update = 1;
+            try_forcing_sitting(sim, npc, hx, hy);
+            return TR_TICK_OK;
+        }
+    }
+    return fail_line(sim, "QuickFindHome", 42275);
+}
+
 typedef struct {
     int flag;   /* rain / night / eclipse / slime rain */
     int flag3;  /* a player talks to this NPC */
@@ -1513,8 +1539,51 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int dungeon = (tt < 699 && sim->world.tile_dungeon[tt]) ? 1 : 0;
         if (!npc->homeless && sim->world.net_mode != 1 && npc->town_npc
             && (c.flag || (type == 37 && dungeon))
-            && !in_good_rest(sim, npc, c.num6, c.num7, c.floor_x, c.floor_y))
-            return fail_line(sim, "teleport home", 40299);
+            && !in_good_rest(sim, npc, c.num6, c.num7, c.floor_x, c.floor_y)) {
+            /* NPC.cs 40300-40318: teleport home only when no player is
+             * within a screen plus safe range of the NPC or of its floor. */
+            int flag4 = 1;
+            int k;
+            int32_t sw = sim->world.npc_s_width;
+            int32_t sh = sim->world.npc_s_height;
+            int32_t srx = sim->world.npc_safe_range_x;
+            int32_t sry = sim->world.npc_safe_range_y;
+            for (k = 0; k < 2 && flag4; k++) {
+                int32_t rx;
+                int32_t ry;
+                int32_t rw = sw + srx * 2;
+                int32_t rh = sh + sry * 2;
+                int32_t l;
+                int32_t pn2 = player_limit(sim);
+                if (k == 0) {
+                    rx = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)
+                                       - (float)(sw / 2) - (float)srx);
+                    ry = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)
+                                       - (float)(sh / 2) - (float)sry);
+                } else {
+                    rx = c.floor_x * 16 + 8 - sw / 2 - srx;
+                    ry = c.floor_y * 16 + 8 - sh / 2 - sry;
+                }
+                for (l = 0; l < pn2; l++) {
+                    const tr_tick_player_t *pl = &sim->players[l];
+                    int32_t px;
+                    int32_t py;
+                    if (!pl->active)
+                        continue;
+                    px = tr_f32_to_i32(pl->position.x);
+                    py = tr_f32_to_i32(pl->position.y);
+                    if (rx < px + pl->width && px < rx + rw
+                        && ry < py + pl->height && py < ry + rh) {
+                        flag4 = 0;
+                        break;
+                    }
+                }
+            }
+            if (flag4) {
+                rc = teleport_to_home(sim, npc, c.floor_x, c.floor_y);
+                if (rc != TR_TICK_OK) return rc;
+            }
+        }
     }
 
     c.flag5 = (type == 300 || type == 447 || type == 610);
