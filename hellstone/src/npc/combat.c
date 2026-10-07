@@ -3821,6 +3821,57 @@ int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
     return TR_TICK_OK;
 }
 
+int tr_npc_projectile_from_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                               int32_t slot)
+{
+    /* Projectile.NewProjectile with EntitySource_Parent(npc):
+     * ApplyStatsFromSource (Projectile.TML.cs 119-123) and
+     * FindBannerToAssociateTo (Projectile.cs 9381-9388). */
+    tr_tick_projectile_t *proj;
+
+    if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
+        return TR_TICK_OK;
+    proj = &sim->projectiles[slot];
+    proj->original_damage = proj->damage;
+    proj->banner_id_to_respond_to = npc_to_banner(npc_banner_id(npc));
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
+                           float cy)
+{
+    /* dust.position = (dust.position + Center) / 2f. */
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "position");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust position Dust.cs 165");
+    v->u.vec2.x = (v->u.vec2.x + cx) / 2.0f;
+    v->u.vec2.y = (v->u.vec2.y + cy) / 2.0f;
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "velocity");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust velocity Dust.cs 165");
+    v->u.vec2.x += ax;
+    v->u.vec2.y += ay;
+    return TR_TICK_OK;
+}
+
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v)
 {
