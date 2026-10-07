@@ -4163,6 +4163,20 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
     return TR_TICK_OK;
 }
 
+/* Main.dust[slot].scale; 0 when the slot has no object (culled dummy). */
+float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return 0.0f;
+    v = ck_obj_field(obj, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        return v->u.f32;
+    return 0.0f;
+}
+
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
 {
     tr_ck_value_t *obj = dust_array_item(sim, slot);
@@ -4820,6 +4834,21 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
                 return rc;
             continue;
         }
+        v = ck_obj_field(obj, "sticky");
+        if (v && v->kind == TR_CK_KIND_BOOL && !v->b) {
+            /* World lane: a non-sticky gore (falling-star 16/17) reads no
+             * texture until the light at Gore.cs 870-873, which throws
+             * when light > 0 and the slot becomes new Gore(); without
+             * light the update runs as in full mode. */
+            tr_ck_value_t *lv = ck_obj_field(obj, "light");
+            if (!lv || lv->kind != TR_CK_KIND_F32 || !(lv->u.f32 > 0.0f)) {
+                int rc = gore_update_full(sim, obj);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                continue;
+            }
+            goto reset_gore;
+        }
         v = ck_obj_field(obj, "type");
         type = (v && v->kind == TR_CK_KIND_I32) ? v->u.i32 : 0;
         if (gore_update_puff(type)) {
@@ -4849,6 +4878,7 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             ck_set_bool(obj, "active", 0);
             continue;
         }
+    reset_gore:
         /* new Gore(): Gore.cs 16-29, Gore.TML.cs. */
         ck_set_vec2(obj, "position", 0.0f, 0.0f);
         ck_set_vec2(obj, "velocity", 0.0f, 0.0f);

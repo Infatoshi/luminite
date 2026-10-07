@@ -1627,10 +1627,18 @@ static int bash_door(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t tx,
             npc->net_update = 1;
         }
     }
-    if (tile_type_at(w, tx, ty) == 388)
-        /* WorldGen.ShiftTallGate (WorldGen.cs 36746) is world lane code;
-         * the port sits in the npc-combat lane report. */
-        return fail_line(sim, 45616);
+    if (tile_type_at(w, tx, ty) == 388) {
+        /* NPC.cs 45615-45620: WorldGen.ShiftTallGate(closing: false). */
+        int shifted = 0;
+
+        rc = tr_world_shift_tall_gate(sim, tx, ty, 0, 0, &shifted);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!shifted) {
+            npc->ai[3] = (float)num56;
+            npc->net_update = 1;
+        }
+    }
     return TR_TICK_OK;
 }
 

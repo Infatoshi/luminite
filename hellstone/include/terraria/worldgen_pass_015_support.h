@@ -34,11 +34,11 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* The next kill_tile_basic skips its dust loop (the caller ran it). */
+void tr_worldgen_kill_dust_done(void);
 /* KillTile dust loop: KillTile_GetTileDustAmount calls of
  * KillTile_MakeTileDust (WorldGen.cs 46377-46380), only their genRand
  * rolls; Dust.NewDust itself is the caller's. Returns the dust count. */
-int tr_worldgen_kill_tile_dust_count(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
-                                     int fail);
 int tr_worldgen_kill_tile_dust_rolls(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                      int fail);
 /* WorldGen.CheckTileBreakability WorldGen.cs 45040: *out 0 break, 1 fail,
@@ -48,6 +48,13 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
 /* KillTile with DropBait/DropItems when !gen. Defaults to noItem during
  * worldgen. Tick overrides this so TileFrame vine breaks match 46522. */
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* CheckSign break side effects (WorldGen.cs 29476-29512). */
+int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t sign_x,
+                            int32_t sign_y, int32_t type, int32_t style);
+/* KillTile_MakeTileDust (WorldGen.cs 49144) outside worldgen; returns 0
+ * when handled, 1 to fall back to the genRand-only roll, <0 on error. */
+int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
+                          int32_t frame_x, int32_t frame_y, int32_t liquid);
 /* WorldGen.DropDoorItem WorldGen.cs 51118 (no-op unless a tick is attached). */
 int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                int32_t door_style);
@@ -56,6 +63,10 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
 int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                     int32_t type, int32_t num, int32_t num2,
                                     int32_t width, int32_t height);
+/* Item.NewItem(source, x, y, w, h, type, stack) outside worldgen (pixel
+ * coordinates); a no-op during worldgen. The tick supplies the body. */
+int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w,
+                               int32_t h, int32_t type, int32_t stack);
 int tr_worldgen_wavy_caverer(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
                              double wave_strength_scalar, double wave_percent_scalar,
                              int32_t steps, int32_t type);
