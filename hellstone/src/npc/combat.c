@@ -2020,6 +2020,29 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 357 || npc->type == 606) {
+        /* Worm death dust. NPC.cs 69115-69139 (critters lane). The noGravity
+         * roll runs after each (possibly culled) Dust.NewDust. */
+        int32_t dtype = npc->type == 357 ? 200 : 124;
+        int k;
+        /* No other VanillaHitEffect arm takes these types; a living worm
+         * makes no dust. */
+        for (k = 0; k < 6 && npc->life <= 0; k++) {
+            int32_t dslot = TR_DUST_DUMMY;
+            int rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
+                              (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0,
+                              1.0f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+                dust_set_no_gravity(sim, dslot);
+                dust_set_f32(sim, dslot, "scale", 1.2f * npc->scale);
+            } else {
+                dust_set_f32(sim, dslot, "scale", 0.7f * npc->scale);
+            }
+        }
+        return TR_TICK_OK;
+    }
     {
         int32_t t = npc->type;
         if ((t >= 442 && t <= 448) || t == 539 || t == 592 || t == 593

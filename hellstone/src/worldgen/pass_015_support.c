@@ -2510,6 +2510,16 @@ __attribute__((weak)) int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim,
     return tr_worldgen_kill_tile_basic(sim, x, y);
 }
 
+/* Pot gores and SpawnThingsFromPot outside worldgen. The tick build
+ * supplies the strong definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_pot_break(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
+                          int32_t y2, int32_t style, int32_t type)
+{
+    (void)sim; (void)i; (void)j; (void)x2; (void)y2; (void)style; (void)type;
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 /* Item.NewItem from a tile break (Check1xX and friends). Item.NewItem
  * is a no-op while WorldGen.gen; the tick build supplies the strong
  * definition in tick_worldgen.c. */
