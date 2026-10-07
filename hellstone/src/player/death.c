@@ -129,21 +129,16 @@ static const char *const k_generic[TR_DEATH_GENERIC_N] = {
     " was smote",
 };
 
+#include "npc_names.inc"
+
 static const char *npc_type_name(int32_t net_id)
 {
-    /* Lang.GetNPCNameValue for the NPCs the death tapes use. */
-    switch (net_id) {
-    case 1: return "Blue Slime";
-    case 2: return "Demon Eye";
-    case 3: return "Zombie";
-    /* Zombie variants share "Zombie" (Localization en-US NPCs.json 40-115,
-     * 599); critters lane, v2-full-day-54000 tick 42067. */
-    case 132: case 186: case 187: case 188: case 189: case 200: case 590:
-        return "Zombie";
-    case 161: return "Frozen Zombie";
-    case 223: return "Raincoat Zombie";
-    default: return NULL;
-    }
+    /* Lang.GetNPCName Lang.cs:121; LocalizedText.Empty out of range. */
+    if (net_id > 0 && net_id < TR_NPC_NAME_COUNT)
+        return k_npc_name_pos[net_id];
+    if (net_id < 0 && -net_id - 1 < 65)
+        return k_npc_name_neg[-net_id - 1];
+    return "";
 }
 
 static const char *const k_burned[4] = {
@@ -927,10 +922,11 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         sim->death_other_reason_plus1 = 0;
         if (ni < 0 || ni >= sim->npc_count || ni >= TR_TICK_SIM_NPC_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "KillMe ByNPC slot");
+        /* NPC.GetGivenOrTypeNetName Lang.cs:921: town NPC givenName unbound. */
         npc_name = npc_type_name(sim->npcs[ni].net_id);
-        if (!npc_name || sim->npcs[ni].town_npc)
+        if (sim->npcs[ni].town_npc)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillMe NPC name netID %d Lang.cs:955",
+                                    "UNIMPLEMENTED KillMe givenName netID %d Lang.cs:921",
                                     (int)sim->npcs[ni].net_id);
         if (w1)
             death_n = snprintf(death_line, sizeof(death_line), "%.*s%.*s%.*s%s by %s.",
