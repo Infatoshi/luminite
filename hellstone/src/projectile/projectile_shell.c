@@ -488,10 +488,41 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                       1);
         return TR_TICK_OK;
     }
+    if (proj->type == 174) {
+        /* Projectile.cs 10115-10121. */
+        rc = tr_player_add_buff(sim, pl, 46, 1200, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!pl->frozen
+            && tr_rng_next_max(&sim->main_rand, 20, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 47, 90, 1);
+        if (!pl->frozen && (sim->world.override_for_expert_mode
+                            || sim->world.override_for_master_mode))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented StatusPlayer expert freeze Projectile.cs 10119");
+        return TR_TICK_OK;
+    }
+    if (proj->type == 257) {
+        /* Projectile.cs 10123-10127. */
+        rc = tr_player_add_buff(sim, pl, 46, 2700, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!pl->frozen
+            && tr_rng_next_max(&sim->main_rand, 5, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 47, 60, 1);
+        return TR_TICK_OK;
+    }
+    if (proj->type == 176) {
+        /* Projectile.cs 10138-10143. */
+        if (tr_rng_next_max(&sim->main_rand, 4, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 20, 1200, 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, TR_PROJ_STATUS_PLAYER_SITE) == 0)
+            return tr_player_add_buff(sim, pl, 20, 300, 1);
+        return TR_TICK_OK;
+    }
     if (proj->type == 285 || proj->type == 288 || proj->type == 253
         || proj->type == 291 || proj->type == 292 || proj->type == 98
-        || proj->type == 184 || proj->type == 980 || proj->type == 290
-        || proj->type == 174 || proj->type == 257 || proj->type == 176)
+        || proj->type == 184 || proj->type == 980 || proj->type == 290)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
                                 (int)proj->type);

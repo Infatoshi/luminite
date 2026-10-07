@@ -20,6 +20,7 @@
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
+#include "terraria/npc/combat.h"
 #include <math.h>
 #include <string.h>
 
@@ -149,23 +150,22 @@ static int dust_sentinel_sub_vel(tr_tick_sim_t *sim, float dx, float dy,
 }
 
 static int style10_dust_next2(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                              uint32_t site, float sx, float sy, int both)
+                              uint32_t site, int32_t dtype, float speed_y,
+                              int both)
 {
+    int32_t ds = 6000;
     int rc;
 
-    /* Projectile.cs 41244-41311. Next(2) always runs; NewDust is culled. */
+    /* Projectile.cs 41244-41311. Next(2) always runs; Dust.NewDust culls
+     * off-screen to slot 6000, which still takes the velocity write. */
     if (tr_rng_next_max(&sim->main_rand, 2, site) != 0)
         return TR_TICK_OK;
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_010 Dust.NewDust on-screen Projectile.cs %u",
-                                site);
-    }
-    if (both)
-        rc = dust_sentinel_mul_vel(sim, sx, sy, 0);
-    else
-        rc = dust_sentinel_mul_vel(sim, sx, 1.0f, 0);
-    return rc;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                         proj->height, dtype, 0.0f, speed_y, 0, 0, 0, 0, 0, 1.0f,
+                         &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_dust_scale_velocity(sim, ds, 0.4f, both ? 0.4f : 1.0f);
 }
 
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y)
@@ -256,9 +256,9 @@ static int style10_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 41245-41322. Exclusive if/else-if chain. */
     if (t == 31 && proj->ai[0] != 2.0f) {
-        return style10_dust_next2(sim, proj, 41246u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41246u, 32, proj->velocity.y / 2.0f, 0);
     } else if (t == 39) {
-        return style10_dust_next2(sim, proj, 41252u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41252u, 38, proj->velocity.y / 2.0f, 0);
     } else if (t >= 411 && t <= 414) {
         if (tr_rng_next_max(&sim->main_rand, 3, 41258u) != 0)
             return TR_TICK_OK;
@@ -269,30 +269,33 @@ static int style10_ai_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return dust_sentinel_sub_vel(sim, proj->velocity.x * 0.5f,
                                      proj->velocity.y * 0.5f, 1);
     } else if (t == 40) {
-        return style10_dust_next2(sim, proj, 41272u, 0.4f, 0.4f, 1);
+        return style10_dust_next2(sim, proj, 41272u, 36, proj->velocity.y / 2.0f, 1);
     } else if (t == 42 || t == 31) {
-        return style10_dust_next2(sim, proj, 41278u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41278u, 32, 0.0f, 0);
     } else if (t == 56 || t == 65) {
-        return style10_dust_next2(sim, proj, 41284u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41284u, 14, 0.0f, 0);
     } else if (t == 67 || t == 68) {
-        return style10_dust_next2(sim, proj, 41290u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41290u, 51, 0.0f, 0);
     } else if (t == 71) {
-        return style10_dust_next2(sim, proj, 41296u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41296u, 53, 0.0f, 0);
     } else if (t == 179) {
-        return style10_dust_next2(sim, proj, 41302u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41302u, 149, 0.0f, 0);
     } else if (t == 241 || t == 354) {
-        return style10_dust_next2(sim, proj, 41308u, 0.4f, 0.4f, 0);
+        return style10_dust_next2(sim, proj, 41308u, 36, 0.0f, 0);
     } else if (t >= 736 && t <= 738) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_010 dungeon debris Projectile.cs 41313");
     } else if (t != 109) {
         if (tr_rng_next_max(&sim->main_rand, 20, 41320u) != 0)
             return TR_TICK_OK;
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_010 Dust.NewDust on-screen Projectile.cs 41321");
+        {
+            int32_t ds = 6000;
+
+            /* Projectile.cs 41321: no post-write. */
+            return tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                   proj->width, proj->height, 0, 0.0f, 0.0f, 0,
+                                   0, 0, 0, 0, 1.0f, &ds);
         }
-        /* Culled NewDust; no post-write. Projectile.cs 41321. */
     }
     return TR_TICK_OK;
 }
@@ -309,15 +312,23 @@ int tr_projectile_ai_style_010_kill_visuals(tr_tick_sim_t *sim,
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_010 Kill has no sim");
     t = proj->type;
-    if (t == 17) {
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 55249");
+    if (t == 17 || t == 31 || t == 42) {
+        /* Projectile.cs 55246-55258: five dusts (0 for 17, 32 for sand
+         * balls with velocity * 0.6). */
+        for (n = 0; n < 5; n++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, t == 17 ? 0 : 32,
+                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK && t != 17)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_TICK_OK;
     }
-    if (t == 31 || t == 42 || t == 39 || t == 71 || t == 179 || t == 40
-        || t == 109) {
+    if (t == 39 || t == 71 || t == 179 || t == 40 || t == 109) {
         if (dust_on_screen(sim, proj->position)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill Dust.NewDust on-screen Projectile.cs 55255");

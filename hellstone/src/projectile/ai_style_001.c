@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 83, 174, 257, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 174, 176, 257, 508, 572, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -90,6 +90,30 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->alpha -= 50;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+    } else if (proj->type == 176) {
+        /* Projectile.cs 39128-39144 (jungle spike). Culled dust at
+         * oldPosition; lighting is presentation. */
+        if (proj->alpha == 0) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->old_position.x, proj->old_position.y,
+                                     proj->width, proj->height, 22, 0.0f, 0.0f,
+                                     100, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.15f, 0.15f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.8f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -211,8 +235,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
-    if (proj->type == 14 || proj->type == 55 || proj->type == 83
-        || proj->type == 257)
+    if (proj->type == 14 || proj->type == 38 || proj->type == 55
+        || proj->type == 83 || proj->type == 257)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
@@ -274,6 +298,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->ai[0] >= 5.0f)
             proj->velocity.y += 0.15f;
+    } else if (proj->type == 176) {
+        /* Projectile.cs 40818-40822. */
+        if (proj->ai[0] >= 15.0f) {
+            proj->ai[0] = 15.0f;
+            proj->velocity.y += 0.05f;
+        }
     } else if (proj->type == 508) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
