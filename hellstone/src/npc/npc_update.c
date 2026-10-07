@@ -918,6 +918,36 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* Critter case NPC.cs 58329-58371 (bunnies on AI_007). */
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 299: case 538: case 539: case 639: case 640: case 641: case 642:
+    case 643: case 644: case 645:
+        /* Squirrel family NPC.cs 58012-58053. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.5f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[npc->type] - 1)
+                    npc->frame.y = num;
+            }
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 2;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 4;
+        }
+        rc = TR_TICK_OK;
+        break;
     default:
         rc = tr_npc_find_frame_town_like(sim, npc, num);
         break;
