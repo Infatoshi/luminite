@@ -2,6 +2,7 @@
  * Census WorldGen.cs 53139-55280. Unknown tile-type bodies fail closed. */
 
 #include "world_update_priv.h"
+#include "terraria/tile_query.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/tick_worldgen.h"
@@ -78,6 +79,63 @@ static int player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
 int tr_world_player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     return player_los(sim, i, j);
+}
+
+/* WorldGen.TryGrowingAbigailsFlower WorldGen.cs 53970-53989 with
+ * HasValidGroundForAbigailsFlowerBelowSpot and NoNearbyAbigailsFlower. */
+static int try_growing_abigails_flower(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t mx = sim->world.max_tiles_x;
+    int32_t my = sim->world.max_tiles_y;
+    int32_t num = sim->world.dont_starve_world ? 2 : 1;
+    int32_t k;
+
+    if (wu_main(sim, 30, 53972u) != 0)
+        return TR_TICK_OK;
+    for (k = 0; k < num; k++) {
+        int32_t lo_x = i - 10 > 10 ? i - 10 : 10;
+        int32_t hi_x = mx - 10 < i + 10 ? mx - 10 : i + 10;
+        int32_t lo_y = j - 10 > 10 ? j - 10 : 10;
+        int32_t hi_y = my - 10 < j + 10 ? my - 10 : j + 10;
+        int32_t num2 = wu_gen_range(sim, lo_x, hi_x, 53980u);
+        int32_t num3 = wu_gen_range(sim, lo_y, hi_y, 53981u);
+        int ok = 0;
+        if (tr_worldgen_in_world(num2, num3, 2, mx, my) && wu_active(w, num2, num3 + 1)) {
+            uint16_t t = wu_type(w, num2, num3 + 1);
+            if ((t == 70 || t == 633 || tr_tile_sets_conversion_grass((int32_t)t))
+                && wu_solid_allow_bottom(sim, num2, num3 + 1))
+                ok = 1;
+        }
+        if (ok) {
+            /* NoNearbyAbigailsFlower: Utils.Clamp to [10, max - 11]. */
+            int32_t x0 = num2 - 120, x1 = num2 + 120, y0 = num3 - 120, y1 = num3 + 120;
+            int32_t a, b;
+            if (x0 < 10) x0 = 10;
+            if (x0 > mx - 11) x0 = mx - 11;
+            if (x1 < 10) x1 = 10;
+            if (x1 > mx - 11) x1 = mx - 11;
+            if (y0 < 10) y0 = 10;
+            if (y0 > my - 11) y0 = my - 11;
+            if (y1 < 10) y1 = 10;
+            if (y1 > my - 11) y1 = my - 11;
+            for (a = x0; a <= x1 && ok; a++)
+                for (b = y0; b <= y1; b++)
+                    if (wu_active(w, a, b) && wu_type(w, a, b) == 624) {
+                        ok = 0;
+                        break;
+                    }
+        }
+        if (ok) {
+            int placed = 0;
+            int rc = tr_tick_place_tile_result(sim, num2, num3, 624, 1, 0, -1, 0, &placed);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (placed)
+                return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
 }
 
 /* WorldGen.CountNearBlocksTypes WorldGen.cs:51405, one type, cap. */
@@ -1235,9 +1293,10 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         if (!found)
             return WU_UNIMP(sim, 53163, "Plantera bulb KillTile");
     }
-    if (type == 85)
-        return WU_UNIMP(sim, 53170, "TryGrowingAbigailsFlower");
-    if (wu_alch(sim, type)) {
+    if (type == 85) {
+        rc = try_growing_abigails_flower(sim, i, j);
+        if (rc != TR_TICK_OK) return rc;
+    } else if (wu_alch(sim, type)) {
         rc = grow_alch(sim, i, j);
         if (rc != TR_TICK_OK) return rc;
     } else if ((double)j < sim->world.world_surface + 10.0
