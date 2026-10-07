@@ -555,6 +555,75 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 111:
+        /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * ((int32_t)npc->ai[2] - 1);
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 7)
+                    npc->frame.y = num * 7;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)(npc->velocity.x * 1.3f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 7;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 6;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 481:
+        /* VanillaFindFrame Greek Skeleton. NPC.cs 54300-54343. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                int32_t num69 = 0;
+
+                npc->sprite_direction = npc->direction;
+                if (npc->ai[1] < 22.0f)
+                    num69 = -14;
+                else if (npc->ai[1] < 28.0f)
+                    num69 = 3;
+                else if (npc->ai[1] < 34.0f)
+                    num69 = 2;
+                else if (npc->ai[1] < 40.0f)
+                    num69 = 1;
+                npc->frame.y = num * (15 + num69);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = num;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= 15)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 67:
     case 217:
     case 218:
