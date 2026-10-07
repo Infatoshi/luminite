@@ -93,6 +93,58 @@ static int check_water_death(const tr_tick_sim_t *sim, const tr_world_t *w,
     return 0;
 }
 
+static tr_ck_value_t *lbuf_field(tr_ck_value_t *obj, const char *name)
+{
+    int32_t i;
+    if (!obj || obj->kind != TR_CK_KIND_OBJECT) return NULL;
+    for (i = 0; i < obj->n; i++) {
+        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0
+            && obj->u.object.fields[i].kind == TR_CK_KIND_I32)
+            return &obj->u.object.fields[i];
+    }
+    return NULL;
+}
+
+static int wu_lbuf_set_xy(tr_ck_value_t *obj, int32_t x, int32_t y)
+{
+    tr_ck_value_t *fx = lbuf_field(obj, "x");
+    tr_ck_value_t *fy = lbuf_field(obj, "y");
+    if (!fx || !fy) return -1;
+    fx->u.i32 = x;
+    fy->u.i32 = y;
+    return 0;
+}
+
+static int wu_lbuf_get_xy(tr_ck_value_t *obj, int32_t *x, int32_t *y)
+{
+    tr_ck_value_t *fx = lbuf_field(obj, "x");
+    tr_ck_value_t *fy = lbuf_field(obj, "y");
+    if (!fx || !fy) return -1;
+    *x = fx->u.i32;
+    *y = fy->u.i32;
+    return 0;
+}
+
+/* LiquidBuffer.AddBuffer. LiquidBuffer.cs 9-17. */
+static int liquid_add_buffer(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t nb = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER);
+    tr_ck_value_t *obj;
+    if (nb >= 49998 || wu_checking(w, x, y))
+        return TR_TICK_OK;
+    obj = wu_lbuf_obj(sim, nb);
+    if (!obj)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquidBuffer[%d] missing", nb);
+    wu_set_checking(w, x, y, 1);
+    /* LiquidBuffer fields: x, y (alphabetical schema order is checked). */
+    if (wu_lbuf_set_xy(obj, x, y) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.liquidBuffer layout");
+    if (wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, nb + 1) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "numLiquidBuffer store");
+    return TR_TICK_OK;
+}
+
 int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;
@@ -112,9 +164,8 @@ int tr_liquid_add_water(tr_tick_sim_t *sim, int32_t x, int32_t y)
         return TR_TICK_OK;
     num = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID);
     cur = wu_work_i32(sim, TR_WU_FLD_CUR_MAX);
-    if (num >= cur - 1) {
-        return WU_UNIMP_LIQ(sim, 915, "LiquidBuffer.AddBuffer");
-    }
+    if (num >= cur - 1)
+        return liquid_add_buffer(sim, x, y);
     wu_set_checking(w, x, y, 1);
     wu_set_skip(w, x, y, 0);
     obj = wu_liq_obj(sim, num);
@@ -352,12 +403,13 @@ int tr_liquid_update(tr_tick_sim_t *sim, int32_t slot)
         wu_set_liq_field(obj, TR_WU_LIQ_KILL, 999);
         return TR_TICK_OK;
     }
+    /* Liquid.cs 339: `liquid` keeps the amount from before evaporation; the
+     * settle test at the end (Liquid.cs 727) compares against it. */
     liquid = wu_liq(w, x, y);
     if (y > wu_underworld_layer(sim) && wu_liq_type(w, x, y) == 0 && liquid > 0) {
         uint8_t b = 2;
         if (liquid < b) b = liquid;
-        liquid = (uint8_t)(liquid - b);
-        wu_set_liq(w, x, y, liquid);
+        wu_set_liq(w, x, y, (uint8_t)(liquid - b));
     }
     if (wu_liq(w, x, y) == 0) {
         wu_set_liq_field(obj, TR_WU_LIQ_KILL, 999);
@@ -874,8 +926,26 @@ int tr_liquid_update_liquid(tr_tick_sim_t *sim)
                 - (wu_work_i32(sim, TR_WU_FLD_CUR_MAX)
                    - wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID));
             if (n8 > nbuf) n8 = nbuf;
-            if (n8 > 0)
-                return WU_UNIMP_LIQ(sim, 875, "UpdateLiquid drain LiquidBuffer n=%d", n8);
+            /* Liquid.cs 874-878: re-queue from the front of the buffer. */
+            for (m = 0; m < n8; m++) {
+                tr_ck_value_t *b0 = wu_lbuf_obj(sim, 0);
+                tr_ck_value_t *bl;
+                int32_t bx, by, nb;
+                if (!b0 || wu_lbuf_get_xy(b0, &bx, &by) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquidBuffer[0]");
+                wu_set_checking(wu_w(sim), bx, by, 0);
+                rc = tr_liquid_add_water(sim, bx, by);
+                if (rc != TR_TICK_OK) return rc;
+                /* LiquidBuffer.DelBuffer(0). LiquidBuffer.cs 19-24. */
+                nb = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER) - 1;
+                wu_set_work_i32(sim, TR_WU_FLD_NUM_LIQUID_BUFFER, nb);
+                bl = wu_lbuf_obj(sim, nb);
+                if (!bl || wu_lbuf_get_xy(bl, &bx, &by) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquidBuffer[%d]", nb);
+                b0 = wu_lbuf_obj(sim, 0);
+                if (wu_lbuf_set_xy(b0, bx, by) != 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "liquidBuffer[0] store");
+            }
         }
         num_liquid = wu_work_i32(sim, TR_WU_FLD_NUM_LIQUID);
         {

@@ -16,6 +16,8 @@
 #include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_rules.h"
 
+int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                int32_t width, int32_t height, int32_t type);
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
                                 int32_t origin_y, int crimson);
 int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
@@ -5282,6 +5284,29 @@ static int check_1xX(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
                 return restore_destroy_object(sim, rc);
         }
     }
+    if (!sim->gen) {
+        /* Item drops. WorldGen.cs 27398-27512 (critters lane). */
+        int32_t drop = 0;
+        if (type == 92)
+            drop = 341;
+        if (type == 453)
+            return restore_destroy_object(sim, TR_WG_ERR_UNIMPLEMENTED);
+        if (type == 93) {
+            static const int32_t k_lamp[43] = {
+                342, 2082, 2083, 2084, 2085, 2086, 2087, 2088, 2089, 2090,
+                2091, 2129, 2130, 2131, 2132, 2133, 2134, 2225, 2533, 2547,
+                2563, 2578, 2643, 2644, 2645, 2646, 2647, 2819, 3135, 3137,
+                3136, 3892, 3942, 3969, 4156, 4177, 4198, 4219, 4308, 4577,
+                5159, 5180, 5201
+            };
+            drop = (num3 >= 0 && num3 < 43) ? k_lamp[num3] : 0;
+        }
+        if (type == 92 || type == 93) {
+            rc = tr_worldgen_tile_break_item(sim, x * 16, j * 16, 32, 32, drop);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
     return restore_destroy_object(sim, TR_WG_OK);
 }
 
@@ -5623,6 +5648,12 @@ static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     }
     if (!flag)
         return TR_WG_OK;
+    if (!sim->gen) {
+        /* Outside worldgen a broken pot runs the full KillTile, real
+         * Gore.NewGore and SpawnThingsFromPot. WorldGen.cs 40990-41062. */
+        fprintf(stderr, "UNIMP CheckPot outside worldgen x=%d y=%d\n", (int)i, (int)j);
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
     sim->destroy_object = true;
     for (k = num; k < num + 2; k++) {
         for (l = num2; l < num2 + 2; l++) {
