@@ -373,117 +373,6 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     return TR_TICK_OK;
 }
 
-static void apply_inferred_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
-{
-    int32_t i;
-    int32_t n;
-    float dmg_mul = 1.0f;
-    float money_mul = 1.0f;
-    float knock_mul = 1.0f;
-    int found = 0;
-
-    /* ScaleStats uses live GameModeData multipliers. NPC.cs 11690. The dump
-     * is 1x classic; tick fixtures currently spawn with 0x enemy life/damage
-     * /money/knock, then clamp lifeMax to 6. Infer from an already-spawned
-     * NPC when one exists (worm segments). Empty-world SpawnNPC has no
-     * sample, so apply the same 0x the fixtures capture.
-     * NeedsExpertScaling (ProjectileNPC plus Moon Lord parts) continues
-     * even when lifeMax <= 5 or damage == 0. NPC.cs 11692, NPCID.cs 5239. */
-    if (!(npc->type >= 0 && tr_npc_sets_needs_expert_scaling(npc->type))
-        && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
-            || npc->town_npc))
-        return;
-    n = sim->npc_count;
-    if (n > TR_TICK_SIM_NPC_CAP)
-        n = TR_TICK_SIM_NPC_CAP;
-    for (i = 0; i < n; i++) {
-        tr_tick_npc_t *src = &sim->npcs[i];
-        int64_t dump_dmg;
-        float dump_val;
-        float dump_knock;
-        if (!src->active || src == npc)
-            continue;
-        /* ScaleStats returns early for friendly and town NPCs (NPC.cs
-         * 11692): their stats carry no multiplier. */
-        if (src->friendly || src->town_npc)
-            continue;
-        if (tr_npc_defaults_index(src->type) < 0)
-            continue;
-        dump_dmg = tr_npc_defaults_damage(src->type);
-        dump_val = tr_npc_defaults_value(src->type);
-        dump_knock = tr_npc_defaults_knockBackResist(src->type);
-        if (dump_dmg > 0) {
-            dmg_mul = (float)src->damage / (float)dump_dmg;
-            found = 1;
-        }
-        if (dump_val > 0.0f)
-            money_mul = src->value / dump_val;
-        if (dump_knock > 0.0f)
-            knock_mul = src->knock_back_resist / dump_knock;
-        else if (found)
-            knock_mul = dmg_mul;
-        if (found)
-            break;
-    }
-    if (!found) {
-        dmg_mul = 0.0f;
-        money_mul = 0.0f;
-        knock_mul = 0.0f;
-    } else if (dmg_mul == 0.0f) {
-        /* A 0x damage sample is the zeroed GameModeData of the fixture
-         * harness, so money and knock are 0x too (ScaleStats_UseStrength
-         * Multiplier zeros knock, NPC.cs 11782). A sample whose value a
-         * scenario overrode (npc.value) must not revive the money scale. */
-        knock_mul = 0.0f;
-        money_mul = 0.0f;
-    }
-    /* ScaleStats_UseStrengthMultiplier skips lifeMax and value for
-     * ProjectileNPC. NPC.cs 11745-11767. Clamp to 6 also skips them.
-     * NPC.cs 11730. ScaleStats_ApplyGameMode does the same for lifeMax
-     * and value (NPC.cs 11863-11866) while still scaling damage. */
-    if (npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type)) {
-        npc->damage = (int32_t)((float)npc->damage * dmg_mul);
-        npc->def_damage = npc->damage;
-        npc->life = npc->life_max;
-        return;
-    }
-    if (npc->net_id >= -65 && npc->net_id <= -11 && npc->net_id != -14
-        && npc->net_id != -15) {
-        /* SetDefaultsFromNetId with flag false (NPC.cs 1903-2584): the base
-         * SetDefaults ran ScaleStats (lifeMax clamped to 6, NPC.cs 11730),
-         * then life = (int)(life * scale) and lifeMax = life with no second
-         * clamp, so a small variant can sit at 5. */
-        int32_t base = npc->type;
-        int32_t l0;
-
-        if (tr_npc_defaults_index(base) >= 0) {
-            l0 = (int32_t)((float)tr_npc_defaults_lifeMax(base) * dmg_mul);
-            if (l0 < 6)
-                l0 = 6;
-            npc->life_max = (int32_t)((float)l0 * npc->scale);
-        } else {
-            npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
-            if (npc->life_max < 6)
-                npc->life_max = 6;
-        }
-        npc->damage = (int32_t)((float)npc->damage * dmg_mul);
-        npc->value = (float)(int32_t)(npc->value * money_mul);
-        npc->knock_back_resist *= knock_mul;
-        npc->life = npc->life_max;
-        npc->def_damage = npc->damage;
-        npc->def_defense = npc->defense;
-        return;
-    }
-    npc->life_max = (int32_t)((float)npc->life_max * dmg_mul);
-    npc->damage = (int32_t)((float)npc->damage * dmg_mul);
-    npc->value = (float)(int32_t)(npc->value * money_mul);
-    npc->knock_back_resist *= knock_mul;
-    if (npc->life_max < 6)
-        npc->life_max = 6;
-    npc->life = npc->life_max;
-    npc->def_damage = npc->damage;
-    npc->def_defense = npc->defense;
-}
 
 typedef struct {
     float life;
@@ -496,57 +385,30 @@ typedef struct {
 
 static int game_mode_read(const tr_tick_sim_t *sim, game_mode_t *gm)
 {
-    /* Main._currentGameModeInfo (GameModeData), world-globals section. */
-    const tr_ck_section_t *sec;
-    const tr_ck_value_t *obj = NULL;
-    int32_t i;
-    int got = 0;
-
-    if (!sim->ck)
-        return 0;
-    sec = &sim->ck->bin_section[0];
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name
-            && strcmp(sec->fields[i].name, "Main._currentGameModeInfo") == 0) {
-            obj = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
-        return 0;
+    /* Main._currentGameModeInfo. The checkpoint schema stores it as an
+     * empty object, so take the world's mode: tick fixtures are classic
+     * worlds (world.game_mode 0), i.e. GameModeData.NormalMode with every
+     * enemy multiplier 1 (GameModeData.cs 9-37; oracle patch 0081 restores
+     * it). Expert comes from _overrideForExpertMode / getGoodWorld. */
     memset(gm, 0, sizeof(*gm));
-    for (i = 0; i < obj->n; i++) {
-        const char *nm = obj->u.object.names[i];
-        const tr_ck_value_t *v = &obj->u.object.fields[i];
-
-        if (!nm)
-            continue;
-        if (v->kind == TR_CK_KIND_F32) {
-            if (strcmp(nm, "EnemyMaxLifeMultiplier") == 0) { gm->life = v->u.f32; got |= 1; }
-            else if (strcmp(nm, "EnemyDamageMultiplier") == 0) { gm->damage = v->u.f32; got |= 2; }
-            else if (strcmp(nm, "EnemyMoneyDropMultiplier") == 0) { gm->money = v->u.f32; got |= 4; }
-            else if (strcmp(nm, "KnockbackToEnemiesMultiplier") == 0) { gm->knock = v->u.f32; got |= 8; }
-        } else if (v->kind == TR_CK_KIND_BOOL) {
-            if (strcmp(nm, "IsExpertMode") == 0) gm->expert = v->b;
-            else if (strcmp(nm, "IsJourneyMode") == 0) gm->journey = v->b;
-        }
-    }
-    return got == 15;
+    gm->life = 1.0f;
+    gm->damage = 1.0f;
+    gm->money = 1.0f;
+    gm->knock = 1.0f;
+    gm->expert = sim->world.override_for_expert_mode ? 1 : 0;
+    return 1;
 }
 
 static int apply_live_scale(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* NPC.ScaleStats NPC.cs 11690-11733 with the checkpoint's live
-     * GameModeData (oracle patch 0081 restores it; older fixtures carry
-     * the zeroed object, which reproduces their 0x stats). Normal,
-     * non-journey only. The defaults table is the raw 1x SetDefaults. */
+    /* NPC.ScaleStats NPC.cs 11690-11733 with the world's GameModeData.
+     * Normal, non-journey only. The defaults table is the raw 1x
+     * SetDefaults. Fixtures recorded before oracle patch 0081 spawned with
+     * 0x multipliers and no longer match natural spawns. */
     game_mode_t gm;
     int projectile_npc = npc->type >= 0 && tr_npc_sets_projectile_npc(npc->type);
 
-    if (!game_mode_read(sim, &gm)) {
-        apply_inferred_scale(sim, npc);
-        return TR_TICK_OK;
-    }
+    (void)game_mode_read(sim, &gm);
     if (!(npc->type >= 0 && tr_npc_sets_needs_expert_scaling(npc->type))
         && (npc->life_max <= 5 || npc->damage == 0 || npc->friendly
             || npc->town_npc))

@@ -21,6 +21,46 @@ static int fail_proj(tr_tick_sim_t *sim, int32_t line)
                             "unimplemented AI_001 projectile spawn NPC.cs %d", line);
 }
 
+static int32_t slime_body_item(tr_tick_sim_t *sim, int ballooned)
+{
+    /* AI_001_Slimes_GenerateItemInsideBody. NPC.cs 46435-46510. Ores come
+     * from ItemID.Sets.OreDropsFromSlime keys in insertion order
+     * (ItemID.TML.cs 199-208). netMode is 0, so 2997 is never picked. */
+    static const int32_t k_balloon[13] = { 4367, 4368, 4369, 4370, 4371, 4612,
+                                           4674, 4343, 4343, 4343, 4344, 4344,
+                                           4344 };
+    static const int32_t k_ore[8] = { 12, 699, 11, 700, 14, 701, 13, 702 };
+    int32_t num = tr_rng_next_max(&sim->main_rand, 4, 46437u);
+
+    if (ballooned)
+        return k_balloon[tr_rng_next_max(&sim->main_rand, 13, 46439u)];
+    switch (num) {
+    case 0:
+        switch (tr_rng_next_max(&sim->main_rand, 7, 46467u)) {
+        case 0: return 290;
+        case 1: return 292;
+        case 2: return 296;
+        case 3: return 2322;
+        default: return 2350;
+        }
+    case 1:
+        switch (tr_rng_next_max(&sim->main_rand, 4, 46482u)) {
+        case 0: return 8;
+        case 1: return 166;
+        case 2: return 965;
+        default: return 58;
+        }
+    case 2:
+        return k_ore[tr_rng_next_max(&sim->main_rand, 8, 46493u)];
+    default:
+        switch (tr_rng_next_max(&sim->main_rand, 3, 46500u)) {
+        case 0: return 71;
+        case 1: return 72;
+        default: return 73;
+        }
+    }
+}
+
 static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* Spiked Ice Slime. NPC.cs 45963-46015 (expertMode arm fails closed). */
@@ -132,12 +172,12 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->ai[1] = 75.0f;
                 npc->net_update = 1;
             } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_001_Slimes_GenerateItemInsideBody NPC.cs 45859");
+                npc->ai[1] = (float)slime_body_item(sim, npc->ai[0] == -999.0f);
+                npc->net_update = 1;
             }
         } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_001_Slimes_GenerateItemInsideBody NPC.cs 45859");
+            npc->ai[1] = (float)slime_body_item(sim, npc->ai[0] == -999.0f);
+            npc->net_update = 1;
         }
     }
 
