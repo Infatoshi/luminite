@@ -180,19 +180,11 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         if (p->quick_grapple_cooldown > 0)
             p->quick_grapple_cooldown--;
 
-        /* TileObject.objectPreview.Reset TileObjectPreviewData.cs:138. */
-        sim->world.tile_object_object_preview.active = 0;
-        sim->world.tile_object_object_preview.coordinates.x = 0;
-        sim->world.tile_object_object_preview.coordinates.y = 0;
-        sim->world.tile_object_object_preview.object_start.x = 0;
-        sim->world.tile_object_object_preview.object_start.y = 0;
-        sim->world.tile_object_object_preview.percent_valid = 0.0f;
-        sim->world.tile_object_object_preview.type = 0;
-        sim->world.tile_object_object_preview.style = 0;
-        sim->world.tile_object_object_preview.alternate = -1;
-        sim->world.tile_object_object_preview.random = -1;
-        sim->world.tile_object_object_preview.size.x = 0;
-        sim->world.tile_object_object_preview.size.y = 0;
+        /* TileObject.objectPreview.Reset Player.cs:20327
+         * (TileObjectPreviewData.cs:138), _data included. */
+        rc = tr_player_object_preview_reset(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
 
         if (sim->world.dd2_event_downed_invasion_t1
             || sim->world.dd2_event_downed_invasion_t2
