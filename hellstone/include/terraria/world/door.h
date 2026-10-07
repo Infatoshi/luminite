@@ -14,6 +14,10 @@ int tr_world_open_door(tr_tick_sim_t *sim, int32_t i, int32_t j,
 int tr_world_close_door(tr_tick_sim_t *sim, int32_t i, int32_t j, int forced,
                         int *closed);
 
+/* WorldGen.ShiftTallGate. WorldGen.cs:36746. *shifted is the oracle bool. */
+int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                             int closing, int forced, int *shifted);
+
 /* Player.LookForTileInteractions. Player.cs:25773. Isolated type-B phase
  * because phase player still aborts in UpdateBiomes (Player.cs:14188). */
 int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot);

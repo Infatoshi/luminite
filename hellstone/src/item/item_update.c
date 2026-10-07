@@ -7,6 +7,7 @@
  */
 
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -355,14 +356,11 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
 
 /* Item.UpdateItem_VisualEffects type 75 (Fallen Star). Item.cs 50373-50381.
  * Lighting is presentation. Every 12 ticks NewDustPerfect: three
- * Main.rand.NextFloat draws, then Dust.NewDust, which culls off-screen
- * (Dust.cs 161-165) and leaves the writes on Main.dust[6000]. */
+ * Main.rand.NextFloat draws, then Dust.NewDust (on-screen dust is live in
+ * client-faithful full mode; off screen the writes land on dust[6000]). */
 static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
     float nf, ang, ex, ey, k, px, py, vy;
-    int32_t pad, rx, ry, rw, rh, dx, dy;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
 
     if (it->time_since_item_spawned % 12 != 0)
         return TR_TICK_OK;
@@ -374,46 +372,21 @@ static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
     px = it->position.x + (float)(it->width / 2) + 0.0f + ex * k;
     py = it->position.y + (float)(it->height / 2) + (float)it->height * 0.2f + ey * k;
     vy = (0.0f - (float)tr_rng_next_double(&sim->main_rand, 50376u)) * 0.3f - 1.5f;
-    if (!sim->world.game_menu && !sim->world.game_paused && !sim->world.world_gen_gen
-        && sim->world.net_mode != 2) {
-        pad = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-        rx = tr_f32_to_i32(sim->world.screen_position.x - (float)pad);
-        ry = tr_f32_to_i32(sim->world.screen_position.y - (float)pad);
-        rw = sim->world.screen_width + pad * 2;
-        rh = sim->world.screen_height + pad * 2;
-        dx = tr_f32_to_i32(px);
-        dy = tr_f32_to_i32(py);
-        if (dx < rx + rw && rx < dx + 10 && dy < ry + rh && ry < dy + 10)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Fallen Star dust on screen Item.cs:50376");
+    /* Dust.NewDustPerfect(pos, 228, vel, 127) Dust.cs 98-105: NewDust
+     * (culls to Main.dust[6000] off screen), then position and velocity;
+     * the caller sets scale, fadeIn, noGravity, noLight (Item.cs 50377-50380). */
+    {
+        int32_t dslot = 6000;
+        int rc = tr_npc_dust_new(sim, px, py, 0, 0, 228, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f,
+                                 &dslot);
+        if (rc != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "position", px, py)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, vy)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "scale", 0.5f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "fadeIn", 1.1f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1)) != TR_TICK_OK) return rc;
+        return tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
     }
-    slot = dust_dummy(sim);
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Item.cs 50376");
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = px;
-        f->u.vec2.y = py;
-    }
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = 0.0f;
-        f->u.vec2.y = vy;
-    }
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 0.5f;
-    f = ck_obj_field(slot, "fadeIn");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 1.1f;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "noLight");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    return TR_TICK_OK;
 }
 
 static int monsters_special(tr_tick_sim_t *sim, int32_t i)

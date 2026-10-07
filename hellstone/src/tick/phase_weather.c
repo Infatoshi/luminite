@@ -164,10 +164,9 @@ int tr_tick_weather_graveyard(tr_tick_sim_t *sim)
 
 int tr_tick_weather_reset_wind_extreme(tr_tick_sim_t *sim)
 {
-    /* Main.ResetWindCounter(true) Main.cs:50971 uses Guid FastRandom.
-     * The weather identity pins both counters after that write. */
-    sim->world.wind_counter = 0;
-    sim->world.extreme_wind_counter = 0;
+    /* Main.ResetWindCounter(true) Main.cs:50971: Guid FastRandom (pinned
+     * to 0 by the weather identity), or the 0083 wind stream. */
+    tr_tick_reset_wind_counter(sim, 1);
     if (tr_rng_next_max(&sim->main_rand, 30, 51118u) < 13) {
         if (tr_rng_next_max(&sim->main_rand, 2, 51119u) == 0) {
             sim->world.wind_speed_target = 0.f;

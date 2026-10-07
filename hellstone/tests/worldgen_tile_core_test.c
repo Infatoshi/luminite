@@ -1192,10 +1192,10 @@ static void test_frame_unsupported_type(void)
     uint8_t rec2[TR_TILE_RECORD_BYTES];
 
     check(setup(&sim, &w, &store) == 0, "unimp frame setup");
-    place(&w, CX, CY, 85);
+    place(&w, CX, CY, 395);
     tr_tile_encode(&w, tid(&w, CX, CY), rec);
     check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 1), TR_WG_ERR_UNIMPLEMENTED,
-              "tombstone frame unsupported");
+              "ambient frame unsupported");
     tr_tile_encode(&w, tid(&w, CX, CY), rec2);
     (void)rec;
     (void)rec2;
@@ -1894,7 +1894,7 @@ static void test_frame_ore_and_fail_closed_neighbor(void)
 
     check(setup(&sim, &w, &store) == 0, "marble+unimp setup");
     place(&w, CX, CY, TR_TILE_CORE_MARBLE);
-    place(&w, CX + 1, CY, 85);
+    place(&w, CX + 1, CY, 395);
     encode_at(&w, CX + 1, CY, rec);
     check_i32(tr_worldgen_tile_frame(&sim, CX, CY, 0), TR_WG_OK,
               "marble reframe skips unimp neighbor");
@@ -1929,7 +1929,7 @@ static void test_tile_frame_neighbors_rng(void)
 
     check(setup(&sim, &w, &store) == 0, "neighbors unimp setup");
     place(&w, CX, CY, TR_TILE_CORE_MARBLE);
-    place(&w, CX + 1, CY, 85);
+    place(&w, CX + 1, CY, 395);
     encode_at(&w, CX + 1, CY, rec);
     check_i32(tr_worldgen_tile_frame_neighbors(&sim, CX, CY),
               TR_WG_ERR_UNIMPLEMENTED, "neighbors unimp fail-closed");
