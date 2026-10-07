@@ -3258,3 +3258,40 @@ refresh per env. The sim step is about 250 ns. The estimated combined loop
 (not measured) is about 2.6M steps/s with static light and 1.7M with
 dynamic light, at 128x96.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06 evening: divergence lanes, oracle harness patch 0080
+
+Integration branch `statelog` now carries:
+- the composed full Player.Update (lane player-full), with ItemCheck and
+  GrabItems inside Player.Update;
+- a check loop about 5x faster (lane flywheel): 9.1 s instead of 44 s for
+  1,024 ticks, with byte-identical logs;
+- the odd-case player tapes, clean on every tick: slopes, half blocks, wall
+  and ceiling jumps, platforms, fall damage, swimming, honey, lava death,
+  ropes, torch placing and auto-opening doors;
+- `tick_tape abort_pins=all`, for oracle runs recorded with 0078 or later.
+
+Every merge re-ran make test, play-abort-1024 and full-walk-256 (no
+divergence). Both 54,000-tick day runs (abort and full) match through tick
+7199, about 1.79M Main.rand calls equal in value, and stop at
+`UNIMPLEMENTED WorldGen.cs:57055` (Old Man in the dungeon, world lane).
+Oracle RNG site labels inside WorldGen.UpdateWorld are off because of JIT
+inlining; `statelog.py rng` now counts these instead of failing.
+
+Strip patch 0080 (lane oracle-harness), installed at 18:05 by swapping
+the bin directory (running recordings kept the old files; the old bin is
+`bin/Release/net8.0.pre0080`):
+- In full mode, gore textures carry their real sizes, read from the XNB
+  headers; all 1,380 match hellstone asset_meta. Leaf gores no longer
+  crash tree chopping.
+- `LuminiteTickClock.Now` pins DateTime.Now to calendar_date for death
+  time, the tombstone text, the DPS meter and checkXMas/checkHalloween.
+- A placeholder Main.BestiaryUI lets right-click reach doors, chests and
+  signs.
+- New scenario key `liquid.fill = water|lava|honey|shimmer|0..3@x0,y0,x1,y1[,amount]`.
+
+full-walk-256 re-recorded on the new binary has the same records, the same
+seven non-identity section digests and no state-log divergence.
+pf-lava-128 was re-recorded (death date).
+<!-- /ai -->

@@ -111,6 +111,13 @@ typedef struct tr_tick_sim {
     /* 1 for player_update = full tapes: Player.Update runs to the end
      * (player_update_full.c), ItemCheck and GrabItems inside it. */
     int player_update_full;
+    /* 1 + PlayerDeathReason.ByOther index for the next Player.KillMe, set
+     * by a Hurt caller with a known source (0 fell, 2 lava). 0 keeps the
+     * original ByOther(8) burned body. Reset after each KillMe. */
+    int32_t death_other_reason_plus1;
+    /* 1 + the NPC slot for a PlayerDeathReason.ByNPC KillMe (DeathSource.NPC
+     * text, no ByOther draw). 0 when the source is not an NPC. */
+    int32_t death_npc_plus1;
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
     int world_proj_id_fp_ready;

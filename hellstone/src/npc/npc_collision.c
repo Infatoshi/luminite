@@ -693,89 +693,83 @@ static void walk_down_slope(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     }
 }
 
+static const tr_tick_player_t *fall_target(const tr_tick_sim_t *sim,
+                                           const tr_tick_npc_t *npc)
+{
+    int32_t ti = npc->target;
+
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        ti = 0;
+    return &sim->players[ti];
+}
+
 static int decide_fall_through(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    int32_t type;
-    int32_t ti;
-    const tr_tick_player_t *pl;
-    /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893.
-     * Type 1 / aiStyle 1 is false. Style 2 demon eyes fall through at
-     * NPC.cs 75796-75798. aiStyle 3 falls through when directionY == 1 at
-     * NPC.cs 75832. */
-    type = npc->type;
+    /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893, in order.
+     * Type 620 at the end overrides everything before it. */
+    int32_t type = npc->type;
+    int32_t as = npc->ai_style;
+    float bottom = npc->position.y + (float)npc->height;
+    int result = 0;
+
     if (type == 2 || type == -43 || type == 190 || type == 191 || type == 192
         || type == 193 || type == 194 || type == 317 || type == 318 || type == 133)
-        return 1;
-    /* Collision_DecideFallThroughPlatforms. NPC.cs 75802. */
-    if (npc->ai_style == 5)
-        return 1;
-    if (npc->ai_style == 3 && npc->direction_y == 1)
-        return 1;
-    /* aiStyle 14 bats fall through platforms. NPC.cs 75823-75824. */
-    if (npc->ai_style == 14)
-        return 1;
-    /* aiStyle 44 flying fish fall through platforms. NPC.cs 75808-75809. */
-    if (npc->ai_style == 44)
-        return 1;
-    /* Golem body falls through when the target is below. NPC.cs 75850. */
-    if (type == 245 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti >= TR_TICK_SIM_PLAYER_CAP)
-            ti = 0;
-        pl = &sim->players[ti];
-        if (pl->position.y > npc->position.y + (float)npc->height)
-            return 1;
+        result = 1;
+    if (as == 10 || as == 5 || as == 40 || as == 44 || type == 467
+        || type == 477 || as == 22 || as == 49 || as == 14 || type == 173)
+        result = 1;
+    if (type == 469 && npc->ai[2] == 1.0f)
+        result = 1;
+    if (as == 3 && npc->direction_y == 1)
+        result = 1;
+    if (type == 210 || type == 211)
+        result = 1;
+    if (type == 50 && npc->target >= 0
+        && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
+    if (type == 657 && npc->target >= 0
+        && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
+    if (as == 26 && npc->target >= 0) {
+        const tr_tick_player_t *pl = fall_target(sim, npc);
+
+        if (pl->position.y + (float)pl->height - npc->velocity.y > bottom)
+            result = 1;
     }
-    /* aiStyle 49 Angry Nimbus falls through platforms. NPC.cs 75820-75821. */
-    if (npc->ai_style == 49)
-        return 1;
-    /* Star Cell / Mini Star Cell / Deadly Sphere. NPC.cs 75811-75812, 75865-75866. */
-    if (type == 467 || type == 405 || type == 406)
-        return 1;
-    /* Mothron falls through platforms. NPC.cs 75814-75815. */
-    if (type == 477)
-        return 1;
-    /* aiStyle 22 hovering fighters fall through platforms. NPC.cs 75817-75818. */
-    if (npc->ai_style == 22)
-        return 1;
-    /* Queen Slime falls through when the target is below. NPC.cs 75841. */
-    if (type == 657 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti >= TR_TICK_SIM_PLAYER_CAP)
-            ti = 0;
-        pl = &sim->players[ti];
-        if (pl->position.y > npc->position.y + (float)npc->height)
-            return 1;
-    }
-    /* aiStyle 26 falls through when the target is below. NPC.cs 75844. */
-    if (npc->ai_style == 26 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti >= TR_TICK_SIM_PLAYER_CAP)
-            ti = 0;
-        pl = &sim->players[ti];
-        if (pl->position.y + (float)pl->height - npc->velocity.y
-            > npc->position.y + (float)npc->height)
-            return 1;
-    }
-    /* aiStyle 87 biome mimics fall through when the target is below. NPC.cs 75862. */
-    if (npc->ai_style == 87 && npc->target >= 0) {
-        ti = npc->target;
-        if (ti < TR_TICK_SIM_PLAYER_CAP) {
-            pl = &sim->players[ti];
-            if (pl->position.y > npc->position.y + (float)npc->height)
-                return 1;
-        }
-    }
-    /* aiStyle 40 wall-crawling spiders fall through platforms. NPC.cs 75805-75806. */
-    if (npc->ai_style == 40)
-        return 1;
-    /* Sand sharks fall through platforms. NPC.cs 75853-75854. */
+    if (type == 247 || type == 248)
+        result = 1;
+    if (type == 245 && npc->target >= 0
+        && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
     if (type >= 542 && type <= 545)
-        return 1;
-    /* aiStyle 107 walkers fall through when directionY == 1. NPC.cs 75856. */
-    if (npc->ai_style == 107 && npc->direction_y == 1)
-        return 1;
-    return 0;
+        result = 1;
+    if (as == 107 && npc->direction_y == 1)
+        result = 1;
+    if (type == 418)
+        result = 1;
+    if (as == 87 && fall_target(sim, npc)->position.y > bottom)
+        result = 1;
+    if (type == 405 || type == 406 || type == 490 || type == 301)
+        result = 1;
+    if (as == 7) {
+        int flag = 0;
+
+        if (npc->town_npc && (!sim->world.day_time || sim->world.invasion_type > 0
+                              || sim->world.eclipse)) {
+            flag = 1;
+        } else {
+            int32_t num2 = tr_f32_to_i32(bottom) / 16;
+
+            if (npc->home_tile_y - num2 > 16)
+                result = 1;
+        }
+        if (flag && (bottom - 8.0f) / 16.0f < (float)(npc->home_tile_y - 1))
+            result = 1;
+    }
+    if (type == 620)
+        result = (npc->target >= 0
+                  && fall_target(sim, npc)->position.y > bottom) ? 1 : 0;
+    return result;
 }
 
 static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,

@@ -3,6 +3,8 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
+
 #include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
@@ -167,13 +169,24 @@ int tr_npc_ai_style_002(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    /* NPC.cs 39740-39746. Next(40) always runs. Dust.NewDust is skipped
-     * under presentation; an actual dust spawn still consumes RNG. */
+    /* NPC.cs 39740-39746. Dust.NewDust screen-culls before any RNG. */
     if ((type == 2 || type == 133 || type == 190 || type == 191 || type == 192
          || type == 193 || type == 194)
         && tr_rng_next_max(&sim->main_rand, 40, 39740u) == 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_002 Dust.NewDust NPC.cs 39742");
+        int32_t dslot = 6000;
+        float px = npc->position.x + npc->net_offset.x;
+        float py = npc->position.y + npc->net_offset.y;
+
+        rc = tr_npc_dust_new(sim, px, py + (float)npc->height * 0.25f,
+                             npc->width,
+                             (int32_t)((float)npc->height * 0.5f), 5,
+                             npc->velocity.x, 2.0f, 0, 0, 0, 0, 0, 1.0f,
+                             &dslot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_dust_scale_velocity(sim, dslot, 0.5f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (npc->wet && type != 170 && type != 171 && type != 172) {

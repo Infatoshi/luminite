@@ -344,8 +344,11 @@ static int drop_item_from_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t x;
     int32_t y;
 
-    x = tr_f32_to_i32(npc->position.x + (float)npc->width / 2.0f);
-    y = tr_f32_to_i32(npc->position.y + (float)npc->height / 2.0f);
+    /* npc.Hitbox is the int rectangle, so the center is (int)X + w / 2f. */
+    x = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.x)
+                      + (float)npc->width / 2.0f);
+    y = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.y)
+                      + (float)npc->height / 2.0f);
     return drop_item_box(sim, npc, x, y, 0, 0, type, stack, -1, NULL);
 }
 
@@ -782,25 +785,16 @@ static int condition_can_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                         const tr_tick_player_t *pl, int32_t rule, int *state);
 
-static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                           const tr_tick_player_t *pl, int32_t rule,
-                           int scale_luck, int *state)
+static int common_drop_params(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                              const tr_tick_player_t *pl, int32_t item,
+                              int32_t num, int32_t den, int32_t amin,
+                              int32_t amax, int scale_luck, int *state)
 {
-    int32_t den;
-    int32_t num;
-    int32_t amin;
-    int32_t amax;
-    int32_t item;
     int32_t roll = 0;
     int32_t stack;
     int rc;
 
     /* CommonDrop.TryDroppingItem CommonDrop.cs 32 / NotScaling 15. */
-    den = tr_npc_drops_rule_chance_denominator(rule);
-    num = tr_npc_drops_rule_chance_numerator(rule);
-    amin = tr_npc_drops_rule_amount_dropped_minimum(rule);
-    amax = tr_npc_drops_rule_amount_dropped_maximum(rule);
-    item = tr_npc_drops_rule_item_id(rule);
     if (den <= 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented CommonDrop denominator CommonDrop.cs 35");
@@ -821,6 +815,18 @@ static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     *state = DROP_FAILED_ROLL;
     return TR_TICK_OK;
+}
+
+static int try_common_drop(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                           const tr_tick_player_t *pl, int32_t rule,
+                           int scale_luck, int *state)
+{
+    return common_drop_params(sim, npc, pl, tr_npc_drops_rule_item_id(rule),
+                              tr_npc_drops_rule_chance_numerator(rule),
+                              tr_npc_drops_rule_chance_denominator(rule),
+                              tr_npc_drops_rule_amount_dropped_minimum(rule),
+                              tr_npc_drops_rule_amount_dropped_maximum(rule),
+                              scale_luck, state);
 }
 
 static int try_one_from_options(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -1362,6 +1368,46 @@ static int resolve_rule(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             cls);
 }
 
+static int drop_items_slime_net_id(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                   const tr_tick_player_t *pl)
+{
+    /* The drop dump has rows 0..687 only. Net ids get their type's rules
+     * (RegisterToNPC propagates, ItemDropDatabase.cs 57-64) except the
+     * slime variants: ItemDropDatabase.cs 1172-1215 removes Gel 1-2 and
+     * Slime Staff 1/10000 from -4 and -6..-9, gives -6..-9 Gel 2-5 and a new
+     * Slime Staff 1/10000 (expert 1/7000), and gives Pinky (-4) Pink Gel
+     * 25-50 then Slime Staff 1/100 (expert 1/70). Row 1 is the globals
+     * followed by Gel 1-2 and the staff. */
+    int n;
+    int i;
+    int rc;
+    int state = DROP_DOESNT_FILL;
+    int expert = expert_mode(sim);
+
+    n = tr_npc_drops_rules_count(1);
+    if (n < 2 || tr_npc_drops_id(1) != 1
+        || tr_npc_drops_rule_item_id(tr_npc_drops_rules_at(1, n - 2)) != 23)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented slime net-id drops ItemDropDatabase.cs 1172");
+    for (i = 0; i < n - 2; i++) {
+        rc = resolve_rule(sim, npc, pl, tr_npc_drops_rules_at(1, i), &state);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->net_id == -4) {
+        rc = common_drop_params(sim, npc, pl, 3111, 1, 1, 25, 50, 1, &state);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return common_drop_params(sim, npc, pl, 1309, 1, expert ? 70 : 100,
+                                  1, 1, 1, &state);
+    }
+    rc = common_drop_params(sim, npc, pl, 23, 1, 1, 2, 5, 1, &state);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return common_drop_params(sim, npc, pl, 1309, 1, expert ? 7000 : 10000,
+                              1, 1, 1, &state);
+}
+
 static int drop_items(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       const tr_tick_player_t *pl)
 {
@@ -1372,6 +1418,8 @@ static int drop_items(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int state = DROP_DOESNT_FILL;
 
     /* NPCLoot_DropItems NPC.cs 60177. GetRulesForNPCID(netID, includeGlobalDrops). */
+    if (npc->net_id == -4 || (npc->net_id >= -9 && npc->net_id <= -6))
+        return drop_items_slime_net_id(sim, npc, pl);
     row = npc->net_id;
     if (row < 0 || row >= TR_NPC_DROPS_COUNT)
         row = npc->type;
@@ -1403,7 +1451,7 @@ static int drop_money(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 
     /* NPCLoot_DropMoney NPC.cs 60712-60814. */
     luck = pl->luck;
-    if ((float)tr_rng_next_double(&sim->main_rand, 60716u) < fabsf(luck))
+    if ((float)tr_rng_next_double(&sim->main_rand, 60717u) < fabsf(luck))
         num2 = 2;
     for (i = 0; i < num2; i++) {
         float num3 = npc->value;

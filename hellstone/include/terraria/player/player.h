@@ -175,6 +175,8 @@ void tr_player_wing_hover_fall_p(tr_tick_player_t *p);
 /* Player.Update after UpdateBiomes for player_update = full
  * (player_update_full.c). */
 int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t slot);
+/* DoorOpeningHelper.Update DoorOpeningHelper.cs:205 (Player.cs:20494). */
+int tr_player_door_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p);
 int tr_tick_player_update_rope(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_dash_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_double_tap(tr_tick_sim_t *sim, int32_t slot);

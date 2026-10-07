@@ -70,8 +70,22 @@ static void init_drown_query(tr_tick_sim_t *sim, tr_collision_query_t *cq)
     cq->tile_solid_top_len = 699;
 }
 
-static int32_t breath_cd_max(const tr_tick_player_t *p)
+static int32_t breath_cd_max(const tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
+    if (sim->player_update_full) {
+        /* Full Player.Update ran ResetEffects this tick, so
+         * breathEffectiveness is StatModifier.Default (Player.cs:15865):
+         * additive 1, plus 1 for the Breathing Reed, times 6 for the
+         * diving helmet, applied to 7 (Player.cs:2687). */
+        float additive = 1.0f;
+        float multiplicative = 1.0f;
+        int32_t sel = p->selected_item;
+        if (sel >= 0 && sel < 59 && p->inventory[sel].type == 186 && p->item_animation == 0)
+            additive += 1.0f;
+        if (p->acc_diving_helm)
+            multiplicative *= 6.0f;
+        return (int32_t)(7.0f * additive * multiplicative);
+    }
     /* Player.breathCDMax Player.cs:2687.
      * breathEffectiveness is schema-skipped. Restore leaves Additive=0 so
      * ApplyTo(7) is 0. Isolated CheckDrowning does not run ResetEffects
@@ -252,7 +266,7 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
         if (drown) {
             p->breath_cd++;
-            cd_max = breath_cd_max(p);
+            cd_max = breath_cd_max(sim, p);
             if (p->breath_cd >= cd_max) {
                 p->breath_cd = 0;
                 p->breath--;

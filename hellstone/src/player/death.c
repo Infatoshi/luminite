@@ -36,6 +36,110 @@ enum {
  * tick fixture. Kind Local. */
 static const int64_t k_calendar_ticks = 639232992000000000LL;
 
+static const char *const k_fell[9] = {
+    " fell to their death.", " didn't bounce.", " invented gravity.",
+    " discovered the meaning of defenestration.", " was freeeee, free-fallin'.",
+    " tried to ice skate uphill.", " thought they could fly.", " left a crater.",
+    " forgot their happy thought."
+};
+
+static const char *const k_lava[5] = {
+    " got melted.", " was incinerated.", " tried to swim in lava.",
+    " likes to play in magma.", " is bad at the Floor Is Lava."
+};
+
+/* DeathTextGeneric in en-US Main.json order (Lang.cs:968,
+ * LanguageManager.cs:377); "{0}" is the player name, "{1}" the world name. */
+static const char *const k_generic[TR_DEATH_GENERIC_N] = {
+    " was slain",
+    " was eviscerated",
+    " was murdered",
+    "'s face was torn off",
+    "'s entrails were ripped out",
+    " was destroyed",
+    "'s skull was crushed",
+    " got massacred",
+    " got impaled",
+    " was torn in half",
+    " was decapitated",
+    " let their arms get torn off",
+    " watched their innards become outards",
+    " was brutally dissected",
+    "'s extremities were detached",
+    "'s body was mangled",
+    "'s vital organs were ruptured",
+    " was turned into a pile of flesh",
+    " was removed from {1}",
+    " got snapped in half",
+    " was cut down the middle",
+    " was chopped up",
+    "'s plea for death was answered",
+    "'s meat was ripped off the bone",
+    "'s flailing about was finally stopped",
+    " had their head removed",
+    "'s bowels were unplugged",
+    "'s journey was ended",
+    " was sent to Ocram's House",
+    " was macerated",
+    " was exsanguinated",
+    " was sent to the bone zone",
+    " was spontaneously lobotomized",
+    " was pressed into a succulent pulp",
+    " was ground into sad meat",
+    "'s bones were shattered",
+    " was turned into monster food",
+    " had their home remodeled",
+    " was voluntold to donate blood",
+    " had their cap peeled back",
+    "'s top knot was carved off",
+    "'s parts were misplaced",
+    " was blended into a zesty sauce",
+    "'s spine was ripped out",
+    "'s living streak was ended",
+    " received a forced amputation",
+    "'s neck was snapped",
+    " was shredded to bits",
+    " succumbed to a fatal injury",
+    " was informed of their expiration date",
+    "'s incompetence was put on display",
+    "'s soul was extractinated",
+    " underwent a merciful euthanasia",
+    " was eaten from the bottom up",
+    " was deboned",
+    " had both kidneys stolen",
+    "'s depravity was ended",
+    "'s disc was herniated",
+    "'s body was donated to science",
+    " had their brain turned to jam",
+    " was turned into long pig",
+    " was sent to the farm",
+    "'s clogs were popped",
+    "'s ticker was stopped",
+    " was whacked in the head",
+    " got rubbed out",
+    " was degloved",
+    " was flayed",
+    " was ganked",
+    " got spanked",
+    " got got",
+    " got murked",
+    " was put in a glass coffin",
+    " was put on the wrong side of the grass",
+    " will quickly be forgotten",
+    " was smote",
+};
+
+static const char *npc_type_name(int32_t net_id)
+{
+    /* Lang.GetNPCNameValue for the NPCs the death tapes use. */
+    switch (net_id) {
+    case 1: return "Blue Slime";
+    case 2: return "Demon Eye";
+    case 3: return "Zombie";
+    default: return NULL;
+    }
+}
+
 static const char *const k_burned[4] = {
     " couldn't put the fire out.",
     " was reduced to charcoal.",
@@ -693,6 +797,7 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
     const char *name;
     char death_line[192];
     int death_n;
+    int32_t generic_i;
 
     rc = require_slot(sim, slot, &p);
     if (rc != TR_TICK_OK)
@@ -789,11 +894,48 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
     /* Language.RandomFromCategory("DeathTextGeneric") Lang.cs:968 /
      * LanguageManager.cs:377. Consumed even for ByOther(8). Then
      * DeathText.Burned_(Next(4)+1) Lang.cs:1005. */
-    (void)tr_rng_next_max(&sim->main_rand, TR_DEATH_GENERIC_N, 377u);
-    burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
+    generic_i = tr_rng_next_max(&sim->main_rand, TR_DEATH_GENERIC_N, 377u);
     name = sim_str(sim, p->name, &name_len);
-    death_n = snprintf(death_line, sizeof(death_line), "%.*s%s",
-                       (int)name_len, name, k_burned[burned]);
+    if (sim->death_npc_plus1 > 0) {
+        /* DeathSource.NPC "{0} by {1}." Lang.cs:973. */
+        int32_t ni = sim->death_npc_plus1 - 1;
+        const char *npc_name;
+        const char *g = k_generic[generic_i];
+        const char *w1 = strstr(g, "{1}");
+        int32_t wl = 0;
+        const char *wname = sim_str(sim, sim->world.world_name, &wl);
+        sim->death_npc_plus1 = 0;
+        sim->death_other_reason_plus1 = 0;
+        if (ni < 0 || ni >= sim->npc_count || ni >= TR_TICK_SIM_NPC_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "KillMe ByNPC slot");
+        npc_name = npc_type_name(sim->npcs[ni].net_id);
+        if (!npc_name || sim->npcs[ni].town_npc)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillMe NPC name netID %d Lang.cs:955",
+                                    (int)sim->npcs[ni].net_id);
+        if (w1)
+            death_n = snprintf(death_line, sizeof(death_line), "%.*s%.*s%.*s%s by %s.",
+                               (int)name_len, name, (int)(w1 - g), g, (int)wl, wname,
+                               w1 + 3, npc_name);
+        else
+            death_n = snprintf(death_line, sizeof(death_line), "%.*s%s by %s.",
+                               (int)name_len, name, g, npc_name);
+    } else {
+        /* Lang.CreateDeathMessage Lang.cs:979 by ByOther index. */
+        int32_t other = sim->death_other_reason_plus1 - 1;
+        const char *suffix;
+        sim->death_other_reason_plus1 = 0;
+        if (other == 0) {
+            suffix = k_fell[tr_rng_next_max(&sim->main_rand, 9, 981u)];
+        } else if (other == 2) {
+            suffix = k_lava[tr_rng_next_max(&sim->main_rand, 5, 987u)];
+        } else {
+            burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
+            suffix = k_burned[burned];
+        }
+        death_n = snprintf(death_line, sizeof(death_line), "%.*s%s",
+                           (int)name_len, name, suffix);
+    }
     if (death_n < 0 || death_n >= (int)sizeof(death_line))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "GetDeathText Burned Player.cs:32189");

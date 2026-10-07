@@ -187,6 +187,13 @@ static void update_shader_obstruction(tr_tick_player_t *p)
     if (v > 1.0f)
         v = 1.0f;
     p->storm_shader_obstruction = v;
+    /* Player.cs:14345-14379. The achievement events carry no tape state. */
+    if (!p->dead) {
+        if (p->funkytown_achievement_check_cooldown > 0)
+            p->funkytown_achievement_check_cooldown--;
+    } else {
+        p->funkytown_achievement_check_cooldown = 100;
+    }
 }
 
 int tr_tick_run_in_world(tr_tick_sim_t *sim)
