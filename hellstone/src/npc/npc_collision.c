@@ -887,6 +887,56 @@ static void move_while_wet(tr_tick_npc_t *npc, const tr_collision_ctx_t *ctx,
     npc->position.y += vector.y;
 }
 
+static void tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                  tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight)
+{
+    /* NPC.GetTileCollisionParameters. NPC.cs 75682-75746. */
+    int32_t self = (int32_t)(npc - sim->npcs);
+    int32_t i;
+
+    cpos->x = npc->position.x;
+    cpos->y = npc->position.y;
+    *cwidth = npc->width;
+    *cheight = npc->height;
+    if (npc->type == 594) {
+        int32_t num = tr_f32_to_i32(44.0f + 20.0f * npc->ai[1]);
+        cpos->y += (float)num;
+        *cheight += num;
+        cpos->x += (float)(*cwidth / 2);
+        *cwidth = tr_f32_to_i32(6.0f + 26.0f * npc->ai[1]);
+        cpos->x -= (float)(*cwidth / 2);
+    }
+    if (npc->type == 686) {
+        cpos->y += 64.0f;
+        *cheight += 64;
+        cpos->x += (float)(*cwidth / 2);
+        *cwidth = 32;
+        cpos->x -= (float)(*cwidth / 2);
+    }
+    if (npc->type == 243)
+        *cheight = 90;
+    if (npc->type == 290 || npc->type == 482)
+        *cheight = 40;
+    if (npc->type == 351 || npc->type == 343 || npc->type == 348 || npc->type == 349)
+        *cheight = 40;
+    if (npc->type == 391 || npc->type == 415) {
+        int32_t rider = npc->type == 391 ? 390 : 416;
+        for (i = 0; i < 200 && i < TR_TICK_SIM_NPC_CAP; i++) {
+            const tr_tick_npc_t *o = &sim->npcs[i];
+            if (o->active && o->type == rider && o->ai[0] == (float)self) {
+                *cheight = 62;
+                break;
+            }
+        }
+    }
+    if (npc->type == 576 || npc->type == 577) {
+        cpos->x += 32.0f;
+        *cwidth -= 64;
+    }
+    if (*cheight != npc->height)
+        cpos->y += (float)(npc->height - *cheight);
+}
+
 static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                  tr_collision_ctx_t *ctx, int fall, float gravity)
 {
@@ -932,10 +982,7 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
     }
-    cpos.x = npc->position.x;
-    cpos.y = npc->position.y;
-    cwidth = npc->width;
-    cheight = npc->height;
+    tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     vector.x = npc->position.x - cpos.x;
     vector.y = npc->position.y - cpos.y;
     vel.x = npc->velocity.x;
@@ -1276,10 +1323,7 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FishTransformationDuringRain Transform 593 NPC.cs 75780");
     }
-    cpos.x = npc->position.x;
-    cpos.y = npc->position.y;
-    cwidth = npc->width;
-    cheight = npc->height;
+    tile_collision_params(sim, npc, &cpos, &cwidth, &cheight);
     old_dry.x = npc->velocity.x;
     old_dry.y = npc->velocity.y;
     vel.x = npc->velocity.x;
