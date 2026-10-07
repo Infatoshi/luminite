@@ -1734,6 +1734,18 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     rc = tr_client_light_tiles(sim);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Strip 0090: the soul/heart glow pulse, Main.cs:53903-53914. */
+    if (!g->game_paused) {
+        g->ess_scale += (float)g->ess_dir * 0.01f;
+        if (g->ess_scale > 1.0f) {
+            g->ess_dir = -1;
+            g->ess_scale = 1.0f;
+        }
+        if ((double)g->ess_scale < 0.7) {
+            g->ess_dir = 1;
+            g->ess_scale = 0.7f;
+        }
+    }
     /* DrawInterface_41_InterfaceLogic4 Main.cs:38450-38457. */
     g->npc_chat_release = g->mouse_right ? 0 : 1;
     g->cursor_override = -1;
