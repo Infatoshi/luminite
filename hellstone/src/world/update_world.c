@@ -820,6 +820,24 @@ __attribute__((weak)) int tr_tick_plant_dye(tr_tick_sim_t *sim, int32_t i,
     return tick_wg_unlinked(sim);
 }
 
+__attribute__((weak)) int tr_tick_place_tile_result(tr_tick_sim_t *sim, int32_t i,
+                                                    int32_t j, int32_t type,
+                                                    int mute, int forced,
+                                                    int32_t plr, int32_t style,
+                                                    int *placed)
+{
+    (void)i;
+    (void)j;
+    (void)type;
+    (void)mute;
+    (void)forced;
+    (void)plr;
+    (void)style;
+    if (placed)
+        *placed = 0;
+    return tick_wg_unlinked(sim);
+}
+
 __attribute__((weak)) int tr_tick_place_tile(tr_tick_sim_t *sim, int32_t i,
                                              int32_t j, int32_t type,
                                              int mute, int forced,

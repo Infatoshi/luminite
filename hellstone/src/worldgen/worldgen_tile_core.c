@@ -3396,12 +3396,20 @@ static int check_wall_multitile(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                 continue;
             tid = tr_tile_id(w, i, j);
             if ((int32_t)w->tile_type[tid] == type && active_at(w, tid)) {
-                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                rc = tr_worldgen_kill_tile(sim, i, j);
                 if (rc < 0) {
                     sim->destroy_object = false;
                     return rc;
                 }
             }
+        }
+    }
+    /* The per-style Item.NewItem drop (no-op while gen). */
+    if (!sim->gen) {
+        rc = tr_worldgen_wall_multitile_drop(sim, x, y, type, num, num2, width, height);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
         }
     }
     sim->destroy_object = false;
@@ -5360,17 +5368,28 @@ static int check_door_closed(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 64808-64818. DropDoorItem is NewItem, no-op while gen. */
-    sim->destroy_object = true;
-    rc = tr_worldgen_kill_tile_basic(sim, i, num);
-    if (rc < 0)
-        return restore_destroy_object(sim, rc);
-    rc = tr_worldgen_kill_tile_basic(sim, i, num + 1);
-    if (rc < 0)
-        return restore_destroy_object(sim, rc);
-    rc = tr_worldgen_kill_tile_basic(sim, i, num + 2);
-    if (rc < 0)
-        return restore_destroy_object(sim, rc);
+    /* WorldGen.cs 64808-64818. KillTile with drops outside worldgen, then
+     * DropDoorItem (style frameY/54 + frameX/54*36 of the framed tile). */
+    {
+        size_t cid = tr_tile_id(w, i, j);
+        int32_t style = (int32_t)w->state[cid].frame_y / 54
+            + (int32_t)w->state[cid].frame_x / 54 * 36;
+        sim->destroy_object = true;
+        rc = tr_worldgen_kill_tile(sim, i, num);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        rc = tr_worldgen_kill_tile(sim, i, num + 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        rc = tr_worldgen_kill_tile(sim, i, num + 2);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+        if (!sim->gen) {
+            rc = tr_worldgen_drop_door_item(sim, i, j, style);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
     return restore_destroy_object(sim, TR_WG_OK);
 }
 
