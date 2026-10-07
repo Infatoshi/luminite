@@ -793,8 +793,24 @@ static int dust_new_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32_t ty
                     speed_y, alpha, cr, cg, cb, ca, scale, &slot);
 }
 
+static int gore_special_ai(int32_t t);
+static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                         int32_t type, float scale, int32_t *out_slot);
+
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale)
+{
+    return gore_new_slot(sim, x, y, vx, vy, type, scale, NULL);
+}
+
+int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale, int32_t *out_slot)
+{
+    return gore_new_slot(sim, x, y, vx, vy, type, scale, out_slot);
+}
+
+static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                         int32_t type, float scale, int32_t *out_slot)
 {
     tr_ck_field_t *f;
     tr_ck_value_t *arr;
@@ -814,7 +830,13 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return TR_TICK_OK;
     if (type <= 0)
         return TR_TICK_OK;
-    if (type == 860 || type == 892 || type == 893 || type == 825
+    if (out_slot)
+        *out_slot = 600;
+    /* Falling leaves (SpecialAI 3) are ported for full mode, where the
+     * gore textures are loaded (oracle strip 0080). */
+    if (gore_special_ai(type) == 3 && !sim->world.ignore_errors) {
+        /* handled below */
+    } else if (type == 860 || type == 892 || type == 893 || type == 825
         || type == 826 || type == 827 || type == 1014 || type == 1015
         || type == 1016 || (type >= 910 && type <= 925)
         || (type >= 1113 && type <= 1121)
@@ -897,11 +919,33 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     }
     ck_set_i32(obj, "realType", 0);
     ck_set_vec2(obj, "drawOffset", 0.0f, 0.0f);
-    tx = (int32_t)(x / 16.0f);
-    ty = (int32_t)(y / 16.0f);
+    if (gore_special_ai(type) == 3) {
+        /* NewGore SpecialAI 3. Gore.cs 1201-1213. GoreID.Sets.PaintedFallingLeaf
+         * is every SpecialAI 3 type. */
+        float nvx = ((float)tr_rng_next_double(&sim->main_rand, 1186u) - 0.5f) * 1.0f;
+        float nvy = (float)tr_rng_next_double(&sim->main_rand, 1186u)
+            * ((float)3.14159265358979323846 * 2.0f);
+        uint8_t row;
+        ck_set_vec2(obj, "velocity", nvx, nvy);
+        row = (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1191u);
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            ck_set_u8(frame, "ColumnCount", 32);
+            ck_set_u8(frame, "RowCount", 8);
+            ck_set_u8(frame, "_currentRow", row);
+        }
+        ck_set_u8(obj, "frameCounter",
+                  (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1195u));
+    }
+    /* DeactivateIfOutsideOfWorld. Gore.cs 245-258. */
+    tx = tr_f32_to_i32(x) >> 4;
+    ty = tr_f32_to_i32(y) >> 4;
     if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x
-        || ty >= sim->world.max_tiles_y)
+        || ty >= sim->world.max_tiles_y) {
         ck_set_bool(obj, "active", 0);
+        return TR_TICK_OK;
+    }
+    if (out_slot)
+        *out_slot = num;
     return TR_TICK_OK;
 }
 
@@ -4172,6 +4216,182 @@ static int gore_fail(tr_tick_sim_t *sim, const char *what, int32_t type, int32_t
                             what, (int)type, (int)line);
 }
 
+
+/* Tile reads for the gore leaf update. Out-of-array reads as an empty tile. */
+static int gore_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+{
+    return w && w->state && x >= 0 && y >= 0 && x < w->width && y < w->height;
+}
+
+static uint8_t gore_tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!gore_tile_in(w, x, y) || !w->liquid) return 0;
+    return w->liquid[tr_tile_id(w, x, y)].amount;
+}
+
+/* WorldGen.SolidTile(int, int). WorldGen.cs 51917. */
+static int gore_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    uint32_t bits;
+    uint16_t t;
+    if (!gore_tile_in(w, x, y)) return 0;
+    id = tr_tile_id(w, x, y);
+    bits = w->state[id].bits;
+    if (!(bits & TR_STATE_ACTIVE)) return 0;
+    t = w->tile_type[id];
+    if (t >= 699 || !sim->world.tile_solid[t] || sim->world.tile_solid_top[t]) return 0;
+    if (bits & (TR_STATE_HALF_BLOCK | TR_STATE_SLOPE_MASK | TR_STATE_ACTUATED)) return 0;
+    return 1;
+}
+
+/* Rectangle(x0,y0,w0,h0).Intersects(x1,y1,w1,h1). */
+static int gore_rect_hit(int32_t x0, int32_t y0, int32_t w0, int32_t h0,
+                         int32_t x1, int32_t y1, int32_t w1, int32_t h1)
+{
+    return x1 < x0 + w0 && x0 < x1 + w1 && y1 < y0 + h0 && y0 < y1 + h1;
+}
+
+/* Gore_UpdateLeaf. Gore.cs 880-971. Writes position, velocity, rotation,
+ * timeLeft, alpha and active through the pointers. */
+static int gore_update_leaf(tr_tick_sim_t *sim, tr_ck_value_t *obj, int32_t type,
+                            float scale, float *px, float *py, float *vx, float *vy,
+                            float *rotation, int32_t *time_left, int32_t *alpha,
+                            int *active)
+{
+    const tr_world_t *w = &sim->ck->world;
+    float vecx = *px + 12.0f / 2.0f - 4.0f / 2.0f;
+    float vecy = *py + 12.0f / 2.0f - 4.0f / 2.0f;
+    float v2x;
+    float v2y;
+    vecy -= 4.0f;
+    v2x = *px - vecx;
+    v2y = *py - vecy;
+    if (*vy < 0.0f) {
+        float v3x = *vx;
+        float v3y = -0.2f;
+        int32_t num = (int32_t)((float)4 * 0.9f);
+        int32_t ptx = tr_f32_to_i32((float)num / 2.0f + vecx) >> 4;
+        int32_t pty = tr_f32_to_i32((float)num / 2.0f + vecy) >> 4;
+        int flag;
+        uint8_t liq;
+        tr_vec2_t p;
+        tr_vec2_t v;
+        if (!tr_worldgen_in_world(ptx, pty, 0, sim->world.max_tiles_x,
+                                  sim->world.max_tiles_y)) {
+            *active = 0;
+            return TR_TICK_OK;
+        }
+        liq = gore_tile_liquid(w, ptx, pty);
+        flag = liq > 0
+            && gore_rect_hit(ptx * 16, pty * 16 + liq / 16, 16, 16 - liq / 16,
+                             tr_f32_to_i32(vecx), tr_f32_to_i32(vecy) + 6, num, num);
+        if (flag)
+            return gore_fail(sim, "leaf in liquid", type, 903);
+        if (!gore_solid_tile(sim, ptx, pty + 1) && !flag) {
+            *vy = 0.1f;
+            *time_left = 0;
+            *alpha += 20;
+        }
+        p.x = vecx;
+        p.y = vecy;
+        v.x = v3x;
+        v.y = v3y;
+        v = tr_tick_tile_collision(sim, p, v, num, num, 0, 0, 1);
+        v3x = v.x;
+        v3x *= 0.94f;
+        if (!flag || ((double)v3x > -0.01 && (double)v3x < 0.01))
+            v3x = 0.0f;
+        if (*time_left > 0)
+            *time_left -= gore_disappear_speed(type);
+        else
+            *alpha += gore_disappear_speed_alpha(type);
+        *vx = v3x;
+        *px += *vx;
+        return TR_TICK_OK;
+    }
+    {
+        float c;
+        float sn;
+        float v4x;
+        float v4y;
+        float v5x;
+        float v5y;
+        int32_t num3 = 4;
+        tr_vec2_t p;
+        tr_vec2_t v;
+        tr_vec4_t s4;
+        int32_t gw = 0;
+        int32_t gh = 0;
+        uint8_t cols = 1;
+        uint8_t rows = 1;
+        tr_ck_value_t *frame = ck_obj_field(obj, "Frame");
+        float wdt;
+        float hgt;
+        int32_t p2x;
+        int32_t p2y;
+        uint8_t liq;
+
+        *vy += (float)3.14159265358979323846 / 180.0f;
+        /* Vector2.UnitY.RotatedBy(velocity.Y). Utils.cs 966-975. */
+        c = (float)cos((double)*vy);
+        sn = (float)sin((double)*vy);
+        v4x = (0.0f * c - 1.0f * sn) * 1.0f;
+        v4y = fabsf(0.0f * sn + 1.0f * c) * 1.0f;
+        if ((double)*py < sim->world.world_surface * 16.0)
+            v4x += sim->world.wind_speed_current * 4.0f;
+        v5x = v4x;
+        v5y = v4y;
+        p.x = vecx;
+        p.y = vecy;
+        v.x = v4x;
+        v.y = v4y;
+        v = tr_tick_tile_collision(sim, p, v, num3, num3, 0, 0, 1);
+        s4 = tr_tick_slope_collision(sim, p, v, num3, num3, 1.0f, 0);
+        *px = s4.x;
+        *py = s4.y;
+        v4x = s4.z;
+        v4y = s4.w;
+        *px += v2x;
+        *py += v2y;
+        if (v4x != v5x || v4y != v5y)
+            *vy = -1.0f;
+        if (!tr_gore_texture_size(type, &gw, &gh))
+            return gore_fail(sim, "leaf texture missing", type, 950);
+        if (frame && frame->kind == TR_CK_KIND_OBJECT) {
+            cols = ck_get_u8(frame, "ColumnCount");
+            rows = ck_get_u8(frame, "RowCount");
+        }
+        if (cols == 0 || rows == 0)
+            return gore_fail(sim, "leaf frame", type, 950);
+        /* Width/Height: scale * GetSourceRectangle. Gore.cs 30-46. */
+        wdt = scale * (float)(gw / cols - (cols != 1 ? 2 : 0));
+        hgt = scale * (float)(gh / rows - (rows != 1 ? 2 : 0));
+        p2x = tr_f32_to_i32(wdt * 0.5f + *px) >> 4;
+        p2y = tr_f32_to_i32(hgt * 0.5f + *py) >> 4;
+        if (!tr_worldgen_in_world(p2x, p2y, 0, sim->world.max_tiles_x,
+                                  sim->world.max_tiles_y)) {
+            *active = 0;
+            return TR_TICK_OK;
+        }
+        liq = gore_tile_liquid(w, p2x, p2y);
+        if (liq > 0
+            && gore_rect_hit(p2x * 16, p2y * 16 + liq / 16, 16, 16 - liq / 16,
+                             tr_f32_to_i32(vecx), tr_f32_to_i32(vecy) + 6, num3, num3))
+            *vy = -1.0f;
+        *px += v4x;
+        *py += v4y;
+        *rotation = (float)atan2((double)v4y, (double)v4x)
+            + (float)3.14159265358979323846 / 2.0f;
+        if (*time_left > 0)
+            *time_left -= gore_disappear_speed(type);
+        else
+            *alpha += gore_disappear_speed_alpha(type);
+        return TR_TICK_OK;
+    }
+}
+
 /* Gore.Update with gore textures loaded (full mode, oracle strip 0080 gives
  * TextureAssets.Gore their true sizes). Gore.cs 261-878. ModGore is null
  * and GoreLoader.SetupUpdateType/TakeDownUpdateType do nothing for vanilla
@@ -4264,7 +4484,20 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
         vx *= 0.95f;
         rotation = vx * 0.1f;
     } else if (sa == 3) {
-        return gore_fail(sim, "leaf frame", type, 556);
+        /* Gore.cs 555-561. */
+        tr_ck_value_t *frame = ck_obj_field(obj, "Frame");
+        uint8_t fc = (uint8_t)(ck_get_u8(obj, "frameCounter") + 1);
+        ck_set_u8(obj, "frameCounter", fc);
+        if (fc >= 8 && vy > 0.2f) {
+            uint8_t row = frame ? ck_get_u8(frame, "_currentRow") : 0;
+            int32_t num15 = row / 4;
+            ck_set_u8(obj, "frameCounter", 0);
+            row = (uint8_t)(row + 1);
+            if (row >= 4 + num15 * 4)
+                row = (uint8_t)(num15 * 4);
+            if (frame)
+                ck_set_u8(frame, "_currentRow", row);
+        }
     } else if (sa != 1 && sa != 2) {
         if (type >= 907 && type <= 909)
             return gore_fail(sim, "bubble 907-909", type, 565);
@@ -4330,8 +4563,15 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
 
     if (sa == 1)
         return gore_fail(sim, "sail", type, 863);
-    px += vx;
-    py += vy;
+    if (sa == 3) {
+        int rc = gore_update_leaf(sim, obj, type, scale, &px, &py, &vx, &vy,
+                                  &rotation, &time_left, &alpha, &active);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else {
+        px += vx;
+        py += vy;
+    }
     if (alpha >= 255)
         active = 0;
 
