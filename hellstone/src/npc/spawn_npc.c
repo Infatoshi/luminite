@@ -1704,6 +1704,22 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     if (num3 == 70 && (double)num2 <= sim->world.world_surface
         && tr_rng_next_max(&sim->main_rand, 3, 63403u) != 0)
         return UNIMP(sim, 63403, "surface mushroom");
+    /* NPC.cs 63449-63450: corruption Devourer (hardMode failed closed
+     * above). maxValue 65 (61634); the remix arm (25) is not ported. */
+    if (zone_bit(p->zone1, 1)) {
+        if (sim->world.remix_world)
+            return UNIMP(sim, 61635, "remix corrupt maxValue");
+        /* The roll comes before the !flag5 test. */
+        if (tr_rng_next_max(&sim->main_rand, 65, 63449u) == 0 && !flag5) {
+            rc = spawn_new(sim, num, num2, 7, 1, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
+    }
+    if (sim->world.remix_world && (double)num2 > sim->world.world_surface)
+        return UNIMP(sim, 63452, "remix pre-hardmode surface arm");
     if (sim->world.halloween)
         return UNIMP(sim, 63464, "halloween spawn table");
     if (num49 == 60) {
