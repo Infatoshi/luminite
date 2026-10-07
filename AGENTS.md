@@ -177,6 +177,26 @@ on a death tick compares the player's life and death flag only;
 lists on an RNG divergence. Build against a lane with
 `HELLSTONE_OBJS=<lane>`; the v2 trainer lives in `~/dev/pufferlib-lum-v2`
 (`ocean/terraria` links the lane), built as `puffer_terraria_v2`.
+Arena v3 (since 2026-10-07, lane/arena): tick_env, parity and real_eval
+run the tick as the 0083 full tapes record it, a single-player client
+(`--client 1`, the default with `--player-full 1`; `--client 0` is the
+dedicated-server identity): `tr_client_frame_start` after the setup, then
+each tick the client frame (camera, LightingEngine counter with the
+SceneMetrics scan every fourth draw, weather and wind, input releases),
+the tape line, the screen-relative mouse, the world update. The slim lifts
+`client_frame.c`, `client_frame_world.c`, `phase_weather.c` and
+`use_style.c` (tile and wall animation is presentation and not kept); its
+scan reads summed-area tables and keeps only the exported values the tick
+reads (parity compares those, `world.scene_metrics` is otherwise
+NOCOMPARE). Main.dust is a slim pool (`arena_dust.h`, first 384 slots in
+the real order, types 4 and 5 ported, any other on-screen dust fails
+closed); parity compares it slot by slot against the real pool, and the
+live Main.gore count. The arena buffs are Battle plus the SceneMetrics
+environment buffs (`tg_buff_arena`; parity checks their table flags).
+NPC combat covers the green slime, the vulture (61) and the umbrella
+slime (225); the flying fish (224) moves but hitting it fails closed on
+both sides (the CPU port does not cover it). `parity --dust-stats 1`
+prints the most live dust and gore per episode and the types seen.
 State log (since 2026-10-06, branch statelog): any tape can log the whole
 state every tick and be diffed field by field against the port. Oracle
 tape keys (strip patch 0078): `statelog = <abs dir>` writes `state.zst`

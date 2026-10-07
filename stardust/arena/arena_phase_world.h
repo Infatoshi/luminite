@@ -147,11 +147,12 @@ TG_HD static void tg_stop_rain(tg_sim_t *sim)
     sim->world.max_raining = 0.f;
 }
 
-/* Main.ChangeRain Main.cs:56205 (cloudBGActive treated as 0). */
+/* Main.ChangeRain Main.cs:56205 (phase_time.c change_rain): cloudBGActive
+ * is the client frame's (sim->client, 0 on a dedicated server). */
 TG_HD static void tg_change_rain(tg_sim_t *sim)
 {
     float num;
-    if ((double)sim->world.num_clouds > 150.0) {
+    if (sim->client.cloud_bg_active >= 1.f || (double)sim->world.num_clouds > 150.0) {
         if (tr_rng_next_max(&sim->main_rand, 3, 56207u) != 0)
             num = (float)tr_rng_next_range(&sim->main_rand, 40, 91, 56207u) * 0.01f;
         else
@@ -286,8 +287,11 @@ TG_HD static int tg_phase_time(tg_sim_t *sim)
     if (sim->world.net_mode != 0)
         return TG_UNPORTED(sim, 56272); /* netMode != 0 */
     lantern = tg_lanterns_up(sim);
-    if (lantern && sim->world.num_clouds > 30)
-        sim->world.num_clouds = 30;
+    if (lantern) {
+        sim->client.cloud_bg_active = 0.f; /* Main.cs:56277 */
+        if (sim->world.num_clouds > 30)
+            sim->world.num_clouds = 30;
+    }
     lady = sim->world.lady_bug_rain_boost;
     rate = sim->world.desired_world_events_update_rate;
     if (lady > 0) {
@@ -331,12 +335,15 @@ TG_HD static int tg_phase_time(tg_sim_t *sim)
                    && !sim->world.lantern_night_next_night_is_lantern_night) {
             if (rate != 0.0) {
                 double num2 = 86400.0 / rate;
+                /* Main.cs:56328-56334, an else-if chain. */
                 if (tr_rng_next_double(&sim->main_rand, 56329u) <= (1.0 / (num2 * 5.75)))
                     tg_start_rain(sim);
-                if (lady > 0 && !sim->world.raining) {
-                    if (tr_rng_next_double(&sim->main_rand, 56333u) <= (1.0 / num2))
-                        tg_start_rain(sim);
-                }
+                else if (sim->client.cloud_bg_active >= 1.f
+                         && tr_rng_next_double(&sim->main_rand, 56331u) <= (1.0 / (num2 * 4.25)))
+                    tg_start_rain(sim);
+                else if (lady > 0
+                         && tr_rng_next_double(&sim->main_rand, 56333u) <= (1.0 / num2))
+                    tg_start_rain(sim);
             }
             /* King Slime slime rain (56349): PlayerReadyForKingSlime needs
              * statDefense > 8, which is unbound and 0, so no draw. */

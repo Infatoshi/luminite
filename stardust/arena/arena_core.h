@@ -181,6 +181,9 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
         if (rc)
             return rc;
     }
+    rc = tg_dust_update(sim); /* tr_tick_phase_dust */
+    if (rc)
+        return rc;
     rc = tg_phase_time(sim);
     if (rc)
         return rc;
@@ -190,6 +193,16 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
     rc = tg_phase_invasion(sim);
     if (rc)
         return rc;
+    /* tick_in_world.c: the cameraLerp ramp after SetCameraLerp (Main.cs:14398). */
+    if (sim->world.camera_lerp > 0.0f) {
+        sim->world.camera_lerp_timer++;
+        if (sim->world.camera_lerp_timer >= sim->world.camera_lerp_time_toggle)
+            sim->world.camera_lerp += (float)((sim->world.camera_lerp_timer
+                                               - sim->world.camera_lerp_time_toggle) / 3 + 1)
+                * 0.001f;
+        if (sim->world.camera_lerp > 1.0f)
+            sim->world.camera_lerp = 1.0f;
+    }
     if (!sim->player_update_full) {
         tg_player_t *p = &sim->players[0];
         if (p->active) {
@@ -369,8 +382,16 @@ TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
     int rc;
     int32_t q;
     tg_make_action(sim, a, &act);
+    /* tick_env te_tick: the 0083 client frame (a no-op on a dedicated
+     * server), the tape line, the screen-relative mouse, the world update. */
+    rc = tr_client_frame_before_tick(sim, 0);
+    if (rc)
+        return rc;
     tg_apply_action(sim, &act);
+    tr_client_frame_after_action(sim, act.use, 0);
     rc = tg_run_in_world(sim);
+    if (rc == TG_DIED)
+        return TG_OK; /* the death tick ends the episode (tg_fail) */
     if (rc)
         return rc;
     if (sim->err)
@@ -385,6 +406,10 @@ TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
         if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
             sim->npcs[q].active = 0;
     sim->players[0].is_controlled_by_film = 0;
+    sim->world.ded_serv = sim->client.on ? 0 : 1;
+    sim->world.net_mode = 0;
+    sim->world.game_menu = 0;
+    sim->world.my_player = 0;
     return TG_OK;
 }
 

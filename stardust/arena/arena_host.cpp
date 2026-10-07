@@ -27,8 +27,13 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     switch (phase) {
     case 0: {
         tg_action_t act;
+        int rc;
         tg_make_action(sim, a, &act);
+        rc = tr_client_frame_before_tick(sim, 0);
+        if (rc)
+            return rc;
         tg_apply_action(sim, &act);
+        tr_client_frame_after_action(sim, act.use, 0);
         return TG_OK;
     }
     case 1: return tg_phase_player(sim);
@@ -44,7 +49,10 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     case 6: return tg_phase_projectile(sim, slot);
     case 7: return tg_phase_before_items(sim);
     case 8: return tg_phase_item(sim, slot);
-    case 9: return tg_phase_time(sim);
+    case 9: {
+        int rc = tg_dust_update(sim);
+        return rc ? rc : tg_phase_time(sim);
+    }
     case 10: return tg_phase_world(sim);
     case 11: return tg_phase_invasion(sim);
     case 12: {
@@ -70,6 +78,10 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
         for (q = 0; q < sim->npc_count; q++)
             if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
                 sim->npcs[q].active = 0;
+        sim->world.ded_serv = sim->client.on ? 0 : 1;
+        sim->world.net_mode = 0;
+        sim->world.game_menu = 0;
+        sim->world.my_player = 0;
         return TG_OK;
     }
     }

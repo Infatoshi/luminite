@@ -148,6 +148,22 @@ TG_HD static int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32_t typ
     *flags = 0;
     if (!tg_npcdef_apply(npc, type, flags))
         return TG_UNPORTED(sim, 2649); /* SetDefaults net id without a row */
+    /* SetDefaults frame NPC.cs 11395-11401 (npc_new.c): default under
+     * dedServ, else the first texture frame of the base type (the row's
+     * type column for a net id). */
+    if (!sim->world.ded_serv) {
+        int32_t tw;
+        int32_t th;
+        int32_t fh;
+        int frc;
+        if (!tr_npc_texture_size(npc->type, &tw, &th))
+            return TG_UNPORTED(sim, 11401);
+        frc = tg_npc_frame_height(sim, npc->type, &fh);
+        if (frc != TG_OK)
+            return frc;
+        npc->frame.w = tw;
+        npc->frame.h = fh;
+    }
     /* GivenName intern is a string id outside the slim sim. NPC.cs 112, 462. */
     TG_ND(npc, direction_y, 1);
     TG_ND(npc, last_interaction, 255);

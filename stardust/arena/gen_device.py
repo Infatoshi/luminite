@@ -62,11 +62,22 @@ DEVICE_ROOTS = [
     ], "nsets_"),
     ("src/tables/item_sets.c", [
         "tr_item_sets_items_that_allow_repeated_right_click",
+        # client use and hold styles (use_style.c)
+        "tr_item_sets_is_food", "tr_item_sets_uses_better_melee_item_location",
+        # banners (loot.c CountKillForBannersAndDropThem)
+        "tr_item_sets_kills_to_banner",
+        # banner defense (hurt.c banner_defense_mul)
+        "tr_item_sets_banner_strength_is_null",
+        "tr_item_sets_banner_strength_expert_damage_received_bits",
+        "tr_item_sets_banner_strength_normal_damage_received_bits",
     ], "isets_"),
+    ("src/npc/loot.c", ["tr_item_npc_to_banner", "tr_item_banner_to_item"], "loot_"),
     ("src/tables/proj_sets.c", [
         "tr_proj_sets_turret_feature", "tr_proj_sets_minion_targetting_feature",
         "tr_proj_sets_dismounts_players_on_hit",
     ], "psets_"),
+    ("src/tables/texture_sizes.c", ["tr_npc_texture_size", "tr_item_texture_size"], "tex_"),
+    ("src/rng/fast_random.c", ["tr_fast_random_init_i32", "tr_fast_random_next_range"], "frnd_"),
     ("src/tables/wall_sets.c", [
         "tr_wall_sets_main_wall_house", "tr_wall_sets_conversion_sandstone",
         "tr_wall_sets_conversion_hardened_sand",
@@ -295,15 +306,35 @@ SIM_LIFT = [
     # tr_player_hurt; per-env state on the GPU, so they become tg_sim_t
     # members (the fourth element renames them).
     ("src/player/hurt.c", ["tr_tick_player_update_npc_collision"],
-     ["apply_damage_to_npc"],
+     ["apply_damage_to_npc", "dust_new"],
      {"s_hurt_incoming_mul": "sim->tgs_hurt_incoming_mul", "s_hurt_npc": "sim->tgs_hurt_npc",
       "s_hurt_proj_type": "sim->tgs_hurt_proj_type"}),
     ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
     ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions"],
      ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use"]),
+    # ItemCheck_ApplyUseStyle / ApplyHoldStyle and Item.GetDrawHitbox (the
+    # client's held-item frame); arena_combat.h tg_item_check calls them.
+    ("src/player/use_style.c",
+     ["tr_item_get_draw_hitbox", "tr_player_apply_use_style", "tr_player_apply_hold_style"], []),
+    # The 0083 client frame (oracle strip 0083: a single-player client).
+    # Tile and wall animation is presentation (Main.tileFrame is read only by
+    # projectile AI 25), so its stream is not kept; the cursor text intern
+    # reads the string pool, which the slim has none of.
+    ("src/tick/client_frame.c",
+     ["tr_client_frame_before_tick", "tr_client_frame_after_action", "tr_client_light_tiles",
+      "tr_client_reset_wind_counter"],
+     ["animate_walls", "animate_tiles", "animate_weather_vane"],
+     {"sim->str_n": "TG_STR_N_NONE", "sim->str_len": "tg_str_len_none"}),
+    ("src/tick/client_frame_world.c", ["tr_client_frame_world_steps", "tr_client_frame_draw_bg"],
+     []),
+    ("src/tick/phase_weather.c",
+     ["tr_tick_weather_on_thunder_zero", "tr_tick_weather_lightning_speed",
+      "tr_tick_weather_lightning_decay", "tr_tick_weather_storming", "tr_tick_weather_graveyard",
+      "tr_tick_weather_num_clouds_catchup"], []),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
-      "make_floor_dust"]),
+      "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
+      "movement_cache_paste_into"]),
 ]
 
 

@@ -239,6 +239,10 @@ TG_HD static inline void tr_rng_stream_seed(tg_rng_t *s, int32_t seed)
  * Callers return the code like the CPU tick does. */
 TG_HD static inline int tg_fail(tg_sim_t *sim, int code, uint32_t site)
 {
+    /* After KillMe (arena_player_full.h tr_player_kill_me) nothing of the
+     * tick reaches the policy: stop without an error. */
+    if (sim->players[0].dead)
+        return TG_DIED;
     if (!sim->err) {
         sim->err = code;
         sim->err_site = (int32_t)site;
@@ -247,5 +251,27 @@ TG_HD static inline int tg_fail(tg_sim_t *sim, int code, uint32_t site)
 }
 
 #define TG_UNPORTED(sim, site) tg_fail((sim), TG_ERR_UNPORTED, (site))
+
+/* find_frame.c tr_npc_frame_height: NPC.FindFrame NPC.cs 50539-50544, the
+ * frame height TextureAssets.Npc[type].Height() / Main.npcFrameCount[type]
+ * on a client (texture_sizes.c), 1 under dedServ. */
+TG_HD static int tg_npc_frame_height(tg_sim_t *sim, int32_t type, int32_t *num)
+{
+    int32_t w;
+    int32_t h;
+    int32_t count;
+    *num = 1;
+    if (sim->world.ded_serv)
+        return TG_OK;
+    if (type < 0 || type >= 688 || !tr_npc_texture_size(type, &w, &h))
+        return TG_UNPORTED(sim, 50540);
+    count = sim->world.npc_frame_count[type];
+    if (count <= 0)
+        return TG_UNPORTED(sim, 50543);
+    *num = h / count;
+    return TG_OK;
+}
+
+#include "arena_dust.h"
 
 #endif
