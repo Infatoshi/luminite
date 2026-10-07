@@ -169,8 +169,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num = 1.0f;
         num2 = 0.03f;
     } else if (type == 5) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 5 NPC.cs 37811");
+        /* Servant of Cthulhu. NPC.cs 37811-37814 (critters lane). */
+        num = 5.0f;
+        num2 = 0.03f;
     } else if (type == 210 || type == 211) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 bee NPC.cs 37815");

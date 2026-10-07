@@ -6,6 +6,7 @@
  * and servant NewNPC stays fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -230,6 +231,12 @@ int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (!dust_newdust_culled(sim, dust_x, dust_y))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Dust.NewDust on-screen NPC.cs 13140");
+        /* The velocity writes land on the culled dummy slot (critters lane). */
+        {
+            int rc4 = tr_npc_dust_scale_velocity(sim, 6000, 0.5f, 0.1f);
+            if (rc4 != TR_TICK_OK)
+                return rc4;
+        }
     }
 
     npc->reflects_projectiles = 0;
@@ -301,8 +308,44 @@ int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 if (good)
                     num17 *= 0.8f;
                 if (npc->ai[3] >= num17) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented AI_004 servant NewNPC NPC.cs 13219");
+                    /* Servant of Cthulhu. NPC.cs 13219-13247 (critters lane).
+                     * Sound and the ten culled dusts draw no Main.rand. */
+                    float num18 = expert ? 6.0f : 5.0f;
+                    float num19 = pl->position.x + (float)(pl->width / 2) - vec_x;
+                    float num20 = pl->position.y + (float)(pl->height / 2) - vec_y;
+                    float num21 = (float)sqrt((double)(num19 * num19 + num20 * num20));
+                    float v3x;
+                    float v3y;
+                    float v2x;
+                    float v2y;
+                    npc->ai[3] = 0.0f;
+                    npc->rotation = num7;
+                    num21 = num18 / num21;
+                    v3x = num19 * num21;
+                    v3y = num20 * num21;
+                    v2x = vec_x + v3x * 10.0f;
+                    v2y = vec_y + v3y * 10.0f;
+                    if (sim->world.net_mode != 1) {
+                        int32_t slot = -1;
+                        int rc2 = tr_npc_new(sim, tr_f32_to_i32(v2x), tr_f32_to_i32(v2y), 5, 0,
+                                             0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                        if (rc2 != TR_TICK_OK)
+                            return rc2;
+                        if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                            sim->npcs[slot].velocity.x = v3x;
+                            sim->npcs[slot].velocity.y = v3y;
+                        }
+                    }
+                    {
+                        int k;
+                        for (k = 0; k < 10; k++) {
+                            int32_t ds = 6000;
+                            int rc3 = tr_npc_dust_new(sim, v2x, v2y, 20, 20, 5, v3x * 0.4f,
+                                                      v3y * 0.4f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                            if (rc3 != TR_TICK_OK)
+                                return rc3;
+                        }
+                    }
                 }
             }
         }
