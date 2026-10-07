@@ -50,19 +50,22 @@ static int32_t total_use_time(const tr_tick_item_t *it)
     return t;
 }
 
+#include "drink_colors.inc"
+
+static const tr_drink_colors_t *drink_entry(int32_t type)
+{
+    size_t i;
+    for (i = 0; i < sizeof(k_drink_colors) / sizeof(k_drink_colors[0]); i++)
+        if (k_drink_colors[i].type == type)
+            return &k_drink_colors[i];
+    return NULL;
+}
+
 static int drink_particle_count(int32_t type)
 {
-    /* ItemID.Sets.DrinkParticleColors ItemID.cs 843. Length-3 vanilla drinks. */
-    switch (type) {
-    case 28:
-    case 110:
-    case 290:
-    case 1354:
-    case 1990:
-        return 3;
-    default:
-        return 0;
-    }
+    /* ItemID.Sets.DrinkParticleColors[type].Length (ItemID.cs). */
+    const tr_drink_colors_t *e = drink_entry(type);
+    return e ? e->n : 0;
 }
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
@@ -584,41 +587,13 @@ static int dust_is_active(tr_ck_value_t *obj)
 static int drink_color(int32_t type, int32_t idx, uint8_t *r, uint8_t *g,
                        uint8_t *b)
 {
-    /* ItemID.Sets.DrinkParticleColors ItemID.cs 843. */
-    static const uint8_t k28[3][3] = {
-        {164, 16, 47}, {246, 34, 79}, {255, 95, 129}
-    };
-    static const uint8_t k110[3][3] = {
-        {16, 45, 152}, {11, 61, 245}, {93, 127, 255}
-    };
-    static const uint8_t k290[3][3] = {
-        {83, 137, 13}, {100, 164, 16}, {134, 230, 10}
-    };
-    static const uint8_t k1354[3][3] = {
-        {235, 36, 1}, {255, 127, 39}, {255, 203, 83}
-    };
-    static const uint8_t k1990[3][3] = {
-        {254, 254, 254}, {214, 232, 240}, {234, 242, 246}
-    };
-    const uint8_t (*row)[3];
-
-    if (idx < 0 || idx > 2)
+    /* ItemID.Sets.DrinkParticleColors[type][idx]. */
+    const tr_drink_colors_t *e = drink_entry(type);
+    if (!e || idx < 0 || idx >= e->n)
         return -1;
-    if (type == 28)
-        row = k28;
-    else if (type == 110)
-        row = k110;
-    else if (type == 290)
-        row = k290;
-    else if (type == 1354)
-        row = k1354;
-    else if (type == 1990)
-        row = k1990;
-    else
-        return -1;
-    *r = row[idx][0];
-    *g = row[idx][1];
-    *b = row[idx][2];
+    *r = e->rgb[idx][0];
+    *g = e->rgb[idx][1];
+    *b = e->rgb[idx][2];
     return 0;
 }
 

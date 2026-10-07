@@ -122,6 +122,10 @@ float tr_mount_acceleration(const tr_tick_player_t *p);
 int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 /* Multi-tile object placement (TileObject). src/player/tile_object.c. */
 int tr_tile_object_supported(int32_t type);
+/* Player.IsBlacklistedForGrappling. player_update_full.c. */
+void tr_player_grapple_blacklist_clear(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_player_remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_player_grapple_blacklisted(tr_tick_sim_t *sim, int32_t who, int32_t x, int32_t y);
 int tr_player_object_preview_reset(tr_tick_sim_t *sim);
 int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        const tr_tick_item_t *it);

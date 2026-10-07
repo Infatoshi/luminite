@@ -2573,8 +2573,7 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
     int32_t ry;
 
     /* WorldGen.SlopeTile. WorldGen.cs 59808-59833. Default slope 0.
-     * KillTile fail+effectOnly is dust; Dust.NewDust culls off-screen
-     * before RNG. SoundEngine is skipped under Main.dedServ. */
+     * SoundEngine is presentation. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -2609,6 +2608,18 @@ int tr_tick_slope_tile(tr_tick_sim_t *sim, int32_t i, int32_t j)
     w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
     tr_tick_dirty_xy(i, j);
     mark_radius(sim, i, j, 2);
+    if (!sim->world.world_gen_gen) {
+        /* KillTile(i, j, fail: true, effectOnly: true) WorldGen.cs:59817:
+         * the on-screen dust and its Main.rand draws. */
+        sync_rng_out(sim);
+        rc = tr_tick_kill_tile_effect_only(sim, i, j);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+        sync_rng_in(sim);
+    }
     rc = tr_worldgen_square_tile_frame(&s_wg, i, j, 1);
     sync_rng_out(sim);
     if (rc != TR_WG_OK) {

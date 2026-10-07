@@ -1122,9 +1122,20 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
             can_place = 0;
         }
     }
-    if (!can_place && create >= 0 && tr_tile_sets_platforms(create))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement platforms Player.cs:34079");
+    if (!can_place && create >= 0 && tr_tile_sets_platforms(create)) {
+        /* Player.cs 34079-34088: any active tile in the 3x3 around. The
+         * break only leaves the inner loop. */
+        int32_t k;
+        int32_t l;
+        for (k = tx - 1; k <= tx + 1; k++) {
+            for (l = ty - 1; l <= ty + 1; l++) {
+                if (tile_active(sim, k, l)) {
+                    can_place = 1;
+                    break;
+                }
+            }
+        }
+    }
     if (create == 3) {
         can_place = is_fit_flower(sim, tx, ty, 3);
         if (can_place) {
