@@ -96,9 +96,38 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
         if (parent->ai[1] != 0.0f) {
             /* Closer hover while the head spins. NPC.cs 14772-14807. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 spin-hover NPC.cs 14773");
-        }
+            if (npc->position.y > parent->position.y - 100.0f) {
+                if (npc->velocity.y > 0.0f)
+                    npc->velocity.y *= 0.96f;
+                npc->velocity.y -= 0.07f;
+                if (npc->velocity.y > 6.0f)
+                    npc->velocity.y = 6.0f;
+            } else if (npc->position.y < parent->position.y - 100.0f) {
+                if (npc->velocity.y < 0.0f)
+                    npc->velocity.y *= 0.96f;
+                npc->velocity.y += 0.07f;
+                if (npc->velocity.y < -6.0f)
+                    npc->velocity.y = -6.0f;
+            }
+            parent_mid_x = parent->position.x + (float)(parent->width / 2);
+            hand_mid_x = npc->position.x + (float)(npc->width / 2);
+            if (hand_mid_x > parent_mid_x - 120.0f * npc->ai[0]) {
+                if (npc->velocity.x > 0.0f)
+                    npc->velocity.x *= 0.96f;
+                npc->velocity.x -= 0.1f;
+                if (npc->velocity.x > 8.0f)
+                    npc->velocity.x = 8.0f;
+            }
+            /* NPC.cs 14799 re-reads position after the X write above. */
+            hand_mid_x = npc->position.x + (float)(npc->width / 2);
+            if (hand_mid_x < parent_mid_x - 120.0f * npc->ai[0]) {
+                if (npc->velocity.x < 0.0f)
+                    npc->velocity.x *= 0.96f;
+                npc->velocity.x += 0.1f;
+                if (npc->velocity.x < -8.0f)
+                    npc->velocity.x = -8.0f;
+            }
+        } else {
 
         /* NPC.cs 14809-14817. Classic timer; expert +0.5 stays closed. */
         npc->ai[3] += 1.0f;
@@ -146,6 +175,8 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (npc->velocity.x < -8.0f)
                 npc->velocity.x = -8.0f;
         }
+
+        } /* NPC.cs 14890 end of the timer/hover else */
 
         /* NPC.cs 14892-14896. Sqrt is unused; Atan2 writes rotation. */
         vector_x = npc->position.x + (float)npc->width * 0.5f;
@@ -206,8 +237,46 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->position.y > pl->position.y || npc->velocity.y < 0.0f)
             npc->ai[2] = 3.0f;
     } else if (npc->ai[2] == 4.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_012 side-swipe windup NPC.cs 14932");
+        /* NPC.cs 14932-14964. Swing out sideways, then lunge at the player. */
+        vector_x = npc->position.x + (float)npc->width * 0.5f;
+        vector_y = npc->position.y + (float)npc->height * 0.5f;
+        num184 = parent->position.x + (float)(parent->width / 2)
+            - 200.0f * npc->ai[0] - vector_x;
+        num185 = parent->position.y + 230.0f - vector_y;
+        num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
+        npc->rotation = (float)atan2((double)num185, (double)num184) + 1.57f;
+        npc->velocity.y *= 0.95f;
+        npc->velocity.x += 0.1f * (0.0f - npc->ai[0]);
+        if (expert_mode(sim))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_012 expert side-swipe NPC.cs 14941");
+        if (npc->velocity.x < -8.0f)
+            npc->velocity.x = -8.0f;
+        else if (npc->velocity.x > 8.0f)
+            npc->velocity.x = 8.0f;
+
+        hand_mid_x = npc->position.x + (float)(npc->width / 2);
+        parent_mid_x = parent->position.x + (float)(parent->width / 2);
+        if (hand_mid_x < parent_mid_x - 500.0f || hand_mid_x > parent_mid_x + 500.0f) {
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->ai[2] = 5.0f;
+            vector_x = npc->position.x + (float)npc->width * 0.5f;
+            vector_y = npc->position.y + (float)npc->height * 0.5f;
+            ti = npc->target;
+            pl = player_at(sim, ti);
+            if (!pl)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "AI_012 missing player NPC.cs 14958");
+            num184 = pl->position.x + (float)(pl->width / 2) - vector_x;
+            num185 = pl->position.y + (float)(pl->height / 2) - vector_y;
+            num186 = (float)sqrt((double)(num184 * num184 + num185 * num185));
+            num186 = 17.0f / num186; /* NPC.cs 14961, classic */
+            npc->velocity.x = num184 * num186;
+            npc->velocity.y = num185 * num186;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[2] == 5.0f) {
         ti = npc->target;
         pl = player_at(sim, ti);
@@ -218,8 +287,7 @@ int tr_npc_ai_style_012(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         player_mid_x = pl->position.x + (float)(pl->width / 2);
         if ((npc->velocity.x > 0.0f && hand_mid_x > player_mid_x)
             || (npc->velocity.x < 0.0f && hand_mid_x < player_mid_x))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_012 side-swipe end NPC.cs 14967");
+            npc->ai[2] = 0.0f; /* NPC.cs 14968 */
     }
 
     return TR_TICK_OK;

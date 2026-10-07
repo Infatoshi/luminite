@@ -546,17 +546,19 @@ int tr_npc_ai_style_054(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
 int tr_npc_find_frame_style54(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t num;
+    int32_t num = 1;
 
     /* FindFrame. NPC.cs 50535-50547. dedServ keeps frame height 1.
      * VanillaFindFrame type 266. NPC.cs 55120-55136. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style54_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
@@ -564,7 +566,6 @@ int tr_npc_find_frame_style54(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame style-54 type NPC.cs 55120");
     }
-    num = 1;
     npc->frame_counter += 1.0;
     if (npc->frame_counter > 6.0) {
         npc->frame_counter = 0.0;

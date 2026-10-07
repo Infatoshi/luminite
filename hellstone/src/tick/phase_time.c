@@ -309,9 +309,10 @@ static void stop_rain(tr_tick_sim_t *sim)
 static int change_rain(tr_tick_sim_t *sim)
 {
     float num;
-    /* Main.ChangeRain Main.cs:56205. cloudBGActive is outside the schema
-     * (sim->cloud_bg_active, 0 unless the 0083 cloud layer runs). */
-    if (sim->cloud_bg_active >= 1.f || (double)sim->world.num_clouds > 150.0) {
+    /* Main.ChangeRain Main.cs:56205. cloudBGActive is outside the schema;
+     * the client frame tracks it (sim->client, 0 unless a client frame
+     * runs updateCloudLayer, as on the dedicated-server oracle). */
+    if (sim->client.cloud_bg_active >= 1.f || (double)sim->world.num_clouds > 150.0) {
         if (tr_rng_next_max(&sim->main_rand, 3, 56207u) != 0)
             num = (float)tr_rng_next_range(&sim->main_rand, 40, 91, 56207u) * 0.01f;
         else
@@ -399,7 +400,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
 
     lantern = lanterns_up(sim);
     if (lantern) {
-        sim->cloud_bg_active = 0.f; /* Main.cs 56277 */
+        sim->client.cloud_bg_active = 0.f; /* Main.cs:56277 */
         if (sim->world.num_clouds > 30)
             sim->world.num_clouds = 30;
     }
@@ -453,13 +454,12 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
             if (!sim->world.slime_rain && !lantern && !sim->world.lantern_night_next_night_is_lantern_night) {
                 if (rate != 0.0) {
                     double num2 = 86400.0 / rate;
-                    /* Main.cs 56329-56334: one else-if chain. */
+                    /* Main.cs:56328-56334, an else-if chain. */
                     if (tr_rng_next_double(&sim->main_rand, 56329u) <= (1.0 / (num2 * 5.75))) {
                         rc = start_rain(sim);
                         if (rc != TR_TICK_OK) return rc;
-                    } else if (sim->cloud_bg_active >= 1.f
-                               && tr_rng_next_double(&sim->main_rand, 56331u)
-                                      <= (1.0 / (num2 * 4.25))) {
+                    } else if (sim->client.cloud_bg_active >= 1.f
+                               && tr_rng_next_double(&sim->main_rand, 56331u) <= (1.0 / (num2 * 4.25))) {
                         rc = start_rain(sim);
                         if (rc != TR_TICK_OK) return rc;
                     } else if (lady > 0
@@ -578,48 +578,16 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
     return spawn_town_npcs(sim);
 }
 
-/* Terraria.Utilities.FastRandom (Utilities/FastRandom.cs). */
-static int32_t fast_random_next_bits(uint64_t *seed, int bits)
+static void reset_wind_counter(tr_tick_sim_t *sim, int reset_extreme)
 {
-    *seed = (*seed * 25214903917ULL + 11ULL) & 0xFFFFFFFFFFFFULL;
-    return (int32_t)(*seed >> (48 - bits));
-}
-
-static int32_t fast_random_next(uint64_t *seed, int32_t max)
-{
-    int32_t num, num2;
-    if ((max & -max) == max)
-        return (int32_t)(((int64_t)max * (int64_t)fast_random_next_bits(seed, 31)) >> 31);
-    do {
-        num = fast_random_next_bits(seed, 31);
-        num2 = num % max;
-    } while (num - num2 + (max - 1) < 0);
-    return num2;
-}
-
-/* Main.ResetWindCounter Main.cs:50971. Under 0083 (client_world_frame) the
- * FastRandom seed is LuminiteClientFrame.Wind.Next(); otherwise it is a Guid
- * and the weather phase identity pins the counters to 0. */
-void tr_tick_reset_wind_counter(tr_tick_sim_t *sim, int reset_extreme)
-{
-    if (sim->client_world_frame) {
-        uint64_t seed = (uint64_t)(int64_t)tr_rng_next(&sim->wind_rand, 50973u);
-        sim->world.wind_counter = fast_random_next(&seed, 2701 - 900) + 900;
-        if (reset_extreme)
-            sim->world.extreme_wind_counter = fast_random_next(&seed, 31 - 10) + 10;
-        return;
-    }
+    /* Main.ResetWindCounter Main.cs:50971 uses FastRandom.CreateWithRandomSeed
+     * (Guid). The weather phase identity pins windCounter to 0 after that. */
     sim->world.wind_counter = 0;
     if (reset_extreme)
         sim->world.extreme_wind_counter = 0;
 }
 
-static void reset_wind_counter(tr_tick_sim_t *sim, int reset_extreme)
-{
-    tr_tick_reset_wind_counter(sim, reset_extreme);
-}
-
-void tr_tick_update_windy_day_state(tr_tick_sim_t *sim)
+static void update_windy_day_state(tr_tick_sim_t *sim)
 {
     const float min_wind = 0.34f;
     const float max_wind = 0.4f;
@@ -650,20 +618,7 @@ void tr_tick_update_windy_day_state(tr_tick_sim_t *sim)
     }
 }
 
-static int update_weather(tr_tick_sim_t *sim, int iter);
-
 int tr_tick_phase_weather(tr_tick_sim_t *sim)
-{
-    return update_weather(sim, 0);
-}
-
-/* Main.UpdateWeather(gameTime, currentDayRateIteration) Main.cs:50995. */
-int tr_tick_update_weather(tr_tick_sim_t *sim, int iter)
-{
-    return update_weather(sim, iter);
-}
-
-static int update_weather(tr_tick_sim_t *sim, int iter)
 {
     float num6;
     float num7;
@@ -680,7 +635,7 @@ static int update_weather(tr_tick_sim_t *sim, int iter)
     wind_counter_before = sim->world.wind_counter;
     extreme_before = sim->world.extreme_wind_counter;
 
-    if (sim->world.net_mode != 2 && iter == 0) {
+    if (sim->world.net_mode != 2) {
         if (sim->world.thunder_delay > 0) {
             sim->world.thunder_delay--;
             if (sim->world.thunder_delay == 0) {
@@ -734,20 +689,15 @@ static int update_weather(tr_tick_sim_t *sim, int iter)
             sim->world.wind_speed_current = num8;
     }
 
-    /* The phase harness (LuminiteTickPhases.InvokeWeather) runs
-     * UpdateWindyDayState after UpdateWeather; the 0083 client frame runs
-     * it before (Main.cs 14786) and Main.UpdateWeather itself does not. */
     if (sim->world.net_mode == 1 || (sim->world.net_mode != 2 && sim->world.game_menu)) {
-        if (!sim->client_world_frame)
-            tr_tick_update_windy_day_state(sim);
+        update_windy_day_state(sim);
         return TR_TICK_OK;
     }
 
     /* FreezeWindDirectionAndStrength defaults disabled. LanternsUp returns
      * from UpdateWeather before the cloud rolls. Main.cs:51099. */
     if (lanterns_up(sim)) {
-        if (!sim->client_world_frame)
-            tr_tick_update_windy_day_state(sim);
+        update_windy_day_state(sim);
         return TR_TICK_OK;
     }
     {
@@ -785,8 +735,7 @@ static int update_weather(tr_tick_sim_t *sim, int iter)
 
     if (tr_rng_next_max(&sim->main_rand, 60, 51158u) == 0)
         sim->world.num_clouds_temp += tr_rng_next_range(&sim->main_rand, -1, 2, 51159u);
-    /* cloudBGAlpha only moves in DrawBG (Main.cs 51509), which neither the
-     * dedicated tape nor the 0083 client frame runs; 0083 pins it to 0. */
+    /* cloudBGAlpha is schema-skipped presentation and treated as 0. */
     if ((float)tr_rng_next_max(&sim->main_rand, 1000, 51161u) < 50.f * 0.f)
         sim->world.num_clouds_temp++;
     if ((float)tr_rng_next_max(&sim->main_rand, 1300, 51164u) < 25.f * (1.f - 0.f))
@@ -802,8 +751,7 @@ static int update_weather(tr_tick_sim_t *sim, int iter)
     if (sim->world.num_clouds_temp < 50
         && tr_rng_next_max(&sim->main_rand, 100, 51176u) == 0)
         sim->world.num_clouds_temp += tr_rng_next_range(&sim->main_rand, 1, 3, 51177u);
-    if (sim->cloud_bg_active <= 0.f && sim->world.num_clouds_temp > 100
-        && sim->world.cloud_alpha == 0.f)
+    if (sim->world.num_clouds_temp > 100 && sim->world.cloud_alpha == 0.f)
         sim->world.num_clouds_temp = 100;
     if (sim->world.num_clouds_temp < -20)
         sim->world.num_clouds_temp = -20;
@@ -829,13 +777,11 @@ static int update_weather(tr_tick_sim_t *sim, int iter)
         sim->world.weather_counter = tr_rng_next_range(&sim->main_rand, 3600, 10800, 51217u);
     }
 
-    if (sim->client_world_frame)
-        return TR_TICK_OK;
     if (wind_counter_before <= 1)
         sim->world.wind_counter = 0;
     if (wind_counter_before <= 1 && extreme_before <= 1)
         sim->world.extreme_wind_counter = 0;
 
-    tr_tick_update_windy_day_state(sim);
+    update_windy_day_state(sim);
     return TR_TICK_OK;
 }

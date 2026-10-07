@@ -275,9 +275,27 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         npc->ai[0] = 1.0f;
-        if (type != 68)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_011 hand NewNPC NPC.cs 14482");
+        if (type != 68) {
+            /* Two Skeletron Hands. NPC.cs 14481-14492 (critters lane). */
+            int32_t k;
+            for (k = 0; k < 2; k++) {
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y) + npc->height / 2, 36,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_011 hand slot NPC.cs 14482");
+                sim->npcs[slot].ai[0] = k == 0 ? -1.0f : 1.0f;
+                sim->npcs[slot].ai[1] = (float)npc->who_am_i;
+                if (k == 1)
+                    sim->npcs[slot].ai[3] = 150.0f;
+                sim->npcs[slot].target = npc->target;
+                sim->npcs[slot].net_update = 1;
+            }
+        }
     }
 
     /* NPC.cs 14496-14499. PlaySound is presentation under dedServ. */

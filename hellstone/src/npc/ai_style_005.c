@@ -63,6 +63,111 @@ static float snap8(float v)
     return (float)(tr_f32_to_i32(v / 8.0f) * 8);
 }
 
+static int npc_chaseable(const tr_tick_npc_t *n)
+{
+    /* NPC.CanBeChasedBy. NPC.cs 73489-73494. */
+    return n->active && n->chaseable && n->life_max > 5 && !n->dont_take_damage
+        && !n->friendly && !n->immortal;
+}
+
+static int target_closest_non_bees(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPCUtils.TargetClosestNonBees -> SearchForTarget(All, null,
+     * NonBeeNPCs). NPCUtils.cs 167-220, 235-244 (critters lane). */
+    float cx = npc->position.x + (float)npc->width / 2.0f;
+    float cy = npc->position.y + (float)npc->height / 2.0f;
+    float num = 3.402823466e+38f;
+    int32_t nearest_npc = -1;
+    float num2 = 3.402823466e+38f;
+    float tank_dist = 3.402823466e+38f;
+    int32_t tank = -1;
+    int32_t i;
+    int32_t n = sim->npc_count;
+    int32_t pc = sim->player_count;
+    int face;
+    tr_tick_rect_t rect;
+
+    if (n > 200) n = 200;
+    if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
+    for (i = 0; i < n; i++) {
+        const tr_tick_npc_t *o = &sim->npcs[i];
+        float dx, dy, d2;
+        if (!o->active || o->who_am_i == npc->who_am_i)
+            continue;
+        if (o->type == 211 || o->type == 210 || o->type == 222 || !npc_chaseable(o))
+            continue;
+        dx = cx - (o->position.x + (float)o->width / 2.0f);
+        dy = cy - (o->position.y + (float)o->height / 2.0f);
+        d2 = dx * dx + dy * dy;
+        if (d2 < num) {
+            nearest_npc = i;
+            num = d2;
+        }
+    }
+    if (pc > 255) pc = 255;
+    if (pc > TR_TICK_SIM_PLAYER_CAP) pc = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < pc; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        float dx, dy, num4, num5;
+        int no_aggro;
+        if (!pl->active || pl->dead || pl->ghost)
+            continue;
+        dx = cx - (pl->position.x + (float)pl->width * 0.5f);
+        dy = cy - (pl->position.y + (float)pl->height * 0.5f);
+        num4 = (float)sqrt((double)(dx * dx + dy * dy));
+        num5 = num4 - (float)pl->aggro;
+        no_aggro = (npc->type >= 0 && npc->type < 688) ? pl->npc_type_no_aggro[npc->type] : 0;
+        if (no_aggro && npc->direction == 0)
+            num5 += 1000.0f;
+        if (num5 < num2) {
+            tank = i;
+            num2 = num5;
+            tank_dist = num4;
+        }
+        if (pl->tank_pet >= 0 && !no_aggro)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented tankPet SearchForTarget NPCUtils.cs 207");
+    }
+
+    /* TargetSearchResults ctor. NPCUtils.cs 90-114. NPC distance is sqrt(num). */
+    if (nearest_npc != -1 && (tank == -1 || (float)sqrt((double)num) < num2)) {
+        const tr_tick_npc_t *o = &sim->npcs[nearest_npc];
+        npc->target = o->who_am_i + 300; /* WhoAmIToTargettingIndex */
+        rect.x = tr_f32_to_i32(o->position.x);
+        rect.y = tr_f32_to_i32(o->position.y);
+        rect.w = o->width;
+        rect.h = o->height;
+        face = 1;
+    } else if (tank != -1) {
+        const tr_tick_player_t *pl = &sim->players[tank];
+        float lim;
+        npc->target = tank;
+        rect.x = tr_f32_to_i32(pl->position.x);
+        rect.y = tr_f32_to_i32(pl->position.y);
+        rect.w = pl->width;
+        rect.h = pl->height;
+        /* NPC.ShouldFaceTarget Player arm. NPC.cs 58894-58911. */
+        face = 1;
+        if (pl->dead || (npc->type >= 0 && npc->type < 688
+                         && pl->npc_type_no_aggro[npc->type] && npc->direction != 0)) {
+            face = 0;
+        } else {
+            lim = (float)(pl->width + pl->height + npc->width + npc->height) / 4.0f + 800.0f;
+            if (pl->item_animation == 0 && pl->aggro < 0 && tank_dist > lim)
+                face = npc->old_target >= 0 ? (npc->old_target >= 255) : 1;
+        }
+    } else {
+        return TR_TICK_OK;
+    }
+    npc->target_rect = rect;
+    if (face) {
+        /* NPC.FaceTarget. NPC.cs 58918-58922. */
+        npc->direction = ((float)(rect.x + rect.w / 2) < cx) ? -1 : 1;
+        npc->direction_y = ((float)(rect.y + rect.h / 2) < cy) ? -1 : 1;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t type;
@@ -90,10 +195,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 37704-37706. target <= 255 is the decompiled predicate and
      * always retargets a player-slot target. */
     if (type == 210 || type == 211) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented TargetClosestNonBees NPC.cs 37705");
-    }
-    if (npc->target < 0 || npc->target <= 255) {
+        rc = target_closest_non_bees(sim, npc);
+        if (rc != TR_TICK_OK) return rc;
+    } else if (npc->target < 0 || npc->target <= 255) {
         rc = tr_npc_target_closest(sim, npc, 1);
         if (rc != TR_TICK_OK) return rc;
     } else {
@@ -108,6 +212,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* GetTargetData. NPC.cs 37745-37748 / 983-991. */
     ti = npc->target;
+    if (ti >= 300)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_005 NPC GetTargetData NPC.cs 985");
     if (ti < 0 || ti >= 255 || ti >= TR_TICK_SIM_PLAYER_CAP)
         ti = 0;
     pl = &sim->players[ti];
@@ -169,11 +276,25 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num = 1.0f;
         num2 = 0.03f;
     } else if (type == 5) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 5 NPC.cs 37811");
+        /* Servant of Cthulhu. NPC.cs 37811-37814 (critters lane). */
+        num = 5.0f;
+        num2 = 0.03f;
     } else if (type == 210 || type == 211) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 bee NPC.cs 37815");
+        /* Bees ramp up over 60 ticks. NPC.cs 37815-37836 (critters lane). */
+        float num3;
+        npc->ai[1] += 1.0f;
+        num3 = (npc->ai[1] - 60.0f) / 60.0f;
+        if (num3 > 1.0f) {
+            num3 = 1.0f;
+        } else {
+            if (npc->velocity.x > 6.0f) npc->velocity.x = 6.0f;
+            if (npc->velocity.x < -6.0f) npc->velocity.x = -6.0f;
+            if (npc->velocity.y > 6.0f) npc->velocity.y = 6.0f;
+            if (npc->velocity.y < -6.0f) npc->velocity.y = -6.0f;
+        }
+        num = 5.0f;
+        num2 = 0.1f;
+        num2 *= num3;
     } else if (type == 139 && sim->world.zenith_world) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 139 zenith NPC.cs 37839");
