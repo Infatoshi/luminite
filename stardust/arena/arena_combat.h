@@ -2537,7 +2537,16 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
         if (item->buff_type > 0 && p->item_time == 0 && p->item_animation > 0)
             return TG_UNPORTED(sim, 36136);
         if (p->who_am_i == sim->world.my_player) {
-            /* lastVisualizedSelectedItem: not kept. tileWand -1. */
+            /* lastVisualizedSelectedItem (item_check.c 2896): Item.IsNotTheSameAs
+             * Item.cs 50709 compares netID, stack and prefix. */
+            {
+                const tg_item_t *lv = &p->last_visualized_selected_item;
+                int not_same = (item->net_id == lv->net_id && item->stack == lv->stack)
+                    ? (item->prefix != lv->prefix) : 1;
+                if ((p->item_time_max != 0 && p->item_time == p->item_time_max)
+                    || (!tg_c_item_is_air(item) && not_same))
+                    p->last_visualized_selected_item = *item;
+            }
             if (item->tile_wand > 0)
                 return TG_UNPORTED(sim, 36127);
             /* ConsumeStack Player.cs 36142: shortsword is not consumable. */

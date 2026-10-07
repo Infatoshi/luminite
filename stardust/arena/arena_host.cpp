@@ -32,7 +32,7 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
         return TG_OK;
     }
     case 1: return tg_phase_player(sim);
-    case 2: return tg_phase_after_player(sim);
+    case 2: return sim->player_update_full ? tg_phase_full_tail(sim) : tg_phase_after_player(sim);
     case 3: {
         int rc = tg_phase_spawn(sim);
         if (rc == TG_OK)
@@ -50,7 +50,7 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     case 12: {
         tg_player_t *p = &sim->players[0];
         int rc;
-        if (!p->active)
+        if (!p->active || sim->player_update_full)
             return TG_OK;
         if (p->control_use_item || p->item_animation > 0 || sim->world.mouse_x != 0
             || sim->world.mouse_y != 0) {
@@ -62,7 +62,11 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     }
     case 13: {
         int32_t q;
-        tg_locomotion(sim);
+        if (sim->player_update_full)
+            tg_fence(sim);
+        else
+            tg_locomotion(sim);
+        sim->players[0].is_controlled_by_film = 0;
         for (q = 0; q < sim->npc_count; q++)
             if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
                 sim->npcs[q].active = 0;

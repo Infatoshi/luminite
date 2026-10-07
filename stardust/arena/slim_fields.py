@@ -63,6 +63,10 @@ WORLD = [
     "player_item_grab_speed", "player_item_grab_speed_max", "npc_downed_boss3",
 ]
 
+# Full Player.Update: Collision statics.
+WORLD += ["collision_up", "collision_down", "collision_stair", "collision_stair_fall",
+          "collision_sloping"]
+
 # Read-only world tables shared by every env (pointer in tg_world_t).
 WORLD_SHARED = [
     "tile_solid", "tile_solid_top",
@@ -72,6 +76,8 @@ WORLD_SHARED = [
     "wall_dungeon", "tile_dungeon",
     # combat, items (read-only on the arena paths)
     "tile_cut", "item_cached_item_spawns_by_type",
+    # full Player.Update (TryBouncingBlocks)
+    "tile_bouncy",
 ]
 
 PLAYER = [
@@ -118,8 +124,27 @@ PLAYER = [
     "void_vault_info", "magic_quiver", "stat_mana", "stat_mana_max2",
 ]
 
+# Full Player.Update (arena_player_full.h, lifted from player_update_full.c
+# and its callees). Most are reset or set every tick; keeping them makes
+# parity compare them.
+PLAYER += [
+    "auto_jump", "beetle_defense", "beetle_orbs", "black_belt", "bleed", "block_extra_jumps",
+    "burned", "can_rocket", "creative_god_mode", "crimson_regen", "dazed",
+    "defended_by_paladin", "electrified", "empress_brooch", "endurance", "extra_fall",
+    "extra_jumps", "fall_start", "fall_start2", "frog_leg_jump_boost", "has_football",
+    "hearty_meal", "honey", "is_the_animal_being_pet_small", "jump_boost", "jump_speed_boost",
+    "just_jumped", "life_regen", "life_regen_count", "life_regen_time", "long_invince",
+    "magic_cuffs", "moon_lord_legs", "move_speed", "nebula_level_life", "no_fall_dmg",
+    "no_knockback", "on_fire", "on_fire2", "on_fire3", "on_frost_burn", "on_frost_burn2",
+    "palladium_regen", "panic", "poisoned", "rabid", "rocket_delay", "rocket_release",
+    "set_solar", "set_squire_t2", "shadow_dodge", "shiny_stone", "sitting", "slide_dir",
+    "sliding", "slow_fall", "solar_shields", "soul_drain", "starving", "stealth", "sticky",
+    "suffocating", "tongued", "used_aegis_crystal", "venom", "well_fed", "were_wolf",
+    "wet_slime", "sleeping", "eye_helper",
+]
+
 # Player fields whose elements are tr_tick_item_t, stored as slim tg_item_t.
-PLAYER_ITEM_ARRAYS = ["inventory"]
+PLAYER_ITEM_ARRAYS = ["inventory", "last_visualized_selected_item"]
 
 NPC = [
     # core (observation)
@@ -207,3 +232,17 @@ ITEM = [
     "time_since_the_item_has_been_reserved_for_someone", "unique_stack", "use_ammo",
     "use_animation", "use_style", "use_time", "armor_penetration", "value",
 ]
+
+# ---- lifted Player.Update fields (arena_player_full.h) ----
+# Fields the lifted hellstone code reads or writes, added from the compiler's
+# missing-member list. Most are reset or recomputed every tick; keeping them
+# makes parity compare them too.
+ITEM += ['no_wet', 'place_style', 'use_turn']
+NPC += ['chaseable', 'cold_damage']
+PLAYER += ['acc_diving_helm', 'acc_merman', 'arctic_diving_gear', 'armor_body_slot', 'armor_effect_draw_outlines', 'armor_effect_draw_outlines_forbidden', 'armor_effect_draw_shadow', 'armor_effect_draw_shadow_basilisk', 'armor_effect_draw_shadow_eoc_shield', 'armor_effect_draw_shadow_lokis', 'armor_effect_draw_shadow_subtle', 'armor_head_slot', 'armor_leg_slot', 'ash_wood_bonus', 'available_advanced_shadows_count', 'beetle_counter', 'black_listed_tile_coords_for_grappling', 'blackout', 'blind', 'body', 'body_frame', 'body_frame_counter', 'bone_armor', 'bother_with_unaimed_minecart_tracks', 'breath', 'breath_cd', 'breath_max', 'buff_immune', 'buff_time', 'buff_type', 'cactus_thorns', 'can_carpet', 'can_float_in_water', 'carpet', 'carpet_frame', 'carpet_frame_counter', 'carpet_time', 'cart_ramp_time', 'chest', 'chilled', 'coin_luck', 'control_hook', 'control_mount', 'control_quick_heal', 'control_quick_mana', 'control_throw', 'control_up', 'control_use_tile', 'cursor_item_icon_enabled', 'cursor_item_icon_id', 'dash', 'dash_delay', 'dash_time', 'dash_type', 'delay_use_item', 'desert_boots', 'discount_available', 'discount_equipped', 'drawing_football', 'dry_coral_torch', 'eoc_dash', 'eoc_hit', 'equipment_based_luck_bonus', 'fire_walk', 'fishing_skill', 'flap_sound', 'force_merman', 'force_werewolf', 'forced_gravity', 'frost_armor', 'full_rotation_origin', 'gem', 'gem_count', 'gills', 'going_down_with_grapple', 'grap_count', 'grav_control', 'grav_control2', 'happy_fun_torch_time', 'has_lucy_the_axe', 'has_magiluminescence', 'has_paladin_shield', 'has_raisable_shield', 'head', 'hide_merman', 'hide_wolf', 'highest_abigail_counter_original_damage', 'highest_storm_tiger_gem_original_damage', 'ice_skate', 'ignore_water', 'immune_strikes', 'instant_movement_accumulated_this_frame', 'is_controlled_by_film', 'is_display_doll_or_inanimate', 'is_operating_another_entity', 'kb_buff', 'lady_bug_luck_time_left', 'last_added_avanced_shadow', 'last_chest', 'last_tile_range_x', 'last_tile_range_y', 'last_visualized_selected_item', 'lava_immune', 'lava_max', 'lava_rose', 'lava_time', 'left_timer', 'leg_frame', 'leg_frame_counter', 'legs', 'lock_tile_interactions_timer', 'luck_potion', 'lucky_torch_counter', 'mana_regen_count', 'max_turrets', 'max_turrets_old', 'minion_attack_target_npc', 'minion_rest_target_point', 'mount_fishron_special_counter', 'movement_abilities_cache', 'mushroom_delay_time', 'nearby_torch', 'nearby_torches', 'next_torch_luck_check_center', 'no_throw', 'num_minions', 'old_direction', 'old_position', 'on_track', 'on_wrong_ground', 'owned_large_gems', 'owned_projectile_counts', 'p_stone', 'pick_speed', 'portal_physics_flag', 'potion_delay_time', 'powerrun', 'pulley_frame', 'pulley_frame_counter', 'release_down', 'release_hook', 'release_left', 'release_mount', 'release_quick_heal', 'release_quick_mana', 'release_right', 'release_throw', 'release_up', 'release_use_tile', 'resist_cold', 'restoration_delay_time', 'right_timer', 'rocket_boots', 'rocket_delay2', 'rocket_frame', 'rocket_sound_delay', 'rocket_time', 'rocket_time_max', 'rope_count', 'running_on_sand', 'sand_storm_logic_enabled', 'set_vortex', 'shadow_armor', 'shield_parry_cooldown', 'shield_parry_time_left', 'shield_raised', 'shimmer_immune', 'shimmer_unstuck_helper', 'shoe', 'shroomite_stealth', 'sign', 'slippy', 'slippy2', 'sloping', 'slots_minions', 'slow', 'slow_ogre_spit', 'social_ghost', 'social_ignore_light', 'social_shadow_rocket_boots', 'solar_counter', 'solar_dash_consumed_flare', 'solar_dashing', 'spiked_boots', 'stair_fall', 'stardust_guardian', 'sticky_break', 'suffocate_delay', 'swim_time', 'team', 'thorns', 'tile_entity_anchor', 'tile_interact_attempted', 'tile_interaction_happened', 'time_shimmering', 'tipsy', 'torch_god_cooldown', 'torch_luck', 'touched_tiles', 'track_boost', 'trap_debuff_source', 'try_keeping_hovering_down', 'try_keeping_hovering_up', 'turtle_thorns', 'unlocked_biome_torches', 'used_ambrosia', 'used_galaxy_pearl', 'used_gummy_worm', 'vortex_stealth_active', 'was_in_shimmer_zone', 'water_walk', 'water_walk2', 'wears_robe', 'wet_count', 'wind_pushed', 'wing_frame', 'wing_frame_counter', 'wing_time', 'wing_time_max', 'wings', 'wings_logic', 'withered_weapon', 'wolf_acc', 'yoraiz0r_eye']
+WORLD += ['camera_x', 'edit_chest', 'edit_sign', 'gore_gore_time', 'has_interactible_object_that_is_not_a_tile', 'hovering_over_an_npc', 'item_mushroom_delay', 'item_potion_delay', 'item_restoration_delay', 'max_dust_to_draw', 'mouse_right_release', 'music_box2', 'npc_brain_of_gravity', 'npc_chat_corner_item', 'npc_chat_text', 'npc_lady_bug_bad_luck_time', 'npc_lady_bug_good_luck_time', 'override_for_master_mode', 'player_flexible_wand_cycle_offset', 'player_tile_range_x', 'player_tile_range_y', 'scene_metrics', 'smart_interact_npc', 'smart_interact_proj', 'smart_interact_showing_genuine', 'smart_interact_x', 'smart_interact_y', 'water_style', 'wiring_running']
+PLAYER += ['mana_regen', 'mana_regen_bonus', 'mana_regen_buff', 'mana_regen_delay', 'mana_regen_delay_bonus', 'nebula_level_mana', 'nebula_mana_counter', 'used_arcane_crystal']
+
+# Kept but not compared: string-pool indices (the slim has no string pool).
+NOCOMPARE = ["world.npc_chat_text"]
+PLAYER += ['abigail_minion', 'acc_calendar', 'acc_compass', 'acc_critter_guide', 'acc_depth_meter', 'acc_fish_finder', 'acc_fishing_bobber', 'acc_fishing_line', 'acc_jar_of_souls', 'acc_lava_fishing', 'acc_ore_finder', 'acc_stopwatch', 'acc_tackle_box', 'acc_third_eye', 'acc_watch', 'acc_weather_radio', 'actuation_rod_lock', 'ammo_box', 'ammo_cost75', 'ammo_cost80', 'ammo_potion', 'archery', 'auto_actuator', 'auto_paint', 'baby_bird', 'baby_face_monster', 'ballista_panic', 'bats_of_light', 'beetle_buff', 'biome_sight', 'black_cat', 'block_range', 'blood_moon_monolith_shader', 'blue_fairy', 'brain_of_confusion_dodge_animation_counter', 'broken_armor', 'bunny', 'c_sapling', 'can_see_invisible_blocks', 'chaos_state', 'chisel_speed', 'chloro_ammo_cost80', 'cold_dash', 'companion_cube', 'confused', 'cool_whip_buff', 'cordage', 'counter_weight', 'crate_potion', 'crimson_heart', 'cursed', 'custom_c_ced', 'danger_sense', 'dd2_accessory', 'deadly_sphere_minion', 'desert_dash', 'detect_creature', 'dino', 'dont_hurt_nature', 'dont_starve_shader', 'dripping', 'dripping_slime', 'dripping_sparkle_slime', 'dryad_ward', 'eater', 'empress_blade', 'extra_accessory', 'extra_accessory_slots', 'eye_spring', 'eyebrella_cloud', 'fairy_boots', 'find_treasure', 'flinx_minion', 'flower_boots', 'green_fairy', 'grinch', 'gross', 'has_angel_halo', 'has_credits_scene_music_box', 'has_floating_tube', 'has_gem_robe', 'has_luck_lucky_coin', 'has_luck_lucky_horseshoe', 'has_molten_quiver', 'has_rainbow_cursor', 'has_titanium_storm_buff', 'has_unicorn_horn', 'headcovered', 'hellfire_treads', 'hornet', 'hornet_minion', 'hungry', 'huntress_ammo_cost90', 'ice_barrier', 'ichor', 'imp_minion', 'inferno', 'info_acc_mech_show_wires', 'kb_glove', 'leinfors_hair', 'life_force', 'light_orb', 'lizard', 'love_struck', 'magic_lantern', 'mana_cost', 'mana_flower', 'mana_sick', 'max_minions', 'melee_scale_glove', 'mini_minotaur', 'moon_leech', 'moon_lord_monolith_shader', 'nebula_level_damage', 'nebula_monolith_shader', 'night_vision', 'no_building', 'override_fishing_bobber', 'parrot', 'penguin', 'pet_flag_baby_imp', 'pet_flag_baby_red_panda', 'pet_flag_baby_shark', 'pet_flag_baby_werewolf', 'pet_flag_bernie_pet', 'pet_flag_blue_chicken_pet', 'pet_flag_brain_of_cthulhu_pet', 'pet_flag_caveling', 'pet_flag_chester_pet', 'pet_flag_dd2_betsy_pet', 'pet_flag_dd2_dragon', 'pet_flag_dd2_gato', 'pet_flag_dd2_ghost', 'pet_flag_dd2_ogre_pet', 'pet_flag_deerclops_pet', 'pet_flag_destroyer_pet', 'pet_flag_dirtiest_block', 'pet_flag_duke_fishron_pet', 'pet_flag_dynamite_kitten', 'pet_flag_eater_of_worlds_pet', 'pet_flag_everscream_pet', 'pet_flag_eye_of_cthulhu_pet', 'pet_flag_fairy_queen_pet', 'pet_flag_fennec_fox', 'pet_flag_glittery_butterfly', 'pet_flag_glommer_pet', 'pet_flag_golem_pet', 'pet_flag_ice_queen_pet', 'pet_flag_junimo_pet', 'pet_flag_king_slime_pet', 'pet_flag_lil_harpy', 'pet_flag_lunatic_cultist_pet', 'pet_flag_martian_pet', 'pet_flag_moon_lord_pet', 'pet_flag_pig_pet', 'pet_flag_plantera_pet', 'pet_flag_plantero', 'pet_flag_pumpking_pet', 'pet_flag_queen_bee_pet', 'pet_flag_queen_slime_pet', 'pet_flag_shadow_mimic', 'pet_flag_skeletron_pet', 'pet_flag_skeletron_prime_pet', 'pet_flag_spiffo', 'pet_flag_sugar_glider', 'pet_flag_twins_pet', 'pet_flag_upbeat_star', 'pet_flag_volt_bunny', 'phantasm_time', 'pirate_minion', 'puppy', 'pygmy', 'raven', 'red_fairy', 'remote_vision_for_drone', 'ruler_grid', 'ruler_line', 'sail_dash', 'sapling', 'set_apprentice_t2', 'set_apprentice_t3', 'set_forbidden', 'set_forbidden_cooldown_locked', 'set_huntress_t2', 'set_huntress_t3', 'set_monk_t2', 'set_monk_t3', 'set_squire_t3', 'set_stardust', 'sharknado_minion', 'shimmer_transparency', 'silence', 'skeletron', 'sky_stone_effects', 'slime', 'smolstar', 'snowman', 'solar_monolith_shader', 'sonar_potion', 'space_gun', 'spawn_max', 'spider', 'spider_armor', 'spider_minion', 'spore_sac', 'squashling', 'stardust_dragon', 'stardust_monolith_shader', 'stat_life_max', 'stat_mana_max', 'stinky', 'storm_tiger', 'string_color', 'strong_bees', 'suspiciouslooking_tentacle', 'tiki', 'truffle', 'turtle', 'turtle_armor', 'twins_minion', 'ufo_minion', 'vampire_frog', 'vanity_rocket_boots', 'volatile_gelatin', 'vortex_monolith_shader', 'whip_range_multiplier', 'wire_operations_cooldown', 'wisp', 'withered_armor', 'yoraiz0r_darkness', 'yoyo_glove', 'yoyo_string', 'zephyrfish']

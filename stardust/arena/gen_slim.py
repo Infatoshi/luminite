@@ -148,7 +148,20 @@ typedef struct {
             t = fm[n][0]
             if t.startswith("tr_tick_") and t in raw and n not in F.PLAYER_ITEM_ARRAYS:
                 needed.add(t)
+    # Nested types of nested types, emitted before their users.
+    order = []
+
+    def visit(t):
+        if t in order:
+            return
+        for tt in sorted(set(re.findall(r"\btr_tick_[a-z0-9_]+_t\b", raw[t]))):
+            if tt != t and tt in raw:
+                visit(tt)
+        order.append(t)
+
     for t in sorted(needed):
+        visit(t)
+    for t in order:
         out.append(raw[t] + "\n")
     out.append("#endif\n")
 
@@ -231,6 +244,89 @@ typedef struct {
 /* Item.SetDefaults rows for the item types the arena can drop
  * (arena_combat.h tg_item_def_t, built on the host from the verified
  * item_defaults tables); item_def_index maps a type to its row or -1. */
+#ifndef TERRARIA_CHECKPOINT_H
+/* terraria/checkpoint.h value tree, same layout. The slim sim carries an
+ * empty tree (tg_ck_t bin_section / players): lifted code that looks a
+ * checkpoint object up finds nothing. */
+enum {
+    TR_CK_KIND_NULL = 0, TR_CK_KIND_BOOL = 1, TR_CK_KIND_U8 = 2, TR_CK_KIND_I8 = 3,
+    TR_CK_KIND_I16 = 4, TR_CK_KIND_U16 = 5, TR_CK_KIND_I32 = 6, TR_CK_KIND_U32 = 7,
+    TR_CK_KIND_I64 = 8, TR_CK_KIND_U64 = 9, TR_CK_KIND_F32 = 10, TR_CK_KIND_F64 = 11,
+    TR_CK_KIND_STRING = 12, TR_CK_KIND_ENUM = 13, TR_CK_KIND_ARRAY = 14, TR_CK_KIND_LIST = 15,
+    TR_CK_KIND_QUEUE = 16, TR_CK_KIND_HASHSET = 17, TR_CK_KIND_DICT = 18,
+    TR_CK_KIND_OBJECT = 19, TR_CK_KIND_POINT = 20, TR_CK_KIND_POINT16 = 21,
+    TR_CK_KIND_RECT = 22, TR_CK_KIND_VEC2 = 23, TR_CK_KIND_VEC2D = 24, TR_CK_KIND_COLOR = 25,
+    TR_CK_KIND_NULLABLE = 26, TR_CK_KIND_TUPLE2 = 27, TR_CK_KIND_GUID = 28,
+    TR_CK_KIND_DATETIME = 29
+};
+typedef struct tr_ck_value tr_ck_value_t;
+struct tr_ck_value {
+    uint8_t kind;
+    uint8_t b;
+    uint8_t u8v;
+    int8_t i8v;
+    int32_t n;
+    union {
+        int16_t i16;
+        uint16_t u16;
+        int32_t i32;
+        uint32_t u32;
+        int64_t i64;
+        uint64_t u64;
+        float f32;
+        double f64;
+        struct { int32_t x, y; } point;
+        struct { int16_t x, y; } point16;
+        struct { int32_t x, y, w, h; } rect;
+        struct { float x, y; } vec2;
+        struct { double x, y; } vec2d;
+        struct { uint8_t r, g, b, a; } color;
+        uint8_t guid[16];
+        struct { int64_t ticks; int32_t kind; } datetime;
+        struct { const char *ptr; int32_t len; } str;
+        struct { const char *type_name; int32_t type_len; int32_t raw; } enumv;
+        struct {
+            const char *type_name;
+            int32_t type_len;
+            int32_t rank;
+            int32_t *lengths;
+            tr_ck_value_t *items;
+        } seq;
+        struct {
+            const char *type_name;
+            int32_t type_len;
+            tr_ck_value_t *keys;
+            tr_ck_value_t *vals;
+        } dict;
+        struct {
+            const char *type_name;
+            int32_t type_len;
+            const char **names;
+            tr_ck_value_t *fields;
+        } object;
+        tr_ck_value_t *inner;
+    } u;
+};
+typedef struct {
+    const char *name;
+    int32_t name_len;
+    const uint8_t *bytes;
+    size_t size;
+    tr_ck_value_t value;
+} tr_ck_field_t;
+#endif
+
+/* The empty checkpoint tree of the slim sim: no sections, no objects. */
+typedef struct {
+    int32_t field_count;
+    tr_ck_field_t *fields;
+} tg_ck_section_t;
+
+typedef struct {
+    tr_ck_value_t *objects;
+    int32_t count;
+} tg_ck_players_t;
+
 #define TG_ITEM_TYPES 5456
 typedef struct tg_item_def_s {
     tg_item_t it;          /* Item.SetDefaults(type) */
@@ -247,6 +343,9 @@ typedef struct {
     const uint32_t *tile_pack; /* GPU: packed tile records (arena_dev.h) or NULL */
     const struct tg_item_def_s *item_defs;
     const int16_t *item_def_index; /* TG_ITEM_TYPES entries */
+    int world_owned; /* 1: the lifted tick code's sim->ck->world_owned */
+    tg_ck_section_t bin_section[6]; /* empty */
+    tg_ck_players_t players;        /* empty */
 } tg_ck_t;
 
 /* Fail-closed status: a path the arena does not port sets err and the
@@ -254,7 +353,7 @@ typedef struct {
 enum { TG_OK = 0, TG_ERR_UNPORTED = 21, TG_ERR_CAP = 25 };
 
 typedef struct {
-    const tg_ck_t *ck;
+    tg_ck_t *ck;
     tg_world_t world;
     tg_player_t players[1];
     tg_npc_t npcs[TG_NPC_CAP];
@@ -268,7 +367,19 @@ typedef struct {
     int32_t err;
     int32_t err_site;
     int32_t fence_tiles; /* arena option (tick_env --fence), not tick state */
-    int32_t player_full; /* sim->player_update_full: the composed Player.Update */
+    /* tr_tick_sim_t members the lifted Player.Update reads (same names). */
+    int32_t player_update_full; /* the composed Player.Update */
+    int32_t death_other_reason_plus1; /* set by a Hurt caller */
+    int32_t death_npc_plus1; /* PlayerDeathReason.ByNPC slot + 1 */
+    int32_t player_talk_npc[1];
+    int32_t film_quick_keys;
+    int32_t film_quick_buff_held;
+    tg_rng_t gen_rand; /* WorldGen._genRand: only drawn while world_gen_gen */
+    /* hurt.c file statics, per env (gen_device.py SIM_LIFT renames). */
+    float tgs_hurt_incoming_mul;
+    int32_t tgs_hurt_proj_type;
+    const tg_npc_t *tgs_hurt_npc;
+    int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
 } tg_sim_t;
 
@@ -315,6 +426,8 @@ typedef struct {
                 continue
             if n in shared:
                 lines.append("    %s.%s = %s.%s;" % (dst, n, src, n))
+            elif n in item_arrays and not d:
+                lines.append("    tg_import_item(&%s.%s, &%s.%s);" % (dst, n, src, n))
             elif n in item_arrays:
                 lines.append("    for (int k = 0; k < %d; k++) tg_import_item(&%s.%s[k], &%s.%s[k]);"
                              % (d[0], dst, n, src, n))
@@ -327,6 +440,8 @@ typedef struct {
         lines = []
         for n in names:
             if n in shared:
+                continue
+            if "%s.%s" % (SHORT[sname], n) in getattr(F, "NOCOMPARE", []):
                 continue
             sp = sparse_spec("%s.%s" % (SHORT[sname], n))
             if sp is not None:
@@ -342,6 +457,10 @@ typedef struct {
                 lines.append("    for (int q = 0; q < %d; q++) if (%s && %s.%s[q]) { snprintf(msg, len, \"%s[%%d].%s[%%d] real nonzero\", %s, q); return 1; }"
                              % (dim, cond, b, n, label, n, idx))
                 continue
+            if n in item_arrays and not fm[n][1]:
+                lines.append("    if (tg_compare_item(&%s.%s, &%s.%s, msg, len, \"%s.%s\", 0)) return 1;"
+                             % (a, n, b, n, label, n))
+                continue
             if n in item_arrays:
                 lines.append("    for (int k = 0; k < %d; k++) { if (tg_compare_item(&%s.%s[k], &%s.%s[k], msg, len, \"%s.%s\", k)) return 1; }"
                              % (fm[n][1][0], a, n, b, n, label, n))
@@ -354,7 +473,7 @@ typedef struct {
     imp += copy_lines("tr_tick_item_t", F.ITEM, "(*d)", "(*s)")
     imp.append("}\n")
     imp.append("static int tg_compare_item(const tg_item_t *a, const tr_tick_item_t *b, char *msg, int len, const char *label, int idx)\n{")
-    imp += [l.replace('"tr_tick_item_t[%d].', '"%s[%d].') for l in
+    imp += [l.replace('"item[%d].', '"%s[%d].').replace('", idx);', '", label, idx);') for l in
             cmp_lines("tr_tick_item_t", F.ITEM, "(*a)", "(*b)", "item", "idx")]
     imp.append("    (void)label;\n    return 0;\n}\n")
 
@@ -387,7 +506,13 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
         imp.append("    }")
     imp.append("""    memcpy(&d->main_rand.r, &s->main_rand.u.r, sizeof(d->main_rand.r));
     d->main_rand.draw_count = s->main_rand.draw_count;
-    d->player_full = s->player_update_full ? 1 : 0;
+    d->player_update_full = s->player_update_full ? 1 : 0;
+    d->tgs_hurt_incoming_mul = 1.0f;
+    d->tgs_hurt_proj_type = -1;
+    d->tgs_hurt_npc = NULL;
+    d->player_talk_npc[0] = s->player_talk_npc[0];
+    d->film_quick_keys = s->film_quick_keys;
+    d->film_quick_buff_held = s->film_quick_buff_held;
     d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
     return 0;
 }

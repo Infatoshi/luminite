@@ -332,6 +332,7 @@ static void tg_load_blob(const char* path)
         off += shared_bytes;
         n = (size_t)hdr[3] * (size_t)hdr[4];
         memset(&host_ck, 0, sizeof(host_ck));
+        host_ck.world_owned = 1;
         host_ck.world.width = hdr[3];
         host_ck.world.height = hdr[4];
         host_ck.world.tile_type = (uint16_t*)(dev + off);

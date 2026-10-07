@@ -3,3 +3,4 @@ arena_state.h
 arena_import.inc
 arena_dev_gen.inc
 __pycache__/
+arena_player_gen.inc

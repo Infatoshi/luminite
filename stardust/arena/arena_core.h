@@ -16,6 +16,7 @@
 #include "arena_phase_world.h"
 #include "arena_npc.h"
 #include "arena_combat.h"
+#include "arena_player_full.h"
 
 enum {
     TG_ACT = 6,
@@ -89,18 +90,43 @@ TG_HD static void tg_make_action(const tg_sim_t *sim, const int32_t *a, tg_actio
     act->selected_item = a[4] >= 0 && a[4] < 5 ? a[4] : 0;
 }
 
-/* tr_tick_apply_action (LuminiteTickTape.ApplyAction), slim fields only. */
+/* tr_tick_apply_action (LuminiteTickTape.ApplyAction, tick_in_world.c 24):
+ * the arena's actions never press up, down, interact, grapple or the mouse
+ * buttons. */
 TG_HD static void tg_apply_action(tg_sim_t *sim, const tg_action_t *a)
 {
     tg_player_t *p = &sim->players[0];
     p->control_left = a->left;
     p->control_right = a->right;
+    p->control_up = 0;
     p->control_down = 0;
     p->control_jump = a->jump;
     p->control_use_item = a->use;
+    p->control_use_tile = 0;
+    p->control_hook = 0;
+    p->control_throw = 0;
+    p->control_mount = 0;
+    p->control_quick_heal = 0;
+    p->control_quick_mana = 0;
     p->selected_item = a->selected_item;
+    p->is_controlled_by_film = 1;
     sim->world.mouse_x = a->mouse_x;
     sim->world.mouse_y = a->mouse_y;
+}
+
+/* tick_in_world.c: with player_update_full, the composed Player.Update
+ * tail runs right after the player phase (ItemCheck and GrabItems inside
+ * it), then Main.gameUpdateCount++ (the abort-mode block is skipped). */
+TG_HD static int tg_phase_full_tail(tg_sim_t *sim)
+{
+    int rc;
+    if (sim->players[0].active) {
+        rc = tr_player_update_full_tail(sim, sim->world.my_player);
+        if (rc)
+            return rc;
+    }
+    sim->world.game_update_count++;
+    return TG_OK;
 }
 
 /* tick_in_world.c sim->arena_despawn_critters (tick_env --arena 1): right
@@ -124,7 +150,10 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
     rc = tg_phase_player(sim);
     if (rc)
         return rc;
-    rc = tg_phase_after_player(sim);
+    if (sim->player_update_full)
+        rc = tg_phase_full_tail(sim);
+    else
+        rc = tg_phase_after_player(sim);
     if (rc)
         return rc;
     rc = tg_phase_spawn(sim);
@@ -161,7 +190,7 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
     rc = tg_phase_invasion(sim);
     if (rc)
         return rc;
-    {
+    if (!sim->player_update_full) {
         tg_player_t *p = &sim->players[0];
         if (p->active) {
             if (p->control_use_item || p->item_animation > 0 || sim->world.mouse_x != 0
@@ -318,6 +347,20 @@ TG_HD static void tg_locomotion(tg_sim_t *sim)
     }
 }
 
+/* tick_env te_fence: the --fence clamp after the full Player.Update. */
+TG_HD static void tg_fence(tg_sim_t *sim)
+{
+    tg_player_t *p = &sim->players[0];
+    if (sim->fence_tiles > 0) {
+        float lo = (float)(sim->world.spawn_tile_x - sim->fence_tiles) * 16.0f;
+        float hi = (float)(sim->world.spawn_tile_x + sim->fence_tiles) * 16.0f;
+        if (p->position.x < lo)
+            p->position.x = lo;
+        if (p->position.x > hi)
+            p->position.x = hi;
+    }
+}
+
 /* One tick_env tick (one of frame_skip). Returns the tick rc; sim->err
  * holds the unported site when rc != 0. */
 TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
@@ -330,12 +373,18 @@ TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
     rc = tg_run_in_world(sim);
     if (rc)
         return rc;
+    if (sim->err)
+        return sim->err; /* a lifted void path recorded an unported site */
     if (!tg_sparse_ok(sim))
         return tg_fail(sim, TG_ERR_UNPORTED, 990001u); /* sparse array index outside the stored set */
-    tg_locomotion(sim);
+    if (!sim->player_update_full)
+        tg_locomotion(sim);
+    else
+        tg_fence(sim);
     for (q = 0; q < sim->npc_count; q++)
         if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
             sim->npcs[q].active = 0;
+    sim->players[0].is_controlled_by_film = 0;
     return TG_OK;
 }
 

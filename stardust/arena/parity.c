@@ -101,6 +101,17 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
     case 2: {
         int32_t s = sim->world.my_player;
         tr_tick_player_t *p = &sim->players[s];
+        if (sim->player_update_full) {
+            /* tick_in_world.c full arm: shader obstruction (presentation,
+             * not kept), the composed tail, then gameUpdateCount++. */
+            if (p->active) {
+                int rc = tr_player_update_full_tail(sim, s);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            sim->world.game_update_count++;
+            return TR_TICK_OK;
+        }
         int32_t tx = tr_f32_to_i32(((float)sim->world.mouse_x + sim->world.screen_position.x) / 16.0f);
         int32_t ty = tr_f32_to_i32(((float)sim->world.mouse_y + sim->world.screen_position.y) / 16.0f);
         if (p->grav_dir == -1.0f)
@@ -197,7 +208,7 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
     case 12: {
         tr_tick_player_t *p = &sim->players[0];
         int rc;
-        if (!p->active)
+        if (!p->active || sim->player_update_full)
             return TR_TICK_OK;
         if (p->control_use_item || p->item_animation > 0 || sim->world.mouse_x != 0
             || sim->world.mouse_y != 0) {
@@ -208,7 +219,10 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
         return tr_tick_player_grab_items(sim, 0);
     }
     case 13:
-        rl_locomotion(sim);
+        if (g_player_full)
+            te_fence(sim);
+        else
+            rl_locomotion(sim);
         for (i = 0; i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++)
             if (sim->npcs[i].active && sim->npcs[i].catch_item > 0)
                 sim->npcs[i].active = 0;
@@ -450,6 +464,7 @@ int main(int argc, char **argv)
     te_setup(sim, &ck);
     g_host_ck.world = ck.world;
     g_host_ck.scene_sat = NULL;
+    g_host_ck.world_owned = 1;
     if (tg_build_item_defs(sim, g_item_defs, g_item_def_index)) {
         fprintf(stderr, "item defs failed\n");
         return 1;
@@ -535,8 +550,16 @@ int main(int argc, char **argv)
                                 if (rslim != TG_OK)
                                     snprintf(pl, sizeof(pl), "P %d %ld %s %d slim-unported site %d\n", i, ticks,
                                              k_phase_names[ph], sl, slim->err_site);
-                                else if (tg_compare(slim, sim, msg, sizeof(msg)))
-                                    snprintf(pl, sizeof(pl), "P %d %ld %s %d %s\n", i, ticks, k_phase_names[ph], sl, msg);
+                                else if (tg_compare(slim, sim, msg, sizeof(msg))) {
+                                    int it = -1;
+                                    if (sscanf(msg, "item[%d]", &it) == 1 && it >= 0 && it < TG_ITEM_CAP)
+                                        snprintf(pl, sizeof(pl), "P %d %ld %s %d %s (real a%d t%d s%d, slim a%d t%d s%d)\n", i, ticks,
+                                                 k_phase_names[ph], sl, msg, sim->items[it].active, sim->items[it].type,
+                                                 sim->items[it].stack, slim->items[it].active, slim->items[it].type,
+                                                 slim->items[it].stack);
+                                    else
+                                        snprintf(pl, sizeof(pl), "P %d %ld %s %d %s\n", i, ticks, k_phase_names[ph], sl, msg);
+                                }
                                 if (pl[0]) {
                                     /* One line per distinct phase:field per episode. */
                                     static char seen[64][96];
@@ -583,6 +606,23 @@ int main(int argc, char **argv)
                     }
                     if (rslim != TG_OK) {
                         snprintf(line, sizeof(line), "U %d %ld slim-unported site %d\n", i, ticks, slim->err_site);
+                        goto out;
+                    }
+                    if (g_slim && te_dead(sim)) {
+                        /* The death tick ends the episode: KillMe's
+                         * effects (drops, tombstone, texts) never reach
+                         * the policy, and the slim stops at the death
+                         * itself (arena_player_full.h tr_player_kill_me),
+                         * so this tick compares the player's life and
+                         * death flag only. */
+                        const tg_player_t *sp = &slim->players[0];
+                        const tr_tick_player_t *rp = &sim->players[0];
+                        if (sp->stat_life != rp->stat_life || sp->dead != rp->dead) {
+                            snprintf(line, sizeof(line), "D %d %ld death life real %d slim %d dead real %d slim %d\n",
+                                     i, ticks, rp->stat_life, sp->stat_life, rp->dead, sp->dead);
+                            goto out;
+                        }
+                        snprintf(line, sizeof(line), "C %d %ld clean died\n", i, ticks);
                         goto out;
                     }
                     if (g_slim && tg_compare(slim, sim, msg, sizeof(msg))) {

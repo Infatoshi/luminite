@@ -89,6 +89,7 @@ int main(int argc, char** argv)
         size_t cells = (size_t)hdr[3] * (size_t)hdr[4];
         off += tg_bind_shared(&init_host.world, buf.data() + off);
         memset(&ck_host, 0, sizeof(ck_host));
+        ck_host.world_owned = 1;
         ck_host.world.width = hdr[3];
         ck_host.world.height = hdr[4];
         ck_host.world.tile_type = (uint16_t*)(buf.data() + off);
