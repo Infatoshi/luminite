@@ -3476,3 +3476,24 @@ oracle-verified Player.Update, so slimes hurt and can kill the player.
 - Inventory observations are now x / (x + k) instead of log1pf, which
   differed by an ulp between glibc and CUDA once coins dropped.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+### Arena v2 retrain (Stage 3)
+
+r15 recipe (256x4, 32k envs, lr 0.015, horizon 64, r_err 5, fence 150 +
+Battle buff, 8B steps) on the v2 arena, two runs on Tetra GPUs 1 and 3
+(leases luminite-arena-v2-g1/-g3, 21:53 to 23:21), 1.5 to 1.7M SPS, about
+85 minutes each: v2a_r15 as is, v2b_r15_taken with a new r_taken = 0.02
+per point of damage taken (death keeps its -2). Real tick, 256 episodes,
+seeds 50000+, sampled / greedy:
+- v2b_r15_taken: 9.05 / 8.95 kills per 1,000 steps, deaths 0.4% / 0%,
+  18 / 19 damage taken, 999 steps per episode, errors 0% / 0.4%.
+- v2a_r15: 8.71 / 8.47, deaths 1.2% / 0%, 21 / 20 taken, 995 / 1000
+  steps, errors 0.8% / 0%.
+- Random play on v2: 2.67, deaths 61%, 95 taken, 814 steps. Old arena r15
+  (0-damage slimes): 7.67 / 7.60.
+Real-tick checkpoint curves (128 episodes each) climb 8.6 to 8.8 (v2a) and
+8.1 to 9.1 (v2b); damage taken falls 27 to 20 and 56 to 22. GPU-env
+error rate ends at 1 to 2% (vulture hits 10387 and rain NPCs 13050 stop
+slim episodes). GIF: out/arena/v2b_r15_taken.gif (seed 90019, 14 kills).
+<!-- /ai -->
