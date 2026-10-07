@@ -2317,6 +2317,160 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int wing_glide_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
+                           int32_t w, int32_t h, int32_t type, int32_t alpha, float scale,
+                           int32_t *slot)
+{
+    *slot = 6000;
+    return tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, slot);
+}
+
+static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.Update wing glide Player.cs 22484-22735: dust and wing frames
+     * per wing type, then the vanilla glide (ItemLoader.WingGlidingSpeeds
+     * keeps the 1/3 multipliers). */
+    int nle = p->wings_logic != p->wings; /* noLightEmittence */
+    float cx = p->position.x + (float)(p->width / 2);
+    int32_t slot;
+    int rc;
+    float gravity_mul = 1.0f / 3.0f;
+    float max_mul = 1.0f / 3.0f;
+    float g;
+    float mf;
+
+    p->fall_start = (int32_t)(p->position.y / 16.0f);
+    if (p->velocity.y > 0.0f) {
+        if (p->wings == 10 && tr_rng_next_max(&sim->main_rand, 3, 22490u) == 0) {
+            int32_t off = p->direction == 1 ? -40 : 4;
+            rc = wing_glide_dust(sim, p, cx + (float)off,
+                                 p->position.y + (float)(p->height / 2) - 15.0f, 30, 30, 76,
+                                 50, 0.6f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        }
+        if (p->wings == 34 || p->wings == 37)
+            return fail_line(sim, "wing glide dust wings 34/37 Player.cs:22500");
+        if (p->wings == 9 && tr_rng_next_max(&sim->main_rand, 3, 22520u) == 0) {
+            int32_t off = p->direction == 1 ? -40 : 8;
+            rc = wing_glide_dust(sim, p, cx + (float)off,
+                                 p->position.y + (float)(p->height / 2) - 15.0f, 30, 30, 6,
+                                 200, 2.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        }
+        if (p->wings == 29 && tr_rng_next_max(&sim->main_rand, 3, 22532u) == 0) {
+            int32_t off = p->direction == 1 ? -40 : 8;
+            rc = wing_glide_dust(sim, p, cx + (float)off,
+                                 p->position.y + (float)(p->height / 2) - 15.0f, 30, 30, 6,
+                                 100, 2.4f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            if (tr_rng_next_max(&sim->main_rand, 10, 22541u) == 0)
+                (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f);
+        }
+        if (p->wings == 6) {
+            if (tr_rng_next_max(&sim->main_rand, 10, 22548u) == 0) {
+                int32_t off = p->direction == 1 ? -40 : 4;
+                rc = wing_glide_dust(sim, p, cx + (float)off,
+                                     p->position.y + (float)(p->height / 2) - 12.0f, 30, 20,
+                                     55, 200, 1.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+                (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            }
+        } else if (p->wings == 5 && tr_rng_next_max(&sim->main_rand, 6, 22558u) == 0) {
+            int32_t off = p->direction == 1 ? -30 : 6;
+            rc = wing_glide_dust(sim, p, cx + (float)off, p->position.y, 18, p->height, 58,
+                                 255, 1.2f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        }
+        if (p->wings == 4) {
+            float x5;
+            float y5;
+            p->rocket_delay2--;
+            if (p->rocket_delay2 <= 0)
+                p->rocket_delay2 = 60; /* PlaySound is presentation */
+            x5 = p->direction > 0 ? cx - 26.0f : cx + 16.0f;
+            y5 = p->position.y + (float)p->height - 18.0f;
+            if (tr_rng_next_max(&sim->main_rand, 2, 22584u) == 1) {
+                x5 = p->direction > 0 ? cx - 20.0f : cx + 8.0f;
+                y5 += 6.0f;
+            }
+            rc = wing_glide_dust(sim, p, x5, y5, 8, 8, 6, 100, 1.5f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 1.0f);
+            (void)tr_npc_dust_add_velocity(sim, slot, 0.0f, 10.0f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            p->wing_frame_counter++;
+            if (p->wing_frame_counter > 4) {
+                p->wing_frame++;
+                p->wing_frame_counter = 0;
+                if (p->wing_frame >= 3)
+                    p->wing_frame = 0;
+            }
+        } else if (p->wings != 22 && p->wings != 28) {
+            if (p->wings == 30) {
+                p->wing_frame_counter++;
+                if (p->wing_frame_counter >= 15)
+                    p->wing_frame_counter = 0;
+                p->wing_frame = 1 + p->wing_frame_counter / 5;
+            } else if (p->wings == 34) {
+                p->wing_frame_counter++;
+                if (p->wing_frame_counter >= 42)
+                    p->wing_frame_counter = 0;
+                p->wing_frame = p->wing_frame_counter / 7;
+            } else if (p->wings != 45) {
+                if (p->wings == 40) {
+                    p->wing_frame = 0;
+                } else if (p->wings == 44) {
+                    p->wing_frame = 2;
+                } else if (p->wings == 39) {
+                    p->wing_frame_counter++;
+                    if (p->wing_frame_counter >= 72)
+                        p->wing_frame_counter = 0;
+                    p->wing_frame = p->wing_frame_counter / 12;
+                } else if (p->wings == 26) {
+                    return fail_line(sim, "wing glide dust wings 26 Player.cs:22641");
+                } else if (p->wings != 24) {
+                    if (p->wings == 43)
+                        p->wing_frame = 1;
+                    else if (p->wings == 12)
+                        p->wing_frame = 3;
+                    else
+                        p->wing_frame = 2;
+                }
+            }
+        }
+    }
+    g = p->gravity * gravity_mul * 3.0f;
+    mf = p->max_fall_speed * max_mul * 3.0f;
+    p->velocity.y += g / 3.0f * p->grav_dir;
+    if (p->grav_dir == 1.0f) {
+        if (p->velocity.y > mf / 3.0f && !trying_to_hover_down(p))
+            p->velocity.y = mf / 3.0f;
+    } else if (p->velocity.y < (0.0f - mf) / 3.0f && !trying_to_hover_up(p)) {
+        p->velocity.y = (0.0f - mf) / 3.0f;
+    }
+    return TR_TICK_OK;
+}
+
 static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.PlayerFrame Player.cs:29529. Vanity/armor sets fail closed. */
@@ -3679,7 +3833,9 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 p->gravity = p->gravity / 3.0f * p->grav_dir;
             p->velocity.y += p->gravity;
         } else if (p->wings_logic > 0 && p->control_jump && p->velocity.y > 0.0f) {
-            return fail_line(sim, "wing glide Player.cs:22471");
+            rc = wing_glide(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
         } else if (p->cart_ramp_time <= 0) {
             p->velocity.y += p->gravity * p->grav_dir;
         } else {

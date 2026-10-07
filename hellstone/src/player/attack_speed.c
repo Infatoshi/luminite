@@ -26,8 +26,67 @@ void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
     /* ResetDamageClassData Player.TML.cs 208. */
     int32_t i;
-    for (i = 0; i < 10; i++)
+    for (i = 0; i < 10; i++) {
         sim->player_attack_speed[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 1.0f;
+        sim->player_crit_bonus[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 0.0f;
+    }
+}
+
+void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add)
+{
+    /* GetCritChance(class) += add (meleeCrit, allCrit, ... Player.cs 1617-1620). */
+    sim->player_crit_bonus[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][dc] += add;
+}
+
+static float crit_value(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
+{
+    float b = sim->player_crit_bonus[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][dc];
+    return dc == 1 ? 4.0f + b : b;
+}
+
+static float crit_inheritance(int32_t dc, int32_t from)
+{
+    /* critChanceInheritance, VanillaDamageClasses.cs. */
+    switch (dc) {
+    case 0:
+    case 1:
+        return 0.0f;
+    case 3:
+        return (from == 1 || from == 2) ? 1.0f : 0.0f;
+    case 7:
+        return (from == 1 || from == 6) ? 1.0f : 0.0f;
+    case 8:
+        return (from == 1 || from == 5 || from == 6) ? 1.0f : 0.0f;
+    default:
+        return from == 1 ? 1.0f : 0.0f;
+    }
+}
+
+float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                  int32_t dc)
+{
+    /* Player.GetTotalCritChance Player.TML.cs 318. */
+    float stat;
+    int32_t i;
+
+    if (dc < 0 || dc >= 10)
+        dc = 0;
+    stat = crit_value(sim, p, dc);
+    for (i = 0; i < 10; i++) {
+        if (i != dc)
+            stat += crit_value(sim, p, i) * crit_inheritance(dc, i);
+    }
+    return stat;
+}
+
+int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                              const tr_tick_item_t *it)
+{
+    /* Player.GetWeaponCrit Player.cs 43688; no ModifyWeaponCrit hooks. */
+    float crit = (float)it->crit
+        + tr_player_total_crit_chance(
+            sim, p, it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0);
+    return tr_f32_to_i32(crit + 5.0e-6f);
 }
 
 void tr_player_attack_speed_add(tr_tick_sim_t *sim, const tr_tick_player_t *p,
