@@ -1961,6 +1961,25 @@ int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t 
     return TR_WG_ERR_INVAL;
 }
 
+int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w,
+                               int32_t h, int32_t type, int32_t stack)
+{
+    int rc;
+    int32_t slot = -1;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_item_new_item(s_tick, x, y, w, h, type, stack, 0, &slot);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+}
+
 int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height, int32_t type)
 {

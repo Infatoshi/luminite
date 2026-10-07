@@ -2546,6 +2546,14 @@ __attribute__((weak)) int tr_worldgen_pot_things(tr_worldgen_sim_t *sim, int32_t
     return TR_WG_ERR_UNIMPLEMENTED;
 }
 
+__attribute__((weak)) int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x,
+                                                     int32_t y, int32_t w, int32_t h,
+                                                     int32_t type, int32_t stack)
+{
+    (void)sim; (void)x; (void)y; (void)w; (void)h; (void)type; (void)stack;
+    return TR_WG15_OK;
+}
+
 /* WorldGen.DropDoorItem is Item.NewItem, a no-op during worldgen. The
  * tick (tick_worldgen.c) supplies the strong body. */
 /* Check*Wall painting drops are Item.NewItem, no-op during worldgen. The

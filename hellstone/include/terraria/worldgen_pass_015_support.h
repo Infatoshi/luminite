@@ -69,6 +69,10 @@ int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y
 int tr_worldgen_pot_gore(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t gore);
 int tr_worldgen_pot_things(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
                            int32_t y2, int32_t style);
+/* Item.NewItem(source, x, y, w, h, type, stack) outside worldgen (pixel
+ * coordinates); a no-op during worldgen. The tick supplies the body. */
+int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w,
+                               int32_t h, int32_t type, int32_t stack);
 int tr_worldgen_wavy_caverer(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
                              double wave_strength_scalar, double wave_percent_scalar,
                              int32_t steps, int32_t type);
