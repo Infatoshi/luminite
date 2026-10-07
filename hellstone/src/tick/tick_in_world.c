@@ -2,6 +2,7 @@
  * Oracle: Main.cs 15222-15528, LuminiteTickTape.cs ApplyAction. */
 
 #include "terraria/tick_driver.h"
+#include "terraria/world/ambient_wind.h"
 
 #include "terraria/item/item.h"
 #include "terraria/npc/npc.h"
@@ -476,7 +477,10 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     }
 
     /* Chest.UpdateChestFrames: closed chests with frameCounter 0 are a no-op.
-     * Renderers are presentation. */
+     * Renderers are presentation. _ambientWindSys.Update (Main.cs 15516). */
+    rc = tr_ambient_wind_update(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* Main.cs:14398 cameraLerp ramp after SetCameraLerp (e.g. a near respawn).
      * The reset in DoDraw_UpdateCameraPosition (Main.cs:51830) is draw-only. */
     if (sim->world.camera_lerp > 0.0f) {

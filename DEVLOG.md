@@ -3796,3 +3796,29 @@ Next:
   boss);
 - multi-tile placement; full-mode boss kills and the Wall of Flesh.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 afternoon: light map in the port, arena v3 retrained
+
+Oracle strips 0088 (fixed seeds for AmbientWindSystem and the lighting
+FastRandoms) and 0089 (single-threaded light scan, sky and tile colour,
+atmo, `light_log`) are installed on Tetra. The port now runs the light map
+(src/tick/light.c: TileLightScanner scan, LightMap blur, sky colour, light
+sources from torches, glowing items, the Torch Zombie and held torches) and
+the ambient wind system. Merge 08428cc passed make test and replayed with no
+divergence on fresh 0089 recordings of v3-walk-256, v3-jump-256,
+v3-play-full-1024, v3-biome-cavern, v3-rain-4000, v3-zfight-2600,
+v3-full-day-54000, v2-play-full-1024 and v2-play-abort-1024. All 16 core v3
+fixtures were re-recorded on 0089; the lanes are re-recording their own.
+
+Arena v3 (slim CUDA tick on the client-faithful scenario) was retrained.
+Evaluated on the real tick over 256 episodes, the v3 policy gets 8.72 to
+8.86 kills per 1,000 ticks with 13 damage taken per episode and no deaths,
+against 9.05/8.95 and 18 damage for the v2 policy on v2, and 2.34 kills with
+57% deaths for a random policy on v3. The remaining slim-vs-real gaps are
+antlion on-screen dust (NPC.cs 16687) and flying fish hits.
+
+Next: the roughly 130 light calls still dropped (dust types, projectiles,
+NPCs, wings); the 2-day and week runs on 0089; hardmode spawn tables;
+accessories.
+<!-- /ai -->

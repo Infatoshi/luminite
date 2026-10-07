@@ -13,7 +13,7 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/phase_weather.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
-	src/tick/client_frame.c src/tick/client_frame_world.c src/rng/fast_random.c \
+	src/tick/client_frame.c src/tick/client_frame_world.c src/tick/light.c src/rng/fast_random.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/item/prefix.c \
 	src/item/item_liquids.c \
@@ -26,6 +26,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/meteor.c \
 	src/world/time_events.c \
 	src/tick/dust_update.c \
+	src/tick/ambient_wind.c \
 	src/tick/tick_tile_dust.c \
 	src/world/boss_night_spawn.c \
 	src/world/invasion_start.c \

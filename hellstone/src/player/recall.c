@@ -97,29 +97,6 @@ static int dust_new_dust_culled(tr_tick_sim_t *sim, const tr_tick_player_t *p)
                             "UNIMPLEMENTED Dust.NewDust on-screen Dust.cs:168");
 }
 
-static int remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p)
-{
-    int32_t i;
-    int32_t n;
-
-    /* Player.RemoveAllGrapplingHooks Player.cs:27148. */
-    if (p->black_listed_tile_coords_for_grappling > 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ClearGrapplingBlacklist Player.cs:27150");
-    p->grappling[0] = -1;
-    p->grap_count = 0;
-    n = sim->projectile_count;
-    if (n > TR_PROJ_SLOTS)
-        n = TR_PROJ_SLOTS;
-    for (i = 0; i < n; i++) {
-        if (sim->projectiles[i].active
-            && sim->projectiles[i].owner == p->who_am_i
-            && sim->projectiles[i].ai_style == 7)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED RemoveAllGrapplingHooks Kill Player.cs:27155");
-    }
-    return TR_TICK_OK;
-}
 
 static const char *sim_str(const tr_tick_sim_t *sim, int32_t idx, int32_t *len)
 {
@@ -524,6 +501,7 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
             sim->world.camera_game_pad_lerp = 0;
         } else {
             sim->world.black_fade_in = 255;
+            tr_light_clear(sim);
             sim->world.screen_last_position = sim->world.screen_position;
             sim->world.render_now = 1;
             sim->world.screen_position.x = p->position.x
@@ -570,7 +548,7 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        rc = remove_all_grappling_hooks(sim, p);
+        rc = tr_player_remove_all_grappling_hooks(sim, p);
         if (rc != TR_TICK_OK)
             return rc;
         rc = spawn_recall(sim, slot);
