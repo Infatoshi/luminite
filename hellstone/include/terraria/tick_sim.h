@@ -94,6 +94,20 @@ typedef struct tr_tick_sim {
     /* Star.starfallBoost is static and schema-skipped: 1 at load
      * (Star.cs 21), rolled by Star.NightSetup (Star.cs 25). */
     float starfall_boost;
+    /* 1 for the client-faithful full mode (strip 0083) world pieces:
+     * weather/cloud layer once per tick before the tape line, the wind
+     * stream for ResetWindCounter, quality-1 liquid settings
+     * (src/tick/client_world.c). Set by tick_tape until the client-port
+     * lane's switch lands. */
+    int client_world_frame;
+    /* Main.cloudBGActive (Main.cs:471), not in the tick schema; pinned 0 at
+     * restore by 0083 (LuminiteClientFrame.PinOutsideSchema). */
+    float cloud_bg_active;
+    /* Main._partialWorldEventUpdates (Main.cs:14822), instance field. */
+    double partial_world_event_updates;
+    /* LuminiteClientFrame.Wind (seed 0x4C554D57): ResetWindCounter's
+     * FastRandom seed source. */
+    tr_rng_stream_t wind_rand;
     char err[512];
     uint64_t pack_fp_player[TR_TICK_SIM_PLAYER_CAP];
     uint64_t pack_fp_npc[TR_TICK_SIM_NPC_CAP];

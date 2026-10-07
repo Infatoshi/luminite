@@ -19,6 +19,7 @@
 
 #include "terraria/tick_driver.h"
 #include "terraria/tick_profile.h"
+#include "terraria/tick_weather.h"
 
 enum {
     TR_TICK_TAPE_OK = 0,
@@ -51,6 +52,10 @@ typedef struct {
     /* player_update = full: do not pin the Player.Update abort (the
      * oracle's player_update = full tapes). */
     int full_update;
+    /* client_world = auto|0|1: the 0083 client frame world steps
+     * (src/tick/client_world.c). auto: on for full tapes whose identity
+     * says dedicated_server false (oracle strip 0083). */
+    int client_world;
     /* rng_trace = 1 (needs statelog): every Main.rand call with its C#
      * source line site, to <statelog>/rng.zst. */
     int rng_trace;
@@ -88,6 +93,7 @@ static void cfg_init(tape_cfg *c)
 {
     memset(c, 0, sizeof(*c));
     c->statelog_threads = 16;
+    c->client_world = -1;
 }
 
 /* bench = 2: user-space instructions retired by the tick loop, a
@@ -336,6 +342,15 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 1 || v > 256)
             return fail_cfg(err, "statelog_threads must be 1..256", value);
         c->statelog_threads = (int)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "client_world") == 0) {
+        if (strcmp(value, "auto") == 0)
+            c->client_world = -1;
+        else if (strcmp(value, "0") == 0 || strcmp(value, "1") == 0)
+            c->client_world = value[0] == '1';
+        else
+            return fail_cfg(err, "client_world must be auto, 0 or 1", value);
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "abort_pins") == 0) {
@@ -1732,6 +1747,10 @@ int main(int argc, char **argv)
         if (join2(idpath, sizeof(idpath), cfg.tape_dir,
                   "final/sections/identity.json") == 0
             && read_all(idpath, &idbytes, &idn) == 0 && idbytes && idn > 0) {
+            if (cfg.client_world < 0)
+                cfg.client_world = cfg.full_update
+                    && (strstr(idbytes, "\"dedicated_server\":false") != NULL
+                        || strstr(idbytes, "\"dedicated_server\": false") != NULL);
             ck.identity.bytes = (const uint8_t *)idbytes;
             ck.identity.size = idn;
             tr_ck_sha256(ck.identity.bytes, ck.identity.size, ck.identity.digest);
@@ -1739,6 +1758,10 @@ int main(int argc, char **argv)
             memcpy(ck.section_digest[0], ck.identity.digest, TR_CK_DIGEST_LEN);
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
+    }
+    if (cfg.client_world > 0 && cfg.full_update) {
+        sim->client_world_frame = 1;
+        tr_tick_client_world_start(sim);
     }
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
@@ -2003,6 +2026,14 @@ worker:
             tr_tick_statelog_text(slog, tick_number, "input", note);
         }
         tick_t0 = wall_seconds();
+        /* LuminiteClientFrame.BeforeTick runs before ApplyAction. */
+        rc = tr_tick_client_world_frame(sim);
+        if (rc != TR_TICK_OK) {
+            fprintf(stderr, "%s tick=%d client frame %s\n",
+                    rc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",
+                    (int)tick_number, sim->err);
+            goto fail;
+        }
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &actions[t]);
         tprof_end(TPROF_APPLY);
