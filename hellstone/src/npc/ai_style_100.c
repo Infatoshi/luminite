@@ -5,6 +5,7 @@
  * consume RNG; callers still write Main.dust[6000]. HitEffect on the
  * despawn tick stays fail-closed until a fixture reaches ai[1] >= 5. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -166,6 +167,12 @@ static int dust_flight_write(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
     float len;
     int rc;
 
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                                npc->width, npc->height, 128, "ai_style_100.c dust_flight_write");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     rc = dust_slot6000(sim, &slot);
     if (rc != TR_TICK_OK)
         return rc;
@@ -242,6 +249,10 @@ int tr_npc_ai_style_100(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->local_ai[0] = 1.0f;
         npc->velocity.x = npc->ai[2];
         npc->velocity.y = npc->ai[3];
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "NPC.cs 31126");
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = dust_launch_write(sim);
         if (rc != TR_TICK_OK)
             return rc;

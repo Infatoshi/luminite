@@ -12,6 +12,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/dust_cull.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -160,6 +161,9 @@ static int dust_perfect_windup(tr_tick_sim_t *sim, float px, float py,
     tr_ck_value_t *slot;
     int rc;
 
+    rc = tr_dust_require_culled(sim, px, py, "NewDustPerfect NPC AI_047");
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = dust_slot_6000(sim, &slot);
     if (rc != TR_TICK_OK)
         return rc;
@@ -182,6 +186,9 @@ static int dust_perfect_launch(tr_tick_sim_t *sim, float px, float py,
     tr_ck_value_t *slot;
     int rc;
 
+    rc = tr_dust_require_culled(sim, px, py, "NewDustPerfect NPC AI_047");
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = dust_slot_6000(sim, &slot);
     if (rc != TR_TICK_OK)
         return rc;

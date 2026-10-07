@@ -11,6 +11,7 @@
  * hslToRgb dummy writes stay fail-closed once alpha < 70.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_tile.h"
@@ -146,7 +147,12 @@ int tr_projectile_ai_style_033(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                     "unimplemented aiStyle 33 type=1010 hslToRgb Projectile.cs 20142");
         }
         {
-            int rc = flare_dust_dummy(sim, num282, num283);
+            int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                                 proj->width, proj->height, 128,
+                                                 "Projectile.cs 20136");
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = flare_dust_dummy(sim, num282, num283);
             if (rc != TR_TICK_OK)
                 return rc;
         }

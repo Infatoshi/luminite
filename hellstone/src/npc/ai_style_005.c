@@ -3,6 +3,7 @@
  * Fixtures reach type 6 (Eater of Souls) and type 23 (Meteor Head).
  * Other registered types fail closed at the first unreached branch. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"

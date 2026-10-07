@@ -192,16 +192,18 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     npc->frame.w = 0;
     npc->frame.h = 0;
     if (!sim->world.ded_serv) {
+        /* Net ids (SetDefaultsFromNetId) take the base type's texture. */
+        int32_t ftype = (int32_t)tr_npc_defaults_type(type);
         int32_t tw;
         int32_t th;
         int32_t fh;
         int frc;
 
-        if (!tr_npc_texture_size(type, &tw, &th))
+        if (!tr_npc_texture_size(ftype, &tw, &th))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented SetDefaults setFrameSize type %d NPC.cs 11401",
-                                    (int)type);
-        frc = tr_npc_frame_height(sim, type, &fh);
+                                    (int)ftype);
+        frc = tr_npc_frame_height(sim, ftype, &fh);
         if (frc != TR_TICK_OK)
             return frc;
         npc->frame.w = tw;

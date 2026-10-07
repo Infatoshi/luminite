@@ -12,6 +12,7 @@
  * RollItemDrop / CatchFish) stay fail-closed with a cite.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -396,13 +397,14 @@ static int reduce_remaining_chums(tr_tick_sim_t *sim, tr_tick_projectile_t *proj
     return TR_TICK_OK;
 }
 
-static int do_a_splash(tr_tick_sim_t *sim)
+static int do_a_splash(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
 {
     /* Projectile.AI_061_FishingBobber_DoASplash. Projectile.cs 38108-38120.
-     * Dust.NewDust at netMode 0 screen-culls before RNG; PlaySound is
-     * skipped under Main.dedServ. */
-    (void)sim;
-    return TR_TICK_OK;
+     * Dust.NewDust at netMode 0 culls off screen before RNG; an on-screen
+     * splash fails closed. PlaySound is presentation. */
+    return tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                       proj->width, proj->height, 128,
+                                       "AI_061 DoASplash Projectile.cs 38108");
 }
 
 int tr_projectile_ai_style_061_on_tile_collide(tr_tick_sim_t *sim,
@@ -471,7 +473,7 @@ int tr_projectile_ai_style_061(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->ai[1] > 0.0f && proj->local_ai[1] != 0.0f) {
         proj->local_ai[1] = 0.0f;
         if (!proj->lava_wet && !proj->honey_wet) {
-            rc = do_a_splash(sim);
+            rc = do_a_splash(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -482,7 +484,7 @@ int tr_projectile_ai_style_061(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] += 1.0f;
             /* SoundEngine.PlaySound skipped under Main.dedServ. Projectile.cs 37942. */
             if (!proj->lava_wet && !proj->honey_wet) {
-                rc = do_a_splash(sim);
+                rc = do_a_splash(sim, proj);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

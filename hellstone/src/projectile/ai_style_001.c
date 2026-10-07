@@ -10,6 +10,7 @@
  * dedServ plus the Dust.NewDust screen cull skip them before RNG.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/projectile/projectile.h"

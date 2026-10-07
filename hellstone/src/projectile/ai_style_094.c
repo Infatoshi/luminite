@@ -5,6 +5,7 @@
  * build the dust offset still run, and the culled dummy slot takes the
  * position and velocity writes. Lighting is presentation. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/item/item.h"

@@ -9,6 +9,7 @@
  * is skipped under Main.dedServ.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -303,6 +304,12 @@ static int fuse_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     float scale;
     float fade;
 
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                                proj->width, proj->height, 128, "ai_style_016.c fuse_dust");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     /* Projectile.cs 33990-34016. NewDust is culled off-screen before its
      * own RNG; Next calls around it still run because dust[6000] exists. */
     if (fuse_dust_skip_type(proj->type))
