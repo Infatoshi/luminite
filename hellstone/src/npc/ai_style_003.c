@@ -11,6 +11,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/tables/tile_sets.h"
+#include "terraria/tables/wall_sets.h"
 #include "terraria/collision_tile.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -857,10 +858,51 @@ static int goblin_summoner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
     return TR_TICK_OK;
 }
 
+/* WorldGen.InAPlaceWithWind(position, width, height) WorldGen.cs 65117-65149
+ * (ToTileCoordinates is (int)v >> 4). */
+static int in_a_place_with_wind(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h)
+{
+    const tr_world_t *wd = &sim->ck->world;
+    int32_t x = tr_f32_to_i32(px) >> 4, y = tr_f32_to_i32(py) >> 4;
+    int32_t x2 = tr_f32_to_i32(px + (float)w) >> 4, y2 = tr_f32_to_i32(py + (float)h) >> 4;
+    int32_t i, j;
+    int blows = (double)y < sim->world.world_surface; /* DoesWindBlowAtThisHeight */
+
+    if (sim->world.remix_world)
+        blows = !blows;
+    if (!blows)
+        return 0;
+    for (i = 0; i < 1 + x2 - x; i++) {
+        for (j = 0; j < 1 + y2 - y; j++) {
+            size_t id;
+            if (x + i < 0 || y + j < 0 || x + i >= wd->width || y + j >= wd->height)
+                return 0;
+            id = tr_tile_id(wd, x + i, y + j);
+            if (wd->liquid[id].amount > 0
+                || (wd->wall_type[id] > 0 && !tr_wall_sets_allows_wind(wd->wall_type[id])))
+                return 0;
+        }
+    }
+    return 1;
+}
+
 static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 {
     int32_t t = npc->type;
-    if (t == 624) return fail_line(sim, 42411);
+    if (t == 624) {
+        /* AI_003_Gnomes_ShouldTurnToStone NPC.cs 42394-42403. */
+        int turn;
+        if (sim->world.remix_world)
+            turn = npc->position.y / 16.0f > (float)(sim->world.max_tiles_y - 350);
+        else if (sim->world.day_time)
+            turn = in_a_place_with_wind(sim, npc->position.x, npc->position.y, npc->width,
+                                        npc->height);
+        else
+            turn = 0;
+        if (turn)
+            return fail_line(sim, 42411);
+        return TR_TICK_OK;
+    }
     if (t == 466) return fail_line(sim, 42445);
     if (t == 166) return fail_line(sim, 42477);
     if (t == 461) return fail_line(sim, 42506);
@@ -2058,8 +2100,39 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43548);
     if (type == 462 && npc->velocity.y == 0.0f)
         return fail_line(sim, 43594);
-    if (type == 624 && npc->target < 255)
-        return fail_line(sim, 43618);
+    if (type == 624 && npc->target < 255) {
+        /* Gnomes NPC.cs 43618-43633. */
+        const tr_tick_player_t *tp = player_at(sim, npc->target);
+        tr_collision_query_t gcq;
+        float ncx = npc->position.x + (float)(npc->width / 2);
+        float ncy = npc->position.y + (float)(npc->height / 2);
+        float tcx, tcy;
+
+        if (!tp)
+            return fail_line(sim, 43618);
+        tcx = tp->position.x + (float)(tp->width / 2);
+        tcy = tp->position.y + (float)(tp->height / 2);
+        medusa_cq(sim, &gcq);
+        if (!sim->world.remix_world
+            && !tr_collision_can_hit(&gcq, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, tp->position.x, tp->position.y, tp->width,
+                                     tp->height)) {
+            float dx = ncx - tcx, dy = ncy - tcy;
+            int turn = sim->world.day_time
+                && in_a_place_with_wind(sim, npc->position.x, npc->position.y, npc->width,
+                                        npc->height);
+            npc->ai[3] = (float)num56;
+            npc->direction_y = -1;
+            if (!turn && (float)sqrt((double)(dx * dx + dy * dy)) > 500.0f) {
+                npc->velocity.x *= 0.95f;
+                if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+                    npc->velocity.x = 0.0f;
+                return TR_TICK_OK;
+            }
+        } else if (tcy > ncy - 128.0f) {
+            npc->ai[3] = 0.0f;
+        }
+    }
 
     if (npc->ai[3] < (float)num56 && not_discouraged(sim, npc)) {
         if (npc->shimmer_transparency < 1.0f) {

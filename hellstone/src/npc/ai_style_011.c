@@ -462,11 +462,30 @@ int tr_npc_ai_style_011(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.x = num172 * num174;
         npc->velocity.y = num173 * num174;
     } else if (npc->ai[1] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_011 day enrage NPC.cs 14718");
+        /* Day enrage: spin straight at the player. NPC.cs 14718-14729. */
+        float vx;
+        float vy;
+        float num176;
+        float num177;
+        float num178;
+        npc->damage = 1000;
+        npc->defense = 9999;
+        npc->rotation += (float)npc->direction * 0.3f;
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        num176 = pl->position.x + (float)(pl->width / 2) - vx;
+        num177 = pl->position.y + (float)(pl->height / 2) - vy;
+        num178 = (float)sqrt((double)(num176 * num176 + num177 * num177));
+        num178 = 8.0f / num178;
+        npc->velocity.x = num176 * num178;
+        npc->velocity.y = num177 * num178;
     } else if (npc->ai[1] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_011 despawn NPC.cs 14730");
+        /* Despawn: sink and let timeLeft run out. NPC.cs 14730-14737. */
+        npc->velocity.y += 0.1f;
+        if (npc->velocity.y < 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.x *= 0.95f;
+        tr_npc_encourage_despawn(npc, 50);
     }
 
     /* NPC.cs 14739-14752. Classic / remaining-hands dust. */

@@ -801,6 +801,32 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 624:
+        /* VanillaFindFrame gnome. NPC.cs 58524-58549. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 9 * num;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 10 * num;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter > 8.0) {
+                int32_t num55 = npc->frame.y / num;
+                npc->frame_counter -= 8.0;
+                num55++;
+                if (num55 > 8)
+                    num55 = 1;
+                npc->frame.y = num55 * num;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
     case 67:
     case 217:
     case 218:
