@@ -2257,3 +2257,89 @@ int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
     *applied = 1;
     return TR_TICK_OK;
 }
+
+/* Mount property getters for the composed Player.Update
+ * (player_update_full.c). Mount.cs:241-390, 2229-2250. */
+int tr_mount_can_fly(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d;
+    if (!p->mount.active)
+        return 0;
+    d = mount_data(p->mount.type);
+    if (!d || d->flight_time_max == 0)
+        return 0;
+    return p->mount.type != 48;
+}
+
+int tr_mount_can_hover(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    return d ? can_hover(p, d) : 0;
+}
+
+float tr_mount_fall_damage(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    return d ? d->fall_damage : 0.0f;
+}
+
+int tr_mount_block_extra_jumps(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    return d ? d->block_extra_jumps : 0;
+}
+
+int32_t tr_mount_body_frame(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    return d ? d->body_frame : 0;
+}
+
+/* Mount.RunSpeed Mount.cs:285. Returns 0 and sets *ok = 0 for the
+ * fatigue (5) and super-cart arms. */
+float tr_mount_run_speed(const tr_tick_player_t *p, int *ok)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    int32_t t = p->mount.type;
+    int32_t fs = p->mount.frame_state;
+    *ok = d != NULL;
+    if (!d)
+        return 0.0f;
+    if (t == 4 && fs == 4)
+        return d->swim_speed;
+    if ((t == 12 || t == 44 || t == 49) && fs == 4)
+        return d->swim_speed;
+    if (t == 12 && fs == 2)
+        return d->run_speed + 13.5f;
+    if (t == 44 && fs == 2)
+        return d->run_speed + 4.0f;
+    if ((t == 5 && fs == 2) || p->mount.should_super_cart) {
+        *ok = 0;
+        return 0.0f;
+    }
+    if (t == 50 && fs == 2)
+        return d->run_speed + 2.0f;
+    return d->run_speed;
+}
+
+/* Mount.DashSpeed / Acceleration Mount.cs:314-330 (no super cart). */
+float tr_mount_dash_speed(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    return d ? d->dash_speed : 0.0f;
+}
+
+float tr_mount_acceleration(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    return d ? d->acceleration : 0.0f;
+}
+
+int32_t tr_mount_flight_time_max(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d;
+    if (!p->mount.active)
+        return 0;
+    d = mount_data(p->mount.type);
+    return d ? d->flight_time_max : 0;
+}

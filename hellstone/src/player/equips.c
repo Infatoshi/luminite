@@ -2659,8 +2659,12 @@ static int apply_armor_sound_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int find_buff_index(const tr_tick_player_t *p, int32_t type)
 {
     int32_t i;
-    for (i = 0; i < TR_PLAYER_MAX_BUFFS; i++) {
-        if (p->buff_type[i] == type)
+    /* Player.FindBuffIndex Player.cs:3690. */
+    if (type >= 0 && type < (int32_t)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0]))
+        && p->buff_immune[type])
+        return -1;
+    for (i = 0; i < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); i++) {
+        if (p->buff_time[i] >= 1 && p->buff_type[i] == type)
             return (int)i;
     }
     return -1;

@@ -780,12 +780,27 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int door_mount_is_cart(int32_t type)
+{
+    /* MountID.Sets.Cart MountID.cs:18; local copy so the world lib does not
+     * link src/player (mirrors tr_mount_is_cart). */
+    switch (type) {
+    case 6: case 11: case 13: case 15: case 16: case 18: case 19: case 20:
+    case 21: case 22: case 24: case 25: case 26: case 27: case 28: case 29:
+    case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 38:
+    case 39: case 51: case 53:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int try_minecart_nearby(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t selected_x, int32_t selected_y)
 {
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED minecart mount LookForTileInteractions Player.cs:25821");
+    /* Player.cs:25825. MountID.Sets.Cart. */
+    if (p->mount.active && door_mount_is_cart(p->mount.type))
+        return TR_TICK_OK;
     if (!p->bother_with_unaimed_minecart_tracks)
         return TR_TICK_OK;
     if (p->tile_interaction_happened)
