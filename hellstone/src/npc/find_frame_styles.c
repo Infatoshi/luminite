@@ -1045,6 +1045,28 @@ int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t nu
             npc->frame.y = num * 8;
         }
         return TR_TICK_OK;
+    case 366: case 367:
+        /* Scorpions. NPC.cs 58306-58325. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+        }
+        if (npc->velocity.x == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+            return TR_TICK_OK;
+        }
+        npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num >= count)
+            npc->frame.y = 0;
+        return TR_TICK_OK;
     default:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented critter FindFrame type=%d NPC.cs 50557",
