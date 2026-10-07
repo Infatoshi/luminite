@@ -233,7 +233,18 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->position.y += (float)p->height;
     p->height = 42 + tr_mount_height_boost(p);
     p->position.y -= (float)p->height;
-    /* mount.Type == 0 Lighting.AddLight Player.cs:20365 is presentation. */
+    if (p->mount.active && p->mount.type == 0) {
+        /* Player.cs:20365-20370. */
+        int32_t num = (int32_t)(p->position.x + (float)(p->width / 2)) / 16;
+        int32_t lj = (int32_t)(p->position.y + (float)(p->height / 2) - 14.0f) / 16;
+        int rcl = tr_light_add(sim, num, lj, 0.5f, 0.2f, 0.05f);
+        if (rcl == TR_TICK_OK)
+            rcl = tr_light_add(sim, num + p->direction, lj, 0.5f, 0.2f, 0.05f);
+        if (rcl == TR_TICK_OK)
+            rcl = tr_light_add(sim, num + p->direction * 2, lj, 0.5f, 0.2f, 0.05f);
+        if (rcl != TR_TICK_OK)
+            return rcl;
+    }
 
     p->out_of_range = 0;
     if (p->who_am_i != sim->world.my_player) {
