@@ -419,8 +419,15 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                 (int)proj->type);
     if (proj->type == 961)
         return tr_player_add_buff(sim, pl, 47, 20, 1);
+    if (proj->type == 572) {
+        /* Salamander spit poison. Projectile.cs 10024-10025 (critters lane). */
+        if (tr_rng_next_max(&sim->main_rand, 3, 10024u) != 0)
+            return tr_player_add_buff(sim, pl, 20,
+                                      tr_rng_next_range(&sim->main_rand, 120, 240, 10025u), 1);
+        return TR_TICK_OK;
+    }
     if (proj->type == 467 || proj->type == 581 || proj->type == 687
-        || proj->type == 258 || proj->type == 572 || proj->type == 276
+        || proj->type == 258 || proj->type == 276
         || proj->type == 436 || proj->type == 435 || proj->type == 682
         || proj->type == 437 || proj->type == 348 || proj->type == 349)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -429,10 +436,16 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     if (proj->type >= 399 && proj->type <= 402 && !proj->hostile)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer 399-402 Projectile.cs 10056");
-    if (proj->type == 55 || proj->type == 719)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StatusPlayer type=%d Projectile.cs 9978",
-                                (int)proj->type);
+    if (proj->type == 55 || proj->type == 719) {
+        /* Stinger poison. Projectile.cs 10059-10064 (critters lane). */
+        if (tr_rng_next_max(&sim->main_rand, 3, 10060u) == 0)
+            return tr_player_add_buff(sim, pl, 20, 600, 1);
+        if (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
+            || sim->world.get_good_world)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented StatusPlayer expert poison Projectile.cs 10063");
+        return TR_TICK_OK;
+    }
     if (proj->type == 44) {
         roll = tr_rng_next_max(&sim->main_rand, 3, TR_PROJ_STATUS_PLAYER_SITE);
         if (roll == 0)
@@ -618,18 +631,30 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
                                    TR_PROJ_DAMAGE_VAR_SITE);
 
         /* CombinedHooks.ModifyHitByProjectile CombinedHooks.cs 176-195. */
-        if (proj->banner_id_to_respond_to > 0)
+        /* Player.ApplyBannerDefenseBuff Player.cs 17261-17268: no effect
+         * unless SceneMetrics.NPCBannerBuff is set for the banner. */
+        if (proj->banner_id_to_respond_to > 0
+            && (proj->banner_id_to_respond_to >= 688
+                || sim->world.scene_metrics.npc_banner_buff[proj->banner_id_to_respond_to]))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ApplyBannerDefenseBuff CombinedHooks.cs:181");
         if (pl->resist_cold && proj->cold_damage)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED resistCold ModifyHitByProjectile CombinedHooks.cs:182");
 
-        /* Projectile.cs 11834 doubles, then CombinedHooks multiplies
-         * SourceDamage by GameModeInfo.EnemyDamageMultiplier unless the
-         * projectile is reflected or ignores difficulty scaling. Classic
-         * worlds run NormalMode (multiplier 1, oracle patch 0081). */
+        /* Projectile.cs 11834 doubles, then CombinedHooks.ModifyHitByProjectile
+         * multiplies SourceDamage by GameModeInfo.EnemyDamageMultiplier
+         * (CombinedHooks.cs 184-193). Since strip 0081 the oracle has the
+         * real GameModeData: 1 in classic. Expert and master scale a float
+         * modifier inside Hurt and stay closed (critters lane). */
         num54 = num51 * 2;
+        if (!proj->reflected
+            && !(proj_type_ok(proj->type)
+                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(proj->type))
+            && (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
+                || sim->world.get_good_world))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED EnemyDamageMultiplier != 1 CombinedHooks.cs:193");
 
         if (proj->type == 961) {
             if (proj->penetrate == 1) {
