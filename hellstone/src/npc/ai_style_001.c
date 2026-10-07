@@ -209,8 +209,22 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if ((type == 377 || type == 446) && npc->target != 255) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented critter slime aggro NPC.cs 45900");
+        /* NPC.cs 45900: frog / toad slime aggro within 200 px, dry only. */
+        const tr_tick_player_t *tp;
+        float dx, dy;
+
+        if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented critter slime aggro target NPC.cs 45900");
+        tp = &sim->players[npc->target];
+        if (!tp->dead) {
+            dx = npc->position.x + (float)(npc->width / 2)
+                - (tp->position.x + (float)(tp->width / 2));
+            dy = npc->position.y + (float)(npc->height / 2)
+                - (tp->position.y + (float)(tp->height / 2));
+            if ((float)sqrt((double)(dx * dx + dy * dy)) <= 200.0f && !npc->wet)
+                flag = 1;
+        }
     }
 
     if (type == 183 || type == 304 || type == 667)
