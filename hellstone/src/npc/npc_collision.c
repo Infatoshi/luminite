@@ -950,6 +950,9 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     vel.y = npc->velocity.y;
     v4 = tr_collision_slope_collision(ctx, cpos, vel, cwidth, cheight, gravity,
                                       npc->stair_fall ? 1 : 0);
+    sim->world.collision_stair = ctx->stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx->sloping ? 1u : 0u;
     if (ctx->stair_fall)
         npc->stair_fall = 1;
     else if (!fall)
@@ -965,6 +968,15 @@ static int move_slopes_and_stair(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     npc->position.x += vector.x;
     npc->position.y += vector.y;
     return TR_TICK_OK;
+}
+
+/* Collision.up / Collision.down are statics every TileCollision call writes
+ * (Collision.cs:1595-1596); the last writer in a tick is what the state log
+ * sees. NPC.UpdateCollision's calls write them like the player's. */
+static void store_collision_up_down(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
+{
+    sim->world.collision_up = ctx->up ? 1u : 0u;
+    sim->world.collision_down = ctx->down ? 1u : 0u;
 }
 
 enum { TR_NPC_EDGE_CAP = 64 };
@@ -1177,6 +1189,7 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                           0, 0, (int32_t)grav_dir);
         npc->position.x += vel.x;
         npc->position.y += vel.y;
+        store_collision_up_down(sim, &ctx);
     }
     return TR_TICK_OK;
 }
@@ -1195,6 +1208,9 @@ static int move_snail_on_slopes(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     vel.y = npc->velocity.y;
     vector = tr_collision_slope_collision(ctx, pos, vel, npc->width, npc->height,
                                           gravity, 0);
+    sim->world.collision_stair = ctx->stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx->stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx->sloping ? 1u : 0u;
     if (npc->position.x != vector.x || npc->position.y != vector.y) {
         if (npc->ai[2] == 0.0f && npc->velocity.y > 0.0f
             && ((npc->direction < 0 && npc->rotation == 1.57f
@@ -1294,6 +1310,7 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
         /* Collision_MoveNormal. NPC.cs 75609-75612. */
         vel = tr_collision_tile_collision(&ctx, cpos, vel, cwidth, cheight, fall, fall, 1);
     }
+    store_collision_up_down(sim, &ctx);
     npc->velocity.x = vel.x;
     npc->velocity.y = vel.y;
     /* Collision_MoveStardustCell. NPC.cs 75639-75649. */
@@ -1320,8 +1337,10 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     } else {
         move_while_dry(npc, &ctx);
     }
+    store_collision_up_down(sim, &ctx);
     if (npc->ai_style == 67) {
         rc = move_snail_on_slopes(sim, npc, &ctx, gravity);
+        store_collision_up_down(sim, &ctx);
         if (rc != TR_TICK_OK) return rc;
         return TR_TICK_OK;
     }
@@ -1331,6 +1350,7 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
         return TR_TICK_OK;
     }
     rc = move_slopes_and_stair(sim, npc, &ctx, fall, gravity);
+    store_collision_up_down(sim, &ctx);
     if (rc != TR_TICK_OK) return rc;
     if (npc->town_npc) {
         rc = step_conveyor_belt(sim, npc);

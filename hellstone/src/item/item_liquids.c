@@ -273,6 +273,10 @@ int tr_item_liquids_clip(tr_tick_sim_t *sim, tr_tick_item_t *it,
         it->velocity.x = clipped.x;
         it->velocity.y = clipped.y;
     }
+    /* Collision.TileCollision writes the Collision.up/down statics
+     * (Collision.cs:1595-1596). */
+    sim->world.collision_up = ctx.up ? 1u : 0u;
+    sim->world.collision_down = ctx.down ? 1u : 0u;
     return TR_TICK_OK;
 }
 

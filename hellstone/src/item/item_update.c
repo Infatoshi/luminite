@@ -1359,6 +1359,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                                   it->height, 0, 0, 1);
             it->position.x += clipped.x;
             it->position.y += clipped.y;
+            sim->world.collision_up = ctx.up ? 1u : 0u;
+            sim->world.collision_down = ctx.down ? 1u : 0u;
             init_collision_ctx(sim, &ctx);
             pos.x = it->position.x;
             pos.y = it->position.y;
@@ -1368,6 +1370,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                                   it->height, 0, 0, 1);
             it->position.x += clipped.x;
             it->position.y += clipped.y;
+            sim->world.collision_up = ctx.up ? 1u : 0u;
+            sim->world.collision_down = ctx.down ? 1u : 0u;
         }
     }
     return TR_TICK_OK;
@@ -1470,6 +1474,13 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
     vel.y = it->velocity.y;
     slope = tr_collision_slope_collision(&ctx, pos, vel, it->width, it->height,
                                          gravity, 0);
+    /* Collision.SlopeCollision statics (Collision.cs:1324-1491); its inner
+     * TileCollision rewrites up/down. */
+    sim->world.collision_up = ctx.up ? 1u : 0u;
+    sim->world.collision_down = ctx.down ? 1u : 0u;
+    sim->world.collision_stair = ctx.stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx.stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx.sloping ? 1u : 0u;
     it->position.x = slope.x;
     it->position.y = slope.y;
     it->velocity.x = slope.z;
