@@ -3403,3 +3403,56 @@ underworld heat distortion). The port and the arena must follow it.
 
 Retraining started 2026-10-07. A second retrain will follow 0083.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: oracle matches the real client (strip 0083), arena v2 retrained
+
+Strip 0083 (client-mod lane) is installed. The bin was swapped and the
+pre-0083 bin is kept as `net8.0.pre0083`. In full mode it does the
+following:
+- runs with dedServ false, with item, NPC and projectile texture sizes read
+  from the XNB headers;
+- replays the client frame before each tick: camera, the lighting engine's
+  4-state cycle with SceneMetrics scans on ticks 1, 5, 9 and so on, the
+  cloud and wind reset, and the draw-end flags;
+- runs the client DoUpdate steps: weather, quality-1 liquid settings, tile
+  and item animation;
+- guards 26 filters, 18 skies and 2 overlays as presentation (blood moon,
+  underworld heat);
+- gives the client-only cosmetic consumers their own RNG streams;
+- restores the world-load statics the checkpoint lacks: cavernMonsterType,
+  critter chances, wind counters and SavedOreTiers.Gold.
+
+With it, the oracle and the real tModLoader client, driven by the mod
+headless on Tetra, agree with no reseeding on full-walk-256, full-jump-256
+and v2-play-full-1024: 266,809 world Main.rand draws, every tile chunk on
+every tick, and every non-presentation state field.
+
+Abort mode is unchanged (v2-play-abort-1024 is byte-identical), and all 87
+full-mode fixtures of 9,000 ticks or fewer run to the end. Tile-count
+zones (Dungeon, Snow, Jungle, Desert, Corrupt) now turn on. New full-mode
+gates: v3-play-full-1024, v3-walk-256, v3-jump-256, v3-full-day-54000.
+
+Three lanes are porting the mirror:
+- **client-port:** camera, lighting phase, streams, restore statics, and the
+  client-mode switch;
+- **player:** item sizes, use and hold style, melee hitbox, NPC frames;
+- **world:** weather and liquid settings.
+
+**Arena v2 retrain** (8B steps, 256x4, fence 150 + battle, real tick,
+256 episodes, sampled / greedy):
+
+| Run | Kills per 1,000 steps | Deaths | Damage per episode |
+|---|---|---|---|
+| v2b_r15_taken (reward 0.02 per point of damage taken) | 9.05 / 8.95 | 0.4% / 0% | 18 |
+| v2a_r15 | 8.71 / 8.47 | 1.2% / 0% | 21 |
+| Random | 2.67 | 61% | 95 |
+| Old r15 (zero-damage arena) | 7.67 | n/a | n/a |
+
+GIF: lane arena `out/arena/v2b_r15_taken.gif`. Merged into `arena-v2`.
+
+Gaps left for the next retrain (after the 0083 mirror):
+- the slim tick lacks vultures and rain NPCs (224, 225);
+- on the real tick, tombstones on tiles 185/187 and flying-fish hits still
+  fail closed.
+<!-- /ai -->
