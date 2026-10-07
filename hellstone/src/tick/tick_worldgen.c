@@ -1336,6 +1336,29 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
 }
 
+int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                int32_t width, int32_t height, int32_t type)
+{
+    int rc;
+    int32_t slot = -1;
+
+    (void)sim;
+    if (!s_tick || type <= 0)
+        return TR_WG_OK;
+    /* Item.NewItem(GetItemSource_FromTileBreak, ...). NewItem writes the
+     * tick streams; copy them back onto the worldgen view. */
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_item_new_item(s_tick, x, y, width, height, type, 1, -1, &slot);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
                                 int32_t origin_y, int crimson)
 {
