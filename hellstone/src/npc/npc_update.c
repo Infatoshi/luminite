@@ -842,7 +842,17 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    rc = tr_npc_find_frame_town_like(sim, npc, num);
+    switch (npc->type) {
+    case 46: case 47: case 303: case 337: case 443: case 464: case 540:
+    case 614: case 646: case 647: case 648: case 649: case 650: case 651:
+    case 652:
+        /* Critter case NPC.cs 58329-58371 (bunnies on AI_007). */
+        rc = bunny_find_frame(sim, npc, num);
+        break;
+    default:
+        rc = tr_npc_find_frame_town_like(sim, npc, num);
+        break;
+    }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return rc;

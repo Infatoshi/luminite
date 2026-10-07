@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 39955-42169. Unreached branches stay fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/npc.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/numeric.h"
@@ -1032,7 +1033,8 @@ static int walk_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
 
 int tr_npc_style7_supported_type(int32_t type)
 {
-    return type == 37;
+    /* Old Man and the town critters (NPCID.Sets.TownCritter). */
+    return type == 37 || (type >= 0 && tr_npc_sets_town_critter(type));
 }
 
 int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -1066,7 +1068,8 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_007 has no checkpoint");
     type = npc->type;
-    if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type))
+    if (type != 37 && type != 22 && !tr_npc_town_attack_supported_type(type)
+        && !(type >= 0 && tr_npc_sets_town_critter(type)))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 type=%d NPC.cs 39955", (int)type);
     if (type == 638 || type == 656 || tr_npc_sets_is_town_slime(type))
@@ -1098,10 +1101,28 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_007 shimmer state NPC.cs 40122");
 
-    if (type >= 0 && tr_npc_sets_town_critter(type) && npc->target == 255)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented town critter TargetClosest NPC.cs 40198");
-    if (npc->home_tile_x == -1 && npc->home_tile_y == -1
+    if (type >= 0 && tr_npc_sets_town_critter(type) && npc->target == 255) {
+        /* NPC.cs 40198-40212. */
+        const tr_tick_player_t *tp;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                    "town critter target %d NPC.cs 40200", (int)npc->target);
+        tp = &sim->players[npc->target];
+        if (npc->position.x < tp->position.x) {
+            npc->direction = 1;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->position.x > tp->position.x) {
+            npc->direction = -1;
+            npc->sprite_direction = npc->direction;
+        }
+        if (npc->home_tile_x == -1)
+            update_home(npc, npc->homeless ? 1 : 0,
+                        tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                        npc->home_tile_y);
+    } else if (npc->home_tile_x == -1 && npc->home_tile_y == -1
         && npc->velocity.y == 0.0f && !npc->shimmering) {
         /* UpdateHomeTileState. NPC.cs 40213-40215 / 39928-39938.
          * GetHouseholdStatus is a pure read. NetMessage.SendData returns
