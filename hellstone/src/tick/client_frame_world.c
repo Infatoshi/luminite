@@ -292,9 +292,32 @@ int tr_client_frame_draw_bg(struct tr_tick_sim *sim)
 {
     /* DrawBG Main.cs:55582-55585 -> Cloud.resetClouds (Cloud.cs:26-30): on a
      * client the reset sets the wind. The cloud objects are presentation. */
-    if (sim->world.reset_clouds) {
-        sim->world.wind_speed_current = sim->world.wind_speed_target;
-        sim->world.reset_clouds = 0;
+    tr_tick_world_t *g = &sim->world;
+    int flag;
+    if (g->reset_clouds) {
+        g->wind_speed_current = g->wind_speed_target;
+        g->reset_clouds = 0;
+    }
+    /* Oracle strip 0084: DrawBG -> DrawSurfaceBG (Main.cs:51445-51518) fades
+     * cloudBGAlpha every draw; UpdateWeather's cloud rolls read it. 0083
+     * runs lack it; they agree while cloudBGActive stays <= 0. */
+    flag = (!g->remix_world || (g->game_menu && !g->world_gen_remix_world_gen))
+           && (!g->world_gen_remix_world_gen || !g->world_gen_drunk_world_gen);
+    if (g->map_fullscreen)
+        flag = 0;
+    if (!g->world_gen_drunk_world_gen && flag
+        && (double)(g->screen_position.y / 16.0f) <= g->world_surface + 10.0
+        && g->background_enabled) {
+        float step = 0.0005f * (float)g->desired_world_events_update_rate;
+        if (sim->client.cloud_bg_active > 0.f) {
+            sim->client.cloud_bg_alpha += step;
+            if (sim->client.cloud_bg_alpha > 1.f)
+                sim->client.cloud_bg_alpha = 1.f;
+        } else {
+            sim->client.cloud_bg_alpha -= step;
+            if (sim->client.cloud_bg_alpha < 0.f)
+                sim->client.cloud_bg_alpha = 0.f;
+        }
     }
     return TR_TICK_OK;
 }
