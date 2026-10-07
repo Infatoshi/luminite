@@ -20,8 +20,5 @@ int tr_player_fishing_hack_hold_styles(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        tr_tick_item_t *sitem);
 int tr_player_fishing_cursor_icon(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                   const tr_tick_item_t *item);
-int tr_player_fishing_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                       const tr_tick_item_t *sitem,
-                                       float mount_offset);
 
 #endif
