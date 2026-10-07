@@ -1363,7 +1363,7 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         sim->world.npc_shimmered_town_npcs[type] =
             (npc->town_npc_variation_index == 1
              && tr_npc_sets_shimmer_town_transform(type)) ? 1u : 0u;
-    if (type == 441)
+    if (type == 441 && npc->given_name != 0)
         return fail_line(sim, "Tax Collector GivenName", 39958);
 
     apply_defense(sim, npc, &num2);
@@ -1372,13 +1372,37 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, "Santa strike", 40064);
     if ((type == 148 || type == 149) && npc->local_ai[0] == 0.0f)
         npc->local_ai[0] = (float)tr_rng_next_range(&sim->main_rand, 1, 5, 40071u);
-    if (type == 124)
-        return fail_line(sim, "Mechanic boomerang search", 40073);
+    if (type == 124) {
+        /* NPC.cs 40073-40083. Main.projectile has 1000 slots. */
+        int32_t num3 = npc->who_am_i >= 0 && npc->who_am_i < 200
+            ? sim->world.npc_lazy_npc_owned_projectile_search_array[npc->who_am_i] : -1;
+        int flag2 = 0;
+        if (num3 >= 0 && num3 < 1000) {
+            const tr_tick_projectile_t *p;
+            if (num3 >= TR_TICK_SIM_PROJECTILE_CAP)
+                return fail_line(sim, "Mechanic projectile slot", 40076);
+            p = &sim->projectiles[num3];
+            if (p->active && p->type == 582 && p->ai[1] == (float)npc->who_am_i)
+                flag2 = 1;
+        }
+        npc->local_ai[0] = flag2 ? 1.0f : 0.0f;
+    }
     if ((type == 362 || type == 364 || type == 602 || type == 608)
         && sim->world.net_mode != 1
         && (npc->velocity.y > 4.0f || npc->velocity.y < -4.0f || npc->wet))
         return fail_line(sim, "duck Transform", 40085);
-    /* Saved-* flags (NPC.cs 40094-40118) are set in the hostile search. */
+    /* NPC.cs 40094-40118. */
+    switch (type) {
+    case 588: sim->world.npc_saved_golfer = 1; break;
+    case 441: sim->world.npc_saved_tax_collector = 1; break;
+    case 107: sim->world.npc_saved_goblin = 1; break;
+    case 108: sim->world.npc_saved_wizard = 1; break;
+    case 124: sim->world.npc_saved_mech = 1; break;
+    case 353: sim->world.npc_saved_stylist = 1; break;
+    case 369: sim->world.npc_saved_angler = 1; break;
+    case 550: sim->world.npc_saved_bartender = 1; break;
+    default: break;
+    }
 
     npc->dont_take_damage = 0;
     if (npc->ai[0] == 25.0f)
@@ -1449,10 +1473,35 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (sim->world.npc_downed_boss3)
             return fail_line(sim, "Old Man downedBoss3", 40259);
     }
-    if (type == 368)
-        return fail_line(sim, "Travelling Merchant", 40265);
-    if (type == 369 && npc->homeless && npc->wet)
-        return fail_line(sim, "Angler wet", 40279);
+    if (type == 368) {
+        /* NPC.cs 40265-40277. */
+        npc->homeless = 1;
+        if (!sim->world.day_time) {
+            if (!npc->shimmering)
+                update_home(npc, npc->homeless,
+                            tr_f32_to_i32(npc_center_x(npc) / 16.0f),
+                            tr_f32_to_i32(npc->position.y + (float)npc->height + 2.0f) / 16);
+            if (!c.flag3 && npc->ai[0] == 0.0f) {
+                npc->ai[0] = 1.0f;
+                npc->ai[1] = 200.0f;
+            }
+            c.flag = 0;
+        }
+    }
+    if (type == 369 && npc->homeless && npc->wet) {
+        /* NPC.cs 40279-40290. */
+        float tx = npc_center_x(npc) / 16.0f;
+        if (tx < 380.0f || tx > (float)(sim->world.max_tiles_x - 380)) {
+            update_home(npc, npc->homeless, sim->world.spawn_tile_x,
+                        sim->world.spawn_tile_y);
+            npc->ai[0] = 1.0f;
+            npc->ai[1] = 200.0f;
+        }
+        if (npc->position.x / 16.0f < 300.0f)
+            npc->direction = 1;
+        else if (npc->position.x / 16.0f > (float)(sim->world.max_tiles_x - 300))
+            npc->direction = -1;
+    }
 
     if (!in_world(sim, c.num6, c.num7, 0))
         return TR_TICK_OK;

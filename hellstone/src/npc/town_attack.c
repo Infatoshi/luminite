@@ -624,20 +624,6 @@ int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     if (n > 200) n = 200;
 
-    /* AI_007 saved-* flags. NPC.cs 40094-40118. Lives here because
-     * ai_style_007.c cannot be edited from this lane. */
-    switch (type) {
-    case 588: sim->world.npc_saved_golfer = 1; break;
-    case 441: sim->world.npc_saved_tax_collector = 1; break;
-    case 107: sim->world.npc_saved_goblin = 1; break;
-    case 108: sim->world.npc_saved_wizard = 1; break;
-    case 124: sim->world.npc_saved_mech = 1; break;
-    case 353: sim->world.npc_saved_stylist = 1; break;
-    case 369: sim->world.npc_saved_angler = 1; break;
-    case 550: sim->world.npc_saved_bartender = 1; break;
-    default: break;
-    }
-
     /* UpdateNPC_CastLights RNG for types this lane reaches. NPC.cs 75295 / 75331.
      * Lighting.AddLight is presentation. The draw lives in npc_update.c for
      * other types; type 209/160 are still missing there, and this is the
