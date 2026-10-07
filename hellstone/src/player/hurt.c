@@ -230,6 +230,9 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
                       0, 1.0f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
+        /* frost / bone armor: shader = ArmorSetDye() Next(3) Player.cs 8058. */
+        if (dtype == 135 || dtype == 26)
+            (void)tr_rng_next_max(&sim->main_rand, 3, 8058u);
     }
     return TR_TICK_OK;
 }

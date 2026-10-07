@@ -671,13 +671,13 @@ static int consume_solar_flare(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int melee_crit_roll(tr_tick_sim_t *sim, int *out_crit)
+static int melee_crit_roll(tr_tick_sim_t *sim, const tr_tick_player_t *p, int *out_crit)
 {
     int32_t roll;
 
-    /* GetTotalCritChance(Melee) is 4 on a default Player. Player.cs:1613. */
+    /* Main.rand.Next(100) < GetTotalCritChance(Melee) Player.cs:17814. */
     roll = tr_rng_next_max(&sim->main_rand, 100, 17814u);
-    *out_crit = ((float)roll < 4.0f) ? 1 : 0;
+    *out_crit = ((float)roll < tr_player_total_crit_chance(sim, p, 2)) ? 1 : 0;
     return TR_TICK_OK;
 }
 
@@ -1272,7 +1272,7 @@ static int eoc_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
             continue;
         if (!npc->no_tile_collide && !player_can_hit(sim, p, npc))
             continue;
-        rc = melee_crit_roll(sim, &crit);
+        rc = melee_crit_roll(sim, p, &crit);
         if (rc != TR_TICK_OK)
             return rc;
         num3 = p->direction;
@@ -1343,7 +1343,7 @@ static int tabi_hit_loop(tr_tick_sim_t *sim, tr_tick_player_t *p)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        rc = melee_crit_roll(sim, &crit);
+        rc = melee_crit_roll(sim, p, &crit);
         if (rc != TR_TICK_OK)
             return rc;
         num6 = p->direction;
