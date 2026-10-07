@@ -924,8 +924,18 @@ static int walk_state(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
                         npc->velocity.y = -6.0f;
                         npc->net_update = 1;
                     } else if (flag5) {
-                        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                                "unimplemented AI_007 flag5 SolidTile NPC.cs 40828");
+                        /* NPC.cs 40828-40833. WorldGen.SolidTile. */
+                        int32_t sx = tr_f32_to_i32(npc_center_x(npc) / 16.0f) + npc->direction;
+                        int32_t sy = tr_f32_to_i32((npc->position.y + (float)(npc->height / 2)) / 16.0f);
+                        uint32_t b = tile_bits(w, sx, sy);
+                        int32_t st = (int32_t)tile_type_at(w, sx, sy);
+                        if ((b & TR_STATE_ACTIVE) && live_solid(sim, st) && !live_solid_top(sim, st)
+                            && !(b & TR_STATE_HALF_BLOCK) && !(b & TR_STATE_SLOPE_MASK)
+                            && !(b & TR_STATE_ACTUATED)) {
+                            npc->direction *= -1;
+                            npc->velocity.x *= 0.0f;
+                            npc->net_update = 1;
+                        }
                     } else if (flag13) {
                         flag23 = 1;
                         flag22 = 1;
