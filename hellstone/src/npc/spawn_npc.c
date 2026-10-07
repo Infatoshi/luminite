@@ -1903,15 +1903,57 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             goto done;
         }
     }
-    if (sim->world.hard_mode) {
-        /* Hardmode arms (critters lane, after the Wall of Flesh): only the
-         * underworld path is ported; NPC.cs 63400-64333. */
-        if (num3 == 70)
-            return UNIMP(sim, 63400, "hardMode mushroom arms");
+    /* Mushroom arms. NPC.cs 63400-63448 (critters lane). */
+    if (num3 == 70) {
+        const int hm = sim->world.hard_mode;
+        int32_t mt = -1;
+        int bulb = 0;
+        if (hm && flag7) {
+            mt = 256;
+        } else if ((double)num2 <= sim->world.world_surface
+                   && tr_rng_next_max(&sim->main_rand, 3, 63403u) != 0) {
+            if ((!hm && tr_rng_next_max(&sim->main_rand, 6, 63404u) == 0)
+                || tr_rng_next_max(&sim->main_rand, 12, 63404u) == 0)
+                mt = 360;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 63407u) != 0)
+                mt = tr_rng_next_max(&sim->main_rand, 2, 63408u) != 0 ? 255 : 254;
+            else if (tr_rng_next_max(&sim->main_rand, 4, 63410u) != 0)
+                mt = tr_rng_next_max(&sim->main_rand, 2, 63411u) != 0 ? 258 : 257;
+            else if (hm && tr_rng_next_max(&sim->main_rand, 3, 63413u) != 0)
+                mt = 260, bulb = 1;
+            else
+                mt = 259, bulb = 1;
+        } else if (hm && (double)num2 >= sim->world.world_surface
+                   && tr_rng_next_max(&sim->main_rand, 3, 63426u) != 0
+                   && (!sim->world.remix_world || sim->world.get_good_world
+                       || num2 < sim->world.max_tiles_y - 360)) {
+            rl = roll_luck(sim, p, 5, 63427u);
+            if (rl < 0)
+                return UNIMP(sim, 63427, "RollLuck luck!=0");
+            if (rl == 0)
+                mt = 374;
+            else if (tr_rng_next_max(&sim->main_rand, 8, 63430u) == 0)
+                mt = 360;
+            else if (tr_rng_next_max(&sim->main_rand, 4, 63433u) != 0)
+                mt = tr_rng_next_max(&sim->main_rand, 2, 63434u) != 0 ? 258 : 257;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 63436u) != 0)
+                mt = 260, bulb = 1;
+            else
+                mt = 259, bulb = 1;
+        }
+        if (mt >= 0) {
+            rc = spawn_new(sim, num, num2, mt, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            if (bulb && slot >= 0 && slot < 200) {
+                sim->npcs[slot].ai[0] = (float)num;
+                sim->npcs[slot].ai[1] = (float)num2;
+                sim->npcs[slot].net_update = 1;
+            }
+            goto done;
+        }
     }
-    if (num3 == 70 && (double)num2 <= sim->world.world_surface
-        && tr_rng_next_max(&sim->main_rand, 3, 63403u) != 0)
-        return UNIMP(sim, 63403, "surface mushroom");
     /* NPC.cs 63449-63450: corruption Devourer (hardMode failed closed
      * above). maxValue 65 (61634); the remix arm (25) is not ported. */
     if (zone_bit(p->zone1, 1)) {

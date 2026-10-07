@@ -463,7 +463,7 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (zone_bit(p->zone1, 4))
             return cav_put(sim, num, num2, 51, 0, new_npc);
         if (zone_bit(p->zone2, 6) && (num3 == 70 || num3 == 190))
-            return UNIMP(sim, 64385, "glowshroom 634 cavern");
+            return cav_put(sim, num, num2, 634, 0, new_npc); /* NPC.cs 64385. */
         if (hm && hallow)
             return cav_put(sim, num, num2, 137, 0, new_npc);
         if (hm && tr_rng_next_max(&sim->main_rand, 6, 64385u) > 0) {
@@ -564,8 +564,14 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
         *new_npc = slot;
         return TR_TICK_OK;
     }
-    if (zone_bit(p->zone2, 6) && (num3 == 70 || num3 == 190))
-        return UNIMP(sim, 64434, "glowshroom cavern");
+    if (zone_bit(p->zone2, 6) && (num3 == 70 || num3 == 190)) {
+        /* Glowing mushroom biome cavern type 635. NPC.cs 64434 (critters lane). */
+        rc = spawn_new(sim, num, num2, 635, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        return TR_TICK_OK;
+    }
     if (sim->world.halloween && tr_rng_next_max(&sim->main_rand, 2, 64437u) == 0) {
         rc = spawn_new(sim, num, num2,
                        tr_rng_next_range(&sim->main_rand, 322, 325, 64438u), 0, &slot);
