@@ -12,6 +12,7 @@
 #include <stdint.h>
 
 #include "terraria/client_frame.h"
+#include "terraria/light.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 
@@ -148,6 +149,8 @@ typedef struct tr_tick_sim {
     void *par_ud;
     /* Client-faithful full mode (oracle strip 0083), src/tick/client_frame.c. */
     tr_client_frame_t client;
+    /* The 0083 client frame's light map (src/tick/light.c). */
+    tr_light_t light;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

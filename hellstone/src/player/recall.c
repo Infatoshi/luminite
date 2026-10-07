@@ -501,6 +501,7 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
             sim->world.camera_game_pad_lerp = 0;
         } else {
             sim->world.black_fade_in = 255;
+            tr_light_clear(sim);
             sim->world.screen_last_position = sim->world.screen_position;
             sim->world.render_now = 1;
             sim->world.screen_position.x = p->position.x

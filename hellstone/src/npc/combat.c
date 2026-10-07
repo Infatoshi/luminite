@@ -4446,6 +4446,29 @@ int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
     return TR_TICK_OK;
 }
 
+int tr_npc_dust_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         float *x, float *y)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *f = obj ? ck_obj_field(obj, name) : NULL;
+
+    if (!f || f->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].%s", (int)slot, name);
+    *x = f->u.vec2.x;
+    *y = f->u.vec2.y;
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_color(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                          uint8_t r, uint8_t g, uint8_t b, uint8_t a)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_color(obj, name, r, g, b, a);
+    return TR_TICK_OK;
+}
+
 int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          float x, float y)
 {

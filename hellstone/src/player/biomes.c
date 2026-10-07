@@ -773,6 +773,10 @@ int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
     if (g_tape_sc_owner != sim)
         return 0;
     out->water_candle = g_tape_sc.water_candle;
+    out->evil_tiles = g_tape_sc.evil_tiles;
+    out->blood_tiles = g_tape_sc.blood_tiles;
+    out->jungle_tiles = g_tape_sc.jungle_tiles;
+    out->mushroom_tiles = g_tape_sc.mushroom_tiles;
     out->peace_candle = g_tape_sc.peace_candle;
     out->shadow_candle = g_tape_sc.shadow_candle;
     out->has_campfire = g_tape_sc.has_campfire;
