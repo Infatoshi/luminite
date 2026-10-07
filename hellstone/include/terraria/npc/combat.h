@@ -17,4 +17,19 @@ int tr_npc_combat_player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                      int32_t player);
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
+/* Dust.NewDust (Dust.cs 144-273) with the screen cull; *out_slot is 6000
+ * when culled. tr_npc_dust_scale_velocity multiplies Main.dust[slot]
+ * velocity per axis (6000 is the shared dummy slot). */
+int tr_npc_dust_new(tr_tick_sim_t *sim, float x, float y, int32_t width,
+                    int32_t height, int32_t type, float speed_x, float speed_y,
+                    int32_t alpha, uint8_t cr, uint8_t cg, uint8_t cb,
+                    uint8_t ca, float scale, int32_t *out_slot);
+int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
+                               float my);
+int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         int v);
+
+/* Main.DoUpdateInWorld gore loop (Main.cs 15354). slot < 0 runs all 600. */
+int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
+
 #endif

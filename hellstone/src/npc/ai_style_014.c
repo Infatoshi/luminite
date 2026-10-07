@@ -3,6 +3,9 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
+
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
 
@@ -242,6 +245,55 @@ int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     type = npc->type;
     switch (type) {
+    case 150:
+    case 151:
+    case 152:
+    case 158:
+    case 226: {
+        /* VanillaFindFrame ice bat / hellbat group. NPC.cs 56704-56732. */
+        int32_t dslot = 6000;
+        int rc;
+
+        if (type == 151) {
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                 npc->width, npc->height, 6,
+                                 npc->velocity.x * 0.2f, npc->velocity.y * 0.2f,
+                                 100, 0, 0, 0, 0, 2.0f, &dslot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (type == 150 && tr_rng_next_max(&sim->main_rand, 10, 56713u) == 0) {
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                 npc->width, npc->height, 67,
+                                 npc->velocity.x * 0.5f, npc->velocity.y * 0.5f,
+                                 90, 0, 0, 0, 0, 1.5f, &dslot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, dslot, 0.2f, 0.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y >= num * 4)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    }
     case 48:
     case 49:
     case 51:

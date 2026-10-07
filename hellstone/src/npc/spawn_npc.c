@@ -770,8 +770,9 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     (void)flag21;
     (void)flag24;
 
-    /* NPCLoader.ChooseSpawn NPCLoader.cs:1044. No mods: pool[0]=1, one NextDouble. */
-    (void)tr_rng_next_double(&sim->main_rand, 62194u);
+    /* NPCLoader.ChooseSpawn NPCLoader.cs:1044. No mods: pool[0]=1, one
+     * NextDouble at NPCLoader.cs:1067 (the site number is that line). */
+    (void)tr_rng_next_double(&sim->main_rand, 1067u);
 
     if (zone_bit(p->zone2, 3) || zone_bit(p->zone2, 2) || zone_bit(p->zone2, 4)
         || zone_bit(p->zone2, 1))
@@ -1552,8 +1553,8 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
                 else if (ft == 368)
                     flag9 = 1;
                 else {
-                    int32_t num31 = tr_rng_next_range(&sim->main_rand, 20, 31, 62008u);
-                    int32_t num32 = tr_rng_next_range(&sim->main_rand, 1, 4, 62009u);
+                    int32_t num31 = tr_rng_next_range(&sim->main_rand, 20, 31, 62007u);
+                    int32_t num32 = tr_rng_next_range(&sim->main_rand, 1, 4, 62008u);
                     int32_t num33, num35;
                     if (num - num31 < 0)
                         num31 = num;
@@ -1564,7 +1565,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
                     if (num2 + num31 >= sim->world.max_tiles_y)
                         num31 = sim->world.max_tiles_y - num2 - 1;
                     for (num33 = num - num31; num33 <= num + num31; num33 += num32) {
-                        int32_t num34 = tr_rng_next_range(&sim->main_rand, 1, 4, 62023u);
+                        int32_t num34 = tr_rng_next_range(&sim->main_rand, 1, 4, 62022u);
                         for (num35 = num2 - num31; num35 <= num2 + num31; num35 += num34) {
                             int32_t tt = (int32_t)tile_type_at(tw, num33, num35);
                             if (tt == 367)
@@ -1640,7 +1641,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         if ((double)num2 < sim->world.rock_layer && num2 > 200
             && !zone_bit(p->zone1, 0) && !flag6) {
             if (tr_rng_next_max(&sim->main_rand, 3, 62101u) == 0) {
-                int32_t num44 = tr_rng_next_range(&sim->main_rand, 5, 15, 62103u);
+                int32_t num44 = tr_rng_next_range(&sim->main_rand, 5, 15, 62102u);
                 int32_t x, y;
                 if (num - num44 >= 0 && num + num44 < sim->world.max_tiles_x) {
                     for (x = num - num44; x < num + num44; x++) {

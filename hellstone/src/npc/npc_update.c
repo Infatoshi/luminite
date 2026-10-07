@@ -555,6 +555,22 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 67:
+    case 217:
+    case 218:
+    case 219:
+        /* VanillaFindFrame crab / beetles. NPC.cs 56599-56610. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     default:
         if (tr_npc_find_frame_is_town_like_type(type)) {
             rc = tr_npc_find_frame_town_like(sim, npc, num);

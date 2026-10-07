@@ -1,5 +1,6 @@
 #include "terraria/tick_driver.h"
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -80,7 +81,7 @@ static const tr_tick_phase_info_t k_phases[] = {
     {"npc", "npc[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_NPCS,
      TR_TICK_PHASE_BODY, phase_npc_wrap},
     {"gore", "gore", TR_TICK_SLOT_OPTIONAL, TR_TICK_CS_MAX_GORE,
-     TR_TICK_PHASE_BODY, tr_tick_phase_gore},
+     TR_TICK_PHASE_BODY, tr_npc_gore_update},
     {"projectile", "projectile[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_PROJECTILES,
      TR_TICK_PHASE_BODY, phase_projectile_wrap},
     {"item", "item[slot]", TR_TICK_SLOT_REQUIRED, TR_TICK_CS_MAX_ITEMS,

@@ -4107,7 +4107,9 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return TR_TICK_OK;
     }
     if (tr_projectile_style161_supported_type(proj->type)) {
-        /* Projectile.cs 12076. tape-e3 copper shortsword 938. */
+        /* Projectile.cs 12076. tape-e3 copper shortsword 938. The line end
+         * is Center + dir * 10 (unscaled); flag stays true, so CutTilesAt
+         * still runs after it (Projectile.cs 12101). */
         float vx = proj->velocity.x;
         float vy = proj->velocity.y;
         float len;
@@ -4127,10 +4129,12 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             scale = 1.0f;
         cx = proj->position.x + (float)(proj->width / 2);
         cy = proj->position.y + (float)(proj->height / 2);
-        return plot_tile_line_seg(sim, proj, (double)cx, (double)cy,
-                                  (double)(cx + vx * 10.0f * scale),
-                                  (double)(cy + vy * 10.0f * scale),
-                                  (double)(10.0f * scale));
+        rc = plot_tile_line_seg(sim, proj, (double)cx, (double)cy,
+                                (double)(cx + vx * 10.0f),
+                                (double)(cy + vy * 10.0f),
+                                (double)(10.0f * scale));
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     box = proj->position;
     return cut_tiles_at(sim, proj, box, proj->width, proj->height);
