@@ -732,6 +732,41 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 110:
+    case 206:
+    case 214:
+    case 215:
+    case 216:
+    case 293:
+        /* VanillaFindFrame Skeleton Archer family and Icy Merman (same body).
+         * NPC.cs 57665-57733. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * (int32_t)npc->ai[2];
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 6)
+                    npc->frame.y = num * 6;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)npc->velocity.x;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 6;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 111:
         /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
         if (npc->velocity.y == 0.0f) {

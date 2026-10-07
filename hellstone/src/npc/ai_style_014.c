@@ -312,8 +312,41 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
 
     if (type == 48) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_014 Harpy projectile NPC.cs 15601");
+        /* Harpy feathers. NPC.cs 15601-15619 (critters lane). */
+        npc->ai[0] += 1.0f;
+        if (npc->ai[0] == 30.0f || npc->ai[0] == 60.0f || npc->ai[0] == 90.0f) {
+            if (style14_can_hit_player(sim, npc)) {
+                tr_tick_player_t *tp;
+                float vx = npc->position.x + (float)npc->width * 0.5f;
+                float vy = npc->position.y + (float)npc->height * 0.5f;
+                float n216, n217, n218;
+                int32_t slot = -1;
+                int rc2;
+                ti = npc->target;
+                if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+                    ti = 0;
+                tp = &sim->players[ti];
+                n216 = tp->position.x + (float)tp->width * 0.5f - vx
+                    + (float)tr_rng_next_range(&sim->main_rand, -100, 101, 15606u);
+                n217 = tp->position.y + (float)tp->height * 0.5f - vy
+                    + (float)tr_rng_next_range(&sim->main_rand, -100, 101, 15607u);
+                n218 = (float)sqrt((double)(n216 * n216 + n217 * n217));
+                n218 = 6.0f / n218;
+                n216 *= n218;
+                n217 *= n218;
+                rc2 = tr_projectile_new(sim, vx, vy, n216, n217, 38, 15, 0.0f,
+                                        sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                rc2 = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+                if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                    sim->projectiles[slot].time_left = 300;
+            }
+        } else if (npc->ai[0] >= (float)(400 + tr_rng_next_max(&sim->main_rand, 400, 15619u))) {
+            npc->ai[0] = 0.0f;
+        }
     }
     if (type == 62 || type == 66) {
         /* Demon Scythe volleys. NPC.cs 15624-15645 (critters lane). */

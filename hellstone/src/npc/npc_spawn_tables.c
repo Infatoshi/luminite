@@ -309,14 +309,31 @@ int tr_npc_spawn_underground(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* NPC.cs:64299 underground / dirt-layer table. flag17 && !flag20. */
     if (!flag5 && tr_rng_next_max(&sim->main_rand, 50, 64299u) == 0
         && !zone_bit(p->zone1, 5)) {
-        rc = spawn_new(sim, num, num2, 10, 1, &slot);
+        /* Giant Worm, or Digger in hardmode 2 times in 3. NPC.cs 64300. */
+        int32_t wt = 10;
+        if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 3, 64300u) != 0)
+            wt = 95;
+        rc = spawn_new(sim, num, num2, wt, 1, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         *new_npc = slot;
         return TR_TICK_OK;
     }
-    if (sim->world.hard_mode)
-        return UNIMP(sim, 64302, "hardMode underground");
+    if (sim->world.hard_mode) {
+        /* Possessed Armor / Toxic Sludge. NPC.cs 64302-64306 (critters lane). */
+        int32_t ht = -1;
+        if (tr_rng_next_max(&sim->main_rand, 3, 64302u) == 0)
+            ht = 140;
+        else if (tr_rng_next_max(&sim->main_rand, 4, 64305u) != 0)
+            ht = 141;
+        if (ht >= 0) {
+            rc = spawn_new(sim, num, num2, ht, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *new_npc = slot;
+            return TR_TICK_OK;
+        }
+    }
     if (sim->world.remix_world)
         return UNIMP(sim, 64308, "remix underground");
     if (num49 == 147 || num49 == 161 || zone_bit(p->zone1, 5)) {
@@ -341,6 +358,17 @@ int tr_npc_spawn_underground(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int cav_put(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32_t type,
+                   int32_t start, int32_t *new_npc)
+{
+    int32_t slot;
+    int rc = spawn_new(sim, num, num2, type, start, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *new_npc = slot;
+    return TR_TICK_OK;
+}
+
 int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
                         int32_t num, int32_t num2, int32_t num3, int32_t num49,
                         int flag5, int flag9, int flag10, int32_t *new_npc)
@@ -348,33 +376,50 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t slot;
     int rc;
 
-    /* Cavern table NPC.cs:64336. Rock golem is hardMode-false immediately. */
-    if (sim->world.hard_mode)
-        return UNIMP(sim, 64336, "hardMode cavern");
-    if (tr_rng_next_max(&sim->main_rand, 60, 64339u) == 0) {
-        rc = spawn_new(sim, num, num2, zone_bit(p->zone1, 5) ? 218 : 217, 0, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *new_npc = slot;
-        return TR_TICK_OK;
+    const int hm = sim->world.hard_mode;
+    const int snow = zone_bit(p->zone1, 5);
+    const int hallow = zone_bit(p->zone1, 2);
+    const int ice = num3 == 147 || num3 == 161 || num3 == 162;
+    const int deep = (double)num2 > (sim->world.rock_layer + (double)sim->world.max_tiles_y) / 2.0;
+
+    /* Cavern table NPC.cs:64336. Rock golem check NPC.cs 64561: hardMode,
+     * stone or moss, not snow, Next(60), three tiles above clear. */
+    if (hm && (num49 == 1 || num49 == 179 || num49 == 180 || num49 == 181 || num49 == 182
+               || num49 == 183 || num49 == 381 || num49 == 534 || num49 == 536
+               || num49 == 539 || num49 == 625 || num49 == 627)
+        && !snow && tr_rng_next_max(&sim->main_rand, 60, 64566u) == 0
+        && !tr_npc_spawn_solid_tile(sim, num - 1, num2 - 4)
+        && !tr_npc_spawn_solid_tile(sim, num, num2 - 4)
+        && !tr_npc_spawn_solid_tile(sim, num + 1, num2 - 4))
+        return cav_put(sim, num, num2, 631, 0, new_npc);
+    if (tr_rng_next_max(&sim->main_rand, 60, 64339u) == 0)
+        return cav_put(sim, num, num2, snow ? 218 : 217, 0, new_npc);
+    /* Chaos Elemental on pearl tiles. NPC.cs 64342. */
+    if ((num49 == 116 || num49 == 117 || num49 == 164) && hm && !flag5
+        && tr_rng_next_max(&sim->main_rand, 8, 64342u) == 0)
+        return cav_put(sim, num, num2, 120, 0, new_npc);
+    /* Pigrons on ice. NPC.cs 64345-64352. */
+    if ((ice || num3 == 163 || num3 == 164 || num3 == 200) && !flag5 && hm) {
+        if (zone_bit(p->zone1, 1) && tr_rng_next_max(&sim->main_rand, 30, 64345u) == 0)
+            return cav_put(sim, num, num2, 170, 0, new_npc);
+        if (hallow && tr_rng_next_max(&sim->main_rand, 30, 64348u) == 0)
+            return cav_put(sim, num, num2, 171, 0, new_npc);
+        if (zone_bit(p->zone1, 6) && tr_rng_next_max(&sim->main_rand, 30, 64351u) == 0)
+            return cav_put(sim, num, num2, 180, 0, new_npc);
     }
-    if (!flag5 && tr_rng_next_max(&sim->main_rand, 100, 64357u) == 0
-        && !zone_bit(p->zone1, 2)) {
-        rc = spawn_new(sim, num, num2, zone_bit(p->zone1, 5) ? 185 : 10, 1, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *new_npc = slot;
-        return TR_TICK_OK;
+    if (hm && snow && tr_rng_next_max(&sim->main_rand, 10, 64354u) == 0)
+        return cav_put(sim, num, num2, 154, 0, new_npc);
+    if (!flag5 && tr_rng_next_max(&sim->main_rand, 100, 64357u) == 0 && !hallow) {
+        if (hm)
+            return cav_put(sim, num, num2, 95, 1, new_npc);
+        if (snow)
+            return cav_put(sim, num, num2, 185, 0, new_npc);
+        return cav_put(sim, num, num2, 10, 1, new_npc);
     }
-    if (zone_bit(p->zone1, 5) && tr_rng_next_max(&sim->main_rand, 20, 64360u) == 0) {
-        rc = spawn_new(sim, num, num2, 185, 0, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *new_npc = slot;
-        return TR_TICK_OK;
-    }
-    if (tr_rng_next_max(&sim->main_rand, 10, 64363u) == 0) {
-        if (zone_bit(p->zone1, 5)) {
+    if (snow && tr_rng_next_max(&sim->main_rand, 20, 64360u) == 0)
+        return cav_put(sim, num, num2, 185, 0, new_npc);
+    if (tr_rng_next_max(&sim->main_rand, hm ? 20 : 10, 64363u) == 0) {
+        if (snow) {
             rc = spawn_new(sim, num, num2, 184, 0, &slot);
         } else if (tr_rng_next_max(&sim->main_rand, 3, 64367u) == 0) {
             rc = spawn_new(sim, num, num2, 1, 0, &slot);
@@ -393,14 +438,14 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
         *new_npc = slot;
         return TR_TICK_OK;
     }
-    if (tr_rng_next_max(&sim->main_rand, 4, 64375u) == 0) {
+    if (!hm && tr_rng_next_max(&sim->main_rand, 4, 64375u) == 0) {
         rc = spawn_new(sim, num, num2, 1, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         *new_npc = slot;
         if (zone_bit(p->zone1, 4))
             rc = apply_variant(sim, slot, -10);
-        else if (zone_bit(p->zone1, 5))
+        else if (snow)
             rc = apply_variant(sim, slot, 184);
         else
             rc = apply_variant(sim, slot, -6);
@@ -409,42 +454,38 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     }
     if (tr_rng_next_max(&sim->main_rand, 2, 64384u) != 0) {
-        if (zone_bit(p->zone1, 4))
-            rc = spawn_new(sim, num, num2, 51, 0, &slot);
-        else if (num3 == 147 || num3 == 161 || num3 == 162)
-            rc = spawn_new(sim, num, num2, 150, 0, &slot);
-        else
-            rc = spawn_new(sim, num, num2, 49, 0, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *new_npc = slot;
-        return TR_TICK_OK;
-    }
-    if (tr_rng_next_max(&sim->main_rand, 35, 64387u) == 0 && count_npcs(sim, 453) == 0) {
-        rc = spawn_new(sim, num, num2, 453, 0, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *new_npc = slot;
-        return TR_TICK_OK;
-    }
-    if (tr_rng_next_max(&sim->main_rand, 80, 64390u) == 0) {
-        rc = spawn_new(sim, num, num2, 195, 0, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        *new_npc = slot;
-        return TR_TICK_OK;
-    }
-    /* NPC.cs:64393 hardMode type 172 draws no RNG when !hardMode.
-     * NPC.cs:64397 Tim (45) draws Next(200) then maybe Next(50) when the
-     * spawn tile is below (rockLayer + maxTilesY) / 2. */
-    if ((double)num2 > (sim->world.rock_layer + (double)sim->world.max_tiles_y) / 2.0) {
-        if (tr_rng_next_max(&sim->main_rand, 200, 64397u) == 0) {
-            rc = spawn_new(sim, num, num2, 45, 0, &slot);
-            if (rc != TR_TICK_OK)
-                return rc;
-            *new_npc = slot;
-            return TR_TICK_OK;
+        /* NPC.cs 64385; ZoneHallow & Next(2) is a non-short-circuit and. */
+        if (hm) {
+            int r2 = tr_rng_next_max(&sim->main_rand, 2, 64385u) == 0;
+            if (hallow && r2)
+                return cav_put(sim, num, num2, 138, 0, new_npc);
         }
+        if (zone_bit(p->zone1, 4))
+            return cav_put(sim, num, num2, 51, 0, new_npc);
+        if (zone_bit(p->zone2, 6) && (num3 == 70 || num3 == 190))
+            return UNIMP(sim, 64385, "glowshroom 634 cavern");
+        if (hm && hallow)
+            return cav_put(sim, num, num2, 137, 0, new_npc);
+        if (hm && tr_rng_next_max(&sim->main_rand, 6, 64385u) > 0) {
+            if (tr_rng_next_max(&sim->main_rand, 3, 64385u) != 0 || !ice)
+                return cav_put(sim, num, num2, 93, 0, new_npc);
+            return cav_put(sim, num, num2, 150, 0, new_npc);
+        }
+        if (!ice)
+            return cav_put(sim, num, num2, 49, 0, new_npc);
+        return cav_put(sim, num, num2, hm ? 169 : 150, 0, new_npc);
+    }
+    if (tr_rng_next_max(&sim->main_rand, 35, 64387u) == 0 && count_npcs(sim, 453) == 0)
+        return cav_put(sim, num, num2, 453, 0, new_npc);
+    if (tr_rng_next_max(&sim->main_rand, 80, 64390u) == 0)
+        return cav_put(sim, num, num2, 195, 0, new_npc);
+    /* Rune Wizard NPC.cs 64393, then Tim 64397: Next(200), then Next(50)
+     * only when that fails. */
+    if (hm && deep && tr_rng_next_max(&sim->main_rand, 200, 64393u) == 0)
+        return cav_put(sim, num, num2, 172, 0, new_npc);
+    if (deep) {
+        if (tr_rng_next_max(&sim->main_rand, 200, 64397u) == 0)
+            return cav_put(sim, num, num2, 45, 0, new_npc);
         if (tr_rng_next_max(&sim->main_rand, 50, 64397u) == 0 && p->has_gem_robe)
             return UNIMP(sim, 64397, "Tim gem robe armor[0]");
     }
@@ -468,6 +509,20 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
         *new_npc = slot;
         return TR_TICK_OK;
+    }
+    /* NPC.cs 64405-64416. */
+    if (hm && tr_rng_next_max(&sim->main_rand, 10, 64405u) != 0) {
+        if (tr_rng_next_max(&sim->main_rand, 2, 64406u) != 0)
+            return cav_put(sim, num, num2, snow ? 206 : 110, 0, new_npc);
+        if (snow)
+            return cav_put(sim, num, num2, 197, 0, new_npc);
+        rc = spawn_new(sim, num, num2, 77, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *new_npc = slot;
+        if (deep && tr_rng_next_max(&sim->main_rand, 5, 64414u) == 0)
+            rc = apply_variant(sim, slot, -15);
+        return rc;
     }
     if (!flag5 && (sim->world.halloween || zone_bit(p->zone4, 6))
         && tr_rng_next_max(&sim->main_rand, 30, 64419u) == 0) {

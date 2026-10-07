@@ -1775,6 +1775,17 @@ static const hfx_t k_hfx[] = {
     { 194, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(250, 0, 0), HG(251, 14, 0) } },
     { 317, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(447, 0, 0), HG(448, 14, 0) } },
     { 318, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(449, 0, 0), HG(450, 14, 0) } },
+    /* Spiders and bats, critters lane. NPC.cs 71280-71351. */
+    { 155, 71280, 5, 100, 50, HFX_DEAD_25, 0, 3, { HU(181, 0, 0), HU(182, 0, 0), HU(183, 0, 0) } },
+    { 329, 71297, 5, 100, 50, HFX_DEAD_25, 0, 3, { HU(485, 0, 0), HU(486, 0, 0), HU(487, 0, 0) } },
+    { 163, 71314, 18, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(205, 0, 0), HU(206, 0, 0), HU(206, 0, 0), HU(206, 0, 0), HU(206, 0, 0) } },
+    { 238, 71314, 18, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(205, 0, 0), HU(206, 0, 0), HU(206, 0, 0), HU(206, 0, 0), HU(206, 0, 0) } },
+    { 164, 71333, 18, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(207, 0, 0), HU(208, 0, 0), HU(208, 0, 0), HU(208, 0, 0), HU(208, 0, 0) } },
+    { 165, 71333, 18, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(207, 0, 0), HU(208, 0, 0), HU(208, 0, 0), HU(208, 0, 0), HU(208, 0, 0) } },
     /* Zombies NPC.cs 70562-70745. 186/187/590 extras are in hfx_extra. */
     { 3, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
     { 53, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(3, 0, 0), ZOMBIE_BODY } },
@@ -1816,12 +1827,20 @@ static const hfx_t k_hfx[] = {
       { HG(463, 0, 0), HG(465, 0, 20), HG(464, 0, 34), HG(464, 0, 34) } },
     { 324, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(466, 0, 0), BONES(467, 468) } },
     { 481, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(695, 0, 0), BONES(696, 697) } },
+    { 77, 72035, 26, 50, 20, HFX_DEAD_25, 0, 6, { HG(42, 0, 0), HG(106, 0, 0), BONES(43, 44) } },
+    { 110, 72035, 26, 50, 20, HFX_DEAD_25, 0, 7,
+      { HG(42, 0, 0), HG(130, 0, 0), HG(43, 0, 20), HG(43, 0, 20), HG(131, 0, 34),
+        HG(44, 0, 34), HG(44, 0, 34) } },
+    { 197, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(257, 0, 0), BONES(43, 212) } },
     /* Scorpions NPC.cs 69933-69956. */
     { 366, 69933, 203, 20, 10, HFX_DEAD_2, 0, 3, { HU(561, 0, 0), HU(562, 0, 0), HU(563, 0, 0) } },
     { 367, 69933, 203, 20, 10, HFX_DEAD_2, 0, 3, { HU(564, 0, 0), HU(565, 0, 0), HU(566, 0, 0) } },
     /* Bats NPC.cs 69594-69630. */
     { 51, 69594, 5, 30, 15, HFX_DEAD_2, 0, 1, { HU(83, 0, 0) } },
     { 150, 69594, 5, 30, 15, HFX_DEAD_2, 0, 2, { HU(164, 0, 0), HU(165, 0, 0) } },
+    { 93, 69594, 5, 30, 15, HFX_DEAD_2, 0, 1, { HU(107, 0, 0) } },
+    /* Icy Merman NPC.cs 70480-70497. */
+    { 206, 70480, 137, 150, 75, HFX_DEAD_2, 0, 5, { HG(273, 0, 0), BONES(274, 275) } },
     /* Penguins NPC.cs 69848-69877. */
     { 148, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(160, 0, 0), HU(161, 0, 0) } },
     { 149, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(162, 0, 0), HU(163, 0, 0) } },
@@ -2360,6 +2379,33 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
         return TR_TICK_OK;
+    }
+    if (npc->type == 359 || npc->type == 360) {
+        /* Snail / Glowing Snail. NPC.cs 69163-69191 (critters lane): death
+         * dust like the worm, then two gores on every hit. */
+        int32_t dtype = npc->type == 359 ? 201 : 202;
+        int32_t g0 = npc->type == 359 ? 547 : 549;
+        int k, rc;
+        for (k = 0; k < 6 && npc->life <= 0; k++) {
+            int32_t dslot = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0,
+                          1.0f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69166u) == 0) {
+                dust_set_no_gravity(sim, dslot);
+                dust_set_f32(sim, dslot, "scale", 1.2f * npc->scale);
+            } else {
+                dust_set_f32(sim, dslot, "scale", 0.7f * npc->scale);
+            }
+        }
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                      npc->velocity.y, g0, npc->scale);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                        npc->velocity.y, g0 + 1, npc->scale);
     }
     {
         int32_t t = npc->type;

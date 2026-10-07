@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 83, 84, 174, 257, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 174, 257, 508, 572, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -211,8 +211,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
-    if (proj->type == 14 || proj->type == 55 || proj->type == 83 || proj->type == 84
-        || proj->type == 257)
+    if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
+        || proj->type == 84 || proj->type == 257)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;

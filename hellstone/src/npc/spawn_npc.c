@@ -22,6 +22,7 @@
 #include "terraria/world.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define UNIMP(sim, line, msg) \
@@ -768,6 +769,11 @@ static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return tile_solid_id(sim, type) && !tile_solid_top_id(sim, type)
         && (b & TR_STATE_HALF_BLOCK) == 0 && (b & TR_STATE_SLOPE_MASK) == 0
         && (b & TR_STATE_ACTUATED) == 0;
+}
+
+int tr_npc_spawn_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return wg_solid_tile(sim, x, y);
 }
 
 /* First air pocket above (num, num2): liquid-free and three tiles not
@@ -1620,8 +1626,35 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     if (zone_bit(p->zone2, 3) || zone_bit(p->zone2, 2) || zone_bit(p->zone2, 4)
         || zone_bit(p->zone2, 1))
         return UNIMP(sim, 62202, "celestial tower spawn table");
-    if (flag3)
-        return UNIMP(sim, 62264, "sky spawn table");
+    if (flag3) {
+        /* Sky table NPC.cs 62264-62290. NewNPC's result is not stored here,
+         * so newNPC stays 200. */
+        int32_t half = sim->world.max_tiles_x / 2;
+        int32_t held = (p->selected_item >= 0 && p->selected_item < 58)
+            ? p->inventory[p->selected_item].type : 0;
+        int candle = held == 148 || zone_bit(p->zone1, 7);
+        uint16_t wl = tile_wall_at(w, num8, num9);
+        int flag28 = (float)abs(num - half) / (float)half > 0.33f
+            && (tr_wall_sets_main_wall_light(wl) || wl == 73);
+        if (flag6 && sim->world.invasion_type == 4)
+            return UNIMP(sim, 62275, "martian sky spawn");
+        if (flag28 && sim->world.hard_mode && sim->world.npc_downed_golem_boss)
+            return UNIMP(sim, 62277, "martian probe AnyDanger");
+        if (sim->world.hard_mode && !any_npcs(sim, 87) && !flag5) {
+            if (tr_rng_next_max(&sim->main_rand, 10, 62281u) == 0)
+                return spawn_new(sim, num, num2, 87, 1, &slot);
+            if (tr_rng_next_max(&sim->main_rand, 10, 62283u) == 0 && candle)
+                return spawn_new(sim, num, num2, 87, 1, &slot);
+        }
+        if (!sim->world.npc_unlocked_slime_purple_spawn) {
+            rl = roll_luck(sim, p, 25, 62285u);
+            if (rl < 0)
+                return UNIMP(sim, 62285, "RollLuck luck!=0");
+            if (rl == 0 && !any_npcs(sim, 686))
+                return spawn_new(sim, num, num2, 686, 0, &slot);
+        }
+        return spawn_new(sim, num, num2, 48, 0, &slot);
+    }
     if (flag6) {
         /* NPC.cs:62291 Goblin Army table. Other invasion types stay
          * fail-closed. */

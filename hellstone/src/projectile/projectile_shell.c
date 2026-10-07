@@ -666,7 +666,7 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
         player_index = -1;
         if (proj_type_ok(proj->type) && tr_proj_sets_is_agravestone(proj->type))
             player_index = (int32_t)proj->ai[0];
-        (void)player_index;
+        tr_player_hurt_set_death_player(player_index);
 
         rc = tr_player_hurt_from_projectile(sim, pl, proj, num54, num50,
                                             num49, dodgeable, &hurt);
