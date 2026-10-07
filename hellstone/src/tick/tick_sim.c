@@ -133,8 +133,19 @@ static int store_urand(tr_ck_value_t *v, const tr_unified_random_t *u)
 
 static int intern_str(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out)
 {
+    int32_t i;
     if (!sim || !out) return -1;
     if (len < 0) len = 0;
+    /* Interned strings are read-only, so an equal entry is reused: a long
+     * tape re-interns the same texts (empty npcChatText on every death,
+     * Player.cs:14623) and would otherwise exhaust the table. */
+    for (i = sim->str_n - 1; i >= 0; i--) {
+        if (sim->str_len[i] == len
+            && (len == 0 || (ptr && memcmp(sim->str_buf + sim->str_off[i], ptr, (size_t)len) == 0))) {
+            *out = i;
+            return 0;
+        }
+    }
     if (sim->str_n >= TR_TICK_SIM_STR_CAP) return -1;
     if (len > 0 && (size_t)sim->str_used + (size_t)len > (size_t)TR_TICK_SIM_STR_BYTES)
         return -1;

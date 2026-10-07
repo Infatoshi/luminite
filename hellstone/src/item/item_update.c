@@ -301,6 +301,15 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
     /* Item.cs 49475-49521. NewDust culls off-screen. Gore.NewGore runs. */
     if (it->type == 75 && sim->world.day_time && !sim->world.remix_world
         && !it->shimmered && !it->being_grabbed) {
+        /* Dust.NewDust(position, w, h, 15, velocity, 150, default, 1.2f)
+         * x10, Item.cs 49477-49479 (live on screen in full mode). */
+        for (k = 0; k < 10; k++) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width, it->height, 15,
+                                 it->velocity.x, it->velocity.y, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         for (k = 0; k < 3; k++) {
             int32_t gtype = tr_rng_next_range(&sim->main_rand, 16, 18, 49483u);
             rc = gore_new(sim, it->position.x, it->position.y,

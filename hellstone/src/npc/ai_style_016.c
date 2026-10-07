@@ -88,6 +88,137 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     return &sim->players[i];
 }
 
+static int ai16_returned;
+
+/* Collision.GetWaterLine Collision.cs 1076-1113. */
+static int get_water_line(const tr_world_t *w, int32_t x, int32_t y, float *h)
+{
+    int32_t k;
+    *h = 0.0f;
+    for (k = -2; k <= 1; k++)
+        if (!tile_in(w, x, y + k))
+            return 0;
+    if (w->liquid[tid(w, x, y - 2)].amount > 0)
+        return 0;
+    for (k = -1; k <= 1; k++) {
+        uint8_t l = w->liquid[tid(w, x, y + k)].amount;
+        if (l > 0) {
+            *h = (float)((y + k + 1) * 16);
+            *h -= (float)((int32_t)l / 16);
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static void ai16_rot_clamp(tr_tick_npc_t *npc)
+{
+    const float pi = 3.14159274f; /* (float)Math.PI */
+    npc->rotation = npc->velocity.y * (float)npc->direction * 0.3f;
+    if (npc->rotation < pi * -2.0f / 5.0f)
+        npc->rotation = pi * -2.0f / 5.0f;
+    if (npc->rotation > pi * 2.0f / 5.0f)
+        npc->rotation = pi * 2.0f / 5.0f;
+}
+
+/* NPC.cs 15986-16087. A ported arm that C# ends with return sets
+ * ai16_returned. */
+static int ai16_type615(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const tr_world_t *w)
+{
+    int rc;
+    ai16_returned = 0;
+    if (npc->ai[2] == 0.0f) {
+        int32_t num261 = tr_rng_next_range(&sim->main_rand, 300, 1200, 15989u);
+        if ((npc->ai[3] += 1.0f) >= (float)num261) {
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 1, 3, 15991u);
+            if (npc->ai[2] == 1.0f) {
+                tr_collision_query_t cq;
+                fill_can_hit(sim, &cq);
+                if (!tr_collision_can_hit_line(&cq, npc->position.x, npc->position.y, npc->width,
+                                               npc->height, npc->position.x,
+                                               npc->position.y - 128.0f, npc->width, npc->height))
+                    npc->ai[2] = 2.0f;
+            }
+            if (npc->ai[2] == 2.0f) {
+                rc = tr_npc_target_closest(sim, npc, 1);
+                if (rc != TR_TICK_OK) return rc;
+            }
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+        }
+    }
+    if (npc->ai[2] == 1.0f) {
+        ai16_returned = 1;
+        if (npc->collide_y || npc->collide_x) {
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+        } else if (npc->wet) {
+            npc->velocity.y -= 0.4f;
+            if (npc->velocity.y < -6.0f)
+                npc->velocity.y = -6.0f;
+            ai16_rot_clamp(npc);
+            if (npc->ai[3] == 1.0f) {
+                npc->ai[2] = 0.0f;
+                npc->ai[3] = 0.0f;
+                npc->net_update = 1;
+            }
+        } else {
+            npc->rotation += (float)npc->direction * 0.2f;
+            npc->ai[3] = 1.0f;
+            npc->velocity.y += 0.3f;
+            if (npc->velocity.y > 10.0f)
+                npc->velocity.y = 10.0f;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->ai[2] == 2.0f) {
+        ai16_returned = 1;
+        if (npc->collide_y || npc->collide_x) {
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+        } else if (npc->wet) {
+            float h;
+            npc->velocity.y -= 0.4f;
+            if (npc->velocity.y < -6.0f)
+                npc->velocity.y = -6.0f;
+            ai16_rot_clamp(npc);
+            /* Top.ToTileCoordinates (Entity.Top, (int)v >> 4). */
+            if (get_water_line(w, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) >> 4,
+                               tr_f32_to_i32(npc->position.y) >> 4, &h)) {
+                float y2 = h + 0.0f - npc->position.y;
+                npc->velocity.y = y2;
+                if (npc->velocity.y < -2.0f) npc->velocity.y = -2.0f;
+                if (npc->velocity.y > 0.5f) npc->velocity.y = 0.5f;
+                npc->rotation = -3.14159274f / 5.0f * (float)npc->direction;
+                npc->velocity.x *= 0.95f;
+                if (npc->ai[3] == 0.0f)
+                    npc->net_update = 1;
+                npc->ai[3]++;
+                if (npc->ai[3] >= 300.0f) {
+                    npc->ai[2] = 0.0f;
+                    npc->ai[3] = 0.0f;
+                    npc->net_update = 1;
+                    npc->velocity.y = 4.0f;
+                }
+                /* PlaySound(45) is presentation; the Next(2) still draws. */
+                if (npc->ai[3] == 60.0f)
+                    (void)tr_rng_next_max(&sim->main_rand, 2, 16073u);
+            }
+        } else {
+            npc->ai[2] = 0.0f;
+            npc->ai[3] = 0.0f;
+            npc->net_update = 1;
+            npc->velocity.y += 0.3f;
+            if (npc->velocity.y > 10.0f)
+                npc->velocity.y = 10.0f;
+        }
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_016(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t type;
@@ -107,10 +238,14 @@ int tr_npc_ai_style_016(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK) return rc;
     }
 
-    /* Type 615 (gold goldfish) jump/surface AI. NPC.cs 15986-16087. */
-    if (type == 615)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 16 type 615 NPC.cs 15986");
+    /* Type 615 jump/surface AI. NPC.cs 15986-16087. */
+    if (type == 615) {
+        rc = ai16_type615(sim, npc, w);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (ai16_returned)
+            return TR_TICK_OK;
+    }
 
     if (npc->wet) {
         flag11 = 0;
