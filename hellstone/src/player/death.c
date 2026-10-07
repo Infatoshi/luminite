@@ -141,6 +141,21 @@ static const char *npc_type_name(int32_t net_id)
     case 132: case 186: case 187: case 188: case 189: case 200: case 590:
         return "Zombie";
     case 161: return "Frozen Zombie";
+    /* Shooters (critters lane hostile-projectile fixtures). en-US NPCs.json. */
+    case 24: return "Fire Imp";
+    case 25: return "Burning Sphere";
+    case 29: return "Goblin Sorcerer";
+    case 30: return "Chaos Ball";
+    case 33: return "Water Sphere";
+    case 42: return "Hornet";
+    case 43: return "Man Eater";
+    case 45: return "Tim";
+    case 56: return "Snatcher";
+    case 59: return "Lava Slime";
+    case 69: return "Antlion";
+    case 498: case 499: case 500: case 501: case 502: case 503: case 504:
+    case 505: case 506:
+        return "Salamander";
     case 223: return "Raincoat Zombie";
     default: return NULL;
     }
