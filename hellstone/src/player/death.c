@@ -886,6 +886,19 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         p->leg_position.x = 0.0f;
         p->leg_position.y = 0.0f;
     }
+    {
+        /* Death dust, 100 Dust.NewDust. Player.cs 32159-32174; on screen
+         * they draw Main.rand. Armor shaders are presentation. */
+        int32_t l;
+        int32_t dtype = p->stoned ? 1 : p->frost_armor ? 135 : p->bone_armor ? 26 : 5;
+        for (l = 0; l < 100; l++) {
+            int32_t dslot = 6000;
+            int drc = tr_player_dust_new(sim, p->position, p->width, p->height, dtype,
+                                         (float)(2 * hit_direction), -2.0f, 0, 1.0f, &dslot);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+    }
     if (p->mount.active) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillMe mount.Dismount Player.cs:32176");

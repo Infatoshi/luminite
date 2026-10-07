@@ -190,4 +190,10 @@ int tr_player_item_check_catch_critters(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t rh);
 int tr_npc_catch_npc(tr_tick_sim_t *sim, int32_t npc_slot, int32_t player_slot);
 
+/* Dust.NewDust (Dust.cs 144-260) as Player.Hurt draws it, screen cull
+ * included. Body in hurt.c. */
+int tr_player_dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                       int32_t height, int32_t type, float speed_x, float speed_y,
+                       int32_t alpha, float scale, int32_t *out_slot);
+
 #endif
