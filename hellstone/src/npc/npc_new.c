@@ -637,8 +637,21 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
             bw = (int32_t)((float)tr_npc_defaults_width(base) * bs);
             bh = (int32_t)((float)tr_npc_defaults_height(base) * bs);
         }
-        npc->position.x = px + (float)(bw / 2) - (float)(npc->width / 2);
-        npc->position.y = py + (float)bh - (float)npc->height;
+        {
+            /* The recentre uses (int)(base size * override scale) with the
+             * 16/32 height bump; -15 then sets height = 44 without moving
+             * (NPC.cs 2062), so the final size is not the one placed. */
+            int32_t ws = npc->width;
+            int32_t hs = npc->height;
+            if (tr_npc_defaults_index(base) >= 0) {
+                ws = (int32_t)((float)tr_npc_defaults_width(base) * npc->scale);
+                hs = (int32_t)((float)tr_npc_defaults_height(base) * npc->scale);
+                if (hs == 16 || hs == 32)
+                    hs++;
+            }
+            npc->position.x = px + (float)(bw / 2) - (float)(ws / 2);
+            npc->position.y = py + (float)bh - (float)hs;
+        }
     } else {
         npc->position.x = px;
         npc->position.y = py;

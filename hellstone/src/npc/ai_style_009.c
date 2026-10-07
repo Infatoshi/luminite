@@ -124,25 +124,6 @@ static int dust_mul_velocity(tr_tick_sim_t *sim, float scale)
 }
 
 
-static int dust_add_velocity(tr_tick_sim_t *sim, float vx, float vy)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x += vx;
-        f->u.vec2.y += vy;
-    }
-    return TR_TICK_OK;
-}
-
 static int dust_mul_scale(tr_tick_sim_t *sim, float scale)
 {
     tr_ck_value_t *slot;
@@ -478,18 +459,18 @@ static int style9_type112_ai(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x += npc->velocity.x;
         npc->position.y += npc->velocity.y;
         /* PlaySound is presentation; skipped under dedServ. NPC.cs 14263. */
-        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                         npc->width, npc->height, 128, "NPC.cs 14264");
-        if (rc != TR_TICK_OK)
-            return rc;
+        /* NPC.cs 14264-14271 (critters lane: real Dust.NewDust). */
         for (num122 = 0; num122 < 20; num122++) {
-            rc = dust_mul_velocity(sim, 1.3f);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_add_velocity(sim, npc->velocity.x, npc->velocity.y);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_set_nogravity(sim);
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                 npc->position.y + 2.0f + npc->net_offset.y, npc->width,
+                                 npc->height, 18, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.8f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.3f, 1.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x, npc->velocity.y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }

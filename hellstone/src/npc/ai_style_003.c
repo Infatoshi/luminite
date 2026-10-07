@@ -959,8 +959,28 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type == 199)
         return fail_line(sim, 43710);
     if (type == 120 || type == 166 || type == 213 || type == 258
-        || type == 528 || type == 529)
-        return fail_line(sim, 43732);
+        || type == 528 || type == 529) {
+        /* NPC.cs 43732-43752 (critters lane). */
+        if (npc->velocity.x < -3.0f || npc->velocity.x > 3.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < 3.0f && npc->direction == 1) {
+            if (npc->velocity.y == 0.0f && npc->velocity.x < 0.0f)
+                npc->velocity.x *= 0.99f;
+            npc->velocity.x += 0.07f;
+            if (npc->velocity.x > 3.0f)
+                npc->velocity.x = 3.0f;
+        } else if (npc->velocity.x > -3.0f && npc->direction == -1) {
+            if (npc->velocity.y == 0.0f && npc->velocity.x > 0.0f)
+                npc->velocity.x *= 0.99f;
+            npc->velocity.x -= 0.07f;
+            if (npc->velocity.x < -3.0f)
+                npc->velocity.x = -3.0f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 461 || type == 27 || type == 77 || type == 104 || type == 163
         || type == 162 || type == 196 || type == 197 || type == 212
         || type == 257 || type == 326 || type == 343 || type == 348
