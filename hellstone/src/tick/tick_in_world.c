@@ -48,13 +48,15 @@ int tr_tick_apply_action(tr_tick_sim_t *sim, const tr_tick_action_t *action)
     p->control_use_item = (action->use || action->mouse_left) ? 1u : 0u;
     p->control_use_tile = (action->interact || action->mouse_right) ? 1u : 0u;
     p->control_hook = action->grapple ? 1u : 0u;
-    p->control_throw = 0;
+    p->control_throw = action->throw_key ? 1u : 0u;
     p->control_inv = 0;
     p->control_torch = 0;
     p->control_smart = 0;
-    p->control_mount = 0;
-    p->control_quick_heal = 0;
-    p->control_quick_mana = 0;
+    p->control_mount = action->mount ? 1u : 0u;
+    p->control_quick_heal = action->quickheal ? 1u : 0u;
+    p->control_quick_mana = action->quickmana ? 1u : 0u;
+    /* LuminiteTickHarness.QuickBuffHeld (strip 0081). */
+    sim->film_quick_buff_held = action->quickbuff ? 1 : 0;
     p->selected_item = action->selected_item;
     p->is_controlled_by_film = 1;
     sim->world.mouse_x = action->mouse_x;
@@ -171,7 +173,7 @@ int tr_tick_phase_popup(tr_tick_sim_t *sim, int32_t slot)
     return TR_TICK_OK;
 }
 
-static void update_shader_obstruction(tr_tick_player_t *p)
+void tr_player_update_biomes_tail(tr_tick_player_t *p)
 {
     /* Player.UpdateBiomes Player.cs 14245-14246. */
     float v = p->shader_obstruction_internal_value;
@@ -231,13 +233,16 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
                                         "UNIMPLEMENTED full Player.Update remote slot Player.cs:20518");
         }
         if (sim->players[slot].active) {
-            update_shader_obstruction(&sim->players[slot]);
+            tr_player_update_biomes_tail(&sim->players[slot]);
             tprof_begin(TPROF_PLAYER);
             rc = tr_player_update_full_tail(sim, slot);
             tprof_end(TPROF_PLAYER);
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (sim->film_quick_keys) {
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED abort-mode ApplyFilmQuickKeys Player.cs:20539");
     } else
     /* Player.cs 21193-21208. Isolated player-step fixtures abort inside
      * UpdateBiomes, so this assignment lives on the in-world path. */
@@ -268,7 +273,7 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
             sim->world.player_tile_target_y = ty;
             /* Player.cs 14245-14246. Filter/Sky calls are presentation;
              * these two stores still run on the tape after they succeed. */
-            update_shader_obstruction(p);
+            tr_player_update_biomes_tail(p);
             /* lastChest is Player.cs 21187, before the 21230 abort. */
             p->last_chest = p->chest;
             /* Player.ResetEffects / UpdateImmunity / 21244-21264 run after

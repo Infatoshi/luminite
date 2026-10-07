@@ -555,6 +555,75 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 111:
+        /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * ((int32_t)npc->ai[2] - 1);
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 7)
+                    npc->frame.y = num * 7;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)(npc->velocity.x * 1.3f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 7;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 6;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 481:
+        /* VanillaFindFrame Greek Skeleton. NPC.cs 54300-54343. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                int32_t num69 = 0;
+
+                npc->sprite_direction = npc->direction;
+                if (npc->ai[1] < 22.0f)
+                    num69 = -14;
+                else if (npc->ai[1] < 28.0f)
+                    num69 = 3;
+                else if (npc->ai[1] < 34.0f)
+                    num69 = 2;
+                else if (npc->ai[1] < 40.0f)
+                    num69 = 1;
+                npc->frame.y = num * (15 + num69);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = num;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= 15)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 67:
     case 217:
     case 218:
@@ -842,7 +911,10 @@ int tr_npc_find_frame_style7(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented client FindFrame texture NPC.cs 50539");
     }
-    rc = tr_npc_find_frame_town_like(sim, npc, num);
+    if (npc->type >= 0 && tr_npc_sets_town_critter(npc->type))
+        rc = tr_npc_find_frame_critter(sim, npc, num);
+    else
+        rc = tr_npc_find_frame_town_like(sim, npc, num);
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return rc;
@@ -1385,12 +1457,19 @@ static int update_critter_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* Gold duck. NPC.cs 75203. PlaySound is presentation. */
     if (type >= 602 && type <= 603 && sim->world.day_time)
         (void)tr_rng_next_max(&sim->main_rand, 1200, 75203u);
-    /* Duck / mallard. NPC.cs 75206-75208. PlaySound is presentation. */
-    if (type >= 362 && type <= 365 && sim->world.day_time)
-        (void)tr_rng_next_max(&sim->main_rand, 200, 75207u);
-    if (type == 74 || type == 297 || type == 298 || type == 442
-        || type == 671 || type == 672 || type == 673 || type == 674
-        || type == 675) {
+    /* Duck / mallard, frogs, birds, mice: one else-if chain, NPC.cs
+     * 75206-75270. PlaySound is presentation; Next still runs. */
+    if (type >= 362 && type <= 365) {
+        if (sim->world.day_time)
+            (void)tr_rng_next_max(&sim->main_rand, 200, 75207u);
+    } else if (type == 361 || type == 445 || type == 687) {
+        if ((double)fabsf(npc->velocity.x) < 0.5
+            && (!sim->world.day_time
+                || (double)npc->position.y > sim->world.world_surface * 16.0))
+            (void)tr_rng_next_max(&sim->main_rand, 200, 75211u);
+    } else if (type == 74 || type == 297 || type == 298 || type == 442
+               || type == 671 || type == 672 || type == 673 || type == 674
+               || type == 675) {
         if (!sim->world.day_time || !(sim->world.time < 18000.0))
             return TR_TICK_OK;
         if (tr_rng_next_max(&sim->main_rand, 400, 75219u) != 0)
@@ -1401,6 +1480,8 @@ static int update_critter_sounds(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             (void)tr_rng_next_max(&sim->main_rand, 3, 75233u);
         if (type == 442)
             (void)tr_rng_next_max(&sim->main_rand, 5, 75249u);
+    } else if (type == 300 || type == 447 || type == 610) {
+        (void)tr_rng_next_max(&sim->main_rand, 1800, 75268u);
     }
     return TR_TICK_OK;
 }

@@ -3,6 +3,10 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -17,26 +21,19 @@ static int fail_proj(tr_tick_sim_t *sim, int32_t line)
                             "unimplemented AI_001 projectile spawn NPC.cs %d", line);
 }
 
-/* NPC.AI_001_Slimes_GenerateItemInsideBody NPC.cs 46435-46508 (netMode 0).
- * The ore case picks from ItemID.Sets.OreDropsFromSlime's keys in
- * insertion order (ItemID.TML.cs 199) with UnifiedRandom.Next(IList). */
-static int32_t slime_item_inside(tr_tick_sim_t *sim, int ballooned)
+static int32_t slime_body_item(tr_tick_sim_t *sim, int ballooned)
 {
-    static const int32_t ores[8] = {12, 699, 11, 700, 14, 701, 13, 702};
+    /* AI_001_Slimes_GenerateItemInsideBody. NPC.cs 46435-46510. Ores come
+     * from ItemID.Sets.OreDropsFromSlime keys in insertion order
+     * (ItemID.TML.cs 199-208). netMode is 0, so 2997 is never picked. */
+    static const int32_t k_balloon[13] = { 4367, 4368, 4369, 4370, 4371, 4612,
+                                           4674, 4343, 4343, 4343, 4344, 4344,
+                                           4344 };
+    static const int32_t k_ore[8] = { 12, 699, 11, 700, 14, 701, 13, 702 };
     int32_t num = tr_rng_next_max(&sim->main_rand, 4, 46437u);
-    if (ballooned) {
-        switch (tr_rng_next_max(&sim->main_rand, 13, 46439u)) {
-        case 1: return 4368;
-        case 2: return 4369;
-        case 3: return 4370;
-        case 4: return 4371;
-        case 5: return 4612;
-        case 6: return 4674;
-        case 7: case 8: case 9: return 4343;
-        case 10: case 11: case 12: return 4344;
-        default: return 4367;
-        }
-    }
+
+    if (ballooned)
+        return k_balloon[tr_rng_next_max(&sim->main_rand, 13, 46439u)];
     switch (num) {
     case 0:
         switch (tr_rng_next_max(&sim->main_rand, 7, 46467u)) {
@@ -44,10 +41,7 @@ static int32_t slime_item_inside(tr_tick_sim_t *sim, int ballooned)
         case 1: return 292;
         case 2: return 296;
         case 3: return 2322;
-        default:
-            /* Main.netMode != 0 && Next(2) == 0 returns 2997: single player
-             * short-circuits before the draw. */
-            return 2350;
+        default: return 2350;
         }
     case 1:
         switch (tr_rng_next_max(&sim->main_rand, 4, 46482u)) {
@@ -57,7 +51,7 @@ static int32_t slime_item_inside(tr_tick_sim_t *sim, int ballooned)
         default: return 58;
         }
     case 2:
-        return ores[tr_rng_next_max(&sim->main_rand, 8, 46493u)];
+        return k_ore[tr_rng_next_max(&sim->main_rand, 8, 46493u)];
     default:
         switch (tr_rng_next_max(&sim->main_rand, 3, 46500u)) {
         case 0: return 71;
@@ -65,6 +59,89 @@ static int32_t slime_item_inside(tr_tick_sim_t *sim, int ballooned)
         default: return 73;
         }
     }
+}
+
+static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Spiked Ice Slime. NPC.cs 45963-46015 (expertMode arm fails closed). */
+    const tr_tick_player_t *pl;
+    tr_collision_query_t cq;
+    float cx;
+    float cy;
+    float num13;
+    float num14;
+    float num15;
+    int ti;
+
+    if (tr_rng_next_max(&sim->main_rand, 8, 45965u) == 0) {
+        int32_t ds = 6000;
+        int rc;
+
+        rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x - npc->velocity.x,
+                             npc->position.y + npc->net_offset.y - npc->velocity.y,
+                             npc->width, npc->height, 76, 0.0f, 0.0f, 0, 0, 0, 0,
+                             0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.15f, 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->local_ai[0] > 0.0f)
+        npc->local_ai[0] -= 1.0f;
+    ti = npc->target;
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Spiked Ice Slime target NPC.cs 45975");
+    pl = &sim->players[ti];
+    if (npc->wet || pl->npc_type_no_aggro[npc->type])
+        return TR_TICK_OK;
+    cx = npc->position.x + (float)npc->width * 0.5f;
+    cy = npc->position.y + (float)npc->height * 0.5f;
+    num13 = pl->position.x + (float)pl->width * 0.5f - cx;
+    num14 = pl->position.y - cy;
+    num15 = (float)sqrt((double)(num13 * num13 + num14 * num14));
+    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        return fail_proj(sim, 45979);
+    if (!(num15 < 200.0f))
+        return TR_TICK_OK;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                              npc->height, pl->position.x, pl->position.y,
+                              pl->width, pl->height)
+        || npc->velocity.y != 0.0f)
+        return TR_TICK_OK;
+    npc->ai[0] = -40.0f;
+    if (npc->velocity.y == 0.0f)
+        npc->velocity.x *= 0.9f;
+    if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+        int32_t slot = -1;
+
+        num14 = pl->position.y - cy
+            - (float)tr_rng_next_range(&sim->main_rand, 0, 200, 46006u);
+        num15 = (float)sqrt((double)(num13 * num13 + num14 * num14));
+        num15 = 4.5f / num15;
+        num13 *= num15;
+        num14 *= num15;
+        npc->local_ai[0] = 50.0f;
+        {
+            int rc = tr_projectile_new(sim, cx, cy, num13, num14, 174, 9, 0.0f,
+                                       sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                       &slot);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+            return tr_npc_projectile_from_npc(sim, npc, slot);
+        }
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -95,11 +172,11 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->ai[1] = 75.0f;
                 npc->net_update = 1;
             } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
-                npc->ai[1] = (float)slime_item_inside(sim, npc->ai[0] == -999.0f);
+                npc->ai[1] = (float)slime_body_item(sim, npc->ai[0] == -999.0f);
                 npc->net_update = 1;
             }
         } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
-            npc->ai[1] = (float)slime_item_inside(sim, npc->ai[0] == -999.0f);
+            npc->ai[1] = (float)slime_body_item(sim, npc->ai[0] == -999.0f);
             npc->net_update = 1;
         }
     }
@@ -152,8 +229,15 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented type 676 slime NPC.cs 45943");
     }
 
-    if (type == 184 || type == 535 || type == 658 || type == 659 || type == 204)
-        return fail_proj(sim, 45964);
+    if (type == 184) {
+        int src = spiked_ice_slime(sim, npc);
+
+        if (src != TR_TICK_OK)
+            return src;
+        flag = 1;
+    }
+    if (type == 535 || type == 658 || type == 659 || type == 204)
+        return fail_proj(sim, 46017);
 
     if (type == 377 || type == 446) {
         if (npc->local_ai[2] < 90.0f)

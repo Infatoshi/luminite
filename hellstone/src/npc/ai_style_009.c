@@ -5,6 +5,8 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
+
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
@@ -524,17 +526,40 @@ static int style9_solid_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int num126;
-    int rc;
+    int rc = TR_TICK_OK;
 
     /* NPC.cs 14300-14350. Lighting.AddLight is presentation. Dust is culled. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     for (num126 = 0; num126 < 2; num126++) {
         if (npc->type == 30 || npc->type == 665) {
-            npc->position.x -= npc->net_offset.x;
-            npc->position.y -= npc->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_009 type 30 dust NPC.cs 14302");
+            /* Chaos Ball / Shadowflame trail. NPC.cs 14302-14311. */
+            int num127;
+
+            npc->alpha = 255;
+            for (num127 = 0; num127 < 2 && rc == TR_TICK_OK; num127++) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f,
+                                     npc->width, npc->height, 27,
+                                     npc->velocity.x * 0.2f,
+                                     npc->velocity.y * 0.2f, 100, 0, 0, 0, 0,
+                                     1.3f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds,
+                                                  -(npc->velocity.x * 0.2f),
+                                                  -(npc->velocity.y * 0.2f));
+            }
+            if (rc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return rc;
+            }
+            continue;
         }
         if (npc->type == 33) {
             npc->position.x -= npc->net_offset.x;
