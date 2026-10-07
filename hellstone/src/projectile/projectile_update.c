@@ -3469,6 +3469,11 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             px -= nx * 8.0f;
             py -= ny * 8.0f;
         }
+    } else if (proj->type == 83 || proj->type == 257) {
+        /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
+        rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten culled dusts;
          * type 174 has no Kill visual arm. Sound skipped under dedServ. */
@@ -3531,7 +3536,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
-                   && proj->type != 174 && proj->type != 508
+                   && proj->type != 174 && proj->type != 508 && proj->type != 83
+                   && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
                    && !tr_projectile_style3_supported_type(proj->type)

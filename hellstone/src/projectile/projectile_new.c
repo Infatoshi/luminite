@@ -157,7 +157,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
      * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
      * spike 174 (NPC.cs 46011). */
-    if (type == 81 || type == 82 || type == 174 || type == 508)
+    if (type == 81 || type == 82 || type == 174 || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
      * WorldGen.cs 53120. */

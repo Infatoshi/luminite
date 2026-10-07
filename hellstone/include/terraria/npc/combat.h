@@ -42,6 +42,11 @@ int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v);
 
+/* Gore.NewGore followed by velocity *= vel_mul on the new slot. */
+int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
+                               float vy, int32_t type, float scale,
+                               float vel_mul);
+
 /* Main.DoUpdateInWorld gore loop (Main.cs 15354). slot < 0 runs all 600. */
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
 
