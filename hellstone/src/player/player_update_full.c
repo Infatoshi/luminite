@@ -2736,15 +2736,12 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_grab_items(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    /* LookForTileInteractions Player.cs:25775 returns at once when
-     * Main.InGameUI.CurrentState == Main.BestiaryUI. On the dedicated boot
-     * both are null (BestiaryUI is built only when !dedServ, Main.cs:5912),
-     * so the tape oracle never interacts with tiles. */
-    if (!sim->world.ded_serv) {
-        rc = tr_tick_player_look_for_tile_interactions(sim, i);
-        if (rc != TR_TICK_OK)
-            return rc;
-    }
+    /* LookForTileInteractions Player.cs:25773. Strip 0080 gives the tape
+     * oracle a Main.BestiaryUI placeholder, so it no longer returns at
+     * Player.cs:25775 on the dedicated boot. */
+    rc = tr_tick_player_look_for_tile_interactions(sim, i);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->tongued)
         return fail_line(sim, "tongued Player.cs:22793");
     if (sim->world.my_player == p->who_am_i) {
