@@ -62,8 +62,9 @@ static tr_tick_vec2_t vec_safe_norm(tr_tick_vec2_t v, tr_tick_vec2_t fallback)
     len = vec_len(v);
     if (len == 0.0f || len != len)
         return fallback;
-    o.x = v.x / len;
-    o.y = v.y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    o.x = v.x * (1.0f / len);
+    o.y = v.y * (1.0f / len);
     return o;
 }
 
@@ -693,8 +694,9 @@ int tr_projectile_ai_style_009(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                                 "unimplemented AI_009 DirectionFrom zero Projectile.cs 30581");
                     }
                     ln = vec_len(d);
-                    proj->velocity.x = d.x / ln * (float)num;
-                    proj->velocity.y = d.y / ln * (float)num;
+                    /* Normalize multiplies by 1 / Length (FNA Vector2). */
+                    proj->velocity.x = d.x * (1.0f / ln) * (float)num;
+                    proj->velocity.y = d.y * (1.0f / ln) * (float)num;
                 } else {
                     proj->velocity = vec_scale(vec_safe_norm(proj->velocity, z),
                                                (float)num);
@@ -840,12 +842,17 @@ static int kill_oldpos_loop_16(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             d.x = target4.x - vector10.x;
             d.y = target4.y - vector10.y;
             ln = vec_len(d);
-            if (ln == 0.0f || ln != ln) {
-                vector11.x = 0.0f;
-                vector11.y = 0.0f;
-            } else {
-                vector11.x = d.x / ln;
-                vector11.y = d.y / ln;
+            /* DirectionTo(...).SafeNormalize(Vector2.Zero): Normalize
+             * multiplies by 1 / Length (NaN for a zero delta), then
+             * SafeNormalize renormalizes (zero for NaN). FNA Vector2. */
+            {
+                tr_tick_vec2_t u, zero;
+                float inv = 1.0f / ln;
+                u.x = d.x * inv;
+                u.y = d.y * inv;
+                zero.x = 0.0f;
+                zero.y = 0.0f;
+                vector11 = vec_safe_norm(u, zero);
             }
         }
         target4 = vector10;
@@ -1005,12 +1012,17 @@ static int kill_oldpos_loop_34(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             d.x = target5.x - vector12.x;
             d.y = target5.y - vector12.y;
             ln = vec_len(d);
-            if (ln == 0.0f || ln != ln) {
-                vector13.x = 0.0f;
-                vector13.y = 0.0f;
-            } else {
-                vector13.x = d.x / ln;
-                vector13.y = d.y / ln;
+            /* DirectionTo(...).SafeNormalize(Vector2.Zero): Normalize
+             * multiplies by 1 / Length (NaN for a zero delta), then
+             * SafeNormalize renormalizes (zero for NaN). FNA Vector2. */
+            {
+                tr_tick_vec2_t u, zero;
+                float inv = 1.0f / ln;
+                u.x = d.x * inv;
+                u.y = d.y * inv;
+                zero.x = 0.0f;
+                zero.y = 0.0f;
+                vector13 = vec_safe_norm(u, zero);
             }
         }
         target5 = vector12;
@@ -1151,12 +1163,17 @@ static int kill_oldpos_loop_79(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             d.x = target3.x - vector7.x;
             d.y = target3.y - vector7.y;
             ln = vec_len(d);
-            if (ln == 0.0f || ln != ln) {
-                vector8.x = 0.0f;
-                vector8.y = 0.0f;
-            } else {
-                vector8.x = d.x / ln;
-                vector8.y = d.y / ln;
+            /* DirectionTo(...).SafeNormalize(Vector2.Zero): Normalize
+             * multiplies by 1 / Length (NaN for a zero delta), then
+             * SafeNormalize renormalizes (zero for NaN). FNA Vector2. */
+            {
+                tr_tick_vec2_t u, zero;
+                float inv = 1.0f / ln;
+                u.x = d.x * inv;
+                u.y = d.y * inv;
+                zero.x = 0.0f;
+                zero.y = 0.0f;
+                vector8 = vec_safe_norm(u, zero);
             }
         }
         target3 = vector7;

@@ -3181,7 +3181,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             p->beetle_vel[m].y += (float)tr_rng_next_range(&sim->main_rand, -100, 101, 13412u) * 0.005f;
             x = p->beetle_pos[m].x;
             y = p->beetle_pos[m].y;
-            num6 = (float)sqrt((double)x * (double)x + (double)y * (double)y);
+            num6 = (float)sqrt((double)(x * x + y * y));
             if (num6 > 100.0f) {
                 num6 = 20.0f / num6;
                 x *= 0.0f - num6;
@@ -3199,7 +3199,7 @@ int tr_tick_player_update_armor_sets(tr_tick_sim_t *sim, int32_t slot)
             }
             x = p->beetle_vel[m].x;
             y = p->beetle_vel[m].y;
-            num6 = (float)sqrt((double)x * (double)x + (double)y * (double)y);
+            num6 = (float)sqrt((double)(x * x + y * y));
             if (num6 > 2.0f) {
                 p->beetle_vel[m].x *= 0.9f;
                 p->beetle_vel[m].y *= 0.9f;

@@ -688,8 +688,13 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 float num25 = 3.0f;
                 v.x *= num25;
                 v.y *= num25;
-                proj->velocity.x = (proj->velocity.x * 20.0f + v.x) / 21.0f;
-                proj->velocity.y = (proj->velocity.y * 20.0f + v.y) / 21.0f;
+                {
+                    /* velocity = (velocity * 20f + v) / 21f (Projectile.cs 46982-47128):
+                     * FNA Vector2 / float multiplies by 1 / divider. */
+                    float inv_div = 1.0f / 21.0f;
+                    proj->velocity.x = (proj->velocity.x * 20.0f + v.x) * inv_div;
+                    proj->velocity.y = (proj->velocity.y * 20.0f + v.y) * inv_div;
+                }
             } else {
                 proj->velocity.x *= 0.96f;
                 proj->velocity.y *= 0.96f;
@@ -709,8 +714,13 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     num29 = -3.0f;
                 v.x *= num29;
                 v.y *= num29;
-                proj->velocity.x = (proj->velocity.x * 20.0f + v.x) / 21.0f;
-                proj->velocity.y = (proj->velocity.y * 20.0f + v.y) / 21.0f;
+                {
+                    /* velocity = (velocity * 20f + v) / 21f (Projectile.cs 46982-47128):
+                     * FNA Vector2 / float multiplies by 1 / divider. */
+                    float inv_div = 1.0f / 21.0f;
+                    proj->velocity.x = (proj->velocity.x * 20.0f + v.x) * inv_div;
+                    proj->velocity.y = (proj->velocity.y * 20.0f + v.y) * inv_div;
+                }
                 if (fabsf(v.x) > fabsf(v.y))
                     proj->velocity.x = (proj->velocity.x * 10.0f + v.x) / 11.0f;
             } else {
@@ -794,8 +804,13 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     num31 /= 2.0f;
                 v2.x *= num31;
                 v2.y *= num31;
-                proj->velocity.x = (proj->velocity.x * 20.0f + v2.x) / 21.0f;
-                proj->velocity.y = (proj->velocity.y * 20.0f + v2.y) / 21.0f;
+                {
+                    /* velocity = (velocity * 20f + v) / 21f (Projectile.cs 46982-47128):
+                     * FNA Vector2 / float multiplies by 1 / divider. */
+                    float inv_div = 1.0f / 21.0f;
+                    proj->velocity.x = (proj->velocity.x * 20.0f + v2.x) * inv_div;
+                    proj->velocity.y = (proj->velocity.y * 20.0f + v2.y) * inv_div;
+                }
             } else {
                 proj->direction = pl->direction;
                 proj->velocity.x *= 0.9f;
@@ -808,8 +823,13 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 v2.y *= num31;
                 v2.x *= 1.25f;
                 v2.y *= 0.65f;
-                proj->velocity.x = (proj->velocity.x * 20.0f + v2.x) / 21.0f;
-                proj->velocity.y = (proj->velocity.y * 20.0f + v2.y) / 21.0f;
+                {
+                    /* velocity = (velocity * 20f + v) / 21f (Projectile.cs 46982-47128):
+                     * FNA Vector2 / float multiplies by 1 / divider. */
+                    float inv_div = 1.0f / 21.0f;
+                    proj->velocity.x = (proj->velocity.x * 20.0f + v2.x) * inv_div;
+                    proj->velocity.y = (proj->velocity.y * 20.0f + v2.y) * inv_div;
+                }
             } else {
                 if (proj->velocity.x == 0.0f && proj->velocity.y == 0.0f) {
                     proj->velocity.x = -0.15f;
@@ -822,8 +842,13 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             v2 = vec_safe_normalize(v2, zero);
             v2.x *= num31;
             v2.y *= num31;
-            proj->velocity.x = (proj->velocity.x * 20.0f + v2.x) / 21.0f;
-            proj->velocity.y = (proj->velocity.y * 20.0f + v2.y) / 21.0f;
+            {
+                /* velocity = (velocity * 20f + v) / 21f (Projectile.cs 46982-47128):
+                 * FNA Vector2 / float multiplies by 1 / divider. */
+                float inv_div = 1.0f / 21.0f;
+                proj->velocity.x = (proj->velocity.x * 20.0f + v2.x) * inv_div;
+                proj->velocity.y = (proj->velocity.y * 20.0f + v2.y) * inv_div;
+            }
         } else {
             if (proj->velocity.x == 0.0f && proj->velocity.y == 0.0f) {
                 proj->velocity.x = -0.15f;

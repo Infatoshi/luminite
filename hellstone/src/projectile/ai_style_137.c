@@ -66,8 +66,9 @@ static tr_tick_vec2_t vec_safe_norm(tr_tick_vec2_t v, tr_tick_vec2_t def)
     len = vec_len(v);
     if (len == 0.0f || len != len)
         return def;
-    o.x = v.x / len;
-    o.y = v.y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    o.x = v.x * (1.0f / len);
+    o.y = v.y * (1.0f / len);
     return o;
 }
 

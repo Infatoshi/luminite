@@ -326,8 +326,9 @@ static int style578_early_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     n = tr_rng_next_range(&sim->main_rand, -80, 81, 25993u);
     vector114.x = vector112.x * (float)n;
     vector114.y = vector112.y * (float)n;
-    vector115.x = (vector114.x - vector113.x) / 10.0f;
-    vector115.y = (vector114.y - vector113.y) / 10.0f;
+    /* FNA Vector2 / float multiplies by 1 / divider. */
+    vector115.x = (vector114.x - vector113.x) * (1.0f / 10.0f);
+    vector115.y = (vector114.y - vector113.y) * (1.0f / 10.0f);
     if (dust_on_screen(sim, center)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Dust.NewDust type=229 on-screen Projectile.cs 25997");
@@ -342,8 +343,8 @@ static int style578_early_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     n = tr_rng_next_range(&sim->main_rand, 40, 121, 26003u);
     vector114.x = vector112.x * (float)n;
     vector114.y = vector112.y * (float)n;
-    vector115.x = (vector114.x - vector113.x / 2.0f) / 10.0f;
-    vector115.y = (vector114.y - vector113.y / 2.0f) / 10.0f;
+    vector115.x = (vector114.x - vector113.x / 2.0f) * (1.0f / 10.0f);
+    vector115.y = (vector114.y - vector113.y / 2.0f) * (1.0f / 10.0f);
     if (dust_on_screen(sim, center)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Dust.NewDust type=229 on-screen Projectile.cs 26006");

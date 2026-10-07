@@ -534,8 +534,9 @@ int tr_npc_plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
         p3x = to_tile_coord(ex);
         p3y = to_tile_coord(ey);
     } else {
-        ux = dx / len;
-        uy = dy / len;
+        /* ReLogic Vector2D / double multiplies by 1.0 / divider. */
+        ux = dx * (1.0 / len);
+        uy = dy * (1.0 / len);
         px = (0.0 - uy) * num;
         py = ux * num;
         p0x = to_tile_coord_d((double)sx - px);

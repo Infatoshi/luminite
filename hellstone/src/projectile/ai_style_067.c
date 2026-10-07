@@ -831,8 +831,10 @@ int tr_projectile_ai_style_067(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (flag9 && vec_dist(center, vector) < num25) {
                 float len = vec_len(proj->velocity);
                 if (len > 10.0f) {
-                    proj->velocity.x /= len / 10.0f;
-                    proj->velocity.y /= len / 10.0f;
+                    /* FNA Vector2 / float multiplies by 1 / divider. */
+                    float inv_div = 1.0f / (len / 10.0f);
+                    proj->velocity.x *= inv_div;
+                    proj->velocity.y *= inv_div;
                 }
                 proj->ai[0] = 2.0f;
                 proj->ai[1] = (float)num9;

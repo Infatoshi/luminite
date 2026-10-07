@@ -147,9 +147,10 @@ static float rect_distance_point(int32_t rx, int32_t ry, int32_t rw, int32_t rh,
 
 static void vec2_normalize(float x, float y, float *ox, float *oy)
 {
-    float len = vec2_length(x, y);
-    *ox = x / len;
-    *oy = y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    float inv = 1.0f / vec2_length(x, y);
+    *ox = x * inv;
+    *oy = y * inv;
 }
 
 static int vec2_is_zero(float x, float y)
@@ -482,8 +483,12 @@ int tr_npc_ai_style_065(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         if (num33 > 0.0f) {
             float len;
-            zx /= num33;
-            zy /= num33;
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            {
+                float inv_div = 1.0f / num33;
+                zx *= inv_div;
+                zy *= inv_div;
+            }
             zx *= 2.0f;
             zy *= 2.0f;
             npc->velocity.x += zx;

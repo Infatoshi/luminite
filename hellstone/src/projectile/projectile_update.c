@@ -1145,7 +1145,7 @@ static int can_hit_melee_player(tr_tick_sim_t *sim, const tr_tick_projectile_t *
     (void)pc;
     dx = proj->position.x + (float)(proj->width / 2) - ec.x;
     dy = proj->position.y + (float)(proj->height / 2) - ec.y;
-    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    dist = (float)sqrt((double)(dx * dx + dy * dy));
     if (dist > proj->owner_hit_check_distance)
         return 0;
     fill_cq(sim, &cq);
@@ -2558,7 +2558,7 @@ static int kill_style10_place(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             - (pl->position.x + (float)(pl->width / 2));
         dy = (proj->position.y + (float)(proj->height / 2))
             - (pl->position.y + (float)(pl->height / 2));
-        dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+        dist = (float)sqrt((double)(dx * dx + dy * dy));
         if ((double)dist > (double)sim->world.logic_check_screen_width * 0.75) {
             num1024 = -1;
             num1025 = 593;
@@ -4110,8 +4110,9 @@ static int plot_tile_line_seg(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             return TR_TICK_ERR_UNIMPLEMENTED;
         return TR_TICK_OK;
     }
-    ux = dx / len;
-    uy = dy / len;
+    /* ReLogic Vector2D / double multiplies by 1.0 / divider. */
+    ux = dx * (1.0 / len);
+    uy = dy * (1.0 / len);
     px = (0.0 - uy) * num;
     py = ux * num;
     p0x = to_tile_coord_d(sx - px);
@@ -4242,13 +4243,15 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         float scale;
         float cx;
         float cy;
-        len = (float)sqrt((double)vx * (double)vx + (double)vy * (double)vy);
+        /* FNA Vector2.Length: float squares, double sqrt. */
+        len = (float)sqrt((double)(vx * vx + vy * vy));
         if (len == 0.0f) {
             vx = 0.0f;
             vy = -1.0f;
         } else {
-            vx /= len;
-            vy /= len;
+            /* FNA Vector2.Normalize multiplies by 1 / Length. */
+            vx *= 1.0f / len;
+            vy *= 1.0f / len;
         }
         scale = proj->scale;
         if (scale == 0.0f)
@@ -6142,8 +6145,8 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                     if (len == 0.0f || len != len)
                         proj->old_rot[n32] = 0.0f;
                     else
-                        proj->old_rot[n32] = (float)atan2((double)(d.y / len),
-                                                          (double)(d.x / len));
+                        proj->old_rot[n32] = (float)atan2((double)(d.y * (1.0f / len)),
+                                                          (double)(d.x * (1.0f / len)));
                 }
             }
         } else if (mode == 4) {
