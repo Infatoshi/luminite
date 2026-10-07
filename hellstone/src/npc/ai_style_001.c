@@ -261,8 +261,19 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 59) {
-        /* Lighting + Dust.NewDust. Dust skipped; NewDust still consumes RNG
-         * in the client. dedServ skips Dust before RNG. */
+        /* NPC.cs 46223-46229. Lighting is presentation; Dust.NewDust (type 6,
+         * alpha 100, scale 1.7) then noGravity on the returned slot, which is
+         * the dummy 6000 when culled (critters lane, sh-lavaslime). */
+        int32_t ds = 6000;
+        int rc;
+        rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                             npc->position.y + npc->net_offset.y,
+                             npc->width, npc->height, 6, npc->velocity.x * 0.2f,
+                             npc->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.7f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (npc->ai[2] > 1.0f)

@@ -10,6 +10,7 @@
 #include "terraria/numeric.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_sets.h"
@@ -1488,8 +1489,15 @@ static int spawn_things_from_pot(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 best_i = k;
             }
         }
-        if (pot_roll_luck(sim, &sim->players[best_i], range) == 0)
-            return pot_fail(sim, "coin portal projectile 518", 41140);
+        if (pot_roll_luck(sim, &sim->players[best_i], range) == 0) {
+            /* Coin portal. WorldGen.cs 41140-41143. */
+            int32_t slot = -1;
+            if (sim->world.net_mode != 1)
+                return tr_projectile_new(sim, (float)(i * 16 + 16), (float)(j * 16 + 16),
+                                         0.0f, -12.0f, 518, 0, 0.0f, sim->world.my_player,
+                                         0.0f, 0.0f, 0.0f, &slot);
+            return TR_TICK_OK;
+        }
     }
     if (wu_gen(sim, 35, 41146u) == 0 && wu_wall(w, i, j) < 348
         && sim->world.wall_dungeon[wu_wall(w, i, j)] && (double)j > sim->world.world_surface)

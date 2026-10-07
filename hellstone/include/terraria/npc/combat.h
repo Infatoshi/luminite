@@ -39,6 +39,8 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
                              float ay);
+int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay);
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v);
 
