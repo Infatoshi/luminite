@@ -15,11 +15,40 @@
 
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
+#include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 83, 174, 257, 508, 572, 719 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 83, 174, 257, 508, 572, 719, 962 };
+
+static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
+{
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+static void rnd_circ(tr_tick_sim_t *sim, float hw, float hh, uint32_t site, float *x, float *y)
+{
+    /* Utils.NextVector2Circular: NextVector2Unit() * (hw, hh) * NextFloat(). */
+    float a = 6.28318548f * rnd_f(sim, site);
+    float m = rnd_f(sim, site);
+    *x = (float)cos((double)a) * hw * m;
+    *y = (float)sin((double)a) * hh * m;
+}
+
+static int dust_perfect(tr_tick_sim_t *sim, float px, float py, int32_t type, float vx, float vy,
+                        int32_t *out)
+{
+    /* Dust.NewDustPerfect. Dust.cs 98-105. */
+    int rc;
+    *out = 6000;
+    rc = tr_npc_dust_new(sim, px, py, 0, 0, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, out);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, *out, "position", px, py);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, *out, "velocity", vx, vy);
+    return rc;
+}
 
 int tr_projectile_style1_supported_type(int32_t type)
 {
@@ -204,6 +233,47 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 5.0f;
             proj->velocity.y += 0.15f;
         }
+    } else if (proj->type == 962) {
+        /* Deerclops rubble. Projectile.cs 40595-40616 (critters lane). */
+        proj->frame = tr_f32_to_i32(proj->ai[1]);
+        if (proj->local_ai[0] == 0.0f) {
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            int k;
+            int rc;
+            proj->local_ai[0] = 1.0f;
+            proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+            for (k = 0; k < 10; k++) {
+                float ox, oy, l, vx, vy, ax, ay;
+                int32_t ds;
+                rnd_circ(sim, 24.0f, 24.0f, 40602u, &ox, &oy);
+                if (k < 5) {
+                    l = 0.2f + (0.7f - 0.2f) * rnd_f(sim, 40602u);
+                    vx = proj->velocity.x * l;
+                    vy = proj->velocity.y * l;
+                } else {
+                    float cxv, cyv;
+                    rnd_circ(sim, 2.0f, 2.0f, 40608u, &cxv, &cyv);
+                    l = 0.2f + (0.5f - 0.2f) * rnd_f(sim, 40608u);
+                    vx = cxv + proj->velocity.x * l;
+                    vy = cyv + proj->velocity.y * l;
+                }
+                rc = dust_perfect(sim, cx + ox, cy + oy, 16, vx, vy, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rnd_circ(sim, 0.5f, 0.5f, k < 5 ? 40603u : 40609u, &ax, &ay);
+                rc = tr_npc_dust_add_velocity(sim, ds, ax, ay);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                             0.8f + rnd_f(sim, k < 5 ? 40604u : 40610u) * 0.5f);
+                if (rc == TR_TICK_OK && k >= 5)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (proj->ai[0] >= 5.0f)
+            proj->velocity.y += 0.15f;
     } else if (proj->type == 508) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {

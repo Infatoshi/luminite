@@ -2021,62 +2021,53 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
      * culled. Gore.NewGore runs at netMode 0. */
     if (proj->type == 28 || proj->type == 30 || proj->type == 37) {
+        /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
+         * dummy 6000 takes the writes off-screen). */
+        static const float k_gd[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
+                                          {-1.0f, -1.0f} };
         tr_projectile_resize(proj, 22, 22);
-        /* Projectile.cs 56756-56770. NewDust is culled; velocity/noGravity
-         * writes still land on dust[6000]. */
         for (n = 0; n < 20; n++) {
-            rc = dust_sentinel_mul_vel(sim, 1.4f, 1.4f, 0);
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         for (n = 0; n < 10; n++) {
-            rc = dust_sentinel_mul_vel(sim, 5.0f, 5.0f, 1);
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         for (n = 0; n < 4; n++) {
-            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56772u);
-            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
-                          gt, 1.0f, NULL);
+            int32_t slot = 600;
+            tr_ck_field_t *f;
+            gt = tr_rng_next_range(&sim->main_rand, 61, 64, 56772u + 5u * (uint32_t)n);
+            rc = gore_new(sim, proj->position.x, proj->position.y, 0.0f, 0.0f, gt, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
-        }
-        /* Velocity *= 0.4 then +/- 1 on X/Y is presentation on the gore
-         * object already written; gore_new stored the post-Next velocity.
-         * C# applies *0.4 and +/-1 after NewGore. Patch those fields. */
-        {
-            tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-            int32_t gi;
-            int32_t found = 0;
-            if (f && f->value.kind == TR_CK_KIND_ARRAY) {
-                for (gi = 0; gi < f->value.n && found < 4; gi++) {
-                    tr_ck_value_t *obj = &f->value.u.seq.items[gi];
-                    tr_ck_value_t *active = ck_obj_field(obj, "active");
-                    tr_ck_value_t *vel;
-                    if (!active || active->kind != TR_CK_KIND_BOOL || !active->b)
-                        continue;
-                    vel = ck_obj_field(obj, "velocity");
-                    if (!vel || vel->kind != TR_CK_KIND_VEC2)
-                        continue;
+            f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+            if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
+                tr_ck_value_t *vel = ck_obj_field(&f->value.u.seq.items[slot], "velocity");
+                if (vel && vel->kind == TR_CK_KIND_VEC2) {
                     vel->u.vec2.x *= 0.4f;
                     vel->u.vec2.y *= 0.4f;
-                    if (found == 0) {
-                        vel->u.vec2.x += 1.0f;
-                        vel->u.vec2.y += 1.0f;
-                    } else if (found == 1) {
-                        vel->u.vec2.x -= 1.0f;
-                        vel->u.vec2.y += 1.0f;
-                    } else if (found == 2) {
-                        vel->u.vec2.x += 1.0f;
-                        vel->u.vec2.y -= 1.0f;
-                    } else {
-                        vel->u.vec2.x -= 1.0f;
-                        vel->u.vec2.y -= 1.0f;
-                    }
-                    found++;
+                    vel->u.vec2.x += k_gd[n][0];
+                    vel->u.vec2.y += k_gd[n][1];
                 }
             }
         }
@@ -3538,6 +3529,39 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             px -= nx * 8.0f;
             py -= ny * 8.0f;
         }
+    } else if (proj->type == 962) {
+        /* Deerclops rubble. Projectile.cs 50879-50887 (critters lane):
+         * twenty NewDustPerfect(Center + circ(16)*scale, 16, circ(2)). */
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int k;
+        for (k = 0; k < 20; k++) {
+            float a, m, ox, oy, vx, vy;
+            int32_t ds = 6000;
+            a = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 50881u);
+            m = (float)tr_rng_next_double(&sim->main_rand, 50881u);
+            ox = (float)cos((double)a) * 16.0f * m * proj->scale;
+            oy = (float)sin((double)a) * 16.0f * m * proj->scale;
+            a = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 50881u);
+            m = (float)tr_rng_next_double(&sim->main_rand, 50881u);
+            vx = (float)cos((double)a) * 2.0f * m;
+            vy = (float)sin((double)a) * 2.0f * m;
+            rc = tr_npc_dust_new(sim, cx + ox, cy + oy, 0, 0, 16, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + ox, cy + oy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.1f,
+                                              proj->velocity.y * 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 83 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
@@ -3754,7 +3778,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !proj->bobber
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
-                   && proj->type != 55 && proj->type != 572 && proj->type != 719
+                   && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
                    && proj->type != 518) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -4317,9 +4341,12 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num = tr_main_damage_var(sim, (float)proj->damage, 0.0f - pl->luck,
                                  11915u);
         dodgeable = proj_is_damage_dodgable(proj);
+        /* pvp unless 108/1002. Projectile.cs 11917-11921. */
+        tr_player_hurt_set_pvp(proj->type != 108 && proj->type != 1002);
         rc = tr_player_hurt_from_projectile(sim, pl, proj, num,
                                             proj->direction, -1, dodgeable,
                                             &hurt);
+        tr_player_hurt_set_pvp(0);
         if (rc != TR_TICK_OK)
             return rc;
         if (hurt > 0.0 && !pl->dead) {

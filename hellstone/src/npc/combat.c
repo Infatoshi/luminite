@@ -298,7 +298,9 @@ static int combat_supported_proj(int32_t type)
         return 1;
     /* Musket ball 14 (critters lane WoF kill): no type arm in Damage
      * (Projectile.cs 10185-11875) or StatusNPC. */
-    return type == 1 || type == 2 || type == 3 || type == 14 || type == 101 || type == 195
+    /* Grenade 30 (critters lane EoW kill): the explosive arm at
+     * Projectile.cs 10993 is expert-only. */
+    return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
 
@@ -1119,8 +1121,8 @@ static int hit_effect_deerclops(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     /* VanillaHitEffect type 668. NPC.cs 66291-66313 (critters lane). */
     int i;
     int rc;
-    float cx = npc->position.x + (float)npc->width / 2.0f;
-    float cy = npc->position.y + (float)npc->height / 2.0f;
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
     float by = npc->position.y + (float)npc->height;
     float vx = npc->velocity.x * 0.6f;
     float vy = npc->velocity.y * 0.6f;
@@ -3657,7 +3659,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
     if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
-        || proj->type == 14 || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690)
         return TR_TICK_OK;
@@ -3680,6 +3682,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int32_t hit_damage = 1;
     float hit_knockback = 0.0f;
     int32_t hit_dir = 0;
+    int32_t dir_at_modifiers = 0;
     int32_t banner;
     float luck;
     float num3;
@@ -3837,6 +3840,20 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             (void)tr_rng_next_double(&sim->main_rand, 761u);
             (void)tr_rng_next_double(&sim->main_rand, 761u);
         }
+        /* GetIncomingStrikeModifiers captured the hit direction first
+         * (Projectile.cs 10480); the arm below only turns the projectile. */
+        dir_at_modifiers = proj->direction;
+        if (proj->ai_style == 16) {
+            /* Explosive contact: short fuse, face away. Projectile.cs
+             * 10852-10859 (critters lane). */
+            if (proj->time_left > 3)
+                proj->time_left = 3;
+            if (npc->position.x + (float)(npc->width / 2)
+                < proj->position.x + (float)(proj->width / 2))
+                proj->direction = -1;
+            else
+                proj->direction = 1;
+        }
 
         banner = npc_to_banner(npc_banner_id(npc));
         if (banner < 0) {
@@ -3857,6 +3874,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                          &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
+        hit_dir = dir_at_modifiers;
     }
 
     /* StatusNPC. Projectile.cs 9427-9756. Type 1/3 with meleeEnchant 0 and
