@@ -322,8 +322,9 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         } else {
             /* vector25 * Next(45, 91) / 10f. NPC.cs 68354. */
             float mag = (float)tr_rng_next_range(&sim->main_rand, 45, 91, 68354u);
-            vx = (nx * mag) / 10.0f;
-            vy = (ny * mag) / 10.0f;
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            vx = (nx * mag) * (1.0f / 10.0f);
+            vy = (ny * mag) * (1.0f / 10.0f);
         }
         f = ck_obj_field(slot, "position");
         if (f && f->kind == TR_CK_KIND_VEC2) {

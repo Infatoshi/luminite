@@ -86,7 +86,7 @@ static int can_hit_with_melee_weapon(tr_tick_sim_t *sim,
     ncy = npc->position.y + (float)(npc->height / 2);
     dx = pcx - ncx;
     dy = pcy - ncy;
-    dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    dist = (float)sqrt((double)(dx * dx + dy * dy));
     if (dist > proj->owner_hit_check_distance)
         return 0;
     combat_init_cq(sim, &cq);

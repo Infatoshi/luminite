@@ -51,7 +51,7 @@ static float vec2_distance(float ax, float ay, float bx, float by)
     /* FNA Vector2.Distance. */
     float dx = ax - bx;
     float dy = ay - by;
-    return (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    return (float)sqrt((double)(dx * dx + dy * dy));
 }
 
 static int target_gone(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)

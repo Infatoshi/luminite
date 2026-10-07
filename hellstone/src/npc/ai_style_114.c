@@ -558,8 +558,12 @@ static int flee_or_retarget(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float len;
         float nx;
         float ny;
-        zero_x /= num6;
-        zero_y /= num6;
+        /* FNA Vector2 / float multiplies by 1 / divider. */
+        {
+            float inv_div = 1.0f / num6;
+            zero_x *= inv_div;
+            zero_y *= inv_div;
+        }
         zero_x *= 2.0f;
         zero_y *= 2.0f;
         npc->velocity.x += zero_x;

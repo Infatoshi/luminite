@@ -32,7 +32,7 @@ int tr_npc_style95_supported_type(int32_t type)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length. */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static float clamp_f32(float v, float lo, float hi)

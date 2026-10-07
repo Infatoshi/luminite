@@ -1850,7 +1850,7 @@ static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 dy = py - (float)bottom;
             else
                 dy = 0.0f;
-            d = (float)sqrt((double)d * (double)d + (double)dy * (double)dy);
+            d = (float)sqrt((double)(d * d + dy * dy));
         }
         if (best == -1 || d < best_d) {
             best = i;
@@ -2562,8 +2562,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (dy < 0.0f)
                         dy = -dy;
                     dy *= 1.3f;
-                    d = (float)sqrt((double)dx * (double)dx
-                                    + (double)dy * (double)dy);
+                    d = (float)sqrt((double)(dx * dx + dy * dy));
                     if (d > 200.0f)
                         tool_strategy = 5;
                 }

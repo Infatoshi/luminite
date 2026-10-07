@@ -65,7 +65,7 @@ static float entity_center_y(float pos_y, int32_t height)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length: Sqrt((double)X * (double)X + (double)Y * (double)Y). */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static void vec2_normalize(float x, float y, float *out_x, float *out_y)
