@@ -2526,6 +2526,26 @@ __attribute__((weak)) int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t 
     return 1;
 }
 
+/* CheckPot gore and SpawnThingsFromPot outside worldgen; the tick
+ * (tick_worldgen.c) supplies the strong bodies. */
+__attribute__((weak)) int tr_worldgen_pot_gore(tr_worldgen_sim_t *sim, int32_t i,
+                                               int32_t j, int32_t gore)
+{
+    (void)sim;
+    fprintf(stderr, "UNIMP CheckPot Gore.NewGore x=%d y=%d gore=%d WorldGen.cs:40990\n",
+            (int)i, (int)j, (int)gore);
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
+__attribute__((weak)) int tr_worldgen_pot_things(tr_worldgen_sim_t *sim, int32_t i,
+                                                 int32_t j, int32_t x2, int32_t y2,
+                                                 int32_t style)
+{
+    (void)sim; (void)x2; (void)y2; (void)style;
+    fprintf(stderr, "UNIMP SpawnThingsFromPot x=%d y=%d WorldGen.cs:41079\n", (int)i, (int)j);
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 /* WorldGen.DropDoorItem is Item.NewItem, a no-op during worldgen. The
  * tick (tick_worldgen.c) supplies the strong body. */
 /* Check*Wall painting drops are Item.NewItem, no-op during worldgen. The

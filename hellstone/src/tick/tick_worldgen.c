@@ -7,6 +7,8 @@
 #include "terraria/tick_profile.h"
 
 #include "terraria/item/item.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tables/item_defaults.h"
 #include "terraria/numeric.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
@@ -1616,6 +1618,328 @@ int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_
     case 510: return wg_new_item_32(sign_x, sign_y, 4319);
     default: return wg_new_item_32(x, y, 171);
     }
+}
+
+/* CheckPot Gore.NewGore(new Vector2(i*16, j*16), default, type).
+ * WorldGen.cs 40990-41062, Gore.cs 1049. */
+int tr_worldgen_pot_gore(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t gore)
+{
+    int rc;
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_npc_gore_new(s_tick, (float)(i * 16), (float)(j * 16), 0.0f, 0.0f, gore, 1.0f,
+                         NULL);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+}
+
+static int pot_fail(tr_tick_sim_t *t, const char *what, int32_t line)
+{
+    return tr_tick_sim_fail(t, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented SpawnThingsFromPot %s WorldGen.cs:%d", what,
+                            (int)line);
+}
+
+/* Item.NewItem(source, i*16, j*16, 16, 16, type, stack). */
+static int pot_item(tr_tick_sim_t *t, int32_t i, int32_t j, int32_t type, int32_t stack)
+{
+    int32_t slot = -1;
+    return tr_item_new_item(t, i * 16, j * 16, 16, 16, type, stack, 0, &slot);
+}
+
+/* Main.expertMode, Main.cs 2661-2673; GameModeData is unbound (as in
+ * ai_style_065.c). */
+static int pot_expert(const tr_tick_sim_t *t)
+{
+    return t->world.override_for_expert_mode || t->world.get_good_world;
+}
+
+/* One coin stack of SpawnThingsFromPot's money loop (WorldGen.cs 41567-41612). */
+static int32_t pot_coin_count(tr_tick_sim_t *t, int32_t n, int last)
+{
+    if (n > 50 && tr_rng_next_max(&t->main_rand, 2, 41570u) == 0)
+        n /= tr_rng_next_max(&t->main_rand, 3, 41571u) + 1;
+    if (tr_rng_next_max(&t->main_rand, 2, 41573u) == 0)
+        n /= tr_rng_next_max(&t->main_rand, last ? 4 : 3, 41574u) + 1;
+    return n;
+}
+
+static int spawn_things_from_pot(tr_tick_sim_t *t, int32_t i, int32_t j, int32_t x2,
+                                 int32_t y2, int32_t style)
+{
+    tr_world_t *w = s_wg.world;
+    int32_t underworld = t->world.max_tiles_y - 200; /* Main.UnderworldLayer Main.cs 2751 */
+    int flag = (double)j < t->world.rock_layer;
+    int flag2 = j < underworld;
+    int flag3 = style >= 34 && style <= 36;
+    int expert = pot_expert(t);
+    float num = 1.0f;
+    int32_t range, num9, num10 = 0, k, plr;
+    const tr_tick_player_t *p2;
+    int flag4;
+    float num15;
+    int rc;
+
+    (void)x2; (void)y2;
+    if (t->world.remix_world)
+        return pot_fail(t, "remixWorld", 41083);
+    if (style >= 4 && style <= 6) num = 1.25f;
+    else if (style >= 7 && style <= 9) num = 1.75f;
+    else if (style >= 10 && style <= 12) num = 1.9f;
+    else if (style >= 13 && style <= 15) num = 2.1f;
+    else if (style >= 16 && style <= 18) num = 1.6f;
+    else if (style >= 19 && style <= 21) num = 3.5f;
+    else if (style >= 22 && style <= 24) num = 1.6f;
+    else if (style >= 25 && style <= 27) num = 10.0f;
+    else if (style >= 28 && style <= 30) { if (t->world.hard_mode) num = 4.0f; }
+    else if (style >= 31 && style <= 33) num = 2.0f;
+    else if (style >= 34 && style <= 36) num = 1.25f;
+    num = (num * 2.0f + 1.0f) / 3.0f;
+    range = (int32_t)(500.0f / ((num + 1.0f) / 2.0f));
+    if (shake_closest_roll_luck(t, i, j, range, 15513u) == 0) {
+        /* Projectile.NewProjectile 518 coin portal (41138-41141). */
+        int32_t slot = -1;
+        return tr_projectile_new(t, (float)(i * 16 + 16), (float)(j * 16 + 16), 0.0f, -12.0f,
+                                 518, 0, 0.0f, t->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    if (tr_rng_next_max(&t->gen_rand, 35, 41144u) == 0
+        && tr_wall_sets_main_wall_dungeon(w->wall_type[tr_tile_id(w, i, j)])
+        && (double)j > t->world.world_surface)
+        return pot_item(t, i, j, 327, 1);
+    if (t->world.get_good_world)
+        return pot_fail(t, "getGoodWorld", 41149);
+    if (tr_rng_next_max(&t->gen_rand, 45, 41196u) == 0
+        || (tr_rng_next_max(&t->main_rand, 45, 41196u) == 0 && expert)) {
+        static const int32_t k5[] = { 292, 298, 299, 290, 2322, 2324, 2325 };
+        static const int32_t k6[] = { 289, 298, 299, 290, 303, 291, 304, 2322, 2329 };
+        static const int32_t k7[] = { 296, 295, 299, 302, 303, 305, 301, 302, 297, 304,
+                                      2322, 2323, 2327, 2329 };
+        static const int32_t k8[] = { 296, 295, 293, 288, 294, 297, 304, 305, 301, 302,
+                                      288, 300, 2323, 2326 };
+        if ((double)j < t->world.world_surface) {
+            int32_t n = tr_rng_next_max(&t->gen_rand, 10, 41198u);
+            if (n < 7)
+                return pot_item(t, i, j, k5[n], 1);
+            return pot_item(t, i, j, 2350, tr_rng_next_range(&t->gen_rand, 1, 3, 41221u));
+        }
+        if (flag) {
+            int32_t n = tr_rng_next_max(&t->gen_rand, 11, 41224u);
+            if (n < 9) {
+                rc = pot_item(t, i, j, k6[n], 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (n >= 7)
+                return pot_item(t, i, j, 2350, tr_rng_next_range(&t->gen_rand, 1, 3, 41253u));
+            return TR_TICK_OK;
+        }
+        if (flag2) {
+            int32_t n = tr_rng_next_max(&t->gen_rand, 15, 41256u);
+            if (n < 14) {
+                rc = pot_item(t, i, j, k7[n], 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (n >= 7)
+                return pot_item(t, i, j, 2350, tr_rng_next_range(&t->gen_rand, 1, 3, 41300u));
+            return TR_TICK_OK;
+        }
+        {
+            int32_t n = tr_rng_next_max(&t->gen_rand, 14, 41303u);
+            rc = pot_item(t, i, j, k8[n], 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&t->gen_rand, 5, 41346u) == 0)
+                return pot_item(t, i, j, 4870, 1);
+            return TR_TICK_OK;
+        }
+    }
+    if (t->world.net_mode == 2)
+        return pot_fail(t, "netMode 2 rand(30)", 41353);
+    num9 = tr_rng_next_max(&t->main_rand, 7, 41358u);
+    if (expert)
+        num9--;
+    plr = player_for_tile(t, i, j);
+    p2 = &t->players[plr];
+    for (k = 0; k < 50; k++) {
+        const tr_tick_item_t *it = &p2->inventory[k];
+        if (it->type > 0 && it->stack > 0 && tr_item_defaults_create_tile((uint32_t)it->type) == 4) {
+            num10 += it->stack;
+            if (num10 >= 20)
+                break;
+        }
+    }
+    flag4 = num10 < 20;
+    if (num9 == 0 && p2->stat_life < p2->stat_life_max2) {
+        rc = pot_item(t, i, j, 58, 1);
+        if (rc == TR_TICK_OK && tr_rng_next_max(&t->main_rand, 2, 41376u) == 0)
+            rc = pot_item(t, i, j, 58, 1);
+        if (rc == TR_TICK_OK && expert) {
+            if (tr_rng_next_max(&t->main_rand, 2, 41380u) == 0)
+                rc = pot_item(t, i, j, 58, 1);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&t->main_rand, 2, 41383u) == 0)
+                rc = pot_item(t, i, j, 58, 1);
+        }
+        return rc;
+    }
+    if (num9 == 1 || (num9 == 0 && flag4)) {
+        int32_t num12 = tr_rng_next_range(&t->main_rand, 2, 7, 41391u);
+        int32_t type = 8, type2 = 282;
+        if (expert)
+            num12 += tr_rng_next_range(&t->main_rand, 1, 7, 41393u);
+        if (p2->zone1.value & (1u << 3)) { /* ZoneHallow zone1[3] */
+            num12 += tr_rng_next_range(&t->main_rand, 2, 7, 41398u);
+            type = 4387;
+        } else if ((style >= 22 && style <= 24) || (p2->zone1.value & (1u << 6))) {
+            num12 += tr_rng_next_range(&t->main_rand, 2, 7, 41402u);
+            type = 4386;
+        } else if ((style >= 16 && style <= 18) || (p2->zone1.value & (1u << 1))) {
+            num12 += tr_rng_next_range(&t->main_rand, 2, 7, 41406u);
+            type = 4385;
+        } else if (style >= 7 && style <= 9) {
+            num12 += tr_rng_next_range(&t->main_rand, 2, 7, 41410u);
+            num12 = (int32_t)((float)num12 * 1.5f);
+            type = 4388;
+        } else if (style >= 4 && style <= 6) {
+            type = 974;
+            type2 = 286;
+        } else if (style >= 34 && style <= 36) {
+            num12 += tr_rng_next_range(&t->main_rand, 2, 7, 41419u);
+            type = 4383;
+        } else if (p2->zone2.value & (1u << 6)) { /* ZoneGlowshroom zone2[6] */
+            num12 += tr_rng_next_range(&t->main_rand, 2, 7, 41423u);
+            type = 5293;
+        }
+        if (w->liquid[tr_tile_id(w, i, j)].amount > 0)
+            return pot_item(t, i, j, type2, num12);
+        return pot_item(t, i, j, type, num12);
+    }
+    switch (num9) {
+    case 2: {
+        int32_t stack2 = tr_rng_next_range(&t->main_rand, 10, 21, 41437u);
+        int32_t type4 = 40;
+        if (flag && tr_rng_next_max(&t->gen_rand, 2, 41439u) == 0)
+            type4 = !t->world.hard_mode ? 42 : 168;
+        if (j > underworld)
+            type4 = 265;
+        else if (t->world.hard_mode)
+            type4 = tr_rng_next_max(&t->main_rand, 2, 41445u) != 0
+                        ? 47
+                        : (t->world.world_gen_saved_ore_tiers_silver != 168 ? 278 : 4915);
+        return pot_item(t, i, j, type4, stack2);
+    }
+    case 3: {
+        int32_t type5 = 28;
+        int32_t num14 = 1;
+        if (j > underworld || t->world.hard_mode)
+            type5 = 188;
+        if (expert && tr_rng_next_max(&t->main_rand, 3, 41455u) != 0)
+            num14++;
+        return pot_item(t, i, j, type5, num14);
+    }
+    case 4:
+        if (flag3 || flag2) {
+            int32_t type3 = flag3 ? 4423 : 166;
+            int32_t num13 = tr_rng_next_max(&t->main_rand, 4, 41466u) + 1;
+            if (expert)
+                num13 += tr_rng_next_max(&t->main_rand, 4, 41468u);
+            return pot_item(t, i, j, type3, num13);
+        }
+        break;
+    default:
+        break;
+    }
+    if ((num9 == 4 || num9 == 5) && j < underworld && !t->world.hard_mode)
+        return pot_item(t, i, j, 965, tr_rng_next_range(&t->main_rand, 20, 41, 41477u));
+    num15 = (float)(200 + tr_rng_next_range(&t->gen_rand, -100, 101, 41481u));
+    if ((double)j < t->world.world_surface)
+        num15 *= 0.5f;
+    else if (flag)
+        num15 *= 0.75f;
+    else if (j > t->world.max_tiles_y - 250)
+        num15 *= 1.25f;
+    num15 *= 1.0f + (float)tr_rng_next_range(&t->main_rand, -20, 21, 41489u) * 0.01f;
+    if (tr_rng_next_max(&t->main_rand, 4, 41490u) == 0)
+        num15 *= 1.0f + (float)tr_rng_next_range(&t->main_rand, 5, 11, 41491u) * 0.01f;
+    if (tr_rng_next_max(&t->main_rand, 8, 41493u) == 0)
+        num15 *= 1.0f + (float)tr_rng_next_range(&t->main_rand, 10, 21, 41494u) * 0.01f;
+    if (tr_rng_next_max(&t->main_rand, 12, 41496u) == 0)
+        num15 *= 1.0f + (float)tr_rng_next_range(&t->main_rand, 20, 41, 41497u) * 0.01f;
+    if (tr_rng_next_max(&t->main_rand, 16, 41499u) == 0)
+        num15 *= 1.0f + (float)tr_rng_next_range(&t->main_rand, 40, 81, 41500u) * 0.01f;
+    if (tr_rng_next_max(&t->main_rand, 20, 41502u) == 0)
+        num15 *= 1.0f + (float)tr_rng_next_range(&t->main_rand, 50, 101, 41503u) * 0.01f;
+    if (expert) {
+        num15 *= 2.5f;
+        if (tr_rng_next_max(&t->main_rand, 2, 41508u) == 0)
+            num15 *= 1.25f;
+        if (tr_rng_next_max(&t->main_rand, 3, 41511u) == 0)
+            num15 *= 1.5f;
+        if (tr_rng_next_max(&t->main_rand, 4, 41514u) == 0)
+            num15 *= 1.75f;
+    }
+    num15 *= num;
+    if (t->world.npc_downed_boss1) num15 *= 1.1f;
+    if (t->world.npc_downed_boss2) num15 *= 1.1f;
+    if (t->world.npc_downed_boss3) num15 *= 1.1f;
+    if (t->world.npc_downed_mech_boss1) num15 *= 1.1f;
+    if (t->world.npc_downed_mech_boss2) num15 *= 1.1f;
+    if (t->world.npc_downed_mech_boss3) num15 *= 1.1f;
+    if (t->world.npc_downed_plant_boss) num15 *= 1.1f;
+    if (t->world.npc_downed_queen_bee) num15 *= 1.1f;
+    if (t->world.npc_downed_golem_boss) num15 *= 1.1f;
+    if (t->world.npc_downed_pirates) num15 *= 1.1f;
+    if (t->world.npc_downed_goblins) num15 *= 1.1f;
+    if (t->world.npc_downed_frost) num15 *= 1.1f;
+    while ((int32_t)num15 > 0) {
+        int32_t n, coin;
+        if (num15 > 1000000.0f) {
+            n = pot_coin_count(t, (int32_t)(num15 / 1000000.0f), 0);
+            num15 -= (float)(1000000 * n);
+            coin = 74;
+        } else if (num15 > 10000.0f) {
+            n = pot_coin_count(t, (int32_t)(num15 / 10000.0f), 0);
+            num15 -= (float)(10000 * n);
+            coin = 73;
+        } else if (num15 > 100.0f) {
+            n = pot_coin_count(t, (int32_t)(num15 / 100.0f), 0);
+            num15 -= (float)(100 * n);
+            coin = 72;
+        } else {
+            n = pot_coin_count(t, (int32_t)num15, 1);
+            if (n < 1)
+                n = 1;
+            num15 -= (float)n;
+            coin = 71;
+        }
+        rc = pot_item(t, i, j, coin, n);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_worldgen_pot_things(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
+                           int32_t y2, int32_t style)
+{
+    int rc;
+    (void)sim;
+    if (!s_tick || s_tick->world.net_mode == 1)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = spawn_things_from_pot(s_tick, i, j, x2, y2, style);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
 }
 
 int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,

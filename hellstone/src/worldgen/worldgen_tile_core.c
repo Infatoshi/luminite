@@ -5758,12 +5758,10 @@ static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     }
     if (!flag)
         return TR_WG_OK;
-    if (!sim->gen) {
-        /* Outside worldgen a broken pot runs the full KillTile, real
-         * Gore.NewGore and SpawnThingsFromPot. WorldGen.cs 40990-41062. */
-        fprintf(stderr, "UNIMP CheckPot outside worldgen x=%d y=%d\n", (int)i, (int)j);
-        return TR_WG_ERR_UNIMPLEMENTED;
-    }
+    /* WorldGen.cs 40976-41062. Sounds are client-only. KillTile is the
+     * full path outside worldgen (dust, drops); Gore.NewGore returns at
+     * once under WorldGen.gen, so the gen path keeps only the genRand
+     * gore-type draws. TileLoader.Drop is true for vanilla pots. */
     sim->destroy_object = true;
     for (k = num; k < num + 2; k++) {
         for (l = num2; l < num2 + 2; l++) {
@@ -5774,7 +5772,8 @@ static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
             }
             id_kl = tr_tile_id(w, k, l);
             if ((int32_t)w->tile_type[id_kl] == type && active_at(w, id_kl)) {
-                int rc = tr_worldgen_kill_tile_basic(sim, k, l);
+                int rc = sim->gen ? tr_worldgen_kill_tile_basic(sim, k, l)
+                                  : tr_worldgen_kill_tile(sim, k, l);
                 if (rc < 0) {
                     sim->destroy_object = false;
                     return rc;
@@ -5782,21 +5781,72 @@ static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
             }
         }
     }
-    /* WorldGen.cs 41050-41062 Gore.NewGore type draws; NewGore itself
-     * returns immediately under WorldGen.gen. SpawnThingsFromPot no-ops. */
-    if (num4 >= 25 && num4 <= 27) {
-        (void)tr_rng_next_range(&sim->gen_rand, 217, 220, SITE_CP_POT_GORE);
-        (void)tr_rng_next_range(&sim->gen_rand, 217, 220, SITE_CP_POT_GORE);
-    } else if (num4 >= 28 && num4 <= 30) {
-        (void)tr_rng_next_range(&sim->gen_rand, 315, 317, SITE_CP_POT_GORE);
-        (void)tr_rng_next_range(&sim->gen_rand, 315, 317, SITE_CP_POT_GORE);
-    } else if (num4 >= 31 && num4 <= 33) {
-        int32_t pot_rolls = tr_rng_next_range(&sim->gen_rand, 2, 5,
-                                             SITE_CP_POT_GORE);
-        int32_t pot_iter;
+    {
+        int32_t gores[6];
+        int32_t ng = 0;
+        int32_t g;
 
-        for (pot_iter = 0; pot_iter < pot_rolls; pot_iter++)
-            (void)tr_rng_next_max(&sim->gen_rand, 6, SITE_CP_POT_GORE);
+        switch (num4) {
+        case 0: gores[0] = 51; gores[1] = 52; gores[2] = 53; ng = 3; break;
+        case 1: gores[0] = 166; gores[1] = 167; gores[2] = 168; ng = 3; break;
+        case 2: gores[0] = 169; gores[1] = 170; gores[2] = 171; ng = 3; break;
+        case 3: gores[0] = 172; gores[1] = 173; gores[2] = 174; ng = 3; break;
+        case 4: case 5: case 6: gores[0] = 197; gores[1] = 198; ng = 2; break;
+        default:
+            if (num4 >= 7 && num4 <= 9) {
+                gores[0] = 199; gores[1] = 200; ng = 2;
+            } else if (num4 >= 10 && num4 <= 12) {
+                gores[0] = 201; gores[1] = 202; ng = 2;
+            } else if (num4 >= 13 && num4 <= 15) {
+                gores[0] = 203; gores[1] = 204; ng = 2;
+            } else if (num4 >= 16 && num4 <= 24) {
+                ng = 0;
+            } else if (num4 >= 34 && num4 <= 36) {
+                gores[0] = 1122; gores[1] = 1123; gores[2] = 1124; ng = 3;
+            }
+            break;
+        }
+        for (g = 0; g < ng; g++) {
+            if (!sim->gen) {
+                int rc = tr_worldgen_pot_gore(sim, i, j, gores[g]);
+                if (rc < 0) {
+                    sim->destroy_object = false;
+                    return rc;
+                }
+            }
+        }
+        /* Random gore types: each NewGore argument draws genRand first. */
+        if ((num4 >= 25 && num4 <= 30) || (num4 >= 31 && num4 <= 33)) {
+            int32_t cnt = 2;
+            int32_t it;
+            if (num4 >= 31)
+                cnt = tr_rng_next_range(&sim->gen_rand, 2, 5, SITE_CP_POT_GORE);
+            for (it = 0; it < cnt; it++) {
+                int32_t gt;
+                if (num4 <= 27)
+                    gt = tr_rng_next_range(&sim->gen_rand, 217, 220, SITE_CP_POT_GORE);
+                else if (num4 <= 30)
+                    gt = tr_rng_next_range(&sim->gen_rand, 315, 317, SITE_CP_POT_GORE);
+                else
+                    gt = 698 + tr_rng_next_max(&sim->gen_rand, 6, SITE_CP_POT_GORE);
+                if (!sim->gen) {
+                    int rc = tr_worldgen_pot_gore(sim, i, j, gt);
+                    if (rc < 0) {
+                        sim->destroy_object = false;
+                        return rc;
+                    }
+                }
+            }
+        }
+    }
+    /* WorldGen.cs 41064-41065. SpawnThingsFromPot returns before any RNG
+     * under gen (41135). */
+    if (!sim->gen && type != 653) {
+        int rc = tr_worldgen_pot_things(sim, i, j, num, num2, num4);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
+        }
     }
     sim->destroy_object = false;
     return TR_WG_OK;
