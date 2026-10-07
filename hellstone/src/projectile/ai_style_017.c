@@ -10,6 +10,7 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/tick_worldgen.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -451,9 +452,12 @@ static int tomb_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t style)
                 continue;
             if (!main_cut(sim, t) && !tr_tile_sets_breakable_when_placing(t))
                 continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented TileObject.Place KillTile type=%d TileObject.cs 71",
-                                    t);
+            {
+                /* WorldGen.KillTile with drops. TileObject.cs 70-73. */
+                int krc = tr_tick_kill_tile(sim, tx, ty);
+                if (krc != TR_TICK_OK)
+                    return krc;
+            }
         }
     }
 
