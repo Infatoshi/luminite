@@ -192,12 +192,15 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     npc->frame.w = 0;
     npc->frame.h = 0;
     if (!sim->world.ded_serv) {
-        /* Net ids (SetDefaultsFromNetId) take the base type's texture. */
-        int32_t ftype = (int32_t)tr_npc_defaults_type(type);
         int32_t tw;
         int32_t th;
         int32_t fh;
         int frc;
+
+        /* A negative netID frames from its base type: SetDefaultsFromNetId
+         * runs SetDefaults(NPCID.FromNetId(id)) (NPC.cs 1903-1907). The
+         * defaults table's type column is that base type. */
+        int32_t ftype = i32_sat(tr_npc_defaults_type(type));
 
         if (!tr_npc_texture_size(ftype, &tw, &th))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
