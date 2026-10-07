@@ -38,13 +38,33 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
     return NULL;
 }
 
+/* Every type Dust.UpdateDust names (Dust.cs 406-2016, scanned for
+ * dust.type ==, !=, ranges and the 299-301/305 test). Types not listed take
+ * only the generic arms. */
+static const int16_t k_dust_named[] = {
+    5, 6, 14, 15, 16, 20, 21, 27, 29, 31, 32, 33, 34, 35, 41, 43,
+    44, 45, 46, 52, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66,
+    67, 68, 70, 71, 72, 73, 74, 75, 76, 79, 86, 87, 88, 89, 90, 91,
+    92, 98, 99, 100, 101, 102, 103, 104, 105, 107, 110, 111, 112, 113, 114, 123,
+    124, 127, 130, 131, 132, 133, 134, 135, 139, 140, 141, 142, 143, 152, 154, 156,
+    157, 158, 159, 160, 162, 163, 164, 168, 169, 170, 172, 173, 174, 175, 182, 184,
+    185, 186, 187, 188, 204, 205, 206, 211, 213, 218, 219, 220, 221, 222, 223, 226,
+    228, 229, 230, 231, 234, 235, 240, 242, 244, 245, 246, 247, 254, 255, 258, 259,
+    260, 261, 262, 263, 264, 266, 267, 268, 269, 270, 271, 272, 273, 274, 278, 279,
+    284, 286, 288, 292, 293, 294, 295, 296, 297, 298, 299, 300, 301, 302, 303, 304,
+    305, 306, 307, 308, 309, 310, 311, 312, 313, 322,
+};
+
 static int dust_supported(int32_t type)
 {
-    /* Types with no arm before the main chain (Dust.cs 434-809) and an arm
-     * ported below: generic gravity, blood, 228 sparks, 58 star light,
-     * 278 fairy glow. */
-    return type == 0 || type == 1 || type == 2 || type == 3 || type == 5 || type == 7
-        || type == 228 || type == 58 || type == 278;
+    size_t k;
+    /* Named types with a ported arm below. */
+    if (type == 5 || type == 58 || type == 228 || type == 278)
+        return 1;
+    for (k = 0; k < sizeof(k_dust_named) / sizeof(k_dust_named[0]); k++)
+        if (k_dust_named[k] == type)
+            return 0;
+    return type >= 0;
 }
 
 /* WorldGen.SolidTile(Framing.GetTileSafely(position)). */
