@@ -347,6 +347,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_092(sim, proj);
     if (proj->ai_style == 93)
         return tr_projectile_ai_style_093(sim, proj);
+    if (proj->ai_style == 94)
+        return tr_projectile_ai_style_094(sim, proj);
     if (proj->ai_style == 95)
         return tr_projectile_ai_style_095(sim, proj);
     if (proj->ai_style == 96)
@@ -2717,6 +2719,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 518) {
+        /* Coin portal: no Kill visual arm (critters lane). */
     } else if (proj->type == 572) {
         /* Salamander spit. Projectile.cs 52376-52385 (critters lane). */
         int k;
@@ -3635,6 +3639,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style93_supported_type(proj->type)
                    && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style95_supported_type(proj->type)
+                   && !tr_projectile_style94_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style100_supported_type(proj->type)
                    && !tr_projectile_style113_supported_type(proj->type)
@@ -3715,7 +3720,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !proj->bobber
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
-                   && proj->type != 55 && proj->type != 572) {
+                   && proj->type != 55 && proj->type != 572
+                   && proj->type != 518) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
