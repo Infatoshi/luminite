@@ -3957,8 +3957,14 @@ static int place_object_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
             if (!in_array(w, num8 + i, num9 + j))
                 return 0;
             id = tr_tile_id(w, num8 + i, num9 + j);
-            if (active_at(w, id))
-                ok_cells = 0;
+            /* TileObject.CanPlace TileObject.cs 300: cut and
+             * BreakableWhenPlacing tiles do not block (484/654 do). */
+            if (active_at(w, id)) {
+                int32_t ct = (int32_t)w->tile_type[id];
+                if ((!tr_tile_sets_main_tile_cut(ct) || ct == 484 || ct == 654)
+                    && !tr_tile_sets_breakable_when_placing(ct))
+                    ok_cells = 0;
+            }
             if (w->liquid[id].amount > 0 && liquid_type_at(w, id) == TR_LIQUID_LAVA)
                 ok_cells = 0;
         }
@@ -3980,6 +3986,20 @@ static int place_object_485(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     if (!ok_cells || !ok_anchor)
         return 0;
     base_x = (int16_t)(36 * (style % 4));
+    /* TileObject.Place TileObject.cs 66-75: KillTile the cut cells. */
+    for (i = 0; i < 2; i++) {
+        for (j = 0; j < 2; j++) {
+            int32_t ct;
+            id = tr_tile_id(w, num8 + i, num9 + j);
+            ct = (int32_t)w->tile_type[id];
+            if (active_at(w, id) && ct != 484
+                && (tr_tile_sets_main_tile_cut(ct) || tr_tile_sets_breakable_when_placing(ct))) {
+                int krc = tr_worldgen_kill_tile(sim, num8 + i, num9 + j);
+                if (krc < 0)
+                    return krc;
+            }
+        }
+    }
     for (i = 0; i < 2; i++) {
         for (j = 0; j < 2; j++) {
             id = tr_tile_id(w, num8 + i, num9 + j);
