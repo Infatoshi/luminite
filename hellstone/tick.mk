@@ -258,7 +258,7 @@ TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/collision/tile_collision
 	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c \
 	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
-TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c \
+TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c src/tables/gore_sizes.c \
 	src/tables/npc_defaults.c src/tables/projectile_defaults.c src/tables/npc_drops.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
 TICK_INC := -Isrc/tick -Isrc/collision -Isrc/world
