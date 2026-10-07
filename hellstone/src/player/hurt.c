@@ -235,6 +235,14 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
     return TR_TICK_OK;
 }
 
+int tr_player_dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                       int32_t height, int32_t type, float speed_x, float speed_y,
+                       int32_t alpha, float scale, int32_t *out_slot)
+{
+    return dust_new(sim, pos, width, height, type, speed_x, speed_y, alpha, scale,
+                    out_slot);
+}
+
 static int add_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type, int32_t time)
 {
     /* Player.AddBuff Player.cs:3711. quiet defaults true. Owned by debuffs.c. */
