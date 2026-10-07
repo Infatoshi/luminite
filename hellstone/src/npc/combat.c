@@ -2310,22 +2310,25 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 (float)hit_direction, 0.0f, 99, npc->scale, 0.3f);
         return rc;
     }
-    if (npc->type == 357) {
-        /* Worm. NPC.cs 69115-69126; no later branch matches 357. */
+    if (npc->type == 357 || npc->type == 377) {
+        /* Worm NPC.cs 69115-69126 (dust 200), Grasshopper 69141-69152
+         * (dust 40); no later branch matches either type. */
         int32_t k;
         int rc;
+        int32_t dtype = npc->type == 357 ? 200 : 40;
+        uint32_t site = npc->type == 357 ? 69118u : 69144u;
 
         if (npc->life > 0)
             return TR_TICK_OK;
         for (k = 0; k < 6; k++) {
             int32_t ds = TR_DUST_DUMMY;
 
-            rc = dust_new(sim, npc->position, npc->width, npc->height, 200,
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
                           (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f,
                           &ds);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+            if (tr_rng_next_max(&sim->main_rand, 2, site) == 0) {
                 rc = dust_set_no_gravity(sim, ds);
                 if (rc == TR_TICK_OK)
                     rc = dust_set_f32(sim, ds, "scale", 1.2f * npc->scale);
