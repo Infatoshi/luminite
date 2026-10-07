@@ -1086,6 +1086,52 @@ static int hit_effect_skeletron(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     npc->velocity.x, npc->velocity.y, 57, 1.0f);
 }
 
+static int hit_effect_deerclops(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                int32_t hit_direction, double dmg)
+{
+    /* VanillaHitEffect type 668. NPC.cs 66291-66313 (critters lane). */
+    int i;
+    int rc;
+    float cx = npc->position.x + (float)npc->width / 2.0f;
+    float cy = npc->position.y + (float)npc->height / 2.0f;
+    float by = npc->position.y + (float)npc->height;
+    float vx = npc->velocity.x * 0.6f;
+    float vy = npc->velocity.y * 0.6f;
+    float sc = npc->scale;
+
+    if (npc->life > 0) {
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+            rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    for (i = 0; i < 120; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        float a, m;
+        rc = tr_npc_dust_new(sim, npc->position.x - 15.0f, npc->position.y - 15.0f,
+                             npc->width + 30, npc->height + 30, 5, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.5f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* Utils.NextVector2Circular(4, 4): unit(NextFloat * 2pi) * 4 * NextFloat. */
+        a = 6.28318548f * (float)tr_rng_next_double(&sim->main_rand, 66302u);
+        m = (float)tr_rng_next_double(&sim->main_rand, 66302u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", (float)cos((double)a) * 4.0f * m,
+                                  (float)sin((double)a) * 4.0f * m);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if ((rc = gore_new(sim, cx + -10.0f, by + 0.0f, vx, vy, 1274, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx + 10.0f, by + 0.0f, vx, vy, 1274, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx, cy, vx, vy, 1272, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx + -10.0f, cy + 0.0f, vx, vy, 1273, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx + 10.0f, cy + 0.0f, vx, vy, 1273, sc)) != TR_TICK_OK) return rc;
+    if ((rc = gore_new(sim, cx, npc->position.y, vx, vy, 1270, sc)) != TR_TICK_OK) return rc;
+    return gore_new(sim, cx, npc->position.y, vx, vy, 1271, sc);
+}
+
 static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                  int32_t hit_direction, double dmg)
 {
@@ -2287,6 +2333,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_king_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 35 || npc->type == 36)
         return hit_effect_skeletron(sim, npc, hit_direction, dmg);
+    if (npc->type == 668)
+        return hit_effect_deerclops(sim, npc, hit_direction, dmg);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
