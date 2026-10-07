@@ -10,7 +10,7 @@
 #include "world_update_priv.h"
 
 /* LuminiteClientFrame.WindSeed. */
-enum { TR_CLIENT_WIND_SEED = 0x4C554D57 };
+enum { WL_WIND_SEED = 0x4C554D57 };
 
 /* LuminiteClientFrame.Start after restore: BeginStreams (wind stream),
  * PinOutsideSchema (cloudBGActive 0), and the ResetWindCounter(true) arm
@@ -18,7 +18,7 @@ enum { TR_CLIENT_WIND_SEED = 0x4C554D57 };
 void tr_tick_client_world_start(tr_tick_sim_t *sim)
 {
     tr_rng_stream_init(&sim->wind_rand, 2);
-    tr_rng_stream_seed(&sim->wind_rand, TR_CLIENT_WIND_SEED);
+    tr_rng_stream_seed(&sim->wind_rand, WL_WIND_SEED);
     sim->cloud_bg_active = 0.f;
     sim->partial_world_event_updates = 0.0;
     /* WorldLoadStatics weatherCounter (WorldFile.cs:552) on the load

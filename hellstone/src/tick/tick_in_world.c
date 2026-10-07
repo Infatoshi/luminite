@@ -479,11 +479,6 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
      * and GrabItems (28725) run after DoUpdateInWorld in
      * LuminiteTickTape.RunTicks. Skip ItemCheck when idle so e0 music_dist
      * stays 0. */
-    /* Client lighting's SceneMetrics export (0083 prep; off by default). */
-    rc = tr_scene_metrics_lighting_step(sim);
-    if (rc != TR_TICK_OK)
-        return rc;
-
     if (!sim->player_update_full) {
         int32_t slot = sim->world.my_player;
         if (slot >= 0 && slot < sim->player_count
