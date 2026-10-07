@@ -13,6 +13,7 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/phase_weather.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
+	src/tick/client_frame.c src/tick/client_frame_world.c src/rng/fast_random.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/item/prefix.c \
 	src/item/item_liquids.c \
@@ -256,7 +257,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/projectile_new.c src/projectile/projectile_shell.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/collision/tile_collision.c \
 	src/worldgen/tile_query.c \
-	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c src/tables/item_sizes.c \
+	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c src/tables/texture_sizes.c \
 	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
 TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c src/tables/gore_sizes.c \

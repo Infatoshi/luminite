@@ -56,7 +56,37 @@ typedef struct {
     int32_t dungeon_tiles;
     int32_t graveyard_tiles;
     int has_garden_gnome;
+    int has_campfire;
+    int has_cat_bast;
+    int has_heart_lantern;
+    int has_star_in_bottle;
 } tr_biome_scene_t;
+
+enum {
+    SCENE_FLAG_CAMPFIRE = 1,
+    SCENE_FLAG_CAT_BAST = 2,
+    SCENE_FLAG_HEART_LANTERN = 4,
+    SCENE_FLAG_STAR_IN_BOTTLE = 8
+};
+
+/* Frame-dependent HasCampfire / HasCatBast / HasHeartLantern /
+ * HasStarInBottle tiles. SceneMetrics.cs:167-180. */
+static int scene_flag_tile(uint16_t type, int16_t frame_x, int16_t frame_y)
+{
+    int f = 0;
+
+    if (type == 215 && frame_y < 36)
+        f |= SCENE_FLAG_CAMPFIRE;
+    if (type == 405 && frame_x < 54)
+        f |= SCENE_FLAG_CAMPFIRE;
+    if (type == 506 && frame_x < 72)
+        f |= SCENE_FLAG_CAT_BAST;
+    if (type == 42 && frame_y >= 324 && frame_y <= 358)
+        f |= SCENE_FLAG_HEART_LANTERN;
+    if (type == 42 && frame_y >= 252 && frame_y <= 286)
+        f |= SCENE_FLAG_STAR_IN_BOTTLE;
+    return f;
+}
 
 static void bits_set(tr_tick_bits_byte_t *b, int bit, int on)
 {
@@ -289,10 +319,14 @@ static int scene_acc_rect(tr_tick_sim_t *sim, const tr_world_t *w,
                 if ((int32_t)type < tile_cap)
                     acc->tile_counts[type] += sign;
             }
-            if (type != 49 && type != 372 && type != 646 && type != 91)
+            if (type != 49 && type != 372 && type != 646 && type != 91
+                && type != 215 && type != 405 && type != 506 && type != 42)
                 continue;
             frame_x = w->state[id].frame_x;
             frame_y = w->state[id].frame_y;
+            /* Flag tiles set booleans, not counts: full scan. */
+            if (scene_flag_tile(type, frame_x, frame_y))
+                return -1;
             if (type == 49 && frame_x < 18)
                 acc->water += sign;
             if (type == 372 && frame_x < 18)
@@ -565,10 +599,26 @@ static int scan_and_export(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                 if ((int32_t)type < TR_TILE_SETS_COUNT)
                     sc->tile_counts[type]++;
             }
-            if (type != 49 && type != 372 && type != 646 && type != 91)
+            if (type != 49 && type != 372 && type != 646 && type != 91
+                && type != 215 && type != 405 && type != 506 && type != 42)
                 continue;
             frame_x = t_state[id].frame_x;
             frame_y = t_state[id].frame_y;
+            {
+                int f = scene_flag_tile(type, frame_x, frame_y);
+                if (f) {
+                    /* Keeps the scan cache off while a flag tile is in range. */
+                    banner_tiles++;
+                    if (f & SCENE_FLAG_CAMPFIRE)
+                        sc->has_campfire = 1;
+                    if (f & SCENE_FLAG_CAT_BAST)
+                        sc->has_cat_bast = 1;
+                    if (f & SCENE_FLAG_HEART_LANTERN)
+                        sc->has_heart_lantern = 1;
+                    if (f & SCENE_FLAG_STAR_IN_BOTTLE)
+                        sc->has_star_in_bottle = 1;
+                }
+            }
             if (type == 49 && frame_x < 18)
                 water_c++;
             if (type == 372 && frame_x < 18)
@@ -714,7 +764,23 @@ static const tr_tick_sim_t *g_tape_sc_owner;
  * EngineState.ExportMetrics. The engine cycles MinimapUpdate, ExportMetrics,
  * Scan, Blur in lockstep with renderCount (LightingEngine.cs:67-100); the
  * phase offset must be confirmed against the first 0083 recording. */
-#define TR_SCENE_EXPORT_RENDER_COUNT 1
+
+int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
+{
+    /* Skipped SceneMetrics auto-properties left by the last scan that
+     * persisted (ForceUpdateBiomes, or the 0083 lighting export). */
+    memset(out, 0, sizeof(*out));
+    if (g_tape_sc_owner != sim)
+        return 0;
+    out->water_candle = g_tape_sc.water_candle;
+    out->peace_candle = g_tape_sc.peace_candle;
+    out->shadow_candle = g_tape_sc.shadow_candle;
+    out->has_campfire = g_tape_sc.has_campfire;
+    out->has_cat_bast = g_tape_sc.has_cat_bast;
+    out->has_heart_lantern = g_tape_sc.has_heart_lantern;
+    out->has_star_in_bottle = g_tape_sc.has_star_in_bottle;
+    return 1;
+}
 
 int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
 {
@@ -722,11 +788,10 @@ int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
     int32_t me;
     int rc;
 
-    /* LightingEngine.ProcessArea LightingEngine.cs:67. Not under dedServ. */
+    /* LightingEngine.ProcessArea's ExportMetrics state (LightingEngine.cs:79-87).
+     * The caller is the client frame's state counter (src/tick/client_frame.c),
+     * which also advances Main.renderCount. Not under dedServ. */
     if (!sim->client_scene_scan || sim->world.ded_serv)
-        return TR_TICK_OK;
-    sim->world.render_count = (sim->world.render_count + 1) % 4;
-    if (sim->world.render_count != TR_SCENE_EXPORT_RENDER_COUNT)
         return TR_TICK_OK;
     me = sim->world.my_player;
     if (me < 0 || me >= sim->player_count || me >= TR_TICK_SIM_PLAYER_CAP)

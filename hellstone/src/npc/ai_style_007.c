@@ -1460,8 +1460,20 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     if ((type == 362 || type == 364 || type == 602 || type == 608)
         && sim->world.net_mode != 1
-        && (npc->velocity.y > 4.0f || npc->velocity.y < -4.0f || npc->wet))
-        return fail_line(sim, "duck Transform", 40085);
+        && (npc->velocity.y > 4.0f || npc->velocity.y < -4.0f || npc->wet)) {
+        /* Ducks and birds take to water or air. NPC.cs 40085-40092. */
+        int32_t num4 = npc->direction;
+        int trc = tr_npc_transform(sim, npc, type + 1);
+
+        if (trc != TR_TICK_OK)
+            return trc;
+        trc = tr_npc_target_closest(sim, npc, 1);
+        if (trc != TR_TICK_OK)
+            return trc;
+        npc->direction = num4;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
     /* NPC.cs 40094-40118. */
     switch (type) {
     case 588: sim->world.npc_saved_golfer = 1; break;

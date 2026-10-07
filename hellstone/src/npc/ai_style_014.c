@@ -87,6 +87,47 @@ static void style14_steer_default(tr_tick_npc_t *npc)
     }
 }
 
+/* NPC.cs 15245-15290: vampire bat steering, 7 px/tick cap. */
+static void style14_axis_158(float *v, int dir)
+{
+    if (dir == -1 && *v > -7.0f) {
+        *v -= 0.2f;
+        if (*v > 4.0f)
+            *v -= 0.1f;
+        else if (*v > 0.0f)
+            *v += 0.05f;
+        if (*v < -7.0f)
+            *v = -7.0f;
+    } else if (dir == 1 && *v < 7.0f) {
+        *v += 0.2f;
+        if (*v < -4.0f)
+            *v += 0.1f;
+        else if (*v < 0.0f)
+            *v -= 0.05f;
+        if (*v > 7.0f)
+            *v = 7.0f;
+    }
+}
+
+static int style14_is_it_day(const tr_tick_sim_t *sim)
+{
+    /* Main.IsItDay. Main.cs 54525. */
+    if (sim->world.remix_world)
+        return 0;
+    return sim->world.day_time ? 1 : 0;
+}
+
+static void style14_steer_158(const tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    if ((double)npc->position.y < sim->world.world_surface * 16.0
+        && style14_is_it_day(sim) && !sim->world.eclipse) {
+        npc->direction_y = -1;
+        npc->direction *= -1;
+    }
+    style14_axis_158(&npc->velocity.x, npc->direction);
+    style14_axis_158(&npc->velocity.y, npc->direction_y);
+}
+
 static int style14_wet_boost(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -138,14 +179,13 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (rc != TR_TICK_OK) return rc;
 
     if (type == 158) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_014 type 158 NPC.cs 15245");
-    }
-    if (type == 660) {
+        style14_steer_158(sim, npc);
+    } else if (type == 660) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_014 type 660 NPC.cs 15336");
+    } else {
+        style14_steer_default(npc);
     }
-    style14_steer_default(npc);
 
     if (type == 49 || type == 51 || type == 60 || type == 62 || type == 66
         || type == 93 || type == 137 || type == 150 || type == 151
@@ -164,6 +204,30 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type == 48 && npc->wet) {
         rc = style14_wet_boost(sim, npc);
         if (rc != TR_TICK_OK) return rc;
+    }
+
+    if (type == 158 && sim->world.net_mode != 1) {
+        /* NPC.cs 15546-15552: dive at a player below and in reach. */
+        const tr_tick_player_t *tp;
+        float dx, dy, dist;
+
+        ti = npc->target;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        tp = &sim->players[ti];
+        dx = tp->position.x + (float)tp->width * 0.5f
+            - (npc->position.x + (float)npc->width * 0.5f);
+        dy = tp->position.y + (float)tp->height * 0.5f
+            - (npc->position.y + (float)npc->height * 0.5f);
+        dist = (float)sqrt((double)(dx * dx + dy * dy));
+        if (dist < 200.0f
+            && npc->position.y + (float)npc->height
+                   < tp->position.y + (float)tp->height
+            && style14_can_hit_player(sim, npc)) {
+            rc = tr_npc_transform(sim, npc, 159);
+            if (rc != TR_TICK_OK) return rc;
+            type = npc->type;
+        }
     }
 
     npc->ai[1] += 1.0f;
@@ -238,10 +302,12 @@ int tr_npc_find_frame_style14(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     switch (type) {

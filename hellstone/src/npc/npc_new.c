@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 65240-65306 and SetDefaults 2649-11456. */
 
 #include "terraria/npc/npc.h"
+#include "terraria/tables/texture_sizes.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/rng_stream.h"
@@ -184,11 +185,28 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     npc->dryad_ward = tr_npc_defaults_dryadWard(type) ? 1u : 0u;
     npc->entity_id = tr_npc_defaults_entityId(type);
     npc->extra_value = i32_sat(tr_npc_defaults_extraValue(type));
-    /* SetDefaults under Main.dedServ: frame = default(Rectangle). NPC.cs 11395. */
+    /* SetDefaults frame NPC.cs 11395-11401: default under dedServ, else the
+     * first texture frame. */
     npc->frame.x = 0;
     npc->frame.y = 0;
     npc->frame.w = 0;
     npc->frame.h = 0;
+    if (!sim->world.ded_serv) {
+        int32_t tw;
+        int32_t th;
+        int32_t fh;
+        int frc;
+
+        if (!tr_npc_texture_size(type, &tw, &th))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented SetDefaults setFrameSize type %d NPC.cs 11401",
+                                    (int)type);
+        frc = tr_npc_frame_height(sim, type, &fh);
+        if (frc != TR_TICK_OK)
+            return frc;
+        npc->frame.w = tw;
+        npc->frame.h = fh;
+    }
     npc->frame_counter = tr_npc_defaults_frameCounter(type);
     npc->friendly = tr_npc_defaults_friendly(type) ? 1u : 0u;
     npc->friendly_regen = i32_sat(tr_npc_defaults_friendlyRegen(type));

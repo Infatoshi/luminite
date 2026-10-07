@@ -18,7 +18,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 174, 508, 572, 719 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 83, 174, 257, 508, 572, 719 };
 
 int tr_projectile_style1_supported_type(int32_t type)
 {
@@ -68,6 +68,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
         if (proj->ai[1] == 0.0f)
             proj->ai[1] = 1.0f;
+    } else if (proj->type == 257 && proj->ai[1] == 0.0f) {
+        /* Projectile.cs 39273-39276 (Ice Golem frost beam). */
+        proj->ai[1] = 1.0f;
+    } else if (proj->type == 83 && proj->ai[1] == 0.0f) {
+        /* Projectile.cs 39216-39219 (Eyezor / Retinazer laser). */
+        proj->ai[1] = 1.0f;
     } else if (proj->type == 55) {
         /* Hornet stinger. Projectile.cs 39424-39427. Culled dust. */
         int32_t ds = 6000;
@@ -158,7 +164,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
-    if (proj->type == 14) {
+    if (proj->type == 14 || proj->type == 83) {
         if (proj->alpha > 0)
             proj->alpha -= 15;
         if (proj->alpha < 0)
@@ -168,7 +174,15 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 39816-39909. Type 14 is in the flag3=false list. */
     flag3 = 1;
     flag4 = 0;
-    if (proj->type == 14 || proj->type == 55)
+    if (proj->type == 257) {
+        /* Projectile.cs 39784-39790. */
+        if (proj->alpha > 0)
+            proj->alpha -= 10;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+    }
+    if (proj->type == 14 || proj->type == 55 || proj->type == 83
+        || proj->type == 257)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
