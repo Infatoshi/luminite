@@ -65,6 +65,10 @@ typedef struct {
     /* statelog_threads = N (default 16): state log encoder threads; the
      * log is the same for any N. */
     int statelog_threads;
+    /* client_ded_world = 1 (debug, 0083 runs only): run the client frame as
+     * a client but the world update with Main.dedServ true, so the frame can
+     * be checked while the dedServ-false paths of other lanes are missing. */
+    int client_ded_world;
 } tape_cfg;
 
 typedef struct {
@@ -344,6 +348,12 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         c->abort_pins_all = strcmp(value, "all") == 0;
         return TR_TICK_TAPE_OK;
     }
+    if (strcmp(key, "client_ded_world") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "client_ded_world must be 0 or 1", value);
+        c->client_ded_world = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
     if (strcmp(key, "keep_going") == 0) {
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "keep_going must be 0 or 1", value);
@@ -518,6 +528,24 @@ static int parse_args(tape_cfg *c, int argc, char **argv, FILE *err)
     if (c->tape_dir[0] == 0)
         return fail_cfg(err, "tape is required", NULL);
     return TR_TICK_TAPE_OK;
+}
+
+/* 1 when a captured identity.json says "dedicated_server": false (oracle
+ * strip 0083 full mode). */
+static int identity_is_client(const char *json, size_t n)
+{
+    const char *k = "\"dedicated_server\"";
+    const char *p;
+    const char *end = json + n;
+    for (p = json; p + strlen(k) <= end; p++) {
+        if (memcmp(p, k, strlen(k)) != 0)
+            continue;
+        p += strlen(k);
+        while (p < end && (*p == ' ' || *p == ':' || *p == '\t' || *p == '\n' || *p == '\r'))
+            p++;
+        return p + 5 <= end && memcmp(p, "false", 5) == 0;
+    }
+    return 0;
 }
 
 static int read_all(const char *path, char **out, size_t *n)
@@ -1637,6 +1665,7 @@ int main(int argc, char **argv)
     int32_t run_ticks;
     int32_t t = 0;
     int rc;
+    int client_ident = 0;
     double t0;
     double elapsed;
     uint64_t draws_before;
@@ -1734,6 +1763,7 @@ int main(int argc, char **argv)
             && read_all(idpath, &idbytes, &idn) == 0 && idbytes && idn > 0) {
             ck.identity.bytes = (const uint8_t *)idbytes;
             ck.identity.size = idn;
+            client_ident = identity_is_client(idbytes, idn);
             tr_ck_sha256(ck.identity.bytes, ck.identity.size, ck.identity.digest);
             tr_ck_hex32(ck.identity.digest, ck.identity.digest_hex);
             memcpy(ck.section_digest[0], ck.identity.digest, TR_CK_DIGEST_LEN);
@@ -1789,13 +1819,6 @@ int main(int argc, char **argv)
              * popup text needs fonts). */
             sim->world.ignore_errors = 0;
             sim->world.show_item_text = 0;
-            /* Player lane test switch for oracle strip 0083 until the
-             * client-port lane's client-mode switch lands: full mode as a
-             * client (Main.dedServ false, lighting-cycle SceneMetrics). */
-            if (getenv("LUMINITE_PF_CLIENT")) {
-                sim->world.ded_serv = 0;
-                sim->client_scene_scan = 1;
-            }
             for (pi = 0; pi < ck.players.count; pi++) {
                 tr_ck_value_t *obj = &ck.players.objects[pi];
                 if (!obj || obj->kind != TR_CK_KIND_OBJECT)
@@ -1835,6 +1858,17 @@ int main(int argc, char **argv)
                         obj->u.object.fields[fi].b = 1;
                 }
             }
+        }
+    }
+
+    /* Oracle strip 0083: full tapes are recorded as a single-player client,
+     * and the captured identity says dedicated_server false. Run the client
+     * frame (src/tick/client_frame.c) around every world update. */
+    if (cfg.full_update && client_ident) {
+        rc = tr_client_frame_start(sim);
+        if (rc != TR_TICK_OK) {
+            fprintf(stderr, "FAIL client frame start %s\n", sim->err);
+            goto fail;
         }
     }
 
@@ -2010,6 +2044,21 @@ worker:
             tr_tick_statelog_text(slog, tick_number, "input", note);
         }
         tick_t0 = wall_seconds();
+        /* LuminiteClientFrame.BeforeTick (0083): the client frame before the
+         * tape line. */
+        rc = tr_client_frame_before_tick(sim, tick_number);
+        if (rc != TR_TICK_OK) {
+            fprintf(stderr, "%s tick=%d client-frame %s\n",
+                    rc == TR_TICK_ERR_UNIMPLEMENTED ? "UNIMPLEMENTED" : "FAIL",
+                    (int)tick_number, sim->err);
+            if (slog)
+                tr_tick_statelog_text(slog, tick_number,
+                                      rc == TR_TICK_ERR_UNIMPLEMENTED ? "unimplemented" : "fail",
+                                      sim->err);
+            goto fail;
+        }
+        if (cfg.client_ded_world && sim->client.on)
+            sim->world.ded_serv = 1;
         tprof_begin(TPROF_APPLY);
         rc = tr_tick_apply_action(sim, &actions[t]);
         tprof_end(TPROF_APPLY);
@@ -2018,6 +2067,8 @@ worker:
                     sim->err);
             goto fail;
         }
+        tr_client_frame_after_action(sim, actions[t].mouse_left || actions[t].use,
+                                     actions[t].mouse_right || actions[t].interact);
         rc = tr_tick_run_in_world(sim);
         if (rc == TR_TICK_ERR_UNIMPLEMENTED) {
             fprintf(stderr, "UNIMPLEMENTED tick=%d %s\n", (int)tick_number,
@@ -2040,7 +2091,7 @@ worker:
         if (slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP)
             sim->players[slot].is_controlled_by_film = 0;
-        sim->world.ded_serv = getenv("LUMINITE_PF_CLIENT") && cfg.full_update ? 0 : 1;
+        sim->world.ded_serv = sim->client.on ? 0 : 1;
         sim->world.net_mode = 0;
         sim->world.game_menu = 0;
         sim->world.my_player = 0;

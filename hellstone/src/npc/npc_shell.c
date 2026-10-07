@@ -18,6 +18,7 @@
  * the same way pressure_plate.c does. */
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
@@ -339,6 +340,26 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
           || (old_type == 427 && new_type == 426)
           || (old_type == new_type))) {
         /* No RNG or gore on this pair. */
+    } else if ((old_type == 158 && new_type == 159)
+               || (old_type == 159 && new_type == 158)) {
+        /* Vampire / bat puff. NPC.cs 65388-65396. */
+        float gy[3];
+        int k;
+
+        gy[0] = npc->position.y - 10.0f;
+        gy[1] = npc->position.y + (float)(npc->height / 2) - 10.0f;
+        gy[2] = npc->position.y + (float)npc->height - 10.0f;
+        for (k = 0; k < 3; k++) {
+            int grc = tr_npc_gore_new_scaled_vel(sim, npc->position.x, gy[k],
+                                                 npc->velocity.x, npc->velocity.y,
+                                                 99, npc->scale, 0.3f);
+
+            if (grc != TR_TICK_OK) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                return grc;
+            }
+        }
     } else if (old_type != new_type) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

@@ -561,6 +561,40 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 243:
+        /* VanillaFindFrame Ice Golem. NPC.cs 55462-55497. */
+        if (npc->frame_counter < 0.0) {
+            if (npc->velocity.y == 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter < -12.0) {
+                    if (npc->frame.y > num * 9)
+                        npc->frame.y = num * 11;
+                } else if (npc->frame_counter < -6.0) {
+                    if (npc->frame.y > num * 9)
+                        npc->frame.y = num * 12;
+                } else if (npc->frame_counter < 0.0) {
+                    npc->frame_counter = 0.0;
+                    if (npc->frame.y > num * 9)
+                        npc->frame.y = num * 11;
+                }
+            } else {
+                npc->frame_counter = -18.0;
+                npc->frame.y = npc->velocity.y < 0.0f ? num * 14 : num * 13;
+            }
+        } else {
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)fabsf(npc->velocity.x * 1.1f);
+            if (npc->frame_counter >= 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y > num * 9)
+                    npc->frame.y = 0;
+            }
+            if (npc->velocity.y < -2.0f || npc->velocity.y > 5.0f)
+                npc->frame_counter = -18.0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 498: case 499: case 500: case 501: case 502:
     case 503: case 504: case 505: case 506:
         /* Salamanders. NPC.cs 53077-53120 (critters lane). */

@@ -11,6 +11,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "terraria/client_frame.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 
@@ -113,8 +114,9 @@ typedef struct tr_tick_sim {
     int player_update_full;
     /* 1 for the client-faithful full mode (oracle strip 0083): the
      * LightingEngine ExportMetrics state runs SceneMetrics.ScanAndExportToMain
-     * every 4th tick (LightingEngine.cs:79-87, src/player/biomes.c). Off until
-     * 0083 lands. */
+     * (LightingEngine.cs:79-87, src/player/biomes.c). The state counter and
+     * its phase are src/tick/client_frame.c's; tr_client_frame_start sets
+     * this. */
     int client_scene_scan;
     /* 1 + PlayerDeathReason.ByOther index for the next Player.KillMe, set
      * by a Hurt caller with a known source (0 fell, 2 lava). 0 keeps the
@@ -144,6 +146,8 @@ typedef struct tr_tick_sim {
      * NULL runs them in order. Store fingerprints entity slots with it. */
     void (*par_for)(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
     void *par_ud;
+    /* Client-faithful full mode (oracle strip 0083), src/tick/client_frame.c. */
+    tr_client_frame_t client;
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);
