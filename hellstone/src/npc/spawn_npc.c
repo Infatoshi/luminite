@@ -1908,7 +1908,11 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return UNIMP(sim, 61635, "remix corrupt maxValue");
         /* The roll comes before the !flag5 test. */
         if (tr_rng_next_max(&sim->main_rand, 65, 63449u) == 0 && !flag5) {
-            rc = spawn_new(sim, num, num2, 7, 1, &slot);
+            /* Hardmode: World Feeder 3 times in 4. NPC.cs 63450. */
+            rc = spawn_new(sim, num, num2,
+                           (!sim->world.hard_mode
+                            || tr_rng_next_max(&sim->main_rand, 4, 63450u) == 0) ? 7 : 98,
+                           1, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
             new_npc = slot;

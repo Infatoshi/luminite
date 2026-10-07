@@ -2042,8 +2042,42 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (sim->world.net_mode != 1 && type == 348
         && (double)npc->life <= (double)npc->life_max * 0.55)
         return fail_line(sim, 43378);
-    if (type == 120)
-        return fail_line(sim, 43382);
+    if (type == 120) {
+        /* Chaos Elemental arrival. NPC.cs 43382-43410 (critters lane). */
+        num56 = 180;
+        if (npc->ai[3] == -120.0f) {
+            float px, py, cx, cy, n57, n58, n59;
+            int k;
+            npc->velocity.x *= 0.0f;
+            npc->velocity.y *= 0.0f;
+            npc->ai[3] = 0.0f;
+            px = npc->position.x + npc->net_offset.x;
+            py = npc->position.y + npc->net_offset.y;
+            cx = px + (float)npc->width * 0.5f;
+            cy = py + (float)npc->height * 0.5f;
+            n57 = npc->old_pos[2].x + (float)npc->width * 0.5f - cx;
+            n58 = npc->old_pos[2].y + (float)npc->height * 0.5f - cy;
+            n59 = (float)sqrt((double)(n57 * n57 + n58 * n58));
+            n59 = 2.0f / n59;
+            n57 *= n59;
+            n58 *= n59;
+            for (k = 0; k < 40; k++) {
+                int32_t ds = 6000;
+                int rc2 = k < 20
+                    ? tr_npc_dust_new(sim, px, py, npc->width, npc->height, 71, n57, n58,
+                                      200, 0, 0, 0, 0, 2.0f, &ds)
+                    : tr_npc_dust_new(sim, npc->old_pos[2].x, npc->old_pos[2].y,
+                                      npc->width, npc->height, 71, -n57, -n58, 200, 0, 0,
+                                      0, 0, 2.0f, &ds);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 1.0f);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+            }
+        }
+    }
 
     flag8 = flag8_false(type) ? 0 : 1;
     flag9 = (type == 425 || type == 471) ? 1 : 0;
@@ -2203,8 +2237,28 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = jump_and_step(sim, npc, flag, flag5, flag6, flag8, num56);
     if (rc != TR_TICK_OK) return rc;
 
-    if (sim->world.net_mode != 1 && type == 120 && npc->ai[3] >= (float)num56)
-        return fail_line(sim, 45785);
+    if (sim->world.net_mode != 1 && type == 120 && npc->ai[3] >= (float)num56) {
+        /* Chaos Elemental teleport. NPC.cs 45785-45795 (critters lane). */
+        int32_t ti = npc->target;
+        const tr_tick_player_t *tp;
+        float chx = 0.0f, chy = 0.0f;
+        int found = 0;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        tp = &sim->players[ti];
+        rc = tr_npc_attempt_teleport_spot(
+            sim, npc, tr_f32_to_i32(tp->position.x + (float)(tp->width / 2)) / 16,
+            tr_f32_to_i32(tp->position.y + (float)(tp->height / 2)) / 16, 20, 9,
+            &chx, &chy, &found);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (found) {
+            npc->position.x = chx * 16.0f - (float)(npc->width / 2);
+            npc->position.y = chy * 16.0f - (float)npc->height;
+            npc->ai[3] = -120.0f;
+            npc->net_update = 1;
+        }
+    }
 
     return TR_TICK_OK;
 }

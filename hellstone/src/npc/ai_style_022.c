@@ -12,6 +12,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 
 #include <math.h>
@@ -349,8 +350,44 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_022 type 169 NPC.cs 16958");
     } else if (type == 268) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_022 type 268 NPC.cs 17017");
+        /* Ichor Sticker. NPC.cs 17017-17046 (critters lane). */
+        ti = npc->target;
+        pl = player_at(sim, ti);
+        npc->rotation = npc->velocity.x * 0.1f;
+        num301 = (pl->position.y + (float)(pl->height / 2)
+                  < npc->position.y + (float)(npc->height / 2)) ? 12 : 6;
+        if (sim->world.net_mode != 1 && !npc->confused) {
+            npc->ai[3] += 1.0f;
+            if (npc->just_hit) {
+                npc->ai[3] = -45.0f;
+                npc->local_ai[1] = 0.0f;
+            }
+            if (npc->ai[3] >= (float)(60 + tr_rng_next_max(&sim->main_rand, 60, 17027u))) {
+                npc->ai[3] = 0.0f;
+                if (style22_can_hit_player(sim, npc)) {
+                    float vx = npc->position.x + (float)npc->width * 0.5f - 4.0f;
+                    float vy = npc->position.y + (float)npc->height * 0.7f;
+                    float n322 = pl->position.x + (float)(pl->width / 2) - vx;
+                    float n323 = fabsf(n322) * 0.1f;
+                    float n324 = pl->position.y + (float)(pl->height / 2) - vy - n323;
+                    float n325;
+                    int32_t slot = -1;
+                    n322 += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 17035u);
+                    n324 += (float)tr_rng_next_range(&sim->main_rand, -30, 21, 17036u);
+                    n325 = (float)sqrt((double)(n322 * n322 + n324 * n324));
+                    n325 = 10.0f / n325;
+                    n322 *= n325;
+                    n324 *= n325;
+                    rc = tr_projectile_new(sim, vx, vy, n322, n324, 288, 40, 0.0f,
+                                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
     }
 
     if (type == 490) {
@@ -407,8 +444,25 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 169 || type == 268) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_022 type 169/268 ceiling NPC.cs 17097");
+        /* Ceiling check. NPC.cs 17097-17108 (critters lane). */
+        const tr_world_t *cw = &sim->ck->world;
+        for (num331 = num300 - 3; num331 < num300; num331++) {
+            int32_t tt;
+            int sol;
+            if (!tile_in(cw, num299, num331))
+                continue;
+            tt = (int32_t)tile_type_at(cw, num299, num331);
+            sol = main_tile_solid(sim, tt);
+            if (sol < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_022 tileSolid OOB NPC.cs 17102");
+            if ((tile_nactive(cw, num299, num331) && sol && !tr_tile_sets_platforms(tt))
+                || tile_liquid(cw, num299, num331) > 0) {
+                flag21 = 0;
+                flag16 = 1;
+                break;
+            }
+        }
     }
 
     if (flag16) {

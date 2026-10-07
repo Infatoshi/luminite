@@ -2414,6 +2414,41 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 170 || npc->type == 171 || npc->type == 180) {
+        /* Pigrons. NPC.cs 72316-72368 (critters lane): dust 54 (16 for
+         * 171), scale 1.5, noGravity; on death four gores at
+         * (x, y + h/2 - 10) with velocity (hitDirection, 0) * 0.3. */
+        int32_t dtype = npc->type == 171 ? 16 : 54;
+        int k, rc;
+        int dead = npc->life <= 0;
+        for (k = 0; dead ? k < 10 : (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+            int32_t dslot = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dtype, 0.0f, 0.0f,
+                          0, 0, 0, 0, 0, 1.5f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_mul_vel(sim, dslot, dead ? 2.0f : 1.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_set_no_gravity(sim, dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; dead && k < 4; k++) {
+            int32_t g = 99;
+            if (npc->type == 171) {
+                g = 11 + k;
+                if (g > 13)
+                    g = tr_rng_next_range(&sim->main_rand, 11, 14, 72362u);
+            }
+            rc = tr_npc_gore_new_scaled_vel(sim, npc->position.x,
+                                            npc->position.y + (float)(npc->height / 2) - 10.0f,
+                                            (float)hit_direction, 0.0f, g, npc->scale, 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 120 || npc->type == 137 || npc->type == 138) {
         /* Chaos Elemental, Illuminant Bat/Slime. NPC.cs 69355-69369
          * (critters lane): dust 71, alpha 200, velocity *= 1.5. */

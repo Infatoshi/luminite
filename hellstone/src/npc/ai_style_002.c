@@ -4,12 +4,15 @@
 #include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/collision_query.h"
+#include "terraria/collision_tile.h"
 #include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/rng_stream.h"
 
 #include <math.h>
+#include <string.h>
 
 static const int32_t k_style2_types[] = {
     2, 116, 133, 170, 171, 180, 190, 191, 192, 193, 194, 317, 318
@@ -162,10 +165,95 @@ int tr_npc_ai_style_002(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 170 || type == 171 || type == 180) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_002 pigron NPC.cs 39479");
-    }
-    if (type == 116) {
+        /* Pigrons. NPC.cs 39479-39549 (critters lane). */
+        const tr_tick_player_t *tp;
+        tr_collision_query_t cq;
+        int32_t ti = npc->target;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        tp = &sim->players[ti];
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        if (tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, tp->position.x, tp->position.y,
+                                 tp->width, tp->height)) {
+            if (npc->ai[1] > 0.0f) {
+                tr_collision_ctx_t ctx;
+                memset(&ctx, 0, sizeof(ctx));
+                ctx.world = &sim->ck->world;
+                ctx.max_tiles_x = sim->world.max_tiles_x;
+                ctx.max_tiles_y = sim->world.max_tiles_y;
+                if (!tr_collision_solid_collision(&ctx,
+                                                  (tr_vec2_t){ npc->position.x, npc->position.y },
+                                                  npc->width, npc->height)) {
+                    npc->ai[1] = 0.0f;
+                    npc->ai[0] = 0.0f;
+                    npc->net_update = 1;
+                }
+            }
+        } else if (npc->ai[1] == 0.0f) {
+            npc->ai[0] += 1.0f;
+        }
+        if (npc->ai[0] >= 300.0f) {
+            npc->ai[1] = 1.0f;
+            npc->ai[0] = 0.0f;
+            npc->net_update = 1;
+        }
+        if (npc->ai[1] == 0.0f) {
+            npc->alpha = 0;
+            npc->no_tile_collide = 0;
+        } else {
+            npc->wet = 0;
+            npc->alpha = 200;
+            npc->no_tile_collide = 1;
+        }
+        npc->rotation = npc->velocity.y * 0.1f * (float)npc->direction;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        ti = npc->target;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        tp = &sim->players[ti];
+        if (npc->direction == -1 && npc->velocity.x > -4.0f
+            && npc->position.x > tp->position.x + (float)tp->width) {
+            npc->velocity.x -= 0.08f;
+            if (npc->velocity.x > 4.0f)
+                npc->velocity.x -= 0.04f;
+            else if (npc->velocity.x > 0.0f)
+                npc->velocity.x -= 0.2f;
+            if (npc->velocity.x < -4.0f)
+                npc->velocity.x = -4.0f;
+        } else if (npc->direction == 1 && npc->velocity.x < 4.0f
+                   && npc->position.x + (float)npc->width < tp->position.x) {
+            npc->velocity.x += 0.08f;
+            if (npc->velocity.x < -4.0f)
+                npc->velocity.x += 0.04f;
+            else if (npc->velocity.x < 0.0f)
+                npc->velocity.x += 0.2f;
+            if (npc->velocity.x > 4.0f)
+                npc->velocity.x = 4.0f;
+        }
+        if (npc->direction_y == -1 && npc->velocity.y > -2.5f
+            && npc->position.y > tp->position.y + (float)tp->height) {
+            npc->velocity.y -= 0.1f;
+            if (npc->velocity.y > 2.5f)
+                npc->velocity.y -= 0.05f;
+            else if (npc->velocity.y > 0.0f)
+                npc->velocity.y -= 0.15f;
+            if (npc->velocity.y < -2.5f)
+                npc->velocity.y = -2.5f;
+        } else if (npc->direction_y == 1 && npc->velocity.y < 2.5f
+                   && npc->position.y + (float)npc->height < tp->position.y) {
+            npc->velocity.y += 0.1f;
+            if (npc->velocity.y < -2.5f)
+                npc->velocity.y += 0.05f;
+            else if (npc->velocity.y < 0.0f)
+                npc->velocity.y += 0.15f;
+            if (npc->velocity.y > 2.5f)
+                npc->velocity.y = 2.5f;
+        }
+    } else if (type == 116) {
         /* The Hungry II. NPC.cs 39551-39602 (critters lane); AddLight is
          * presentation. */
         rc = tr_npc_target_closest(sim, npc, 1);

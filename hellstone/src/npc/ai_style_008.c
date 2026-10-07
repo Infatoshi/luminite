@@ -254,9 +254,10 @@ static void rect_union(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     *oh = y2 - y1;
 }
 
-static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                                 int32_t target_tile_x, int32_t target_tile_y,
-                                 float *out_x, float *out_y, int *found)
+static int attempt_teleport_spot_ex(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                    int32_t target_tile_x, int32_t target_tile_y,
+                                    int32_t range, int32_t telefrag,
+                                    float *out_x, float *out_y, int *found)
 {
     const tr_world_t *w;
     int32_t num;
@@ -264,9 +265,7 @@ static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t num3 = 0;
     int flag = 0;
     float num4 = 20.0f;
-    int32_t range = 20;
     int32_t fluff = 1;
-    int32_t telefrag = 5;
 
     /* NPC.AI_AttemptToFindTeleportSpot defaults. NPC.cs 12340-12400. */
     w = &sim->ck->world;
@@ -394,6 +393,25 @@ static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     }
     *found = flag;
     return TR_TICK_OK;
+}
+
+static int attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                 int32_t target_tile_x, int32_t target_tile_y,
+                                 float *out_x, float *out_y, int *found)
+{
+    return attempt_teleport_spot_ex(sim, npc, target_tile_x, target_tile_y, 20, 5,
+                                    out_x, out_y, found);
+}
+
+/* AI_AttemptToFindTeleportSpot with range / telefrag arguments (fluff 1,
+ * not centred, not in air). Chaos Elemental uses (20, 9). */
+int tr_npc_attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                 int32_t target_tile_x, int32_t target_tile_y,
+                                 int32_t range, int32_t telefrag,
+                                 float *out_x, float *out_y, int *found)
+{
+    return attempt_teleport_spot_ex(sim, npc, target_tile_x, target_tile_y, range,
+                                    telefrag, out_x, out_y, found);
 }
 
 static int do_cast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
