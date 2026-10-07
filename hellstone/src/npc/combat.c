@@ -3241,7 +3241,7 @@ static int strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                        tr_tick_projectile_t *proj, int crit,
                        float base_knockback, float luck,
-                       float extra_flat, float scaling_bonus,
+                       float extra_flat, float scaling_bonus, float target_mul,
                        int32_t *out_damage, float *out_knockback,
                        int32_t *out_dir)
 {
@@ -3270,6 +3270,8 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->betsys_curse)
         defense -= 40.0f;
     damage += flat_bonus;
+    /* TargetDamageMultiplier NPC.TML.Hit.cs:215 (banner, Projectile.cs:10989). */
+    damage *= target_mul;
     percent = cs_math_round(15.0);
     if (percent < 0)
         percent = 0;
@@ -3606,6 +3608,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         luck = flag ? pl->luck : 0.0f;
         rc = to_hit_info(sim, npc, proj, crit, num3, luck,
                          (float)tag_flat, scaling,
+                         flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f,
                          &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
