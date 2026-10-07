@@ -68,10 +68,25 @@ typedef struct {
     float cloud_bg_alpha;
     /* Main._partialWorldEventUpdates (instance field, Main.TML.cs:51). */
     double partial_world_event_updates;
+    /* Main.instance.CameraModifiers (CameraModifierStack.cs): punch
+     * modifiers only (PunchCameraModifier.cs). uid 0 is null. */
+    struct {
+        float start_x, start_y, dir_x, dir_y;
+        float strength, cycles, falloff;
+        int32_t frames, lasted, uid, finished;
+    } cam_mod[16];
+    int32_t cam_mod_count;
 } tr_client_frame_t;
 
 struct tr_tick_sim;
 struct tr_tick_action;
+
+/* Main.instance.CameraModifiers.Add(new PunchCameraModifier(...)).
+ * CameraModifierStack.cs 10-26; uid 0 means no UniqueIdentity. */
+int tr_client_camera_punch(struct tr_tick_sim *sim, float start_x, float start_y,
+                           float dir_x, float dir_y, float strength, float cycles,
+                           int32_t frames, float falloff, int32_t uid);
+enum { TR_CAM_UID_DEERCLOPS = 1 };
 
 /* LuminiteClientFrame.Start: after the restore, before the tick-0 capture. */
 int tr_client_frame_start(struct tr_tick_sim *sim);

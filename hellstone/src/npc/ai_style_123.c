@@ -7,6 +7,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/client_frame.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/player/player.h"
@@ -254,91 +255,10 @@ static void closest_in_rect(int32_t rx, int32_t ry, int32_t rw, int32_t rh,
     *oy = y;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
 
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
 
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (!rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10))
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 32344");
-}
-
-static int dust_sentinel_no_gravity(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int sec;
-
-    /* NewDustDirect then .noGravity = true writes Main.dust[6000]. Dust.cs 122-127. */
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return TR_TICK_OK;
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    return TR_TICK_OK;
-}
 
 static int should_run_away(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const aimed_t *td,
                            int is_chasing, int *out)
@@ -636,6 +556,15 @@ static int solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
+static int camera_punch_down(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float dir_y)
+{
+    /* PunchCameraModifier(Center, (0, dir_y), 20, 6, 30, 1000, "Deerclops"). */
+    return tr_client_camera_punch(sim, npc->position.x + (float)npc->width / 2.0f,
+                                  npc->position.y + (float)npc->height / 2.0f,
+                                  0.0f, dir_y, 20.0f, 6.0f, 30, 1000.0f,
+                                  TR_CAM_UID_DEERCLOPS);
+}
+
 static int spike_best_y(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t src_y, int32_t x,
                         int32_t *out)
 {
@@ -745,6 +674,11 @@ static int spikes_forward(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     sy = tr_f32_to_i32(npc_bottom_y(npc)) >> 4;
     sx += npc->direction * 3;
     num6 = tr_f32_to_i32(npc->ai[1]) - num3;
+    if (num6 == 0) { /* NPC.cs 32726-32729. */
+        rc = camera_punch_down(sim, npc, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     num8 = num6 / 4 * 4;
     num9 = num8 + 4;
     if (num6 % 4 != 0)
@@ -775,6 +709,11 @@ static int spikes_both_sides(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     sx = tr_f32_to_i32(npc_bottom_x(npc)) >> 4;
     sy = tr_f32_to_i32(npc_bottom_y(npc)) >> 4;
     num4 = tr_f32_to_i32(npc->ai[1]) - 56;
+    if (num4 == 0) { /* NPC.cs 32754-32757. */
+        rc = camera_punch_down(sim, npc, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     num6 = num4 / 2 * 2;
     num7 = num6 + 2;
     if (num4 % 2 != 0)
@@ -789,13 +728,21 @@ static int spikes_both_sides(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static void camera_punch_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc, uint32_t site)
+static int camera_punch_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc, uint32_t site)
 {
-    /* PunchCameraModifier direction: Main.rand.NextFloat() is drawn even on
-     * the server; the modifier itself is presentation. */
-    if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f)
-        (void)tr_rng_next_double(&sim->main_rand, site);
+    /* PunchCameraModifier(Center, (NextFloat() * 2pi).ToRotationVector2(),
+     * 20, 6, 20, 1000, "Deerclops"). The rand is drawn on server and client;
+     * the camera stack only moves the client screen. */
+    if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f) {
+        float f = (float)tr_rng_next_double(&sim->main_rand, site) * (3.14159274f * 2.0f);
+        return tr_client_camera_punch(sim, npc->position.x + (float)npc->width / 2.0f,
+                                      npc->position.y + (float)npc->height / 2.0f,
+                                      (float)cos((double)f), (float)sin((double)f),
+                                      20.0f, 6.0f, 20, 1000.0f, TR_CAM_UID_DEERCLOPS);
+    }
+    return TR_TICK_OK;
 }
+
 
 static void rot_vec(float x, float y, float rad, float *ox, float *oy)
 {
@@ -879,8 +826,10 @@ static int scream_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t which, in
     int rc;
     npc->ai[1] += 1.0f;
     *halt = 1;
-    camera_punch_roll(sim, npc, which == 3 ? 32566u : which == 7 ? 32588u
-                                : which == 8 ? 32608u : 32632u);
+    rc = camera_punch_roll(sim, npc, which == 3 ? 32566u : which == 7 ? 32588u
+                                     : which == 8 ? 32608u : 32632u);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (which == 3) {
         if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f && sim->world.net_mode != 2) {
             /* NPC.cs 32568-32575. Insanity (buff 32) on the local player. */
@@ -1064,10 +1013,12 @@ int tr_npc_ai_style_123(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num3 = (float)tr_rng_next_double(&sim->main_rand, 32341u) * num2 * 3.0f;
         while (num3 > 0.0f) {
             num3 -= 1.0f;
-            rc = dust_new_culled(sim, npc->position.x, npc->position.y);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_sentinel_no_gravity(sim);
+            /* NPC.cs 32344. NewDustDirect(..., 109, 0, -3, 0, default, 1.4f). */
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 109, 0.0f, -3.0f, 0, 0, 0, 0, 0, 1.4f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }

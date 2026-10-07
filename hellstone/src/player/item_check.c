@@ -120,16 +120,19 @@ static int ammo_zeros_weapon_damage(int32_t use_ammo)
     }
 }
 
-static int32_t get_weapon_damage(const tr_tick_item_t *it)
+static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. */
+    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. The
+     * ammo-class zeroing is the pre-0083 unrestored-modifier artifact; a
+     * client-faithful run (0083) restores the modifiers (critters lane). */
     int32_t v;
 
     v = tr_f32_to_i32((float)it->damage + 5.0e-6f);
     if (v < 0)
         v = 0;
-    if (ammo_zeros_weapon_damage(it->use_ammo)
-        || tr_item_sets_is_ranged_specialist_weapon(it->type))
+    if (!sim->client.on
+        && (ammo_zeros_weapon_damage(it->use_ammo)
+            || tr_item_sets_is_ranged_specialist_weapon(it->type)))
         return 0;
     return v;
 }
@@ -2615,7 +2618,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
         }
     }
-    weapon_damage = get_weapon_damage(item);
+    weapon_damage = get_weapon_damage(sim, item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
     if (rc != TR_TICK_OK)
         return rc;

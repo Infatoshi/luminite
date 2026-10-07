@@ -195,10 +195,44 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (rc != TR_TICK_OK) return rc;
         }
         if (type == 60) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_014 type 60 NPC.cs 15447");
+            /* Hellbat. NPC.cs 15447-15488 (critters lane). */
+            if (npc->direction == -1 && npc->velocity.x > -4.0f) {
+                npc->velocity.x -= 0.1f;
+                if (npc->velocity.x > 4.0f)
+                    npc->velocity.x -= 0.07f;
+                else if (npc->velocity.x > 0.0f)
+                    npc->velocity.x += 0.03f;
+                if (npc->velocity.x < -4.0f)
+                    npc->velocity.x = -4.0f;
+            } else if (npc->direction == 1 && npc->velocity.x < 4.0f) {
+                npc->velocity.x += 0.1f;
+                if (npc->velocity.x < -4.0f)
+                    npc->velocity.x += 0.07f;
+                else if (npc->velocity.x < 0.0f)
+                    npc->velocity.x -= 0.03f;
+                if (npc->velocity.x > 4.0f)
+                    npc->velocity.x = 4.0f;
+            }
+            if (npc->direction_y == -1 && (double)npc->velocity.y > -1.5) {
+                npc->velocity.y -= 0.04f;
+                if ((double)npc->velocity.y > 1.5)
+                    npc->velocity.y -= 0.03f;
+                else if (npc->velocity.y > 0.0f)
+                    npc->velocity.y += 0.02f;
+                if ((double)npc->velocity.y < -1.5)
+                    npc->velocity.y = -1.5f;
+            } else if (npc->direction_y == 1 && (double)npc->velocity.y < 1.5) {
+                npc->velocity.y += 0.04f;
+                if ((double)npc->velocity.y < -1.5)
+                    npc->velocity.y += 0.03f;
+                else if (npc->velocity.y < 0.0f)
+                    npc->velocity.y -= 0.02f;
+                if ((double)npc->velocity.y > 1.5)
+                    npc->velocity.y = 1.5f;
+            }
+        } else {
+            style14_steer_default(npc);
         }
-        style14_steer_default(npc);
     }
 
     if (type == 48 && npc->wet) {

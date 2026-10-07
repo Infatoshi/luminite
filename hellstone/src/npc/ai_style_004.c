@@ -54,36 +54,6 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     return &sim->players[i];
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
-
-/* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
-static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen)
-        return 1;
-    if (sim->world.net_mode == 2)
-        return 1;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
-}
 
 static void seek_xy(tr_tick_npc_t *npc, float want_x, float want_y, float acc)
 {
@@ -407,21 +377,20 @@ int tr_npc_ai_style_004(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->rotation > num7 - num8 && npc->rotation < num7 + num8)
         npc->rotation = num7;
 
-    /* NPC.cs 13139-13143. Next(5) always. Dust.NewDust is culled under
-     * netMode 2 / off-screen with no further RNG. Dummy dust[6000] writes
-     * are presentation. */
+    /* NPC.cs 13139-13143. Next(5) always; Dust.NewDust culls off-screen to
+     * the dummy slot 6000, and the velocity writes land there. */
     if (tr_rng_next_max(&sim->main_rand, 5, 13139u) == 0) {
+        int32_t ds = 6000;
+        int rc4;
         dust_x = npc->position.x;
         dust_y = npc->position.y + (float)npc->height * 0.25f;
-        if (!dust_newdust_culled(sim, dust_x, dust_y))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDust on-screen NPC.cs 13140");
-        /* The velocity writes land on the culled dummy slot (critters lane). */
-        {
-            int rc4 = tr_npc_dust_scale_velocity(sim, 6000, 0.5f, 0.1f);
-            if (rc4 != TR_TICK_OK)
-                return rc4;
-        }
+        rc4 = tr_npc_dust_new(sim, dust_x, dust_y, npc->width,
+                              tr_f32_to_i32((float)npc->height * 0.5f), 5,
+                              npc->velocity.x, 2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc4 == TR_TICK_OK)
+            rc4 = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.1f);
+        if (rc4 != TR_TICK_OK)
+            return rc4;
     }
 
     npc->reflects_projectiles = 0;

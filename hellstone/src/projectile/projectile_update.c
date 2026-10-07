@@ -58,9 +58,11 @@ static tr_tick_vec2_t vec_safe_norm(tr_tick_vec2_t v)
         return z;
     if (v.x != v.x || v.y != v.y)
         return z;
-    len = vec_len(v);
-    z.x = v.x / len;
-    z.y = v.y / len;
+    /* FNA Vector2.Normalize multiplies by the reciprocal (Vector2.cs
+     * 712-718); dividing differs in the last bit (critters lane). */
+    len = 1.0f / vec_len(v);
+    z.x = v.x * len;
+    z.y = v.y * len;
     return z;
 }
 
