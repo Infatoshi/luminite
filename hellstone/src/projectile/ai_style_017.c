@@ -304,7 +304,10 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
     size_t id;
     const char *text;
     int32_t text_len;
-    static tr_ck_value_t s_fields[TR_SIGN_LAYOUT_N];
+    /* One field block per Main.sign slot: a shared block made every new
+     * sign alias the previous ones. */
+    static tr_ck_value_t s_fields_pool[1000][TR_SIGN_LAYOUT_N];
+    tr_ck_value_t *s_fields;
 
     w = &sim->ck->world;
     if (!tile_in_world(w, i, j))
@@ -381,8 +384,9 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 obj->u.object.type_len = (int32_t)(sizeof(k_sign_type) - 1);
             }
             obj->u.object.names = names;
+            s_fields = s_fields_pool[slot];
             obj->u.object.fields = s_fields;
-            memset(s_fields, 0, sizeof(s_fields));
+            memset(s_fields, 0, sizeof(s_fields_pool[slot]));
             for (n = 0; n < TR_SIGN_LAYOUT_N; n++) {
                 const char *nm = names[n];
                 if (nm && strcmp(nm, "text") == 0) {
