@@ -308,11 +308,13 @@ static int combat_lane_verified_npc(int32_t type)
      * kill-eye2/eye2v/eye190..194, kill-skelsmall/skelbig/skel201..203,
      * kill-bat49/bat51/bat150, kill-miner44, kill-viking167,
      * kill-flinx185, kill-beetle217/218, kill-raven301,
-     * kill-lostgirl195 (dies as Nymph 196). */
-    return type == 44 || type == 51 || type == 61 || type == 132
+     * kill-lostgirl195 (dies as Nymph 196), kill-goblin73,
+     * kill-umbrella225, kill-ghost316. */
+    return type == 44 || type == 51 || type == 61 || type == 73 || type == 132
         || type == 150 || type == 167 || type == 185
         || (type >= 186 && type <= 196) || (type >= 200 && type <= 203)
-        || type == 217 || type == 218 || type == 301 || type == 590;
+        || type == 217 || type == 218 || type == 225 || type == 301
+        || type == 316 || type == 590;
 }
 
 static int combat_lane_pending_npc(int32_t type)
