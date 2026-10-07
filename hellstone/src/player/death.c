@@ -145,6 +145,7 @@ static const char *npc_type_name(int32_t net_id)
     case 1: return "Blue Slime";
     case 2: return "Demon Eye";
     case 3: return "Zombie";
+    case 61: return "Vulture";
     default: return NULL;
     }
 }
