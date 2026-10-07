@@ -55,7 +55,10 @@ static int start_panic(tr_tick_sim_t *sim)
 }
 
 /* TileObjectData.CheckLavaDeath Liquid.cs:933 / TileObjectData.cs:4954.
- * StyleAlch (82/83/84) sets LavaDeath true except fireblossom style 5. */
+ * StyleAlch sets LavaDeath true; only 82 has the fireblossom style-5
+ * subtile with LavaDeath false (TileObjectData.cs 4582-4584). 83 and 84
+ * FullCopyFrom GetTileData(82/83, 0), the style-0 data with no subtiles
+ * (TileObjectData.cs 1517-1519, 4600-4602), so every style dies in lava. */
 static int check_lava_death(const tr_tick_sim_t *sim, const tr_world_t *w,
                             int32_t x, int32_t y)
 {
@@ -67,7 +70,7 @@ static int check_lava_death(const tr_tick_sim_t *sim, const tr_world_t *w,
     t = wu_type(w, x, y);
     if (t == 82 || t == 83 || t == 84) {
         style = wu_frame_x(w, x, y) / 18;
-        if (style == 5)
+        if (t == 82 && style == 5)
             return 0;
         return 1;
     }

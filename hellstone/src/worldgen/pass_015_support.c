@@ -1243,7 +1243,11 @@ int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
         int32_t t = (int32_t)w->tile_type[id];
         int death = 0;
 
-        if (lava) {
+        if (lava && (t == 82 || t == 83 || t == 84)) {
+            /* TileObjectData StyleAlch: LavaDeath except 82 style 5 (see
+             * liquid.c check_lava_death). */
+            death = !(t == 82 && w->state[id].frame_x / 18 == 5);
+        } else if (lava) {
             if (sim->tile_lava_death == NULL || t < 0
                 || t >= sim->tile_lava_death_len)
                 return TR_WG_ERR_UNIMPLEMENTED;
@@ -1255,7 +1259,7 @@ int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
             death = sim->tile_water_death[t] != 0;
         }
         if (death)
-            return tr_worldgen_kill_tile_basic(sim, x, y);
+            return tr_worldgen_kill_tile(sim, x, y); /* full KillTile when !gen */
     }
     return TR_WG15_OK;
 }
