@@ -11,6 +11,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/npc_spawn.h"
 
+#include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -1085,6 +1086,76 @@ done:
     return lucky_slime(sim, p, new_npc);
 }
 
+/* NPC.SlimeRainSpawns. NPC.cs 61200-61258. Journey spawn slider is
+ * unbound; classic fixtures leave it off. */
+static int slime_rain_spawns(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t sh = sim->world.logic_check_screen_height;
+    int32_t sw = sim->world.logic_check_screen_width;
+    float num = 15.0f;
+    float num2, cx, cy;
+    int32_t num3, num5, max_value, min_value, max_value2, num6, num7, slot;
+    tr_collision_query_t cq;
+    int solid = 0;
+    int rc;
+
+    if ((double)p->position.y > sim->world.world_surface * 16.0 + (double)(sh / 2)
+        || p->nearby_active_npcs > num)
+        return TR_TICK_OK;
+    num2 = p->nearby_active_npcs / num;
+    num3 = 45 + tr_f32_to_i32(450.0f * num2);
+    if (expert_mode(sim))
+        num3 = tr_f64_to_i32((double)num3 * 0.85);
+    if (tr_rng_next_max(&sim->main_rand, num3, 61225u) != 0)
+        return TR_TICK_OK;
+    cx = p->position.x + (float)(p->width / 2);
+    cy = p->position.y + (float)(p->height / 2);
+    num5 = tr_f32_to_i32(cx - (float)sw);
+    max_value = num5 + sw * 2;
+    min_value = tr_f64_to_i32((double)cy - (double)sh * 1.5);
+    max_value2 = tr_f64_to_i32((double)cy - (double)sh * 0.75);
+    num6 = tr_rng_next_range(&sim->main_rand, num5, max_value, 61232u);
+    num7 = tr_rng_next_range(&sim->main_rand, min_value, max_value2, 61233u);
+    num6 /= 16;
+    num7 /= 16;
+    if (num6 < 10 || num6 > sim->world.max_tiles_x + 10
+        || (double)num7 < sim->world.world_surface * 0.3
+        || (double)num7 > sim->world.world_surface)
+        return TR_TICK_OK;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (tr_collision_solid_tiles(&cq, num6 - 3, num6 + 3, num7 - 5, num7 + 2, &solid) != 0)
+        return UNIMP(sim, 61239, "SlimeRainSpawns SolidTiles");
+    if (solid)
+        return TR_TICK_OK;
+    if (num6 >= sim->world.max_tiles_x)
+        return UNIMP(sim, 61239, "SlimeRainSpawns tile index past maxTilesX");
+    if (tr_wall_sets_main_wall_house((int32_t)tile_wall_at(tiles(sim), num6, num7)))
+        return TR_TICK_OK;
+    rc = spawn_new(sim, num6, num7, 1, 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, 200, 61240u) == 0)
+        return apply_variant(sim, slot, -4);
+    if (expert_mode(sim)) {
+        if (tr_rng_next_max(&sim->main_rand, 7, 61244u) == 0)
+            return apply_variant(sim, slot, -7);
+        if (tr_rng_next_max(&sim->main_rand, 3, 61246u) == 0)
+            return apply_variant(sim, slot, -3);
+        return TR_TICK_OK;
+    }
+    if (tr_rng_next_max(&sim->main_rand, 10, 61249u) == 0)
+        return apply_variant(sim, slot, -7);
+    if (tr_rng_next_max(&sim->main_rand, 5, 61252u) < 2)
+        return apply_variant(sim, slot, -3);
+    return TR_TICK_OK;
+}
+
 static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
 {
     tr_tick_player_t *p;
@@ -1110,8 +1181,11 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
     if (is_near_npc(sim, p, 398, (float)sim->world.npc_moon_lord_fighting_distance))
         return TR_TICK_OK;
 
-    if (sim->world.slime_rain)
-        return UNIMP(sim, 61411, "SlimeRainSpawns");
+    if (sim->world.slime_rain) {
+        int rc_sr = slime_rain_spawns(sim, p);
+        if (rc_sr != TR_TICK_OK)
+            return rc_sr;
+    }
 
     /* NPC.cs:61427 invasion spawn band. */
     if (sim->world.invasion_type > 0 && sim->world.invasion_delay == 0
@@ -1200,8 +1274,11 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
     } else if (!sim->world.day_time) {
         spawn_rate = mul_f64(spawn_rate, 0.6);
         max_spawns = mul_f32(max_spawns, 1.3f);
-        if (sim->world.blood_moon)
-            return UNIMP(sim, 61508, "bloodMoon spawnRate");
+        if (sim->world.blood_moon) {
+            /* NPC.cs 61508-61511. */
+            spawn_rate = mul_f64(spawn_rate, 0.3);
+            max_spawns = mul_f32(max_spawns, 1.8f);
+        }
         if ((sim->world.pumpkin_moon || sim->world.snow_moon)
             && (double)p->position.y < sim->world.world_surface * 16.0)
             return UNIMP(sim, 61513, "pumpkin/snow moon spawnRate");
