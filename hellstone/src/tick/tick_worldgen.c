@@ -1371,6 +1371,74 @@ int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y
     (void)sim;
     if (!s_tick)
         return TR_WG_OK;
+    if (width == 2 && height == 3) {
+        /* Check2x3Wall, WorldGen.cs 30268-30312; style from frameX. */
+        if (type != 245)
+            return TR_WG_OK;
+        if (num >= 19 && num <= 28) item = 5248 + num - 19;
+        else if (num >= 15 && num <= 18) item = 5247;
+        else if (num == 14) item = 5246;
+        else if (num == 13) item = 5086;
+        else if (num == 12) item = 4728;
+        else if (num == 11) item = 4727;
+        else if (num == 10) item = 4726;
+        else if (num == 9) item = 4659;
+        else if (num == 8) item = 4639;
+        else if (num == 7) item = 4638;
+        else if (num == 6) item = 1577;
+        else if (num == 5) item = 1495;
+        else item = 1474 + num;
+        return wg_new_item_32(x, y, item);
+    }
+    if (width == 3 && height == 2) {
+        /* Check3x2Wall, WorldGen.cs 30384-30423; style from frameY. */
+        if (type != 246)
+            return TR_WG_OK;
+        num = num2;
+        if (num == 16) item = 1541;
+        else if (num == 17) item = 1542;
+        else if (num == 18) item = 1908;
+        else if (num == 19) item = 4661;
+        else if (num == 20) item = 4729;
+        else if (num >= 21 && num <= 36) item = 5258 + num - 21;
+        else item = 1479 + num;
+        return wg_new_item_32(x, y, item);
+    }
+    if (width == 4 && height == 3) {
+        /* Check4x3Wall, WorldGen.cs 30496-30497. */
+        if (type != 241)
+            return TR_WG_OK;
+        return wg_new_item_32(x, y, 1417);
+    }
+    if (width == 6 && height == 4) {
+        /* Check6x4Wall, WorldGen.cs 30571-30650. */
+        if (type != 242)
+            return TR_WG_OK;
+        num = 27 * num + num2;
+        if (num == 30) item = 2995;
+        else if (num == 65) item = 5389;
+        else if (num == 64) item = 5310;
+        else if (num == 63) item = 5308;
+        else if (num == 62) item = 5274;
+        else if (num >= 50 && num <= 61) item = 5234 + num - 50;
+        else if (num >= 46 && num <= 49) item = 5121 + num - 46;
+        else if (num == 45) item = 5085;
+        else if (num == 44) item = 4725;
+        else if (num == 43) item = 4658;
+        else if (num >= 37 && num <= 42) item = 4632 + num - 37;
+        else if (num >= 31 && num <= 35) item = 3055 + num - 31;
+        else if (num >= 27 && num <= 29) item = 2865 + num - 27;
+        else if (num == 36) item = 3596;
+        else if (num == 26) item = 2497;
+        else if (num == 25) item = 2495;
+        else if (num >= 22) item = 2281 + num - 22;
+        else if (num >= 17) item = 1846 + num - 17;
+        else if (num == 16) item = 1573;
+        else if (num >= 13) item = 1500 + num - 13;
+        else if (num >= 6) item = 1433 + num - 6;
+        else item = 1421 + num;
+        return wg_new_item_32(x, y, item);
+    }
     if (width != 3 || height != 3) {
         tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
                          "unimplemented Check%dx%dWall item drop type=%d WorldGen.cs 30229",
