@@ -1012,6 +1012,41 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
 }
 
+/* WorldGen.DropDoorItem WorldGen.cs 51118-51239. */
+int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                               int32_t door_style)
+{
+    static const int32_t k_door_items[49] = {
+        25, 650, 651, 652, 816, 817, 818, 819, 820, 837, 912, 0, 1137, 1138, 1139,
+        1140, 1411, 1412, 1413, 1458, 1709, 1710, 1711, 1712, 1793, 1815, 1924,
+        2044, 2265, 2528, 2561, 2576, 2815, 3129, 3131, 3130, 3888, 3941, 3967,
+        4155, 4176, 4197, 4218, 4307, 4415, 4576, 5158, 5179, 5200
+    };
+    int32_t num;
+    int32_t slot;
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    if (door_style >= 0 && door_style < 49)
+        num = k_door_items[door_style];
+    else
+        num = 649 + door_style;
+    if (num == 0)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_item_new_item(s_tick, x * 16, y * 16, 16, 16, num, 1, 0, &slot);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
                                 int32_t origin_y, int crimson)
 {

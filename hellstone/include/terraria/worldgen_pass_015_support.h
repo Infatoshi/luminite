@@ -46,6 +46,9 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
 /* KillTile with DropBait/DropItems when !gen. Defaults to noItem during
  * worldgen. Tick overrides this so TileFrame vine breaks match 46522. */
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* WorldGen.DropDoorItem WorldGen.cs 51118 (no-op unless a tick is attached). */
+int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                               int32_t door_style);
 int tr_worldgen_wavy_caverer(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
                              double wave_strength_scalar, double wave_percent_scalar,
                              int32_t steps, int32_t type);

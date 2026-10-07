@@ -2478,6 +2478,19 @@ static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
     return TR_WG15_OK;
 }
 
+/* WorldGen.DropDoorItem is Item.NewItem, a no-op during worldgen. The
+ * tick (tick_worldgen.c) supplies the strong body. */
+__attribute__((weak)) int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim,
+                                                     int32_t x, int32_t y,
+                                                     int32_t door_style)
+{
+    (void)sim;
+    (void)x;
+    (void)y;
+    (void)door_style;
+    return TR_WG15_OK;
+}
+
 __attribute__((weak)) int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim,
                                                int32_t x, int32_t y)
 {
