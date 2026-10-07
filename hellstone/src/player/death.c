@@ -133,6 +133,15 @@ static const char *npc_type_name(int32_t net_id)
 {
     /* Lang.GetNPCNameValue for the NPCs the death tapes use. */
     switch (net_id) {
+    /* Negative net ids: NPCID.cs 11072-11079, names from NPCs.json. */
+    case -10: return "Jungle Slime";
+    case -9: return "Yellow Slime";
+    case -8: return "Red Slime";
+    case -7: return "Purple Slime";
+    case -6: return "Black Slime";
+    case -5: return "Baby Slime";
+    case -4: return "Pinky";
+    case -3: return "Green Slime";
     case 1: return "Blue Slime";
     case 2: return "Demon Eye";
     case 3: return "Zombie";

@@ -1,7 +1,8 @@
 /* tick_env: a batched RL environment over the native tick.
  *
- * One process loads a format-3 checkpoint once (the tape-e0 scenario
- * world by default) and applies the tape tick identity (pin_identity). It
+ * One process loads a format-3 checkpoint once (TE_DEFAULT_SCENARIO, the
+ * base-v2 scenario, unless --input) and applies the tape tick identity
+ * (pin_identity). It
  * then forks one holder per environment slot. A holder
  * never steps: it keeps the pristine state and forks an episode child,
  * so a reset is a fork, not a 0.8 s reload. Children share the loaded
@@ -26,9 +27,18 @@
  * unported path returns UNIMPLEMENTED) ends the episode with err set.
  * Rewards are computed by the trainer from info.
  *
+ * --player-full 1 (default) runs the composed, oracle-verified
+ * Player.Update (sim->player_update_full, the tick_tape player_update =
+ * full mode): movement, collision, NPC contact damage, ItemCheck and
+ * GrabItems all happen inside the tick, driven by the same controls a tape
+ * sets. --player-full 0 is the old mode: Player.Update stops at the e0
+ * abort, and --locomotion 1 adds the RL movement copy after each tick.
+ * An episode ends when the player dies (stat_life 0 or dead).
+ *
  * RL-mode options (all outside the oracle-verified tick, see the comments
- * at each): --locomotion 1 (default) moves the player, which the headless
- * oracle never does; --tile-updates 0 freezes random tile growth (Journey
+ * at each): --locomotion 1 (default, only with --player-full 0) moves the
+ * player, which the e0 oracle never does; --tile-updates 0 freezes random
+ * tile growth (Journey
  * world tile update rate 0); --arena 1 clears cuttable plants and
  * despawns critters so play stays inside ported code; --frames DIR
  * writes env 0's view as PPM frames.
@@ -66,6 +76,18 @@ enum {
 
 #define TE_ARENA ((size_t)3 * 1024 * 1024 * 1024)
 
+/* The arena's standard start: the base-v2 scenario (strip 0081, NPCs with
+ * real game-mode stats: the blue slime has 25 life and 7 damage). The old
+ * tape-e0-v1 scenario had every NPC at lifeMax 6, damage 0. */
+#ifndef TE_DEFAULT_SCENARIO
+#define TE_DEFAULT_SCENARIO \
+    "/home/infatoshi/dev/luminite/out/cs/statelog-dev/scen/base-v2/scenario"
+#endif
+
+/* --battle 1 with --player-full 1: a Battle Potion's buff (BuffID 13) and
+ * duration (Item 300 buffTime, 7 minutes), applied at episode start. */
+enum { TE_BUFF_BATTLE = 13, TE_BATTLE_TICKS = 25200 };
+
 typedef struct {
     int32_t magic, version, n_envs, obs_dim, info_dim, act_dim, frame_skip,
         max_steps;
@@ -87,6 +109,7 @@ static int g_tile_updates = 1;
 static int g_arena = 0;
 static int g_fence = 0;
 static int g_battle = 0;
+static int g_player_full = 1;
 static char g_frames[4096];
 static uint8_t *g_base;
 
@@ -103,7 +126,7 @@ static int parse_args(te_cfg *c, int argc, char **argv)
     int i;
     memset(c, 0, sizeof(*c));
     snprintf(c->input, sizeof(c->input), "%s",
-             "/home/infatoshi/dev/luminite/out/cs/tick/tape-e0-v1/scenario");
+             TE_DEFAULT_SCENARIO);
     c->envs = 8;
     c->frame_skip = 4;
     c->max_steps = 2048;
@@ -130,6 +153,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_fence = atoi(v);
         else if (strcmp(k, "--battle") == 0)
             g_battle = atoi(v);
+        else if (strcmp(k, "--player-full") == 0)
+            g_player_full = atoi(v);
         else if (strcmp(k, "--frames") == 0)
             snprintf(g_frames, sizeof(g_frames), "%s", v);
         else {
@@ -141,7 +166,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
         || c->max_steps < 1) {
         fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
                         "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
-                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--battle 0|1] [--frames DIR]\n");
+                        "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--battle 0|1] "
+                        "[--player-full 0|1] [--frames DIR]\n");
         return 2;
     }
     return 0;
@@ -183,13 +209,41 @@ static void pin_identity(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
         }
     }
     sim->scene_scan_cache = 1;
-    /* --battle 1: Player.enemySpawns (the Battle Potion effect) for the
-     * whole episode. The in-world tick never runs ResetEffects, which is
-     * what clears it, so NPC.SpawnNPC sees a halved spawn rate and doubled
-     * max spawns on every tick (an RL arena option, off by default). */
-    if (g_battle)
-        for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++)
-            sim->players[pi].enemy_spawns = 1;
+    if (g_player_full) {
+        /* tick_tape player_update = full (LuminiteTickTape.PinTickIdentity):
+         * the composed Player.Update and Main.showItemText off. The full
+         * oracle also turns Main.ignoreErrors off, only so an exception
+         * stops a tape; the env keeps the game's default (true,
+         * Main.cs:533), as the e0 tapes do, so a gore's missing texture on
+         * the dedicated server (Gore.cs 799) clears the gore. */
+        sim->player_update_full = 1;
+        sim->world.ignore_errors = 1;
+        sim->world.show_item_text = 0;
+    }
+    /* --battle 1 (an RL arena option, off by default): NPC.SpawnNPC sees
+     * Player.enemySpawns, a halved spawn rate and doubled max spawns.
+     * With --player-full 1, Player.ResetEffects clears enemySpawns every
+     * tick and UpdateBuffs sets it from a Battle buff, so the player
+     * starts with a Battle Potion's buff (25200 ticks, longer than an
+     * episode) in the first free buff slot. With --player-full 0 the tick
+     * never runs ResetEffects and the flag is simply held on. */
+    if (g_battle) {
+        for (pi = 0; pi < sim->player_count && pi < TR_TICK_SIM_PLAYER_CAP; pi++) {
+            tr_tick_player_t *p = &sim->players[pi];
+            if (g_player_full) {
+                int32_t b;
+                for (b = 0; b < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); b++) {
+                    if (p->buff_type[b] <= 0 || p->buff_time[b] <= 0) {
+                        p->buff_type[b] = TE_BUFF_BATTLE;
+                        p->buff_time[b] = TE_BATTLE_TICKS;
+                        break;
+                    }
+                }
+            } else {
+                p->enemy_spawns = 1;
+            }
+        }
+    }
 }
 
 static int is_monster(const tr_tick_npc_t *n)
@@ -473,6 +527,104 @@ static void rl_locomotion(tr_tick_sim_t *sim)
         if (p->position.x > hi)
             p->position.x = hi;
     }
+}
+
+/* The arena's world edits after load (pin_identity first): --tile-updates
+ * 0 is Journey mode's world tile update rate at zero
+ * (CreativePowers.ModifyWorldTileUpdateRate): WorldGen.UpdateWorld
+ * returns after the liquid update, so no random tile growth. --arena 1
+ * keeps play inside ported code: cuttable plants (tall grass, flowers,
+ * vines) are cleared once here, as a player mowing would, and critters are
+ * despawned right after NPC.SpawnNPC (sim->arena_despawn_critters) and
+ * after each tick (te_tick). Sword swings then never reach the
+ * unported bait drop (WorldGen.cs 48789) and never hit a critter
+ * (Projectile.cs 10385, NPC.cs 45900). Returns the cleared tile count. */
+static long te_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
+{
+    long cleared = 0;
+    pin_identity(sim, ck);
+    if (!g_tile_updates)
+        sim->tile_updates_frozen = 1;
+    if (g_arena) {
+        tr_world_t *w = &ck->world;
+        sim->arena_despawn_critters = 1;
+        int32_t x;
+        int32_t y;
+        for (x = 0; x < w->width; x++) {
+            for (y = 0; y < w->height; y++) {
+                size_t id = tr_tile_id(w, x, y);
+                uint16_t t = w->tile_type[id];
+                if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_cut[t]) {
+                    w->state[id].bits &= ~TR_STATE_ACTIVE;
+                    w->tile_type[id] = 0;
+                    w->state[id].frame_x = 0;
+                    w->state[id].frame_y = 0;
+                    cleared++;
+                }
+            }
+        }
+    }
+    return cleared;
+}
+
+/* --fence N with --player-full 1: the same clamp rl_locomotion applies,
+ * after the verified tick (an RL arena bound outside the game). */
+static void te_fence(tr_tick_sim_t *sim)
+{
+    tr_tick_player_t *p = &sim->players[0];
+    float lo;
+    float hi;
+    if (g_fence <= 0)
+        return;
+    lo = (float)(sim->world.spawn_tile_x - g_fence) * 16.0f;
+    hi = (float)(sim->world.spawn_tile_x + g_fence) * 16.0f;
+    if (p->position.x < lo)
+        p->position.x = lo;
+    if (p->position.x > hi)
+        p->position.x = hi;
+}
+
+static void make_action(const tr_tick_sim_t *sim, const int32_t *a,
+                        tr_tick_action_t *act);
+
+/* One arena tick: the action as a tape line, Main.DoUpdateInWorld, then
+ * (outside the verified tick) RL locomotion in --player-full 0 mode, the
+ * fence, the critter despawn and the tape's per-tick identity pins.
+ * Returns the tick rc. */
+static int te_tick(tr_tick_sim_t *sim, const int32_t *a)
+{
+    tr_tick_action_t act;
+    int rc;
+    make_action(sim, a, &act);
+    rc = tr_tick_apply_action(sim, &act);
+    if (rc == TR_TICK_OK)
+        rc = tr_tick_run_in_world(sim);
+    if (rc == TR_TICK_OK) {
+        if (!g_player_full) {
+            if (g_locomotion)
+                rl_locomotion(sim);
+        } else {
+            te_fence(sim);
+        }
+    }
+    if (rc == TR_TICK_OK && g_arena) {
+        int32_t q;
+        for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
+            if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
+                sim->npcs[q].active = 0;
+    }
+    sim->players[0].is_controlled_by_film = 0;
+    sim->world.ded_serv = 1;
+    sim->world.net_mode = 0;
+    sim->world.game_menu = 0;
+    sim->world.my_player = 0;
+    return rc;
+}
+
+/* The player is dead: the episode ends (tick_env, parity, real_eval). */
+static int te_dead(const tr_tick_sim_t *sim)
+{
+    return sim->players[0].dead || sim->players[0].stat_life <= 0;
 }
 
 static float clampf(float v, float lo, float hi)
@@ -838,37 +990,19 @@ static void episode(tr_tick_sim_t *sim, int idx, int cmd_fd, int res_fd,
         int dead = 0;
         int err = 0;
         int32_t k;
-        tr_tick_action_t act;
         if (read(cmd_fd, &c, 1) != 1)
             _exit(0);
         if (c == 'R' || *env_done(idx))
             return;
         for (k = 0; k < frame_skip; k++) {
-            int rc;
-            make_action(sim, env_action(idx), &act);
-            rc = tr_tick_apply_action(sim, &act);
-            if (rc == TR_TICK_OK)
-                rc = tr_tick_run_in_world(sim);
-            if (rc == TR_TICK_OK && g_locomotion)
-                rl_locomotion(sim);
-            if (rc == TR_TICK_OK && g_arena) {
-                int32_t q;
-                for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
-                    if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
-                        sim->npcs[q].active = 0;
-            }
-            sim->players[0].is_controlled_by_film = 0;
-            sim->world.ded_serv = 1;
-            sim->world.net_mode = 0;
-            sim->world.game_menu = 0;
-            sim->world.my_player = 0;
+            int rc = te_tick(sim, env_action(idx));
             ticks++;
             if (rc != TR_TICK_OK) {
                 err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
                 break;
             }
             track_step(sim, &tr, &dealt, &kills, &hits, &taken);
-            if (sim->players[0].dead || sim->players[0].stat_life <= 0) {
+            if (te_dead(sim)) {
                 dead = 1;
                 break;
             }
@@ -934,38 +1068,11 @@ int main(int argc, char **argv)
         fprintf(stderr, "no local player\n");
         return 1;
     }
-    pin_identity(sim, &ck);
-    /* --tile-updates 0 is Journey mode's world tile update rate at zero
-     * (CreativePowers.ModifyWorldTileUpdateRate): WorldGen.UpdateWorld
-     * returns after the liquid update, so no random tile growth. */
-    if (!g_tile_updates)
-        sim->tile_updates_frozen = 1;
-    /* --arena 1 keeps play inside ported code: cuttable plants (tall
-     * grass, flowers, vines) are cleared once here, as a player mowing
-     * would, and critters are despawned after each tick. Sword swings then
-     * never reach the unported bait drop (WorldGen.cs 48789) and never hit
-     * a critter (Projectile.cs 10385, NPC.cs 45900). */
-    if (g_arena) {
-        tr_world_t *w = &ck.world;
-        int32_t x;
-        int32_t y;
-        long cleared = 0;
-        for (x = 0; x < w->width; x++) {
-            for (y = 0; y < w->height; y++) {
-                size_t id = tr_tile_id(w, x, y);
-                uint16_t t = w->tile_type[id];
-                if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_cut[t]) {
-                    w->state[id].bits &= ~TR_STATE_ACTIVE;
-                    w->tile_type[id] = 0;
-                    w->state[id].frame_x = 0;
-                    w->state[id].frame_y = 0;
-                    cleared++;
-                }
-            }
-        }
-        fprintf(stderr, "arena: cleared %ld cuttable tiles\n", cleared);
+    {
+        long cleared = te_setup(sim, &ck);
+        if (g_arena)
+            fprintf(stderr, "arena: cleared %ld cuttable tiles\n", cleared);
     }
-
 
     off = TE_HEADER;
     sz = off;

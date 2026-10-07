@@ -129,6 +129,11 @@ typedef struct tr_tick_sim {
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
      * random tile updates. Off (0) on every verified path. */
     int tile_updates_frozen;
+    /* RL arena option (tick_env --arena 1), off (0) on every verified
+     * path: right after NPC.SpawnNPC, deactivate every NPC with a
+     * catchItem (critters), so a critter never runs AI_007 and never
+     * meets a sword. The spawn's Main.rand draws are kept. */
+    int arena_despawn_critters;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

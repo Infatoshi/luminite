@@ -103,6 +103,18 @@ TG_HD static void tg_apply_action(tg_sim_t *sim, const tg_action_t *a)
     sim->world.mouse_y = a->mouse_y;
 }
 
+/* tick_in_world.c sim->arena_despawn_critters (tick_env --arena 1): right
+ * after NPC.SpawnNPC every NPC with a catchItem is deactivated. */
+TG_HD static void tg_despawn_critters(tg_sim_t *sim)
+{
+    int32_t q;
+    if (!sim->despawn_critters)
+        return;
+    for (q = 0; q < sim->npc_count; q++)
+        if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
+            sim->npcs[q].active = 0;
+}
+
 /* tr_tick_run_in_world, src/tick/tick_in_world.c. Steps that only write
  * fields the arena does not keep are omitted. */
 TG_HD static int tg_run_in_world(tg_sim_t *sim)
@@ -118,6 +130,7 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
     rc = tg_phase_spawn(sim);
     if (rc)
         return rc;
+    tg_despawn_critters(sim);
     rc = tg_phase_before_npcs(sim);
     if (rc)
         return rc;

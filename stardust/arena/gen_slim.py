@@ -228,10 +228,25 @@ typedef struct {
 
 /* Shared read-only tile store: the checkpoint world (terraria/world.h
  * tr_world_t), device or host pointers. */
+/* Item.SetDefaults rows for the item types the arena can drop
+ * (arena_combat.h tg_item_def_t, built on the host from the verified
+ * item_defaults tables); item_def_index maps a type to its row or -1. */
+#define TG_ITEM_TYPES 5456
+typedef struct tg_item_def_s {
+    tg_item_t it;          /* Item.SetDefaults(type) */
+    int32_t decay;         /* ItemID.Sets.ItemSpawnDecaySpeed */
+    int32_t spawn_offset;  /* ItemID.Sets.OverflowProtectionTimeOffset */
+    uint8_t new_and_shiny; /* !ItemID.Sets.NeverAppearsAsNewInInventory */
+    uint8_t prefix_draws;  /* Item.Prefix(-1) can draw (CanHavePrefixes, maxStack 1) */
+    uint8_t is_pickup;     /* ItemID.Sets.IsAPickup */
+    uint8_t nebula;        /* ItemID.Sets.NebulaPickup */
+} tg_item_def_t;
 typedef struct {
     tr_world_t world;
     const int32_t *scene_sat; /* biome scan summed-area tables or NULL */
     const uint32_t *tile_pack; /* GPU: packed tile records (arena_dev.h) or NULL */
+    const struct tg_item_def_s *item_defs;
+    const int16_t *item_def_index; /* TG_ITEM_TYPES entries */
 } tg_ck_t;
 
 /* Fail-closed status: a path the arena does not port sets err and the
@@ -253,6 +268,8 @@ typedef struct {
     int32_t err;
     int32_t err_site;
     int32_t fence_tiles; /* arena option (tick_env --fence), not tick state */
+    int32_t player_full; /* sim->player_update_full: the composed Player.Update */
+    int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
 } tg_sim_t;
 
 #endif""")
@@ -370,6 +387,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
         imp.append("    }")
     imp.append("""    memcpy(&d->main_rand.r, &s->main_rand.u.r, sizeof(d->main_rand.r));
     d->main_rand.draw_count = s->main_rand.draw_count;
+    d->player_full = s->player_update_full ? 1 : 0;
+    d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
     return 0;
 }
 """)

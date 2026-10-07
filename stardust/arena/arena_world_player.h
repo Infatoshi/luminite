@@ -314,9 +314,12 @@ TG_HD static int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
     int32_t i;
     int rc;
 
-    rc = tg_scan_and_export(sim, p, &sc);
-    if (rc)
-        return rc;
+    /* biomes.c in_world_tick: the tape oracle never calls
+     * SceneMetrics.ScanAndExportToMain, so every scene count is zero and
+     * every EnoughTilesFor* flag reads false. tg_scan_and_export stays for
+     * reference (the scan the isolated step fixtures run). */
+    memset(&sc, 0, sizeof(sc));
+    (void)rc;
 
     tg_bits_set(&p->zone1, 0, 0); /* ZoneDungeon */
     if (sc.dungeon_tiles >= TG_BIOME_DUNGEON_THRESHOLD
@@ -468,6 +471,55 @@ TG_HD static int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
         }
     }
     /* ManageSpecialBiomeVisuals Player.cs:14188 aborts Player.Update. */
+    return TG_OK;
+}
+
+/* DoorOpeningHelper.Update DoorOpeningHelper.cs:205
+ * (player_update_full.c tr_player_door_helper_update), in-world ticks.
+ * The arena keeps no door list: the scenario's _ongoingOpenDoors is empty
+ * and _timeWeCanOpenDoorsUsingVelocityAlone 0, and both stay so until a
+ * door opens, which fails closed here (a closed door, tile 10, or a tall
+ * gate, 388, in the swept hitbox). */
+TG_HD static int tg_door_helper_update(tg_sim_t *sim, const tg_player_t *p)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
+    int32_t hx = tr_f32_to_i32(p->position.x);
+    int32_t hy = tr_f32_to_i32(p->position.y);
+    float num2 = p->velocity.x;
+    float value;
+    int32_t num3;
+    int32_t ux0, uy0, ux1, uy1, px0, py0, px1, py1, i, j;
+    if (num == 0)
+        num2 = 0.0f; /* _timeWeCanOpenDoorsUsingVelocityAlone == 0 */
+    value = (float)num + num2;
+    num3 = (value > 0.0f ? 1 : (value < 0.0f ? -1 : 0)) * tr_f64_to_i32(ceil((double)fabsf(value)));
+    if (num == 0)
+        num = value > 0.0f ? 1 : (value < 0.0f ? -1 : 0);
+    if (num == 0 && p->velocity.x == 0.0f)
+        return TG_OK;
+    ux0 = hx < hx + num3 ? hx : hx + num3;
+    uy0 = hy;
+    ux1 = (hx + p->width) > (hx + num3 + p->width) ? (hx + p->width) : (hx + num3 + p->width);
+    uy1 = hy + p->height;
+    px0 = tr_f32_to_i32((float)ux0 / 16.0f);
+    py0 = tr_f32_to_i32((float)uy0 / 16.0f);
+    px1 = tr_f32_to_i32((float)ux1 / 16.0f);
+    py1 = tr_f32_to_i32((float)uy1 / 16.0f);
+    for (i = px0; i <= px1; i++) {
+        for (j = py0; j <= py1; j++) {
+            uint16_t type;
+            if (!tr_worldgen_in_world(i, j, 3, sim->world.max_tiles_x, sim->world.max_tiles_y))
+                continue;
+            if (i >= w->width || j >= w->height)
+                continue;
+            type = w->tile_type[tr_tile_id(w, i, j)];
+            if (type == 388)
+                return TG_UNPORTED(sim, 131); /* DoorOpeningHelper.cs:131 tall gate */
+            if (type == 10)
+                return TG_UNPORTED(sim, 64); /* DoorOpeningHelper.cs:64 TryOpenDoor */
+        }
+    }
     return TG_OK;
 }
 
@@ -636,6 +688,10 @@ TG_HD static int tg_player_update(tg_sim_t *sim, int32_t i)
     p->who_am_i = i;
     if (sim->world.dd2_event_ongoing)
         return TG_UNPORTED(sim, 20490);
+    /* doorHelper.Update Player.cs:20494 (in-world ticks). */
+    rc = tg_door_helper_update(sim, p);
+    if (rc)
+        return rc;
     if (p->run_sound_delay > 0)
         p->run_sound_delay--;
     if (p->attack_cd > 0)

@@ -136,18 +136,36 @@ TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t 
 
 #include "arena_dev_gen.inc"
 
+/* Host-only draw-site trace for the parity harness (tg_host_trace):
+ * when on, every draw appends its site; device builds compile it out. */
+#if !defined(__CUDA_ARCH__) && defined(__cplusplus)
+struct tg_rng_trace_t {
+    int on;
+    int n;
+    uint32_t site[4096];
+};
+inline tg_rng_trace_t g_tg_rng_trace;
+#define TG_RNG_NOTE(site_) \
+    do { \
+        if (g_tg_rng_trace.on && g_tg_rng_trace.n < 4096) \
+            g_tg_rng_trace.site[g_tg_rng_trace.n++] = (site_); \
+    } while (0)
+#else
+#define TG_RNG_NOTE(site_) ((void)(site_))
+#endif
+
 /* terraria/rng_stream.h draws on the slim stream: same arithmetic, same
  * draw counting, no call log. site is kept for the signature. */
 TG_HD static inline int32_t tr_rng_next(tg_rng_t *s, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count++;
     return tr_random_sample_fast(&s->r);
 }
 
 TG_HD static inline int32_t tr_rng_next_max(tg_rng_t *s, int32_t max_exclusive, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count++;
     return tr_random_next_max_fast(&s->r, max_exclusive);
 }
@@ -155,14 +173,14 @@ TG_HD static inline int32_t tr_rng_next_max(tg_rng_t *s, int32_t max_exclusive, 
 TG_HD static inline int32_t tr_rng_next_range(tg_rng_t *s, int32_t min_inclusive,
                                               int32_t max_exclusive, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count += ((int64_t)max_exclusive - (int64_t)min_inclusive > INT32_MAX) ? 2u : 1u;
     return tr_random_next_range_fast(&s->r, min_inclusive, max_exclusive);
 }
 
 TG_HD static inline double tr_rng_next_double(tg_rng_t *s, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count++;
     return tr_random_next_double_fast(&s->r);
 }
