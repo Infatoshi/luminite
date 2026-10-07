@@ -663,6 +663,12 @@ TG_HD static int tr_player_kill_me(tg_sim_t *sim, int32_t slot, int hit_directio
 }
 
 /* Defined after the lift (they call lifted helpers). */
+namespace tgl_lava_honey {
+TG_HD static int splash_particles(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+                                  int32_t type, int loops, float dy, int scale_assign,
+                                  float scale_value, int set_alpha, int shimmer,
+                                  uint32_t shimmer_site);
+}
 namespace tgl_player_update_full {
 TG_HD static int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
                                             int falling);
@@ -671,6 +677,36 @@ TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int
 }
 
 #include "arena_player_gen.inc"
+
+/* ---- lava_honey.c splashes ------------------------------------------------ */
+
+namespace tgl_lava_honey {
+
+/* Player.cs:23116 splash loops (lava_honey.c splash_particles). Dust.NewDust
+ * returns the dummy slot 6000 with no Main.rand draw when the dust is off
+ * screen (or the server culls it), and the caller only writes that dummy
+ * (checkpoint tree, presentation). On-screen dust and shimmer colors fail
+ * closed. */
+TG_HD static int splash_particles(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+                                  int32_t type, int loops, float dy, int scale_assign,
+                                  float scale_value, int set_alpha, int shimmer,
+                                  uint32_t shimmer_site)
+{
+    (void)width; (void)height; (void)type; (void)dy; (void)scale_assign; (void)scale_value;
+    (void)set_alpha; (void)shimmer_site;
+    if (loops <= 0)
+        return TR_TICK_OK;
+    if (shimmer)
+        return TG_UNPORTED(sim, 23097);
+    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
+        || sim->world.net_mode == 2)
+        return TR_TICK_OK;
+    if (tg_c_dust_on_screen(sim, x, y)) /* lava_honey.c dust_on_screen */
+        return TG_UNPORTED(sim, 23116);
+    return TR_TICK_OK;
+}
+
+}
 
 /* ---- player_update_full.c pieces that write the checkpoint tree --------- */
 

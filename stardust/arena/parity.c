@@ -605,7 +605,16 @@ int main(int argc, char **argv)
                         goto out;
                     }
                     if (rslim != TG_OK) {
-                        snprintf(line, sizeof(line), "U %d %ld slim-unported site %d\n", i, ticks, slim->err_site);
+                        /* The active NPC types (net ids) help place the site. */
+                        char nt[200];
+                        int q, o = 0;
+                        nt[0] = 0;
+                        for (q = 0; q < slim->npc_count && o < 180; q++)
+                            if (slim->npcs[q].active)
+                                o += snprintf(nt + o, sizeof(nt) - (size_t)o, " %d/%d", slim->npcs[q].type,
+                                              slim->npcs[q].net_id);
+                        snprintf(line, sizeof(line), "U %d %ld slim-unported site %d (npcs%s)\n", i, ticks,
+                                 slim->err_site, nt);
                         goto out;
                     }
                     if (g_slim && te_dead(sim)) {
