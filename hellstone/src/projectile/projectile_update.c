@@ -3429,6 +3429,52 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_player_fishing_bobber_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 508) {
+        /* Projectile.cs 53608-53624. Twenty culled dusts; the shared dummy
+         * slot takes the position/velocity writes. */
+        float nx = proj->old_velocity.x;
+        float ny = proj->old_velocity.y;
+        float len = sqrtf(nx * nx + ny * ny);
+        float px;
+        float py;
+        int k;
+
+        if (len > 0.0f) {
+            /* Vector2.Normalize multiplies by 1 / length. */
+            float inv = 1.0f / len;
+
+            nx *= inv;
+            ny *= inv;
+        }
+        px = proj->position.x + nx * 16.0f;
+        py = proj->position.y + ny * 16.0f;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 81,
+                                 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_mid_center(sim, ds,
+                                            proj->position.x + (float)(proj->width / 2),
+                                            proj->position.y + (float)(proj->height / 2));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->old_velocity.x * 0.4f,
+                                              proj->old_velocity.y * 0.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            px -= nx * 8.0f;
+            py -= ny * 8.0f;
+        }
+    } else if (proj->type == 81 || proj->type == 82 || proj->type == 174) {
+        /* Projectile.cs 53660 (81) and 54745-54749 (82): ten culled dusts;
+         * type 174 has no Kill visual arm. Sound skipped under dedServ. */
+        if (proj->type != 174 && dust_on_screen(sim, proj->position))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Kill type 82 dust Projectile.cs 54747");
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
                && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
@@ -3484,7 +3530,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
-                   && proj->type != 12
+                   && proj->type != 12 && proj->type != 81 && proj->type != 82
+                   && proj->type != 174 && proj->type != 508
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
                    && !tr_projectile_style3_supported_type(proj->type)

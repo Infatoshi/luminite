@@ -1,7 +1,9 @@
 /* Exact port of Projectile.AI_001 for wooden arrow and musket ball.
  * Oracle: Projectile.cs 38211-41241. Census ai_styles.json projectile style=1.
  *
- * Supported types: 1 (wooden arrow), 2 (flaming arrow), 14 (musket ball).
+ * Supported types: 1 (wooden arrow), 2 (flaming arrow), 14 (musket ball),
+ * 81 (hostile wooden arrow, Goblin Archer), 82 (hostile flaming arrow),
+ * 174 (ice spike, Spiked Ice Slime), 508 (javelin, Greek Skeleton).
  * Other AI_001 types fail closed. Type 2 has no extra AI_001 arm; its
  * Update dust is screen-culled. Dust, lighting, and sound are presentation;
  * dedServ plus the Dust.NewDust screen cull skip them before RNG.
@@ -10,10 +12,11 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 81, 82, 174, 508 };
 
 int tr_projectile_style1_supported_type(int32_t type)
 {
@@ -41,6 +44,32 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 38213-39514: type-specific dust/sound/kill. Types 1, 2,
      * and 14 take none of those branches. */
+    if (proj->type == 174) {
+        /* Projectile.cs 39061-39076. Culled dust at oldPosition - v * 3. */
+        if (proj->alpha == 0) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->old_position.x - proj->velocity.x * 3.0f,
+                                     proj->old_position.y - proj->velocity.y * 3.0f,
+                                     proj->width, proj->height, 76, 0.0f, 0.0f,
+                                     50, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->alpha -= 50;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+    } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
+        /* Projectile.cs 39305-39308. Sound is presentation. */
+        proj->ai[1] = 1.0f;
+    }
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
     if (proj->type == 14) {
@@ -61,8 +90,26 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 39911-41068: type-specific homing, dust, scale. Types 1
      * and 14 skip them and fall through to the default gravity arm. */
 
-    /* Projectile.cs 41069-41108. Default arrow gravity. */
-    if (proj->ai[0] >= 15.0f) {
+    /* Projectile.cs 40576 (81), 40583 (174), 41030 (508) and 41069-41108
+     * (default arrow). */
+    if (proj->type == 81) {
+        /* Projectile.cs 40576-40581. */
+        if (proj->ai[0] >= 20.0f) {
+            proj->ai[0] = 20.0f;
+            proj->velocity.y += 0.07f;
+        }
+    } else if (proj->type == 174) {
+        if (proj->ai[0] >= 5.0f) {
+            proj->ai[0] = 5.0f;
+            proj->velocity.y += 0.15f;
+        }
+    } else if (proj->type == 508) {
+        /* Projectile.cs 41030-41034. */
+        if (proj->ai[0] > 60.0f) {
+            proj->velocity.x *= 0.98f;
+            proj->velocity.y += 0.3f;
+        }
+    } else if (proj->ai[0] >= 15.0f) {
         proj->ai[0] = 15.0f;
         if (flag4)
             proj->velocity.y -= 0.1f;
