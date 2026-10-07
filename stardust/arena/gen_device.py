@@ -66,6 +66,8 @@ DEVICE_ROOTS = [
         "tr_item_sets_items_that_allow_repeated_right_click",
         # client use and hold styles (use_style.c)
         "tr_item_sets_is_food", "tr_item_sets_uses_better_melee_item_location",
+        # attack speed (attack_speed.c)
+        "tr_item_sets_bonus_attack_speed_multiplier_bits",
         # banners (loot.c CountKillForBannersAndDropThem)
         "tr_item_sets_kills_to_banner",
         # banner defense (hurt.c banner_defense_mul)
@@ -78,6 +80,9 @@ DEVICE_ROOTS = [
         "tr_proj_sets_turret_feature", "tr_proj_sets_minion_targetting_feature",
         "tr_proj_sets_dismounts_players_on_hit",
     ], "psets_"),
+    ("src/tables/item_defaults.c", ["tr_item_defaults_damage_class_type_id",
+                                    "tr_item_defaults_attack_speed_only_affects_weapon_animation"],
+     "idef_"),
     ("src/tables/texture_sizes.c", ["tr_npc_texture_size", "tr_item_texture_size"], "tex_"),
     ("src/rng/fast_random.c", ["tr_fast_random_init_i32", "tr_fast_random_next_range"], "frnd_"),
     ("src/tables/wall_sets.c", [
@@ -281,6 +286,15 @@ SIM_LIFT = [
      ["tr_tick_tile_collision", "tr_tick_slope_collision", "tr_tick_wet_collision"], []),
     ("src/player/immunity.c", ["tr_tick_player_update_immunity"], []),
     ("src/player/reset_effects.c", ["tr_tick_player_reset_effects"], []),
+    # Player.statDefense / DefenseEffectiveness and attack speed (sim-level
+    # state, sim->player_defense / player_attack_speed).
+    ("src/player/defense.c", ["tr_player_defense_reset", "tr_player_defense_add",
+                              "tr_player_defense_div"], []),
+    ("src/player/attack_speed.c", ["tr_player_attack_speed_reset", "tr_player_attack_speed_add",
+                                   "tr_player_total_attack_speed", "tr_player_inverse_melee_speed",
+                                   "tr_player_total_use_speed_multiplier",
+                                   "tr_player_total_use_time",
+                                   "tr_player_total_animation_time"], []),
     ("src/player/fall.c", ["tr_player_fall"], []),
     ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
      []),
@@ -294,6 +308,7 @@ SIM_LIFT = [
                             "tr_player_wing_movement_p", "tr_player_wing_frame_p",
                             "tr_player_wing_flap_sound_p", "tr_player_wing_hover_fall_p"], []),
     ("src/player/extra_jumps.c", ["tr_player_extra_jump_horizontal_speeds"], []),
+    ("src/player/item_shoot.c", ["tr_player_change_dir"], []),
     ("src/player/dash.c", ["tr_player_dash_movement"], ["apply_damage_to_npc", "collections_array"]),
     ("src/player/water.c", ["tr_player_check_drowning", "tr_player_water_collision"], []),
     ("src/player/lava_honey.c", ["tr_player_lava_honey", "tr_player_honey_collision"],

@@ -156,6 +156,20 @@ TG_HD static int tr_tick_player_quick_mount(tg_sim_t *sim, int32_t slot)
     return TG_UNPORTED(sim, 20633);
 }
 
+/* ExtraJumpLoader.JumpVisuals (extra_jumps.c tr_player_extra_jump_visuals):
+ * only an active extra jump has visuals, and the arena loadout enables
+ * none. */
+TG_HD static int tr_player_extra_jump_visuals(tg_sim_t *sim, tg_player_t *p)
+{
+    int i;
+    for (i = 0; i < (int)(sizeof(p->extra_jumps) / sizeof(p->extra_jumps[0])); i++) {
+        const tr_tick_extra_jump_state_t *st = &p->extra_jumps[i];
+        if (st->enabled && !st->disabled && st->active)
+            return TG_UNPORTED(sim, 134);
+    }
+    return TG_OK;
+}
+
 /* Extra jumps (extra_jumps.c ProcessExtraJumps): no extra jump is ever
  * enabled on the arena loadout (refresh_or_consume_jumps fails closed when
  * one is). */
@@ -327,7 +341,10 @@ TG_HD static int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
             p->mana_regen_delay_bonus += 0.5f;
             p->mana_regen_bonus += 10;
             break;
-        default: /* 86 87 89 157 215 350: no UpdateBuffs arm */
+        case 215: /* Bast Defense Player.cs:8288: defense.c tr_player_defense_add(5) */
+            sim->player_defense[0].positive += 5;
+            break;
+        default: /* 86 87 89 157 350: no UpdateBuffs arm */
             break;
         }
     }
@@ -974,6 +991,33 @@ TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float m
         d->vy *= my;
     }
     return TG_OK;
+}
+
+/* hurt.c tr_player_dust_new on the slim pool. */
+TG_HD static int tr_player_dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
+                                    int32_t type, float speed_x, float speed_y, int32_t alpha,
+                                    float scale, int32_t *out_slot)
+{
+    return tg_dust_new(sim, pos.x, pos.y, width, height, type, speed_x, speed_y, alpha, scale,
+                       out_slot);
+}
+
+/* terraria/player/defense.h (header-only reads of sim->player_defense). */
+TG_HD static inline int32_t tr_player_stat_defense(const tg_sim_t *sim, const tg_player_t *p)
+{
+    float v = ((float)sim->player_defense[0].positive
+               * (1.0f + sim->player_defense[0].additive_bonus)
+               - (float)sim->player_defense[0].negative)
+        * sim->player_defense[0].final_multiplier;
+    int32_t out = (int32_t)nearbyint((double)v);
+    (void)p;
+    return out < 0 ? 0 : out;
+}
+
+TG_HD static inline float tr_player_defense_effectiveness(const tg_sim_t *sim, const tg_player_t *p)
+{
+    (void)p;
+    return sim->player_defense[0].effectiveness;
 }
 
 /* hurt.c dust_new (Dust.NewDust, Player.Hurt's blood and the dodge

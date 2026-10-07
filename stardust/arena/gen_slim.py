@@ -464,6 +464,16 @@ typedef struct tg_sim_s {
     int32_t tgs_scene_valid;
     tg_biome_scene_t tgs_scene;
     tg_client_t client; /* sim->client */
+    /* sim->player_attack_speed / player_defense (tick_sim.h): DamageClassData
+     * attack speed and DefenseStat, schema-skipped player state. */
+    float player_attack_speed[1][10];
+    struct {
+        int32_t positive;
+        int32_t negative;
+        float additive_bonus;
+        float final_multiplier;
+        float effectiveness;
+    } player_defense[1];
     int32_t gore_count; /* live Main.gore slots (arena_combat.h tg_gore_new) */
     int32_t dust_hi; /* 1 + the highest live dust slot */
     tg_dust_t dust[TG_DUST_CAP]; /* Main.dust (arena_dust.h) */
@@ -609,6 +619,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->dust_hi = 0;
     memset(d->dust, 0, sizeof(d->dust));
     d->gore_count = 0; /* parity.c tg_import_dust counts Main.gore */
+    memcpy(d->player_attack_speed, s->player_attack_speed, sizeof(d->player_attack_speed));
+    memcpy(d->player_defense, s->player_defense, sizeof(d->player_defense));
     d->client.on = s->client.on;
     memcpy(&d->client.wind.r, &s->client.wind.u.r, sizeof(d->client.wind.r));
     d->client.wind.draw_count = s->client.wind.draw_count;
@@ -662,6 +674,14 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     TG_CMP_CLIENT(cloud_bg_alpha)
     TG_CMP_CLIENT(partial_world_event_updates)
     TG_CMP_CLIENT(cam_mod_count)
+    if (memcmp(a->player_attack_speed, s->player_attack_speed, sizeof(a->player_attack_speed))) {
+        snprintf(msg, len, "player_attack_speed");
+        return 1;
+    }
+    if (memcmp(a->player_defense, s->player_defense, sizeof(a->player_defense))) {
+        snprintf(msg, len, "player_defense");
+        return 1;
+    }
     if (a->client.cam_mod_count > 0
         && memcmp(&a->client.cam_mod[0], &s->client.cam_mod[0], sizeof(a->client.cam_mod[0]))) {
         snprintf(msg, len, "client.cam_mod");

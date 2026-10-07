@@ -258,5 +258,5 @@ PLAYER += ['cursor_item_icon_push', 'cursor_item_icon_text', 'last_mouse_interfa
 NOCOMPARE += ['player.cursor_item_icon_text']
 # statelog merge of oracle 0087 (client draw statics) and player-full.
 WORLD += ['map_time', 'map_time_max', 'black_fade_in', 'hide_ui', 'npc_saved_angler']
-PLAYER += ['consumed_mana_crystals', 'consumed_life_fruit', 'consumed_life_crystals']
+PLAYER += ['consumed_mana_crystals', 'consumed_life_fruit', 'consumed_life_crystals', 'used_aegis_fruit']
 NPC += ['strength_multiplier']

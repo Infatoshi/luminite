@@ -107,6 +107,7 @@ enum { TR_PROJ_SETS_COUNT = 1022 };
 #endif
 #ifndef TERRARIA_TABLES_ITEM_SETS_H
 enum { TR_ITEM_SETS_COUNT = 5456 };
+enum { TR_ITEM_DEFAULTS_COUNT = 5456 }; /* terraria/tables/item_defaults.h */
 #endif
 
 /* Packed tile record for the device collision fast path:

@@ -2186,40 +2186,25 @@ TG_HD static inline int tg_c_item_check_ported(int32_t type)
     return type == 0 || type == TG_ITEM_COPPER_SHORTSWORD;
 }
 
-/* CombinedHooks.TotalAnimationTime, item_check.c 409. */
-TG_HD static int32_t tg_c_total_animation_time(const tg_item_t *it, float multiplier)
-{
-    int32_t use_time;
-    int32_t use_anim;
-    int32_t multiplied;
-    int32_t relative;
-    float result;
-
-    use_time = it->use_time;
-    use_anim = it->use_animation;
-    if (use_time < 1)
-        use_time = 1;
-    if (use_anim < 1)
-        use_anim = 1;
-    multiplied = use_time;
-    if (multiplied < 1)
-        multiplied = 1;
-    relative = multiplied * use_anim / use_time;
-    if (relative < 1)
-        relative = 1;
-    result = (float)relative / (float)use_anim;
-    use_anim = tr_f32_to_i32((float)it->use_animation * multiplier * result);
-    if (use_anim < 1)
-        use_anim = 1;
-    return use_anim;
+/* attack_speed.c (lifted into arena_player_gen.inc, included after this
+ * file): CombinedHooks use time and animation with the player's attack
+ * speed. */
+namespace tgl_attack_speed {
+TG_HD static float tr_player_total_use_speed_multiplier(tg_sim_t *sim, const tg_player_t *p,
+                                                        const tg_item_t *it);
+TG_HD static int32_t tr_player_total_use_time(tg_sim_t *sim, const tg_player_t *p, float use_time,
+                                              const tg_item_t *it);
+TG_HD static int32_t tr_player_total_animation_time(tg_sim_t *sim, const tg_player_t *p,
+                                                    float use_animation, const tg_item_t *it);
 }
+using tgl_attack_speed::tr_player_total_use_speed_multiplier;
+using tgl_attack_speed::tr_player_total_use_time;
+using tgl_attack_speed::tr_player_total_animation_time;
 
-/* Player.ApplyItemTime, item_check.c 165 / item_shoot.c 424. */
-TG_HD static inline void tg_c_apply_item_time(tg_player_t *p, const tg_item_t *it)
+/* Player.ApplyItemTime, item_check.c 158 / item_shoot.c 424. */
+TG_HD static inline void tg_c_apply_item_time(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it)
 {
-    int32_t frames = it->use_time;
-    if (frames < 1)
-        frames = 1;
+    int32_t frames = tr_player_total_use_time(sim, p, (float)it->use_time, it);
     p->item_time = frames;
     p->item_time_max = frames;
 }
@@ -2262,7 +2247,7 @@ TG_HD static int tg_c_item_check_shoot(tg_sim_t *sim, tg_player_t *p, tg_item_t 
         return TG_UNPORTED(sim, 39320);
     if (knock_back < 0.0f)
         knock_back = 0.0f;
-    tg_c_apply_item_time(p, sitem);
+    tg_c_apply_item_time(sim, p, sitem);
     /* MountedCenter, item_shoot.c 537 (no mount: hitbox 0; stool offset). */
     {
         float hitbox = 0.0f;
@@ -2600,10 +2585,13 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
                 multiplier = p->wall_speed;
             else
                 multiplier = 1.0f;
-            frames = tg_c_total_animation_time(item, multiplier);
+            /* ApplyItemAnimation Player.cs 3109 / 3140 (item_check.c 645). */
+            frames = tr_player_total_animation_time(sim, p, (float)item->use_animation * multiplier,
+                                                    item);
             p->item_animation = frames;
             p->item_animation_max = frames;
-            p->reuse_delay = item->reuse_delay;
+            p->reuse_delay = tr_f32_to_i32((float)item->reuse_delay
+                                           / tr_player_total_use_speed_multiplier(sim, p, item));
         }
     }
     if (!p->control_use_item)

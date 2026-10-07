@@ -713,6 +713,29 @@ int main(int argc, char **argv)
         if (bad)
             return 1;
     }
+    {
+        /* arena_player_full.h tr_tick_player_update_equips is a no-op: the
+         * player's armor, accessory and vanity slots must be empty (they
+         * now add defense and attack speed, equips.c). */
+        const tr_ck_value_t *pl = ck.players.count > 0 ? &ck.players.objects[0] : NULL;
+        int32_t f, k, q;
+        for (f = 0; pl && pl->kind == TR_CK_KIND_OBJECT && f < pl->n; f++) {
+            const tr_ck_value_t *arr = &pl->u.object.fields[f];
+            if (!pl->u.object.names[f] || strcmp(pl->u.object.names[f], "armor") != 0
+                || arr->kind != TR_CK_KIND_ARRAY)
+                continue;
+            for (k = 0; k < arr->n; k++) {
+                const tr_ck_value_t *it = &arr->u.seq.items[k];
+                for (q = 0; it->kind == TR_CK_KIND_OBJECT && q < it->n; q++)
+                    if (it->u.object.names[q] && !strcmp(it->u.object.names[q], "type")
+                        && it->u.object.fields[q].u.i32 != 0) {
+                        fprintf(stderr, "armor[%d] holds item %d; the slim keeps no equips\n", k,
+                                it->u.object.fields[q].u.i32);
+                        return 1;
+                    }
+            }
+        }
+    }
     if (te_setup(sim, &ck) < 0) {
         fprintf(stderr, "setup failed %s\n", sim->err);
         return 1;
