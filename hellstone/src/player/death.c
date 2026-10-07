@@ -1140,9 +1140,10 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
                 sim->world.camera_lerp_time_toggle = 0;
                 sim->world.camera_game_pad_lerp = 0;
             } else {
-                /* Player.cs:31131-31147. Lighting.Clear is presentation;
-                 * instantBGTransitionCounter is unbound. */
+                /* Player.cs:31131-31147. instantBGTransitionCounter is
+                 * unbound. */
                 sim->world.black_fade_in = 255;
+                tr_light_clear(sim);
                 sim->world.screen_last_position = sim->world.screen_position;
                 sim->world.render_now = 1;
                 sim->world.screen_position.x = p->position.x + (float)(p->width / 2)

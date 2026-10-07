@@ -71,13 +71,13 @@ static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
     return TR_TICK_OK;
 }
 
-static int remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p)
+int tr_player_remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int32_t n;
     int rc;
 
     /* Player.RemoveAllGrapplingHooks. Player.cs 27148-27157. */
-    p->black_listed_tile_coords_for_grappling = 0;
+    tr_player_grapple_blacklist_clear(sim, p);
     p->grappling[0] = -1;
     p->grap_count = 0;
     for (n = 0; n < TR_TICK_CS_MAX_PROJECTILES; n++) {
@@ -297,7 +297,7 @@ int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
                 p->velocity.y += 0.01f;
                 p->release_jump = 0;
             }
-            rc = remove_all_grappling_hooks(sim, p);
+            rc = tr_player_remove_all_grappling_hooks(sim, p);
             if (rc != TR_TICK_OK)
                 return rc;
         }
