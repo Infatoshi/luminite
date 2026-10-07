@@ -3822,3 +3822,48 @@ Next: the roughly 130 light calls still dropped (dust types, projectiles,
 NPCs, wings); the 2-day and week runs on 0089; hardmode spawn tables;
 accessories.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 afternoon: arena slim water gaps closed, light map merged
+
+The slim (lane/arena) now covers the water content its parity sweep
+stopped on:
+- **SpawnNPC water chain** (NPC.cs 62516-62729): critters, piranha,
+  jellyfish and goldfish, with NPC defaults for those types. The ocean, the
+  beach Angler, jungle frogs and ducks, and bound-NPC rolls fail closed.
+- **water dust:** Dust.dustWater types 33 and 98-105, with their NewDust
+  and UpdateDust arms (alpha is now kept and compared).
+- **water splashes:** player, projectile and NPC.
+
+statelog is merged, with the light map (oracles 0088/0089). The slim treats
+the light map as presentation. Only dust colour arms that the slim does not
+port read it. Main.atmo is kept from the sky update, because weather reads
+it. QuickGrapple fails closed.
+
+Parity, 12 variants, 128 episodes each: 1,501 of 1,536 episodes clean over
+5.42M ticks, with no divergence and no slim stop. All 35 stops are on the
+real side:
+- 28: the antlion's on-screen dust (NPC.cs 16687);
+- 5: drowning bubbles on screen (Player.cs:19429);
+- 2: hitting a flying fish.
+
+gpu_parity is 2048/2048 identical on both blobs. The slim sim is 59.1 KB
+per env, and bench_env runs 1.74M / 1.70M steps/s at 32k / 65k envs.
+
+Real-tick cost of the light map: real_eval with a random policy, 1 worker,
+48 episodes, under load average about 310. 5,265 / 5,258 ticks/s before the
+merge; 3,697 / 1,856 after. That is roughly 1.4x to 2.8x slower per tick
+(noisy under this load).
+
+PufferLib's 98% end-of-run error rate: the eval keeps the run's `--env`
+overrides (same blob, fence 150). Its live dashboard frames count only the
+episodes finished so far, and in a fresh batch those are the early
+stoppers, mostly errors. The finished eval is recorded in the run's log ini
+(v3b: err_rate 0.054, episode_length 986, score 8.53), matching training
+and the real tick. train.sh now copies those recorded values into
+train.log, and its real_eval and eval_ckpts.sh go through `slot.sh`.
+
+PufferLib 5's only policy is a MinGRU stack (the default v3b already uses,
+256x4). There is no LSTM option, so the second architecture is a 512x4
+MinGRU, to train once the npc-combat fixes clear the real-tick errors.
+<!-- /ai -->
