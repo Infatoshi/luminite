@@ -2640,13 +2640,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     /* UpdatePlacementPreview Player.cs 36201. TileObject.CanPlace onlyCheck
      * is a no-op for tiles without TileObjectData.CustomPlace. */
-    if (p->who_am_i == sim->world.my_player && p->item_animation == 0) {
-        if (item->create_tile >= 0 && item->create_tile != 0
-            && item->create_tile != 4) {
-            /* CustomPlace is false for simple tiles; CanPlace is skipped. */
-            (void)item->create_tile;
-        }
-    }
+    rc = tr_player_update_placement_preview(sim, p, item);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->item_animation == 0 && p->alt_function_use == 2)
         p->alt_function_use = 0;
     /* GolfHelper.IsPlayerHoldingClub GolfHelper.cs:286. gravDir -1 skips use. */

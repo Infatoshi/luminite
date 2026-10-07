@@ -325,9 +325,26 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (p->burned || p->suffocating || (p->tongued && expert_mode(sim))) {
+        /* Player.cs 16398-16412. */
         while (p->life_regen_count <= -600) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED CombatText/KillMe burned Player.cs:16399");
+            p->life_regen_count += 600;
+            p->stat_life -= 5;
+            rc = combat_text_life_regen(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (p->stat_life <= 0 && p->who_am_i == sim->world.my_player) {
+                /* KillMe(PlayerDeathReason.ByOther(7 / 12 / 8), 10.0, 0). */
+                if (p->suffocating)
+                    sim->death_other_reason_plus1 = 8;
+                else if (p->tongued)
+                    sim->death_other_reason_plus1 = 13;
+                else
+                    sim->death_other_reason_plus1 = 9;
+                rc = tr_player_kill_me(sim, p->who_am_i, 0);
+                sim->death_other_reason_plus1 = 0;
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
         }
         return TR_TICK_OK;
     }

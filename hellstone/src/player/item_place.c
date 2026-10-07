@@ -1394,6 +1394,17 @@ static int place_tiles(tr_tick_sim_t *sim, tr_tick_player_t *p)
             || tr_tile_sets_breakable_when_placing((int32_t)tile_type(sim, tx, ty)))
         && p->item_time == 0 && p->item_animation > 0 && p->control_use_item) {
         can_place = 0;
+        if (tr_tile_object_supported(tile_to_create)) {
+            /* TileObjectData.CustomPlace newObjectType branch Player.cs 32876. */
+            int flag = 0;
+            rc = tr_player_place_tile_object(sim, p, item, tile_to_create,
+                                             item->place_style, &flag);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (flag)
+                return apply_item_time_mul(p, item, p->tile_speed);
+            return TR_TICK_OK;
+        }
         custom = custom_place(tile_to_create);
         if (custom < 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

@@ -118,6 +118,14 @@ float tr_mount_run_speed(const tr_tick_player_t *p, int *ok);
 float tr_mount_dash_speed(const tr_tick_player_t *p);
 float tr_mount_acceleration(const tr_tick_player_t *p);
 int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
+/* Multi-tile object placement (TileObject). src/player/tile_object.c. */
+int tr_tile_object_supported(int32_t type);
+int tr_player_object_preview_reset(tr_tick_sim_t *sim);
+int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *it);
+int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *it, int32_t tile_to_create,
+                                int32_t style, int *flag_out);
 /* Client use style (oracle strip 0083). src/player/use_style.c. */
 int tr_item_get_draw_hitbox(tr_tick_sim_t *sim, int32_t type, int32_t *w, int32_t *h);
 int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
