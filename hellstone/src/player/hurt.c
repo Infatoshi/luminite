@@ -1931,7 +1931,10 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
             dodgeable = is_damage_dodgeable(sim, n);
 
             if (flag) {
+                /* PlayerDeathReason.ByNPC Player.cs:25300. */
+                sim->death_npc_plus1 = (int32_t)(n - sim->npcs) + 1;
                 rc = tr_player_hurt(sim, p, num4, hit_dir, special, dodgeable, &hurt);
+                sim->death_npc_plus1 = 0;
                 s_hurt_incoming_mul = 1.0f;
                 s_hurt_npc = NULL;
                 if (rc != TR_TICK_OK)
