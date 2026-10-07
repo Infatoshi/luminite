@@ -1901,6 +1901,422 @@ static int borders_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int player_male(const tr_tick_player_t *p)
+{
+    /* Player.Male Player.cs 2332: PlayerVariantID.Sets.Male (PlayerVariantID.cs 15). */
+    int32_t v = p->skin_variant;
+    return v == 0 || v == 1 || v == 2 || v == 3 || v == 8 || v == 10;
+}
+
+static int32_t set_match(const tr_tick_player_t *p, int32_t slot, int *something_special)
+{
+    /* Player.SetMatch Player.cs 30700-30895; ItemLoader.SetMatch is a no-op. */
+    int male = player_male(p);
+    int32_t num = slot == 1 ? p->body : slot == 2 ? p->legs : p->head;
+    int32_t r = -1;
+    int flag = 1;
+
+    if (slot == 0 && num == 201)
+        r = male ? 201 : 202;
+    if (slot == 1) {
+        switch (num) {
+        case 15: r = 88; break;
+        case 36: r = 89; break;
+        case 41: r = 97; break;
+        case 42: r = 90; break;
+        case 58: r = 91; break;
+        case 59: r = 92; break;
+        case 60: r = 93; break;
+        case 61: r = 94; break;
+        case 62: r = 95; break;
+        case 63: r = 96; break;
+        case 77: r = 121; break;
+        case 165: r = male ? 118 : 99; break;
+        case 166: flag = 0; r = male ? 119 : 100; break;
+        case 167: r = male ? 101 : 102; break;
+        case 180: r = 115; break;
+        case 181: r = 116; break;
+        case 183: r = male ? 136 : 123; break;
+        case 191: r = 131; break;
+        case 93: r = 165; break;
+        case 90: r = 166; break;
+        case 88: r = 168; break;
+        case 81: if (p->legs == 0) r = 169; break;
+        case 213: r = 187; break;
+        case 215: r = 189; break;
+        case 219: r = 196; break;
+        case 221: r = 199; break;
+        case 223: r = 204; break;
+        case 231: r = 214; break;
+        case 232: r = 215; break;
+        case 233: r = 216; break;
+        case 241: r = 229; break;
+        default: break;
+        }
+        if (r != -1)
+            *something_special = flag;
+    }
+    if (slot == 2) {
+        switch (num) {
+        case 83: if (male) r = 117; break;
+        case 84: if (male) r = 120; break;
+        case 132: if (male) r = 135; break;
+        case 57: if (male) r = 137; break;
+        case 180: if (!male) r = 179; break;
+        case 184: if (!male) r = 183; break;
+        case 146: r = male ? 146 : 147; break;
+        case 154: r = male ? 155 : 154; break;
+        case 158: if (male) r = 157; break;
+        case 191: if (!male) r = 192; break;
+        case 193: if (!male) r = 194; break;
+        case 197: if (!male) r = 198; break;
+        case 203: if (!male) r = 202; break;
+        case 208: if (!male) r = 207; break;
+        case 219: if (!male) r = 220; break;
+        case 232: if (!male) r = 233; break;
+        default: break;
+        }
+    }
+    return r;
+}
+
+static int32_t body_included_cape_back(int32_t body, int male)
+{
+    /* ArmorIDs.Body.Sets.IncludedCapeBack(Female) ArmorIDs.cs 381, 389. */
+    switch (body) {
+    case 207: return 13;
+    case 206: return 12;
+    case 205: return 11;
+    case 185: return 17;
+    case 96: return 18;
+    case 94: return 19;
+    case 80: return 21;
+    case 217: return male ? 22 : 23;
+    case 24: return 29;
+    case 238: return 32;
+    default: return -1;
+    }
+}
+
+static int back_in_backpack_layer(int32_t b)
+{
+    /* ArmorIDs.Back.Sets.DrawInBackpackLayer ArmorIDs.cs 969. */
+    return b == 7 || b == 8 || b == 9 || b == 10 || b == 15 || b == 16 || b == 32 || b == 33;
+}
+
+static int back_in_tail_layer(int32_t b)
+{
+    /* ArmorIDs.Back.Sets.DrawInTailLayer ArmorIDs.cs 975. */
+    return b == 18 || b == 19 || b == 21 || b == 25 || b == 26 || b == 27 || b == 28;
+}
+
+static void put_back_equip(tr_tick_player_t *p, int32_t b, int sitting_check)
+{
+    if (back_in_backpack_layer(b)) {
+        p->backpack = b;
+        p->c_backpack = p->c_body;
+    } else if (back_in_tail_layer(b)) {
+        p->tail = b;
+        p->c_tail = p->c_body;
+    } else if (sitting_check ? !p->sitting.is_sitting : p->back == -1) {
+        p->back = b;
+        p->c_back = p->c_body;
+    }
+}
+
+static int player_frame_armor(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* PlayerFrame Player.cs 29555-29651: SetMatch, body-hidden equips,
+     * included capes. */
+    int something_special = 0;
+    int wears_robe = 0;
+    int32_t num;
+
+    (void)sim;
+    num = set_match(p, 1, &wears_robe);
+    p->wears_robe = (uint8_t)wears_robe;
+    if (num != -1)
+        p->legs = num;
+    num = set_match(p, 2, &something_special);
+    if (num != -1)
+        p->legs = num;
+    num = set_match(p, 0, &something_special);
+    if (num != -1)
+        p->head = num;
+    if (p->body == 93) {
+        p->shield = 0;
+        p->handoff = 0;
+    }
+    /* DisableHandOnAndOffAccDraw ArmorIDs.cs 440 (83); DisableBeltAccDraw
+     * 446 (83, 82); Waist IsABelt 1113 (5, 10, 12). */
+    if (p->body == 83) {
+        p->handon = 0;
+        p->handoff = 0;
+    }
+    if ((p->body == 83 || p->body == 82) && (p->waist == 5 || p->waist == 10 || p->waist == 12))
+        p->waist = 0;
+    if (!p->dead && p->body >= 0) {
+        int32_t b = body_included_cape_back(p->body, player_male(p));
+        if (b != -1)
+            put_back_equip(p, b, 0);
+        /* IncludedCapeFront ArmorIDs.cs 396. */
+        if (p->body == 184 && p->front == -1) {
+            p->front = 6;
+            p->c_front = p->c_body;
+        }
+        /* IncludeCapeFrontAndBack ArmorIDs.cs 407: 85 (20, 7), 235 (30, 9),
+         * 236 (31, 10). */
+        if ((p->body == 85 || p->body == 235 || p->body == 236) && p->back == -1
+            && p->front == -1) {
+            int32_t fc = p->body == 85 ? 7 : p->body == 235 ? 9 : 10;
+            int32_t bc = p->body == 85 ? 20 : p->body == 235 ? 30 : 31;
+            p->front = fc;
+            p->c_front = p->c_body;
+            put_back_equip(p, bc, 1);
+        }
+    }
+    if (p->legs == 67 || p->legs == 140)
+        p->shoe = 0;
+    return TR_TICK_OK;
+}
+
+static int set_armor_effect_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.SetArmorEffectVisuals Player.cs 30553-30690, armor arms (the
+     * mount and dash arms are in PlayerFrame) plus socialGhost 29682. */
+    int32_t h = p->head, b = p->body, l = p->legs;
+
+    if ((h == 101 || h == 156) && b == 66 && l == 55)
+        p->social_ghost = 1;
+    if ((h == 111 && b == 73 && l == 62) || (h == 134 && b == 95 && l == 79)) {
+        p->armor_effect_draw_shadow_subtle = 1;
+        p->armor_effect_draw_outlines = 1;
+    }
+    if ((h == 107 && b == 69 && l == 58) || (h == 108 && b == 70 && l == 59)
+        || (h == 109 && b == 71 && l == 60) || (h == 110 && b == 72 && l == 61)) {
+        p->armor_effect_draw_shadow_subtle = 1;
+        p->armor_effect_draw_shadow = 1;
+    }
+    if (h == 193 && b == 194 && l == 134) {
+        p->armor_effect_draw_shadow_subtle = 1;
+        p->armor_effect_draw_shadow_lokis = 1;
+        p->armor_effect_draw_outlines = 1;
+    }
+    if (b == 67 && l == 56 && h >= 103 && h <= 105)
+        p->armor_effect_draw_shadow = 1;
+    if ((h == 78 || h == 79 || h == 80) && b == 51 && l == 47)
+        p->armor_effect_draw_shadow_subtle = 1;
+    if (h == 200 && b == 198 && l == 142) {
+        p->armor_effect_draw_shadow_lokis = 1;
+        p->armor_effect_draw_outlines_forbidden = 1;
+    }
+    if (h == 171 && b == 177 && l == 112) {
+        p->armor_effect_draw_shadow = 1;
+        p->armor_effect_draw_outlines = 1;
+    }
+    if (h == 169 && b == 175 && l == 110)
+        p->armor_effect_draw_shadow = 1;
+    if (h == 170 && b == 176 && l == 111) {
+        p->armor_effect_draw_shadow_lokis = 1;
+        p->armor_effect_draw_outlines = 1;
+    }
+    if (b == 209 && l == 159)
+        p->armor_effect_draw_shadow = 1;
+    if ((h == 5 && b == 5 && l == 5) || (h == 74 && b == 48 && l == 44)
+        || (h == 76 && b == 49 && l == 45) || (h == 7 && b == 7 && l == 7)
+        || (h == 22 && b == 14 && l == 14))
+        p->armor_effect_draw_shadow = 1;
+    if (h == 4 && b == 27 && l == 26)
+        return fail_line(sim, "SetArmorEffectVisuals dye[0..2] Player.cs:30658");
+    if (h == 189 && b == 190 && l == 130)
+        p->armor_effect_draw_outlines = 1;
+    if (b == 17 && l == 16 && (h == 29 || h == 30 || h == 31))
+        p->armor_effect_draw_shadow = 1;
+    if (b == 19 && l == 18 && (h == 35 || h == 36 || h == 37))
+        p->armor_effect_draw_outlines = 1;
+    if ((b == 24 || b == 229) && (l == 23 || l == 212)
+        && (h == 43 || h == 41 || h == 42 || (h >= 254 && h <= 258))) {
+        p->armor_effect_draw_outlines = 1;
+        p->armor_effect_draw_shadow = 1;
+    }
+    if (b == 36 && h == 56)
+        p->armor_effect_draw_outlines = 1;
+    if (h == 267)
+        p->yoraiz0r_darkness = 1;
+    return TR_TICK_OK;
+}
+
+static void apply_armor_sound_and_dust_changes(tr_tick_player_t *p)
+{
+    /* Player.ApplyArmorSoundAndDustChanges: equipped (or vanity) slots,
+     * werewolf override. */
+    int32_t h = p->armor_head_slot[0], b = p->armor_body_slot[1], l = p->armor_leg_slot[2];
+
+    if (p->armor_head_slot[10] >= 0)
+        h = p->armor_head_slot[10];
+    if (p->armor_body_slot[11] >= 0)
+        b = p->armor_body_slot[11];
+    if (p->armor_leg_slot[12] >= 0)
+        l = p->armor_leg_slot[12];
+    if ((p->were_wolf || p->force_werewolf) && !p->hide_wolf) {
+        l = 20;
+        b = 21;
+        h = 38;
+    }
+    if ((h == 75 || h == 7) && b == 7 && l == 7)
+        p->bone_armor = 1;
+    if (b == 27 && h == 46 && l == 26)
+        p->frost_armor = 1;
+}
+
+static int head_uses_alt_face_head_draw(int32_t h)
+{
+    /* ArmorIDs.Head.Sets.UseAltFaceHeadDraw ArmorIDs.cs 42. */
+    static const int16_t k[] = {3, 4, 6, 7, 9, 17, 22, 27, 28, 31, 32, 37, 38, 39, 40, 42,
+        43, 45, 46, 47, 48, 49, 50, 57, 58, 61, 66, 69, 70, 72, 74, 75, 76, 77, 78, 82, 83,
+        86, 89, 93, 98, 101, 103, 104, 105, 107, 108, 109, 110, 111, 115, 118, 120, 122, 123,
+        124, 127, 128, 129, 131, 132, 134, 135, 136, 137, 142, 146, 147, 148, 149, 150, 151,
+        152, 153, 154, 155, 156, 157, 162, 164, 165, 168, 169, 170, 171, 172, 173, 174, 175,
+        176, 177, 178, 179, 185, 186, 187, 188, 189, 192, 193, 194, 200, 201, 202, 204, 207,
+        208, 209, 210, 211, 213, 214, 230, 236, 237, 239, 240, 241, 251, 254, 255, 258, 260,
+        266, 268, 269, 270, 271, 261, 8, 12, 30, 35, 36, 73, 79, 80, 84, 85, 87, 88, 90, 91,
+        102, 112, 141, 160, 180, 196, 205, 257, 256};
+    size_t i;
+    for (i = 0; i < sizeof(k) / sizeof(k[0]); i++)
+        if (k[i] == h)
+            return 1;
+    return 0;
+}
+
+static int armor_set_dye(tr_tick_sim_t *sim)
+{
+    /* Player.ArmorSetDye Player.cs 8056: Next(3) picks the shader; the
+     * shader itself is presentation. */
+    (void)tr_rng_next_max(&sim->main_rand, 3, 8058u);
+    return TR_TICK_OK;
+}
+
+static int armor_trail_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                            int32_t alpha, float scale, int32_t *slot)
+{
+    /* Dust.NewDust(position - velocity * 2 (Y also - 2), width, height, ...). */
+    *slot = 6000;
+    return tr_npc_dust_new(sim, p->position.x - p->velocity.x * 2.0f,
+                           p->position.y - 2.0f - p->velocity.y * 2.0f, p->width, p->height,
+                           type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, slot);
+}
+
+static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* PlayerFrame armor set dust Player.cs 29762-29875. */
+    int32_t h = p->head, b = p->body, l = p->legs;
+    float speed = fabsf(p->velocity.x) + fabsf(p->velocity.y);
+    int32_t slot;
+    int32_t i;
+    int rc;
+
+    if (((b == 68 && l == 57 && h == 106) || (b == 74 && l == 63 && h == 106))
+        && tr_rng_next_max(&sim->main_rand, 10, 29763u) == 0) {
+        slot = 6000;
+        rc = tr_npc_dust_new(sim, p->position.x - p->velocity.x * 2.0f,
+                             p->position.y - 2.0f - p->velocity.y * 2.0f, p->width, p->height,
+                             43, 0.0f, 0.0f, 100, 255, 0, 255, 255, 0.3f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f);
+        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 2.0f, 2.0f);
+        armor_set_dye(sim);
+    }
+    /* wings 27 Lighting.AddLight (29771) is the light map's. */
+    if ((h == 5 && b == 5 && l == 5) || (h == 76 && b == 49 && l == 45)
+        || (h == 74 && b == 48 && l == 44))
+        p->social_shadow_rocket_boots = 1;
+    if (((h == 5 && b == 5 && l == 5) || (h == 74 && b == 48 && l == 44))
+        && tr_rng_next_max(&sim->main_rand, 10, 29779u) == 0) {
+        slot = 6000;
+        rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 14, 0.0f,
+                             0.0f, 200, 0, 0, 0, 0, 1.2f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        armor_set_dye(sim);
+    }
+    if (h == 57 && b == 37 && l == 35) {
+        int32_t max_value = speed > 1.0f ? 2 : 10;
+        if (tr_rng_next_max(&sim->main_rand, max_value, 29800u) == 0) {
+            slot = 6000;
+            rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 115,
+                                 0.0f, 0.0f, 140, 0, 0, 0, 0, 0.75f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.5f);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+            (void)tr_npc_dust_add_velocity(sim, slot, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            armor_set_dye(sim);
+        }
+    }
+    if (((h == 6 && b == 6 && l == 6) || (h == 9 && b == 9 && l == 9)) && speed > 1.0f
+        && !p->rocket_frame) {
+        for (i = 0; i < 2; i++) {
+            rc = armor_trail_dust(sim, p, 6, 100, 2.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+            (void)tr_npc_dust_add_velocity(sim, slot, -(p->velocity.x * 0.5f),
+                                           -(p->velocity.y * 0.5f));
+            armor_set_dye(sim);
+        }
+    }
+    if (h == 8 && b == 8 && l == 8 && speed > 1.0f) {
+        rc = armor_trail_dust(sim, p, 40, 50, 1.4f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        (void)tr_npc_dust_set_vec2(sim, slot, "velocity", p->velocity.x * 0.25f,
+                                   p->velocity.y * 0.25f);
+        armor_set_dye(sim);
+    }
+    if (b == 18 && l == 17 && (h == 32 || h == 33 || h == 34)
+        && tr_rng_next_max(&sim->main_rand, 10, 29844u) == 0) {
+        rc = armor_trail_dust(sim, p, 43, 100, 0.3f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.0f, 0.0f);
+        armor_set_dye(sim);
+    }
+    if ((b == 24 || b == 229) && (l == 23 || l == 212)
+        && (h == 43 || h == 41 || h == 42 || (h >= 254 && h <= 258)) && p->velocity.x != 0.0f
+        && p->velocity.y != 0.0f && tr_rng_next_max(&sim->main_rand, 10, 29851u) == 0) {
+        rc = armor_trail_dust(sim, p, 43, 100, 0.3f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 0.8f);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.0f, 0.0f);
+        armor_set_dye(sim);
+    }
+    if (b == 36 && h == 56 && p->velocity.x != 0.0f && p->velocity.y == 0.0f) {
+        for (i = 0; i < 2; i++) {
+            slot = 6000;
+            rc = tr_npc_dust_new(sim, p->position.x,
+                                 p->position.y + (float)(p->grav_dir == 1.0f ? p->height - 2 : -4),
+                                 p->width, 6, 106, 0.0f, 0.0f, 100, 0, 0, 0, 0, 0.1f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.0f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.2f, 0.2f);
+            armor_set_dye(sim);
+        }
+    }
+    if (b == 27 && h == 46 && l == 26 && p->velocity.x != 0.0f && p->velocity.y == 0.0f
+        && p->misc_counter % 2 == 0)
+        return fail_line(sim, "PlayerFrame frost armor dust Player.cs:29864");
+    return TR_TICK_OK;
+}
+
 static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.PlayerFrame Player.cs:29529. Vanity/armor sets fail closed. */
@@ -1931,12 +2347,11 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
             return rc;
     }
     p->wears_robe = 0;
-    if (p->head > 0 || p->body > 0 || p->legs > 0)
-        return fail_line(sim, "PlayerFrame armor SetMatch/visuals Player.cs:29548");
+    rc = player_frame_armor(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->were_wolf || p->force_werewolf || p->merman || p->force_merman)
         return fail_line(sim, "PlayerFrame werewolf/merman Player.cs:29634");
-    if (p->legs == 67 || p->legs == 140)
-        p->shoe = 0;
     p->social_shadow_rocket_boots = 0;
     p->social_ignore_light = 0;
     p->social_ghost = 0;
@@ -1976,6 +2391,9 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->armor_effect_draw_shadow_eoc_shield = 1;
         else if (p->dash_delay < 0)
             p->armor_effect_draw_shadow = 1;
+        rc = set_armor_effect_visuals(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (p->stoned || p->stealth != 1.0f) {
             p->armor_effect_draw_outlines = 0;
             p->armor_effect_draw_shadow = 0;
@@ -1988,10 +2406,39 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         tr_ck_value_t *ic = ck_field(hs, "IntendedCooldown");
         if (ic && ic->kind == TR_CK_KIND_I32)
             ic->u.i32 = 9;
+        /* Player.cs 29699-29713. */
+        if (p->head == 99 && p->body == 65 && p->legs == 54)
+            p->turtle_armor = 1;
+        if (p->head == 162 && p->body == 170 && p->legs == 105)
+            p->spider_armor = 1;
+        apply_armor_sound_and_dust_changes(p);
+        if (p->legs == 140 && ic && ic->kind == TR_CK_KIND_I32)
+            ic->u.i32 = 6;
+    }
+    /* Player.cs 29722-29734: face equips over a helmet (ArmorIDs.cs 42,
+     * 1251, 1257, 1277). */
+    if (p->head > 0 && p->face > 0) {
+        if (p->face == 2 || p->face == 3 || p->face == 4 || p->face == 19) {
+            p->head = -1;
+            p->face_head = -1;
+        } else if (p->face != 5) {
+            p->face = -1;
+        }
+    }
+    if (p->head > 0 && p->face_head > 0 && head_uses_alt_face_head_draw(p->head)) {
+        int32_t b3 = p->face_head == 12 ? 17 : p->face_head == 10 ? 15
+            : p->face_head == 13 ? 18 : p->face_head == 11 ? 16 : -1;
+        if (b3 > 0)
+            p->face_head = b3;
     }
     if (p->webbed || p->frozen || p->stoned
         || (sim->world.game_paused && !sim->world.game_menu))
         return TR_TICK_OK;
+    if (!p->is_display_doll_or_inanimate) {
+        rc = player_frame_armor_dust(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     p->drawing_football = 0;
     if (p->has_football)
         return fail_line(sim, "ShouldDrawFootball Player.cs:29866");
