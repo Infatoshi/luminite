@@ -919,7 +919,15 @@ int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                         "unimplemented HitTiles KillTile type=%d Projectile.cs 55113",
                                         (int)t);
             }
-            /* WorldGen.KillTile fail+effectOnly: dust only. */
+            /* WorldGen.KillTile(i, j, fail: true, effectOnly: true)
+             * Collision.cs 2130: breakability check and the dust loop,
+             * whose type tables draw genRand even when NewDust culls. */
+            {
+                int krc = tr_tick_kill_tile_effect_only(sim, i, j);
+                if (krc != TR_TICK_OK)
+                    return krc;
+                w = &sim->ck->world;
+            }
         }
     }
     return TR_TICK_OK;

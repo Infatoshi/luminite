@@ -3439,6 +3439,88 @@ static int check_sign(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type
     return TR_WG_OK;
 }
 
+/* WorldGen.AnchorValid (WorldGen.cs 36843) for AnchorType.SolidTile only;
+ * an out-of-world GetTileSafely is an empty tile. */
+static int anchor_valid_solid(const tr_world_t *w, int32_t x, int32_t y)
+{
+    size_t id;
+    int32_t t;
+
+    if (!in_array(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    if (!nactive_at(w, id))
+        return 0;
+    t = (int32_t)w->tile_type[id];
+    return tr_worldgen_tbl_solid(t) && !tr_worldgen_tbl_solid_top(t)
+        && !tr_tile_sets_main_tile_no_attach(t) && !half_at(w, id) && slope_at(w, id) == 0;
+}
+
+/* WorldGen.CheckTallGate WorldGen.cs 36690-36744 (tiles 388/389: 1x5,
+ * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs
+ * 2101-2140). CheckTileAnchors mode 2 SolidTile (WorldGen.cs 36803). */
+static int check_tall_gate(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    static const int32_t k_heights[5] = { 18, 16, 16, 16, 18 };
+    const int32_t full_h = 94, full_w = 18, height = 5;
+    tr_world_t *w = sim->world;
+    int32_t px, py, num, i, j, num2, k, l;
+    int flag = 0;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    px = (int32_t)w->state[tr_tile_id(w, x, y)].frame_x / 18;
+    py = (int32_t)w->state[tr_tile_id(w, x, y)].frame_y / full_h;
+    num = (int32_t)w->state[tr_tile_id(w, x, y)].frame_y % full_h;
+    for (i = 0; i < height && num - k_heights[i] >= 0; i++)
+        num -= k_heights[i];
+    y -= i;
+    num2 = py * full_h;
+    for (j = 0; j < height; j++) {
+        size_t id;
+        if (!in_array(w, x, y + j)) {
+            flag = 1;
+            break;
+        }
+        id = tr_tile_id(w, x, y + j);
+        if ((int32_t)w->state[id].frame_x != px * full_w
+            || (int32_t)w->state[id].frame_y != num2) {
+            flag = 1;
+            break;
+        }
+        num2 += k_heights[j] + 2;
+    }
+    if (!flag && anchor_valid_solid(w, x, y - 1) && anchor_valid_solid(w, x, y + height))
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (k = x; k < x + 1; k++) {
+        for (l = y; l < y + height; l++) {
+            if (!in_array(w, k, l))
+                continue;
+            rc = tr_worldgen_kill_tile(sim, k, l);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
+    if (!sim->gen) {
+        rc = tr_worldgen_new_item_stack(sim, x * 16, y * 16, 16, height * 16, 3240, 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    for (k = x - 1; k < x + 2; k++) {
+        for (l = y - 1; l < y + height + 1; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
+    (void)type;
+    return restore_destroy_object(sim, TR_WG_OK);
+}
+
 /* WorldGen.cs 29871-29930 CheckWallMultitile (paintings 240, 241, 242, 245, 246, 440) */
 static int check_wall_multitile(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height)
@@ -7991,6 +8073,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 83:
         case 84:
             return check_alch(sim, i, j);
+        case 388:
+        case 389:
+            return check_tall_gate(sim, i, j, num);
         case 518:
             return tr_worldgen_check_lily_pad(sim, i, j);
         case 519:

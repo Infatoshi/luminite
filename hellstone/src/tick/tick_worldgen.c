@@ -1233,7 +1233,22 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effect_only);
+
 int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return kill_tile_fail_ex(sim, x, y, 0);
+}
+
+/* WorldGen.KillTile(fail: true, effectOnly: true): CheckTileBreakability,
+ * the 470/475 survive test, the dust loop, then return (WorldGen.cs
+ * 46207-46385). Collision.HitTiles (Collision.cs 2100-2136). */
+int tr_tick_kill_tile_effect_only(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return kill_tile_fail_ex(sim, x, y, 1);
+}
+
+static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effect_only)
 {
     int rc;
     int attached_here = 0;
@@ -1279,7 +1294,14 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
     }
     type = (int32_t)wu_type(w, x, y);
-    if (type == 404) {
+    if (effect_only && (type == 470 || type == 475)) {
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED KillTile effectOnly 470/475 survive test WorldGen.cs:46373");
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    if (type == 404 && !effect_only) {
         /* AttemptFossilShattering WorldGen.cs 46171. */
         rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                               "UNIMPLEMENTED KillTile fail AttemptFossilShattering WorldGen.cs:46386");
@@ -1309,6 +1331,12 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
                 tr_tick_wg_detach(sim);
             return map_rc(sim, drc, 46380, "KillTile_MakeTileDust", x, y);
         }
+    }
+    if (effect_only) {
+        /* WorldGen.cs 46382-46383. */
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
     }
     if (tr_tile_sets_is_shakeable(type)) {
         rc = shake_tree_or_unimp(sim, x, y);
