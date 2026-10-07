@@ -63,7 +63,7 @@ static int visual_uses_rand(int32_t type)
         || type == 548 || type == 575 || type == 549 || type == 58
         || type == 1734 || type == 1867 || type == 184 || type == 1735
         || type == 1868 || type == 4143 || type == 522 || type == 1332
-        || type == 501 || type == 75)
+        || type == 501)
         return 1;
     if (tr_item_sets_boss_bag(type))
         return 1;
@@ -350,6 +350,69 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         it->type = 0;
         it->stack = 0;
     }
+    return TR_TICK_OK;
+}
+
+/* Item.UpdateItem_VisualEffects type 75 (Fallen Star). Item.cs 50373-50381.
+ * Lighting is presentation. Every 12 ticks NewDustPerfect: three
+ * Main.rand.NextFloat draws, then Dust.NewDust, which culls off-screen
+ * (Dust.cs 161-165) and leaves the writes on Main.dust[6000]. */
+static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    float nf, ang, ex, ey, k, px, py, vy;
+    int32_t pad, rx, ry, rw, rh, dx, dy;
+    tr_ck_value_t *slot;
+    tr_ck_value_t *f;
+
+    if (it->time_since_item_spawned % 12 != 0)
+        return TR_TICK_OK;
+    nf = (float)tr_rng_next_double(&sim->main_rand, 50376u);
+    ang = 0.0f + 6.28318548f * nf; /* NextVector2Unit, Utils.cs 762 */
+    ex = (float)cos((double)ang) * (float)it->width;
+    ey = (float)sin((double)ang) * ((float)it->height * 0.6f);
+    k = 0.3f + (float)tr_rng_next_double(&sim->main_rand, 50376u) * 0.5f;
+    px = it->position.x + (float)(it->width / 2) + 0.0f + ex * k;
+    py = it->position.y + (float)(it->height / 2) + (float)it->height * 0.2f + ey * k;
+    vy = (0.0f - (float)tr_rng_next_double(&sim->main_rand, 50376u)) * 0.3f - 1.5f;
+    if (!sim->world.game_menu && !sim->world.game_paused && !sim->world.world_gen_gen
+        && sim->world.net_mode != 2) {
+        pad = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
+        rx = tr_f32_to_i32(sim->world.screen_position.x - (float)pad);
+        ry = tr_f32_to_i32(sim->world.screen_position.y - (float)pad);
+        rw = sim->world.screen_width + pad * 2;
+        rh = sim->world.screen_height + pad * 2;
+        dx = tr_f32_to_i32(px);
+        dy = tr_f32_to_i32(py);
+        if (dx < rx + rw && rx < dx + 10 && dy < ry + rh && ry < dy + 10)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Fallen Star dust on screen Item.cs:50376");
+    }
+    slot = dust_dummy(sim);
+    if (!slot)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust[6000] missing Item.cs 50376");
+    f = ck_obj_field(slot, "position");
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x = px;
+        f->u.vec2.y = py;
+    }
+    f = ck_obj_field(slot, "velocity");
+    if (f && f->kind == TR_CK_KIND_VEC2) {
+        f->u.vec2.x = 0.0f;
+        f->u.vec2.y = vy;
+    }
+    f = ck_obj_field(slot, "scale");
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = 0.5f;
+    f = ck_obj_field(slot, "fadeIn");
+    if (f && f->kind == TR_CK_KIND_F32)
+        f->u.f32 = 1.1f;
+    f = ck_obj_field(slot, "noGravity");
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = 1u;
+    f = ck_obj_field(slot, "noLight");
+    if (f && f->kind == TR_CK_KIND_BOOL)
+        f->b = 1u;
     return TR_TICK_OK;
 }
 
@@ -1586,6 +1649,11 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
     if (visual_uses_rand(it->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
+    }
+    if (it->type == 75) {
+        rc = fallen_star_visual(sim, it);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     /* Item.cs 50370 type 183 calls Lighting.AddLight. Presentation; no rand.
      * LuminiteTickTape.BootAndFreeze now calls Lighting.Initialize the same

@@ -11,6 +11,7 @@
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
+#include "terraria/world/door.h"
 
 #include <math.h>
 #include <string.h>
@@ -998,8 +999,26 @@ static int state_walk(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c
 
     if (npc->close_door) {
         float tx = (npc->position.x + (float)(npc->width / 2)) / 16.0f;
-        if (tx > (float)(npc->door_x + 2) || tx < (float)(npc->door_x - 2))
-            return fail_line(sim, "close door", 40597);
+        if (tx > (float)(npc->door_x + 2) || tx < (float)(npc->door_x - 2)) {
+            /* NPC.cs 40597-40626. TileLoader.CloseDoorID >= 0 only for
+             * vanilla open doors (type 11). */
+            uint16_t dt = tile_type_at(w, npc->door_x, npc->door_y);
+            float ty = (npc->position.y + (float)(npc->height / 2)) / 16.0f;
+            if (dt == 11) {
+                int closed = 0;
+                rc = tr_world_close_door(sim, npc->door_x, npc->door_y, 0, &closed);
+                if (rc != TR_TICK_OK) return rc;
+                if (closed)
+                    npc->close_door = 0;
+                if (tx > (float)(npc->door_x + 4) || tx < (float)(npc->door_x - 4)
+                    || ty > (float)(npc->door_y + 4) || ty < (float)(npc->door_y - 4))
+                    npc->close_door = 0;
+            } else if (dt == 389) {
+                return fail_line(sim, "ShiftTallGate close", 40613);
+            } else {
+                npc->close_door = 0;
+            }
+        }
     }
 
     num17 = 1.0f;
@@ -1137,7 +1156,29 @@ static int state_walk(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const ai7_ctx_t *c
         if ((npc->town_npc || tr_npc_sets_allow_door_interaction(type))
             && tile_nactive(w, num20, num21 - 2) && (t5 == 10 || t5 == 388)
             && (tr_rng_next_max(&sim->main_rand, 10, 40777u) == 0 || c->flag)) {
-            return fail_line(sim, "open door", 40778);
+            /* NPC.cs 40778-40810. */
+            if (sim->world.net_mode != 1) {
+                int opened = 0;
+                rc = tr_world_open_door(sim, num20, num21 - 2, npc->direction, &opened);
+                if (rc != TR_TICK_OK) return rc;
+                if (!opened) {
+                    rc = tr_world_open_door(sim, num20, num21 - 2, -npc->direction, &opened);
+                    if (rc != TR_TICK_OK) return rc;
+                }
+                if (opened) {
+                    npc->close_door = 1;
+                    npc->door_x = num20;
+                    npc->door_y = num21 - 2;
+                    npc->net_update = 1;
+                    npc->ai[1] += 80.0f;
+                } else if (t5 == 388) {
+                    return fail_line(sim, "ShiftTallGate open", 40797);
+                } else {
+                    /* ShiftTallGate is false for a closed door (type 10). */
+                    npc->direction *= -1;
+                    npc->net_update = 1;
+                }
+            }
         } else {
             if ((npc->velocity.x < 0.0f && npc->direction == -1)
                 || (npc->velocity.x > 0.0f && npc->direction == 1)) {

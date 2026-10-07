@@ -498,7 +498,7 @@ static int plot_inner_line(void *ctx, int32_t x, int32_t y)
                      search_avoided, o->sim, 0);
 }
 
-static int plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
+int tr_npc_plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
                                   float ex, float ey, float width)
 {
     /* Utils.PlotTileLine. Utils.cs 1334-1347. */
@@ -558,7 +558,7 @@ static int plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
 /* Utils.PlotTileLine(Top, Bottom, width, SearchAvoidedByNPCs). NPC.cs 42285. */
 int tr_npc_ai_007_plot_avoided(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
-    return plot_tile_line_avoided(sim, npc_center_x(npc), npc->position.y,
+    return tr_npc_plot_tile_line_avoided(sim, npc_center_x(npc), npc->position.y,
                                   npc_center_x(npc),
                                   npc->position.y + (float)npc->height,
                                   (float)npc->width);
@@ -2245,7 +2245,7 @@ int tr_npc_ai_007_social_attack(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
     } else if (flag26 && npc->ai[0] == 1.0f && npc->velocity.y == 0.0f
                && tr_rng_next_max(&sim->main_rand, 600, 42030u) == 0
-               && plot_tile_line_avoided(sim,
+               && tr_npc_plot_tile_line_avoided(sim,
                                          npc_center_x(npc), npc->position.y,
                                          npc_center_x(npc),
                                          npc->position.y + (float)npc->height,

@@ -289,6 +289,10 @@ static int combat_supported_proj(int32_t type)
     /* Player.DashMovement solar explosion. Player.cs 17886 / type 608. */
     if (type == 608)
         return 1;
+    /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
+     * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
+    if (type == 12)
+        return 1;
     return type == 1 || type == 2 || type == 3 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
@@ -3224,7 +3228,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (tr_projectile_style161_supported_type(proj->type))
         return TR_TICK_OK;
-    if (proj->type == 1 || proj->type == 2 || proj->type == 3
+    /* World lane: StatusNPC has no falling star (12) arm. */
+    if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
         || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690)

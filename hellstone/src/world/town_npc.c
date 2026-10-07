@@ -1038,8 +1038,19 @@ int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim)
         flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : 0;
         /* GetBestiaryProgressReport: fresh world completion is 0. Zoologist
          * needs >= 0.1; leave townNPCCanSpawn[633] false. */
-        if (!sim->world.npc_downed_boss3 && counts[7] == 0)
-            return WU_UNIMP(sim, 57055, "Old Man NewNPC dungeon");
+        /* Main.cs 57054-57058: Old Man at the dungeon entrance. */
+        if (!sim->world.npc_downed_boss3 && counts[7] == 0) {
+            int32_t slot41;
+            int rc41 = tr_npc_new(sim, sim->world.dungeon_x * 16 + 8,
+                                  sim->world.dungeon_y * 16, 37, 0,
+                                  0.0f, 0.0f, 0.0f, 0.0f, 255, &slot41);
+            if (rc41 != TR_TICK_OK) return rc41;
+            if (slot41 < 0 || slot41 >= 200)
+                return WU_UNIMP(sim, 57055, "Old Man NewNPC slot %d", slot41);
+            sim->npcs[slot41].homeless = 0;
+            sim->npcs[slot41].home_tile_x = sim->world.dungeon_x;
+            sim->npcs[slot41].home_tile_y = sim->world.dungeon_y;
+        }
         flag6 = 0;
         if (wu_main(sim, 40, 57062u) == 0)
             flag6 = 1;

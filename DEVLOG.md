@@ -3295,3 +3295,50 @@ full-walk-256 re-recorded on the new binary has the same records, the same
 seven non-identity section digests and no state-log divergence.
 pf-lava-128 was re-recorded (death date).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-06 night: day runs clean, NPC combat widened, oracle 0079
+
+Merged into `statelog` after re-gating each lane (make test plus the gate
+runs):
+- **lane/npc-combat:** 46 more NPC types can be hit and killed with loot,
+  each verified on oracle fights: every zombie and demon eye variant, all
+  slime net ids, skeletons, bats, Vulture, Raven, Ghost, cavern enemies and
+  the Lost Girl/Nymph. It also fixed the shortsword CutTilesAt and the
+  precise rapier collision. play-full-1024 is now clean on all 1,024 ticks.
+- **lane/player-full round 3:** contact hits, mid-jump hits, slime hits
+  while swinging, healing potions and potion sickness, and death with the
+  killer's name in the tombstone text.
+- **lane/world:** abort-day-54000 and full-day-54000 match on every one of
+  54,000 ticks, across dusk into night, with final digests equal. The
+  fixes covered:
+  - the Old Man's dungeon spawn, walk, teleport home and night chair
+    search;
+  - antlion larvae, bee hive and plant kill drops, grass and moss
+    conversion;
+  - falling stars and Fallen Star effects, Mystic Log fairies, and the
+    desert fossil.
+
+  Every recorded night fight fixture also replays clean.
+
+Strip patch 0079 (oracle-speed lane) is installed, with a bin swap and a
+re-recorded play-full-1024 showing no divergence. Recording with the state
+log runs about 60 to 95 ticks/s instead of about 9; a recorded
+play-full-1024 took 18.9 s against about 69 s before. The decompressed
+state and events logs are byte-identical, checked over 1.87M values with
+`LUMINITE_STATELOG_VERIFY=1`. Only the RNG site labels move, because of JIT
+tiering.
+
+Open at the end of the day:
+- **Oracle harness bug:** the scenario and tape paths spawn NPCs with every
+  game-mode multiplier zeroed (lifeMax 6, damage 0, value 0). Fights match
+  in sequence but not in numbers, and the RL arena's "0-damage slimes"
+  likely come from this. Strip 0081 is in progress, together with the
+  respawn crash at Player.cs:19212 and tape keys for quick heal, quick
+  mana, quick buff, throw and mount.
+- Critters (AI_007) are being ported.
+- NPC combat follow-ups: an empty type-0 spawn, zombies bashing doors, the
+  Collision.up/down statics, and ranged enemies.
+- **World next:** full 86,400-tick cycles (the tick cap gets raised), weather
+  and events, and idle runs placed in each biome.
+<!-- /ai -->

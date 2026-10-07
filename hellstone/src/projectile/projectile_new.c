@@ -154,6 +154,10 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     if (type == 12)
         return 1;
+    /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
+     * WorldGen.cs 53120. */
+    if (type == 720)
+        return 1;
     /* Bunny pet re-summon from UpdateBuffs buffType 40. Player.cs 9275. */
     if (type == 111)
         return 1;

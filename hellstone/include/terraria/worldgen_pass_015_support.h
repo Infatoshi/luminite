@@ -34,6 +34,15 @@ _Static_assert(TR_WG15_CS_EXCEPTION == TR_WG_CS_EXCEPTION,
 
 int tr_worldgen_add_water(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* KillTile dust loop: KillTile_GetTileDustAmount calls of
+ * KillTile_MakeTileDust (WorldGen.cs 46377-46380), only their genRand
+ * rolls; Dust.NewDust itself is the caller's. Returns the dust count. */
+int tr_worldgen_kill_tile_dust_rolls(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                     int fail);
+/* WorldGen.CheckTileBreakability WorldGen.cs 45040: *out 0 break, 1 fail,
+ * 2 untouched. Returns TR_WG15_OK or an error. */
+int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
+                                        int32_t y, int32_t *out);
 /* KillTile with DropBait/DropItems when !gen. Defaults to noItem during
  * worldgen. Tick overrides this so TileFrame vine breaks match 46522. */
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
