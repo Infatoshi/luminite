@@ -1,8 +1,8 @@
 /* Main._ambientWindSys.Update (Main.cs 15516, GameContent/AmbientWindSystem.cs):
  * graveyard floor and airborne clouds. The system draws from its own
  * UnifiedRandom; vanilla seeds it from Environment.TickCount, so it is only
- * reproducible once oracle strip 0088 seeds it. Until the seed is known the
- * graveyard arm fails closed. Gores go through Gore.NewGorePerfect, which
+ * reproducible because oracle strip 0088 seeds it at restore
+ * (tr_ambient_wind_start). Gores go through Gore.NewGorePerfect, which
  * draws from Main.rand. */
 
 #include "terraria/world/ambient_wind.h"
@@ -15,9 +15,11 @@
 
 #include <math.h>
 
-/* Strip 0088 seed for AmbientWindSystem._random. 0 until it is installed. */
-#define TR_AMBIENT_WIND_SEED_KNOWN 0
-#define TR_AMBIENT_WIND_SEED 0
+/* Strip 0088: every tape restore seeds Main._ambientWindSys._random with
+ * UnifiedRandom 0x4C554D47 ('LUMG'), zeroes _updatesCounter and clears
+ * _spotsForAirboneWind. */
+#define TR_AMBIENT_WIND_SEED_KNOWN 1
+#define TR_AMBIENT_WIND_SEED 0x4C554D47
 
 void tr_ambient_wind_start(tr_tick_sim_t *sim)
 {
