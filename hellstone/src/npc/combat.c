@@ -296,7 +296,9 @@ static int combat_supported_proj(int32_t type)
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
     if (type == 12)
         return 1;
-    return type == 1 || type == 2 || type == 3 || type == 101 || type == 195
+    /* Musket ball 14 (critters lane WoF kill): no type arm in Damage
+     * (Projectile.cs 10185-11875) or StatusNPC. */
+    return type == 1 || type == 2 || type == 3 || type == 14 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
 
@@ -378,6 +380,8 @@ static int combat_supported_npc(int32_t type)
         || type == 346 || type == 371 || type == 379 || type == 414
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
+        /* The Hungry 115/116 and Deerclops 668 (critters lane). */
+        || type == 115 || type == 116 || type == 668
         || combat_lane_verified_npc(type) || combat_lane_pending_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -3138,13 +3142,44 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       npc->velocity.x, npc->velocity.y, 137, scale);
         if (rc != TR_TICK_OK)
             return rc;
-        /* Extra hell-background dust NPC.cs 70972 only when the player is
-         * in the underworld. Fixtures spawn at y=2000 so this is skipped. */
+        /* Extra hell-background dust NPC.cs 70972-70993 when the player is in
+         * the underworld (critters lane). num566 uses screenWidth as written. */
         if (!(sim->players[sim->world.my_player].position.y / 16.0f
               > (float)(sim->world.max_tiles_y - 250)))
             return TR_TICK_OK;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect WoF underworld dust NPC.cs 70972");
+        {
+            int32_t num565 = tr_f32_to_i32(sim->world.screen_position.y);
+            int32_t num566 = num565 + sim->world.screen_width;
+            int32_t num567 = tr_f32_to_i32(npc->position.x);
+            int32_t num568, num569, num570, k;
+            if (npc->direction > 0)
+                num567 -= 80;
+            num568 = num567 + 140;
+            num569 = num567;
+            for (num570 = num565; num570 < num566; num570 += 50) {
+                for (; num569 < num568; num569 += 46) {
+                    float gvx, gvy;
+                    int32_t gt;
+                    for (k = 0; k < 5; k++) {
+                        int32_t ds = TR_DUST_DUMMY;
+                        float sx = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70985u) * 0.1f;
+                        float sy = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70985u) * 0.1f;
+                        rc = tr_npc_dust_new(sim, (float)num569, (float)num570, 32, 32, 5, sx, sy,
+                                             0, 0, 0, 0, 0, 1.0f, &ds);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                    gvx = (float)tr_rng_next_range(&sim->main_rand, -80, 81, 70988u) * 0.1f;
+                    gvy = (float)tr_rng_next_range(&sim->main_rand, -60, 21, 70988u) * 0.1f;
+                    gt = tr_rng_next_range(&sim->main_rand, 140, 143, 70988u);
+                    rc = gore_new(sim, (float)num569, (float)num570, gvx, gvy, gt, 1.0f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                num569 = num567;
+            }
+        }
+        return TR_TICK_OK;
     }
     if (combat_supported_npc(npc->type) && npc->life > 0) {
         /* Living VanillaHitEffect for residue types is Dust.NewDust. Types
@@ -3584,7 +3619,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     /* World lane: StatusNPC has no falling star (12) arm. */
     if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
-        || proj->type == 101 || proj->type == 119 || proj->type == 188
+        || proj->type == 14 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690)
         return TR_TICK_OK;
