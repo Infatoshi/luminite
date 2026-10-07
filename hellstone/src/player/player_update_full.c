@@ -2140,6 +2140,52 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
         else
             p->mount.fatigue = 0.0f;
     }
+    /* Strip 0081: LuminiteTickHarness.ApplyFilmQuickKeys at Player.cs:20539
+     * when the tape uses a quick key. The chat/sign/chest/blockInput guard
+     * and the gamepad/cursor checks are false on the tape. */
+    if (i == sim->world.my_player && p->is_controlled_by_film && sim->film_quick_keys) {
+        if (sim->world.edit_sign || sim->world.edit_chest)
+            return fail_line(sim, "ApplyFilmQuickKeys editSign/editChest LuminiteTickHarness.cs");
+        if (sim->film_quick_buff_held) {
+            rc = tr_tick_player_quick_buff(sim, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->control_quick_heal) {
+            if (p->release_quick_heal) {
+                rc = tr_tick_player_quick_heal(sim, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            p->release_quick_heal = 0;
+        } else {
+            p->release_quick_heal = 1;
+        }
+        if (p->control_quick_mana) {
+            if (p->release_quick_mana) {
+                rc = tr_tick_player_quick_mana(sim, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            p->release_quick_mana = 0;
+        } else {
+            p->release_quick_mana = 1;
+        }
+        if (p->control_mount) {
+            if (p->release_mount)
+                return fail_line(sim, "QuickMount (mounts) Player.cs:20633");
+            p->release_mount = 0;
+        } else {
+            p->release_mount = 1;
+        }
+        if (p->item_animation == 0 && p->item_time == 0 && p->reuse_delay == 0) {
+            rc = tr_tick_player_drop_item_check(sim, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* Player.cs:21071. */
+        p->release_throw = p->control_throw ? 0 : 1;
+    }
     /* Player.cs:20539. isControlledByFilm skips the local input block. */
     if (i == sim->world.my_player && !p->is_controlled_by_film)
         return fail_line(sim, "Player.Update local input block Player.cs:20539");
@@ -2426,8 +2472,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (held_item(p)->type == 3106 || p->shroomite_stealth || p->set_vortex)
         return fail_line(sim, "stealth arms Player.cs:21476");
     p->stealth = 1.0f;
-    if (p->mana_sick)
-        return fail_line(sim, "manaSick magicDamage Player.cs:21612");
+    /* manaSick scales magicDamage, a StatModifier in the unbound damageData
+     * (Player.cs:21612); no stored state changes. */
     if (p->tile_speed > 3.0f)
         p->tile_speed = 3.0f;
     p->tile_speed = 1.0f / p->tile_speed;

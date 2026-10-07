@@ -1071,8 +1071,20 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
                 sim->world.camera_lerp_time_toggle = 0;
                 sim->world.camera_game_pad_lerp = 0;
             } else {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED Spawn ForceUpdateBiomes Player.cs:31161");
+                /* Player.cs:31131-31147. Lighting.Clear is presentation;
+                 * instantBGTransitionCounter is unbound. */
+                sim->world.black_fade_in = 255;
+                sim->world.screen_last_position = sim->world.screen_position;
+                sim->world.render_now = 1;
+                sim->world.screen_position.x = p->position.x + (float)(p->width / 2)
+                    - (float)(sim->world.screen_width / 2);
+                sim->world.screen_position.y = p->position.y + (float)(p->height / 2)
+                    - (float)(sim->world.screen_height / 2);
+                /* ForceUpdateBiomes Player.cs:13939: scan, then UpdateBiomes. */
+                rc = tr_player_update_biomes_ex(sim, p, 2);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                tr_player_update_biomes_tail(p);
             }
         }
     }
