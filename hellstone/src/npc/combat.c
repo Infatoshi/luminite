@@ -4123,6 +4123,42 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
         v = ck_obj_field(obj, "active");
         if (!v || v->kind != TR_CK_KIND_BOOL || !v->b)
             continue;
+        {
+            /* World lane: falling-star gores 16/17 are not sticky, so
+             * Gore.Update never reads a texture before the light (Gore.cs
+             * 261-870): gravity and spin, the 16/17 fade (452-459), alpha
+             * += 2 * DisappearSpeedAlpha (1), position += velocity. */
+            tr_ck_value_t *tv = ck_obj_field(obj, "type");
+            tr_ck_value_t *sv = ck_obj_field(obj, "sticky");
+            int32_t gt = (tv && tv->kind == TR_CK_KIND_I32) ? tv->u.i32 : 0;
+            if ((gt == 16 || gt == 17) && sv && sv->kind == TR_CK_KIND_BOOL && !sv->b) {
+                tr_ck_value_t *pv = ck_obj_field(obj, "position");
+                tr_ck_value_t *vv = ck_obj_field(obj, "velocity");
+                tr_ck_value_t *rv = ck_obj_field(obj, "rotation");
+                tr_ck_value_t *scv = ck_obj_field(obj, "scale");
+                tr_ck_value_t *av = ck_obj_field(obj, "alpha");
+                if (!pv || pv->kind != TR_CK_KIND_VEC2 || !vv || vv->kind != TR_CK_KIND_VEC2
+                    || !rv || rv->kind != TR_CK_KIND_F32 || !scv || scv->kind != TR_CK_KIND_F32
+                    || !av || av->kind != TR_CK_KIND_I32)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "Main.gore fields Gore.cs 261");
+                vv->u.vec2.y += 0.2f;
+                rv->u.f32 += vv->u.vec2.x * 0.05f;
+                vv->u.vec2.y *= 0.98f;
+                vv->u.vec2.x *= 0.98f;
+                scv->u.f32 -= 0.01f;
+                if ((double)scv->u.f32 < 0.1) {
+                    scv->u.f32 = 0.1f;
+                    av->u.i32 = 255;
+                }
+                av->u.i32 += 2;
+                pv->u.vec2.x += vv->u.vec2.x;
+                pv->u.vec2.y += vv->u.vec2.y;
+                if (av->u.i32 >= 255)
+                    ck_set_bool(obj, "active", 0);
+                continue;
+            }
+        }
         if (!sim->world.ignore_errors)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Gore.Update without ignoreErrors Gore.cs 799");
