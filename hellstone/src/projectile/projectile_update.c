@@ -5466,40 +5466,60 @@ static int automatically_changes_direction(const tr_tick_projectile_t *proj)
 static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                int lava, int honey, uint32_t site)
 {
-    /* Culled NewDust plus dummy writes. Projectile.cs 13149-13211 / 13221-13285.
-     * SoundEngine is skipped under Main.dedServ. */
-    tr_tick_vec2_t splash_pos;
-    int n;
+    /* Projectile.cs 13149-13211 / 13221-13285: ten Dust.NewDust(pos,
+     * width + 12, 24, type) with field writes on Main.dust[idx] (6000 when
+     * culled). The water arm of the exit splash (13263) has no -8 offset.
+     * SoundEngine is presentation. */
+    float px = proj->position.x - 6.0f;
+    float py = proj->position.y + (float)(proj->height / 2) - 8.0f;
+    int32_t dtype;
+    int n, rc;
     float dy;
 
-    splash_pos.x = proj->position.x - 6.0f;
-    splash_pos.y = proj->position.y + (float)(proj->height / 2) - 8.0f;
-    if (site == 13263u)
-        splash_pos.y = proj->position.y + (float)(proj->height / 2);
-    if (dust_on_screen(sim, splash_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented splash Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    if (lava)
+    if (lava) {
+        dtype = 35;
         dy = 1.5f;
-    else if (honey)
+    } else if (honey) {
+        dtype = 152;
         dy = 1.0f;
-    else
+    } else {
+        /* Dust.dustWater Dust.cs 375-404. */
+        switch (sim->world.water_style) {
+        case 2: dtype = 98; break;
+        case 3: dtype = 99; break;
+        case 4: dtype = 100; break;
+        case 5: dtype = 101; break;
+        case 6: dtype = 102; break;
+        case 7: dtype = 103; break;
+        case 8: dtype = 104; break;
+        case 9: dtype = 105; break;
+        case 10: dtype = 123; break;
+        case 12: dtype = 288; break;
+        default: dtype = 33; break;
+        }
         dy = 4.0f;
+        if (site == 13263u)
+            py = proj->position.y + (float)(proj->height / 2);
+    }
     for (n = 0; n < 10; n++) {
+        int32_t idx = 6000;
         tr_ck_field_t *f;
         tr_ck_value_t *obj;
         tr_ck_value_t *vel;
         tr_ck_value_t *sc;
         tr_ck_value_t *al;
         tr_ck_value_t *ng;
+
+        rc = tr_npc_dust_new(sim, px, py, proj->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0,
+                             0, 1.0f, &idx);
+        if (rc != TR_TICK_OK)
+            return rc;
         f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
         if (!f || (f->value.kind != TR_CK_KIND_ARRAY
                    && f->value.kind != TR_CK_KIND_LIST)
-            || f->value.n < 6001)
+            || f->value.n <= idx)
             continue;
-        obj = &f->value.u.seq.items[6000];
+        obj = &f->value.u.seq.items[idx];
         vel = ck_obj_field(obj, "velocity");
         if (vel && vel->kind == TR_CK_KIND_VEC2) {
             vel->u.vec2.y -= dy;

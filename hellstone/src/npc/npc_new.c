@@ -197,11 +197,16 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
         int32_t fh;
         int frc;
 
-        if (!tr_npc_texture_size(type, &tw, &th))
+        /* A negative netID frames from its base type: SetDefaultsFromNetId
+         * runs SetDefaults(NPCID.FromNetId(id)) (NPC.cs 1903-1907). The
+         * defaults table's type column is that base type. */
+        int32_t ftype = i32_sat(tr_npc_defaults_type(type));
+
+        if (!tr_npc_texture_size(ftype, &tw, &th))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented SetDefaults setFrameSize type %d NPC.cs 11401",
-                                    (int)type);
-        frc = tr_npc_frame_height(sim, type, &fh);
+                                    (int)ftype);
+        frc = tr_npc_frame_height(sim, ftype, &fh);
         if (frc != TR_TICK_OK)
             return frc;
         npc->frame.w = tw;
