@@ -1,6 +1,6 @@
 # Player.ItemCheck melee swing (useStyle 1). Included from tick.mk.
 
-TICK_DRIVER_LINK += src/player/item_check.c src/npc/combat.c
+TICK_DRIVER_LINK += src/player/item_check.c src/npc/combat.c src/player/attack_speed.c src/player/defense.c
 
 PLAYER_ITEM_SWING_CONF_DIR := tick/confs/player-item-swing
 PLAYER_ITEM_SWING_CONFS := $(sort $(wildcard $(PLAYER_ITEM_SWING_CONF_DIR)/*.conf))

@@ -15,6 +15,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -507,8 +508,8 @@ int tr_projectile_ai_style_015(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* ProjectileLoader.FlailStats is a no-op without mods. Projectile.cs 31080. */
 
-    /* inverseMeleeSpeed is 1 with ResetDamageClassData. Projectile.cs 31086. */
-    num15 = 1.0f;
+    /* Projectile.cs 31086: 1f / player.inverseMeleeSpeed. */
+    num15 = 1.0f / tr_player_inverse_melee_speed(sim, pl);
     num2 *= num15;
     num8 *= num15;
     num9 *= num15;

@@ -90,6 +90,23 @@ typedef struct tr_tick_sim {
      * GetUninitializedObject restore leaves the int at 0. tick_accept may
      * override via talk_npc. */
     int32_t player_talk_npc[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.damageData[].attackSpeed (Player.TML.cs 259) per vanilla
+     * DamageClass type id 0-9. damageData is schema-skipped; ResetEffects
+     * rebuilds it (ResetDamageClassData Player.TML.cs 208). 0 reads as the
+     * DamageClassData default 1 (src/player/attack_speed.c). */
+    float player_attack_speed[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.statDefense (DefenseStat, Player.TML.Hurt.cs 264) and
+     * Player.DefenseEffectiveness (Player.cs 1292): schema-skipped value
+     * types. All-zero is C# default(DefenseStat), which reads as 0 the way
+     * a restored player does; ResetEffects sets DefenseStat.Default
+     * (src/player/defense.c). */
+    struct {
+        int32_t positive;
+        int32_t negative;
+        float additive_bonus;
+        float final_multiplier;
+        float effectiveness;
+    } player_defense[TR_TICK_SIM_PLAYER_CAP];
     /* player.Craft reads this the way talk_npc is applied: tick_accept
      * copies conf `craft` before the phase. Recipe result item id. */
     int32_t craft_item_id;

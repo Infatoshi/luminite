@@ -496,8 +496,11 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
         sim->world.player_tile_range_x = 5;
         sim->world.player_tile_range_y = 4;
     }
-    /* ResetDamageClassData Player.TML.cs:208. damageData is schema-skipped
-     * tmodloader_hook; allocating the array is forbidden in phase execution. */
+    /* ResetDamageClassData Player.TML.cs:208. damageData is schema-skipped;
+     * attack speed lives in sim->player_attack_speed. */
+    tr_player_attack_speed_reset(sim, p);
+    /* statDefense = DefenseStat.Default; DefenseEffectiveness Player.cs:15552. */
+    tr_player_defense_reset(sim, p);
     /* Mount.CheckMountBuff Mount.cs:4010 (mount.c). */
     if (p->mount.type != -1) {
         int crc = tr_mount_check_buff(sim, p->who_am_i);

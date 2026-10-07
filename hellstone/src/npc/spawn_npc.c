@@ -194,11 +194,22 @@ static int any_npcs(const tr_tick_sim_t *sim, int32_t type)
 static int roll_luck(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t range,
                      uint32_t site)
 {
-    /* Player.RollLuck Player.cs:15501. luck==0 is Next(range). */
-    if (p->luck != 0.0f)
-        return -1;
+    /* Player.RollLuck Player.cs:15501-15509. NextFloat is (float)NextDouble
+     * (Utils.cs 754). */
+    int32_t inner;
+
     if (range <= 0)
         return -2;
+    if (p->luck > 0.0f
+        && (float)tr_rng_next_double(&sim->main_rand, 15503u) < p->luck) {
+        inner = tr_rng_next_range(&sim->main_rand, range / 2, range, 15504u);
+        return tr_rng_next_max(&sim->main_rand, inner, 15504u);
+    }
+    if (p->luck < 0.0f
+        && (float)tr_rng_next_double(&sim->main_rand, 15506u) < 0.0f - p->luck) {
+        inner = tr_rng_next_range(&sim->main_rand, range, range * 2, 15507u);
+        return tr_rng_next_max(&sim->main_rand, inner, 15507u);
+    }
     return tr_rng_next_max(&sim->main_rand, range, site);
 }
 
@@ -265,13 +276,13 @@ static int lucky_slime(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         return TR_TICK_OK;
     rl = roll_luck(sim, p, 180, 64490u);
     if (rl < 0)
-        return UNIMP(sim, 64490, "RollLuck luck!=0");
+        return UNIMP(sim, 64490, "RollLuck range<=0");
     if (rl == 0)
         return apply_variant(sim, slot, -4);
     if (sim->world.tenth_anniversary_world) {
         rl = roll_luck(sim, p, 180, 64493u);
         if (rl < 0)
-            return UNIMP(sim, 64493, "RollLuck luck!=0");
+            return UNIMP(sim, 64493, "RollLuck range<=0");
         if (rl == 0)
             return apply_variant(sim, slot, 667);
     }
@@ -461,7 +472,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 63879u) == 0) {
                 rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63880u);
                 if (rl < 0)
-                    return UNIMP(sim, 63880, "RollLuck luck!=0");
+                    return UNIMP(sim, 63880, "RollLuck range<=0");
                 rc = spawn_new(sim, num, num2, rl == 0 ? 444 : 356, 0, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -484,7 +495,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 63891u) == 0) {
                 rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63892u);
                 if (rl < 0)
-                    return UNIMP(sim, 63892, "RollLuck luck!=0");
+                    return UNIMP(sim, 63892, "RollLuck range<=0");
                 rc = spawn_new(sim, num, num2, rl == 0 ? 605 : 604, 0, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
@@ -513,7 +524,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63909u);
         if (rl < 0)
-            return UNIMP(sim, 63909, "RollLuck luck!=0");
+            return UNIMP(sim, 63909, "RollLuck range<=0");
         if (rl == 0) {
             rc = spawn_new(sim, num, num2, 443, 0, &slot);
             if (rc != TR_TICK_OK)
@@ -522,7 +533,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63912u);
         if (rl < 0)
-            return UNIMP(sim, 63912, "RollLuck luck!=0");
+            return UNIMP(sim, 63912, "RollLuck range<=0");
         if (rl == 0 && (double)num2 <= sim->world.world_surface) {
             rc = spawn_new(sim, num, num2, 539, 0, &slot);
             if (rc != TR_TICK_OK)
@@ -581,7 +592,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         && find_cattail_top(sim, w, num, num2, &cattail_x, &cattail_y)) {
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63938u);
         if (rl < 0)
-            return UNIMP(sim, 63938, "RollLuck luck!=0");
+            return UNIMP(sim, 63938, "RollLuck range<=0");
         rc = spawn_new(sim, cattail_x, cattail_y,
                        rl == 0 ? 601 : roll_dragonfly(sim, num49), 0, &slot);
         if (rc != TR_TICK_OK)
@@ -609,7 +620,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         int32_t num101 = tr_rng_next_max(&sim->main_rand, 4, 63950u);
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63951u);
         if (rl < 0)
-            return UNIMP(sim, 63951, "RollLuck luck!=0");
+            return UNIMP(sim, 63951, "RollLuck range<=0");
         if (rl == 0)
             rc = spawn_new(sim, num, num2, 442, 0, &slot);
         else if (num101 == 0)
@@ -629,7 +640,7 @@ static int spawn_day_surface(tr_tick_sim_t *sim, tr_tick_player_t *p,
         int32_t num102 = tr_rng_next_max(&sim->main_rand, 4, 63969u);
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63970u);
         if (rl < 0)
-            return UNIMP(sim, 63970, "RollLuck luck!=0");
+            return UNIMP(sim, 63970, "RollLuck range<=0");
         if (rl == 0)
             rc = spawn_new(sim, num, num2, 442, 0, &slot);
         else if (num102 == 0)
@@ -866,7 +877,7 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 if (num68 == 2) {
                     int32_t num69 = num66 > 0 ? num66 : num2;
                     rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62590u);
-                    if (rl < 0) return UNIMP(sim, 62590, "RollLuck luck!=0");
+                    if (rl < 0) return UNIMP(sim, 62590, "RollLuck range<=0");
                     return spawn_at(sim, num, num69, rl == 0 ? 627 : 626);
                 }
                 return TR_TICK_OK;
@@ -957,7 +968,7 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return spawn_at(sim, num, num2, 607);
         }
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62713u);
-        if (rl < 0) return UNIMP(sim, 62713, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62713, "RollLuck range<=0");
         return spawn_at(sim, num, num2, rl == 0 ? 592 : 55);
     }
     /* Bound Goblin, Wizard, Old Man slime. NPC.cs 62721-62729: each
@@ -967,7 +978,7 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sim->world.hard_mode) {
         /* Bound Wizard. NPC.cs 62724-62726 (critters lane). */
         rl = roll_luck(sim, p, 20, 62724u);
-        if (rl < 0) return UNIMP(sim, 62724, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62724, "RollLuck range<=0");
         if (rl == 0 && !flag7 && flag21 && num2 < sim->world.max_tiles_y - 210
             && !sim->world.npc_saved_wizard && !any_npcs(sim, 106)) {
             *matched = 1;
@@ -978,7 +989,7 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Old Shaking Chest slime. NPC.cs 62727-62729 (critters lane):
          * RollLuck(20) draws first, then the cheap tests. */
         rl = roll_luck(sim, p, 20, 62727u);
-        if (rl < 0) return UNIMP(sim, 62727, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62727, "RollLuck range<=0");
         if (rl == 0 && !flag7 && flag21 && num2 < sim->world.max_tiles_y - 210
             && !sim->world.npc_unlocked_slime_old_spawn && !any_npcs(sim, 685)) {
             *matched = 1;
@@ -1167,7 +1178,7 @@ static int duck_flock(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num, int3
         int rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62819u);
         int32_t dx;
         int rc;
-        if (rl < 0) return UNIMP(sim, 62819, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62819, "RollLuck range<=0");
         dx = tr_rng_next_range(&sim->main_rand, -16, 17, 62820u);
         rc = spawn_px(sim, num * 16 + 8 + dx, y * 16 - 16, rl == 0 ? 613 : 612);
         if (rc != TR_TICK_OK) return rc;
@@ -1180,7 +1191,7 @@ static int bird_roll(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num, int32
 {
     int32_t c = tr_rng_next_max(&sim->main_rand, 4, site);
     int rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, site);
-    if (rl < 0) return UNIMP(sim, (int)site, "RollLuck luck!=0");
+    if (rl < 0) return UNIMP(sim, (int)site, "RollLuck range<=0");
     if (rl == 0) return spawn_at(sim, num, num2, 442);
     return spawn_at(sim, num, num2, c == 0 ? 297 : c == 1 ? 298 : 74);
 }
@@ -1236,7 +1247,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
                 if (num81 == 2) {
                     int32_t num82 = num79 > 0 ? num79 : num2;
                     rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62772u);
-                    if (rl < 0) return UNIMP(sim, 62772, "RollLuck luck!=0");
+                    if (rl < 0) return UNIMP(sim, 62772, "RollLuck range<=0");
                     return spawn_at(sim, num, num82, rl == 0 ? 627 : 626);
                 }
                 return TR_TICK_OK;
@@ -1254,7 +1265,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
         if (find_cattail_top(sim, w, num, num2, &cx, &cy)) {
             int32_t extra;
             rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62789u);
-            if (rl < 0) return UNIMP(sim, 62789, "RollLuck luck!=0");
+            if (rl < 0) return UNIMP(sim, 62789, "RollLuck range<=0");
             rc = spawn_new(sim, cx, cy, rl == 0 ? 601 : roll_dragonfly(sim, num49), 0, &extra);
             if (rc != TR_TICK_OK) return rc;
             if (tr_rng_next_max(&sim->main_rand, 3, 62794u) == 0) {
@@ -1290,7 +1301,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
         if (num3 == 53 && num > beach && num < mx - beach)
             return spawn_at(sim, num, num2, 607);
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62862u);
-        if (rl < 0) return UNIMP(sim, 62862, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62862, "RollLuck range<=0");
         return spawn_at(sim, num, num2, rl == 0 ? 592 : 55);
     }
     if (num49 == 147 || num49 == 161)
@@ -1317,19 +1328,19 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
         if (flag21 && tr_rng_next_max(&sim->main_rand, 5, 62909u) == 0)
             return UNIMP(sim, 62910, "SpawnNPC_GetGemBunnyToSpawn");
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62911u);
-        if (rl < 0) return UNIMP(sim, 62911, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62911, "RollLuck range<=0");
         if (rl == 0) return spawn_at(sim, num, num2, 448);
         if (tr_rng_next_max(&sim->main_rand, 3, 62913u) != 0)
             return spawn_at(sim, num, num2, 357);
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62915u);
-        if (rl < 0) return UNIMP(sim, 62915, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62915, "RollLuck range<=0");
         return spawn_at(sim, num, num2, rl == 0 ? 593 : 230);
     }
     if (!sim->world.day_time && sim->world.num_clouds <= 55 && sim->client.cloud_bg_active == 0.f
         && sim->starfall_boost > 3.0f && flag33) {
         /* NPC.cs 62925: Main.player[k].RollLuck(2) == 0 spawns 484. */
         rl = roll_luck(sim, p, 2, 62925u);
-        if (rl < 0) return UNIMP(sim, 62925, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62925, "RollLuck range<=0");
         if (rl == 0)
             return spawn_at(sim, num, num2, 484);
     }
@@ -1382,7 +1393,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
         && tr_rng_next_max(&sim->main_rand, sim->world.npc_butterfly_chance, 62975u) == 0
         && flag33) {
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62976u);
-        if (rl < 0) return UNIMP(sim, 62976, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62976, "RollLuck range<=0");
         rc = spawn_at(sim, num, num2, rl == 0 ? 444 : 356);
         if (rc != TR_TICK_OK) return rc;
         if (tr_rng_next_max(&sim->main_rand, 4, 62981u) == 0) {
@@ -1399,7 +1410,7 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
         && tr_rng_next_max(&sim->main_rand, sim->world.npc_butterfly_chance / 2, 62987u) == 0
         && flag33) {
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62988u);
-        if (rl < 0) return UNIMP(sim, 62988, "RollLuck luck!=0");
+        if (rl < 0) return UNIMP(sim, 62988, "RollLuck range<=0");
         rc = spawn_at(sim, num, num2, rl == 0 ? 605 : 604);
         if (rc != TR_TICK_OK) return rc;
         if (tr_rng_next_max(&sim->main_rand, 3, 62993u) != 0) {
@@ -1425,11 +1436,11 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     if (num2 > underworld_layer(sim))
         return UNIMP(sim, 63021, "SpawnNPC_SpawnLavaBaitCritters");
     rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63032u);
-    if (rl < 0) return UNIMP(sim, 63032, "RollLuck luck!=0");
+    if (rl < 0) return UNIMP(sim, 63032, "RollLuck range<=0");
     if (rl == 0)
         return spawn_at(sim, num, num2, 443);
     rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63035u);
-    if (rl < 0) return UNIMP(sim, 63035, "RollLuck luck!=0");
+    if (rl < 0) return UNIMP(sim, 63035, "RollLuck range<=0");
     if (rl == 0 && flag33)
         return spawn_at(sim, num, num2, 539);
     if (sim->world.halloween && tr_rng_next_max(&sim->main_rand, 3, 63038u) != 0)
@@ -1571,20 +1582,20 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         if (flag7) {
             rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62379u);
             if (rl < 0)
-                return UNIMP(sim, 62379, "RollLuck luck!=0");
+                return UNIMP(sim, 62379, "RollLuck range<=0");
             echo_type = (rl == 0) ? 592 : 55;
         } else if ((double)num2 > sim->world.world_surface) {
             if (tr_rng_next_max(&sim->main_rand, 3, 62385u) == 0) {
                 rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62386u);
                 if (rl < 0)
-                    return UNIMP(sim, 62386, "RollLuck luck!=0");
+                    return UNIMP(sim, 62386, "RollLuck range<=0");
                 echo_type = (rl == 0) ? 447 : 300;
             } else if (tr_rng_next_max(&sim->main_rand, 2, 62391u) == 0) {
                 echo_type = 359;
             } else {
                 rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62394u);
                 if (rl < 0)
-                    return UNIMP(sim, 62394, "RollLuck luck!=0");
+                    return UNIMP(sim, 62394, "RollLuck range<=0");
                 if (rl == 0)
                     echo_type = 448;
                 else if (tr_rng_next_max(&sim->main_rand, 3, 62397u) != 0)
@@ -1593,19 +1604,19 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         } else {
             rl = roll_luck(sim, p, 2, 62401u);
             if (rl < 0)
-                return UNIMP(sim, 62401, "RollLuck luck!=0");
+                return UNIMP(sim, 62401, "RollLuck range<=0");
             if (rl == 0) {
                 echo_type = 624;
             } else {
                 rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62405u);
                 if (rl < 0)
-                    return UNIMP(sim, 62405, "RollLuck luck!=0");
+                    return UNIMP(sim, 62405, "RollLuck range<=0");
                 if (rl == 0) {
                     echo_type = 443;
                 } else {
                     rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62408u);
                     if (rl < 0)
-                        return UNIMP(sim, 62408, "RollLuck luck!=0");
+                        return UNIMP(sim, 62408, "RollLuck range<=0");
                     if (rl == 0) {
                         echo_type = 539;
                     } else if (sim->world.halloween
@@ -1693,7 +1704,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             chance = (int32_t)((float)chance * 1.66f);
         rl = roll_luck(sim, p, chance, 64587u);
         if (rl < 0)
-            return UNIMP(sim, 64587, "RollLuck luck!=0");
+            return UNIMP(sim, 64587, "RollLuck range<=0");
         for (q = 0; q < 200 && q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++) {
             const tr_tick_npc_t *o = &sim->npcs[q];
             if (o->active && (o->type == 583 || o->type == 584 || o->type == 585)
@@ -1730,7 +1741,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         && !sim->world.eclipse && !sim->world.blood_moon) {
         rl = roll_luck(sim, p, 30, 63394u);
         if (rl < 0)
-            return UNIMP(sim, 63394, "RollLuck luck!=0");
+            return UNIMP(sim, 63394, "RollLuck range<=0");
         if (rl == 0
             && count_npcs(sim, 624) <= tr_rng_next_max(&sim->main_rand, 3, 63394u)) {
             rc = spawn_new(sim, num, num2, 624, 0, &slot);
@@ -1750,7 +1761,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             range = 5;
         rl = roll_luck(sim, p, range, 63397u);
         if (rl < 0)
-            return UNIMP(sim, 63397, "RollLuck luck!=0");
+            return UNIMP(sim, 63397, "RollLuck range<=0");
         y_ok = (!sim->world.remix_world
                 && (double)num2 >= sim->world.world_surface * 0.800000011920929
                 && (double)num2 < sim->world.world_surface * 1.100000023841858)
@@ -1804,7 +1815,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         /* Mimics. NPC.cs 63455-63457. */
         rl = roll_luck(sim, p, sim->world.tenth_anniversary_world ? 25 : 75, 63455u);
         if (rl < 0)
-            return UNIMP(sim, 63455, "RollLuck luck!=0");
+            return UNIMP(sim, 63455, "RollLuck range<=0");
         if (rl == 0) {
             int32_t t;
             if (tr_rng_next_max(&sim->main_rand, 2, 63456u) == 0 && zone_bit(p->zone1, 1)
@@ -1843,7 +1854,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     if (num49 == 60) {
         rl = roll_luck(sim, p, 500, 63467u);
         if (rl < 0)
-            return UNIMP(sim, 63467, "RollLuck luck!=0");
+            return UNIMP(sim, 63467, "RollLuck range<=0");
         if (rl == 0)
             return UNIMP(sim, 63467, "doctor Bones");
         if ((double)num2 > sim->world.world_surface
@@ -1856,7 +1867,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         && tr_rng_next_max(&sim->main_rand, 8, 63473u) == 0) {
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63474u);
         if (rl < 0)
-            return UNIMP(sim, 63474, "RollLuck luck!=0");
+            return UNIMP(sim, 63474, "RollLuck range<=0");
         rc = spawn_new(sim, num, num2, rl == 0 ? 448 : 357, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
@@ -1869,7 +1880,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         && tr_rng_next_max(&sim->main_rand, 13, 63479u) == 0) {
         rl = roll_luck(sim, p, sim->world.npc_gold_critter_chance, 63480u);
         if (rl < 0)
-            return UNIMP(sim, 63480, "RollLuck luck!=0");
+            return UNIMP(sim, 63480, "RollLuck range<=0");
         rc = spawn_new(sim, num, num2, rl == 0 ? 447 : 300, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
