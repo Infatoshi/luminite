@@ -1989,7 +1989,10 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 float gvx = (float)cos((double)ang) * 0.5f * len;
                 float gvy = (float)sin((double)ang) * 0.5f * len;
                 int32_t gt = k_gore[tr_rng_next_max(&sim->main_rand, 8, 54850u)];
-                rc = gore_new(sim, proj->position.x, proj->position.y, gvx, gvy, gt, 1.0f, NULL);
+                /* combat.c NewGore carries the 16/17 star-gore setup
+                 * (light, alpha, scale) that the local gore_new lacks. */
+                rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y, gvx, gvy, gt,
+                                     1.0f, NULL);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
