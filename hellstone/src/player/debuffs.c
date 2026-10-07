@@ -462,6 +462,16 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Hellfire Player.cs:9604. */
         p->on_fire3 = 1;
         return TR_TICK_OK;
+    case 5:
+        /* Ironskin Player.cs:8190: statDefense += 8. DefenseStat is an empty
+         * layout, so nothing stored changes. */
+        return TR_TICK_OK;
+    case 146:
+        /* Happy! (sunflower) Player.cs:9055. */
+        p->move_speed += 0.1f;
+        p->move_speed *= 1.1f;
+        p->sunflower = 1;
+        return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;

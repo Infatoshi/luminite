@@ -51,6 +51,12 @@ typedef struct {
     uint8_t use;
     uint8_t interact;
     uint8_t grapple;
+    /* Strip 0081 quick keys (LuminiteTickTape.cs ActionLine). */
+    uint8_t quickheal;
+    uint8_t quickmana;
+    uint8_t quickbuff;
+    uint8_t throw_key;
+    uint8_t mount;
     uint8_t mouse_left;
     uint8_t mouse_right;
     int32_t mouse_x;

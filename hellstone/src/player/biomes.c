@@ -706,6 +706,10 @@ static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
     return p->shimmering ? 1 : 0;
 }
 
+/* SceneMetrics counts left by the last ForceUpdateBiomes on the tape. */
+static tr_biome_scene_t g_tape_sc;
+static const tr_tick_sim_t *g_tape_sc_owner;
+
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene)
 {
@@ -738,19 +742,33 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
     underworld = underworld_layer(sim);
 
     saved_sm = sim->world.scene_metrics;
-    if (sim->in_world_tick) {
-        /* The tape oracle never calls SceneMetrics.ScanAndExportToMain:
-         * dedicated lighting does not run and LuminiteTickTape has no scan
-         * (only the type-B step harness does, LuminiteTickPhases.cs:509).
-         * The schema-skipped counts keep their zero defaults, so every
-         * EnoughTilesFor* flag reads false. */
-        memset(&sc, 0, sizeof(sc));
+    if (persist_scene == 2) {
+        /* Player.ForceUpdateBiomes Player.cs:13939 (respawn): a real scan;
+         * its auto-property counts stay for later tape ticks. */
+        if (p->acc_ore_finder)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ForceUpdateBiomes ScanOreFinderData Player.cs:13949");
+        rc = scan_and_export(sim, p, &sc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        g_tape_sc = sc;
+        g_tape_sc_owner = sim;
+    } else if (sim->in_world_tick) {
+        /* The tape oracle only calls SceneMetrics.ScanAndExportToMain from
+         * ForceUpdateBiomes (respawn): dedicated lighting does not run and
+         * LuminiteTickTape has no scan (only the type-B step harness does,
+         * LuminiteTickPhases.cs:509). Until then the schema-skipped counts
+         * keep their zero defaults and every EnoughTilesFor* flag is false. */
+        if (g_tape_sc_owner == sim)
+            sc = g_tape_sc;
+        else
+            memset(&sc, 0, sizeof(sc));
     } else {
         rc = scan_and_export(sim, p, &sc);
         if (rc != TR_TICK_OK)
             return rc;
     }
-    if (!persist_scene)
+    if (persist_scene == 0)
         sim->world.scene_metrics = saved_sm;
 
     bits_set(&p->zone1, 0, 0); /* ZoneDungeon */
