@@ -1204,8 +1204,7 @@ static int can_parry_against(const tr_tick_player_t *p, int32_t px, int32_t py,
 
 static float s_hurt_incoming_mul = 1.0f;
 /* Hurt(pvp: true) from BombsHurtPlayers (critters lane): immune 8,
- * Player.cs:31796. Defense effectiveness 0.5 is moot while statDefense is
- * unbound (0). Reset after each call. */
+ * Player.cs:31796, defense effectiveness 0.5. Reset after each call. */
 static int s_hurt_pvp = 0;
 
 void tr_player_hurt_set_pvp(int pvp)
@@ -1351,8 +1350,7 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
 {
     /* Player.Hurt Player.cs:31431 then Hurt(HurtInfo) Player.cs:31761.
      * Owner: player-hurt-modifiers. Touch tiles call this copy.
-     * statDefense is an empty object layout and stays unbound; copper
-     * loadout defense is 0 so GetDamage is identity before FinalDamage. */
+     * statDefense / DefenseEffectiveness: src/player/defense.c. */
     int flag;
     int flag2;
     int i;
@@ -1413,14 +1411,23 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     if (incoming <= 0.0f)
         incoming = 1.0f;
 
-    /* ToHurtInfo Player.TML.Hurt.cs:163. defense 0. GetDamage applies
-     * incoming then FinalDamage. */
+    /* ToHurtInfo(Damage, statDefense, pvp ? 0.5f : DefenseEffectiveness)
+     * Player.cs:31487, GetDamage Player.TML.Hurt.cs:136: incoming, minus
+     * defense * effectiveness (no armor penetration), at least 1, then
+     * FinalDamage. */
     source_damage = damage;
     if (source_damage < 1)
         source_damage = 1;
-    applied = (float)source_damage * incoming;
-    if (applied < 1.0f)
-        applied = 1.0f;
+    {
+        float def = (float)tr_player_stat_defense(sim, p);
+        float eff = s_hurt_pvp ? 0.5f : tr_player_defense_effectiveness(sim, p);
+        float pen = def * 0.0f + 0.0f;
+        def = def - pen > 0.0f ? def - pen : 0.0f;
+        applied = (float)damage * incoming;
+        applied = applied - def * eff;
+        if (applied < 1.0f)
+            applied = 1.0f;
+    }
     applied = applied * final_mul;
     info_damage = (int32_t)applied;
     if (info_damage < 1)
