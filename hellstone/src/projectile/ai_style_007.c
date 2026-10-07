@@ -17,6 +17,8 @@
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
+#include "terraria/tick_worldgen.h"
+#include "terraria/player/player.h"
 
 #include <math.h>
 #include <string.h>
@@ -109,35 +111,6 @@ static int can_latch(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     return vanilla && tile_nactive(w, x, y);
 }
 
-static int kill_tile_latch_fx(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
-    const tr_world_t *w;
-    uint16_t t;
-
-    /* WorldGen.KillTile fail:true effectOnly:true. WorldGen.cs 46207-46384.
-     * Sounds skipped under dedServ. Dust.NewDust is culled off-screen.
-     * Furniture mutates before the effectOnly return; those types fail closed.
-     * Types that draw genRand before NewDust also fail closed. */
-    w = &sim->ck->world;
-    if (!tile_in(w, x, y))
-        return TR_TICK_OK;
-    if ((w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) == 0)
-        return TR_TICK_OK;
-    t = tile_type_at(w, x, y);
-    if (t == 128 || t == 269 || t == 334 || t == 395 || t == 471 || t == 520
-        || t == 470 || t == 475) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 KillTile type=%d Projectile.cs 37132",
-                                (int)t);
-    }
-    if (t == 34 || t == 42 || t == 171 || t == 314 || t == 370 || t == 583
-        || t == 584 || t == 641) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_007 KillTile genRand type=%d Projectile.cs 37132",
-                                (int)t);
-    }
-    return TR_TICK_OK;
-}
 
 static int apply_visual_hitbox(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                int32_t x, int32_t y)
@@ -480,10 +453,9 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 tile_t = tile_type_at(&sim->ck->world, l, m);
                 if (proj->type == 403 && tile_t != 314)
                     continue;
-                if (pl->black_listed_tile_coords_for_grappling > 0) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented AI_007 IsBlacklistedForGrappling Projectile.cs 37078");
-                }
+                if (pl->black_listed_tile_coords_for_grappling > 0
+                    && tr_player_grapple_blacklisted(sim, owner, l, m))
+                    continue;
 
                 if (pl->grap_count < 10) {
                     pl->grappling[pl->grap_count] = proj->who_am_i;
@@ -503,7 +475,8 @@ int tr_projectile_ai_style_007(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                         return rc;
                 }
 
-                rc = kill_tile_latch_fx(sim, l, m);
+                /* WorldGen.KillTile(l, m, fail: true, effectOnly: true). */
+                rc = tr_tick_kill_tile_effect_only(sim, l, m);
                 if (rc != TR_TICK_OK)
                     return rc;
                 /* SoundEngine.PlaySound skipped under dedServ. Projectile.cs 37133. */
