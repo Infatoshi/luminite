@@ -817,3 +817,202 @@ int tr_npc_find_frame_style16_extra(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int3
     npc->frame.y = tr_f64_to_i32(npc->frame_counter / 7.0) * num;
     return TR_TICK_OK;
 }
+
+static int32_t frame_count_of(const tr_tick_sim_t *sim, int32_t type)
+{
+    if (type < 0 || type >= 688)
+        return 0;
+    return sim->world.npc_frame_count[type];
+}
+
+static void face_on_ground(tr_tick_npc_t *npc)
+{
+    if (npc->direction == 1)
+        npc->sprite_direction = 1;
+    if (npc->direction == -1)
+        npc->sprite_direction = -1;
+}
+
+int tr_npc_find_frame_critter_supported(int32_t type)
+{
+    switch (type) {
+    case 46: case 303: case 337: case 443: case 540:
+    case 646: case 647: case 648: case 649: case 650: case 651: case 652:
+    case 299: case 538: case 539:
+    case 639: case 640: case 641: case 642: case 643: case 644: case 645:
+    case 148: case 149:
+    case 300: case 447: case 610:
+    case 361: case 445: case 687:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+int tr_npc_find_frame_critter(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num)
+{
+    int32_t type = npc->type;
+    int32_t count = frame_count_of(sim, type);
+
+    switch (type) {
+    case 46: case 303: case 337: case 443: case 540:
+    case 646: case 647: case 648: case 649: case 650: case 651: case 652:
+        /* Bunny family. NPC.cs 58329-58375. */
+        if (npc->velocity.y == 0.0f) {
+            face_on_ground(npc);
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= count)
+                npc->frame.y = 0;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 4;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 6;
+        }
+        return TR_TICK_OK;
+    case 299: case 538: case 539:
+    case 639: case 640: case 641: case 642: case 643: case 644: case 645:
+        /* Squirrel family. NPC.cs 58012-58053. */
+        if (npc->velocity.y == 0.0f) {
+            face_on_ground(npc);
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.5f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= count - 1)
+                npc->frame.y = num;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 2;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 4;
+        }
+        return TR_TICK_OK;
+    case 148: case 149: {
+        /* Penguins. NPC.cs 57954-58011. */
+        int32_t num50 = 0;
+        if (npc->local_ai[0] == 2.0f) num50 = 3;
+        if (npc->local_ai[0] == 3.0f) num50 = 6;
+        if (npc->local_ai[0] == 4.0f) num50 = 9;
+        num50 *= num;
+        if (npc->velocity.y == 0.0f) {
+            face_on_ground(npc);
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = num50;
+                npc->frame_counter = 0.0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+            if (npc->frame_counter < 6.0) {
+                npc->frame.y = num50;
+                return TR_TICK_OK;
+            }
+            if (npc->frame_counter < 12.0) {
+                npc->frame.y = num + num50;
+                return TR_TICK_OK;
+            }
+            if (npc->frame_counter < 15.0) {
+                npc->frame.y = num * 2 + num50;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 2 + num50;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 2 + num50;
+        }
+        return TR_TICK_OK;
+    }
+    case 300: case 447: case 610:
+        /* Mouse and rat. NPC.cs 58054-58140 (identical arms). */
+        if (npc->velocity.y == 0.0f) {
+            face_on_ground(npc);
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 8.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 1)
+                    npc->frame.y = 0;
+                return TR_TICK_OK;
+            }
+        }
+        npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.5f);
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y / num >= count)
+            npc->frame.y = num * 2;
+        return TR_TICK_OK;
+    case 361: case 445: case 687:
+        /* Frogs. NPC.cs 58141-58195. */
+        npc->sprite_direction = npc->direction;
+        if (npc->wet) {
+            npc->frame_counter = 0.0;
+            if (npc->velocity.x > 0.25f || npc->velocity.x < -0.25f)
+                npc->frame.y = num * 10;
+            else if (npc->velocity.x > 0.15f || npc->velocity.x < -0.15f)
+                npc->frame.y = num * 11;
+            else
+                npc->frame.y = num * 12;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame_counter = 0.0;
+                    npc->frame.y += num;
+                }
+                if (npc->frame.y > num * 5)
+                    npc->frame.y = 0;
+                return TR_TICK_OK;
+            }
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter < 6.0) {
+                npc->frame.y = 0;
+                return TR_TICK_OK;
+            }
+            if (npc->frame_counter < 12.0) {
+                npc->frame.y = num * 6;
+                return TR_TICK_OK;
+            }
+            if (npc->frame_counter < 18.0) {
+                npc->frame.y = num * 8;
+                return TR_TICK_OK;
+            }
+            npc->frame.y = num * 9;
+            if (npc->frame_counter >= 23.0)
+                npc->frame_counter = 0.0;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame.y = num * 9;
+        } else {
+            npc->frame.y = num * 8;
+        }
+        return TR_TICK_OK;
+    default:
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented critter FindFrame type=%d NPC.cs 50557",
+                                (int)type);
+    }
+}

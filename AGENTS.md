@@ -173,8 +173,11 @@ RNG call; `lane.sh test NAME` runs make test; `lane.sh runs` lists runs.
 Oracle runs are made on Tetra with `out/cs/statelog-dev/oracle.sh NAME
 TICKS TAPE|- abort|full` (`INPUT=<scenario>` for a custom start; scenarios
 via `LUMINITE_OUT=<private dir> cs/luminite-tick.sh scenario`). A lane
-merges into `statelog` only after its runs are clean, `play-abort-1024`
-and `full-walk-256` show no divergence, and make test passes. tick_tape
+merges into `statelog` only after its runs are clean, `v2-play-full-1024`,
+`v2-play-abort-1024` and `full-walk-256` show no divergence, and make test
+passes. Runs recorded before strip 0081 (2026-10-06 about 20:10) gave NPCs
+zeroed game-mode stats; any of them with an NPC spawn is obsolete (the
+`v2-*` runs use `scen/base-v2/scenario`, rebuilt on 0081). tick_tape
 `statelog_threads` (default 16) sets capture threads; `statelog.py diff
 --follow` reads a log while it is written; `statelog.py rng` fails only on
 op, args or result (oracle site labels inside UpdateWorld are off by JIT
