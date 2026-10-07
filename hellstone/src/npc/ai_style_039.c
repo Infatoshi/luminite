@@ -509,12 +509,11 @@ int tr_npc_ai_style_039(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
         npc->defense = npc->def_defense;
         npc->damage = npc->def_damage;
-        /* Main.GameModeInfo is an empty schema layout, so restore leaves the
-         * default struct (KnockbackToEnemiesMultiplier = 0). NPC.cs 20546-20551. */
+        /* NormalMode KnockbackToEnemiesMultiplier is 1. NPC.cs 20546-20551. */
         if (type >= 496 && type <= 497)
-            npc->knock_back_resist = 0.75f * 0.0f;
+            npc->knock_back_resist = 0.75f * 1.0f;
         else
-            npc->knock_back_resist = 0.3f * 0.0f;
+            npc->knock_back_resist = 0.3f * 1.0f;
 
         npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 400.0f) {

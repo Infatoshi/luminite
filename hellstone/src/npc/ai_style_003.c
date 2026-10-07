@@ -10,6 +10,7 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/collision_tile.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -1004,8 +1005,24 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43864);
     if (type >= 305 && type <= 314)
         return fail_line(sim, 43918);
-    if (type == 67 || type == 220 || type == 428)
-        return fail_line(sim, 43963);
+    if (type == 67 || type == 220 || type == 428) {
+        /* Crabs. NPC.cs 43963-43978. */
+        if (npc->velocity.x < -0.5f || npc->velocity.x > 0.5f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.7f;
+                npc->velocity.y *= 0.7f;
+            }
+        } else if (npc->velocity.x < 0.5f && npc->direction == 1) {
+            npc->velocity.x += 0.03f;
+            if (npc->velocity.x > 0.5f)
+                npc->velocity.x = 0.5f;
+        } else if (npc->velocity.x > -0.5f && npc->direction == -1) {
+            npc->velocity.x -= 0.03f;
+            if (npc->velocity.x < -0.5f)
+                npc->velocity.x = -0.5f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 78 || type == 79 || type == 80 || type == 630)
         return fail_line(sim, 43979);
     if (type == 287)
@@ -1240,6 +1257,40 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int expert_mode(const tr_tick_sim_t *sim);
+
+static int can_stick_to_walls(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* NPC.NPCCanStickToWalls. NPC.cs 42375-42392. GetTileSafely: out of
+     * world is an empty tile. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
+    int32_t num2 = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
+    int32_t num3 = 0;
+    int32_t i;
+    int32_t j;
+
+    for (i = num - 1; i <= num + 1; i++) {
+        for (j = num2 - 1; j <= num2 + 1; j++) {
+            uint16_t ty;
+            uint16_t wall;
+
+            if (!tile_in(w, i, j))
+                continue;
+            wall = w->wall_type ? w->wall_type[tid(w, i, j)] : 0;
+            ty = tile_type_at(w, i, j);
+            if ((!tile_active(w, i, j) || !main_tile_solid(sim, ty)
+                 || tr_tile_sets_platforms(ty))
+                && wall > 0) {
+                num3++;
+                if (num3 > 4)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t t = npc->type;
@@ -1259,6 +1310,51 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 44500);
     if (t == 426)
         return fail_line(sim, 44562);
+    if (t == 185) {
+        /* Snow Flinx roll. NPC.cs 44646-44653. */
+        if (npc->velocity.y == 0.0f) {
+            npc->rotation = 0.0f;
+            npc->local_ai[0] = 0.0f;
+        } else if (npc->local_ai[0] == 1.0f) {
+            npc->rotation += npc->velocity.x * 0.05f;
+        }
+    } else if (t == 428) {
+        /* NPC.cs 44655-44660. */
+        if (npc->velocity.y == 0.0f)
+            npc->rotation = 0.0f;
+        else
+            npc->rotation += npc->velocity.x * 0.08f;
+    }
+    if (t == 159 && sim->world.net_mode != 1)
+        return fail_line(sim, 44662);
+    if (sim->world.net_mode != 1) {
+        int32_t num131 = -1;
+
+        /* NPC.cs 44670-44712. The expert spit is fail-closed. */
+        if (expert_mode(sim) && npc->target >= 0
+            && (t == 163 || t == 238 || t == 236 || t == 237))
+            return fail_line(sim, 44671);
+        if (npc->velocity.y == 0.0f) {
+            switch (t) {
+            case 164: num131 = 165; break;
+            case 236: num131 = 237; break;
+            case 163: num131 = 238; break;
+            case 239: num131 = 240; break;
+            case 530: num131 = 531; break;
+            default: break;
+            }
+            if (num131 != -1 && can_stick_to_walls(sim, npc)) {
+                int rc = tr_npc_transform(sim, npc, num131);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (t == 243)
+        return fail_line(sim, 44714);
+    if (t == 251)
+        return fail_line(sim, 44749);
     if (t == 386)
         return fail_line(sim, 44784);
     if (t == 389)

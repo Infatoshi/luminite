@@ -180,11 +180,9 @@ int tr_npc_ai_style_090(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=90 NPC.cs 29752",
                                 (int)type);
 
-    /* NPC.cs 29754-29757.
-     * Main.GameModeInfo is an empty schema layout, so restore leaves the
-     * default struct (KnockbackToEnemiesMultiplier = 0). */
+    /* NPC.cs 29754-29757. NormalMode KnockbackToEnemiesMultiplier is 1. */
     npc->no_tile_collide = 0;
-    npc->knock_back_resist = 0.4f * 0.0f;
+    npc->knock_back_resist = 0.4f * 1.0f;
     npc->no_gravity = 1;
     npc->rotation = (npc->rotation * 9.0f + npc->velocity.x * 0.1f) / 10.0f;
 

@@ -1990,6 +1990,33 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
     }
+    if (npc->type == 357) {
+        /* Worm. NPC.cs 69115-69126; no later branch matches 357. */
+        int32_t k;
+        int rc;
+
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (k = 0; k < 6; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 200,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f,
+                          &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+                rc = dust_set_no_gravity(sim, ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_f32(sim, ds, "scale", 1.2f * npc->scale);
+            } else {
+                rc = dust_set_f32(sim, ds, "scale", 0.7f * npc->scale);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 30 || npc->type == 665) {
         /* Chaos Ball / Shadowflame. NPC.cs 73168-73178, alive or dead. */
         int32_t k;

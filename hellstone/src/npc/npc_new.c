@@ -383,19 +383,41 @@ typedef struct {
     int journey;
 } game_mode_t;
 
+static int identity_game_mode(const tr_tick_sim_t *sim)
+{
+    /* identity.game_mode is the oracle's Main.GameMode. */
+    const tr_ck_json_t *id;
+    int32_t i;
+
+    if (!sim || !sim->ck || !sim->ck->identity.json)
+        return 0;
+    id = sim->ck->identity.json;
+    if (id->kind != TR_CK_JSON_OBJECT)
+        return 0;
+    for (i = 0; i < id->count; i++) {
+        if (id->keys[i] && strcmp(id->keys[i], "game_mode") == 0
+            && id->items[i].kind == TR_CK_JSON_I64)
+            return (int)id->items[i].i64;
+    }
+    return 0;
+}
+
 static int game_mode_read(const tr_tick_sim_t *sim, game_mode_t *gm)
 {
     /* Main._currentGameModeInfo. The checkpoint schema stores it as an
-     * empty object, so take the world's mode: tick fixtures are classic
-     * worlds (world.game_mode 0), i.e. GameModeData.NormalMode with every
-     * enemy multiplier 1 (GameModeData.cs 9-37; oracle patch 0081 restores
-     * it). Expert comes from _overrideForExpertMode / getGoodWorld. */
+     * empty object; identity.game_mode picks the GameModeData (oracle patch
+     * 0081 restores it). NormalMode has every enemy multiplier 1
+     * (GameModeData.cs 9-37); expert, master and journey only set flags
+     * here because ScaleStats fails closed on them. */
+    int mode = identity_game_mode(sim);
+
     memset(gm, 0, sizeof(*gm));
     gm->life = 1.0f;
     gm->damage = 1.0f;
     gm->money = 1.0f;
     gm->knock = 1.0f;
-    gm->expert = sim->world.override_for_expert_mode ? 1 : 0;
+    gm->expert = (mode == 1 || mode == 2 || sim->world.override_for_expert_mode) ? 1 : 0;
+    gm->journey = mode == 3;
     return 1;
 }
 

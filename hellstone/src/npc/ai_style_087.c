@@ -147,8 +147,8 @@ int tr_npc_ai_style_087(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=87 NPC.cs 28974",
                                 (int)type);
 
-    /* NPC.cs 28976. GameModeInfo is an empty schema layout after restore. */
-    npc->knock_back_resist = 0.2f * 0.0f;
+    /* NPC.cs 28976. NormalMode KnockbackToEnemiesMultiplier is 1. */
+    npc->knock_back_resist = 0.2f * 1.0f;
     npc->dont_take_damage = 0;
     npc->no_tile_collide = 0;
     npc->no_gravity = 0;

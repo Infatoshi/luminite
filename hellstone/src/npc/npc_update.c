@@ -2647,6 +2647,11 @@ int tr_tick_phase_npc(tr_tick_sim_t *sim, int32_t slot)
         return update_inner(sim, npc, slot);
     if (npc->type == 22 && npc->ai_style == 7)
         return update_inner(sim, npc, slot);
+    /* SpawnNPC can place NPC.cavernMonsterType when that table is all 0
+     * (NPC.cs 64432): NewNPC(0) makes an active type-0 NPC with life 0,
+     * which UpdateNPC_Inner deactivates before AI (NPC.cs 73761-73766). */
+    if (npc->type == 0 && npc->life <= 0)
+        return update_inner(sim, npc, slot);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED npc type=%d aiStyle=%d NPC.cs 13050",
                             (int)npc->type, (int)npc->ai_style);
