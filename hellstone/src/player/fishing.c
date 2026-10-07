@@ -8,6 +8,7 @@
  * PullBobber 42930, HackHoldStyles 43210, fishing cursor 35571.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/player/fishing.h"
 
 #include "terraria/item/item.h"
@@ -1386,7 +1387,12 @@ int tr_player_fishing_bobber_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->local_ai[1] = 0.0f;
         if (!proj->lava_wet && !proj->honey_wet) {
             /* AI_061_FishingBobber_DoASplash: Dust + PlaySound. Dust.NewDust
-             * screen-culls before RNG; SoundEngine is skipped under dedServ. */
+             * culls off screen before RNG; on screen fails closed. */
+            int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                                    proj->width, proj->height, 128,
+                                                    "AI_061 DoASplash Projectile.cs 38108");
+            if (rc_dc != TR_TICK_OK)
+                return rc_dc;
         }
     }
     if (proj->ai[0] >= 1.0f) {

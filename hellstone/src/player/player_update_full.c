@@ -15,6 +15,7 @@
 
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
@@ -1426,21 +1427,21 @@ static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_throu
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
+static tr_ck_value_t *dust_item(tr_tick_sim_t *sim, int32_t idx)
 {
-    /* Main.dust[6000], the slot a culled Dust.NewDust returns. */
+    /* Main.dust[idx]; 6000 is the slot a culled Dust.NewDust returns. */
     tr_ck_section_t *sec;
     int32_t k;
-    if (!sim->ck)
+    if (!sim->ck || idx < 0 || idx > 6000)
         return NULL;
     sec = &sim->ck->bin_section[3];
     for (k = 0; k < sec->field_count; k++) {
         if (sec->fields[k].name && strcmp(sec->fields[k].name, "Main.dust") == 0) {
             tr_ck_value_t *arr = &sec->fields[k].value;
             if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001
-                || arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
+                || arr->u.seq.items[idx].kind != TR_CK_KIND_OBJECT)
                 return NULL;
-            return &arr->u.seq.items[6000];
+            return &arr->u.seq.items[idx];
         }
     }
     return NULL;
@@ -1475,17 +1476,15 @@ static void dd_i32(tr_ck_value_t *d, const char *name, int32_t v)
 static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
                            int32_t type)
 {
-    /* Player.MakeFloorDust Player.cs:19864, walk-dust arm. Dust.NewDust is
-     * culled off screen (Dust.cs:161) and the caller writes Main.dust[6000]. */
+    /* Player.MakeFloorDust Player.cs:19864, walk-dust arm. Dust.NewDust
+     * (Player.cs:20006) through the shared NPC-combat dust (Dust.cs 144-273);
+     * a culled call returns 6000 and the writes land there. */
     int32_t num2 = falling ? 20 : 1;
     int32_t k;
-    tr_ck_value_t *d = dust_dummy(sim);
-    float *scale = d ? dd_f32(d, "scale") : NULL;
-    tr_ck_value_t *vel = d ? dd_vec2(d, "velocity") : NULL;
-    tr_ck_value_t *pos = d ? dd_vec2(d, "position") : NULL;
-    if (!scale || !vel || !pos)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for MakeFloorDust Player.cs:20006");
+    tr_ck_value_t *d;
+    float *scale;
+    tr_ck_value_t *vel;
+    tr_ck_value_t *pos;
     if (falling && type == 666)
         return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
     for (k = 0; k < num2; k++) {
@@ -1536,19 +1535,29 @@ static int make_floor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling,
             num5 = -6.0f;
         if (!(p->velocity.x != 0.0f || falling))
             continue;
-        if (!sim->world.game_menu && !sim->world.game_paused && sim->world.net_mode != 2
-            && dust_rect_intersects(tr_f32_to_i32(p->position.x),
-                                    tr_f32_to_i32(p->position.y + (float)p->height - 2.0f),
-                                    10, 10,
-                                    tr_f32_to_i32(sim->world.screen_position.x
-                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
-                                    tr_f32_to_i32(sim->world.screen_position.y
-                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
-                                    sim->world.screen_width
-                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2,
-                                    sim->world.screen_height
-                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2))
-            return fail_line(sim, "MakeFloorDust on-screen Dust.NewDust Player.cs:20006");
+        {
+            int32_t ds = 6000;
+            /* newColor Player.cs:19976-19984. */
+            uint8_t cr = 0, cg = 0, cb = 0, ca = 0;
+            int drc;
+            if (type == 193) { cr = 30; cg = 100; cb = 255; ca = 100; }
+            if (type == 197) { cr = 97; cg = 200; cb = 255; ca = 100; }
+            if (type == 460) { cr = 100; cg = 150; cb = 130; ca = 100; }
+            drc = tr_npc_dust_new(sim, p->position.x,
+                                  p->position.y + (float)p->height - 2.0f,
+                                  p->width, 6, num3, 0.0f, 0.0f, 50, cr, cg, cb, ca,
+                                  1.0f, &ds);
+            if (drc != TR_TICK_OK)
+                return drc;
+            d = dust_item(sim, ds);
+            scale = d ? dd_f32(d, "scale") : NULL;
+            vel = d ? dd_vec2(d, "velocity") : NULL;
+            pos = d ? dd_vec2(d, "position") : NULL;
+            if (!scale || !vel || !pos)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.dust[%d] missing for MakeFloorDust Player.cs:20006",
+                                        (int)ds);
+        }
         if (p->grav_dir == -1.0f)
             pos->u.vec2.y -= (float)(p->height + 4);
         if (num3 == 76) {
@@ -3135,7 +3144,7 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                  * achievement are unbound. */
                 sim->player_talk_npc[i] = -1;
                 sim->world.npc_chat_corner_item = 0;
-                rc = tr_tick_sim_intern(sim, "", 0, &sim->world.npc_chat_text);
+                rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

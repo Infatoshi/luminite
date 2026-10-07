@@ -327,7 +327,12 @@ static int combat_lane_verified_npc(int32_t type)
      * rf-summoner471-night (Chaos Ball 30 struck at tick 309),
      * rk-summoner471. Fights without a kill: eyezor251-night (laser 83
      * and hits, 400 ticks), vamp159-night (159 -> 158 bat -> 159 dive,
-     * hit dust, 300 ticks). */
+     * hit dust, 300 ticks). Events (after oracle 0083, abort mode):
+     * goblin army gob-inv-day, rf-/rk-peon26-inv, rf-/rk-thief27-inv,
+     * rf-/rk-warrior28-inv (progress and the invasion end); blood moon
+     * bm-0, bz489-bm, drip490-bm, groom53-bm, bride536-bm, cbunny46-bm,
+     * cpeng148-bm and the rk-*-bm kills for 489, 490, 53, 536, 47, 168.
+     * Ice Golem: golem243-night (frost beam 257 and hits, 400 ticks). */
     return type == 29 || type == 30 || type == 44 || type == 45 || type == 51
         || type == 61 || type == 73 || type == 111 || type == 132
         || type == 471 || type == 480 || type == 481
@@ -335,7 +340,9 @@ static int combat_lane_verified_npc(int32_t type)
         || (type >= 186 && type <= 196) || (type >= 200 && type <= 203)
         || type == 217 || type == 218 || type == 225 || type == 301
         || type == 316 || type == 590 || type == 251 || type == 158
-        || type == 159;
+        || type == 159 || (type >= 26 && type <= 28) || type == 47
+        || type == 53 || type == 168 || type == 489 || type == 490
+        || type == 536 || type == 243;
 }
 
 static int combat_lane_pending_npc(int32_t type)
@@ -350,7 +357,9 @@ static int combat_lane_pending_npc(int32_t type)
         || type == 225 || type == 301 || type == 302 || type == 316
         || (type >= 317 && type <= 324) || type == 331 || type == 332
         || type == 471 || type == 480 || type == 481 || type == 536
-        || type == 590 || type == 665 || type == 251 || type == 243 || type == 158 || type == 159;
+        || type == 590 || type == 665 || type == 251 || type == 243 || type == 158 || type == 159
+        || type == 489 || type == 490 || type == 26 || type == 47
+        || type == 57 || type == 168;
 #else
     (void)type;
     return 0;
@@ -1740,6 +1749,11 @@ static const hfx_t k_hfx[] = {
     { 187, 70562, 5, 100, 50, HFX_DEAD_25, 0, 4, { ZOMBIE_BODY } },
     { 189, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(246, 0, 0), ZOMBIE_BODY } },
     { 251, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HU(372, 0, 0), ZOMBIE_BODY } },
+    /* Blood Zombie / Drippler NPC.cs 70326-70391. 490's two random gores
+     * are in hit_effect_table. */
+    { 489, 70326, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(722, 0, 0), BONES(723, 724) } },
+    { 490, 70374, 5, 100, 50, HFX_DEAD_25, 0, 3,
+      { HG(725, 0, 0), HG(726, 0, 0), HG(727, 0, 0) } },
     /* Ice Golem NPC.cs 68992-69005 (no later branch). */
     { 243, 68992, 161, 150, 200, HFX_DEAD_2, 0, 1, { HG(359, 0, 0) } },
     { 188, 70562, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(243, 0, 0), BONES(244, 245) } },
@@ -1765,12 +1779,24 @@ static const hfx_t k_hfx[] = {
       { HG(463, 0, 0), HG(465, 0, 20), HG(464, 0, 34), HG(464, 0, 34) } },
     { 324, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(466, 0, 0), BONES(467, 468) } },
     { 481, 72035, 26, 50, 20, HFX_DEAD_25, 0, 5, { HG(695, 0, 0), BONES(696, 697) } },
+    /* Scorpions NPC.cs 69933-69956. */
+    { 366, 69933, 203, 20, 10, HFX_DEAD_2, 0, 3, { HU(561, 0, 0), HU(562, 0, 0), HU(563, 0, 0) } },
+    { 367, 69933, 203, 20, 10, HFX_DEAD_2, 0, 3, { HU(564, 0, 0), HU(565, 0, 0), HU(566, 0, 0) } },
     /* Bats NPC.cs 69594-69630. */
     { 51, 69594, 5, 30, 15, HFX_DEAD_2, 0, 1, { HU(83, 0, 0) } },
     { 150, 69594, 5, 30, 15, HFX_DEAD_2, 0, 2, { HU(164, 0, 0), HU(165, 0, 0) } },
     /* Penguins NPC.cs 69848-69877. */
     { 148, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(160, 0, 0), HU(161, 0, 0) } },
     { 149, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(162, 0, 0), HU(163, 0, 0) } },
+    { 168, 69848, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(215, 0, 0), HU(216, 0, 0) } },
+    { 470, 69848, 5, 20, 10, HFX_DEAD_2, 0, 3,
+      { HU(673, 0, 0), HU(672, 0, 0), HU(674, 0, 0) } },
+    /* Corrupt / Crimson bunny and goldfish NPC.cs 70074-70104. */
+    { 47, 70074, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(78, 0, 0), HU(79, 0, 0) } },
+    { 57, 70074, 5, 20, 10, HFX_DEAD_2, 0, 1, { HU(84, 0, 0) } },
+    { 58, 70074, 5, 20, 10, HFX_DEAD_2, 0, 1, { HU(85, 0, 0) } },
+    { 464, 70074, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(668, 0, 0), HU(669, 0, 0) } },
+    { 465, 70074, 5, 20, 10, HFX_DEAD_2, 0, 2, { HU(670, 0, 0), HU(671, 0, 0) } },
     /* Snow Flinx NPC.cs 73153-73166. */
     { 185, 73153, 5, 100, 50, HFX_DEAD_25, 0, 1, { HG(240, 0, 0) } },
     /* Cochineal / Cyan beetle NPC.cs 71035-71060. */
@@ -2023,6 +2049,18 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       (g->flags & HFX_GORE_SCALED) ? npc->scale : 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    if (npc->type == 490) {
+        uint32_t site;
+
+        for (site = 70389u; site <= 70390u; site++) {
+            int32_t r = tr_rng_next_max(&sim->main_rand, 3, site);
+
+            rc = gore_new(sim, npc->position.x, npc->position.y,
+                          npc->velocity.x, npc->velocity.y, 725 + r, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->type == 186 && tr_rng_next_max(&sim->main_rand, 2, 70744u) == 0)
         return gore_new(sim, npc->position.x, npc->position.y,
@@ -4202,8 +4240,8 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 jdmg = (int32_t)((double)npc->damage * 1.3);
-                rc = tr_player_hurt(sim, hurt_pl, jdmg, -hurt_pl->direction,
-                                    -1, 1, NULL);
+                rc = tr_player_hurt_from_npc(sim, hurt_pl, npc, jdmg,
+                                             -hurt_pl->direction, -1, 1, NULL);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (i >= 0 && i < 200)

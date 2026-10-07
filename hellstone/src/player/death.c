@@ -276,7 +276,7 @@ static int inv_set_stack(tr_ck_value_t *inv, int32_t i, int32_t stack)
 
 static int intern_empty(tr_tick_sim_t *sim, int32_t *out)
 {
-    return tr_tick_sim_intern(sim, "", 0, out);
+    return tr_tick_sim_intern_empty(sim, out);
 }
 
 static void reset_floor_flags(tr_tick_player_t *p)

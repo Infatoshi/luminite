@@ -4910,9 +4910,9 @@ static int sl_col_table(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck, int32
 }
 
 /* SL_U_COLP: the head (when u->head) and slots [s0, s1) through the
- * slot table. Chest and sign bytes never change after load (only dust
- * and gore are repacked, collections_field_always_repack), so after the
- * first capture their keys are skipped unread. */
+ * slot table. Chest and sign bytes change only when repacked (dust and
+ * gore always, others once tr_tick_collections_touch marks them), so
+ * after the first capture other fields' keys are skipped unread. */
 static int sl_colp(sl_ctx *c)
 {
     tr_tick_statelog_t *log = c->log;
@@ -4972,7 +4972,10 @@ static int sl_collections_field(sl_ctx *c, int32_t f)
         memset(ck->log_slot_touched[f], 0, (size_t)(ns > 0 ? ns : 1));
         return 0;
     }
-    return sl_visit(c, "co", name, nlen, -1, 0, log->first ? payload : NULL, plen);
+    /* Non-pool collections fields (TileEntity.*) change only when sim code
+     * marks them for repack (tr_tick_collections_touch). */
+    return sl_visit(c, "co", name, nlen, -1, 0,
+                    (log->first || collections_field_repack(ck, f)) ? payload : NULL, plen);
 }
 
 /* Tile chunks [i0, i1). */

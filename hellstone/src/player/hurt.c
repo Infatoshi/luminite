@@ -775,6 +775,26 @@ static int32_t npc_to_banner(int32_t id)
     return tr_item_npc_to_banner(id);
 }
 
+static float banner_defense_mul(const tr_tick_sim_t *sim, int32_t banner)
+{
+    /* Player.ApplyBannerDefenseBuff Player.cs:17261-17268:
+     * IncomingDamageMultiplier *= BannerStrength Normal/ExpertDamageReceived. */
+    int32_t bitem;
+    uint32_t bits;
+    float eff;
+
+    if (banner <= 0 || banner >= 688 || !sim->world.scene_metrics.npc_banner_buff[banner])
+        return 1.0f;
+    bitem = tr_item_banner_to_item(banner);
+    if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+        return 1.0f;
+    bits = expert_mode(sim)
+        ? tr_item_sets_banner_strength_expert_damage_received_bits(bitem)
+        : tr_item_sets_banner_strength_normal_damage_received_bits(bitem);
+    memcpy(&eff, &bits, sizeof(eff));
+    return eff;
+}
+
 float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     /* Player.ApplyBannerOffenseBuff Player.cs:17248-17256:
@@ -1553,18 +1573,62 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
 }
 
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t projectile_type, int32_t damage,
+                                   const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out)
 {
     int rc;
 
-    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:11852 then 31431.
-     * projectile_type is SourceProjectileType for DismountsPlayersOnHit. */
-    s_hurt_proj_type = projectile_type;
+    /* Player.Hurt(PlayerDeathReason.ByProjectile) Player.cs:31428. The
+     * causing projectile makes PlayerLoader.ModifyHurt (PlayerLoader.cs:494)
+     * run CombinedHooks.ModifyHitByProjectile (CombinedHooks.cs:176-195):
+     * banner defense, resistCold, then SourceDamage *= EnemyDamageMultiplier.
+     * proj->type is SourceProjectileType for DismountsPlayersOnHit. */
+    s_hurt_incoming_mul = 1.0f;
+    if (proj->active) {
+        int32_t pt = proj->type;
+
+        s_hurt_incoming_mul *= banner_defense_mul(sim, proj->banner_id_to_respond_to);
+        if (p->resist_cold && proj->cold_damage)
+            s_hurt_incoming_mul *= 0.7f;
+        /* GameModeInfo.EnemyDamageMultiplier is 1 in classic (strip 0081). */
+        if (!proj->reflected
+            && !(pt >= 0 && pt < TR_PROJ_SETS_COUNT
+                 && tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling(pt))
+            && (sim->world.override_for_expert_mode || sim->world.override_for_master_mode
+                || sim->world.get_good_world)) {
+            s_hurt_incoming_mul = 1.0f;
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED EnemyDamageMultiplier != 1 CombinedHooks.cs:193");
+        }
+    }
+    s_hurt_proj_type = proj->type;
     rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
                         damage_out);
     s_hurt_proj_type = -1;
+    s_hurt_incoming_mul = 1.0f;
+    return rc;
+}
+
+int tr_player_hurt_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_npc_t *n,
+                            int32_t damage, int32_t hit_direction, int32_t cooldown_counter,
+                            int dodgeable, double *damage_out)
+{
+    int rc;
+
+    /* Player.Hurt(PlayerDeathReason.ByNPC) Player.cs:31428; ModifyHurt runs
+     * CombinedHooks.ModifyHitByNPC (CombinedHooks.cs:304): banner defense,
+     * then resistCold. */
+    s_hurt_incoming_mul = banner_defense_mul(sim, npc_to_banner(npc_banner_id(n)));
+    if (p->resist_cold && n->cold_damage)
+        s_hurt_incoming_mul *= 0.7f;
+    s_hurt_npc = n;
+    sim->death_npc_plus1 = (int32_t)(n - sim->npcs) + 1;
+    rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
+                        damage_out);
+    sim->death_npc_plus1 = 0;
+    s_hurt_incoming_mul = 1.0f;
+    s_hurt_npc = NULL;
     return rc;
 }
 
@@ -1944,20 +2008,7 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
              * ApplyBannerDefenseBuff (Player.cs:17261), then resistCold. */
             s_hurt_incoming_mul = 1.0f;
             banner = npc_to_banner(npc_banner_id(n));
-            if (banner > 0 && banner < 688
-                && sim->world.scene_metrics.npc_banner_buff[banner]) {
-                int32_t bitem = tr_item_banner_to_item(banner);
-                uint32_t bits;
-                float eff;
-                if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "BannerStrength item %d Player.cs:17266", (int)bitem);
-                bits = expert_mode(sim)
-                    ? tr_item_sets_banner_strength_expert_damage_received_bits(bitem)
-                    : tr_item_sets_banner_strength_normal_damage_received_bits(bitem);
-                memcpy(&eff, &bits, sizeof(eff));
-                s_hurt_incoming_mul *= eff;
-            }
+            s_hurt_incoming_mul *= banner_defense_mul(sim, banner);
             if (p->resist_cold && n->cold_damage)
                 s_hurt_incoming_mul *= 0.7f;
             s_hurt_npc = n;

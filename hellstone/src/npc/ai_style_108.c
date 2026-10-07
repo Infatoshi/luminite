@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 31991-31993 / 49455-49798. Census ai_styles.json style=108.
  * Types 558-560 Etherian Wyvern, 574-575 Kobold Glider. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -211,6 +212,12 @@ static int dust_spawn_fade(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     tr_ck_value_t *f;
     int sec;
 
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                                npc->width, npc->height, 128, "ai_style_108.c dust_spawn_fade");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     if (!sim->ck) return TR_TICK_OK;
     sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
     if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)

@@ -561,6 +561,11 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 168:
+    case 470:
+        /* Corrupt / Crimson penguin share the penguin frames. NPC.cs 57954. */
+        rc = tr_npc_find_frame_critter(sim, npc, num);
+        break;
     case 243:
         /* VanillaFindFrame Ice Golem. NPC.cs 55462-55497. */
         if (npc->frame_counter < 0.0) {
@@ -793,6 +798,32 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         } else {
             npc->frame_counter = 0.0;
             npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 624:
+        /* VanillaFindFrame gnome. NPC.cs 58524-58549. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 9 * num;
+        } else if (npc->velocity.y > 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 10 * num;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter > 8.0) {
+                int32_t num55 = npc->frame.y / num;
+                npc->frame_counter -= 8.0;
+                num55++;
+                if (num55 > 8)
+                    num55 = 1;
+                npc->frame.y = num55 * num;
+            }
         }
         rc = TR_TICK_OK;
         break;

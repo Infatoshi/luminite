@@ -3,6 +3,7 @@
  * Fixtures reach type 25 (Burning Sphere) and type 112 (Vile Spit).
  * Other registered types fail closed at the first unreached branch. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -419,6 +420,10 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->life -= npc->life;
     }
     if (npc->type == 112 || npc->type == 666) {
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "NPC.cs 69284");
+        if (rc != TR_TICK_OK)
+            return rc;
         rc = hit_effect_type112(sim);
         if (rc != TR_TICK_OK)
             return rc;
@@ -491,6 +496,10 @@ static int style9_type112_ai(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x += npc->velocity.x;
         npc->position.y += npc->velocity.y;
         /* PlaySound is presentation; skipped under dedServ. NPC.cs 14263. */
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "NPC.cs 14264");
+        if (rc != TR_TICK_OK)
+            return rc;
         for (num122 = 0; num122 < 20; num122++) {
             rc = dust_mul_velocity(sim, 1.3f);
             if (rc != TR_TICK_OK)
@@ -598,6 +607,13 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 return rc;
             }
             continue;
+        }
+        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 128, "AI_009 dust NPC.cs 14300");
+        if (rc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return rc;
         }
         if (npc->type == 112 || npc->type == 666) {
             rc = dust_mul_velocity(sim, 0.3f);

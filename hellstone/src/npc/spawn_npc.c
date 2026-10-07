@@ -1748,6 +1748,22 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     if (num3 == 70 && (double)num2 <= sim->world.world_surface
         && tr_rng_next_max(&sim->main_rand, 3, 63403u) != 0)
         return UNIMP(sim, 63403, "surface mushroom");
+    /* NPC.cs 63449-63450: corruption Devourer (hardMode failed closed
+     * above). maxValue 65 (61634); the remix arm (25) is not ported. */
+    if (zone_bit(p->zone1, 1)) {
+        if (sim->world.remix_world)
+            return UNIMP(sim, 61635, "remix corrupt maxValue");
+        /* The roll comes before the !flag5 test. */
+        if (tr_rng_next_max(&sim->main_rand, 65, 63449u) == 0 && !flag5) {
+            rc = spawn_new(sim, num, num2, 7, 1, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
+    }
+    if (sim->world.remix_world && (double)num2 > sim->world.world_surface)
+        return UNIMP(sim, 63452, "remix pre-hardmode surface arm");
     if (sim->world.halloween)
         return UNIMP(sim, 63464, "halloween spawn table");
     if (num49 == 60) {
@@ -2074,7 +2090,20 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         spawn_rate = mul_f32(spawn_rate, 0.2f);
         max_spawns = mul_f32(max_spawns, 3.0f);
     } else if (zone_bit(p->zone1, 4)) {
-        return UNIMP(sim, 61567, "ZoneJungle spawnRate");
+        /* ZoneJungle NPC.cs 61567-61583, by Player.townNPCs. */
+        if (p->town_npcs == 0.0f) {
+            spawn_rate = mul_f64(spawn_rate, 0.4);
+            max_spawns = mul_f32(max_spawns, 1.5f);
+        } else if (p->town_npcs == 1.0f) {
+            spawn_rate = mul_f64(spawn_rate, 0.55);
+            max_spawns = mul_f64(max_spawns, 1.4);
+        } else if (p->town_npcs == 2.0f) {
+            spawn_rate = mul_f64(spawn_rate, 0.7);
+            max_spawns = mul_f32(max_spawns, 1.3f);
+        } else {
+            spawn_rate = mul_f64(spawn_rate, 0.85);
+            max_spawns = mul_f32(max_spawns, 1.2f);
+        }
     } else if (zone_bit(p->zone1, 1) || zone_bit(p->zone1, 6)) {
         spawn_rate = mul_f64(spawn_rate, 0.65);
         max_spawns = mul_f32(max_spawns, 1.3f);

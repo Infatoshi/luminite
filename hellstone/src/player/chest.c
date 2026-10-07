@@ -76,7 +76,7 @@ static int16_t tile_frame_y(const tr_world_t *w, int32_t x, int32_t y)
 
 static int intern_empty(tr_tick_sim_t *sim, int32_t *out)
 {
-    return tr_tick_sim_intern(sim, "", 0, out);
+    return tr_tick_sim_intern_empty(sim, out);
 }
 
 static const tr_ck_field_t *find_field(const tr_ck_section_t *sec,

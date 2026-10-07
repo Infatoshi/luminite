@@ -11,6 +11,7 @@
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/tables/tile_sets.h"
+#include "terraria/tables/wall_sets.h"
 #include "terraria/collision_tile.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -132,6 +133,8 @@ static int zone_graveyard(const tr_tick_player_t *pl)
     /* Player.ZoneGraveyard is zone4 bit 6. Player.cs UpdateBiomes. */
     return bits_get(pl->zone4, 6);
 }
+
+static int expert_mode(const tr_tick_sim_t *sim);
 
 static float npc_center_x(const tr_tick_npc_t *npc)
 {
@@ -855,10 +858,51 @@ static int goblin_summoner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
     return TR_TICK_OK;
 }
 
+/* WorldGen.InAPlaceWithWind(position, width, height) WorldGen.cs 65117-65149
+ * (ToTileCoordinates is (int)v >> 4). */
+static int in_a_place_with_wind(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h)
+{
+    const tr_world_t *wd = &sim->ck->world;
+    int32_t x = tr_f32_to_i32(px) >> 4, y = tr_f32_to_i32(py) >> 4;
+    int32_t x2 = tr_f32_to_i32(px + (float)w) >> 4, y2 = tr_f32_to_i32(py + (float)h) >> 4;
+    int32_t i, j;
+    int blows = (double)y < sim->world.world_surface; /* DoesWindBlowAtThisHeight */
+
+    if (sim->world.remix_world)
+        blows = !blows;
+    if (!blows)
+        return 0;
+    for (i = 0; i < 1 + x2 - x; i++) {
+        for (j = 0; j < 1 + y2 - y; j++) {
+            size_t id;
+            if (x + i < 0 || y + j < 0 || x + i >= wd->width || y + j >= wd->height)
+                return 0;
+            id = tr_tile_id(wd, x + i, y + j);
+            if (wd->liquid[id].amount > 0
+                || (wd->wall_type[id] > 0 && !tr_wall_sets_allows_wind(wd->wall_type[id])))
+                return 0;
+        }
+    }
+    return 1;
+}
+
 static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 {
     int32_t t = npc->type;
-    if (t == 624) return fail_line(sim, 42411);
+    if (t == 624) {
+        /* AI_003_Gnomes_ShouldTurnToStone NPC.cs 42394-42403. */
+        int turn;
+        if (sim->world.remix_world)
+            turn = npc->position.y / 16.0f > (float)(sim->world.max_tiles_y - 350);
+        else if (sim->world.day_time)
+            turn = in_a_place_with_wind(sim, npc->position.x, npc->position.y, npc->width,
+                                        npc->height);
+        else
+            turn = 0;
+        if (turn)
+            return fail_line(sim, 42411);
+        return TR_TICK_OK;
+    }
     if (t == 466) return fail_line(sim, 42445);
     if (t == 166) return fail_line(sim, 42477);
     if (t == 461) return fail_line(sim, 42506);
@@ -1137,8 +1181,24 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num104 = 1.05f;
     if (type == 632)
         num104 = 0.8f;
-    if (type == 489)
-        return fail_line(sim, 44306);
+    if (type == 489) {
+        /* Blood Zombie speeds up as it closes in. NPC.cs 44306-44313. */
+        int32_t bt = npc->target;
+        const tr_tick_player_t *bp;
+        float bx, by, num105;
+
+        if (bt < 0 || bt >= TR_TICK_SIM_PLAYER_CAP)
+            return fail_line(sim, 44307);
+        bp = &sim->players[bt];
+        bx = pl_center_x(bp) - npc_center_x(npc);
+        by = pl_center_y(bp) - (npc->position.y + (float)(npc->height / 2));
+        num105 = (float)sqrt((double)(bx * bx + by * by));
+        num105 *= 0.0025f;
+        if ((double)num105 > 1.5)
+            num105 = 1.5f;
+        num104 = !expert_mode(sim) ? (2.5f - num105) : (3.0f - num105);
+        num104 *= 0.8f;
+    }
     if (type == 489 || type == 3 || type == 132 || type == 186 || type == 187
         || type == 188 || type == 189 || type == 200 || type == 223
         || type == 331 || type == 332)
@@ -1334,7 +1394,6 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static int expert_mode(const tr_tick_sim_t *sim);
 
 static int can_stick_to_walls(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
@@ -2041,8 +2100,39 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43548);
     if (type == 462 && npc->velocity.y == 0.0f)
         return fail_line(sim, 43594);
-    if (type == 624 && npc->target < 255)
-        return fail_line(sim, 43618);
+    if (type == 624 && npc->target < 255) {
+        /* Gnomes NPC.cs 43618-43633. */
+        const tr_tick_player_t *tp = player_at(sim, npc->target);
+        tr_collision_query_t gcq;
+        float ncx = npc->position.x + (float)(npc->width / 2);
+        float ncy = npc->position.y + (float)(npc->height / 2);
+        float tcx, tcy;
+
+        if (!tp)
+            return fail_line(sim, 43618);
+        tcx = tp->position.x + (float)(tp->width / 2);
+        tcy = tp->position.y + (float)(tp->height / 2);
+        medusa_cq(sim, &gcq);
+        if (!sim->world.remix_world
+            && !tr_collision_can_hit(&gcq, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, tp->position.x, tp->position.y, tp->width,
+                                     tp->height)) {
+            float dx = ncx - tcx, dy = ncy - tcy;
+            int turn = sim->world.day_time
+                && in_a_place_with_wind(sim, npc->position.x, npc->position.y, npc->width,
+                                        npc->height);
+            npc->ai[3] = (float)num56;
+            npc->direction_y = -1;
+            if (!turn && (float)sqrt((double)(dx * dx + dy * dy)) > 500.0f) {
+                npc->velocity.x *= 0.95f;
+                if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+                    npc->velocity.x = 0.0f;
+                return TR_TICK_OK;
+            }
+        } else if (tcy > ncy - 128.0f) {
+            npc->ai[3] = 0.0f;
+        }
+    }
 
     if (npc->ai[3] < (float)num56 && not_discouraged(sim, npc)) {
         if (npc->shimmer_transparency < 1.0f) {

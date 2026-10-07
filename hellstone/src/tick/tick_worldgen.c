@@ -1294,9 +1294,12 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         }
     }
     type = (int32_t)wu_type(w, x, y);
-    if (effect_only && (type == 470 || type == 475)) {
+    if (effect_only && (type == 128 || type == 269 || type == 470 || type == 475)) {
+        /* Mannequin 128/269 head/body branches (WorldGen.cs 46248) and the
+         * 470/475 survive test (46373) run before the effectOnly return. */
         rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                              "UNIMPLEMENTED KillTile effectOnly 470/475 survive test WorldGen.cs:46373");
+                              "UNIMPLEMENTED KillTile effectOnly type=%d WorldGen.cs:46248",
+                              (int)type);
         if (attached_here)
             tr_tick_wg_detach(sim);
         return rc;

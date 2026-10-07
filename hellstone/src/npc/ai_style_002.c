@@ -1,6 +1,7 @@
 /* Exact port of NPC.AI_002_FloatingEye for census style-2 types.
  * Oracle: NPC.cs 39439-39758. Census ai_styles.json style=2. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"

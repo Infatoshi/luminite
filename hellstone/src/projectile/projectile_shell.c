@@ -630,17 +630,9 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
         num51 = tr_main_damage_var(sim, (float)proj->damage, luck,
                                    TR_PROJ_DAMAGE_VAR_SITE);
 
-        /* CombinedHooks.ModifyHitByProjectile CombinedHooks.cs 176-195. */
-        /* Player.ApplyBannerDefenseBuff Player.cs 17261-17268: no effect
-         * unless SceneMetrics.NPCBannerBuff is set for the banner. */
-        if (proj->banner_id_to_respond_to > 0
-            && (proj->banner_id_to_respond_to >= 688
-                || sim->world.scene_metrics.npc_banner_buff[proj->banner_id_to_respond_to]))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED ApplyBannerDefenseBuff CombinedHooks.cs:181");
-        if (pl->resist_cold && proj->cold_damage)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED resistCold ModifyHitByProjectile CombinedHooks.cs:182");
+        /* CombinedHooks.ModifyHitByProjectile (banner, resistCold,
+         * EnemyDamageMultiplier) runs inside Player.Hurt; see
+         * tr_player_hurt_from_projectile in player/hurt.c. */
 
         /* Projectile.cs 11834 doubles, then CombinedHooks.ModifyHitByProjectile
          * multiplies SourceDamage by GameModeInfo.EnemyDamageMultiplier
@@ -676,7 +668,7 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
             player_index = (int32_t)proj->ai[0];
         (void)player_index;
 
-        rc = tr_player_hurt_from_projectile(sim, pl, proj->type, num54, num50,
+        rc = tr_player_hurt_from_projectile(sim, pl, proj, num54, num50,
                                             num49, dodgeable, &hurt);
         if (rc != TR_TICK_OK)
             return rc;
