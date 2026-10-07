@@ -26,6 +26,7 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/meteor.c \
 	src/world/time_events.c \
 	src/tick/dust_update.c \
+	src/tick/ambient_wind.c \
 	src/tick/tick_tile_dust.c \
 	src/world/boss_night_spawn.c \
 	src/world/invasion_start.c \

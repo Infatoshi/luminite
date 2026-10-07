@@ -2975,14 +2975,29 @@ static int place_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
 }
 
 /* WorldGen.cs 30712-30722 Check1x1. KillTile when the floor is gone. */
+/* WorldGen.HasValidGroundForAbigailsFlowerBelowSpot WorldGen.cs 53950-53967. */
+static int abigail_ground(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    int32_t t;
+    if (x < 2 || y < 2 || x >= max_x(sim) - 2 || y >= max_y(sim) - 2) /* InWorld(x, y, 2) */
+        return 0;
+    if (!in_array(w, x, y + 1) || !active_at(w, tr_tile_id(w, x, y + 1)))
+        return 0;
+    t = (int32_t)w->tile_type[tr_tile_id(w, x, y + 1)];
+    if (t != 70 && t != 633 && !tr_tile_sets_conversion_grass(t))
+        return 0;
+    return tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1);
+}
+
 static int check_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
 {
     tr_world_t *w = sim->world;
     int allow;
     int rc;
 
-    /* WorldGen.cs 30712-30721 Check1x1. Type 624 Abigail extra ground
-     * test is unused by pass 85 (glow tulip 656); fail closed. */
+    /* WorldGen.cs 30712-30721 Check1x1, with the Abigail's flower (624)
+     * ground test. */
     if (sim->destroy_object)
         return TR_WG_OK;
     if (!in_array(w, x, y + 1))
@@ -2996,8 +3011,16 @@ static int check_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
             return rc;
         return TR_WG_OK;
     }
-    if (type == 624)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (type == 624) {
+        allow = abigail_ground(sim, x, y);
+        if (allow < 0)
+            return allow;
+        if (!allow) {
+            rc = tr_worldgen_kill_tile(sim, x, y);
+            if (rc < 0)
+                return rc;
+        }
+    }
     return TR_WG_OK;
 }
 
@@ -9344,6 +9367,7 @@ static int place_tile_type_supported(int32_t num)
         return 1;
     case 81:
     case 324:
+    case 624:
         return 1;
     case 3:
     case 24:
@@ -10241,6 +10265,22 @@ int tr_worldgen_place_tile(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
         w->state[id].frame_y = (int16_t)(18 * style);
         w->state[id].bits |= TR_STATE_ACTIVE;
         w->tile_type[id] = (uint16_t)num;
+        break;
+    case 624:
+        /* WorldGen.cs 42994-43003 Abigail's flower. */
+        if ((!active_at(w, id) || tr_tile_sets_main_tile_cut((int32_t)w->tile_type[id])
+             || tr_tile_sets_breakable_when_placing((int32_t)w->tile_type[id]))) {
+            int ok = abigail_ground(sim, i, j);
+            if (ok < 0)
+                return ok;
+            if (ok) {
+                w->state[id].bits |= TR_STATE_ACTIVE;
+                w->tile_type[id] = 624u;
+                w->state[id].bits &= ~(uint32_t)(TR_STATE_HALF_BLOCK | TR_STATE_SLOPE_MASK);
+                w->state[id].frame_x = 0;
+                w->state[id].frame_y = 0;
+            }
+        }
         break;
     case 81:
         /* WorldGen.cs 43582-43586 after the 42943-42954 floor gate. */

@@ -835,6 +835,27 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     return gore_new_slot(sim, x, y, vx, vy, type, scale, NULL);
 }
 
+/* Gore.NewGorePerfect Gore.cs 1063-1069: NewGore, then position and
+ * velocity as given (on Main.gore[600] when no slot was free). */
+int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                            int32_t type, float scale)
+{
+    int32_t slot = 600;
+    tr_ck_field_t *f;
+    int rc = gore_new_slot(sim, x, y, vx, vy, type, scale, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen || type <= 0)
+        slot = 600;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
+        tr_ck_value_t *obj = &f->value.u.seq.items[slot];
+        ck_set_vec2(obj, "position", x, y);
+        ck_set_vec2(obj, "velocity", vx, vy);
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot)
 {
@@ -873,7 +894,7 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         || type == 1016 || (type >= 910 && type <= 925)
         || (type >= 1113 && type <= 1121)
         || (type >= 1248 && type <= 1255) || type == 1257 || type == 1278
-        || type == 1007 || type == 1008 || (type >= 1087 && type <= 1093)
+        || type == 1007 || type == 1008
         || (type >= 1202 && type <= 1204) || type == 1225
         || (type >= 706 && type <= 717) || type == 943 || type == 1147
         || (type >= 1160 && type <= 1162) || (type >= 411 && type <= 430)
@@ -967,6 +988,14 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
         }
         ck_set_u8(obj, "frameCounter",
                   (uint8_t)tr_rng_next_max(&sim->main_rand, 8, 1195u));
+    }
+    /* SpecialAI 4/5 ambient clouds (GoreID.Sets.SpecialAI), Gore.cs 1231-1239. */
+    if (gore_special_ai(type) == 4) {
+        ck_set_i32(obj, "alpha", 254);
+        ck_set_i32(obj, "timeLeft", 300);
+    } else if (gore_special_ai(type) == 5) {
+        ck_set_i32(obj, "alpha", 254);
+        ck_set_i32(obj, "timeLeft", 240);
     }
     /* DeactivateIfOutsideOfWorld. Gore.cs 245-258. */
     tx = tr_f32_to_i32(x) >> 4;
@@ -4905,8 +4934,63 @@ static int gore_update_full(tr_tick_sim_t *sim, tr_ck_value_t *obj)
             vy *= k;
         }
     }
-    if (sa >= 4)
-        return gore_fail(sim, "SpecialAI cloud/spark", type, 280);
+    if (sa == 4 || sa == 5) {
+        /* Gore.UpdateAmbientFloorCloud / UpdateAmbientAirborneCloud,
+         * Gore.cs 84-158. Tile reads at (position + (15, 0)).ToTileCoordinates. */
+        int32_t ptx = tr_f32_to_i32(px + 15.0f) >> 4;
+        int32_t pty = tr_f32_to_i32(py) >> 4;
+        int flag2 = 0;
+        time_left -= gore_disappear_speed(type);
+        if (time_left <= 0) {
+            ck_set_i32(obj, "timeLeft", time_left);
+            ck_set_bool(obj, "active", 0);
+            return TR_TICK_OK;
+        }
+        if (sa == 4) {
+            if (gore_solid_tile(sim, ptx, pty)
+                || (!gore_solid_tile(sim, ptx, pty + 1) && !gore_solid_tile(sim, ptx, pty + 2)))
+                flag2 = 1;
+            if (time_left <= 30)
+                flag2 = 1;
+            vx = 0.4f * sim->world.wind_speed_current; /* Main.WindForVisuals */
+            if (!flag2) {
+                if (alpha > 220)
+                    alpha--;
+            } else {
+                alpha++;
+                if (alpha >= 255)
+                    active = 0;
+            }
+        } else {
+            rotation = (float)atan2((double)vy, (double)vx); /* Vector2.ToRotation */
+            if (gore_solid_tile(sim, ptx, pty))
+                flag2 = 1;
+            if (time_left <= 60)
+                flag2 = 1;
+            if (!flag2) {
+                if (alpha > 240 && tr_rng_next_max(&sim->main_rand, 5, 143u) == 0)
+                    alpha--;
+            } else {
+                if (tr_rng_next_max(&sim->main_rand, 5, 147u) == 0)
+                    alpha++;
+                if (alpha >= 255)
+                    active = 0;
+            }
+        }
+        if (active) {
+            px += vx;
+            py += vy;
+        }
+        ck_set_vec2(obj, "position", px, py);
+        ck_set_vec2(obj, "velocity", vx, vy);
+        ck_set_f32(obj, "rotation", rotation);
+        ck_set_i32(obj, "alpha", alpha);
+        ck_set_i32(obj, "timeLeft", time_left);
+        ck_set_bool(obj, "active", active);
+        return TR_TICK_OK;
+    }
+    if (sa >= 6)
+        return gore_fail(sim, "SpecialAI fog/spark", type, 280);
     if ((type == 1217 || type == 1218) && ck_get_u8(obj, "frameCounter") == 0)
         return gore_fail(sim, "1217/1218 frame roll", type, 298);
 

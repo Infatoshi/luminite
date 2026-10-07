@@ -148,6 +148,14 @@ typedef struct tr_tick_sim {
     void *par_ud;
     /* Client-faithful full mode (oracle strip 0083), src/tick/client_frame.c. */
     tr_client_frame_t client;
+    /* Main._ambientWindSys (GameContent/AmbientWindSystem.cs), outside the
+     * schema: its private UnifiedRandom (seeded by strip 0088), the airborne
+     * cloud spots and the update counter. src/tick/ambient_wind.c. */
+    tr_rng_stream_t ambient_wind_rand;
+    int ambient_wind_seeded;
+    int32_t ambient_wind_updates;
+    int32_t ambient_wind_spot_n;
+    int32_t ambient_wind_spot[64][2];
 } tr_tick_sim_t;
 
 void tr_tick_sim_init(tr_tick_sim_t *sim);

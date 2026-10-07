@@ -19,6 +19,7 @@
 
 #include "terraria/tick_driver.h"
 #include "terraria/tick_profile.h"
+#include "terraria/world/ambient_wind.h"
 
 enum {
     TR_TICK_TAPE_OK = 0,
@@ -1770,6 +1771,7 @@ int main(int argc, char **argv)
             tr_ck_hex32(ck.section_digest[0], ck.section_hex[0]);
         }
     }
+    tr_ambient_wind_start(sim);
     sim->scene_scan_cache = cfg.scene_cache_off ? 0 : 1;
     /* Tape runs many ticks; skip per-draw transcripts. draw_count still
      * advances. */
