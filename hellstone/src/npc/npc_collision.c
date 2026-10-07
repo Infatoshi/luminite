@@ -783,19 +783,23 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->type == 72 || npc->ai_style == 21 || npc->ai_style == 67
         || npc->type == 376 || npc->type == 579 || npc->type == 541
         || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
+        /* Never wet; a wet one still runs the leave-water arm below
+         * (NPC.cs 75898-75902, 75998-76012). */
+        flag = 0;
         npc->wet_count = 0;
-        return 0;
-    }
-    pos.x = npc->position.x;
-    pos.y = npc->position.y;
-    flag = tr_collision_wet_collision(ctx, pos, npc->width, npc->height);
-    if (ctx->honey)
-        npc->honey_wet = 1;
-    if (ctx->shimmer) {
-        npc->shimmer_wet = 1;
-        rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
-        if (rc != TR_TICK_OK)
-            return rc;
+        lava = 0;
+    } else {
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        flag = tr_collision_wet_collision(ctx, pos, npc->width, npc->height);
+        if (ctx->honey)
+            npc->honey_wet = 1;
+        if (ctx->shimmer) {
+            npc->shimmer_wet = 1;
+            rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->ai_style == 116)
         npc->wet_count = 10;
