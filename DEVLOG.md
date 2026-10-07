@@ -3456,3 +3456,41 @@ Gaps left for the next retrain (after the 0083 mirror):
 - on the real tick, tombstones on tiles 185/187 and flying-fish hits still
   fail closed.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: port matches the client-faithful oracle on v3 walk and jump
+
+The port now mirrors strip 0083 on statelog (fa994fd):
+- **client-port lane:** client frame, weather and liquid settings (one path,
+  turned on by `dedicated_server: false` in the tape identity);
+- **player lane:** texture tables, use and hold style, melee hitbox, NPC
+  frames.
+
+On that tree, v3-walk-256 and v3-jump-256 replay with no divergence against
+the 0083 oracle, which itself matched the real tModLoader client on those
+tapes. That is the first full-mode verification through a reference that
+agrees with the real game. v3-play-full-1024 matches through tick 88 and
+then stops on setFrameSize for slime net-ID variants (NPC.cs 11401, world
+lane).
+
+Strip 0084 is installed (bin swap; `net8.0.pre0084` kept): the client's
+cloudBGAlpha fade in DrawSurfaceBG, which 0083 lacked. The real client
+agrees with 0084 on every RNG call over 7,000 ticks of a full day; under
+0083 they split at tick 6,356. The client mod runs critter-cage animation
+on its own stream (no oracle change). v3-full-day-54000 is re-recorded on
+0084.
+
+Pre-0083 semantics: v2-full-day-54000 and v2-abort-day-54000 are clean on
+all 54,000 ticks, and abort-2day-172800 is clean on all 172,800.
+
+Also merged since the last entry:
+- pre-hardmode bosses: 19 fixtures clean, King Slime killed with loot;
+- dungeon enemies, hostile projectiles and pots;
+- environment buffs, the banner bonus and reduction, the item frame,
+  tile dust types, herb lava death and tall gates.
+
+Integrator lesson: `git checkout --ours/--theirs` on a conflicted file drops
+the other side's non-conflicting hunks. One merge was redone, and three
+earlier ones were audited (nothing lost). Conflicts are now resolved hunk by
+hunk.
+<!-- /ai -->
