@@ -93,6 +93,15 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
+int tr_mount_can_fly(const tr_tick_player_t *p);
+int tr_mount_can_hover(const tr_tick_player_t *p);
+float tr_mount_fall_damage(const tr_tick_player_t *p);
+int tr_mount_block_extra_jumps(const tr_tick_player_t *p);
+int32_t tr_mount_body_frame(const tr_tick_player_t *p);
+float tr_mount_run_speed(const tr_tick_player_t *p, int *ok);
+float tr_mount_dash_speed(const tr_tick_player_t *p);
+float tr_mount_acceleration(const tr_tick_player_t *p);
+int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 int tr_mount_can_mount(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                        int32_t type, int *out);
 int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,

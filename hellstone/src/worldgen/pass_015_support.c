@@ -2510,6 +2510,17 @@ __attribute__((weak)) int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim,
     return tr_worldgen_kill_tile_basic(sim, x, y);
 }
 
+/* Item.NewItem from a tile break (Check1xX and friends). Item.NewItem
+ * is a no-op while WorldGen.gen; the tick build supplies the strong
+ * definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                int32_t width, int32_t height, int32_t type)
+{
+    (void)sim; (void)x; (void)y; (void)width; (void)height; (void)type;
+    return TR_WG_OK;
+}
+
 /* Strong definition is tick_worldgen.c. Same-TU calls from tile_core
  * must not bind a local weak body. */
 __attribute__((weak))

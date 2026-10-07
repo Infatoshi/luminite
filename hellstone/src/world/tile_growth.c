@@ -1375,9 +1375,12 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         }
     } else if (wu_liq(w, i, j) > 32) {
         if (wu_active(w, i, j)) {
-            if (tr_tile_sets_slowly_dies_in_water((int32_t)type))
-                return WU_UNIMP(sim, 53246, "SlowlyDiesInWater KillTile %u", (unsigned)type);
-            if (type == 60) {
+            if (tr_tile_sets_slowly_dies_in_water((int32_t)type)) {
+                /* KillTile(i, j). WorldGen.cs 53246; netMode 0 sends
+                 * nothing (critters lane, liq-pool-2000). */
+                rc = tr_tick_kill_tile(sim, i, j);
+                if (rc != TR_TICK_OK) return rc;
+            } else if (type == 60) {
                 tprof_begin(TPROF_GRASS_GROWTH);
                 rc = tr_world_update_grass_growth(sim, i, j, num, num2, num3, num4, 0);
                 tprof_end(TPROF_GRASS_GROWTH);

@@ -483,12 +483,99 @@ static void eye_helper_update(tr_tick_sim_t *sim, tr_tick_player_t *p)
     e->time_in_state++;
 }
 
+static int slime_mount(const tr_tick_player_t *p)
+{
+    /* Mount.IsConsideredASlimeMount Mount.cs:338. */
+    return p->mount.active && (p->mount.type == 3 || p->mount.type == 50);
+}
+
+static int32_t g_cja_len[1] = { 10 };
+static tr_ck_value_t g_cja_items[10];
+
+static int movement_cache_copy_from(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* PlayerMovementAccsCache.CopyFrom PlayerMovementAccsCache.cs:24. */
+    tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
+    tr_ck_value_t *cache;
+    tr_ck_value_t *arr;
+    int32_t k;
+    if (c->ready_to_paste)
+        return TR_TICK_OK;
+    c->ready_to_paste = 1;
+    c->mount_prevented_flight = 1;
+    c->mount_prevented_extra_jumps = tr_mount_block_extra_jumps(p) ? 1 : 0;
+    c->rocket_time = p->rocket_time;
+    c->rocket_delay = p->rocket_delay;
+    c->rocket_delay2 = p->rocket_delay2;
+    c->wing_time = p->wing_time;
+    cache = ck_field(ck_player(sim, p->who_am_i), "movementAbilitiesCache");
+    arr = ck_field(cache, "canJumpAgain");
+    if (!arr)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "movementAbilitiesCache.canJumpAgain missing");
+    if (arr->kind == TR_CK_KIND_NULL) {
+        /* canJumpAgain ??= new bool[ExtraJumpCount]. Borrow the bool[]
+         * type name from hideVisibleAccessory. */
+        tr_ck_value_t *tmpl = ck_field(ck_player(sim, p->who_am_i), "hideVisibleAccessory");
+        if (!tmpl || tmpl->kind != TR_CK_KIND_ARRAY)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "bool[] template missing");
+        memset(g_cja_items, 0, sizeof(g_cja_items));
+        for (k = 0; k < 10; k++)
+            g_cja_items[k].kind = TR_CK_KIND_BOOL;
+        memset(arr, 0, sizeof(*arr));
+        arr->kind = TR_CK_KIND_ARRAY;
+        arr->n = 10;
+        arr->u.seq.type_name = tmpl->u.seq.type_name;
+        arr->u.seq.type_len = tmpl->u.seq.type_len;
+        arr->u.seq.rank = 1;
+        arr->u.seq.lengths = g_cja_len;
+        arr->u.seq.items = g_cja_items;
+    }
+    if (arr->kind != TR_CK_KIND_ARRAY || arr->n != 10)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "canJumpAgain shape");
+    for (k = 0; k < 10; k++) {
+        const tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
+        arr->u.seq.items[k].b = (st->enabled && !st->disabled && st->available) ? 1 : 0;
+    }
+    return TR_TICK_OK;
+}
+
+static int movement_cache_paste_into(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* PlayerMovementAccsCache.PasteInto PlayerMovementAccsCache.cs:48. */
+    tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
+    tr_ck_value_t *arr;
+    int32_t k;
+    if (!c->ready_to_paste)
+        return TR_TICK_OK;
+    c->ready_to_paste = 0;
+    if (c->mount_prevented_flight) {
+        p->rocket_time = c->rocket_time;
+        p->rocket_delay = c->rocket_delay;
+        p->rocket_delay2 = c->rocket_delay2;
+        p->wing_time = c->wing_time;
+    }
+    if (c->mount_prevented_extra_jumps) {
+        arr = ck_field(ck_field(ck_player(sim, p->who_am_i), "movementAbilitiesCache"),
+                       "canJumpAgain");
+        if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n != 10)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "canJumpAgain shape");
+        for (k = 0; k < 10; k++)
+            p->extra_jumps[k].available = arr->u.seq.items[k].b ? 1 : 0;
+    }
+    return TR_TICK_OK;
+}
+
 static int refresh_or_consume_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int32_t k;
     /* Player.cs:21721-21765. */
-    if (p->mount.active)
-        return fail_line(sim, "mount.BlockExtraJumps Player.cs:21721");
+    if (p->mount.active && tr_mount_block_extra_jumps(p)) {
+        /* ExtraJumpLoader.ConsumeAllJumps: Available = false. */
+        for (k = 0; k < 10; k++)
+            p->extra_jumps[k].available = 0;
+        return TR_TICK_OK;
+    }
     if (p->velocity.y == 0.0f || p->sliding) {
         /* RefreshDoubleJumps Player.cs:18996 -> ExtraJumpLoader.RefreshJumps. */
         for (k = 0; k < 10; k++) {
@@ -554,6 +641,12 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
 
     if (p->chilled)
         p->acc_run_speed = p->max_run_speed;
+    if (p->mount.active) {
+        int32_t mt = p->mount.type;
+        if (mt == 43 || mt == 9 || tr_mount_is_cart(mt) || mt == 10 || mt == 47
+            || (mt >= 40 && mt <= 42) || mt == 44 || mt == 45 || mt == 14 || mt == 17)
+            return fail_line(sim, "HorizontalMovement mount type Player.cs:16700");
+    }
     flag2 = p->control_left || p->control_right;
     num = (p->acc_run_speed + p->max_run_speed) / 2.0f;
     turn_ok = p->item_animation == 0 || it->use_turn;
@@ -598,7 +691,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
                && p->dash_delay >= 0) {
         if (turn_ok)
             p->direction = -1;
-        if (p->velocity.y == 0.0f || p->wings_logic > 0) {
+        if (p->velocity.y == 0.0f || p->wings_logic > 0 || tr_mount_can_fly(p)) {
             if (p->velocity.x > p->run_slowdown)
                 p->velocity.x -= p->run_slowdown;
             p->velocity.x -= p->run_acceleration * 0.2f;
@@ -611,13 +704,13 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             else
                 p->velocity.x = 0.0f;
         }
-        if (p->velocity.x < 0.0f - num && p->velocity.y == 0.0f)
+        if (p->velocity.x < 0.0f - num && p->velocity.y == 0.0f && !p->mount.active)
             return fail_line(sim, "SpawnFastRunParticles Player.cs:16845");
     } else if (p->control_right && p->velocity.x < p->acc_run_speed
                && p->dash_delay >= 0) {
         if (turn_ok)
             p->direction = 1;
-        if (p->velocity.y == 0.0f || p->wings_logic > 0) {
+        if (p->velocity.y == 0.0f || p->wings_logic > 0 || tr_mount_can_fly(p)) {
             if (p->velocity.x < 0.0f - p->run_slowdown)
                 p->velocity.x += p->run_slowdown;
             p->velocity.x += p->run_acceleration * 0.2f;
@@ -630,7 +723,7 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
             else
                 p->velocity.x = 0.0f;
         }
-        if (p->velocity.x > num && p->velocity.y == 0.0f)
+        if (p->velocity.x > num && p->velocity.y == 0.0f && !p->mount.active)
             return fail_line(sim, "SpawnFastRunParticles Player.cs:16875");
     } else if (p->velocity.y == 0.0f) {
         if (p->velocity.x > p->run_slowdown)
@@ -1615,9 +1708,39 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->armor_effect_draw_outlines_forbidden = 0;
     p->armor_effect_draw_shadow_eoc_shield = 0;
     if (!p->is_display_doll_or_inanimate) {
-        /* SetArmorEffectVisuals Player.cs:30551: armor sets and buffs. */
-        if (p->head > 0 || p->body > 0 || p->legs > 0)
-            return fail_line(sim, "SetArmorEffectVisuals Player.cs:30551");
+        /* SetArmorEffectVisuals Player.cs:30551. Armor sets fail closed
+         * above; the mount, dash and stealth arms follow. */
+        if (p->mount.active) {
+            int32_t mt = p->mount.type;
+            int ok = 1;
+            float rs = tr_mount_run_speed(p, &ok);
+            float ds = tr_mount_dash_speed(p);
+            if (!ok)
+                return fail_line(sim, "SetArmorEffectVisuals mount RunSpeed Player.cs:30592");
+            if (mt == 3 && p->velocity.y != 0.0f && !(p->wet_slime > 0 && !p->control_jump))
+                p->armor_effect_draw_shadow = 1;
+            if (mt == 10 && fabsf(p->velocity.x) > ds - rs / 2.0f)
+                p->armor_effect_draw_shadow = 1;
+            if (mt == 44 && fabsf(p->velocity.x) > ds - rs / 4.0f)
+                p->armor_effect_draw_shadow = 1;
+            if (mt == 45 && fabsf(p->velocity.x) > ds * 0.9f)
+                p->armor_effect_draw_shadow = 1;
+            if (mt == 14 && fabsf(p->velocity.x) > rs / 2.0f)
+                p->armor_effect_draw_shadow_basilisk = 1;
+            if (mt == 48) {
+                p->armor_effect_draw_outlines = 1;
+                p->armor_effect_draw_shadow = 1;
+            }
+        }
+        if (p->eoc_dash > 0)
+            p->armor_effect_draw_shadow_eoc_shield = 1;
+        else if (p->dash_delay < 0)
+            p->armor_effect_draw_shadow = 1;
+        if (p->stoned || p->stealth != 1.0f) {
+            p->armor_effect_draw_outlines = 0;
+            p->armor_effect_draw_shadow = 0;
+            p->armor_effect_draw_shadow_subtle = 0;
+        }
     }
     /* hermesStepSound (unbound class) Player.cs:29690. */
     {
@@ -1635,9 +1758,20 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     /* Item.GetDrawHitbox has no state writes. CanVisuallyHoldItem. */
     flag3 = it->hold_style != 4 || !p->pulley;
     flag4 = it->use_style != 14;
-    if (p->mount.active)
-        return fail_line(sim, "PlayerFrame mount Player.cs:29875");
-    if (p->legs != 140) {
+    if (p->mount.active) {
+        /* Player.cs:29875. Mount.UpdateFrame and flight/landing in mount.c;
+         * the type-0 flight dust fails closed there. */
+        p->leg_frame_counter = 0.0;
+        p->leg_frame.y = lh * 6;
+        if (p->mount.type == 23 || p->mount.type == 45 || p->mount.type == 48)
+            p->leg_frame.y = 0;
+        if (p->mount.type == 0 && p->velocity.y != 0.0f && p->mount.fly_time > 0
+            && p->jump == 0 && p->control_jump && !tr_mount_can_hover(p))
+            return fail_line(sim, "PlayerFrame mount 0 flight dust Player.cs:29887");
+        rc = tr_mount_update_frame(sim, p->who_am_i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (p->legs != 140) {
         if (p->swim_time > 0) {
             p->leg_frame_counter += 2.0;
             while (p->leg_frame_counter > 8.0) {
@@ -1764,6 +1898,9 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->body_frame.y = 0;
     } else if (p->shield_raised) {
         p->body_frame.y = bh * 10;
+    } else if (p->mount.active) {
+        p->body_frame_counter = 0.0;
+        p->body_frame.y = bh * tr_mount_body_frame(p);
     } else if (p->grappling[0] >= 0) {
         return fail_line(sim, "PlayerFrame grappling Player.cs:30113");
     } else if (p->wet && p->can_float_in_water && !p->control_down) {
@@ -2172,8 +2309,11 @@ static int section_pre_input(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i,
             p->release_quick_mana = 1;
         }
         if (p->control_mount) {
-            if (p->release_mount)
-                return fail_line(sim, "QuickMount (mounts) Player.cs:20633");
+            if (p->release_mount) {
+                rc = tr_tick_player_quick_mount(sim, i);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
             p->release_mount = 0;
         } else {
             p->release_mount = 1;
@@ -2351,9 +2491,7 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     int32_t k;
     int flag13;
 
-    flag13 = p->wet && !p->lava_wet && !p->mount.active;
-    if (p->mount.active)
-        return fail_line(sim, "IsConsideredASlimeMount Player.cs:21357");
+    flag13 = p->wet && !p->lava_wet && !slime_mount(p);
     if (p->acc_merman && flag13)
         return fail_line(sim, "accMerman merman Player.cs:21358");
     p->merman = 0;
@@ -2429,6 +2567,12 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->portal_physics_flag = 0;
     if (held_item(p)->type == 3384 || p->portal_physics_flag)
         p->portal_physics_time = 30;
+    if (p->mount.active) {
+        /* mount.UpdateEffects Player.cs:21420. */
+        rc = tr_mount_update_effects(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     p->gem_count++;
     if (p->gem_count >= 10) {
         p->gem = -1;
@@ -2525,9 +2669,13 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return fail_line(sim, "witheredWeapon allDamage Player.cs:21703");
     p->last_tile_range_x = sim->world.player_tile_range_x;
     p->last_tile_range_y = sim->world.player_tile_range_y;
-    /* movementAbilitiesCache.PasteInto PlayerMovementAccsCache.cs:48. */
-    if (p->movement_abilities_cache.ready_to_paste)
-        return fail_line(sim, "movementAbilitiesCache.PasteInto Player.cs:21719");
+    /* Player.cs:21716. */
+    if (p->mount.active)
+        rc = movement_cache_copy_from(sim, p);
+    else
+        rc = movement_cache_paste_into(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = refresh_or_consume_jumps(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2576,10 +2724,8 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         tr_player_update_control_holds(sim, p);
         return TR_TICK_OK;
     }
-    if (p->mount.active)
-        return fail_line(sim, "Player.Update mounted movement Player.cs:22089");
     /* Player.cs:22089. */
-    if (p->wings_logic > 0 && p->velocity.y != 0.0f && !p->merman)
+    if (p->wings_logic > 0 && p->velocity.y != 0.0f && !p->merman && !p->mount.active)
         tr_player_wing_air_logic_tweaks_p(sim, p);
     if (p->empress_brooch)
         p->run_acceleration *= 1.75f;
@@ -2595,6 +2741,8 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->acc_run_speed *= 1.15f;
         p->run_slowdown *= 1.75f;
     }
+    if (p->mount.active && p->mount.type == 43 && p->velocity.y != 0.0f)
+        p->run_slowdown = 0.0f;
     if (p->sticky) {
         p->max_run_speed *= 0.25f;
         p->run_acceleration *= 0.25f;
@@ -2641,17 +2789,28 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->max_run_speed -= num44;
         p->acc_run_speed = p->max_run_speed;
     }
+    if (p->mount.active) {
+        /* Player.cs:22180-22203 mount run speeds, AbilityRecovery, cart,
+         * drill (mount.c). */
+        rc = tr_mount_run_speeds(sim, i);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     rc = horizontal_movement(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
-    /* Player.cs:22207. */
+    /* Player.cs:22207. flag20 = !mount.Active. */
     if (p->forced_gravity > 0) {
         p->grav_dir = -1.0f;
-    } else if ((p->grav_control || p->grav_control2) && p->control_up && p->release_up) {
-        return fail_line(sim, "gravControl flip Player.cs:22212");
-    } else if (!p->grav_control && !p->grav_control2) {
+    } else if ((p->grav_control || p->grav_control2) && !p->mount.active) {
+        if (p->control_up && p->release_up)
+            return fail_line(sim, "gravControl flip Player.cs:22212");
+    } else {
         p->grav_dir = 1.0f;
     }
+    if (p->velocity.y == 0.0f && p->mount.active && tr_mount_can_hover(p) && p->control_up
+        && p->release_up)
+        p->velocity.y = 0.0f - (tr_mount_acceleration(p) + p->gravity + 0.001f);
     tr_player_update_control_holds(sim, p);
     p->sand_storm_logic_enabled = 0;
     rc = tr_tick_player_jump_movement(sim, i);
@@ -2678,7 +2837,7 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     /* DoubleJumpVisuals Player.cs:18269 -> ExtraJumpLoader.JumpVisuals. */
     if (any_extra_jump_active(p))
         return fail_line(sim, "ExtraJumpLoader.JumpVisuals Player.cs:18271");
-    if (p->wings_logic > 0)
+    if (p->wings_logic > 0 || p->mount.active)
         p->sand_storm_logic_enabled = 0;
     if (((p->grav_dir == 1.0f && p->velocity.y > 0.0f - sim->world.player_jump_speed)
          || (p->grav_dir == -1.0f && p->velocity.y < sim->world.player_jump_speed))
@@ -2686,8 +2845,10 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         p->can_rocket = 1;
     if (((p->velocity.y == 0.0f || p->sliding) && p->release_jump)
         || (p->auto_jump && p->just_jumped)) {
-        /* mount.ResetFlightTime Mount.cs:4005, inactive mount. */
-        p->mount.fly_time = 0;
+        /* mount.ResetFlightTime Mount.cs:4003. */
+        p->mount.fly_time = tr_mount_flight_time_max(p);
+        if (p->mount.type == 0)
+            p->mount.fly_time += tr_f32_to_i32(fabsf(p->velocity.x) * 20.0f);
         p->wing_time = (float)p->wing_time_max;
     }
     if (p->wings_logic > 0 && p->control_jump && p->wing_time > 0.0f && p->jump == 0
@@ -2699,6 +2860,11 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         && p->control_jump && trying_to_hover_down(p) && p->wing_time > 0.0f)
         flag21 = 1;
     if (p->frozen || p->webbed || p->stoned) {
+        if (p->mount.active) {
+            rc = tr_mount_dismount(sim, p);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         p->velocity.y += p->gravity;
         if (p->velocity.y > p->max_fall_speed)
             p->velocity.y = p->max_fall_speed;
@@ -2738,6 +2904,10 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (p->rocket_delay > 0)
         return fail_line(sim, "RocketBootVisuals Player.cs:22405");
     if (!flag21) {
+        if (tr_mount_can_hover(p))
+            return fail_line(sim, "mount.Hover Player.cs:22437");
+        if (tr_mount_can_fly(p) && p->control_jump && p->jump == 0)
+            return fail_line(sim, "mount flight Player.cs:22440");
         if (p->slow_fall && !trying_to_hover_down(p)) {
             if (trying_to_hover_up(p))
                 p->gravity = p->gravity / 10.0f * p->grav_dir;
@@ -2752,7 +2922,9 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->cart_ramp_time--;
         }
     }
-    /* Player.cs:22741. Mount type 5 fails closed above. */
+    /* Player.cs:22741. */
+    if (p->mount.active && p->mount.type == 5)
+        return TR_TICK_OK;
     if (p->grav_dir == 1.0f) {
         if (p->velocity.y > p->max_fall_speed)
             p->velocity.y = p->max_fall_speed;
@@ -2778,6 +2950,8 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     int rc;
     /* Player.cs:22772-22789. mount.Active zeroes wingFrame (mounts fail
      * closed earlier). */
+    if (p->mount.active)
+        p->wing_frame = 0;
     tr_player_wing_hover_fall_p(p);
     rc = tr_tick_player_grab_items(sim, i);
     if (rc != TR_TICK_OK)
@@ -2892,6 +3066,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     int falling;
     tr_vec2_t vector3;
     int ignore_plats;
+    int flag27;
     int fall_through;
     int flag30;
 
@@ -2922,9 +3097,17 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     }
     if (p->shimmering)
         return fail_line(sim, "shimmering movement Player.cs:23300");
-    /* Player.cs:23300. Mounts fail closed earlier. */
-    slope_down_movement(sim, p);
-    if (p->velocity.y == p->gravity) {
+    /* Player.cs:23300. Carts fail closed earlier. */
+    {
+        int32_t mt = p->mount.type;
+        flag27 = mt == 7 || mt == 8 || mt == 12 || mt == 44 || mt == 49;
+    }
+    if (!p->mount.active || p->mount.type != 48)
+        slope_down_movement(sim, p);
+    else
+        p->sloping = 0;
+    if (p->velocity.y == p->gravity
+        && (!p->mount.active || (p->mount.type != 48 && !flag27))) {
         rc = step_down(sim, p, v2(p->velocity.x, p->velocity.y));
         if (rc != TR_TICK_OK)
             return rc;
@@ -2939,7 +3122,7 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             p->velocity.y = vv.y;
         }
     } else if ((p->carpet_frame != -1 || p->velocity.y >= p->gravity) && !p->control_down
-               && p->grappling[0] == -1) {
+               && !flag27 && p->grappling[0] == -1) {
         tr_vec2_t vv = v2(p->velocity.x, p->velocity.y);
         rc = step_up(sim, p, &vv, 1, p->control_up);
         if (rc != TR_TICK_OK)
@@ -2958,7 +3141,10 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->slide_dir = 0;
     ignore_plats = 0;
     fall_through = p->control_down;
-    if (p->grav_dir == -1.0f || p->going_down_with_grapple || p->pulley) {
+    if (p->grav_dir == -1.0f
+        || (p->mount.active && (p->mount.type == 12 || p->mount.type == 7 || p->mount.type == 8
+                                || p->mount.type == 23 || p->mount.type == 44 || p->mount.type == 48))
+        || p->going_down_with_grapple || p->pulley) {
         ignore_plats = 1;
         fall_through = 1;
     }
@@ -2977,6 +3163,17 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         rc = tr_player_water_collision(sim, i);
     } else {
         rc = dry_collision(sim, p, fall_through, ignore_plats);
+        /* Player.cs:23411 slime mounts collide again with X zeroed;
+         * SlimeDontHyperJump (Player.cs:2875). */
+        if (rc == TR_TICK_OK && slime_mount(p) && p->velocity.y != 0.0f
+            && !(p->wet_slime > 0 && !p->control_jump)) {
+            float vx = p->velocity.x;
+            p->velocity.x = 0.0f;
+            rc = dry_collision(sim, p, fall_through, ignore_plats);
+            p->velocity.x = vx;
+        }
+        if (rc == TR_TICK_OK && p->mount.active && p->mount.type == 43 && p->velocity.y != 0.0f)
+            return fail_line(sim, "pogo stick DryCollision Player.cs:23419");
     }
     if (rc != TR_TICK_OK)
         return rc;
@@ -3135,8 +3332,8 @@ int tr_player_update_full_tail(tr_tick_sim_t *sim, int32_t i)
     if (!sim->ck || !sim->ck->world_owned)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Player.Update needs world tiles");
     p = &sim->players[i];
-    if (p->mount.active)
-        return fail_line(sim, "Player.Update mount.Active Player.cs:20535");
+    if (p->mount.active && (!tr_mount_supported(p->mount.type) || tr_mount_is_cart(p->mount.type)))
+        return fail_line(sim, "Player.Update cart or unported mount Player.cs:20535");
 
     rc = section_pre_input(sim, p, i, &done);
     if (rc != TR_TICK_OK || done)

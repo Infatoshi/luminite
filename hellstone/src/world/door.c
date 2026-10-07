@@ -641,6 +641,25 @@ static int mouse_over_door(tr_tick_player_t *p, const tr_world_t *w, int32_t my_
     return TR_TICK_OK;
 }
 
+/* Player.TileInteractionsMouseOver torch arm. Player.cs:26292. */
+static void mouse_over_torch(tr_tick_player_t *p, const tr_world_t *w, int32_t my_x,
+                             int32_t my_y)
+{
+    static const int32_t k_icon[24] = {
+        8, 0, 0, 0, 0, 0, 0, 0, 523, 974, 1245, 1333,
+        2274, 3004, 3045, 3114, 4383, 4384, 4385, 4386, 4387, 4388, 5293, 5353,
+    };
+    int32_t num15;
+
+    p->no_throw = 2;
+    p->cursor_item_icon_enabled = 1;
+    num15 = (int32_t)tile_frame_y(w, my_x, my_y) / 22;
+    if (num15 >= 0 && num15 < 24 && k_icon[num15] != 0)
+        p->cursor_item_icon_id = k_icon[num15];
+    else
+        p->cursor_item_icon_id = 426 + num15;
+}
+
 static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t my_x, int32_t my_y)
 {
@@ -657,6 +676,10 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     type = tile_type_at(w, my_x, my_y);
     if (type == TR_DOOR_CLOSED || type == TR_DOOR_OPEN)
         return mouse_over_door(p, w, my_x, my_y);
+    if (type == 4) {
+        mouse_over_torch(p, w, my_x, my_y);
+        return TR_TICK_OK;
+    }
     rc = tr_player_chest_mouse_over(sim, p, my_x, my_y);
     if (rc != TR_TICK_OK)
         return rc;
@@ -780,12 +803,27 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int door_mount_is_cart(int32_t type)
+{
+    /* MountID.Sets.Cart MountID.cs:18; local copy so the world lib does not
+     * link src/player (mirrors tr_mount_is_cart). */
+    switch (type) {
+    case 6: case 11: case 13: case 15: case 16: case 18: case 19: case 20:
+    case 21: case 22: case 24: case 25: case 26: case 27: case 28: case 29:
+    case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 38:
+    case 39: case 51: case 53:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int try_minecart_nearby(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t selected_x, int32_t selected_y)
 {
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED minecart mount LookForTileInteractions Player.cs:25821");
+    /* Player.cs:25825. MountID.Sets.Cart. */
+    if (p->mount.active && door_mount_is_cart(p->mount.type))
+        return TR_TICK_OK;
     if (!p->bother_with_unaimed_minecart_tracks)
         return TR_TICK_OK;
     if (p->tile_interaction_happened)
