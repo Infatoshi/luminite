@@ -423,14 +423,12 @@ static int pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int apply_item_time(const tr_tick_item_t *sitem, tr_tick_player_t *p)
+static int apply_item_time(tr_tick_sim_t *sim, const tr_tick_item_t *sitem, tr_tick_player_t *p)
 {
-    /* Player.ApplyItemTime Player.cs 3082. TotalUseTime with speed 1. */
+    /* Player.ApplyItemTime Player.cs 3082. */
     int32_t frames;
 
-    frames = sitem->use_time;
-    if (frames < 1)
-        frames = 1;
+    frames = tr_player_total_use_time(sim, p, (float)sitem->use_time, sitem);
     p->item_time = frames;
     p->item_time_max = frames;
     return TR_TICK_OK;
@@ -986,9 +984,11 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sitem->type != 39 && sitem->type != 96 && sitem->type != 739) {
         const char *clr;
 
-        if (tr_item_defaults_damage_class_type_id((uint32_t)sitem->type) == 2
+        int32_t sdc = tr_item_defaults_damage_class_type_id((uint32_t)sitem->type);
+        /* sItem.melee (CountsAsClass Melee: Melee, MeleeNoSpeed) Player.cs 39272. */
+        if ((sdc == 2 || sdc == 3)
             && !tr_proj_sets_no_melee_speed_velocity_scaling(proj_to_shoot))
-            speed = speed / 1.0f;
+            speed /= tr_player_inverse_melee_speed(sim, p);
         /* Vanilla 1.4.4 items use Ranged/Magic, not ThrowingDamageClass.
          * ThrownVelocity default is 1. Player.cs 39272. */
         clr = tr_item_defaults_damage_class_clr_type((uint32_t)sitem->type);
@@ -1041,7 +1041,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!can_shoot)
         return TR_TICK_OK;
     if (p->who_am_i != sim->world.my_player) {
-        apply_item_time(sitem, p);
+        apply_item_time(sim, sitem, p);
         return TR_TICK_OK;
     }
     knock_back = get_weapon_knockback(sitem, knock_back);
@@ -1063,7 +1063,7 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         proj_to_shoot = 968;
     if (sitem->fishing_pole > 0 && p->override_fishing_bobber > -1)
         proj_to_shoot = p->override_fishing_bobber;
-    apply_item_time(sitem, p);
+    apply_item_time(sim, sitem, p);
     rc = mounted_center(sim, p, &point_x, &point_y);
     if (rc != TR_TICK_OK)
         return rc;

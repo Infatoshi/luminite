@@ -6,13 +6,13 @@
  * 556-561 take AI_099_1 and fail closed. Type 603's companion spawn and
  * types with extra NewProjectile stay fail closed. Dust.NewDust is
  * presentation; Main.rand draws that sit before it still run. SoundEngine
- * is skipped under Main.dedServ. inverseMeleeSpeed is 1 after step restore
- * ResetDamageClassData (LuminiteTickStep.cs 104-116).
+ * is skipped under Main.dedServ.
  */
 
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/proj_sets.h"
@@ -91,13 +91,6 @@ static float proj_center_y(const tr_tick_projectile_t *proj)
     return proj->position.y + (float)(proj->height / 2);
 }
 
-static float inverse_melee_speed(void)
-{
-    /* Player.inverseMeleeSpeed => 1 / GetTotalAttackSpeed(Melee).
-     * Step restore calls ResetDamageClassData, so melee attackSpeed is 1.
-     * Player.cs 1658, Player.TML.cs 334-345, LuminiteTickStep.cs 104-116. */
-    return 1.0f;
-}
 
 static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *pl, int32_t dir)
 {
@@ -204,7 +197,7 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                                           48760u)
                 * 0.1f;
         num = proj->local_ai[0] / 60.0f;
-        inv = inverse_melee_speed();
+        inv = tr_player_inverse_melee_speed(sim, pl); /* Player.cs 1658 */
         num /= (1.0f + inv) / 2.0f;
         num2 = f32_from_bits(tr_proj_sets_yoyos_life_time_multiplier_bits(proj->type));
         if (num2 != -1.0f && num > num2)
@@ -276,7 +269,7 @@ int tr_projectile_ai_style_099(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num10 = num10 * 1.25f + 30.0f;
 
     /* Projectile.cs 48859-48870. */
-    inv = inverse_melee_speed();
+    inv = tr_player_inverse_melee_speed(sim, pl); /* Player.cs 1658 */
     scale = (1.0f + inv * 3.0f) / 4.0f;
     num10 /= scale;
     num8 /= scale;

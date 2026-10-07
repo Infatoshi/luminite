@@ -2841,7 +2841,9 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->discount_available = p->discount_equipped;
     if (p->p_stone)
         return fail_line(sim, "AdjustRemainingPotionSickness Player.cs:21402");
-    /* UpdatePermanentBoosters Player.cs:10463. statDefense is unbound. */
+    /* UpdatePermanentBoosters Player.cs:10463. */
+    if (p->used_aegis_fruit)
+        tr_player_defense_add(sim, p, 4);
     if (p->used_gummy_worm)
         p->fishing_skill += 3;
     if (p->used_ambrosia) {
@@ -2913,6 +2915,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
     if (p->max_turrets_old != p->max_turrets)
         return fail_line(sim, "UpdateMaxTurrets Player.cs:21455");
+    if (p->shield_raised)
+        tr_player_defense_add(sim, p, 20); /* Player.cs:21468 */
     if ((p->merman || p->force_merman) && flag13)
         p->wings = 0;
     if (p->invis) {
@@ -2973,6 +2977,10 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             && p->buff_type[k] < TR_PUF_BUFF_COUNT && p->buff_immune[p->buff_type[k]])
             tr_player_del_buff(p, k);
     }
+    if (p->broken_armor)
+        tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21702 */
+    if (p->withered_armor)
+        tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21705 */
     if (p->withered_weapon)
         return fail_line(sim, "witheredWeapon allDamage Player.cs:21703");
     p->last_tile_range_x = sim->world.player_tile_range_x;

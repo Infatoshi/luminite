@@ -174,8 +174,15 @@ static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Hurt paladin shield Player.cs:31594");
 
-    /* ToHurtInfo Player.TML.Hurt.cs:163. defense 0, identity StatModifier. */
-    info_damage = damage;
+    /* ToHurtInfo Player.TML.Hurt.cs:163, GetDamage 136: identity
+     * StatModifiers, damage minus statDefense * DefenseEffectiveness. */
+    {
+        float applied = (float)damage
+            - (float)tr_player_stat_defense(sim, p) * tr_player_defense_effectiveness(sim, p);
+        if (applied < 1.0f)
+            applied = 1.0f;
+        info_damage = tr_f32_to_i32(applied);
+    }
     if (info_damage < 1)
         info_damage = 1;
     knockback = 4.5f;

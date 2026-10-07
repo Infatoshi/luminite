@@ -10,6 +10,7 @@
 #define TERRARIA_PLAYER_PLAYER_H
 
 #include "terraria/tick_sim.h"
+#include "terraria/player/defense.h"
 
 int tr_player_phase(tr_tick_sim_t *sim, const char *name, int32_t slot);
 
@@ -123,6 +124,21 @@ int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 /* Multi-tile object placement (TileObject). src/player/tile_object.c. */
 int tr_tile_object_supported(int32_t type);
 /* ExtraJumpLoader.JumpVisuals. extra_jumps.c. */
+void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
+void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
+void tr_player_defense_div(tr_tick_sim_t *sim, const tr_tick_player_t *p, float div);
+void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
+void tr_player_attack_speed_add(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                int32_t dc, float delta);
+float tr_player_total_attack_speed(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   int32_t dc);
+float tr_player_inverse_melee_speed(tr_tick_sim_t *sim, const tr_tick_player_t *p);
+float tr_player_total_use_speed_multiplier(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                           const tr_tick_item_t *it);
+int32_t tr_player_total_use_time(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                 float use_time, const tr_tick_item_t *it);
+int32_t tr_player_total_animation_time(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                       float use_animation, const tr_tick_item_t *it);
 int tr_player_change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir);
 int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Player.IsBlacklistedForGrappling. player_update_full.c. */
