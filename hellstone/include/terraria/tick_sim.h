@@ -118,6 +118,11 @@ typedef struct tr_tick_sim {
     /* 1 + the NPC slot for a PlayerDeathReason.ByNPC KillMe (DeathSource.NPC
      * text, no ByOther draw). 0 when the source is not an NPC. */
     int32_t death_npc_plus1;
+    /* Strip 0081 LuminiteTickHarness.FilmQuickKeys: the tape uses a
+     * quickheal/quickmana/quickbuff/mount/throw key somewhere, so the full
+     * Player.Update runs ApplyFilmQuickKeys. QuickBuffHeld for this tick. */
+    int film_quick_keys;
+    int film_quick_buff_held;
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
     int world_proj_id_fp_ready;
