@@ -7,6 +7,8 @@
 #include "terraria/tick_profile.h"
 
 #include "terraria/item/item.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/tables/item_defaults.h"
 #include "terraria/numeric.h"
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
@@ -28,6 +30,7 @@
 #include "terraria/worldgen_place_wall.h"
 #include "terraria/world/orb_smash.h"
 #include "terraria/world/tile_drops.h"
+#include "terraria/world/tile_dust.h"
 
 #include <math.h>
 #include <string.h>
@@ -759,6 +762,22 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return tr_tick_kill_tile_fail(sim, x, y);
         }
     }
+    if (wu_in_array(w, x, y) && wu_active(w, x, y) && !sim->world.world_gen_gen) {
+        /* KillTile dust (WorldGen.cs 46377-46380) comes before DropBait and
+         * DropItems (46521); kill_tile_basic then skips its own loop. */
+        int drc;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        drc = tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 0);
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        if (drc < 0) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return map_rc(sim, drc, 46380, "KillTile_MakeTileDust", x, y);
+        }
+        tr_worldgen_kill_dust_done();
+    }
     if (wu_in_array(w, x, y) && wu_active(w, x, y)
         && !sim->world.world_gen_gen && !sim->world.world_gen_stop_drops
         && sim->world.net_mode != 1) {
@@ -1214,7 +1233,22 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
     return TR_TICK_OK;
 }
 
+static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effect_only);
+
 int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return kill_tile_fail_ex(sim, x, y, 0);
+}
+
+/* WorldGen.KillTile(fail: true, effectOnly: true): CheckTileBreakability,
+ * the 470/475 survive test, the dust loop, then return (WorldGen.cs
+ * 46207-46385). Collision.HitTiles (Collision.cs 2100-2136). */
+int tr_tick_kill_tile_effect_only(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return kill_tile_fail_ex(sim, x, y, 1);
+}
+
+static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effect_only)
 {
     int rc;
     int attached_here = 0;
@@ -1260,7 +1294,14 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
         }
     }
     type = (int32_t)wu_type(w, x, y);
-    if (type == 404) {
+    if (effect_only && (type == 470 || type == 475)) {
+        rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                              "UNIMPLEMENTED KillTile effectOnly 470/475 survive test WorldGen.cs:46373");
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
+    }
+    if (type == 404 && !effect_only) {
         /* AttemptFossilShattering WorldGen.cs 46171. */
         rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                               "UNIMPLEMENTED KillTile fail AttemptFossilShattering WorldGen.cs:46386");
@@ -1276,28 +1317,26 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
             return rc;
         }
     } else {
-        rc = dust_on_screen(sim, x, y, &on_screen);
-        if (rc != TR_TICK_OK) {
+        /* KillTile_MakeTileDust x GetTileDustAmount(fail). WorldGen.cs
+         * 46377-46380; NewDust culls off screen inside. */
+        int drc;
+        (void)on_screen;
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        drc = tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 1);
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        if (drc < 0) {
             if (attached_here)
                 tr_tick_wg_detach(sim);
-            return rc;
+            return map_rc(sim, drc, 46380, "KillTile_MakeTileDust", x, y);
         }
-        if (!on_screen) {
-            /* KillTile_MakeTileDust rolls genRand for the dust type before
-             * Dust.NewDust culls it. WorldGen.cs 46377-46380. */
-            s_wg.gen_rand = sim->gen_rand;
-            s_wg.main_rand = sim->main_rand;
-            (void)tr_worldgen_kill_tile_dust_rolls(&s_wg, x, y, 1);
-            sim->gen_rand = s_wg.gen_rand;
-            sim->main_rand = s_wg.main_rand;
-        }
-        if (on_screen) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED KillTile fail Dust.NewDust WorldGen.cs:46380");
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
+    }
+    if (effect_only) {
+        /* WorldGen.cs 46382-46383. */
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
     }
     if (tr_tile_sets_is_shakeable(type)) {
         rc = shake_tree_or_unimp(sim, x, y);
@@ -1830,6 +1869,74 @@ int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y
     (void)sim;
     if (!s_tick)
         return TR_WG_OK;
+    if (width == 2 && height == 3) {
+        /* Check2x3Wall, WorldGen.cs 30268-30312; style from frameX. */
+        if (type != 245)
+            return TR_WG_OK;
+        if (num >= 19 && num <= 28) item = 5248 + num - 19;
+        else if (num >= 15 && num <= 18) item = 5247;
+        else if (num == 14) item = 5246;
+        else if (num == 13) item = 5086;
+        else if (num == 12) item = 4728;
+        else if (num == 11) item = 4727;
+        else if (num == 10) item = 4726;
+        else if (num == 9) item = 4659;
+        else if (num == 8) item = 4639;
+        else if (num == 7) item = 4638;
+        else if (num == 6) item = 1577;
+        else if (num == 5) item = 1495;
+        else item = 1474 + num;
+        return wg_new_item_32(x, y, item);
+    }
+    if (width == 3 && height == 2) {
+        /* Check3x2Wall, WorldGen.cs 30384-30423; style from frameY. */
+        if (type != 246)
+            return TR_WG_OK;
+        num = num2;
+        if (num == 16) item = 1541;
+        else if (num == 17) item = 1542;
+        else if (num == 18) item = 1908;
+        else if (num == 19) item = 4661;
+        else if (num == 20) item = 4729;
+        else if (num >= 21 && num <= 36) item = 5258 + num - 21;
+        else item = 1479 + num;
+        return wg_new_item_32(x, y, item);
+    }
+    if (width == 4 && height == 3) {
+        /* Check4x3Wall, WorldGen.cs 30496-30497. */
+        if (type != 241)
+            return TR_WG_OK;
+        return wg_new_item_32(x, y, 1417);
+    }
+    if (width == 6 && height == 4) {
+        /* Check6x4Wall, WorldGen.cs 30571-30650. */
+        if (type != 242)
+            return TR_WG_OK;
+        num = 27 * num + num2;
+        if (num == 30) item = 2995;
+        else if (num == 65) item = 5389;
+        else if (num == 64) item = 5310;
+        else if (num == 63) item = 5308;
+        else if (num == 62) item = 5274;
+        else if (num >= 50 && num <= 61) item = 5234 + num - 50;
+        else if (num >= 46 && num <= 49) item = 5121 + num - 46;
+        else if (num == 45) item = 5085;
+        else if (num == 44) item = 4725;
+        else if (num == 43) item = 4658;
+        else if (num >= 37 && num <= 42) item = 4632 + num - 37;
+        else if (num >= 31 && num <= 35) item = 3055 + num - 31;
+        else if (num >= 27 && num <= 29) item = 2865 + num - 27;
+        else if (num == 36) item = 3596;
+        else if (num == 26) item = 2497;
+        else if (num == 25) item = 2495;
+        else if (num >= 22) item = 2281 + num - 22;
+        else if (num >= 17) item = 1846 + num - 17;
+        else if (num == 16) item = 1573;
+        else if (num >= 13) item = 1500 + num - 13;
+        else if (num >= 6) item = 1433 + num - 6;
+        else item = 1421 + num;
+        return wg_new_item_32(x, y, item);
+    }
     if (width != 3 || height != 3) {
         tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
                          "unimplemented Check%dx%dWall item drop type=%d WorldGen.cs 30229",
@@ -1928,6 +2035,123 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     if (rc == TR_TICK_ERR_UNIMPLEMENTED)
         return TR_WG_ERR_UNIMPLEMENTED;
     return TR_WG_ERR_INVAL;
+}
+
+/* Sign.KillSign (Sign.cs 15-21) and the CheckSign drop (WorldGen.cs
+ * 29476-29512). */
+int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t sign_x,
+                            int32_t sign_y, int32_t type, int32_t style)
+{
+    int rc;
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    if (type != 395) {
+        tr_ck_value_t *arr = NULL;
+        {
+            tr_ck_section_t *sec = &s_tick->ck->bin_section[3];
+            int32_t q;
+            for (q = 0; q < sec->field_count; q++)
+                if (sec->fields[q].name && strcmp(sec->fields[q].name, "Main.sign") == 0)
+                    arr = &sec->fields[q].value;
+        }
+        if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)) {
+            tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "Main.sign missing Sign.cs 17");
+            return TR_WG_ERR_INVAL;
+        }
+        {
+            int32_t k, f;
+            for (k = 0; k < arr->n && k < 1000; k++) {
+                tr_ck_value_t *o = &arr->u.seq.items[k];
+                int32_t sx = -1, sy = -1;
+                if (o->kind != TR_CK_KIND_OBJECT)
+                    continue;
+                for (f = 0; f < o->n; f++) {
+                    const char *nm = o->u.object.names[f];
+                    if (!nm || o->u.object.fields[f].kind != TR_CK_KIND_I32)
+                        continue;
+                    if (strcmp(nm, "x") == 0) sx = o->u.object.fields[f].u.i32;
+                    else if (strcmp(nm, "y") == 0) sy = o->u.object.fields[f].u.i32;
+                }
+                if (sx == sign_x && sy == sign_y)
+                    o->kind = TR_CK_KIND_NULL;
+            }
+        }
+    }
+    switch (type) {
+    case 85: {
+        int32_t item = 321;
+        if (style >= 6 && style <= 10)
+            item = 3229 + style - 6;
+        else if (style >= 1 && style <= 5)
+            item = 1173 + style - 1;
+        rc = wg_new_item_32(x, y, item);
+        if (rc < 0)
+            return rc;
+        if (s_tick->world.net_mode != 1 && tr_rng_next_max(&s_wg.gen_rand, 2, 29485u) == 0
+            && count_npc_type(s_tick, 316) < 2) {
+            int32_t plr = player_for_tile(s_tick, x, y);
+            const tr_tick_player_t *pl;
+            if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
+                plr = 0;
+            pl = &s_tick->players[plr];
+            if ((pl->zone4.value & (uint8_t)(1u << 6)) != 0 || !s_tick->world.day_time
+                || (double)y > s_tick->world.world_surface) {
+                s_tick->gen_rand = s_wg.gen_rand;
+                s_tick->main_rand = s_wg.main_rand;
+                rc = tr_npc_spawn_on_player(s_tick, plr, 316);
+                s_wg.gen_rand = s_tick->gen_rand;
+                s_wg.main_rand = s_tick->main_rand;
+                if (rc != TR_TICK_OK)
+                    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+            }
+        }
+        return TR_WG_OK;
+    }
+    case 425: return wg_new_item_32(sign_x, sign_y, 3617);
+    case 573: return wg_new_item_32(sign_x, sign_y, 4710);
+    case 511: return wg_new_item_32(sign_x, sign_y, 4320);
+    case 510: return wg_new_item_32(sign_x, sign_y, 4319);
+    default: return wg_new_item_32(x, y, 171);
+    }
+}
+
+int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
+                          int32_t frame_x, int32_t frame_y, int32_t liquid)
+{
+    int rc;
+    (void)sim;
+    if (!s_tick)
+        return 1;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_world_make_tile_dust(s_tick, x, y, type, frame_x, frame_y, liquid);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return 0;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
+int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w,
+                               int32_t h, int32_t type, int32_t stack)
+{
+    int rc;
+    int32_t slot = -1;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_item_new_item(s_tick, x, y, w, h, type, stack, 0, &slot);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
 }
 
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,

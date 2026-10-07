@@ -11,6 +11,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 
 #include <math.h>
@@ -91,16 +92,6 @@ static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
     vx = tr_f32_to_i32(pos.x);
     vy = tr_f32_to_i32(pos.y);
     return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static int gore_new_rng(tr_tick_sim_t *sim, uint32_t site_y, uint32_t site_x)
-{
-    /* Gore.NewGore Gore.cs 1094-1128. netMode is 0 so the dedicated-server
-     * early return is skipped. ChildSafety.Disabled is true. A free slot is
-     * assumed (scenario clears gore); the two Next draws still happen. */
-    (void)tr_rng_next_range(&sim->main_rand, 10, 31, site_y);
-    (void)tr_rng_next_range(&sim->main_rand, -20, 21, site_x);
-    return TR_TICK_OK;
 }
 
 int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -184,11 +175,17 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 17798-17810. */
         if (star_screen_intersects(sim, proj)) {
             if (tr_rng_next_max(&sim->main_rand, 6, 17800u) == 0) {
-                /* Utils.SelectRandom(Main.rand, 16, 17, 17, 17). */
-                (void)tr_rng_next_max(&sim->main_rand, 4, 17801u);
+                /* Utils.SelectRandom(Main.rand, 16, 17, 17, 17); the tenth
+                 * anniversary draw replaces it with 16, 16, 16, 17. */
+                static const int32_t k_star[4] = { 16, 17, 17, 17 };
+                static const int32_t k_star10[4] = { 16, 16, 16, 17 };
+                int32_t num87 = k_star[tr_rng_next_max(&sim->main_rand, 4, 17801u)];
                 if (sim->world.tenth_anniversary_world)
-                    (void)tr_rng_next_max(&sim->main_rand, 4, 17803u);
-                rc = gore_new_rng(sim, 17805u, 17805u);
+                    num87 = k_star10[tr_rng_next_max(&sim->main_rand, 4, 17803u)];
+                /* Gore.NewGore(position, velocity * 0.2f, num87) Projectile.cs 17805. */
+                rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f,
+                                     num87, 1.0f, NULL);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -197,17 +194,23 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (tr_rng_next_max(&sim->main_rand, 20, 17809u) == 0
             || (sim->world.tenth_anniversary_world
                 && tr_rng_next_max(&sim->main_rand, 15, 17809u) == 0)) {
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented style 5 Dust.NewDust on-screen Projectile.cs 17810");
-            }
+            /* Dust.NewDust(position, w, h, 58, vel * 0.5f, 150, default, 1.2f)
+             * Projectile.cs 17810; NewDust does its own screen cull. */
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.5f,
+                                 proj->velocity.y * 0.5f, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     } else if (proj->type == 9) {
         /* Projectile.cs 17842-17858. */
         if (star_screen_intersects(sim, proj)) {
             if (tr_rng_next_max(&sim->main_rand, 20, 17844u) == 0) {
-                (void)tr_rng_next_range(&sim->main_rand, 16, 18, 17845u);
-                rc = gore_new_rng(sim, 17845u, 17845u);
+                int32_t gt = tr_rng_next_range(&sim->main_rand, 16, 18, 17845u);
+                rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f,
+                                     gt, 1.0f, NULL);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

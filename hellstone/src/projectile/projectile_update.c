@@ -919,7 +919,15 @@ int tr_projectile_hit_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                         "unimplemented HitTiles KillTile type=%d Projectile.cs 55113",
                                         (int)t);
             }
-            /* WorldGen.KillTile fail+effectOnly: dust only. */
+            /* WorldGen.KillTile(i, j, fail: true, effectOnly: true)
+             * Collision.cs 2130: breakability check and the dust loop,
+             * whose type tables draw genRand even when NewDust culls. */
+            {
+                int krc = tr_tick_kill_tile_effect_only(sim, i, j);
+                if (krc != TR_TICK_OK)
+                    return krc;
+                w = &sim->ck->world;
+            }
         }
     }
     return TR_TICK_OK;
@@ -1844,35 +1852,6 @@ static int dust_dummy_scale_velocity(tr_tick_sim_t *sim, float scale)
     return TR_TICK_OK;
 }
 
-static int new_dust_perfect_unity_y(tr_tick_sim_t *sim, tr_tick_vec2_t center,
-                                    float turns, float mag0, float mag_span,
-                                    uint32_t site)
-{
-    /* Projectile.cs 54839-54845. UnitY.RotatedBy(turns*2pi + NextFloat*0.5)
-     * * (mag0 + NextFloat*mag_span). Utils.cs 966-974. */
-    float two_pi;
-    float ang;
-    float mag;
-    double rad;
-    float c;
-    float s;
-    tr_tick_vec2_t vel;
-    int rc;
-
-    two_pi = (float)3.14159265358979323846 * 2.0f;
-    ang = turns * two_pi + rng_next_float(sim, site) * 0.5f;
-    mag = mag0 + rng_next_float(sim, site) * mag_span;
-    rad = (double)ang;
-    c = (float)cos(rad);
-    s = (float)sin(rad);
-    vel.x = -s * mag;
-    vel.y = c * mag;
-    rc = dust_dummy_perfect(sim, center, vel);
-    if (rc != TR_TICK_OK)
-        return rc;
-    return TR_TICK_OK;
-}
-
 static int item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                          int32_t width, int32_t height, int32_t type,
                          int32_t stack, int clear_grab)
@@ -1936,6 +1915,32 @@ static int style35_kill_drop(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+/* Dust.NewDustPerfect(center, 278, UnitY.RotatedBy(turns * 2pi +
+ * NextFloat * 0.5) * (mag0 + NextFloat * span), 150, color).noGravity = true
+ * (Projectile.cs 54839-54845, Dust.cs 98-105). The velocity arguments draw
+ * before NewDust. */
+static int star_dust_perfect(tr_tick_sim_t *sim, tr_tick_vec2_t center, float turns,
+                             float mag0, float span, uint8_t cr, uint8_t cg, uint8_t cb,
+                             uint8_t ca, uint32_t site)
+{
+    float ang = turns * ((float)3.14159265358979323846 * 2.0f) + rng_next_float(sim, site) * 0.5f;
+    float mag = mag0 + rng_next_float(sim, site) * span;
+    float c = (float)cos((double)ang);
+    float sn = (float)sin((double)ang);
+    int32_t slot = 6000;
+    int rc = tr_npc_dust_new(sim, center.x, center.y, 0, 0, 278, 0.0f, 0.0f, 150, cr, cg, cb,
+                             ca, 1.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_set_vec2(sim, slot, "position", center.x, center.y);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_set_vec2(sim, slot, "velocity", -sn * mag, c * mag);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+}
+
 static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int i;
@@ -1944,31 +1949,52 @@ static int kill_star_visuals(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 54826-54884. Sound skipped under dedServ. */
     if (proj->type == 12) {
+        /* Projectile.cs 54828-54852: real dust and gore (on-screen dust
+         * is live in client-faithful full mode). */
         tr_tick_vec2_t center;
+        uint8_t cr = 100, cg = 149, cb = 237, ca = 255; /* Color.CornflowerBlue */
+        int32_t dslot;
 
-        if (dust_on_screen(sim, proj->position)) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill Dust.NewDust on-screen Projectile.cs 54836");
+        if (sim->world.tenth_anniversary_world) {
+            cr = 255; cg = 105; cb = 180; ca = 255 / 2; /* HotPink, A /= 2 */
+        }
+        for (i = 0; i < 7; i++) {
+            dslot = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 150, 0, 0, 0, 0, 0.8f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         center.x = proj->position.x + (float)(proj->width / 2);
         center.y = proj->position.y + (float)(proj->height / 2);
-        /* NewDustPerfect argument RNG plus dummy-slot writes. Projectile.cs 54839-54845. */
         for (f = 0.0f; f < 1.0f; f += 0.125f) {
-            rc = new_dust_perfect_unity_y(sim, center, f, 4.0f, 4.0f, 54840u);
+            rc = star_dust_perfect(sim, center, f, 4.0f, 4.0f, cr, cg, cb, ca, 54840u);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         for (f = 0.0f; f < 1.0f; f += 0.25f) {
-            rc = new_dust_perfect_unity_y(sim, center, f, 2.0f, 3.0f, 54844u);
+            rc = star_dust_perfect(sim, center, f, 2.0f, 3.0f, 255, 215, 0, 255, 54844u);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (star_screen_intersects(sim, proj)) {
+            static const int32_t k_gore[8] = { 16, 17, 17, 17, 17, 17, 17, 17 };
+            float len = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                             + proj->velocity.y * proj->velocity.y));
             for (i = 0; i < 7; i++) {
-                /* NextVector2CircularEdge: NextFloat then SelectRandom Next(8). */
-                (void)rng_next_float(sim, 54850u);
-                (void)tr_rng_next_max(&sim->main_rand, 8, 54850u);
-                gore_new_rng(sim, 54850u);
+                /* NextVector2CircularEdge(0.5, 0.5) * velocity.Length()
+                 * (Utils.cs 762-764), then SelectRandom, then NewGore. */
+                float ang = 6.2831855f * rng_next_float(sim, 54850u);
+                float gvx = (float)cos((double)ang) * 0.5f * len;
+                float gvy = (float)sin((double)ang) * 0.5f * len;
+                int32_t gt = k_gore[tr_rng_next_max(&sim->main_rand, 8, 54850u)];
+                /* combat.c NewGore carries the 16/17 star-gore setup
+                 * (light, alpha, scale) that the local gore_new lacks. */
+                rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y, gvx, gvy, gt,
+                                     1.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
     } else if (proj->type == 9) {

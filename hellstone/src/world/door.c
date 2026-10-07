@@ -928,3 +928,75 @@ int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot)
     }
     return try_minecart_nearby(sim, p, sx, sy);
 }
+
+int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                             int closing, int forced, int *shifted)
+{
+    /* WorldGen.ShiftTallGate. WorldGen.cs 36746-36790. Tile 388/389 data:
+     * 1x5, CoordinateHeights {18, 16, 16, 16, 18}, padding 2
+     * (TileObjectData.cs 2101-2139), so CoordinateFullHeight is 94. */
+    static const int32_t k_heights[5] = { 18, 16, 16, 16, 18 };
+    const int32_t full = 94;
+    const int32_t height = 5;
+    uint16_t type = closing ? 388 : 389;
+    uint16_t num = closing ? 389 : 388;
+    tr_world_t *w;
+    int32_t i;
+    int32_t num2;
+    int32_t k;
+    int32_t m;
+    int32_t n;
+    int rc;
+
+    if (shifted)
+        *shifted = 0;
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    w = &sim->ck->world;
+    /* GetTileSafely: out of world is an empty tile (type 0). */
+    if (!tile_in(w, x, y) || tile_type_at(w, x, y) != num)
+        return TR_TICK_OK;
+    num2 = (int32_t)tile_frame_y(w, x, y) % full;
+    for (i = 0; i < height && num2 - k_heights[i] >= 0; i++)
+        num2 -= k_heights[i];
+    y -= i;
+    if (sim->world.net_mode != 1 && sim->world.wiring_running)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ShiftTallGate Wiring.SkipWire WorldGen.cs:36765");
+    if (!forced) {
+        tr_collision_query_t cq;
+        tr_cq_entity_t players[TR_CQ_MAX_PLAYERS];
+        tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+
+        fill_empty_tile_query(sim, &cq, players, npcs);
+        for (k = 0; k < height; k++) {
+            int empty = 0;
+            int qrc = tr_collision_empty_tile(&cq, x, y + k, 1, &empty);
+
+            if (qrc != TR_CQ_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "ShiftTallGate EmptyTile threw Collision.cs:960 at %d,%d",
+                                        x, y + k);
+            if (!empty)
+                return TR_TICK_OK;
+        }
+    }
+    /* SoundEngine.PlaySound(8) is a dedServ no-op. */
+    for (k = 0; k < height; k++) {
+        if (!tile_in(w, x, y + k))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ShiftTallGate GetTileSafely out of world WorldGen.cs:36780");
+        w->tile_type[tid(w, x, y + k)] = type;
+        dirty_xy(sim, x, y + k);
+    }
+    for (m = -1; m < 2; m++) {
+        for (n = -1; n < height + 1; n++) {
+            rc = tr_tick_tile_frame_ex(sim, x + m, y + n, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (shifted)
+        *shifted = 1;
+    return TR_TICK_OK;
+}
