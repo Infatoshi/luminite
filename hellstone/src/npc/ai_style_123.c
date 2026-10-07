@@ -797,6 +797,80 @@ static void camera_punch_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc, uint32_t s
         (void)tr_rng_next_double(&sim->main_rand, site);
 }
 
+static void rot_vec(float x, float y, float rad, float *ox, float *oy)
+{
+    /* Utils.RotatedBy around (0,0). Utils.cs 966-974. */
+    float c = (float)cos((double)rad);
+    float sn = (float)sin((double)rad);
+    *ox = 0.0f + (x * c - y * sn);
+    *oy = 0.0f + (x * sn + y * c);
+}
+
+static void insanity_shadow_hostile(tr_tick_sim_t *sim, const tr_tick_player_t *pl,
+                                    float *px, float *py, float *vx, float *vy,
+                                    float *ai0, float *ai1)
+{
+    /* Projectile.RandomizeInsanityShadowFor(isHostile: true).
+     * Projectile.cs 29856-29905 (critters lane). */
+    const float k_pi = 3.14159274f; /* (float)Math.PI */
+    int32_t num = tr_rng_next_max(&sim->main_rand, 2, 29858u) * 2 - 1;
+    int32_t num2 = tr_rng_next_max(&sim->main_rand, 4, 29858u);
+    float num3 = 200.0f;
+    float num4 = 30.0f;
+    float num5 = 30.0f;
+    float num6 = ((float)tr_rng_next_double(&sim->main_rand, 29859u) * 2.0f - 1.0f)
+        * k_pi * 0.125f;
+    float cx = pl->position.x + (float)pl->width / 2.0f;
+    float cy = pl->position.y + (float)pl->height / 2.0f;
+    float rx, ry;
+
+    if (pl->velocity.x * (float)num > 0.0f)
+        num *= -1;
+    if (num2 == 0)
+        num4 += 10.0f;
+    rot_vec((float)num * (0.0f - num3), 0.0f, num6, &rx, &ry);
+    *px = cx + pl->velocity.x * num5 + rx;
+    *py = cy + pl->velocity.y * num5 + ry;
+    rot_vec((float)num * num3 / num4, 0.0f, num6, vx, vy);
+    *ai0 = 0.0f;
+    *ai1 = 0.0f;
+    if (num2 == 1 || num2 == 2) {
+        float a = k_pi * 2.0f * (float)tr_rng_next_double(&sim->main_rand,
+                                                          num2 == 1 ? 29871u : 29871u);
+        float ux = (float)cos((double)a);
+        float uy = (float)sin((double)a);
+        *px = cx - ux * num3;
+        *py = cy - uy * num3;
+        *ai0 = num2 == 1 ? 180.0f : 300.0f;
+        *ai1 = num2 == 1 ? a - k_pi / 2.0f : a;
+        *vx = ux * 4.0f;
+        *vy = uy * 4.0f;
+    }
+    if (num2 == 3) {
+        float f = k_pi * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 29871u);
+        float num9 = 60.0f;
+        float num10 = k_pi / 2.0f / num9
+            * ((float)tr_rng_next_double(&sim->main_rand, 29891u) * 2.0f - 1.0f);
+        float wx = (float)cos((double)f) * 8.0f;
+        float wy = (float)sin((double)f) * 8.0f;
+        int i;
+        *px = cx + pl->velocity.x * num9;
+        *py = cy + pl->velocity.y * num9;
+        for (i = 0; (float)i < num9; i++) {
+            float nx, ny;
+            *px -= wx;
+            *py -= wy;
+            rot_vec(wx, wy, 0.0f - num10, &nx, &ny);
+            wx = nx;
+            wy = ny;
+        }
+        *vx = wx;
+        *vy = wy;
+        *ai0 = 390.0f;
+        *ai1 = num10;
+    }
+}
+
 static int scream_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t which, int *halt,
                        int *skip)
 {
@@ -806,7 +880,7 @@ static int scream_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t which, in
     npc->ai[1] += 1.0f;
     *halt = 1;
     camera_punch_roll(sim, npc, which == 3 ? 32566u : which == 7 ? 32588u
-                                : which == 8 ? 32608u : 32627u);
+                                : which == 8 ? 32608u : 32632u);
     if (which == 3) {
         if ((int32_t)npc->ai[1] % 4 == 0 && npc->ai[1] >= 28.0f && sim->world.net_mode != 2) {
             /* NPC.cs 32568-32575. Insanity (buff 32) on the local player. */
@@ -856,9 +930,26 @@ static int scream_case(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t which, in
             rc = tr_npc_target_closest(sim, npc, 1);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (sim->world.net_mode != 1)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_123 RandomizeInsanityShadowFor NPC.cs 32637");
+            if (sim->world.net_mode != 1) {
+                /* NPC.cs 32636-32640. Six hostile shadow hands (965), damage 15. */
+                tr_tick_player_t *tp = player_at(sim, npc->target);
+                int k;
+                if (!tp)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "AI_123 shadow-hand target NPC.cs 32637");
+                for (k = 0; k < 6; k++) {
+                    float px, py, vx, vy, a0, a1;
+                    int32_t slot = -1;
+                    insanity_shadow_hostile(sim, tp, &px, &py, &vx, &vy, &a0, &a1);
+                    rc = tr_projectile_new(sim, px, py, vx, vy, 965, 15, 0.0f,
+                                           sim->world.my_player, a0, a1, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
         }
     }
     if (npc->ai[1] >= 60.0f && which != 8) {
