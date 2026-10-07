@@ -392,7 +392,7 @@ static int combat_supported_npc(int32_t type)
         || type == 420 || type == 438 || type == 535 || type == 631
         || type == 636 || type == 676
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
-        || type == 115 || type == 116 || type == 668
+        || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type) || combat_lane_pending_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
@@ -1192,6 +1192,41 @@ static int hit_effect_hungry(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit
         return rc;
     return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
                     133, npc->scale);
+}
+
+static int hit_effect_lava_bat_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                     int32_t hit_direction, double dmg)
+{
+    /* Lava Slime / Hellbat / Lava Bat. NPC.cs 69424-69474 (critters lane). */
+    int i;
+    int rc;
+    int n = 40;
+    if (npc->life > 0)
+        n = -1;
+    for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 80.0 : i < n; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 6,
+                             (float)(hit_direction * 2), -1.0f, npc->alpha, 0, 0, 0, 0, 1.5f,
+                             &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 8, 69428u) != 0) {
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->life > 0)
+        return TR_TICK_OK;
+    if ((sim->world.override_for_expert_mode || sim->world.get_good_world) && npc->type == 59
+        && sim->world.net_mode != 1 && !sim->world.remix_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect expert lava slime spill NPC.cs 69441");
+    if ((npc->type == 151 || npc->type == 60) && sim->world.net_mode != 1
+        && sim->world.remix_world && sim->world.get_good_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented HitEffect remix lava spill NPC.cs 69455");
+    return TR_TICK_OK;
 }
 
 static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -2428,6 +2463,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_deerclops(sim, npc, hit_direction, dmg);
     if (npc->type == 115 || npc->type == 116)
         return hit_effect_hungry(sim, npc, hit_direction);
+    if (npc->type == 59 || npc->type == 60 || npc->type == 151)
+        return hit_effect_lava_bat_slime(sim, npc, hit_direction, dmg);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
@@ -3202,8 +3239,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                     int32_t gt;
                     for (k = 0; k < 5; k++) {
                         int32_t ds = TR_DUST_DUMMY;
-                        float sx = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70985u) * 0.1f;
-                        float sy = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70985u) * 0.1f;
+                        float sx = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70986u) * 0.1f;
+                        float sy = (float)tr_rng_next_range(&sim->main_rand, -60, 61, 70986u) * 0.1f;
                         rc = tr_npc_dust_new(sim, (float)num569, (float)num570, 32, 32, 5, sx, sy,
                                              0, 0, 0, 0, 0, 1.0f, &ds);
                         if (rc != TR_TICK_OK)

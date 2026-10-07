@@ -289,6 +289,7 @@ static int worm_retype(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type,
     npc->old_direction_y = before.old_direction_y;
     npc->frame = before.frame;
     npc->last_interaction = before.last_interaction;
+    memcpy(npc->immune, before.immune, sizeof(npc->immune));
     npc->life = (int32_t)((float)npc->life_max * frac);
     if (keep_ai0)
         npc->ai[0] = keep_ai;
@@ -334,7 +335,7 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t child_i;
 
     if (is_head_spawn_type(type)) {
-        if (type != 7 && type != 13)
+        if (type != 7 && type != 13 && type != 39)
             return fail_line(sim, 38608);
         if (type < 13 || type > 15) {
             npc->ai[3] = (float)npc->who_am_i;
@@ -345,8 +346,12 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return fail_line(sim, 38616);
         if (type == 13) /* GetEaterOfWorldsSegmentsCount. NPC.cs 38268-38274. */
             npc->ai[2] = expert_mode(sim) ? 70.0f : 65.0f;
-        if (type == 39)
-            return fail_line(sim, 38621);
+        if (type == 39) {
+            /* Bone Serpent. NPC.cs 38621-38627 (critters lane). */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 14, 23, 38622u);
+            if (sim->world.get_good_world)
+                return fail_line(sim, 38623);
+        }
         if (type == 95)
             return fail_line(sim, 38630);
         if (type == 98)
@@ -359,13 +364,13 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
-        if (type != 8 && type != 14)
+        if (type != 8 && type != 14 && type != 40)
             return fail_line(sim, 38645);
         rc = spawn_segment(sim, npc, type);
         if (rc != TR_TICK_OK)
             return rc;
     } else {
-        if (type != 8 && type != 14)
+        if (type != 8 && type != 14 && type != 40)
             return fail_line(sim, 38649);
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
