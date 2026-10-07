@@ -256,3 +256,7 @@ WORLD += ['camera_lerp_timer', 'camera_lerp_time_toggle', 'atmo', 'background_en
 PLAYER += ['cursor_item_icon_push', 'cursor_item_icon_text', 'last_mouse_interface', 'old_luck_potion', 'item_location']
 # The intern of "" into the string pool (not kept, client_frame.c).
 NOCOMPARE += ['player.cursor_item_icon_text']
+# statelog merge of oracle 0087 (client draw statics) and player-full.
+WORLD += ['map_time', 'map_time_max', 'black_fade_in', 'hide_ui']
+PLAYER += ['consumed_mana_crystals', 'consumed_life_fruit', 'consumed_life_crystals']
+NPC += ['strength_multiplier']

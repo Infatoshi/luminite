@@ -3702,6 +3702,51 @@ Real-tick evals, 256 episodes at fence 150 with battle:
 - the v2b checkpoint on the v3 tick, sampled / greedy: 8.32 / 8.43 kills per
   1000 steps, 3.1% / 1.2% deaths, 50.5 / 51.0 taken, 4.3% / 7.4% errors
   (on v2: 9.05 / 8.95).
+
+### Arena v3 retrain (v3b_r15_taken)
+
+The v2b recipe (r15 plus `r_taken` 0.02, fence 150, battle, 256x4, 8B
+steps) on GPU 0 under a lease. The trainer is `puffer_terraria_v3` in
+`~/dev/pufferlib-lum-v2`, and the blob is `out/arena/arena_init_battle_v3.bin`.
+Training ran at 1.5-1.7M SPS, 1h21m, with a training error rate of about
+4-6%.
+
+The final checkpoint on the real tick (256 episodes, sampled / greedy):
+
+| | Kills/1000 | Deaths | Taken | Errors | Steps/ep |
+|---|---|---|---|---|---|
+| v3b | 8.72 / 8.86 | 0% / 0.4% | 13.0 / 12.0 | 5.1% / 3.9% | 983 / 991 |
+| v2b on v2 | 9.05 / 8.95 | 0.4% / 0% | 18.1 / 18.9 | 0% / 0.4% | 999 |
+| random on v3 | 2.34 | 57% | 94.6 | 0% | 829 |
+
+Every v3b error is a gap in the real tick itself:
+- the antlion's on-screen dust (NPC.cs 16687): 10 sampled, 9 greedy;
+- hitting a flying fish: 3 sampled, 1 greedy.
+
+Real-tick checkpoint curve (128 episodes, sampled): kills per 1000 steps go
+from 7.84 at 0.84B steps to 8.87 at 4.2B and 8.85 at 8.0B. Damage taken
+falls from 37.7 to 11.8 over the same span. PufferLib's own end-of-run
+dashboard eval reads 98% errors over 470-step episodes. That does not match
+training or the real tick; most likely it does not use the run's
+`--env.fence`/`--env.init` overrides (not checked).
+
+GIF: `out/arena/v3b_r15_taken.gif`, seed 90008, 13 kills.
+
+### After merging statelog (oracle 0087 client draw statics)
+
+The slim lifts the new client-frame steps unchanged: the cloudAlpha fade
+toward rain, the map timer, renderCount on a camera jump, the black fade and
+the camera modifier stack (one slot kept). It also adds the new Player.Update
+fields and fast-run particles.
+
+The 12-variant parity sweep, now run through `slot.sh`, again shows no
+divergence: 1,488 of 1,536 episodes clean over 5.40M ticks, with the same 48
+stops. gpu_parity is 2048/2048 identical on both blobs. bench_env runs
+1.77M / 1.76M steps/s at 32k / 65k envs.
+
+The v3b checkpoint on the merged real tick: 8.74 / 8.87 kills per 1000 steps,
+0 deaths, 13.0 / 12.0 taken, 5.1% / 4.3% errors. That is the same as before
+the merge, so the run was not repeated.
 <!-- /ai -->
 
 <!-- ai: Claude -->

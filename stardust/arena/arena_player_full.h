@@ -843,6 +843,7 @@ TG_HD static inline float tr_player_adjusted_item_scale(const tg_player_t *p, co
 
 #define tr_tick_world_t tg_world_t
 #define tr_rng_stream_t tg_rng_t
+#define tr_client_frame_t tg_client_t
 #define tr_tick_sim tg_sim_s /* struct tr_tick_sim in client_frame.h prototypes */
 #ifndef TERRARIA_CLIENT_FRAME_H
 enum {
@@ -910,6 +911,28 @@ TG_HD static inline void animate_tiles(tg_world_t *w, uint8_t *anim)
     (void)w;
     (void)anim;
 }
+}
+
+/* combat.c tr_npc_dust_new / tr_npc_dust_scale_velocity on the slim pool
+ * (color and alpha are presentation). */
+TG_HD static int tr_npc_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+                                 int32_t type, float speed_x, float speed_y, int32_t alpha,
+                                 uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca, float scale,
+                                 int32_t *out_slot)
+{
+    (void)alpha; (void)cr; (void)cg; (void)cb; (void)ca;
+    return tg_dust_new(sim, x, y, width, height, type, speed_x, speed_y, scale, out_slot);
+}
+
+TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float mx, float my)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    (void)sim;
+    if (d) {
+        d->vx *= mx;
+        d->vy *= my;
+    }
+    return TG_OK;
 }
 
 /* hurt.c dust_new (Dust.NewDust, Player.Hurt's blood and the dodge

@@ -383,6 +383,14 @@ typedef struct {
     float cloud_bg_active;
     float cloud_bg_alpha;
     double partial_world_event_updates;
+    /* Main.instance.CameraModifiers: only Deerclops punches the camera, so
+     * the slim keeps one slot (an import with more fails). */
+    struct {
+        float start_x, start_y, dir_x, dir_y;
+        float strength, cycles, falloff;
+        int32_t frames, lasted, uid, finished;
+    } cam_mod[1];
+    int32_t cam_mod_count;
 } tg_client_t;
 
 /* Main.dust's first TG_DUST_CAP slots, the fields the arena's dust types
@@ -447,6 +455,7 @@ typedef struct tg_sim_s {
     float tgs_hurt_incoming_mul;
     int32_t tgs_hurt_proj_type;
     const tg_npc_t *tgs_hurt_npc;
+    int32_t tgs_hurt_pvp;
     int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
     /* biomes.c g_tape_sc / g_tape_sc_owner: the last persisted scene scan
@@ -586,6 +595,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->tgs_hurt_incoming_mul = 1.0f;
     d->tgs_hurt_proj_type = -1;
     d->tgs_hurt_npc = NULL;
+    d->tgs_hurt_pvp = 0;
     d->player_talk_npc[0] = s->player_talk_npc[0];
     d->film_quick_keys = s->film_quick_keys;
     d->film_quick_buff_held = s->film_quick_buff_held;
@@ -615,6 +625,12 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->client.cloud_bg_active = s->client.cloud_bg_active;
     d->client.cloud_bg_alpha = s->client.cloud_bg_alpha;
     d->client.partial_world_event_updates = s->client.partial_world_event_updates;
+    if (s->client.cam_mod_count > 1) {
+        snprintf(msg, len, "client camera modifiers %d > 1", s->client.cam_mod_count);
+        return 1;
+    }
+    d->client.cam_mod_count = s->client.cam_mod_count;
+    memcpy(d->client.cam_mod, s->client.cam_mod, sizeof(d->client.cam_mod));
     return 0;
 }
 """)
@@ -644,6 +660,12 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     TG_CMP_CLIENT(cloud_bg_active)
     TG_CMP_CLIENT(cloud_bg_alpha)
     TG_CMP_CLIENT(partial_world_event_updates)
+    TG_CMP_CLIENT(cam_mod_count)
+    if (a->client.cam_mod_count > 0
+        && memcmp(&a->client.cam_mod[0], &s->client.cam_mod[0], sizeof(a->client.cam_mod[0]))) {
+        snprintf(msg, len, "client.cam_mod");
+        return 1;
+    }
 #undef TG_CMP_CLIENT
     if (memcmp(&a->client.wind.r, &s->client.wind.u.r, sizeof(a->client.wind.r))) {
         snprintf(msg, len, "client.wind");

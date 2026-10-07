@@ -308,7 +308,7 @@ SIM_LIFT = [
     ("src/player/hurt.c", ["tr_tick_player_update_npc_collision"],
      ["apply_damage_to_npc", "dust_new"],
      {"s_hurt_incoming_mul": "sim->tgs_hurt_incoming_mul", "s_hurt_npc": "sim->tgs_hurt_npc",
-      "s_hurt_proj_type": "sim->tgs_hurt_proj_type"}),
+      "s_hurt_proj_type": "sim->tgs_hurt_proj_type", "s_hurt_pvp": "sim->tgs_hurt_pvp"}),
     ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
     ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions"],
      ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use"]),
