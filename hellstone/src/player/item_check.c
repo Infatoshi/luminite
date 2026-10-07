@@ -509,9 +509,38 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         int32_t num = 0;
         int32_t num3;
         int32_t ds = 6000;
-        if (p->unlocked_biome_torches && p->builder_acc_status[11] == 0 && num2 == 8)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED BiomeTorchHoldStyle Player.cs:33242");
+        if (p->unlocked_biome_torches && p->builder_acc_status[11] == 0 && num2 == 8) {
+            /* Player.BiomeTorchHoldStyle Player.cs:33242; zone bits as in
+             * item_place.c biome_torch_place_style. SceneEffect is -1. */
+#define ZB(b, n) (((b).value & (uint8_t)(1u << (n))) != 0)
+            int32_t underworld = sim->world.max_tiles_y - 200;
+            if (ZB(p->zone5, 0))
+                num2 = 5353;
+            else if (ZB(p->zone4, 5))
+                num2 = 4388;
+            else if (ZB(p->zone1, 0))
+                num2 = 3004;
+            else if (p->position.y > (float)(underworld * 16))
+                num2 = 433;
+            else if (ZB(p->zone1, 2))
+                num2 = 4387;
+            else if (ZB(p->zone1, 1))
+                num2 = 4385;
+            else if (ZB(p->zone1, 6))
+                num2 = 4386;
+            else if (ZB(p->zone1, 5))
+                num2 = 974;
+            else if (ZB(p->zone2, 6))
+                num2 = 5293;
+            else if (ZB(p->zone1, 4))
+                num2 = 4388;
+            else if ((ZB(p->zone2, 5) && (double)p->position.y < sim->world.world_surface * 16.0)
+                     || ZB(p->zone2, 7))
+                num2 = 4383;
+            else if (ZB(p->zone2, 5) && sim->world.remix_world)
+                num2 = 4383;
+#undef ZB
+        }
         switch (num2) {
         case 523: num = 8; break;
         case 974: num = 9; break;
