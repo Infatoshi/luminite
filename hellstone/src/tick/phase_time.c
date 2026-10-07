@@ -3,6 +3,7 @@
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
 #include "terraria/tick_sim.h"
+#include "terraria/player/defense.h"
 #include "terraria/tick_weather.h"
 #include "terraria/world/time_events.h"
 #include "terraria/world/boss_night_spawn.h"
@@ -78,9 +79,9 @@ static int player_ready_king_slime(const tr_tick_sim_t *sim)
     int32_t n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
     for (i = 0; i < n; i++) {
-        int32_t def = 0;
+        int32_t def;
         if (!sim->players[i].active) continue;
-        /* statDefense is an empty value-type layout and stays unbound. */
+        def = tr_player_stat_defense(sim, &sim->players[i]); /* src/player/defense.c */
         if (sim->players[i].consumed_life_crystals > 2 && def > 8)
             return 1;
     }

@@ -3567,15 +3567,32 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 38) {
+        /* Harpy feather. Projectile.cs 55346-55350: ten dusts. */
+        int32_t k;
+
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 42,
+                                 proj->velocity.x * 0.1f, proj->velocity.y * 0.1f,
+                                 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 83 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type == 81 || proj->type == 82 || proj->type == 174) {
+    } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
+               || proj->type == 176) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten culled dusts;
-         * type 174 has no Kill visual arm. Sound skipped under dedServ. */
-        if (proj->type != 174 && dust_on_screen(sim, proj->position))
+         * types 174 and 176 have no Kill visual arm. Sound skipped under
+         * dedServ. */
+        if (proj->type != 174 && proj->type != 176
+            && dust_on_screen(sim, proj->position))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill type 82 dust Projectile.cs 54747");
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
@@ -3634,7 +3651,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             }
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
-                   && proj->type != 174 && proj->type != 508 && proj->type != 83
+                   && proj->type != 174 && proj->type != 176 && proj->type != 508
+                   && proj->type != 38
+                   && proj->type != 83
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80

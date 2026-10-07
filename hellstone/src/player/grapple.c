@@ -55,22 +55,6 @@ static int stop_vanity_actions(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
-{
-    /* Player.ChangeDir. Player.cs 35069-35099. */
-    if (dir == p->direction)
-        return TR_TICK_OK;
-    if (!p->pulley || p->pulley_dir != 2) {
-        p->direction = dir;
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ChangeDir pulleyDir=2 Player.cs:35078");
-    }
-    p->composite_back_arm.rotation *= -1.0f;
-    p->composite_front_arm.rotation *= -1.0f;
-    return TR_TICK_OK;
-}
-
 int tr_player_remove_all_grappling_hooks(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int32_t n;
@@ -268,17 +252,17 @@ int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
 
     if (p->item_animation == 0) {
         if (p->velocity.x == 0.0f && has_dir) {
-            rc = change_dir(sim, p, pref_dir);
+            rc = tr_player_change_dir(sim, p, pref_dir);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->velocity.x > 0.0f) {
-            rc = change_dir(sim, p, 1);
+            rc = tr_player_change_dir(sim, p, 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         if (p->velocity.x < 0.0f) {
-            rc = change_dir(sim, p, -1);
+            rc = tr_player_change_dir(sim, p, -1);
             if (rc != TR_TICK_OK)
                 return rc;
         }

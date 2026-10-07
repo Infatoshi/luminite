@@ -12,6 +12,7 @@
  * smCallBack synchronously inside the death call (oracle strip 0085). */
 
 #include "terraria/npc/npc.h"
+#include "terraria/player/defense.h"
 #include "terraria/world/hardmode_start.h"
 
 #include "terraria/item/item.h"
@@ -546,10 +547,10 @@ static int player_ready_king_slime(tr_tick_sim_t *sim, int *ready)
 
         if (!p->active)
             continue;
-        if (p->consumed_life_crystals <= 2)
-            continue;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented statDefense AnyPlayerReadyToFightKingSlime Main.cs 56520");
+        if (p->consumed_life_crystals > 2 && tr_player_stat_defense(sim, p) > 8) {
+            *ready = 1; /* Main.cs 56520 */
+            return TR_TICK_OK;
+        }
     }
     return TR_TICK_OK;
 }

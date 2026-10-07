@@ -155,23 +155,12 @@ static float get_weapon_knockback(const tr_tick_item_t *it)
     return it->knock_back;
 }
 
-static int32_t total_use_time(const tr_tick_item_t *it)
-{
-    /* CombinedHooks.TotalUseTime with multiplier 1. CombinedHooks.cs 239. */
-    int32_t use_time;
-
-    use_time = it->use_time;
-    if (use_time < 1)
-        use_time = 1;
-    return use_time;
-}
-
-static int apply_item_time(tr_tick_player_t *p, const tr_tick_item_t *it)
+static int apply_item_time(tr_tick_sim_t *sim, tr_tick_player_t *p, const tr_tick_item_t *it)
 {
     /* Player.ApplyItemTime Player.cs 3082. ItemLoader.UseItem is not false. */
     int32_t frames;
 
-    frames = total_use_time(it);
+    frames = tr_player_total_use_time(sim, p, (float)it->use_time, it);
     p->item_time = frames;
     p->item_time_max = frames;
     return TR_TICK_OK;
@@ -411,35 +400,6 @@ static int counts_as_melee_or_whip(const tr_tick_item_t *it)
         return 0;
     dc = tr_item_defaults_damage_class_type_id((uint32_t)it->type);
     return (dc == 2 || dc == 3 || dc == 7) ? 1 : 0;
-}
-
-static int32_t total_animation_time(const tr_tick_item_t *it, float multiplier)
-{
-    /* CombinedHooks.TotalAnimationTime CombinedHooks.cs 265 with
-     * TotalUseSpeedMultiplier 1, then times tileSpeed/wallSpeed. */
-    int32_t use_time;
-    int32_t use_anim;
-    int32_t multiplied;
-    int32_t relative;
-    float result;
-
-    use_time = it->use_time;
-    use_anim = it->use_animation;
-    if (use_time < 1)
-        use_time = 1;
-    if (use_anim < 1)
-        use_anim = 1;
-    multiplied = use_time;
-    if (multiplied < 1)
-        multiplied = 1;
-    relative = multiplied * use_anim / use_time;
-    if (relative < 1)
-        relative = 1;
-    result = (float)relative / (float)use_anim;
-    use_anim = tr_f32_to_i32((float)it->use_animation * multiplier * result);
-    if (use_anim < 1)
-        use_anim = 1;
-    return use_anim;
 }
 
 static int32_t damage_var(tr_tick_sim_t *sim, float dmg, int32_t percent)
@@ -692,10 +652,12 @@ static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         multiplier = p->wall_speed;
     else
         multiplier = 1.0f;
-    frames = total_animation_time(it, multiplier);
+    frames = tr_player_total_animation_time(sim, p, (float)it->use_animation * multiplier, it);
     p->item_animation = frames;
     p->item_animation_max = frames;
-    p->reuse_delay = it->reuse_delay;
+    /* Player.cs 3146: reuseDelay / TotalUseSpeedMultiplier. */
+    p->reuse_delay = tr_f32_to_i32((float)it->reuse_delay
+                                   / tr_player_total_use_speed_multiplier(sim, p, it));
     /* UseSound PlaySound is culled under Main.dedServ SoundEngine.cs 87. */
     (void)tr_item_sets_skips_initial_use_sound;
     return TR_TICK_OK;
@@ -1219,7 +1181,7 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
             }
         }
         /* SoundEngine.PlaySound is culled under Main.dedServ. */
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         num3 = (int32_t)wu_liq(w, tx, ty);
@@ -1285,7 +1247,7 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            rc = apply_item_time(p, it);
+            rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1304,7 +1266,7 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            rc = apply_item_time(p, it);
+            rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1323,7 +1285,7 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            rc = apply_item_time(p, it);
+            rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1336,7 +1298,7 @@ static int use_buckets(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_item_t *
         rc = tr_tick_square_tile_frame(sim, tx, ty);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         return TR_TICK_OK;
@@ -1435,7 +1397,7 @@ static int release_critter(tr_tick_sim_t *sim, tr_tick_player_t *p,
         int32_t cx;
         int32_t by;
 
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         cx = (int32_t)(p->position.x + (float)(p->width / 2));
@@ -1451,7 +1413,7 @@ static int release_critter(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (wu_solid_tile(sim, i, j))
         return TR_TICK_OK;
-    rc = apply_item_time(p, it);
+    rc = apply_item_time(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
     return release_npc(sim, p, mx, my, it->make_npc, it->place_style);
@@ -1538,7 +1500,7 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->inventory[wire_slot].stack--;
             if (p->inventory[wire_slot].stack <= 0)
                 tr_item_construct_new(&p->inventory[wire_slot]);
-            rc = apply_item_time(p, it);
+            rc = apply_item_time(sim, p, it);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -1583,7 +1545,7 @@ static int use_lawn_mower(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED MowGrassTile dust Player.cs:17202");
     }
-    rc = apply_item_time(p, it);
+    rc = apply_item_time(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
     return TR_TICK_OK;
@@ -1649,7 +1611,7 @@ static int play_instruments(tr_tick_sim_t *sim, tr_tick_player_t *p,
     p->music_dist = dist;
     if (p->item_animation > 0 && p->item_time == 0
         && (it->type == 508 || it->type == 507)) {
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         sim->world.music_pitch = instrument_pitch(sim, p);
@@ -1690,7 +1652,7 @@ static int use_teleport_rod(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if ((it->type != 1326 && it->type != 5335) || p->item_animation <= 0
         || p->item_time != 0)
         return TR_TICK_OK;
-    rc = apply_item_time(p, it);
+    rc = apply_item_time(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
     point.x = (float)sim->world.mouse_x + sim->world.screen_position.x;
@@ -1775,7 +1737,7 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         if (n <= 0)
             return TR_TICK_OK;
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         if (sim->world.invasion_type == 0) {
@@ -1787,7 +1749,7 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 2767) {
         if (!sim->world.day_time || sim->world.eclipse)
             return TR_TICK_OK;
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         sim->world.eclipse = 1;
@@ -1796,7 +1758,7 @@ static int use_event_items(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->type == 4271) {
         if (sim->world.day_time || sim->world.blood_moon)
             return TR_TICK_OK;
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         sim->world.blood_moon = 1;
@@ -1820,14 +1782,14 @@ static int use_combat_book(tr_tick_sim_t *sim, tr_tick_player_t *p,
     /* ItemCheck_UseCombatBook Player.cs 37888. NewText is presentation. */
     if (!sim->world.npc_combat_book_was_used && it->type == 4382
         && p->item_animation > 0 && p->item_time == 0) {
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         sim->world.npc_combat_book_was_used = 1;
     }
     if (!sim->world.npc_combat_book_volume_two_was_used && it->type == 5336
         && p->item_animation > 0 && p->item_time == 0) {
-        rc = apply_item_time(p, it);
+        rc = apply_item_time(sim, p, it);
         if (rc != TR_TICK_OK)
             return rc;
         sim->world.npc_combat_book_volume_two_was_used = 1;
@@ -1918,7 +1880,7 @@ static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!(it->shoot > 0 && tr_proj_sets_minion_targetting_feature(it->shoot)
           && p->alt_function_use == 2 && c_shoot && p->item_time == 0))
         return TR_TICK_OK;
-    rc = apply_item_time(p, it);
+    rc = apply_item_time(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
     if (p->who_am_i != sim->world.my_player)
@@ -1989,7 +1951,7 @@ static int turret_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!(it->shoot > 0 && tr_proj_sets_turret_feature(it->shoot)
           && p->alt_function_use == 2 && c_shoot && p->item_time == 0))
         return TR_TICK_OK;
-    rc = apply_item_time(p, it);
+    rc = apply_item_time(sim, p, it);
     if (rc != TR_TICK_OK)
         return rc;
     if (p->who_am_i != sim->world.my_player)
@@ -2099,10 +2061,10 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!p->channel) {
         p->tool_time = p->item_time;
     } else {
-        /* Player.cs 36306. CombinedHooks.TotalUseTime with multiplier 1. */
+        /* Player.cs 36313. CombinedHooks.TotalUseTime. */
         p->tool_time--;
         if (p->tool_time < 0)
-            p->tool_time = total_use_time(it);
+            p->tool_time = tr_player_total_use_time(sim, p, (float)it->use_time, it);
     }
     /* ItemCheck_TryDestroyingDrones is a no-op without a drone projectile. */
     if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->type == 4711) {

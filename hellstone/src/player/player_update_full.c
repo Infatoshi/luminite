@@ -786,8 +786,10 @@ static int refresh_or_consume_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
         /* RefreshDoubleJumps Player.cs:18996 -> ExtraJumpLoader.RefreshJumps. */
         for (k = 0; k < 10; k++) {
             tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
+            /* No vanilla jump overrides OnRefreshed (VanillaExtraJumps.cs);
+             * PlayerLoader.OnExtraJumpRefreshed has no ModPlayers. */
             if (st->enabled && !st->disabled)
-                return fail_line(sim, "ExtraJump.OnRefreshed ExtraJumpLoader.cs:162");
+                st->available = 1;
         }
         return TR_TICK_OK;
     }
@@ -804,17 +806,6 @@ static int refresh_or_consume_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int any_extra_jump_active(const tr_tick_player_t *p)
-{
-    int32_t k;
-    for (k = 0; k < 10; k++) {
-        const tr_tick_extra_jump_state_t *st = &p->extra_jumps[k];
-        if (st->enabled && !st->disabled && st->active)
-            return 1;
-    }
-    return 0;
-}
-
 static int any_extra_jump_usable(const tr_tick_player_t *p)
 {
     int32_t k;
@@ -828,9 +819,13 @@ static int any_extra_jump_usable(const tr_tick_player_t *p)
 
 static int cancel_all_jump_visual_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
-    /* CancelAllJumpVisualEffects Player.cs:30264 -> StopActiveJump. */
-    if (any_extra_jump_active(p))
-        return fail_line(sim, "ExtraJumpLoader.StopActiveJump Player.cs:30266");
+    /* CancelAllJumpVisualEffects Player.cs:30264 -> StopActiveJump
+     * ExtraJumpLoader.cs:169: StopJump on each active jump; vanilla OnEnded
+     * hooks are empty, ExtraJumpState.Stop clears _active. */
+    int32_t k;
+    (void)sim;
+    for (k = 0; k < 10; k++)
+        p->extra_jumps[k].active = 0;
     return TR_TICK_OK;
 }
 
@@ -2068,7 +2063,25 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->leg_frame.y = 0;
     }
     if (sand_storm(p)) {
-        return fail_line(sim, "PlayerFrame sandStorm Player.cs:29978");
+        /* Player.cs 30001-30020 */
+        if (p->grappling[0] >= 0)
+            p->sand_storm_logic_enabled = 0;
+        if (p->misc_counter % 4 == 0 && p->item_animation == 0) {
+            rc = tr_player_change_dir(sim, p, p->direction * -1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (it->hold_style == 2) {
+                float cx = p->position.x + (float)p->width * 0.5f;
+                if (it->type == 946 || it->type == 4707)
+                    p->item_location.x = cx - (float)(16 * p->direction);
+                if (it->type == 186) {
+                    p->item_location.x = cx + (float)(6 * p->direction);
+                    p->item_rotation = 0.79f * (float)(-p->direction);
+                }
+            }
+        }
+        p->leg_frame_counter = 0.0;
+        p->leg_frame.y = 0;
     } else if (p->item_animation > 0 && it->use_style != 10 && flag4) {
         int32_t us = it->use_style;
         double ia = (double)p->item_animation;
@@ -2914,7 +2927,9 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     p->discount_available = p->discount_equipped;
     if (p->p_stone)
         return fail_line(sim, "AdjustRemainingPotionSickness Player.cs:21402");
-    /* UpdatePermanentBoosters Player.cs:10463. statDefense is unbound. */
+    /* UpdatePermanentBoosters Player.cs:10463. */
+    if (p->used_aegis_fruit)
+        tr_player_defense_add(sim, p, 4);
     if (p->used_gummy_worm)
         p->fishing_skill += 3;
     if (p->used_ambrosia) {
@@ -2989,6 +3004,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return fail_line(sim, "ClearBuff 59 shadowDodge Player.cs:21447");
     if (p->max_turrets_old != p->max_turrets)
         return fail_line(sim, "UpdateMaxTurrets Player.cs:21455");
+    if (p->shield_raised)
+        tr_player_defense_add(sim, p, 20); /* Player.cs:21468 */
     if ((p->merman || p->force_merman) && flag13)
         p->wings = 0;
     if (p->invis) {
@@ -3049,6 +3066,10 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             && p->buff_type[k] < TR_PUF_BUFF_COUNT && p->buff_immune[p->buff_type[k]])
             tr_player_del_buff(p, k);
     }
+    if (p->broken_armor)
+        tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21702 */
+    if (p->withered_armor)
+        tr_player_defense_div(sim, p, 2.0f); /* Player.cs:21705 */
     if (p->withered_weapon)
         return fail_line(sim, "witheredWeapon allDamage Player.cs:21703");
     p->last_tile_range_x = sim->world.player_tile_range_x;
@@ -3219,8 +3240,9 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (rc != TR_TICK_OK)
         return rc;
     /* DoubleJumpVisuals Player.cs:18269 -> ExtraJumpLoader.JumpVisuals. */
-    if (any_extra_jump_active(p))
-        return fail_line(sim, "ExtraJumpLoader.JumpVisuals Player.cs:18271");
+    rc = tr_player_extra_jump_visuals(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->wings_logic > 0 || p->mount.active)
         p->sand_storm_logic_enabled = 0;
     if (((p->grav_dir == 1.0f && p->velocity.y > 0.0f - sim->world.player_jump_speed)
