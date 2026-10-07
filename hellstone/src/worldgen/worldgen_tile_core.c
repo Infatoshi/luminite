@@ -3407,8 +3407,8 @@ static int check_sign(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type
         }
     }
     if (flag) {
-        if (type == 395)
-            return TR_WG_ERR_UNIMPLEMENTED; /* TEItemFrame WorldGen.cs 29458 */
+        /* 395: TEItemFrame Find/DropItem (WorldGen.cs 29457-29463) and
+         * TEItemFrame.Kill run in the tick's tr_worldgen_sign_broken. */
         sim->destroy_object = true;
         for (m = num7; m < num7 + 2; m++) {
             for (n = num8; n < num8 + 2; n++) {
