@@ -45,4 +45,8 @@ int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
 /* Main.DoUpdateInWorld gore loop (Main.cs 15354). slot < 0 runs all 600. */
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
 
+/* Gore.NewGore (Gore.cs 1092-1260). *out_slot gets the slot or 600. */
+int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale, int32_t *out_slot);
+
 #endif
