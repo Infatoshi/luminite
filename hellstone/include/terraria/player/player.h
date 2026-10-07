@@ -123,6 +123,8 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
 int tr_player_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                const tr_tick_item_t *it, int32_t fw, int32_t fh,
                                float mount_offset);
+/* Banner TargetDamageMultiplier (Player.cs:17248). hurt.c. */
+float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
 float tr_player_adjusted_item_scale(const tr_tick_player_t *p, const tr_tick_item_t *it);
 int tr_mount_can_mount(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                        int32_t type, int *out);
