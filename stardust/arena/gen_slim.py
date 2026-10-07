@@ -401,6 +401,7 @@ typedef struct {
     int16_t type;
     uint8_t active;
     uint8_t no_gravity;
+    int16_t alpha; /* the water types read it */
 } tg_dust_t;
 
 /* biomes.c tr_biome_scene_t without the per-type counts: the

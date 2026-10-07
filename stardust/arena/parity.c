@@ -377,7 +377,7 @@ static tg_ck_t g_host_ck;
 /* Main.dust in the real checkpoint tree (bin section 3), read the way
  * src/tick/dust_update.c reads it. */
 typedef struct {
-    int active, no_gravity, type;
+    int active, no_gravity, type, alpha;
     float px, py, vx, vy, scale, fade_in;
 } real_dust_t;
 
@@ -434,6 +434,7 @@ static void real_dust_get(const tr_ck_value_t *o, real_dust_t *d)
         else if (!strcmp(n, "velocity")) { d->vx = v->u.vec2.x; d->vy = v->u.vec2.y; }
         else if (!strcmp(n, "scale")) d->scale = v->u.f32;
         else if (!strcmp(n, "fadeIn")) d->fade_in = v->u.f32;
+        else if (!strcmp(n, "alpha")) d->alpha = v->u.i32;
     }
 }
 
@@ -452,7 +453,8 @@ static int tg_import_dust(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, i
         if (!r.active)
             continue;
         /* arena_dust.h tg_dust_type_ported */
-        if (i >= TG_DUST_CAP || (r.type != 4 && r.type != 5 && r.type != 32) || r.fade_in != 0.0f) {
+        if (i >= TG_DUST_CAP || (r.type != 4 && r.type != 5 && r.type != 32 && r.type != 33
+                                    && !(r.type >= 98 && r.type <= 105)) || r.fade_in != 0.0f) {
             snprintf(msg, len, "dust[%d] type %d not importable", i, r.type);
             return 1;
         }
@@ -464,6 +466,7 @@ static int tg_import_dust(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, i
         slim->dust[i].vx = r.vx;
         slim->dust[i].vy = r.vy;
         slim->dust[i].scale = r.scale;
+        slim->dust[i].alpha = (int16_t)r.alpha;
         slim->dust_hi = i + 1;
     }
     return 0;
@@ -496,7 +499,7 @@ static int tg_compare_dust(const tg_sim_t *slim, const tr_tick_sim_t *sim, char 
             continue;
         if (!d || r.active != d->active || r.type != d->type || r.no_gravity != d->no_gravity
             || r.px != d->px || r.py != d->py || r.vx != d->vx || r.vy != d->vy
-            || r.scale != d->scale) {
+            || r.scale != d->scale || r.alpha != d->alpha) {
             snprintf(msg, len, "dust[%d] real a%d t%d (%.9g,%.9g) s%.9g slim a%d t%d (%.9g,%.9g) s%.9g",
                      i, r.active, r.type, (double)r.px, (double)r.py, (double)r.scale,
                      d ? d->active : -1, d ? d->type : -1, d ? (double)d->px : 0.0,

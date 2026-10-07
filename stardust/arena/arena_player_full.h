@@ -920,8 +920,8 @@ TG_HD static int tr_npc_dust_new(tg_sim_t *sim, float x, float y, int32_t width,
                                  uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca, float scale,
                                  int32_t *out_slot)
 {
-    (void)alpha; (void)cr; (void)cg; (void)cb; (void)ca;
-    return tg_dust_new(sim, x, y, width, height, type, speed_x, speed_y, scale, out_slot);
+    (void)cr; (void)cg; (void)cb; (void)ca;
+    return tg_dust_new(sim, x, y, width, height, type, speed_x, speed_y, alpha, scale, out_slot);
 }
 
 TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float mx, float my)
@@ -942,8 +942,8 @@ TG_HD static int dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int3
                           int32_t type, float speed_x, float speed_y, int32_t alpha, float scale,
                           int32_t *out_slot)
 {
-    (void)alpha;
-    return tg_dust_new(sim, pos.x, pos.y, width, height, type, speed_x, speed_y, scale, out_slot);
+    return tg_dust_new(sim, pos.x, pos.y, width, height, type, speed_x, speed_y, alpha, scale,
+                       out_slot);
 }
 }
 
@@ -958,31 +958,67 @@ TG_HD static int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
 
 #include "arena_player_gen.inc"
 
+/* ---- dust collision tests (arena_dust.h) ----------------------------------- */
+
+/* dust_update.c solid_coll: Collision.SolidCollision on a fresh context. */
+TG_HD static int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h)
+{
+    tr_collision_ctx_t ctx;
+    tr_vec2_t pos;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.world = &sim->ck->world;
+    ctx.max_tiles_x = sim->world.max_tiles_x;
+    ctx.max_tiles_y = sim->world.max_tiles_y;
+    pos.x = x;
+    pos.y = y;
+    return tr_collision_solid_collision(&ctx, pos, w, h);
+}
+
+/* dust_update.c wet_coll: tile_collision.c tr_tick_wet_collision (lifted;
+ * it also stores the Collision wet statics). */
+TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h)
+{
+    tr_vec2_t pos;
+    pos.x = x;
+    pos.y = y;
+    return tr_tick_wet_collision(sim, pos, w, h);
+}
+
 /* ---- lava_honey.c splashes ------------------------------------------------ */
 
 namespace tgl_lava_honey {
 
-/* Player.cs:23116 splash loops (lava_honey.c splash_particles). Dust.NewDust
- * returns the dummy slot 6000 with no Main.rand draw when the dust is off
- * screen (or the server culls it), and the caller only writes that dummy
- * (checkpoint tree, presentation). On-screen dust and shimmer colors fail
- * closed. */
+/* Player.cs:23116 splash loops (lava_honey.c splash_particles): NewDust on
+ * the slim pool, then splash_write_slot's writes to the returned slot (the
+ * culled dummy's are presentation). Shimmer colors fail closed. */
 TG_HD static int splash_particles(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
                                   int32_t type, int loops, float dy, int scale_assign,
                                   float scale_value, int set_alpha, int shimmer,
                                   uint32_t shimmer_site)
 {
-    (void)width; (void)height; (void)type; (void)dy; (void)scale_assign; (void)scale_value;
-    (void)set_alpha; (void)shimmer_site;
-    if (loops <= 0)
-        return TR_TICK_OK;
+    int i;
+    (void)shimmer_site;
     if (shimmer)
         return TG_UNPORTED(sim, 23097);
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    if (tg_c_dust_on_screen(sim, x, y)) /* lava_honey.c dust_on_screen */
-        return TG_UNPORTED(sim, 23116);
+    for (i = 0; i < loops; i++) {
+        int32_t ds = TG_DUST_DUMMY;
+        tg_dust_t *d;
+        int rc = tg_dust_new(sim, x, y, width, height, type, 0.0f, 0.0f, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        d = tg_dust_at(sim, ds);
+        if (!d)
+            continue;
+        d->vy -= dy;
+        d->vx *= 2.5f;
+        if (scale_assign)
+            d->scale = scale_value;
+        else
+            d->scale *= scale_value;
+        if (set_alpha)
+            d->alpha = 100;
+        d->no_gravity = 1;
+    }
     return TR_TICK_OK;
 }
 
@@ -1079,7 +1115,7 @@ TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int
         if (!(p->velocity.x != 0.0f || falling))
             continue;
         drc = tg_dust_new(sim, p->position.x, p->position.y + (float)p->height - 2.0f, p->width, 6,
-                          num3, 0.0f, 0.0f, 1.0f, &ds);
+                          num3, 0.0f, 0.0f, 50, 1.0f, &ds);
         if (drc != TR_TICK_OK)
             return drc;
         d = tg_dust_at(sim, ds);

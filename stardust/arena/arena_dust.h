@@ -38,10 +38,22 @@ TG_HD static int tg_dust_on_screen(const tg_sim_t *sim, float px, float py)
     return vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10;
 }
 
+/* Water splash dust: Dust.dustWater types (33, 98-105) share their
+ * NewDust and UpdateDust arms. */
+TG_HD static inline int tg_dust_is_water(int32_t type)
+{
+    return type == 33 || (type >= 98 && type <= 105);
+}
+
+/* Dust collision tests (dust_update.c solid_coll, wet_coll), defined after
+ * the lifted tile collision (arena_player_full.h). */
+TG_HD static int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
+TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
+
 /* The dust types the slim ports (see the header comment). */
 TG_HD static inline int tg_dust_type_ported(int32_t type)
 {
-    return type == 4 || type == 5 || type == 32;
+    return type == 4 || type == 5 || type == 32 || tg_dust_is_water(type);
 }
 
 enum { TG_DUST_DUMMY = 6000 };
@@ -50,8 +62,8 @@ enum { TG_DUST_DUMMY = 6000 };
  * returned slot is TG_DUST_DUMMY when the dust was culled; color and alpha
  * are presentation. */
 TG_HD static int tg_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
-                             int32_t type, float speed_x, float speed_y, float scale,
-                             int32_t *out_slot)
+                             int32_t type, float speed_x, float speed_y, int32_t alpha,
+                             float scale, int32_t *out_slot)
 {
     int32_t i;
     int32_t maxd;
@@ -92,6 +104,13 @@ TG_HD static int tg_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int
     d->vy = (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.1f + speed_y;
     (void)tr_rng_next_max(&sim->main_rand, 3, 161u); /* frame row */
     d->scale = (1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.01f) * scale;
+    d->alpha = (int16_t)alpha;
+    if (tg_dust_is_water(type)) {
+        /* Dust.cs 252-256 (combat.c dust_fill_slot). */
+        d->alpha = 170;
+        d->vx *= 0.5f;
+        d->vy = d->vy * 0.5f + 1.0f;
+    }
     if (i + 1 > sim->dust_hi)
         sim->dust_hi = i + 1;
     if (out_slot)
@@ -144,6 +163,30 @@ TG_HD static int tg_dust_update(tg_sim_t *sim)
         }
         if (d->type == 5)
             d->scale -= 0.04f; /* Dust.cs 1581 */
+        if (tg_dust_is_water(d->type)) {
+            /* dust_update.c 554-580 (Dust.cs 1583-1620); rotation is
+             * presentation. */
+            if (d->vx == 0.0f) {
+                if (tg_dust_solid_coll(sim, d->px, d->py, 2, 2))
+                    d->scale = 0.0f;
+                d->scale -= 0.01f;
+            }
+            if (tg_dust_wet_coll(sim, d->px, d->py, 4, 4)) {
+                d->alpha += 20;
+                d->scale -= 0.1f;
+            }
+            d->alpha += 2;
+            d->scale -= 0.005f;
+            if (d->alpha > 255)
+                d->scale = 0.0f;
+            if (d->vy > 4.0f)
+                d->vy = 4.0f;
+            if (d->no_gravity) {
+                d->scale += 0.03f;
+                d->vx *= 1.05f;
+                d->vy += 0.15f;
+            }
+        }
         d->vx *= 0.99f; /* Dust.cs 1770 */
         d->scale -= 0.01f; /* fadeIn 0, Dust.cs 1812 */
         if (d->no_gravity) {

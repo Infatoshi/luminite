@@ -589,12 +589,16 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
 {
     int32_t i;
     int32_t dust;
+    int32_t alpha;
     int rc;
 
     if (!npc->active)
         return TG_OK;
     if (npc->daybreak && npc->life <= 0)
         return TG_UNPORTED(sim, 66142);
+    /* NewDust alpha: the slime's own (type 1), hfx HFX_DUST_BLUE 100 (225),
+     * 0 (61). */
+    alpha = npc->type == 1 ? npc->alpha : (npc->type == 225 ? 100 : 0);
     if (npc->type == 1 || npc->type == 225)
         dust = 4;
     else if (npc->type == 61)
@@ -604,7 +608,7 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
     if (npc->life > 0) {
         for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
             rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, dust,
-                             (float)hit_direction, -1.0f, 1.0f, NULL);
+                             (float)hit_direction, -1.0f, alpha, 1.0f, NULL);
             if (rc != TG_OK)
                 return rc;
         }
@@ -612,7 +616,7 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
     }
     for (i = 0; i < 50; i++) {
         rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, dust,
-                         (float)(2 * hit_direction), -2.0f, 1.0f, NULL);
+                         (float)(2 * hit_direction), -2.0f, alpha, 1.0f, NULL);
         if (rc != TG_OK)
             return rc;
     }
@@ -1854,21 +1858,67 @@ TG_HD static int tg_c_ai_161(tg_sim_t *sim, tg_projectile_t *proj)
     return TG_OK;
 }
 
-/* Splash cull for the projectile wet transitions (Dust.NewDust before the
- * dummy-slot writes, projectile_update.c 5332). */
-TG_HD static int tg_c_proj_splash(tg_sim_t *sim, tg_projectile_t *proj, int shimmer, uint32_t site)
+/* Projectile wet-transition splashes (projectile_update.c
+ * splash_dummy_writes, Projectile.cs 13149-13285): ten NewDust on the slim
+ * pool with the slot writes. Shimmer splashes fail closed on screen and
+ * keep their color draws off screen. */
+TG_HD static int tg_c_proj_splash(tg_sim_t *sim, tg_projectile_t *proj, int shimmer, int lava,
+                                  int honey, uint32_t site)
 {
     float sx = proj->position.x - 6.0f;
     float sy = proj->position.y + (float)(proj->height / 2) - 8.0f;
+    int32_t dtype;
+    float dy;
     int n;
 
-    if (site == 13263u)
-        sy = proj->position.y + (float)(proj->height / 2);
-    if (tg_c_dust_on_screen(sim, sx, sy))
-        return TG_UNPORTED(sim, site);
     if (shimmer) {
+        if (site == 13263u)
+            sy = proj->position.y + (float)(proj->height / 2);
+        if (tg_c_dust_on_screen(sim, sx, sy))
+            return TG_UNPORTED(sim, site);
         for (n = 0; n < 10; n++)
             (void)tr_rng_next_max(&sim->main_rand, 6, site == 13150u ? 13158u : 13232u);
+        return TG_OK;
+    }
+    if (lava) {
+        dtype = 35;
+        dy = 1.5f;
+    } else if (honey) {
+        dtype = 152;
+        dy = 1.0f;
+    } else {
+        /* Dust.dustWater Dust.cs 375-404. */
+        switch (sim->world.water_style) {
+        case 2: dtype = 98; break;
+        case 3: dtype = 99; break;
+        case 4: dtype = 100; break;
+        case 5: dtype = 101; break;
+        case 6: dtype = 102; break;
+        case 7: dtype = 103; break;
+        case 8: dtype = 104; break;
+        case 9: dtype = 105; break;
+        case 10: dtype = 123; break;
+        case 12: dtype = 288; break;
+        default: dtype = 33; break;
+        }
+        dy = 4.0f;
+        if (site == 13263u)
+            sy = proj->position.y + (float)(proj->height / 2);
+    }
+    for (n = 0; n < 10; n++) {
+        int32_t ds = TG_DUST_DUMMY;
+        tg_dust_t *d;
+        int rc = tg_dust_new(sim, sx, sy, proj->width + 12, 24, dtype, 0.0f, 0.0f, 0, 1.0f, &ds);
+        if (rc != TG_OK)
+            return rc;
+        d = tg_dust_at(sim, ds);
+        if (!d)
+            continue;
+        d->vy -= dy;
+        d->vx *= 2.5f;
+        d->scale = 1.3f;
+        d->alpha = 100;
+        d->no_gravity = 1;
     }
     return TG_OK;
 }
@@ -1908,9 +1958,9 @@ TG_HD static int tg_c_proj_wet_section(tg_sim_t *sim, tg_projectile_t *proj)
     if (flag2) {
         if (proj->wet_count == 0 && !proj->wet) {
             if (proj->shimmer_wet)
-                rc = tg_c_proj_splash(sim, proj, 1, 13150u);
+                rc = tg_c_proj_splash(sim, proj, 1, 0, 0, 13150u);
             else
-                rc = tg_c_proj_splash(sim, proj, 0, 13188u);
+                rc = tg_c_proj_splash(sim, proj, 0, flag, proj->honey_wet, 13188u);
             if (rc != TG_OK)
                 return rc;
         }
@@ -1920,9 +1970,10 @@ TG_HD static int tg_c_proj_wet_section(tg_sim_t *sim, tg_projectile_t *proj)
         if (proj->wet_count == 0) {
             proj->wet_count = 10;
             if (proj->shimmer_wet)
-                rc = tg_c_proj_splash(sim, proj, 1, 13224u);
+                rc = tg_c_proj_splash(sim, proj, 1, 0, 0, 13224u);
             else
-                rc = tg_c_proj_splash(sim, proj, 0, proj->lava_wet ? 13276u : 13263u);
+                rc = tg_c_proj_splash(sim, proj, 0, proj->lava_wet, proj->honey_wet,
+                                      proj->lava_wet ? 13276u : 13263u);
             if (rc != TG_OK)
                 return rc;
         }

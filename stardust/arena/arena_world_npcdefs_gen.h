@@ -34,6 +34,8 @@ static const int32_t k_ids[] = {
     -10, 147, 302, 333, 334, 335, 336, /* slime variants (jungle, ice, */
     667, 624, 357, 448, 300, 447, 359, /* events, 10th anniversary) and */
                                        /* the fairy / underground critters */
+    55, 592, 362, 364, 616, 608, 607,  /* SpawnNPC water chain: critters, */
+    57, 465, 58, 63,                   /* corrupt / crimson goldfish, piranha, jellyfish */
 };
 
 static const char *k_names[512];

@@ -742,6 +742,128 @@ TG_HD static int tg_spawn_day_surface(tg_sim_t *sim, tg_player_t *p, int32_t num
     return TG_OK;
 }
 
+/* spawn_npc.c wg_solid_tile: WorldGen.SolidTile. */
+TG_HD static int tg_sp_wg_solid_tile(const tg_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = tg_sp_tiles(sim);
+    int32_t type;
+    uint32_t b;
+    if (!tg_sp_tile_in(w, x, y) || !tg_sp_active(w, x, y))
+        return 0;
+    type = (int32_t)tg_sp_type(w, x, y);
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    return tg_sp_solid(sim, type) && !tg_sp_solid_top(sim, type)
+        && (b & TR_STATE_HALF_BLOCK) == 0 && (b & TR_STATE_SLOPE_MASK) == 0
+        && (b & TR_STATE_ACTUATED) == 0;
+}
+
+/* spawn_npc.c water_surface_above (NPC.cs 62529-62538). */
+TG_HD static int32_t tg_sp_water_surface_above(const tg_sim_t *sim, int32_t num, int32_t num2)
+{
+    const tr_world_t *w = tg_sp_tiles(sim);
+    int32_t n;
+    for (n = num2 - 1; n > num2 - 50; n--) {
+        if (tg_sp_liquid(w, num, n) == 0 && !tg_sp_wg_solid_tile(sim, num, n)
+            && !tg_sp_wg_solid_tile(sim, num, n + 1) && !tg_sp_wg_solid_tile(sim, num, n + 2))
+            return n + 2;
+    }
+    return -1;
+}
+
+/* spawn_npc.c water_and_beach_chain (NPC.cs 62516-62729), run on every
+ * spawn attempt: hardmode water, ocean, the sleeping Angler, frogs and
+ * piranha, deep water, water critters (the arena despawns critters right
+ * after the spawn) and the bound town NPCs. The ocean, the beach Angler,
+ * jungle-water frogs and ducks and every bound-NPC roll fail closed.
+ * *matched is 1 when a branch condition held. */
+TG_HD static int tg_water_chain(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
+                                int32_t num3, int32_t num49, int flag7, int flag15, int flag20,
+                                int too_windy, int *matched)
+{
+    const tr_world_t *w = tg_sp_tiles(sim);
+    int32_t mx = sim->world.max_tiles_x;
+    const int32_t ocean = 250, beach = 380; /* WorldGen.cs 785-786 */
+    double ocean_level = (sim->world.world_surface + sim->world.rock_layer) / 2.0 + 40.0;
+    int sand = tr_tile_sets_main_tile_sand(num49);
+    int flag21 = (double)num2 >= sim->world.rock_layer;
+    int flag22;
+    int32_t slot;
+    int rl;
+
+    (void)w;
+    *matched = 0;
+    if (sim->world.remix_world)
+        return TG_UNPORTED(sim, 62130);
+    flag22 = ((num < ocean || num > mx - ocean) && sand && (double)num2 < sim->world.rock_layer)
+        || (num3 == 53 && !((double)num2 > ocean_level) && (num < beach || num > mx - beach));
+    if (sim->world.hard_mode && flag7)
+        return TG_UNPORTED(sim, 62516); /* hardmode water */
+    if (flag7 && flag22)
+        return TG_UNPORTED(sim, 62525); /* ocean */
+    if (!flag7 && !sim->world.npc_saved_angler && !tg_count_npcs(sim, 376)
+        && (num < beach || num > mx - beach) && sand
+        && (double)num2 < sim->world.world_surface)
+        return TG_UNPORTED(sim, 62612); /* sleeping Angler */
+    /* Frogs and piranha. NPC.cs 62615-62650. */
+    if (flag7 && ((flag21 && tr_rng_next_max(&sim->main_rand, 2, 62615u) == 0) || num49 == 60)) {
+        *matched = 1;
+        if (num49 == 60 && flag20 && num2 > 50
+            && tr_rng_next_max(&sim->main_rand, 3, 62617u) == 0 && sim->world.day_time)
+            return TG_UNPORTED(sim, 62617); /* jungle water frogs and ducks */
+        return tg_spawn_new(sim, num, num2, 58, 0, &slot);
+    }
+    /* Deep water. NPC.cs 62652-62657. */
+    if (flag7 && (double)num2 > sim->world.world_surface
+        && tr_rng_next_max(&sim->main_rand, 3, 62652u) == 0) {
+        *matched = 1;
+        return tg_spawn_new(sim, num, num2, 63, 0, &slot);
+    }
+    /* Water critters. NPC.cs 62658-62720. */
+    if (flag7 && tr_rng_next_max(&sim->main_rand, 4, 62658u) == 0
+        && ((num > ocean && num < mx - ocean) || (double)num2 > sim->world.world_surface + 50.0)) {
+        *matched = 1;
+        if (tg_zone_bit(p->zone1, 1))
+            return tg_spawn_new(sim, num, num2, 57, 0, &slot);
+        if (tg_zone_bit(p->zone1, 6))
+            return tg_spawn_new(sim, num, num2, 465, 0, &slot);
+        if ((double)num2 < sim->world.world_surface && num2 > 50
+            && tr_rng_next_max(&sim->main_rand, 3, 62665u) != 0 && sim->world.day_time) {
+            int32_t num74 = tg_sp_water_surface_above(sim, num, num2);
+            if (num74 > num2)
+                num74 = num2;
+            if (num74 > 0 && !flag15) {
+                if (tr_rng_next_max(&sim->main_rand, 5, 62679u) == 0 && (num3 == 2 || num3 == 477))
+                    return tg_spawn_new(sim, num, num74, 616, 0, &slot);
+                if (num3 == 53) {
+                    if (tr_rng_next_max(&sim->main_rand, 2, 62683u) == 0 && !too_windy
+                        && sim->world.cloud_alpha == 0.0f)
+                        return TG_UNPORTED(sim, 62684); /* duck flock */
+                    return tg_spawn_new(sim, num, num74, 608, 0, &slot);
+                }
+                if (tr_rng_next_max(&sim->main_rand, 2, 62696u) == 0)
+                    return tg_spawn_new(sim, num, num74, 362, 0, &slot);
+                return tg_spawn_new(sim, num, num74, 364, 0, &slot);
+            }
+            if (num3 == 53 && num > beach && num < mx - beach)
+                return tg_spawn_new(sim, num, num74, 607, 0, &slot);
+        } else if (num3 == 53 && num > beach && num < mx - beach) {
+            return tg_spawn_new(sim, num, num2, 607, 0, &slot);
+        }
+        rl = tg_roll_luck(sim, p, sim->world.npc_gold_critter_chance, 62713u);
+        if (rl < 0)
+            return TG_UNPORTED(sim, 62713);
+        return tg_spawn_new(sim, num, num2, rl == 0 ? 592 : 55, 0, &slot);
+    }
+    /* Bound Goblin, Wizard, Old Man slime. NPC.cs 62721-62729. */
+    if (sim->world.npc_downed_goblins)
+        return TG_UNPORTED(sim, 62721);
+    if (sim->world.hard_mode)
+        return TG_UNPORTED(sim, 62724);
+    if (sim->world.npc_downed_boss3)
+        return TG_UNPORTED(sim, 62727);
+    return TG_OK;
+}
+
 /* spawn_npc.c select_and_spawn: ChooseSpawn and the table order of NPC.cs
  * 62194-64333 up to the day-surface table; other tables fail closed. */
 TG_HD static int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
@@ -777,8 +899,15 @@ TG_HD static int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_t num,
         return TG_UNPORTED(sim, 62433); /* spider cave */
     if (flag13)
         return TG_UNPORTED(sim, 62445); /* desert cave */
-    if (flag7)
-        return TG_UNPORTED(sim, 62516); /* water table */
+    {
+        int matched = 0;
+        rc = tg_water_chain(sim, p, num, num2, num3, num49, flag7, flag15, flag20, too_windy,
+                            &matched);
+        if (rc)
+            return rc;
+        if (matched)
+            goto done;
+    }
     /* flag12 (town critters) is never set on this path. */
     if (sim->world.npc_fairy_log)
         return TG_UNPORTED(sim, 63384); /* underground fairy */

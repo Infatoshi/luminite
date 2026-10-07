@@ -54,6 +54,8 @@ DEVICE_ROOTS = [
         "tr_tile_sets_ice_skate_slippery", "tr_tile_sets_conveyor_direction",
         "tr_tile_sets_conversion_sandstone", "tr_tile_sets_conversion_hardened_sand",
         "tr_tile_sets_basic_chest",
+        # SpawnNPC water chain
+        "tr_tile_sets_main_tile_sand",
     ], "tsets_"),
     ("src/tables/npc_sets.c", [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
@@ -276,7 +278,7 @@ def lift(path, roots, prefix=""):
 # set resolve to arena_player_full.h.
 SIM_LIFT = [
     ("src/collision/tile_collision.c",
-     ["tr_tick_tile_collision", "tr_tick_slope_collision"], []),
+     ["tr_tick_tile_collision", "tr_tick_slope_collision", "tr_tick_wet_collision"], []),
     ("src/player/immunity.c", ["tr_tick_player_update_immunity"], []),
     ("src/player/reset_effects.c", ["tr_tick_player_reset_effects"], []),
     ("src/player/fall.c", ["tr_player_fall"], []),
