@@ -1026,6 +1026,10 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     /* LightingEngine: Lighting.Initialize -> Rebuild (empty areas), state
      * pinned to ExportMetrics before the first draw. */
     sim->client.light_state = TR_LIGHT_EXPORT_METRICS;
+    /* Strip 0088 (LuminiteTickHarness.SeedTapeGenerators): the light map's
+     * FastRandom seeds. */
+    tr_light_reset(sim);
+    sim->client.disco_style = 0;
     memset(&sim->client.active_area, 0, sizeof(sim->client.active_area));
     memset(&sim->client.working_area, 0, sizeof(sim->client.working_area));
     sim->client.camera_pan_black = 0;
@@ -1098,12 +1102,25 @@ static int process_area(tr_tick_sim_t *sim, tr_client_rect_t area)
         break;
     case TR_LIGHT_SCAN:
         sim->client.working_area = rect_inflate(area, 28);
+        rc = tr_light_scan(sim, sim->client.working_area.x, sim->client.working_area.y,
+                           sim->client.working_area.w, sim->client.working_area.h);
+        if (rc == TR_TICK_OK)
+            rc = tr_light_log_scan(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
         break;
     default:
-        /* Blur + Present: swap the processed areas (LightingEngine.cs:127-130). */
+        /* Blur, then Present swaps the maps and the processed areas
+         * (LightingEngine.cs:121-131). */
+        rc = tr_light_blur_present(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
         tmp = sim->client.active_area;
         sim->client.active_area = sim->client.working_area;
         sim->client.working_area = tmp;
+        rc = tr_light_log_present(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
         break;
     }
     sim->client.light_state = (sim->client.light_state + 1) % 4;
@@ -1115,6 +1132,7 @@ static int light_tiles(tr_tick_sim_t *sim, int32_t x0, int32_t x1, int32_t y0, i
 {
     tr_client_rect_t area;
     sim->world.render = 1;
+    tr_light_update_global_brightness(sim);
     area.x = x0;
     area.y = y0;
     area.w = x1 - x0;
@@ -1139,6 +1157,176 @@ int tr_client_light_tiles(tr_tick_sim_t *sim)
 {
     return light_tiles(sim, sim->client.first_tile_x, sim->client.last_tile_x,
                        sim->client.first_tile_y, sim->client.last_tile_y);
+}
+
+/* Strip 0089: the sky and light inputs ----------------------------------- */
+
+typedef struct {
+    int isInGameMenuOrIsServer;
+    float CorruptionBiomeInfluence, CrimsonBiomeInfluence, JungleBiomeInfluence;
+    float MushroomBiomeInfluence, GraveyardInfluence;
+    int BloodMoonActive, LanternNightActive;
+} sb_info_t;
+
+#define SB_WHITE ((tr_tick_color_t){ 255, 255, 255, 255 })
+#define SB_DONT_STARVE(line) do { if (MW->dont_starve_world) \
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, \
+                                "UNIMPLEMENTED DontStarveSeed in SetBackColor Main.cs:%d", (line)); } while (0)
+
+static float sb_lerp(float a, float b, float t)
+{
+    /* MathHelper.Lerp: value1 + (value2 - value1) * amount. */
+    return a + (b - a) * t;
+}
+
+#if defined(__GNUC__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wunused-variable"
+#pragma GCC diagnostic ignored "-Wunused-but-set-variable"
+#pragma GCC diagnostic ignored "-Wconversion"
+#pragma GCC diagnostic ignored "-Wfloat-conversion"
+#endif
+#include "set_back_color.inc"
+#if defined(__GNUC__)
+#pragma GCC diagnostic pop
+#endif
+
+/* DoDraw's mushroom smoothing, SetBackColor, ApplyColorOfTheSkiesToTiles and
+ * UpdateAtmosphereTransparencyToSkyColor (Main.cs:53628-53664, 54838-54873). */
+static int sky_colors(tr_tick_sim_t *sim)
+{
+    tr_tick_world_t *g = &sim->world;
+    tr_scene_env_t env;
+    sb_info_t info;
+    float num5, num6, num;
+    tr_tick_color_t c;
+    int rc;
+    (void)tr_scene_env_get(sim, &env);
+    /* SceneMetrics.MushroomTileCount / MushroomTileMax: integer division. */
+    num5 = (float)(env.mushroom_tiles / 160);
+    num6 = g->smoothed_mushroom_light_influence;
+    if (num5 > 0.f) {
+        if (num5 > num6)
+            num6 += 0.01f;
+        if (num5 < num6)
+            num6 -= 0.01f;
+    } else {
+        num6 -= 0.02f;
+    }
+    if (num6 < 0.f)
+        num6 = 0.f;
+    if (num6 > 1.f)
+        num6 = 1.f;
+    g->smoothed_mushroom_light_influence = num6;
+    memset(&info, 0, sizeof(info));
+    info.isInGameMenuOrIsServer = g->game_menu || g->net_mode == 2;
+    info.CorruptionBiomeInfluence = (float)env.evil_tiles / 1000.f;
+    info.CrimsonBiomeInfluence = (float)env.blood_tiles / 1000.f;
+    info.JungleBiomeInfluence = (float)env.jungle_tiles / 700.f;
+    info.MushroomBiomeInfluence = g->smoothed_mushroom_light_influence;
+    info.GraveyardInfluence = g->graveyard_visual_intensity;
+    /* SceneMetrics.BloodMoonMonolith is not computed (src/player/biomes.c). */
+    info.BloodMoonActive = g->blood_moon;
+    info.LanternNightActive = g->lantern_night_genuine_lanterns || g->lantern_night_manual_lanterns;
+    rc = set_back_color(sim, &info);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* ApplyColorOfTheSkiesToTiles: SkyManager.ProcessTileColor is the
+     * identity with no sky active; no mods. */
+    c = g->color_of_the_skies;
+    g->tile_color.a = 255;
+    g->tile_color.r = (uint8_t)((c.r + c.g + c.b + c.r * 7) / 10);
+    g->tile_color.g = (uint8_t)((c.r + c.g + c.b + c.g * 7) / 10);
+    g->tile_color.b = (uint8_t)((c.r + c.g + c.b + c.b * 7) / 10);
+    /* UpdateAtmosphereTransparencyToSkyColor. */
+    num = (float)g->max_tiles_x / 4200.f;
+    num *= num;
+    g->atmo = (float)((double)((g->screen_position.y + (float)(g->screen_height / 2)) / 16.f - (65.f + 10.f * num))
+                      / (g->world_surface / 5.0));
+    if (g->atmo < 0.f)
+        g->atmo = 0.f;
+    if (g->atmo > 1.f)
+        g->atmo = 1.f;
+    if (g->game_menu || g->net_mode == 2)
+        g->atmo = 1.f;
+    c = g->color_of_the_skies;
+    c.r = (uint8_t)(int32_t)((float)c.r * g->atmo);
+    c.g = (uint8_t)(int32_t)((float)c.g * g->atmo);
+    c.b = (uint8_t)(int32_t)((float)c.b * g->atmo);
+    if ((double)g->atmo <= 0.01) {
+        c.r = c.g = c.b = c.a = 0;
+    }
+    g->color_of_the_skies = c;
+    return TR_TICK_OK;
+}
+
+/* DoUpdate_AnimateCursorColors, DoUpdate_AnimateTileGlows and
+ * DoUpdate_AnimateDiscoRGB (Main.cs:15573-15620, 16654-16702). */
+static void animate_colors(tr_tick_sim_t *sim)
+{
+    tr_tick_world_t *g = &sim->world;
+    float num;
+    /* CursorColor. */
+    g->cursor_alpha += (float)g->cursor_color_direction * 0.015f;
+    if (g->cursor_alpha >= 1.f) {
+        g->cursor_alpha = 1.f;
+        g->cursor_color_direction = -1;
+    }
+    if ((double)g->cursor_alpha <= 0.6) {
+        g->cursor_alpha = 0.6f;
+        g->cursor_color_direction = 1;
+    }
+    num = g->cursor_alpha * 0.3f + 0.7f;
+    g->cursor_color.r = (uint8_t)(int32_t)((float)g->mouse_color.r * g->cursor_alpha);
+    g->cursor_color.g = (uint8_t)(int32_t)((float)g->mouse_color.g * g->cursor_alpha);
+    g->cursor_color.b = (uint8_t)(int32_t)((float)g->mouse_color.b * g->cursor_alpha);
+    g->cursor_color.a = (uint8_t)(int32_t)(255.f * num);
+    g->cursor_scale = g->cursor_alpha * 0.3f + 0.7f + 0.1f;
+    g->mouse_text_color = (uint8_t)(g->mouse_text_color + (uint8_t)g->mouse_text_color_change);
+    if (g->mouse_text_color >= 255)
+        g->mouse_text_color_change = -1;
+    if (g->mouse_text_color <= 190)
+        g->mouse_text_color_change = 1;
+    g->master_color += (float)g->master_color_dir * 0.05f;
+    if (g->master_color > 1.f) {
+        g->master_color = 1.f;
+        g->master_color_dir = -1;
+    }
+    if (g->master_color < 0.f) {
+        g->master_color = 0.f;
+        g->master_color_dir = 1;
+    }
+    /* Tile glows. */
+    g->demon_torch += (float)g->demon_torch_dir * 0.01f;
+    if (g->demon_torch > 1.f) {
+        g->demon_torch = 1.f;
+        g->demon_torch_dir = -1;
+    }
+    if (g->demon_torch < 0.f) {
+        g->demon_torch = 0.f;
+        g->demon_torch_dir = 1;
+    }
+    g->martian_light += (float)g->martian_light_dir * 0.015f;
+    if (g->martian_light > 1.f) {
+        g->martian_light = 1.f;
+        g->martian_light_dir = -1;
+    }
+    if (g->martian_light < 0.f) {
+        g->martian_light = 0.f;
+        g->martian_light_dir = 1;
+    }
+    /* Disco RGB: Main.DiscoStyle is private static (client frame state,
+     * 0 at the tape start under 0089). */
+    {
+        int32_t *st = &sim->client.disco_style;
+        const int32_t k = 7;
+        if (*st == 0) { g->disco_g += k; if (g->disco_g >= 255) { g->disco_g = 255; (*st)++; } }
+        if (*st == 1) { g->disco_r -= k; if (g->disco_r <= 0) { g->disco_r = 0; (*st)++; } }
+        if (*st == 2) { g->disco_b += k; if (g->disco_b >= 255) { g->disco_b = 255; (*st)++; } }
+        if (*st == 3) { g->disco_g -= k; if (g->disco_g <= 0) { g->disco_g = 0; (*st)++; } }
+        if (*st == 4) { g->disco_r += k; if (g->disco_r >= 255) { g->disco_r = 255; (*st)++; } }
+        if (*st == 5) { g->disco_b -= k; if (g->disco_b <= 0) { g->disco_b = 0; *st = 0; } }
+    }
 }
 
 /* Camera modifiers (critters lane) --------------------------------------- */
@@ -1361,7 +1549,7 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         return TR_TICK_OK;
     p = &sim->players[g->my_player];
     /* The draw of the previous frame (Main.DoDraw), in its order. */
-    /* Strip 0085: the map timer, Main.cs:53442-53446. */
+    /* Strip 0087: the map timer, Main.cs:53442-53446. */
     if (g->map_time > 0)
         g->map_time--;
     if (g->game_menu)
@@ -1379,10 +1567,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             rc = tr_client_light_tiles(sim);
         if (rc != TR_TICK_OK)
             return rc;
-        /* Strip 0085: Main.cs:53481. */
+        /* Strip 0087: Main.cs:53481. */
         g->render_count = 99;
     }
-    /* Strip 0085: DoDraw's cloudAlpha fade, Main.cs:53599-53621 (a
+    /* Strip 0087: DoDraw's cloudAlpha fade, Main.cs:53599-53621 (a
      * dedicated server sets cloudAlpha = maxRaining in DoUpdate instead). */
     {
         float num4 = 0.0005f * (float)g->desired_world_events_update_rate;
@@ -1404,6 +1592,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
                 g->cloud_alpha = 0.f;
         }
     }
+    /* Strip 0089: Main.tileColor (sunlight for the light scan) and atmo. */
+    rc = sky_colors(sim);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = tr_client_frame_draw_bg(sim);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1426,7 +1618,7 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         g->stack_split = 0;
     if (g->stack_split > 0)
         g->stack_split--;
-    /* Strip 0085: the black fade decays once per draw, Main.cs:54047-54055. */
+    /* Strip 0087: the black fade decays once per draw, Main.cs:54047-54055. */
     if (!g->hide_ui && g->black_fade_in > 0)
         g->black_fade_in -= 25;
 
@@ -1451,6 +1643,8 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
      * settings and goreTime are in the world lane's hook. */
     g->gfx_quality = 1.0f;
     g->max_dust_to_draw = 6000;
+    /* Strip 0089: Main.cs:14751-14753. */
+    animate_colors(sim);
     /* Main.cs:14756-14758 on the animation stream. */
     animate_walls(g);
     animate_tiles(g, &sim->client.anim);

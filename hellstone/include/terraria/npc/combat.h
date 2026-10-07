@@ -32,6 +32,10 @@ int tr_npc_projectile_from_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                int32_t slot);
 int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
                            float cy);
+int tr_npc_dust_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         float *x, float *y);
+int tr_npc_dust_set_color(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                          uint8_t r, uint8_t g, uint8_t b, uint8_t a);
 int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          float x, float y);
 int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
@@ -56,6 +60,9 @@ int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
 
 /* Gore.NewGore (Gore.cs 1092-1260). *out_slot gets the slot or 600. */
+/* Gore.NewGorePerfect (Gore.cs 1063-1069). */
+int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                            int32_t type, float scale);
 int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot);
 
