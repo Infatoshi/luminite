@@ -9,6 +9,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
@@ -304,7 +305,9 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
             dpos.x = p->position.x + (float)(12 * p->direction);
             dpos.y = p->position.y + (float)num4 + 4.0f * p->grav_dir;
         }
-        rc = tr_player_dust_new(sim, dpos, p->width - 8, 8, 34, 0.0f, 0.0f, 0, 1.2f, &slot);
+        /* combat.c NewDust carries the type 34 WetCollision tail (Dust.cs:265). */
+        rc = tr_npc_dust_new(sim, dpos.x, dpos.y, p->width - 8, 8, 34, 0.0f, 0.0f, 0, 0, 0,
+                             0, 0, 1.2f, &slot);
         if (rc != TR_TICK_OK)
             return rc;
     }
