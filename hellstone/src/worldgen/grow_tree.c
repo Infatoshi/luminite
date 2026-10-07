@@ -1302,19 +1302,19 @@ int tr_worldgen_check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
         && ((w->state[id].frame_x == 0 && w->state[id].frame_y <= 130)
             || (w->state[id].frame_x == 22 && w->state[id].frame_y <= 130)
             || (w->state[id].frame_x == 44 && w->state[id].frame_y <= 130))) {
-        rc = tr_worldgen_kill_tile_basic(sim, x, y);
+        rc = tr_worldgen_kill_tile(sim, x, y);
         if (rc < 0)
             return rc;
     }
     if (w->state[id].frame_x >= 22 && w->state[id].frame_x <= 44
         && w->state[id].frame_y >= 132 && w->state[id].frame_y <= 176) {
         if (!flag) {
-            rc = tr_worldgen_kill_tile_basic(sim, x, y);
+            rc = tr_worldgen_kill_tile(sim, x, y);
             if (rc < 0)
                 return rc;
         } else if (!(w->state[id].frame_x == 22 && flag3)
                    && !(w->state[id].frame_x == 44 && flag2)) {
-            rc = tr_worldgen_kill_tile_basic(sim, x, y);
+            rc = tr_worldgen_kill_tile(sim, x, y);
             if (rc < 0)
                 return rc;
         }
@@ -1339,7 +1339,7 @@ int tr_worldgen_check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
         && (w->state[id].frame_x == 0 || w->state[id].frame_x == 66
             || w->state[id].frame_x == 88)) {
         if (!flag) {
-            rc = tr_worldgen_kill_tile_basic(sim, x, y);
+            rc = tr_worldgen_kill_tile(sim, x, y);
             if (rc < 0)
                 return rc;
         }
@@ -1359,19 +1359,19 @@ int tr_worldgen_check_tree_with_settings(tr_worldgen_sim_t *sim, int32_t x,
         if ((fx == 66 && (fy == 0 || fy == 22 || fy == 44))
             || (fx == 44 && (fy == 198 || fy == 220 || fy == 242))) {
             if (!flag2) {
-                rc = tr_worldgen_kill_tile_basic(sim, x, y);
+                rc = tr_worldgen_kill_tile(sim, x, y);
                 if (rc < 0)
                     return rc;
             }
         } else if ((fx == 88 && (fy == 66 || fy == 88 || fy == 110))
                    || (fx == 66 && (fy == 198 || fy == 220 || fy == 242))) {
             if (!flag3) {
-                rc = tr_worldgen_kill_tile_basic(sim, x, y);
+                rc = tr_worldgen_kill_tile(sim, x, y);
                 if (rc < 0)
                     return rc;
             }
         } else if (num4 == -1) {
-            rc = tr_worldgen_kill_tile_basic(sim, x, y);
+            rc = tr_worldgen_kill_tile(sim, x, y);
             if (rc < 0)
                 return rc;
         } else if (num != type && fy < 198

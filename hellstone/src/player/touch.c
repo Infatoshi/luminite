@@ -732,10 +732,8 @@ static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t i;
 
     height = p->height;
-    if (p->mount.active) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetHurtTile mount.Cart Player.cs:23619");
-    }
+    if (p->mount.active && tr_mount_is_cart(p->mount.type))
+        height -= 16; /* Player.cs:23619 */
     pos.x = p->position.x;
     pos.y = p->position.y;
     if (hurt_tiles(sim, p, pos, p->width, height, out))
@@ -1000,9 +998,9 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot)
         return rc;
     if (p->shimmering)
         return TR_TICK_OK;
-    if (p->mount.type > 0 && p->mount.active)
+    if (p->mount.type > 0 && tr_mount_is_cart(p->mount.type) && fabsf(p->velocity.x) > 5.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED StickyMovement mount.Cart Player.cs:19055");
+                                "UNIMPLEMENTED StickyMovement fast cart Player.cs:19055");
 
     pos.x = p->position.x;
     pos.y = p->position.y;

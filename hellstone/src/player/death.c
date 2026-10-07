@@ -136,6 +136,12 @@ static const char *npc_type_name(int32_t net_id)
     case 1: return "Blue Slime";
     case 2: return "Demon Eye";
     case 3: return "Zombie";
+    /* Zombie variants share "Zombie" (Localization en-US NPCs.json 40-115,
+     * 599); critters lane, v2-full-day-54000 tick 42067. */
+    case 132: case 186: case 187: case 188: case 189: case 200: case 590:
+        return "Zombie";
+    case 161: return "Frozen Zombie";
+    case 223: return "Raincoat Zombie";
     default: return NULL;
     }
 }
