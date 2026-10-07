@@ -714,7 +714,6 @@ static const tr_tick_sim_t *g_tape_sc_owner;
  * EngineState.ExportMetrics. The engine cycles MinimapUpdate, ExportMetrics,
  * Scan, Blur in lockstep with renderCount (LightingEngine.cs:67-100); the
  * phase offset must be confirmed against the first 0083 recording. */
-#define TR_SCENE_EXPORT_RENDER_COUNT 1
 
 int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
 {
@@ -722,11 +721,10 @@ int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
     int32_t me;
     int rc;
 
-    /* LightingEngine.ProcessArea LightingEngine.cs:67. Not under dedServ. */
+    /* LightingEngine.ProcessArea's ExportMetrics state (LightingEngine.cs:79-87).
+     * The caller is the client frame's state counter (src/tick/client_frame.c),
+     * which also advances Main.renderCount. Not under dedServ. */
     if (!sim->client_scene_scan || sim->world.ded_serv)
-        return TR_TICK_OK;
-    sim->world.render_count = (sim->world.render_count + 1) % 4;
-    if (sim->world.render_count != TR_SCENE_EXPORT_RENDER_COUNT)
         return TR_TICK_OK;
     me = sim->world.my_player;
     if (me < 0 || me >= sim->player_count || me >= TR_TICK_SIM_PLAYER_CAP)

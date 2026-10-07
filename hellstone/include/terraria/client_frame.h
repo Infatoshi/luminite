@@ -1,0 +1,104 @@
+// Client-faithful full mode (oracle strip patch 0083): the parts of a real
+// client's frame that the tape now runs around Main.DoUpdateInWorld.
+//
+// The oracle side is LuminiteClientFrame.cs (Start, BeforeTick). A tape run
+// is in client mode when it is a full-mode tape whose captured identity says
+// dedicated_server false: 0083 records full tapes as a single-player client
+// (LuminiteTickTape PinTickIdentity Main.dedServ = !FullUpdate), while every
+// earlier tape and every abort tape says true.
+//
+// Owned here: camera (Main.DoDraw_UpdateCameraPosition), the LightingEngine
+// state counter and its call-count rules (SceneMetrics scan phase, minimap
+// export bounds), draw-end flags, the cosmetic, animation and wind random
+// streams, tile and wall animation, the client update clears, and the
+// restore steps. Weather, updateCloudLayer, the liquid settings and goreTime
+// are the world lane's: tr_client_frame_world_steps is their hook.
+
+#ifndef TERRARIA_CLIENT_FRAME_H
+#define TERRARIA_CLIENT_FRAME_H
+
+#include <stdint.h>
+
+#include "terraria/rng_stream.h"
+
+/* LuminiteClientFrame.cs seeds. */
+enum {
+    TR_CLIENT_COSMETIC_SEED = 0x4C554D43,
+    TR_CLIENT_ANIM_SEED = 0x4C554D41,
+    TR_CLIENT_WIND_SEED = 0x4C554D57,
+    TR_CLIENT_LOAD_SEED = 0x4C554D4C,
+    TR_CLIENT_SCREEN_WIDTH = 1152,
+    TR_CLIENT_SCREEN_HEIGHT = 864
+};
+
+/* LightingEngine.EngineState (LightingEngine.cs:12). */
+enum {
+    TR_LIGHT_MINIMAP_UPDATE = 0,
+    TR_LIGHT_EXPORT_METRICS = 1,
+    TR_LIGHT_SCAN = 2,
+    TR_LIGHT_BLUR = 3
+};
+
+typedef struct {
+    int32_t x, y, w, h;
+} tr_client_rect_t;
+
+typedef struct {
+    /* 1 for a 0083 full-mode run (see the header comment). */
+    int on;
+    /* Main.rand is the world stream; these are the client-only ones. */
+    tr_rng_stream_t cosmetic;
+    tr_rng_stream_t anim;
+    tr_rng_stream_t wind;
+    /* LightingEngine._state and its processed areas (not in the schema). */
+    int32_t light_state;
+    tr_client_rect_t active_area;
+    tr_client_rect_t working_area;
+    /* Main.firstTileX/lastTileX/firstTileY/lastTileY (instance fields). */
+    int32_t first_tile_x, last_tile_x, first_tile_y, last_tile_y;
+    /* Main._cameraPanHasBlackTransition (private static). */
+    int camera_pan_black;
+    /* PlayerInput.Triggers.Current.MouseLeft/MouseRight from the last tape
+     * line (stackSplit reset, Main.cs:54106). */
+    int trigger_mouse_left;
+    int trigger_mouse_right;
+    /* Main.cloudBGActive / cloudBGAlpha: game state outside the schema
+     * (updateCloudLayer, rain roll Main.cs:56207, NPC.cs:62925). */
+    float cloud_bg_active;
+    float cloud_bg_alpha;
+} tr_client_frame_t;
+
+struct tr_tick_sim;
+struct tr_tick_action;
+
+/* LuminiteClientFrame.Start: after the restore, before the tick-0 capture. */
+int tr_client_frame_start(struct tr_tick_sim *sim);
+
+/* LuminiteClientFrame.BeforeTick: before the tape line of tick `tick`. */
+int tr_client_frame_before_tick(struct tr_tick_sim *sim, int32_t tick);
+
+/* LuminiteTickTape.ApplyAction under 0083: mouse = target - screenPosition;
+ * remembers the triggers for the next draw's stackSplit rule. */
+void tr_client_frame_after_action(struct tr_tick_sim *sim, int mouse_left_trigger,
+                                  int mouse_right_trigger);
+
+/* Lighting.LightTiles (Lighting.cs:87): one LightingEngine.ProcessArea call
+ * over the current light area. The world lane's UpdateWeather lightning arms
+ * (Main.cs:51024-51030) call it too. */
+int tr_client_light_tiles(struct tr_tick_sim *sim);
+
+/* Main.ResetWindCounter (Main.cs:50971) as patched by 0083: the FastRandom
+ * seed comes from the wind stream. */
+void tr_client_reset_wind_counter(struct tr_tick_sim *sim, int reset_extreme);
+
+/* World lane hook, between the animations and UnpausedUpdateSeed:
+ * UpdateWindyDayState, updateCloudLayer, UpdateWeather (Main.cs:14786-14831)
+ * and the quality-1 liquid settings and goreTime (14655-14684). A stub until
+ * the world lane lands it (src/tick/client_frame_world.c). */
+int tr_client_frame_world_steps(struct tr_tick_sim *sim);
+
+/* The first draw's cloud reset (DrawBG Main.cs:55582-55585 ->
+ * Cloud.resetClouds, Cloud.cs:29): world lane hook, called from the draw. */
+int tr_client_frame_draw_bg(struct tr_tick_sim *sim);
+
+#endif
