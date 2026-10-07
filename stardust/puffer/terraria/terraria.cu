@@ -10,7 +10,8 @@
  *
  * Actions: multidiscrete {3, 2, 2, 9}: move, jump, use, aim (item 0).
  * [env] keys: init (blob path), max_steps, frame_skip, seed, and reward
- * weights r_kill, r_dealt, r_hit, r_approach, r_err, r_gel.
+ * weights r_kill, r_dealt, r_hit, r_approach, r_err, r_gel, r_taken (per
+ * point of damage the player takes; death adds -2).
  */
 #ifndef PUFFER_TERRARIA_GPU_CU
 #define PUFFER_TERRARIA_GPU_CU
@@ -51,7 +52,7 @@ struct Log {
 };
 
 typedef struct {
-    float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel;
+    float r_kill, r_dealt, r_hit, r_approach, r_err, r_gel, r_taken;
     int32_t max_steps;
     int32_t frame_skip;
     uint32_t seed;
@@ -231,7 +232,8 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
         }
         r = cfg.r_kill * kills + cfg.r_dealt * dealt + cfg.r_hit * hits
             + cfg.r_approach * approach - cfg.r_err * (float)err
-            + cfg.r_gel * fminf(fmaxf(gel - e->prev_gel, 0.0f), 5.0f) - 2.0f * (float)dead;
+            + cfg.r_gel * fminf(fmaxf(gel - e->prev_gel, 0.0f), 5.0f) - cfg.r_taken * taken
+            - 2.0f * (float)dead;
         e->prev_nearest = near;
         e->prev_gel = gel;
     }
@@ -419,6 +421,7 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.cfg.r_approach = tg_kw(env_kwargs, "r_approach", 0.1f);
     g_tg.cfg.r_err = tg_kw(env_kwargs, "r_err", 1.0f);
     g_tg.cfg.r_gel = tg_kw(env_kwargs, "r_gel", 0.0f);
+    g_tg.cfg.r_taken = tg_kw(env_kwargs, "r_taken", 0.0f);
     g_tg_l2_mb = tg_kw(env_kwargs, "l2_persist_mb", 0.0f);
     assert(cudaMalloc(&g_tg.envs, (size_t)n * sizeof(Env)) == cudaSuccess);
     g_tg.n = n;
