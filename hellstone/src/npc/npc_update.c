@@ -944,6 +944,22 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->position.y -= npc->net_offset.y;
             return rc;
         }
+    } else if (type == 42 || (type >= 231 && type <= 235)) {
+        /* Hornets. NPC.cs 56805-56822 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter < 2.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 4.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 6.0)
+            npc->frame.y = num * 2;
+        else if (npc->frame_counter < 8.0)
+            npc->frame.y = num;
+        else
+            npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type != 6 && type != 173 && type != 5) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

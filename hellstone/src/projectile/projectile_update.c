@@ -2717,6 +2717,20 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 55 || proj->type == 719) {
+        /* Projectile.cs 54723-54728 (critters lane): five dust 18, scale
+         * 1.5, noGravity on each returned slot (the culled dummy too). */
+        int k;
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 18, 0.0f, 0.0f, 0,
+                                 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (tr_projectile_style16_supported_type(proj->type)) {
         rc = kill_style16_visual(sim, proj);
         if (rc != TR_TICK_OK)
@@ -3676,7 +3690,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style108_supported_type(proj->type)
                    && !tr_projectile_style112_supported_type(proj->type)
                    && !proj->bobber
-                   && !tr_projectile_style61_supported_type(proj->type)) {
+                   && !tr_projectile_style61_supported_type(proj->type)
+                   /* Hornet stinger: no owner-only Kill arm (critters lane). */
+                   && proj->type != 55) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);

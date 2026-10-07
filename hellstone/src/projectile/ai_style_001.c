@@ -16,7 +16,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 81, 82, 174, 508 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 174, 508 };
 
 int tr_projectile_style1_supported_type(int32_t type)
 {
@@ -66,6 +66,16 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
         if (proj->ai[1] == 0.0f)
             proj->ai[1] = 1.0f;
+    } else if (proj->type == 55) {
+        /* Hornet stinger. Projectile.cs 39424-39427. Culled dust. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 18, 0.0f, 0.0f,
+                                 0, 0, 0, 0, 0, 0.9f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39305-39308. Sound is presentation. */
         proj->ai[1] = 1.0f;
@@ -82,7 +92,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 39816-39909. Type 14 is in the flag3=false list. */
     flag3 = 1;
     flag4 = 0;
-    if (proj->type == 14)
+    if (proj->type == 14 || proj->type == 55)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
