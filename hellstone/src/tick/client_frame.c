@@ -1269,6 +1269,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         return TR_TICK_OK;
     p = &sim->players[g->my_player];
     /* The draw of the previous frame (Main.DoDraw), in its order. */
+    /* Strip 0085: the map timer, Main.cs:53442-53446. */
+    if (g->map_time > 0)
+        g->map_time--;
+    if (g->game_menu)
+        g->map_time = g->map_time_max;
     rc = update_camera(sim);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1282,6 +1287,30 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             rc = tr_client_light_tiles(sim);
         if (rc != TR_TICK_OK)
             return rc;
+        /* Strip 0085: Main.cs:53481. */
+        g->render_count = 99;
+    }
+    /* Strip 0085: DoDraw's cloudAlpha fade, Main.cs:53599-53621 (a
+     * dedicated server sets cloudAlpha = maxRaining in DoUpdate instead). */
+    {
+        float num4 = 0.0005f * (float)g->desired_world_events_update_rate;
+        if (g->game_menu)
+            num4 *= 20.f;
+        if (g->raining) {
+            if (g->cloud_alpha > g->max_raining) {
+                g->cloud_alpha -= num4;
+                if (g->cloud_alpha < g->max_raining)
+                    g->cloud_alpha = g->max_raining;
+            } else if (g->cloud_alpha < g->max_raining) {
+                g->cloud_alpha += num4;
+                if (g->cloud_alpha > g->max_raining)
+                    g->cloud_alpha = g->max_raining;
+            }
+        } else {
+            g->cloud_alpha -= num4;
+            if (g->cloud_alpha < 0.f)
+                g->cloud_alpha = 0.f;
+        }
     }
     rc = tr_client_frame_draw_bg(sim);
     if (rc != TR_TICK_OK)
@@ -1305,6 +1334,9 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         g->stack_split = 0;
     if (g->stack_split > 0)
         g->stack_split--;
+    /* Strip 0085: the black fade decays once per draw, Main.cs:54047-54055. */
+    if (!g->hide_ui && g->black_fade_in > 0)
+        g->black_fade_in -= 25;
 
     /* Main.DoUpdate, the client part, in its order. */
     /* MouseOversTryToClear Main.cs:14473 -> MouseOversClear 39863-39870. */
