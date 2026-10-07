@@ -164,6 +164,14 @@ static tr_ck_value_t *wu_section_field(tr_tick_sim_t *sim, int sec_i, const char
 }
 
 static int32_t s_logic_trip_n;
+/* tick_checkpoint.c supplies the strong body; world-only test links get
+ * this no-op. */
+__attribute__((weak)) void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
+{
+    (void)ck;
+    (void)name;
+}
+
 /* NPC.NewNPC lives in the NPC objects; lane tests that link only the
  * world objects get this fail-closed stub. */
 int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
@@ -213,6 +221,34 @@ static int rect_hit(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
 }
 
+/* ByID and ByPosition hold separate copies of each entity in the
+ * checkpoint: mirror a written field onto the ByPosition copy (same ID) and
+ * mark both dictionaries for repack. */
+static void te_sync_field(tr_tick_sim_t *sim, tr_ck_value_t *te, const char *name)
+{
+    static int32_t pos_hint = -1;
+    tr_ck_value_t *bypos = wu_section_field(sim, 3, "TileEntity.ByPosition", &pos_hint);
+    tr_ck_value_t *idv = te_field(te, "ID");
+    tr_ck_value_t *src = te_field(te, name);
+    int32_t k;
+
+    if (bypos && bypos->kind == TR_CK_KIND_DICT && idv && src) {
+        for (k = 0; k < bypos->n; k++) {
+            tr_ck_value_t *o = &bypos->u.dict.vals[k];
+            tr_ck_value_t *oid = te_field(o, "ID");
+            tr_ck_value_t *dst;
+            if (o == te || !oid || oid->kind != idv->kind || oid->u.i32 != idv->u.i32)
+                continue;
+            dst = te_field(o, name);
+            if (dst && dst->kind == src->kind)
+                *dst = *src;
+            break;
+        }
+    }
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByID");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
+}
+
 /* TETrainingDummy.Update (TETrainingDummy.cs 40-66), Activate/Deactivate
  * (147-166). The training-dummy player boxes take active players only. */
 static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px, int16_t py)
@@ -234,6 +270,7 @@ static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t 
         if (!n->active || n->type != 488 || n->ai[0] != (float)px || n->ai[1] != (float)py) {
             n->active = 0; /* Deactivate */
             npcv->u.i32 = -1;
+            te_sync_field(sim, te, "npc");
         }
         return TR_TICK_OK;
     }
@@ -290,6 +327,7 @@ static int training_dummy_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t 
         sim->npcs[slot].net_update = 1;
     }
     npcv->u.i32 = slot;
+    te_sync_field(sim, te, "npc");
     return TR_TICK_OK;
 }
 
@@ -338,7 +376,10 @@ static int logic_sensor_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px
             cd = cdv->u.i32;
             if (cd == 0) cd = 15;
             else if (cd > 0) cd--;
-            cdv->u.i32 = cd;
+            if (cdv->u.i32 != cd) {
+                cdv->u.i32 = cd;
+                te_sync_field(sim, te, "CountedData");
+            }
             state = cd > 0;
         }
         break;
@@ -360,6 +401,7 @@ static int logic_sensor_update(tr_tick_sim_t *sim, tr_ck_value_t *te, int16_t px
             w->state[tr_tile_id(w, px, py)].frame_x = (int16_t)(state ? 18 : 0);
             tr_tick_dirty_xy(px, py);
             onv->b = (uint8_t)(state ? 1 : 0);
+            te_sync_field(sim, te, "On");
             if (trip && sim->world.net_mode != 1)
                 s_logic_trip_n++;
         }
@@ -442,7 +484,7 @@ static int tile_entity_update_start_end(tr_tick_sim_t *sim)
         if (tdb && tdb->kind == TR_CK_KIND_DICT)
             tdb->n = 0;
     }
-    byid = wu_section_field(sim, 3, "Terraria.DataStructures.TileEntity.ByID", &byid_hint);
+    byid = wu_section_field(sim, 3, "TileEntity.ByID", &byid_hint);
     if (byid && byid->kind == TR_CK_KIND_LIST && byid->n != 0)
         return WU_UNIMP(sim, 53000, "TileEntity.ByID list n=%d", byid->n);
     if (byid && byid->kind == TR_CK_KIND_DICT) {
