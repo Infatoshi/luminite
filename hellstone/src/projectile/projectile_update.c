@@ -4315,7 +4315,7 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         num = tr_main_damage_var(sim, (float)proj->damage, 0.0f - pl->luck,
                                  11915u);
         dodgeable = proj_is_damage_dodgable(proj);
-        rc = tr_player_hurt_from_projectile(sim, pl, proj->type, num,
+        rc = tr_player_hurt_from_projectile(sim, pl, proj, num,
                                             proj->direction, -1, dodgeable,
                                             &hurt);
         if (rc != TR_TICK_OK)
