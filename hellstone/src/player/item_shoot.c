@@ -495,9 +495,10 @@ static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
 
-static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
+int tr_player_change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
 {
-    /* Player.ChangeDir Player.cs 35069. */
+    /* Player.ChangeDir Player.cs 35069; the arm/item flip (35100-35104)
+     * runs after both branches. */
     int32_t num;
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
@@ -507,26 +508,22 @@ static int change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir)
         return TR_TICK_OK;
     if (!p->pulley || p->pulley_dir != 2) {
         p->direction = dir;
-        return TR_TICK_OK;
-    }
-    if (p->pulley_dir == 2 && dir == p->direction)
-        return TR_TICK_OK;
-    num = (int32_t)(p->position.x + (float)(p->width / 2)) / 16 * 16
-        + 8 - p->width / 2;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    fill_collision_ctx(sim, &ctx);
-    pos.x = (float)num;
-    pos.y = p->position.y;
-    if (!tr_collision_solid_collision(&ctx, pos, p->width, p->height)) {
+    } else {
+        num = (int32_t)(p->position.x + (float)(p->width / 2)) / 16 * 16
+            + 8 - p->width / 2;
+        if (!sim->ck)
+            return TR_TICK_OK;
+        fill_collision_ctx(sim, &ctx);
+        pos.x = (float)num;
+        pos.y = p->position.y;
+        if (tr_collision_solid_collision(&ctx, pos, p->width, p->height))
+            return TR_TICK_OK;
         if (p->who_am_i == sim->world.my_player)
             sim->world.camera_x = sim->world.camera_x + p->position.x
                 - (float)num;
         p->pulley_dir = 1;
         p->position.x = (float)num;
         p->direction = dir;
-    } else {
-        return TR_TICK_OK;
     }
     p->composite_back_arm.rotation *= -1.0f;
     p->composite_front_arm.rotation *= -1.0f;
@@ -1098,11 +1095,11 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     num = value_x * vec_x + value_y * vec_y;
     if (flag) {
         if (num > 0.0f) {
-            rc = change_dir(sim, p, 1);
+            rc = tr_player_change_dir(sim, p, 1);
             if (rc != TR_TICK_OK)
                 return rc;
         } else {
-            rc = change_dir(sim, p, -1);
+            rc = tr_player_change_dir(sim, p, -1);
             if (rc != TR_TICK_OK)
                 return rc;
         }

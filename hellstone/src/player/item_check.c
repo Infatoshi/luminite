@@ -581,7 +581,7 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (num3 == 66)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED EmitHeldItemLight disco dust Player.cs:41227");
-        if (p->full_rotation != 0.0f)
+        if (p->full_rotation != 0.0f || p->sleeping.is_sleeping || p->sitting.is_sitting)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED EmitHeldItemLight RotatedRelativePoint Player.cs:41226");
         rc = tr_npc_dust_new(sim, pos.x, pos.y, 4, 4, num3, 0.0f, 0.0f, 100, 0, 0, 0, 0,
@@ -596,6 +596,10 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
         if (rc == TR_TICK_OK)
             rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.5f);
+        /* position = RotatedRelativePoint(position) Player.cs 2941: with no
+         * rotation, sitting or sleeping this only adds gfxOffY. */
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_position(sim, ds, 0.0f, p->gfx_off_y);
         return rc;
     }
 }
