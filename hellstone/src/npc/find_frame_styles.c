@@ -219,6 +219,8 @@ static int town_walk_frames(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num,
         num287 = 12;
     if (type == 656)
         num287 = 12;
+    if (tr_npc_sets_is_town_slime(type))
+        num287 = 12;
     if (type == 489) {
         num287 = 8;
         npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
@@ -233,6 +235,8 @@ static int town_walk_frames(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t num,
     if (type == 638)
         num288 = num * 9;
     if (type == 656)
+        num288 = num;
+    if (tr_npc_sets_is_town_slime(type))
         num288 = num;
     if (npc->frame.y < num288)
         npc->frame.y = num288;
@@ -283,9 +287,6 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
     if (!tr_npc_find_frame_is_town_like_type(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame town type NPC.cs 52073");
-    if (tr_npc_sets_is_town_slime(type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame town slime NPC.cs 52172");
     if (type < 0 || type >= 688)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame town type NPC.cs 52073");
@@ -296,6 +297,9 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
             npc->sprite_direction = 1;
         if (npc->direction == -1)
             npc->sprite_direction = -1;
+        /* NPC.cs 52172-52173. Town slimes face the other way. */
+        if (tr_npc_sets_is_town_slime(type))
+            npc->sprite_direction *= -1;
         count = sim->world.npc_frame_count[type];
         num237 = count - tr_npc_sets_attack_frame_count(type);
         if (npc->ai[0] == 23.0f)
@@ -627,8 +631,39 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
     if (type == 462)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame type 462 airborne NPC.cs 52874");
-    npc->frame_counter = 0.0;
-    npc->frame.y = num;
+    if (tr_npc_sets_is_town_slime(type)) {
+        /* Slime hop frames. NPC.cs 52884-52919. */
+        int32_t num289 = npc->frame.y / num;
+        npc->sprite_direction = -npc->direction;
+        if (npc->velocity.y < 0.0f) {
+            if (num289 < 2 || num289 > 3) {
+                num289 = 2;
+                npc->frame_counter = -1.0;
+            }
+            if ((npc->frame_counter += 1.0) >= 4.0) {
+                npc->frame_counter = 0.0;
+                num289++;
+                if (num289 >= 3)
+                    num289 = 3;
+            }
+            npc->frame.y = num289 * num;
+        } else if (npc->velocity.y > 0.0f) {
+            if (num289 < 3 || num289 > 6) {
+                num289 = 3;
+                npc->frame_counter = -1.0;
+            }
+            if ((npc->frame_counter += 1.0) >= 4.0) {
+                npc->frame_counter = 0.0;
+                num289++;
+                if (num289 >= 6)
+                    num289 = 6;
+            }
+            npc->frame.y = num289 * num;
+        }
+    } else {
+        npc->frame_counter = 0.0;
+        npc->frame.y = num;
+    }
     if (type == 489 || type == 21 || type == 31 || type == 294 || type == 326
         || type == 295 || type == 296 || type == 44 || type == 77 || type == 120
         || type == 140 || type == 159 || type == 167 || type == 197

@@ -164,8 +164,8 @@ static int transform_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     }
                 }
                 for (k = 0; k < 20; k++) {
-                    vx = rand_spread(sim, 13405u);
-                    vy = rand_spread(sim, 13405u);
+                    vx = rand_spread(sim, 13403u);
+                    vy = rand_spread(sim, 13403u);
                     ds = 6000;
                     rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
                                          npc->height, 5, vx, vy, 0, 0, 0, 0, 0, 1.0f, &ds);
@@ -177,8 +177,8 @@ static int transform_tick(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 13412. */
-    vx = rand_spread(sim, 13412u);
-    vy = rand_spread(sim, 13412u);
+    vx = rand_spread(sim, 13411u);
+    vy = rand_spread(sim, 13411u);
     ds = 6000;
     rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
                          5, vx, vy, 0, 0, 0, 0, 0, 1.0f, &ds);

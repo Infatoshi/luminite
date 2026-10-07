@@ -1927,6 +1927,61 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static void ck_get_vec2(tr_ck_value_t *obj, const char *name, float *x, float *y);
+
+static int gore_tweak(tr_tick_sim_t *sim, int32_t slot, float dvx, float dvy)
+{
+    /* Main.gore[slot].scale = 1f; velocity += (dvx, dvy). Slot 600 is the
+     * spare entry NewGore returns when no slot is free. */
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    tr_ck_value_t *obj;
+    float vx;
+    float vy;
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore missing NPC.cs 71602");
+    if (slot < 0 || slot >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore slot NPC.cs 71602");
+    obj = &f->value.u.seq.items[slot];
+    ck_set_f32(obj, "scale", 1.0f);
+    ck_get_vec2(obj, "velocity", &vx, &vy);
+    ck_set_vec2(obj, "velocity", vx + dvx, vy + dvy);
+    return TR_TICK_OK;
+}
+
+static int town_pet_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Town pet death puff. NPC.cs 71590-71617 (critters lane). */
+    static const float k_dv[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f}, {-1.0f, -1.0f} };
+    int i;
+    int rc;
+    for (i = 0; i < 25; i++) {
+        int32_t ds = TR_DUST_DUMMY;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                             31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (i = 0; i < 4; i++) {
+        int32_t g = tr_rng_next_range(&sim->main_rand, 61, 64, 71601u + 4u * (uint32_t)i);
+        int32_t slot = 600;
+        rc = gore_new_slot(sim, npc->position.x + (float)(npc->width / 2) - 24.0f,
+                           npc->position.y + (float)(npc->height / 2) - 24.0f,
+                           0.0f, 0.0f, g, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_tweak(sim, slot, k_dv[i][0], k_dv[i][1]);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       int32_t hit_direction, double dmg)
 {
@@ -1934,6 +1989,26 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
      * (Dust.cs 161-165). Boss death gore comes from npc-death-events. */
     if (!npc->active)
         return TR_TICK_OK;
+    /* Town slimes have no type arm in VanillaHitEffect (NPC.cs 66064-73289).
+     * At life <= 0 only the party hat (66069, UsesPartyHat 50480-50501) and
+     * daybreak (66142) can act. Critters lane. */
+    if (npc->type >= 0 && tr_npc_sets_is_town_slime(npc->type)) {
+        int hat = npc->force_party_hat_on
+            || (npc->frame.h > 0 && npc->town_npc
+                && (sim->world.birthday_party_genuine_party
+                    || sim->world.birthday_party_manual_party));
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        if (hat && npc->town_npc)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect town slime party hat NPC.cs 66069");
+        if (npc->daybreak)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect town slime daybreak NPC.cs 66142");
+        if (tr_npc_sets_is_town_pet(npc->type))
+            return town_pet_death(sim, npc);
+        return TR_TICK_OK;
+    }
     if (npc->daybreak && npc->life <= 0) {
         int i;
         int rc;
@@ -4697,6 +4772,16 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
             continue;
         if (!sim->world.ignore_errors) {
             /* Full mode: textures carry their sizes, nothing throws. */
+            int rc = gore_update_full(sim, obj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            continue;
+        }
+        v = ck_obj_field(obj, "sticky");
+        if (v && v->kind == TR_CK_KIND_BOOL && !v->b) {
+            /* Non-sticky gores (smoke 11-13, 61-63, ...) never reach the
+             * texture read, so abort mode runs the full update too
+             * (Gore.cs 834). Critters lane. */
             int rc = gore_update_full(sim, obj);
             if (rc != TR_TICK_OK)
                 return rc;
