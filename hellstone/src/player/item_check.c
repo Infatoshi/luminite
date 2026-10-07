@@ -2735,23 +2735,11 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = tr_player_apply_use_style(sim, p, item2, draw_w, draw_h, mount_offset);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (p->is_petting_animal) {
-        int32_t stretch;
-        float num2;
-        const float pi = 3.14159265358979323846f;
-
-        /* ItemCheck_ApplyHoldStyle_Inner Player.cs 41487. */
-        stretch = 3;
-        if ((p->misc_counter % 14) / 7 == 1)
-            stretch = 0;
-        num2 = p->is_the_animal_being_pet_small ? 0.2f : 0.3f;
-        p->composite_back_arm.enabled = 1;
-        p->composite_back_arm.stretch = stretch;
-        p->composite_back_arm.rotation = pi * -2.0f * num2 * (float)p->direction;
-    } else if (item2->hold_style != 0) {
-        int frc = tr_player_fishing_apply_hold_style(sim, p, item2, mount_offset);
-        if (frc != TR_TICK_OK)
-            return frc;
+    } else {
+        /* ItemCheck_ApplyHoldStyle Player.cs 41479. */
+        rc = tr_player_apply_hold_style(sim, p, item2, draw_w, draw_h, mount_offset);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (!p->just_dropped_an_item) {
         rc = emit_held_item_light(sim, p, item);

@@ -488,3 +488,200 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return unimp(sim, "useStyle", 41827);
     }
 }
+
+static int can_visually_hold_item(const tr_tick_player_t *p, const tr_tick_item_t *it)
+{
+    /* Player.CanVisuallyHoldItem Player.cs 41451. */
+    if (it->hold_style == 4) {
+        if (p->is_petting_animal || p->pulley || p->grav_dir == -1.0f
+            || p->velocity.y != 0.0f || p->mount.active)
+            return 0;
+    }
+    if ((it->hold_style == 6 || it->hold_style == 5) && p->is_petting_animal)
+        return 0;
+    return 1;
+}
+
+static int headgear_offset(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                           tr_tick_vec2_t *out)
+{
+    /* Main.OffsetsPlayerHeadgear[bodyFrame.Y / 56]. */
+    int32_t k = p->body_frame.y / 56;
+
+    if (k < 0 || k >= 20)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "OffsetsPlayerHeadgear index %d", (int)k);
+    *out = sim->world.offsets_player_headgear[k];
+    return TR_TICK_OK;
+}
+
+int tr_player_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               const tr_tick_item_t *it, int32_t fw, int32_t fh,
+                               float mount_offset)
+{
+    float dir = (float)p->direction;
+    float cx = p->position.x + (float)(p->width / 2);
+    tr_tick_vec2_t mc = mounted_center(p, mount_offset);
+    tr_tick_vec2_t off = {0.0f, 0.0f};
+    int rc;
+
+    /* ItemCheck_ApplyHoldStyle_Inner Player.cs 41485. */
+    if (p->is_petting_animal) {
+        int32_t s = ARM_THREE_QUARTERS;
+        float num2 = p->is_the_animal_being_pet_small ? 0.2f : 0.3f;
+        if (p->misc_counter % 14 / 7 == 1)
+            s = ARM_FULL;
+        set_arm(&p->composite_back_arm, p, s, pi_f() * -2.0f * num2 * dir);
+    }
+    if (!can_visually_hold_item(p, it))
+        return TR_TICK_OK;
+    if (it->hold_style == 1 && !p->pulley) {
+        /* Player.cs 41503-41662. */
+        if (sim->world.ded_serv) {
+            p->item_location.x = p->position.x + (float)p->width * 0.5f + 20.0f * dir;
+        } else if (it->type == 930) {
+            return unimp(sim, "holdStyle 1 type 930 flare dust", 41507);
+        } else if (it->type == 968) {
+            p->item_location.x = p->position.x + (float)p->width * 0.5f
+                + (float)(8 * p->direction);
+            if (p->who_am_i == sim->world.my_player)
+                return unimp(sim, "holdStyle 1 type 968 marshmallow", 41567);
+        } else if (it->type == 856) {
+            p->item_location.x = p->position.x + (float)p->width * 0.5f
+                + (float)(4 * p->direction);
+        } else if (it->fishing_pole > 0) {
+            p->item_location.x = p->position.x + (float)p->width * 0.5f
+                + (float)fw * 0.18f * dir;
+        } else {
+            p->item_location.x = p->position.x + (float)p->width * 0.5f
+                + ((float)fw * 0.5f + 2.0f) * dir;
+            /* The Y += of 282/286/3112/4776/3002 is overwritten below. */
+            if (it->type == 282 || it->type == 286 || it->type == 3112 || it->type == 4776)
+                p->item_location.x -= (float)(p->direction * 2);
+            else if (it->type == 3002)
+                p->item_location.x -= (float)(4 * p->direction);
+        }
+        p->item_location.y = p->position.y + 24.0f + mount_offset;
+        if (it->type == 856)
+            p->item_location.y = p->position.y + 34.0f + mount_offset;
+        if (it->type == 930)
+            p->item_location.y = p->position.y + 9.0f + mount_offset;
+        if (it->fishing_pole > 0) {
+            p->item_location.y += 4.0f;
+        } else if (it->type == 3476) {
+            p->item_location.x = cx + (float)(14 * p->direction);
+            p->item_location.y = mc.y;
+        } else if (it->type == 3779) {
+            p->item_location.x = cx + (float)(6 * p->direction);
+            p->item_location.y = mc.y + 6.0f;
+        } else if (it->type == 4952) {
+            p->item_location.x = cx + (float)(2 * p->direction);
+            p->item_location.y = mc.y + 26.0f;
+        } else if (it->type == 353) {
+            p->item_location.x = cx + (float)(6 * p->direction);
+            p->item_location.y = mc.y + 11.0f;
+        } else if (tr_item_sets_is_food(it->type)) {
+            p->item_location.x = cx + (float)(4 * p->direction);
+            p->item_location.y = mc.y + (float)(fh / 2);
+        } else if (it->type == 4049) {
+            return unimp(sim, "holdStyle 1 type 4049 Main.rand dust", 41654);
+        }
+        p->item_rotation = 0.0f;
+        if (p->grav_dir == -1.0f) {
+            p->item_rotation = 0.0f - p->item_rotation;
+            p->item_location.y = p->position.y + (float)p->height
+                + (p->position.y - p->item_location.y) + mount_offset;
+            if (it->type == 930)
+                p->item_location.y -= 24.0f;
+        }
+        return TR_TICK_OK;
+    }
+    if (it->hold_style == 2 && !p->pulley) {
+        /* Player.cs 41664. Umbrellas slow the fall even on dedServ. */
+        if (it->type == 946 || it->type == 4707) {
+            p->item_rotation = 0.0f;
+            p->item_location.x = p->position.x + (float)p->width * 0.5f
+                - (float)(16 * p->direction);
+            p->item_location.y = p->position.y + 22.0f + mount_offset;
+            p->fall_start = (int32_t)(p->position.y / 16.0f);
+            if (p->grav_dir == -1.0f) {
+                p->item_rotation = 0.0f - p->item_rotation;
+                p->item_location.y = p->position.y + (float)p->height
+                    + (p->position.y - p->item_location.y);
+                if (p->velocity.y < -2.0f && !p->control_down)
+                    p->velocity.y = -2.0f;
+            } else if (p->velocity.y > 2.0f && !p->control_down) {
+                p->velocity.y = 2.0f;
+            }
+        } else {
+            p->item_location.x = p->position.x + (float)p->width * 0.5f
+                + (float)(6 * p->direction);
+            p->item_location.y = p->position.y + 16.0f + mount_offset;
+            p->item_rotation = 0.79f * (float)(-p->direction);
+            if (p->grav_dir == -1.0f) {
+                p->item_rotation = 0.0f - p->item_rotation;
+                p->item_location.y = p->position.y + (float)p->height
+                    + (p->position.y - p->item_location.y);
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (sim->world.ded_serv)
+        return TR_TICK_OK;
+    if (it->hold_style == 3 && !p->pulley) {
+        /* Player.cs 41688. */
+        p->item_location.x = p->position.x + (float)p->width * 0.5f
+            - (float)(p->direction * 2);
+        p->item_location.y = mc.y - (float)fh * 0.5f;
+        p->item_rotation = 0.0f;
+    } else if (it->hold_style == 4) {
+        /* Player.cs 41696. */
+        float num7 = (float)atan2(10.0, (double)(10 * p->direction)) + pi_f() / 4.0f;
+        float num8 = -pi_f() / 10.0f;
+        float num9;
+        float vx;
+        float vy;
+
+        p->item_rotation = num7;
+        if (p->direction == -1)
+            p->item_rotation += pi_f() / 2.0f;
+        if (p->direction == -1)
+            num8 *= -1.0f;
+        num9 = p->item_rotation - pi_f() / 4.0f + pi_f();
+        if (p->direction == 1)
+            num9 += pi_f() / 2.0f;
+        vx = (float)cos((double)(num9 + pi_f() / 2.0f)) * 2.0f;
+        vy = (float)sin((double)(num9 + pi_f() / 2.0f)) * 2.0f;
+        p->item_location.x = (float)(int32_t)mc.x + vx;
+        p->item_location.y = (float)(int32_t)mc.y + vy;
+        set_arm(&p->composite_front_arm, p, ARM_FULL, num9 + num8);
+        set_arm(&p->composite_back_arm, p, ARM_THREE_QUARTERS, num9 - num8);
+        flip_for_gravity(p);
+    } else if (it->hold_style == 5 && !p->pulley) {
+        /* Player.cs 41721. */
+        p->item_rotation = 0.0f;
+        p->item_location.x = cx - (float)(8 * p->direction);
+        p->item_location.y = p->position.y + 40.0f + mount_offset;
+        rc = headgear_offset(sim, p, &off);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->item_location.x += off.x;
+        p->item_location.y += off.y;
+        set_arm(&p->composite_back_arm, p, ARM_QUARTER, -pi_f() / 4.0f * dir);
+        set_arm(&p->composite_front_arm, p, ARM_FULL, -0.39269912f * dir);
+        flip_for_gravity(p);
+    } else if (it->hold_style == 6 && !p->pulley) {
+        /* Player.cs 41737. */
+        p->item_rotation = 0.0f;
+        p->item_location.x = cx + (float)(8 * p->direction);
+        p->item_location.y = p->position.y + 40.0f + mount_offset - 2.0f;
+        rc = headgear_offset(sim, p, &off);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->item_location.x += off.x;
+        p->item_location.y += off.y;
+        set_arm(&p->composite_back_arm, p, ARM_THREE_QUARTERS, pi_f() * -3.0f / 5.0f * dir);
+        flip_for_gravity(p);
+    }
+    return TR_TICK_OK;
+}
