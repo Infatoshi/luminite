@@ -6,6 +6,7 @@
  * Dust.NewDust and SoundEngine are presentation; NextDouble in the
  * deathray charge arm still runs and is closed with that arm. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
@@ -212,6 +213,12 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_079 has no sim");
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_079 has no checkpoint");
+    /* The head's dust (NPC.cs 27464-27814) is not ported: on-screen fails
+     * closed (Moon Lord spans 256 px around the head). */
+    rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                     npc->width, npc->height, 256, "AI_079 NPC.cs 27464");
+    if (rc != TR_TICK_OK)
+        return rc;
     if (!tr_npc_style79_supported_type(npc->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=79 NPC.cs 27464",

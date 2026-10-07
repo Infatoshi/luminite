@@ -4108,8 +4108,8 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 jdmg = (int32_t)((double)npc->damage * 1.3);
-                rc = tr_player_hurt(sim, hurt_pl, jdmg, -hurt_pl->direction,
-                                    -1, 1, NULL);
+                rc = tr_player_hurt_from_npc(sim, hurt_pl, npc, jdmg,
+                                             -hurt_pl->direction, -1, 1, NULL);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (i >= 0 && i < 200)

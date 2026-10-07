@@ -159,6 +159,15 @@ int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 
 int tr_tick_sim_intern(tr_tick_sim_t *sim, const char *ptr, int32_t len, int32_t *out);
 
+/* Set *slot to "" without growing the string pool when it already is ""
+ * (interning on every reset filled the pool on long tapes). */
+static inline int tr_tick_sim_intern_empty(tr_tick_sim_t *sim, int32_t *slot)
+{
+    if (*slot >= 0 && *slot < sim->str_n && sim->str_len[*slot] == 0)
+        return 0;
+    return tr_tick_sim_intern(sim, "", 0, slot);
+}
+
 /* Write one Item object in the checkpoint tree from a typed item. */
 int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick_item_t *it);
 tr_ck_value_t *tr_tick_sim_world_field(tr_tick_sim_t *sim, const char *name);

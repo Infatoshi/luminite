@@ -6,6 +6,7 @@
  * wetVelocity drag already applied in Item.UpdateItem.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/item/item.h"
 
 #include "terraria/collision_tile.h"
@@ -131,6 +132,12 @@ static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
 static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
                                  int lava_flag, int leaving)
 {
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                                it->width, it->height, 128, "item_liquids.c splash_enter_or_leave");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     /* Item.cs 49701-49835. SoundEngine is skipped under dedServ. Shimmer
      * draws Main.rand.Next(6) after the culled NewDust. */
     int use_lava;
