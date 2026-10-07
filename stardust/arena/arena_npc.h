@@ -333,23 +333,66 @@ TG_HD static int tg_npc_dust_on_screen(const tg_sim_t *sim, float pos_x, float p
     return !(vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10);
 }
 
-/* splash_dust_writes. Collision_WaterCollision splash. NPC.cs 75926-75996
- * / 76007-76077. Off-screen NewDust returns slot 6000 before RNG; the slot
- * 6000 field writes land in the checkpoint dust tree, which the arena does
- * not keep. Only the shimmer splash draws RNG. */
+/* splash_dust_writes (npc_collision.c 472): Collision_WaterCollision
+ * splashes, NPC.cs 75926-75996 / 76007-76077. NewDust on the slim pool
+ * (arena_dust.h; lava, honey and shimmer dust fail closed on screen),
+ * then the slot writes; the culled dummy's writes are presentation. */
 TG_HD static int tg_npc_splash(tg_sim_t *sim, const tg_npc_t *npc, int lava, int leaving)
 {
-    int32_t i;
-    int shimmer;
-    if (tg_npc_dust_on_screen(sim, npc->position.x - 6.0f,
-                              npc->position.y + (float)(npc->height / 2) - 8.0f))
-        return TG_UNPORTED(sim, 75932);
-    shimmer = npc->shimmer_wet ? 1 : 0;
+    int32_t i, n, dtype;
+    int shimmer = npc->shimmer_wet ? 1 : 0;
+    int honey = npc->honey_wet ? 1 : 0;
+    float px = npc->position.x - 6.0f;
+    float py = npc->position.y + (float)(npc->height / 2) - 8.0f;
     if (leaving)
         lava = npc->lava_wet ? 1 : 0;
-    if (!lava && shimmer) {
-        for (i = 0; i < 30; i++)
-            (void)tr_rng_next_max(&sim->main_rand, 6, 75937u);
+    if (!lava && (shimmer || !honey)
+        && (npc->type == 617 || npc->type == 616 || npc->type == 625))
+        return TG_OK;
+    if (lava) {
+        dtype = 35;
+        n = 10;
+    } else if (shimmer) {
+        dtype = 308;
+        n = 30;
+    } else if (honey) {
+        dtype = 152;
+        n = 10;
+    } else {
+        /* Dust.dustWater Dust.cs 375-404. */
+        switch (sim->world.water_style) {
+        case 2: dtype = 98; break;
+        case 3: dtype = 99; break;
+        case 4: dtype = 100; break;
+        case 5: dtype = 101; break;
+        case 6: dtype = 102; break;
+        case 7: dtype = 103; break;
+        case 8: dtype = 104; break;
+        case 9: dtype = 105; break;
+        case 10: dtype = 123; break;
+        case 12: dtype = 288; break;
+        default: dtype = 33; break;
+        }
+        n = 30;
+    }
+    for (i = 0; i < n; i++) {
+        int32_t ds = TG_DUST_DUMMY;
+        tg_dust_t *d;
+        int rc = tg_dust_new(sim, px, py, npc->width + 12, 24, dtype, 0.0f, 0.0f, 0, 1.0f, &ds);
+        if (rc)
+            return rc;
+        d = tg_dust_at(sim, ds);
+        if (!lava && shimmer) {
+            if (d)
+                return TG_UNPORTED(sim, 75937); /* shimmer splash on screen */
+            (void)tr_rng_next_max(&sim->main_rand, 6, 75937u); /* color */
+        } else if (d && !lava && !honey) {
+            d->vy -= 4.0f;
+            d->vx *= 2.5f;
+            d->scale *= 0.8f;
+            d->alpha = 100;
+            d->no_gravity = 1;
+        }
     }
     return TG_OK;
 }
