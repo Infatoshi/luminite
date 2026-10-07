@@ -230,7 +230,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 704)
         return 1;
     /* Hostile pre-hardmode shots (critters lane): hornet stinger 55. */
-    if (type == 55)
+    if (type == 55 || type == 572)
         return 1;
     /* Town NPC AI_007 shots. NPC.cs 41016-41635. */
     if (type == 15 || type == 21 || type == 24 || type == 30 || type == 48

@@ -2717,6 +2717,29 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 572) {
+        /* Salamander spit. Projectile.cs 52376-52385 (critters lane). */
+        int k;
+        for (k = 0; k < 15; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 40, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          (proj->position.x + (float)(proj->width / 2)
+                                           + proj->position.x) / 2.0f,
+                                          (proj->position.y + (float)(proj->height / 2)
+                                           + proj->position.y) / 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 55 || proj->type == 719) {
         /* Projectile.cs 54723-54728 (critters lane): five dust 18, scale
          * 1.5, noGravity on each returned slot (the culled dummy too). */
@@ -3692,7 +3715,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !proj->bobber
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
-                   && proj->type != 55) {
+                   && proj->type != 55 && proj->type != 572) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
