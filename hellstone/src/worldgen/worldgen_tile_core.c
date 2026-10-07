@@ -3327,6 +3327,9 @@ static int check_super_443(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
  * the two tiles below; the other sign types use the edge attach tests,
  * which fail closed here. Outside worldgen the break goes through
  * tr_worldgen_sign_broken (KillSign, the item, the Ghost roll). */
+static int top_edge_attach(const tr_worldgen_sim_t *sim, int32_t i, int32_t j);
+static int side_edge_attach(const tr_worldgen_sim_t *sim, int32_t i, int32_t j, int edge);
+
 static int check_sign(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -3373,13 +3376,33 @@ static int check_sign(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type
         }
     }
     if (!flag) {
-        if (type != 85)
-            return TR_WG_ERR_UNIMPLEMENTED; /* edge attach tests WorldGen.cs 29437-29452 */
-        if (tr_worldgen_solid_tile_allow_bottom_slope(sim, num7, num8 + 2)
-            && tr_worldgen_solid_tile_allow_bottom_slope(sim, num7 + 1, num8 + 2))
-            num9 = num12;
-        else
+        if (type == 85) {
+            if (tr_worldgen_solid_tile_allow_bottom_slope(sim, num7, num8 + 2)
+                && tr_worldgen_solid_tile_allow_bottom_slope(sim, num7 + 1, num8 + 2))
+                num9 = num12;
+            else
+                flag = 1;
+        } else if (top_edge_attach(sim, num7, num8 + 2)
+                   && top_edge_attach(sim, num7 + 1, num8 + 2)) {
+            num9 = 0; /* WorldGen.cs 29437-29452 */
+        } else if (side_edge_attach(sim, num7, num8 - 1, 2)
+                   && side_edge_attach(sim, num7 + 1, num8 - 1, 2)) {
+            num9 = 1;
+        } else if (side_edge_attach(sim, num7 - 1, num8, 0)
+                   && side_edge_attach(sim, num7 - 1, num8 + 1, 0)) {
+            num9 = 2;
+        } else if (side_edge_attach(sim, num7 + 2, num8, 1)
+                   && side_edge_attach(sim, num7 + 2, num8 + 1, 1)) {
+            num9 = 3;
+        } else if (in_array(w, num7 + 1, num8 + 1)
+                   && w->wall_type[tr_tile_id(w, num7, num8)] > 0
+                   && w->wall_type[tr_tile_id(w, num7 + 1, num8)] > 0
+                   && w->wall_type[tr_tile_id(w, num7, num8 + 1)] > 0
+                   && w->wall_type[tr_tile_id(w, num7 + 1, num8 + 1)] > 0) {
+            num9 = 4;
+        } else {
             flag = 1;
+        }
     }
     if (flag) {
         if (type == 395)
@@ -4147,6 +4170,38 @@ static int top_edge_attach(const tr_worldgen_sim_t *sim, int32_t i, int32_t j)
         && !(is_platform(type) && platform_proper_top(w->state[id].frame_x)))
         return 0;
     if (half_at(w, id) || actuated_at(w, id))
+        return 0;
+    return 1;
+}
+
+/* WorldGen.cs 52064-52110 Right/Left/BottomEdgeCanBeAttachedTo; edge
+ * 0 right, 1 left, 2 bottom. Out of the array the C# index throws into the
+ * catch: false. */
+static int side_edge_attach(const tr_worldgen_sim_t *sim, int32_t i, int32_t j, int edge)
+{
+    const tr_world_t *w = sim->world;
+    size_t id;
+    int32_t type;
+    int32_t sl;
+
+    if (!in_array(w, i, j))
+        return 0;
+    id = tr_tile_id(w, i, j);
+    if (!active_at(w, id))
+        return 0;
+    type = (int32_t)w->tile_type[id];
+    if (!tr_worldgen_tbl_solid(type) || tr_worldgen_tbl_solid_top(type))
+        return 0;
+    sl = slope_at(w, id);
+    if (edge == 0 && (sl == 1 || sl == 3))
+        return 0;
+    if (edge == 1 && (sl == 2 || sl == 4))
+        return 0;
+    if (edge == 2 && (sl == 3 || sl == 4))
+        return 0;
+    if (edge != 2 && half_at(w, id))
+        return 0;
+    if (actuated_at(w, id) || tr_tile_sets_main_tile_no_attach(type))
         return 0;
     return 1;
 }
