@@ -37,33 +37,6 @@ static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out
     return TR_TICK_OK;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs:161-165. Screen cull before NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
 static int combat_text_rand(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
     /* CombatText.NewText CombatText.cs:42-98. netMode 0 still draws.
@@ -87,12 +60,16 @@ static int combat_text_rand(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
                      int32_t hit_direction, int flag2)
 {
-    /* Player.Hurt Player.cs:31937-31964. NextFloat is a NewDust argument. */
+    /* Player.Hurt Player.cs:31937-31964, same as hurt.c; Dust.NewDust via
+     * tr_player_dust_new (culled off screen). */
     double num24;
     float num25;
     float num26;
+    float speed_x;
     int32_t num27;
-    int culled;
+    int32_t dtype;
+    int32_t slot;
+    int rc;
 
     num24 = num2 / (double)p->stat_life_max2 * 100.0;
     num25 = (float)(2 * hit_direction);
@@ -101,21 +78,23 @@ static int hurt_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, double num2,
         num24 *= 12.0;
         num26 = 6.0f;
     }
-    culled = 0;
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        culled = 1;
-    else if (!dust_on_screen(sim, p->position))
-        culled = 1;
+    if (p->stoned)
+        dtype = 1;
+    else if (p->frost_armor)
+        dtype = 135;
+    else if (p->bone_armor)
+        dtype = 26;
+    else
+        dtype = 5;
     for (num27 = 0; (double)num27 < num24; num27++) {
-        (void)tr_rng_next_double(&sim->main_rand, TR_PLAYER_HURT_DUST_SITE);
-        (void)num25;
-        (void)num26;
-        (void)hit_direction;
-        if (!culled) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED Hurt Dust.NewDust on-screen Player.cs:31949");
-        }
+        speed_x = num25
+            + (float)hit_direction * num26
+                * (float)tr_rng_next_double(&sim->main_rand, TR_PLAYER_HURT_DUST_SITE);
+        slot = 6000;
+        rc = tr_player_dust_new(sim, p->position, p->width, p->height, dtype, speed_x,
+                                -2.0f, 0, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
