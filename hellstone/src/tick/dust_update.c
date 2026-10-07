@@ -793,8 +793,33 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                 *ROT += 0.01f;
             else
                 *ROT -= 0.01f;
+            if (type == 35) {
+                /* Dust.cs 1629-1633. */
+                float num96 = *SC * 0.6f;
+                int rcl;
+                if (num96 > 1.0f)
+                    num96 = 1.0f;
+                rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f + 1.0f),
+                                   num96, num96 * 0.3f, num96 * 0.1f);
+                if (rcl != TR_TICK_OK)
+                    return rcl;
+            }
         } else if (type == 67 || type == 92 || type == 185 || type == 107) {
-            /* Light only. */
+            /* Dust.cs 1646-1673: light only. */
+            float k = type == 107 ? *SC * 0.5f : *SC;
+            int rcl = TR_TICK_OK;
+            if (k > 1.0f)
+                k = 1.0f;
+            if (type != 107 && NL)
+                k *= 0.1f;
+            if (type == 67 || type == 92)
+                rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), 0.0f, k * 0.8f, k);
+            else if (type == 185)
+                rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), k * 0.1f, k * 0.7f, k);
+            else if (!NLE)
+                rcl = tr_light_add(sim, (int32_t)(*PX / 16.0f), (int32_t)(*PY / 16.0f), k * 0.1f, k, k * 0.4f);
+            if (rcl != TR_TICK_OK)
+                return rcl;
         } else if (type == 34 || type == 35 || type == 152) {
             if (!wet_coll(sim, *PX, *PY - 8.0f, 4, 4)) {
                 *SC = 0.0f;
