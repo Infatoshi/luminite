@@ -2026,7 +2026,20 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
         spawn_rate = mul_f32(spawn_rate, 0.2f);
         max_spawns = mul_f32(max_spawns, 3.0f);
     } else if (zone_bit(p->zone1, 4)) {
-        return UNIMP(sim, 61567, "ZoneJungle spawnRate");
+        /* ZoneJungle NPC.cs 61567-61583, by Player.townNPCs. */
+        if (p->town_npcs == 0.0f) {
+            spawn_rate = mul_f64(spawn_rate, 0.4);
+            max_spawns = mul_f32(max_spawns, 1.5f);
+        } else if (p->town_npcs == 1.0f) {
+            spawn_rate = mul_f64(spawn_rate, 0.55);
+            max_spawns = mul_f64(max_spawns, 1.4);
+        } else if (p->town_npcs == 2.0f) {
+            spawn_rate = mul_f64(spawn_rate, 0.7);
+            max_spawns = mul_f32(max_spawns, 1.3f);
+        } else {
+            spawn_rate = mul_f64(spawn_rate, 0.85);
+            max_spawns = mul_f32(max_spawns, 1.2f);
+        }
     } else if (zone_bit(p->zone1, 1) || zone_bit(p->zone1, 6)) {
         spawn_rate = mul_f64(spawn_rate, 0.65);
         max_spawns = mul_f32(max_spawns, 1.3f);

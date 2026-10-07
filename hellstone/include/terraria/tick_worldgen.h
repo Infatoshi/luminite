@@ -51,10 +51,6 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* KillTile(fail: true, effectOnly: true), WorldGen.cs 46207-46385. */
 int tr_tick_kill_tile_effect_only(tr_tick_sim_t *sim, int32_t x, int32_t y);
 
-/* WorldGen.KillTile(i, j, fail: true, effectOnly: true): dust rolls only.
- * WorldGen.cs:46207-46308. */
-int tr_tick_kill_tile_effect_only(tr_tick_sim_t *sim, int32_t x, int32_t y);
-
 /* WorldGen.KillWall. WorldGen.cs:43656. fail 0 drops, fail 1 is the miss arm. */
 int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail);
 
