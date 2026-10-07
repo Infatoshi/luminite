@@ -3013,7 +3013,7 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                  * achievement are unbound. */
                 sim->player_talk_npc[i] = -1;
                 sim->world.npc_chat_corner_item = 0;
-                rc = tr_tick_sim_intern(sim, "", 0, &sim->world.npc_chat_text);
+                rc = tr_tick_sim_intern_empty(sim, &sim->world.npc_chat_text);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
