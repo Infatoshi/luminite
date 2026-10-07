@@ -2574,6 +2574,18 @@ int tr_worldgen_kill_tile_dust_rolls(tr_worldgen_sim_t *sim, int32_t x, int32_t 
     return n;
 }
 
+int tr_worldgen_kill_tile_dust_count(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                     int fail)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+
+    if (!in_world(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    return kill_tile_dust_amount((int32_t)w->tile_type[id], w->state[id].frame_x, fail);
+}
+
 int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
                                         int32_t y, int32_t *out)
 {

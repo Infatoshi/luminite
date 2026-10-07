@@ -716,6 +716,8 @@ static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     return TR_TICK_OK;
 }
 
+static int dust_on_screen(tr_tick_sim_t *sim, int32_t x, int32_t y, int *hit);
+
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;
@@ -757,6 +759,22 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
             if (br == 2)
                 return TR_TICK_OK;
             return tr_tick_kill_tile_fail(sim, x, y);
+        }
+    }
+    if (sim->client.on && wu_in_array(w, x, y) && wu_active(w, x, y)
+        && tr_worldgen_kill_tile_dust_count(&s_wg, x, y, 0) > 0) {
+        /* A client makes the tile dust (WorldGen.cs 46377-46380 ->
+         * KillTile_MakeTileDust 49144-51088 -> Dust.NewDust, Main.rand)
+         * before the drops; only the genRand type rolls are ported. */
+        int on_screen = 0;
+        rc = dust_on_screen(sim, x, y, &on_screen);
+        if (rc == TR_TICK_OK && on_screen)
+            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                  "UNIMPLEMENTED KillTile client Dust.NewDust WorldGen.cs:46380");
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
         }
     }
     if (wu_in_array(w, x, y) && wu_active(w, x, y)

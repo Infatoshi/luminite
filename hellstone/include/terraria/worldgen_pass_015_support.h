@@ -37,6 +37,8 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 /* KillTile dust loop: KillTile_GetTileDustAmount calls of
  * KillTile_MakeTileDust (WorldGen.cs 46377-46380), only their genRand
  * rolls; Dust.NewDust itself is the caller's. Returns the dust count. */
+int tr_worldgen_kill_tile_dust_count(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                     int fail);
 int tr_worldgen_kill_tile_dust_rolls(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                      int fail);
 /* WorldGen.CheckTileBreakability WorldGen.cs 45040: *out 0 break, 1 fail,
