@@ -365,6 +365,12 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     return TR_TICK_OK;
 }
 
+int tr_npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type)
+{
+    /* NPC.Transform. NPC.cs 65472-65546. */
+    return npc_transform(sim, npc, new_type);
+}
+
 int tr_npc_blood_moon_transformations(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int flag;

@@ -10,6 +10,7 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/collision_tile.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
@@ -1004,8 +1005,24 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 43864);
     if (type >= 305 && type <= 314)
         return fail_line(sim, 43918);
-    if (type == 67 || type == 220 || type == 428)
-        return fail_line(sim, 43963);
+    if (type == 67 || type == 220 || type == 428) {
+        /* Crabs. NPC.cs 43963-43978. */
+        if (npc->velocity.x < -0.5f || npc->velocity.x > 0.5f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.7f;
+                npc->velocity.y *= 0.7f;
+            }
+        } else if (npc->velocity.x < 0.5f && npc->direction == 1) {
+            npc->velocity.x += 0.03f;
+            if (npc->velocity.x > 0.5f)
+                npc->velocity.x = 0.5f;
+        } else if (npc->velocity.x > -0.5f && npc->direction == -1) {
+            npc->velocity.x -= 0.03f;
+            if (npc->velocity.x < -0.5f)
+                npc->velocity.x = -0.5f;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 78 || type == 79 || type == 80 || type == 630)
         return fail_line(sim, 43979);
     if (type == 287)
@@ -1097,7 +1114,8 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* Ranged fighters, Goblin Archer 111 and Greek Skeleton 481 only.
      * NPC.cs 44852-45375. flag16 and flag17 are false for both. */
     int32_t type = npc->type;
-    int32_t num157 = type == 111 ? 180 : 100;
+    int sal = type >= 498 && type <= 506; /* Salamanders (critters lane). */
+    int32_t num157 = type == 111 ? 180 : (type == 481 ? 100 : 70);
     int32_t num158 = num157 / 2;
     const tr_tick_player_t *pl;
     int rc;
@@ -1115,30 +1133,41 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         if (npc->ai[1] == (float)num158) {
-            float num159 = type == 111 ? 9.0f : 8.0f;
+            float num159 = type == 111 ? 9.0f : (sal ? 7.0f : 8.0f);
             float chx = npc->position.x + (float)npc->width * 0.5f;
             float chy = npc->position.y + (float)npc->height * 0.5f;
             float num160;
             float num161;
             float num162;
             float num163;
-            int32_t num164 = type == 111 ? 11 : 18;
-            int32_t num165 = type == 111 ? 81 : 508;
+            int32_t num164 = type == 111 ? 11 : (sal ? 14 : 18);
+            int32_t num165 = type == 111 ? 81 : (sal ? 572 : 508);
 
             pl = player_at(sim, npc->target);
             if (!pl)
                 return fail_line(sim, 45022);
             if (type == 481)
                 chy -= 14.0f;
+            if (sal)
+                chy -= 8.0f;
             num160 = pl->position.x + (float)pl->width * 0.5f - chx;
             if (type == 481)
                 num161 = fabsf(num160)
                     * (float)tr_rng_next_range(&sim->main_rand, -10, 11, 45043u)
                     * 0.0035f;
+            else if (sal)
+                num161 = fabsf(num160)
+                    * (float)tr_rng_next_range(&sim->main_rand, 1, 11, 45046u)
+                    * 0.0025f;
             else
                 num161 = fabsf(num160) * 0.1f;
             num162 = pl->position.y + (float)pl->height * 0.5f - chy - num161;
-            if (type == 481) {
+            if (sal) {
+                num160 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45070u)
+                    * 0.3f;
+                num162 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45071u)
+                    * 0.3f;
+            } else if (type == 481) {
                 num160 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45066u)
                     * 0.4f;
                 num162 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45067u)
@@ -1203,7 +1232,7 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             float num171 = fabsf(num170) * 0.1f;
             float num172 = pl->position.y + (float)pl->height * 0.5f - vy - num171;
             float num173;
-            float num174 = type == 481 ? 400.0f : 700.0f;
+            float num174 = type == 481 ? 400.0f : (sal ? 190.0f : 700.0f);
 
             num170 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45298u);
             num172 += (float)tr_rng_next_range(&sim->main_rand, -40, 41, 45299u);
@@ -1240,6 +1269,40 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int expert_mode(const tr_tick_sim_t *sim);
+
+static int can_stick_to_walls(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+{
+    /* NPC.NPCCanStickToWalls. NPC.cs 42375-42392. GetTileSafely: out of
+     * world is an empty tile. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t num = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
+    int32_t num2 = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
+    int32_t num3 = 0;
+    int32_t i;
+    int32_t j;
+
+    for (i = num - 1; i <= num + 1; i++) {
+        for (j = num2 - 1; j <= num2 + 1; j++) {
+            uint16_t ty;
+            uint16_t wall;
+
+            if (!tile_in(w, i, j))
+                continue;
+            wall = w->wall_type ? w->wall_type[tid(w, i, j)] : 0;
+            ty = tile_type_at(w, i, j);
+            if ((!tile_active(w, i, j) || !main_tile_solid(sim, ty)
+                 || tr_tile_sets_platforms(ty))
+                && wall > 0) {
+                num3++;
+                if (num3 > 4)
+                    return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t t = npc->type;
@@ -1259,11 +1322,56 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 44500);
     if (t == 426)
         return fail_line(sim, 44562);
+    if (t == 185) {
+        /* Snow Flinx roll. NPC.cs 44646-44653. */
+        if (npc->velocity.y == 0.0f) {
+            npc->rotation = 0.0f;
+            npc->local_ai[0] = 0.0f;
+        } else if (npc->local_ai[0] == 1.0f) {
+            npc->rotation += npc->velocity.x * 0.05f;
+        }
+    } else if (t == 428) {
+        /* NPC.cs 44655-44660. */
+        if (npc->velocity.y == 0.0f)
+            npc->rotation = 0.0f;
+        else
+            npc->rotation += npc->velocity.x * 0.08f;
+    }
+    if (t == 159 && sim->world.net_mode != 1)
+        return fail_line(sim, 44662);
+    if (sim->world.net_mode != 1) {
+        int32_t num131 = -1;
+
+        /* NPC.cs 44670-44712. The expert spit is fail-closed. */
+        if (expert_mode(sim) && npc->target >= 0
+            && (t == 163 || t == 238 || t == 236 || t == 237))
+            return fail_line(sim, 44671);
+        if (npc->velocity.y == 0.0f) {
+            switch (t) {
+            case 164: num131 = 165; break;
+            case 236: num131 = 237; break;
+            case 163: num131 = 238; break;
+            case 239: num131 = 240; break;
+            case 530: num131 = 531; break;
+            default: break;
+            }
+            if (num131 != -1 && can_stick_to_walls(sim, npc)) {
+                int rc = tr_npc_transform(sim, npc, num131);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (t == 243)
+        return fail_line(sim, 44714);
+    if (t == 251)
+        return fail_line(sim, 44749);
     if (t == 386)
         return fail_line(sim, 44784);
     if (t == 389)
         return fail_line(sim, 44834);
-    if (t == 111 || t == 481)
+    if (t == 111 || t == 481 || (t >= 498 && t <= 506))
         return ranged_fighter(sim, npc);
     if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
         || t == 290 || t == 291 || t == 292 || t == 293 || t == 350

@@ -270,10 +270,10 @@ int tr_npc_ai_style_088(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=88 NPC.cs 29271",
                                 (int)type);
 
-    /* NPC.cs 29273-29277. GameModeInfo is an empty schema layout. */
+    /* NPC.cs 29273-29277. NormalMode KnockbackToEnemiesMultiplier is 1. */
     npc->no_tile_collide = 0;
     npc->no_gravity = 1;
-    npc->knock_back_resist = 0.2f * 0.0f;
+    npc->knock_back_resist = 0.2f * 1.0f;
     npc->damage = npc->def_damage;
 
     if (!sim->world.eclipse && sim->world.net_mode != 1) {

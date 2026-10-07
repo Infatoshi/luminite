@@ -3342,3 +3342,64 @@ Open at the end of the day:
 - **World next:** full 86,400-tick cycles (the tick cap gets raised), weather
   and events, and idle runs placed in each biome.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 early: real stats everywhere, real-client comparison, arena v2
+
+The oracle now carries strip patches 0081 and 0082. 0081: checkpoint
+restore had zeroed the whole game-mode table, so every scenario or tape NPC
+had lifeMax 6 and damage 0; it also fixes the respawn crash and adds the
+tape keys quickheal, quickmana, quickbuff, mount and throw. 0082 adds a
+WorldGen.genRand trace (`rng_trace_gen`), mirrored in tick_tape. run.sh
+sets DOTNET_TieredCompilation=0 so oracle RNG site labels are the same from
+run to run.
+
+Every fixture with NPCs was re-recorded on 0081 (v2-*, rk-*/rf-*, pf2-*).
+The port now scales NPC stats with NormalMode, and it fails closed for
+expert, journey and getGoodWorld (NPC.cs 11706).
+
+On integrated statelog:
+- **Day runs:** v2-abort-day-54000 is clean on all 54,000 ticks.
+  v2-full-day-54000 is clean through tick 44,051; next come tombstone dust
+  types and HitEffect 357.
+- **Newly verified this round:** critters and town NPCs (AI_007), tree
+  chopping, liquids (pour, settle, obsidian, honey, shimmer, LiquidBuffer,
+  underworld evaporation), pot breaking with SpawnThingsFromPot, the slimy
+  saddle mount, quick keys, respawn, ranged enemies (Goblin Archer, Greek
+  Skeleton, Sorcerer, Tim, Spiked Ice Slime), Medusa, the Goblin Summoner,
+  weather, and spawn-table branches for every biome.
+- **Tick-accept:** 50 tick-accept fixtures from earlier waves encode the
+  zeroed stats and are being re-captured. The 11 `tape-e*` tick-accept
+  confs fail on main too (wrong runner).
+
+**Real client against the oracle** (client-mod lane, headless tModLoader
+client on Tetra, mod-driven tapes writing the same state log): Main.rand
+differs from tick 1, for five reasons.
+1. Client-only cosmetic draws: clouds, weather, AnimateTiles, music.
+2. The SceneMetrics scan runs at draw time every 4th frame (LightingEngine).
+   It grants buffs such as Happy!, which change spawnRate.
+3. Liquid settings follow gfxQuality.
+4. Weather is never updated on the tape.
+5. Full mode runs with dedServ = true, which skips
+   ItemCheck_ApplyUseStyle_Inner (itemLocation and the melee swing hitbox).
+
+With RNG reseeded per tick and causes 2 to 4 emulated, full-walk-256
+matches the client on every in-update draw. The play tape still diverges at
+the first sword swing (cause 5). Strip patch 0083 (in progress) makes full
+mode client-faithful: dedServ off with item texture sizes, weather, liquid
+settings, a SceneMetrics scan every 4th tick, a separate RNG for client-only
+cosmetics, and guards for shader and filter activations (blood moon,
+underworld heat distortion). The port and the arena must follow it.
+
+**Arena v2** (branch arena-v2, lane arena):
+- tick_env now uses base-v2 and the full Player.Update. The slim CUDA tick
+  copies the verified Player.Update unchanged via gen_device.py.
+- Parity: zero divergences over 12 variants (about 5.5M ticks). gpu_parity
+  is byte-identical on 2,048 envs.
+- An episode ends when the player dies.
+- Speed is 1.5M training steps/s, against 2.9M before.
+- Random play: 2.67 kills per 1,000 steps and 61% deaths, against 3.69 and
+  0% on the old zero-damage arena.
+
+Retraining started 2026-10-07. A second retrain will follow 0083.
+<!-- /ai -->

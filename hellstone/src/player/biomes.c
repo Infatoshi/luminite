@@ -710,6 +710,44 @@ static int can_see_shimmer_effects(const tr_tick_sim_t *sim,
 static tr_biome_scene_t g_tape_sc;
 static const tr_tick_sim_t *g_tape_sc_owner;
 
+/* renderCount value (after its increment) on which LightingEngine is in
+ * EngineState.ExportMetrics. The engine cycles MinimapUpdate, ExportMetrics,
+ * Scan, Blur in lockstep with renderCount (LightingEngine.cs:67-100); the
+ * phase offset must be confirmed against the first 0083 recording. */
+#define TR_SCENE_EXPORT_RENDER_COUNT 1
+
+int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
+{
+    tr_biome_scene_t sc;
+    int32_t me;
+    int rc;
+
+    /* LightingEngine.ProcessArea LightingEngine.cs:67. Not under dedServ. */
+    if (!sim->client_scene_scan || sim->world.ded_serv)
+        return TR_TICK_OK;
+    sim->world.render_count = (sim->world.render_count + 1) % 4;
+    if (sim->world.render_count != TR_SCENE_EXPORT_RENDER_COUNT)
+        return TR_TICK_OK;
+    me = sim->world.my_player;
+    if (me < 0 || me >= sim->player_count || me >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SceneMetrics myPlayer");
+    /* ScanOreFinderData = LocalPlayer.accOreFinder; VisualScanArea is the
+     * lighting area inflated by 28 (screen-dependent). */
+    if (sim->players[me].acc_ore_finder)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ScanOreFinderData LightingEngine.cs:84");
+    rc = scan_and_export(sim, &sim->players[me], &sc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* VisualScanArea (SceneMetrics.cs:215-300) only sets skipped
+     * auto-properties (HasClock, ActiveMusicBox, fountain, monoliths);
+     * not ported until a 0083 run shows one of them in state. */
+    /* The counts persist for UpdateBiomes until the next export. */
+    g_tape_sc = sc;
+    g_tape_sc_owner = sim;
+    return TR_TICK_OK;
+}
+
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene)
 {

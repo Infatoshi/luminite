@@ -1658,8 +1658,14 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
     }
 
     if (visual_uses_rand(it->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
+        /* Item.cs 50051-50110: glowing drops (hearts, mana stars, souls,
+         * ...) roll Main.rand.Next(90, 111) for Lighting.AddLight only
+         * (critters lane, pot hearts). Type 501 dust and boss bags stay
+         * closed. */
+        if (it->type == 501 || tr_item_sets_boss_bag(it->type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
+        (void)tr_rng_next_range(&sim->main_rand, 90, 111, 50092u);
     }
     if (it->type == 75) {
         rc = fallen_star_visual(sim, it);

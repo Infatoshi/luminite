@@ -4,6 +4,11 @@
  * Other registered types fail closed at the first unreached branch. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
+#include "terraria/collision_query.h"
+
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -139,8 +144,21 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 252 NPC.cs 37771");
     } else if (type == 42 || (type >= 231 && type <= 235)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 hornet NPC.cs 37781");
+        /* Hornets. NPC.cs 37781-37797 (critters lane, sh-hornet). */
+        num = 3.5f;
+        num2 = 0.021f;
+        if (type == 231) {
+            num = 3.0f;
+            num2 = 0.017f;
+        }
+        num *= 1.0f - npc->scale;
+        num2 *= 1.0f - npc->scale;
+        if ((double)(npc->position.y / 16.0f) < sim->world.world_surface) {
+            if (pl->position.y - npc->position.y > 300.0f && npc->velocity.y < 0.0f)
+                npc->velocity.y *= 0.97f;
+            if (pl->position.y - npc->position.y < 80.0f && npc->velocity.y > 0.0f)
+                npc->velocity.y *= 0.97f;
+        }
     } else if (type == 205) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 205 NPC.cs 37799");
@@ -259,8 +277,12 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = (float)atan2((double)num5, (double)num4) - 1.57f;
     } else if (type == 42 || type == 176 || type == 205
                || (type >= 231 && type <= 235)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 hornet rotation NPC.cs 38031");
+        /* NPC.cs 38031-38039. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
     } else {
         npc->rotation = (float)atan2((double)npc->velocity.y,
                                      (double)npc->velocity.x)
@@ -303,13 +325,37 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             && type != 210 && type != 211 && type != 252
             && (type < 231 || type > 235)
             && tr_rng_next_max(&sim->main_rand, 20, 38074u) == 0) {
-            /* Dust.NewDust skipped; sentinel slot write is in FindFrame
-             * only when type 23 always spawns. Next(20)==0 is presentation. */
+            /* NPC.cs 38075-38081. Culled NewDust returns the shared dummy
+             * slot, which still takes the velocity scale. */
+            int32_t ds = 6000;
+            int drc = tr_npc_dust_new(sim, npc->position.x,
+                                      npc->position.y + (float)npc->height * 0.25f,
+                                      npc->width,
+                                      (int32_t)((float)npc->height * 0.5f),
+                                      type == 173 ? 5 : 18, npc->velocity.x, 2.0f,
+                                      75, npc->color.r, npc->color.g,
+                                      npc->color.b, npc->color.a, npc->scale, &ds);
+
+            if (drc == TR_TICK_OK)
+                drc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.1f);
+            if (drc != TR_TICK_OK)
+                return drc;
         }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
     } else if (type != 252 && tr_rng_next_max(&sim->main_rand, 40, 38086u) == 0) {
-        /* Dust.NewDust skipped. */
+        /* NPC.cs 38086-38090. Culled dust; the dummy slot takes the scale. */
+        int32_t ds = 6000;
+        int drc = tr_npc_dust_new(sim, npc->position.x,
+                                  npc->position.y + (float)npc->height * 0.25f,
+                                  npc->width, (int32_t)((float)npc->height * 0.5f),
+                                  5, npc->velocity.x, 2.0f, 0, 0, 0, 0, 0, 1.0f,
+                                  &ds);
+
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
     }
 
     if ((type == 6 || type == 94 || type == 173 || type == 619) && npc->wet) {
@@ -325,8 +371,88 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented AI_005 type 205 wet NPC.cs 38101");
     }
     if (type == 42 || type == 176 || (type >= 231 && type <= 235)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 hornet sting NPC.cs 38112");
+        /* Hornet stinger. NPC.cs 38112-38172 (critters lane). */
+        if (npc->wet) {
+            if (npc->velocity.y > 0.0f)
+                npc->velocity.y *= 0.95f;
+            npc->velocity.y -= 0.5f;
+            if (npc->velocity.y < -4.0f)
+                npc->velocity.y = -4.0f;
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->ai[1] == 101.0f)
+            npc->ai[1] = 0.0f;
+        if (sim->world.net_mode != 1) {
+            const tr_tick_player_t *tp;
+            int32_t tgt = npc->target;
+            npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 5, 20, 38124u)
+                * 0.1f * npc->scale;
+            if (type == 176)
+                npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 5, 20, 38126u)
+                    * 0.1f * npc->scale;
+            if (sim->world.get_good_world)
+                npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 5, 20, 38129u)
+                    * 0.1f * npc->scale;
+            if (tgt < 0 || tgt >= 255 || tgt >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_005 hornet non-player target NPC.cs 38131");
+            tp = &sim->players[tgt];
+            /* targetData.Type == Player for any target below 255. */
+            if (tp->stealth == 0.0f && tp->item_animation == 0)
+                npc->ai[1] = 0.0f;
+            if (npc->ai[1] >= 130.0f) {
+                tr_collision_query_t cq;
+                int hit;
+                tr_collision_query_init(&cq, &sim->ck->world);
+                cq.max_tiles_x = sim->world.max_tiles_x;
+                cq.max_tiles_y = sim->world.max_tiles_y;
+                cq.tile_solid = sim->world.tile_solid;
+                cq.tile_solid_len = 699;
+                cq.tile_solid_top = sim->world.tile_solid_top;
+                cq.tile_solid_top_len = 699;
+                hit = tr_collision_can_hit(&cq, npc->position.x, npc->position.y,
+                                            npc->width, npc->height, tp->position.x,
+                                            tp->position.y, tp->width, tp->height);
+                if (hit) {
+                    float num20 = 8.0f;
+                    float vx = npc->position.x + (float)npc->width * 0.5f;
+                    float vy = npc->position.y + (float)(npc->height / 2);
+                    float num21 = tp->position.x + (float)(tp->width / 2) - vx
+                        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 38139u);
+                    float num22 = tp->position.y + (float)(tp->height / 2) - vy
+                        + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 38140u);
+                    if ((num21 < 0.0f && npc->velocity.x < 0.0f)
+                        || (num21 > 0.0f && npc->velocity.x > 0.0f)) {
+                        float num23 = (float)sqrt((double)(num21 * num21 + num22 * num22));
+                        int32_t num24 = (int32_t)(10.0f * npc->scale);
+                        int32_t slot = -1;
+                        num23 = num20 / num23;
+                        num21 *= num23;
+                        num22 *= num23;
+                        if (type == 176)
+                            num24 = (int32_t)(30.0f * npc->scale);
+                        rc = tr_projectile_new(sim, vx, vy, num21, num22, 55, num24, 0.0f,
+                                               sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                                               &slot);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+                            sim->projectiles[slot].time_left = 300;
+                        npc->ai[1] = 101.0f;
+                        npc->net_update = 1;
+                    } else {
+                        npc->ai[1] = 0.0f;
+                    }
+                } else {
+                    npc->ai[1] = 0.0f;
+                }
+            }
+        }
     }
     if (type == 139) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

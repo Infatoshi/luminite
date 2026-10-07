@@ -1990,6 +1990,33 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
     }
+    if (npc->type == 357) {
+        /* Worm. NPC.cs 69115-69126; no later branch matches 357. */
+        int32_t k;
+        int rc;
+
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (k = 0; k < 6; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 200,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f,
+                          &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+                rc = dust_set_no_gravity(sim, ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_f32(sim, ds, "scale", 1.2f * npc->scale);
+            } else {
+                rc = dust_set_f32(sim, ds, "scale", 0.7f * npc->scale);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 30 || npc->type == 665) {
         /* Chaos Ball / Shadowflame. NPC.cs 73168-73178, alive or dead. */
         int32_t k;
@@ -2017,6 +2044,29 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 rc = dust_mul_vel(sim, ds, 2.0f);
             if (rc != TR_TICK_OK)
                 return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 357 || npc->type == 606) {
+        /* Worm death dust. NPC.cs 69115-69139 (critters lane). The noGravity
+         * roll runs after each (possibly culled) Dust.NewDust. */
+        int32_t dtype = npc->type == 357 ? 200 : 124;
+        int k;
+        /* No other VanillaHitEffect arm takes these types; a living worm
+         * makes no dust. */
+        for (k = 0; k < 6 && npc->life <= 0; k++) {
+            int32_t dslot = TR_DUST_DUMMY;
+            int rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
+                              (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0,
+                              1.0f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+                dust_set_no_gravity(sim, dslot);
+                dust_set_f32(sim, dslot, "scale", 1.2f * npc->scale);
+            } else {
+                dust_set_f32(sim, dslot, "scale", 0.7f * npc->scale);
+            }
         }
         return TR_TICK_OK;
     }
@@ -4108,6 +4158,23 @@ int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
     if (!v || v->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "Main.dust velocity Dust.cs 165");
+    v->u.vec2.x += ax;
+    v->u.vec2.y += ay;
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "position");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust position Dust.cs 165");
     v->u.vec2.x += ax;
     v->u.vec2.y += ay;
     return TR_TICK_OK;

@@ -127,10 +127,9 @@ static int style51_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
 
 static int attack_damage_scaled(const tr_tick_npc_t *npc, float normal)
 {
-    /* NPC.GetAttackDamage_ScaledByStrength. NPC.cs 1168.
-     * Main.GameModeInfo is an empty schema layout after restore, so
-     * EnemyDamageMultiplier is 0. */
-    return tr_f32_to_i32(normal * 0.0f * npc->strength_multiplier);
+    /* NPC.GetAttackDamage_ScaledByStrength. NPC.cs 1168. Classic worlds
+     * run NormalMode (EnemyDamageMultiplier 1; oracle patch 0081). */
+    return tr_f32_to_i32(normal * 1.0f * npc->strength_multiplier);
 }
 
 static int attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,

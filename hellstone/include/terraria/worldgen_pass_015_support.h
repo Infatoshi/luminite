@@ -63,12 +63,6 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
 int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                     int32_t type, int32_t num, int32_t num2,
                                     int32_t width, int32_t height);
-/* CheckPot outside worldgen (WorldGen.cs 40990-41062): one Gore.NewGore at
- * (i*16, j*16) with zero velocity, and SpawnThingsFromPot (41079-41615).
- * Weak defaults fail closed; the tick supplies the bodies. */
-int tr_worldgen_pot_gore(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t gore);
-int tr_worldgen_pot_things(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
-                           int32_t y2, int32_t style);
 /* Item.NewItem(source, x, y, w, h, type, stack) outside worldgen (pixel
  * coordinates); a no-op during worldgen. The tick supplies the body. */
 int tr_worldgen_new_item_stack(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t w,
