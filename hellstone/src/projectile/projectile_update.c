@@ -4585,6 +4585,12 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             /* Projectile.cs 13799-13802. Nail uses a 4x4 collide box. */
             override_width = 4;
             override_height = 4;
+        } else if (proj->type == 248 || proj->type == 247 || proj->type == 507
+                   || proj->type == 508 || proj->type == 662 || proj->type == 680
+                   || proj->type == 685 || proj->type == 757 || proj->type == 928) {
+            /* Projectile.cs 13803-13806. Javelins and similar: width - 12. */
+            override_width = proj->width - 12;
+            override_height = proj->height - 12;
         } else if (proj->ai_style == 18) {
             /* Projectile.cs 13807-13809. Type 274 is tileCollide=false. */
             override_width = proj->width - 36;

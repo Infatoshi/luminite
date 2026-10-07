@@ -186,6 +186,10 @@ typedef struct tr_tick_checkpoint {
     int pack_retain_ready;
     int col_idx_ready;
     int32_t col_nfields;
+    /* Collections fields (bit = field index < 64) that tick code rewrote in
+     * the value tree (e.g. Main.sign from a tombstone). Once set, the
+     * field is repacked like Main.dust every store. */
+    uint64_t col_sticky_repack;
     size_t col_plen_off[16];
     size_t col_payload_off[16];
     size_t col_payload_len[16];
@@ -312,6 +316,9 @@ int tr_tick_checkpoint_collections_changed(const tr_tick_checkpoint_t *ck);
 /* Mark the 64x64 tile chunk that contains (x, y) dirty so the next
  * recompute_root re-hashes only changed chunks. */
 void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck, int32_t x, int32_t y);
+/* Mark a non-pool collections field (by name) as rewritten in the value
+ * tree, so stores and the state log repack it from then on. */
+void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name);
 
 /* Re-hash dirty 64x64 chunks into the cached concat. No-op when none are
  * dirty. Call once per tick so digest_every does not walk a 12-tick dirty

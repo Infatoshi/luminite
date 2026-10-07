@@ -564,9 +564,9 @@ def cmd_diff(args):
     return 1 if shown else 0
 
 
-def rng_lines(path):
+def rng_lines(path, name="rng.zst"):
     if os.path.isdir(path):
-        path = os.path.join(path, "rng.zst")
+        path = os.path.join(path, name)
     dctx = zstandard.ZstdDecompressor()
     with open(path, "rb") as fh, dctx.stream_reader(fh) as rd:
         for line in io.TextIOWrapper(rd, encoding="utf-8"):
@@ -587,7 +587,8 @@ def cmd_rng(args):
     WorldGen.UpdateWorld 53141 where the port says 53267)."""
     a_hist, b_hist = [], []
     site_only = Counter()
-    for n, (a, b) in enumerate(zip(rng_lines(args.a), rng_lines(args.b))):
+    name = "rng-gen.zst" if args.gen else "rng.zst"
+    for n, (a, b) in enumerate(zip(rng_lines(args.a, name), rng_lines(args.b, name))):
         a_hist = (a_hist + [a])[-args.context:]
         b_hist = (b_hist + [b])[-args.context:]
         if a[:6] != b[:6]:
@@ -628,6 +629,7 @@ def main():
     p.add_argument("a")
     p.add_argument("b")
     p.add_argument("--context", type=int, default=6)
+    p.add_argument("--gen", action="store_true", help="compare rng-gen.zst (WorldGen.genRand)")
     p = sub.add_parser("diff")
     p.add_argument("a")
     p.add_argument("b")

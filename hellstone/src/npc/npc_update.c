@@ -555,6 +555,102 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 464:
         rc = bunny_find_frame(sim, npc, num);
         break;
+    case 480:
+        /* VanillaFindFrame Medusa. NPC.cs 56938-56986. */
+        if (npc->velocity.y == 0.0f) {
+            int32_t count = sim->world.npc_frame_count[type];
+
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] < 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 3.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y >= count * num)
+                    npc->frame.y = num * 21;
+                else if (npc->frame.y < num * 21)
+                    npc->frame.y = num * 21;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 4.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 7)
+                    npc->frame.y = 0;
+            } else {
+                npc->frame_counter += (double)(1.0f + fabsf(npc->velocity.x));
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= count - 4)
+                    npc->frame.y = num * 10;
+                else if (npc->frame.y / num < 10)
+                    npc->frame.y = num * 10;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 8;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 471:
+        /* VanillaFindFrame Goblin Summoner. NPC.cs 57268-57340. */
+        if (npc->ai[3] < 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            npc->frame_counter += (double)(fabsf(sqrtf(npc->velocity.x * npc->velocity.x
+                                                       + npc->velocity.y * npc->velocity.y))
+                                           * 0.5f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter < 6.0) {
+                npc->frame.y = num * 17;
+            } else if (npc->frame_counter < 12.0) {
+                npc->frame.y = num * 18;
+            } else if (npc->frame_counter < 18.0) {
+                npc->frame.y = num * 19;
+            } else if (npc->frame_counter < 23.0) {
+                npc->frame.y = num * 18;
+            } else {
+                npc->frame.y = num * 18;
+                npc->frame_counter = 0.0;
+            }
+        } else if (npc->ai[3] == 1.0f) {
+            npc->frame.y = num * 16;
+            npc->frame_counter = 0.0;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 7.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 15)
+                    npc->frame.y = num * 2;
+                if (npc->frame.y / num < 2)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 111:
         /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
         if (npc->velocity.y == 0.0f) {
