@@ -462,7 +462,18 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     }
 
     /* Chest.UpdateChestFrames: closed chests with frameCounter 0 are a no-op.
-     * cameraLerp / renderers are presentation. */
+     * Renderers are presentation. */
+    /* Main.cs:14398 cameraLerp ramp after SetCameraLerp (e.g. a near respawn).
+     * The reset in DoDraw_UpdateCameraPosition (Main.cs:51830) is draw-only. */
+    if (sim->world.camera_lerp > 0.0f) {
+        sim->world.camera_lerp_timer++;
+        if (sim->world.camera_lerp_timer >= sim->world.camera_lerp_time_toggle)
+            sim->world.camera_lerp += (float)((sim->world.camera_lerp_timer
+                                               - sim->world.camera_lerp_time_toggle) / 3 + 1)
+                * 0.001f;
+        if (sim->world.camera_lerp > 1.0f)
+            sim->world.camera_lerp = 1.0f;
+    }
 
     /* tape-e3: Player.Update aborts at Player.cs:21230. ItemCheck (35545)
      * and GrabItems (28725) run after DoUpdateInWorld in
