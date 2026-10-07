@@ -3394,12 +3394,20 @@ static int check_wall_multitile(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                 continue;
             tid = tr_tile_id(w, i, j);
             if ((int32_t)w->tile_type[tid] == type && active_at(w, tid)) {
-                rc = tr_worldgen_kill_tile_basic(sim, i, j);
+                rc = tr_worldgen_kill_tile(sim, i, j);
                 if (rc < 0) {
                     sim->destroy_object = false;
                     return rc;
                 }
             }
+        }
+    }
+    /* The per-style Item.NewItem drop (no-op while gen). */
+    if (!sim->gen) {
+        rc = tr_worldgen_wall_multitile_drop(sim, x, y, type, num, num2, width, height);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
         }
     }
     sim->destroy_object = false;

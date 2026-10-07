@@ -1012,6 +1012,97 @@ int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return map_rc(sim, rc, 46406, "KillTile fail SquareTileFrame", x, y);
 }
 
+static int wg_new_item_32(int32_t x, int32_t y, int32_t item)
+{
+    int32_t slot;
+    int rc;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_item_new_item(s_tick, x * 16, y * 16, 32, 32, item, 1, 0, &slot);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+        return TR_WG_ERR_UNIMPLEMENTED;
+    return TR_WG_ERR_INVAL;
+}
+
+/* Check3x3Wall drops, WorldGen.cs 30017-30197 (paintings 240, 440).
+ * Other wall multitiles fail closed. */
+int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                    int32_t type, int32_t num, int32_t num2,
+                                    int32_t width, int32_t height)
+{
+    int32_t item;
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    if (width != 3 || height != 3) {
+        tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
+                         "unimplemented Check%dx%dWall item drop type=%d WorldGen.cs 30229",
+                         (int)width, (int)height, (int)type);
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    if (type == 240) {
+        num += num2 * 36;
+        switch (num) {
+        case 37: item = 1856; break;
+        case 36: item = 1855; break;
+        case 38: item = 1960; break;
+        case 39: item = 1961; break;
+        case 40: item = 1962; break;
+        case 33: item = 1574; break;
+        case 34: item = 1575; break;
+        case 35: item = 1576; break;
+        case 18: item = 1419; break;
+        case 19: item = 1420; break;
+        case 20: item = 1427; break;
+        case 21: item = 1428; break;
+        case 54: item = 2489; break;
+        case 55: item = 2589; break;
+        case 56: item = 3357; break;
+        case 57: item = 3358; break;
+        case 58: item = 3359; break;
+        case 59: item = 3595; break;
+        case 60: item = 3867; break;
+        case 61: item = 3866; break;
+        case 62: item = 3868; break;
+        case 69: item = 4660; break;
+        case 70: item = 4723; break;
+        case 71: item = 4724; break;
+        case 72: item = 4783; break;
+        case 73: item = 4958; break;
+        case 74: item = 5087; break;
+        case 75: item = 5108; break;
+        case 92: item = 5388; break;
+        default:
+            if (num >= 76 && num <= 91) item = 5218 + num - 76;
+            else if (num >= 63 && num <= 68) item = 4626 + num - 63;
+            else if (num >= 41 && num <= 45) item = 2114 + num - 41;
+            else if (num >= 46 && num <= 53) item = 2442 + num - 46;
+            else if (num >= 22 && num <= 25) item = 1440 + num - 22;
+            else if (num >= 26 && num <= 29) item = 1496 + num - 26;
+            else if (num >= 30 && num <= 32) item = 1538 + num - 30;
+            else item = 1360 + num;
+            break;
+        }
+        return wg_new_item_32(x, y, item);
+    }
+    if (type == 440) {
+        static const int32_t a[7] = { 3644, 3645, 3646, 3647, 3648, 3649, 3650 };
+        static const int32_t b[7] = { 1526, 1524, 1525, 1523, 1522, 1527, 3643 };
+        int rc;
+        if (num < 0 || num > 6)
+            return TR_WG_OK;
+        rc = wg_new_item_32(x, y, a[num]);
+        if (rc < 0 || num2 != 1)
+            return rc;
+        return wg_new_item_32(x, y, b[num]);
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.DropDoorItem WorldGen.cs 51118-51239. */
 int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                int32_t door_style)

@@ -49,6 +49,11 @@ int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 /* WorldGen.DropDoorItem WorldGen.cs 51118 (no-op unless a tick is attached). */
 int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                int32_t door_style);
+/* Check3x3Wall/2x3/3x2/4x3/6x4 item drop; num, num2 are the style column
+ * and row counts. No-op unless a tick is attached. */
+int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                    int32_t type, int32_t num, int32_t num2,
+                                    int32_t width, int32_t height);
 int tr_worldgen_wavy_caverer(tr_worldgen_sim_t *sim, int32_t start_x, int32_t start_y,
                              double wave_strength_scalar, double wave_percent_scalar,
                              int32_t steps, int32_t type);
