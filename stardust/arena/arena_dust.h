@@ -53,7 +53,7 @@ TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, in
 /* The dust types the slim ports (see the header comment). */
 TG_HD static inline int tg_dust_type_ported(int32_t type)
 {
-    return type == 4 || type == 5 || type == 32 || tg_dust_is_water(type);
+    return type == 4 || type == 5 || type == 32 || type == 34 || tg_dust_is_water(type);
 }
 
 enum { TG_DUST_DUMMY = 6000 };
@@ -105,6 +105,15 @@ TG_HD static int tg_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int
     (void)tr_rng_next_max(&sim->main_rand, 3, 161u); /* frame row */
     d->scale = (1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 161u) * 0.01f) * scale;
     d->alpha = (int16_t)alpha;
+    if (type == 34) {
+        /* Dust.cs 265-270 (combat.c dust_fill_slot): drowning bubbles die
+         * at once out of water. */
+        d->vx *= 0.1f;
+        d->vy *= 0.1f;
+        d->vy = -0.5f;
+        if (!tg_dust_wet_coll(sim, d->px, d->py - 8.0f, 4, 4))
+            d->active = 0;
+    }
     if (tg_dust_is_water(type)) {
         /* Dust.cs 252-256 (combat.c dust_fill_slot). */
         d->alpha = 170;
@@ -185,6 +194,23 @@ TG_HD static int tg_dust_update(tg_sim_t *sim)
                 d->scale += 0.03f;
                 d->vx *= 1.05f;
                 d->vy += 0.15f;
+            }
+        }
+        if (d->type == 34) {
+            /* dust_update.c 584-605 (Dust.cs 1680-1700). */
+            if (!tg_dust_wet_coll(sim, d->px, d->py - 8.0f, 4, 4)) {
+                d->scale = 0.0f;
+            } else {
+                d->alpha = (int16_t)(d->alpha + tr_rng_next_max(&sim->main_rand, 2, 1682u));
+                if (d->alpha > 255)
+                    d->scale = 0.0f;
+                d->vy = -0.5f;
+                d->scale += 0.005f;
+                d->vx += (float)tr_rng_next_range(&sim->main_rand, -10, 10, 1694u) * 0.002f;
+                if ((double)d->vx < -0.25)
+                    d->vx = -0.25f;
+                if ((double)d->vx > 0.25)
+                    d->vx = 0.25f;
             }
         }
         d->vx *= 0.99f; /* Dust.cs 1770 */

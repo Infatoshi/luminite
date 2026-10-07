@@ -2131,17 +2131,29 @@ TG_HD static int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
 
     npc->no_gravity = 0;
     npc->no_tile_collide = 0;
-    /* style19_air_dust. NPC.cs 16685-16696. Outer Next(2) always runs;
-     * NewDust is culled off-screen and its slot 6000 writes land in the
-     * checkpoint dust tree the arena does not keep. */
+    /* style19_air_dust (ai_style_019.c 125). NPC.cs 16685-16696: sand dust
+     * on the slim pool; the culled dummy's writes are presentation. */
     if (tr_rng_next_max(&sim->main_rand, 2, 16685u) != 0)
         return TG_OK;
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
-    if (tg_npc_dust_on_screen(sim, npc->position.x - 4.0f,
-                              npc->position.y + (float)npc->height - 8.0f))
-        return TG_UNPORTED(sim, 16687); /* Dust.NewDust on-screen */
-    (void)tr_rng_next_max(&sim->main_rand, 2, 16690u);
+    {
+        int32_t ds = TG_DUST_DUMMY;
+        tg_dust_t *d;
+        int rc = tg_dust_new(sim, npc->position.x - 4.0f, npc->position.y + (float)npc->height - 8.0f,
+                             npc->width + 8, 24, 32, 0.0f, npc->velocity.y / 2.0f, 0, 1.0f, &ds);
+        if (rc)
+            return rc;
+        d = tg_dust_at(sim, ds);
+        if (d) {
+            d->vx *= 0.4f;
+            d->vy *= -1.0f;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 16690u) == 0 && d) {
+            d->no_gravity = 1;
+            d->scale += 0.2f;
+        }
+    }
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return TG_OK;

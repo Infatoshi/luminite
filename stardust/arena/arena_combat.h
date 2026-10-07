@@ -538,14 +538,13 @@ TG_HD static inline int32_t tg_c_kills_to_banner(int32_t item)
 }
 
 /* The NPC types the slim's combat path covers: the green slime (1, with
- * its net ids), the vulture (61) and the umbrella slime (225). Each has no
- * type arm in StrikeNPC, ApplyInteraction or checkDead, is neither a
- * critter nor a jellyfish, and counts toward its banner. The flying fish
- * (224) is not covered by the CPU port either (combat.c
- * combat_supported_npc). */
+ * its net ids), the vulture (61), the flying fish (224) and the umbrella
+ * slime (225). Each has no type arm in StrikeNPC, ApplyInteraction or
+ * checkDead, is neither a critter nor a jellyfish, and counts toward its
+ * banner. */
 TG_HD static inline int tg_c_combat_npc(int32_t type)
 {
-    return type == 1 || type == 61 || type == 225;
+    return type == 1 || type == 61 || type == 224 || type == 225;
 }
 
 /* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
@@ -599,6 +598,29 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
     /* NewDust alpha: the slime's own (type 1), hfx HFX_DUST_BLUE 100 (225),
      * 0 (61). */
     alpha = npc->type == 1 ? npc->alpha : (npc->type == 225 ? 100 : 0);
+    if (npc->type == 224) {
+        /* combat.c 2416-2447: living blood (dust 5, 20 per lifeMax), on
+         * death 10 more and critter_death_gores 312/313 at the position. */
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 20.0; i++) {
+                rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                                 (float)hit_direction, -1.0f, 0, 1.0f, NULL);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            return TG_OK;
+        }
+        for (i = 0; i < 10; i++) {
+            rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 5,
+                             (float)(2 * hit_direction), -2.0f, 0, 1.0f, NULL);
+            if (rc != TG_OK)
+                return rc;
+        }
+        rc = tg_gore_new(sim, npc->position.x, npc->position.y, 312);
+        if (rc == TG_OK)
+            rc = tg_gore_new(sim, npc->position.x, npc->position.y, 313);
+        return rc;
+    }
     if (npc->type == 1 || npc->type == 225)
         dust = 4;
     else if (npc->type == 61)
@@ -958,6 +980,27 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
                 if (rc != TG_OK)
                     return rc;
             }
+        }
+    } else if (npc->type == 224) {
+        /* Flying fish rules 5586-5588: 4021 1/50 (NotFromStatue; statue
+         * spawns fail closed above), 4057 1/100, Glowstick 282 1-4. */
+        roll = tg_c_roll_luck(sim, pl, 50, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 4021, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        roll = tg_c_roll_luck(sim, pl, 100, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 4057, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        roll = tg_c_roll_luck(sim, pl, 1, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 282, tr_rng_next_range(&sim->main_rand, 1, 5, 36u));
+            if (rc != TG_OK)
+                return rc;
         }
     }
     /* The vulture (61) has only the global rules above. */
