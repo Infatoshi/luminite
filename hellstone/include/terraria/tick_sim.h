@@ -118,6 +118,11 @@ typedef struct tr_tick_sim {
     /* 1 + the NPC slot for a PlayerDeathReason.ByNPC KillMe (DeathSource.NPC
      * text, no ByOther draw). 0 when the source is not an NPC. */
     int32_t death_npc_plus1;
+    /* Strip 0081 LuminiteTickHarness.FilmQuickKeys: the tape uses a
+     * quickheal/quickmana/quickbuff/mount/throw key somewhere, so the full
+     * Player.Update runs ApplyFilmQuickKeys. QuickBuffHeld for this tick. */
+    int film_quick_keys;
+    int film_quick_buff_held;
     tr_ck_field_t *world_bind_fp[TR_TICK_SIM_WORLD_BOUND];
     uint64_t world_proj_id_fp;
     int world_proj_id_fp_ready;
@@ -129,6 +134,11 @@ typedef struct tr_tick_sim {
      * (CreativePowers.ModifyWorldTileUpdateRate) in UpdateTimeRate: no
      * random tile updates. Off (0) on every verified path. */
     int tile_updates_frozen;
+    /* RL arena option (tick_env --arena 1), off (0) on every verified
+     * path: right after NPC.SpawnNPC, deactivate every NPC with a
+     * catchItem (critters), so a critter never runs AI_007 and never
+     * meets a sword. The spawn's Main.rand draws are kept. */
+    int arena_despawn_critters;
     /* Optional: run fn(arg, i) for i in [0, n) on worker threads and
      * return when all are done (tick_tape sets the state log's pool).
      * NULL runs them in order. Store fingerprints entity slots with it. */

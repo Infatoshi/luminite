@@ -155,6 +155,28 @@ real_eval and the GPU env alike): `--fence N` clamps the player within N
 tiles of the world spawn; `--battle 1` holds Player.enemySpawns on
 (`arena_init_battle.bin` for the GPU env). `parity --weights CKPT`
 drives the real side with a trained policy.
+Arena v2 (since 2026-10-06 night, lane/arena): tick_env, parity and
+real_eval default to the base-v2 scenario (`TE_DEFAULT_SCENARIO`, NPCs with
+real stats; `--input` overrides) and to `--player-full 1`, the composed
+oracle-verified Player.Update (`--player-full 0` is the old e0 abort tick
+plus RL locomotion). With full mode `--battle 1` gives the player a Battle
+Potion buff (BuffID 13, 25200 ticks), and `--arena 1` also sets
+`sim->arena_despawn_critters` (critters removed right after SpawnNPC). An
+episode ends on the tick the player dies. The slim's Player.Update is
+lifted, not hand-ported: gen_device.py `SIM_LIFT` copies the listed
+hellstone functions and every static helper they reach into one C++
+namespace per source file (`arena_player_gen.inc`, generated, ignored),
+with the tick types mapped to the slim ones, so a missing slim field is a
+compile error; `arena_player_full.h` provides what the lift skips
+(checkpoint-tree code against an empty tree, presentation, Battle-only
+UpdateBuffs, DrownCollision without the `s_cq` static, a terminal KillMe,
+fail-closed stubs). Item drops use SetDefaults rows built from the verified
+tables (`parity.c` tg_build_item_defs), carried in blob version 2. Parity
+on a death tick compares the player's life and death flag only;
+`--slim 0` runs the real tick alone, `--rngtrace 1` prints both draw-site
+lists on an RNG divergence. Build against a lane with
+`HELLSTONE_OBJS=<lane>`; the v2 trainer lives in `~/dev/pufferlib-lum-v2`
+(`ocean/terraria` links the lane), built as `puffer_terraria_v2`.
 State log (since 2026-10-06, branch statelog): any tape can log the whole
 state every tick and be diffed field by field against the port. Oracle
 tape keys (strip patch 0078): `statelog = <abs dir>` writes `state.zst`
@@ -198,8 +220,11 @@ RNG call; `lane.sh test NAME` runs make test; `lane.sh runs` lists runs.
 Oracle runs are made on Tetra with `out/cs/statelog-dev/oracle.sh NAME
 TICKS TAPE|- abort|full` (`INPUT=<scenario>` for a custom start; scenarios
 via `LUMINITE_OUT=<private dir> cs/luminite-tick.sh scenario`). A lane
-merges into `statelog` only after its runs are clean, `play-abort-1024`
-and `full-walk-256` show no divergence, and make test passes. tick_tape
+merges into `statelog` only after its runs are clean, `v2-play-full-1024`,
+`v2-play-abort-1024` and `full-walk-256` show no divergence, and make test
+passes. Runs recorded before strip 0081 (2026-10-06 about 20:10) gave NPCs
+zeroed game-mode stats; any of them with an NPC spawn is obsolete (the
+`v2-*` runs use `scen/base-v2/scenario`, rebuilt on 0081). tick_tape
 `statelog_threads` (default 16) sets capture threads; `statelog.py diff
 --follow` reads a log while it is written; `statelog.py rng` fails only on
 op, args or result (oracle site labels inside UpdateWorld are off by JIT

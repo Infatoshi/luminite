@@ -23,16 +23,19 @@ HS = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "..", "..", "hells
 # (source file relative to hellstone, root functions to lift)
 DEVICE_ROOTS = [
     ("include/terraria/random.h", ["tr_random_sample_fast", "tr_random_next_double_fast",
-                                   "tr_random_next_max_fast", "tr_random_next_range_fast"]),
-    ("src/random/random.c", ["tr_random_init"]),
+                                   "tr_random_next_max_fast", "tr_random_next_range_fast"], "rnd_"),
+    ("src/random/random.c", ["tr_random_init"], "rndc_"),
     ("src/worldgen/tile_query.c", ["tr_worldgen_tbl_solid", "tr_worldgen_tbl_solid_top",
-                                   "tr_worldgen_tile_lava", "tr_worldgen_in_world"]),
+                                   "tr_worldgen_tile_lava", "tr_worldgen_in_world"], "tq_"),
     ("src/collision/collision_tile.c", [
         "tr_collision_tile_collision", "tr_collision_slope_collision",
         "tr_collision_wet_collision", "tr_collision_lava_collision",
         "tr_collision_solid_collision", "tr_collision_tbl_platform",
         "tr_collision_tbl_pressure_plate",
-    ]),
+        # full Player.Update
+        "tr_collision_is_clear_spot_test",
+    ], "ctile_"),
+
     # world lane (arena_phase_world.h): tile/wall set tables for biomes and
     # SpawnNPC. Third element: prefix for the file's private helpers and
     # tables (tile_sets.c and wall_sets.c both define in_range/bit_at).
@@ -42,7 +45,28 @@ DEVICE_ROOTS = [
         "tr_tile_sets_dungeon_biome", "tr_tile_sets_corrupt_biome",
         "tr_tile_sets_crimson_biome", "tr_tile_sets_jungle_biome",
         "tr_tile_sets_is_skipped_for_npcspawning_ground_type_check", "tr_tile_sets_conversion_sand",
+        # full Player.Update
+        "tr_tile_sets_negates_fall_damage", "tr_tile_sets_suffocate", "tr_tile_sets_platforms",
+        "tr_tile_sets_main_tile_rope", "tr_tile_sets_touch_damage_immediate",
+        "tr_tile_sets_touch_damage_hot", "tr_tile_sets_touch_damage_bleeding",
+        "tr_tile_sets_touch_damage_destroy_tile", "tr_tile_sets_cracked_bricks",
+        "tr_tile_sets_pressure_plate", "tr_tile_sets_open_door_id", "tr_tile_sets_main_tile_sign",
+        "tr_tile_sets_ice_skate_slippery", "tr_tile_sets_conveyor_direction",
+        "tr_tile_sets_conversion_sandstone", "tr_tile_sets_conversion_hardened_sand",
+        "tr_tile_sets_basic_chest",
     ], "tsets_"),
+    ("src/tables/npc_sets.c", [
+        "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
+        "tr_npc_sets_belongs_to_invasion_pirate", "tr_npc_sets_belongs_to_invasion_martian_madness",
+        "tr_npc_sets_belongs_to_invasion_goblin_army", "tr_npc_sets_belongs_to_invasion_frost_legion",
+    ], "nsets_"),
+    ("src/tables/item_sets.c", [
+        "tr_item_sets_items_that_allow_repeated_right_click",
+    ], "isets_"),
+    ("src/tables/proj_sets.c", [
+        "tr_proj_sets_turret_feature", "tr_proj_sets_minion_targetting_feature",
+        "tr_proj_sets_dismounts_players_on_hit",
+    ], "psets_"),
     ("src/tables/wall_sets.c", [
         "tr_wall_sets_main_wall_house", "tr_wall_sets_conversion_sandstone",
         "tr_wall_sets_conversion_hardened_sand",
@@ -181,7 +205,9 @@ def lift(path, roots, prefix=""):
         ren = {nm: prefix + nm for nm in order if nm not in roots}
 
         def sub(text):
-            return IDENT.sub(lambda m: ren.get(m.group(0), m.group(0)), text)
+            # Members (after . or ->) keep their names.
+            return re.sub(r"(?<![.>\w])[A-Za-z_][A-Za-z0-9_]*",
+                          lambda m: ren.get(m.group(0), m.group(0)), text)
         by_name = {ren.get(nm, nm): (k, sub(t)) for nm, (k, t) in by_name.items() if nm in seen}
         order = [ren.get(nm, nm) for nm in order]
         tables = [ren.get(nm, nm) for nm in tables]
@@ -207,15 +233,177 @@ def lift(path, roots, prefix=""):
             for t in tables:
                 body = re.sub(r"\b%s\b" % t, "TG_T(%s)" % t, body)
             body = re.sub(r"^\s*static\s+", "", body)
-            if path.endswith("collision_tile.c") and nm in FAST:
+            base_nm = nm[len(prefix):] if prefix and nm.startswith(prefix) else nm
+            if path.endswith("collision_tile.c") and base_nm in FAST:
                 brace = body.index("{") + 1
                 body = (body[:brace] + "\n#ifdef __CUDA_ARCH__\n    {\n"
                         "        uint32_t p;\n"
                         "        if (tg_tile_pack_get(ctx, x, y, &p))\n"
-                        "            " + FAST[nm] + "\n"
+                        "            " + FAST[base_nm] + "\n"
                         "    }\n#endif" + body[brace:])
             out.append("TG_HD static " + body)
     return "\n\n".join(out)
+
+
+# ---- sim lifts: verified tick functions on tr_tick_sim_t -------------------
+#
+# Each entry lifts the named root functions of one hellstone source file and
+# every static helper, table, type and enum of that file they reach, into a
+# C++ namespace of its own (so per-file helpers such as require_slot do not
+# collide). The text is unchanged except for:
+#   - TG_HD static on every function, `static` dropped from function-local
+#     tables (device code), file tables read through TG_T();
+#   - tr_tick_sim_fail(sim, code, fmt, ...) becomes TG_SIM_FAIL(line, sim,
+#     code, ...), line being the hellstone source line, so a fail-closed
+#     site records where it is;
+#   - names in `skip` are not lifted: arena_player_full.h provides them
+#     (checkpoint-tree code, presentation, or calls into the slim).
+# The tick types (tr_tick_sim_t, tr_tick_player_t, ...) are mapped onto the
+# slim ones by arena_player_full.h before the include, so a field the slim
+# does not keep is a compile error. Roots are exported to the global
+# namespace with using-declarations; calls to functions outside the lift
+# set resolve to arena_player_full.h.
+SIM_LIFT = [
+    ("src/collision/tile_collision.c",
+     ["tr_tick_tile_collision", "tr_tick_slope_collision"], []),
+    ("src/player/immunity.c", ["tr_tick_player_update_immunity"], []),
+    ("src/player/reset_effects.c", ["tr_tick_player_reset_effects"], []),
+    ("src/player/fall.c", ["tr_player_fall"], []),
+    ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
+     []),
+    ("src/player/jump.c", ["tr_player_jump_movement", "tr_player_update_jump_height",
+                           "tr_tick_player_jump_movement", "tr_tick_player_update_jump_height"], []),
+    ("src/player/movement.c", ["tr_player_update_player_position", "tr_player_update_sitting",
+                               "tr_player_update_state"], []),
+    ("src/player/rope.c", ["tr_player_rope_find_pulley", "tr_player_rope_pulley",
+                           "tr_player_update_control_holds"], []),
+    ("src/player/wings.c", ["tr_player_wing_air_logic_tweaks_p", "tr_player_wing_air_visuals_p",
+                            "tr_player_wing_movement_p", "tr_player_wing_frame_p",
+                            "tr_player_wing_flap_sound_p", "tr_player_wing_hover_fall_p"], []),
+    ("src/player/extra_jumps.c", ["tr_player_extra_jump_horizontal_speeds"], []),
+    ("src/player/dash.c", ["tr_player_dash_movement"], ["apply_damage_to_npc", "collections_array"]),
+    ("src/player/water.c", ["tr_player_check_drowning", "tr_player_water_collision"], []),
+    ("src/player/lava_honey.c", ["tr_player_lava_honey", "tr_player_honey_collision"],
+     ["splash_particles"]),
+    ("src/player/grapple.c", ["tr_tick_player_grapple_movement"], []),
+    ("src/player/minions.c", ["tr_tick_player_update_minion_target",
+                              "tr_tick_player_update_projectile_caches"], []),
+    ("src/player/touch.c", ["tr_tick_player_update_touching_tiles",
+                            "tr_tick_player_apply_touch_damage",
+                            "tr_tick_player_sticky_movement"], ["store_touched_tiles"]),
+    # The s_hurt_* file statics pass state from the NPC collision loop into
+    # tr_player_hurt; per-env state on the GPU, so they become tg_sim_t
+    # members (the fourth element renames them).
+    ("src/player/hurt.c", ["tr_tick_player_update_npc_collision"],
+     ["apply_damage_to_npc"],
+     {"s_hurt_incoming_mul": "sim->tgs_hurt_incoming_mul", "s_hurt_npc": "sim->tgs_hurt_npc",
+      "s_hurt_proj_type": "sim->tgs_hurt_proj_type"}),
+    ("src/world/pressure_plate.c", ["tr_tick_player_switch_tiles"], ["tr_world_switch_tiles"]),
+    ("src/world/door.c", ["tr_tick_player_look_for_tile_interactions"],
+     ["tr_tick_mark_tile_dirty", "tr_tick_tile_frame_ex", "tile_interactions_use"]),
+    ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
+     ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
+      "make_floor_dust"]),
+]
+
+
+def sim_lift(path, roots, skip, statics=None):
+    statics = statics or {}
+    full = os.path.join(HS, path)
+    src = strip_comments(expand_includes(full))
+    raw_items = top_items(src)
+    items = []
+    k = 0
+    while k < len(raw_items):
+        kind, name, text = raw_items[k]
+        # top_items splits `typedef struct {...} name;` after the brace.
+        if (kind == "data" and re.match(r"\s*typedef\b", text) and not text.rstrip().endswith(";")
+                and k + 1 < len(raw_items) and raw_items[k + 1][0] == "decl"):
+            items.append(("data", None, text + " " + raw_items[k + 1][2]))
+            k += 2
+            continue
+        items.append((kind, name, text))
+        k += 1
+    by_name = {}
+    types = []
+    macros = {}
+    for kind, name, text in items:
+        if kind == "fn" and name:
+            by_name[name] = ("fn", text)
+        elif kind == "data" and name and "=" in text.split("{")[0] and name not in (statics or {}):
+            by_name[name] = ("data", text)
+        elif kind in ("data", "decl") and re.match(r"\s*(typedef|enum|struct)\b", text):
+            types.append(text)
+        if kind == "pp":
+            m = re.match(r"#\s*define\s+([A-Za-z_][A-Za-z0-9_]*)", text)
+            if m:
+                macros[m.group(1)] = text
+    seen = []
+    todo = list(roots)
+    while todo:
+        nm = todo.pop()
+        if nm in seen or nm not in by_name or nm in skip:
+            continue
+        seen.append(nm)
+        for ident in set(IDENT.findall(by_name[nm][1])):
+            if ident in by_name and ident not in seen and ident not in skip:
+                todo.append(ident)
+    order = [name for kind, name, _ in items if name in seen and name in by_name]
+    tables = [nm for nm in order if by_name[nm][0] == "data"]
+    ns = "tgl_" + re.sub(r"[^a-z0-9]", "_", os.path.splitext(os.path.basename(path))[0])
+    used_macros = []
+    for nm in order:
+        for ident in set(IDENT.findall(by_name[nm][1])):
+            if ident in macros and ident not in used_macros:
+                used_macros.append(ident)
+    head = ["/* ---- %s (namespace %s) ---- */" % (path, ns)]
+    for mname in used_macros:
+        head.append("#ifndef %s\n%s\n#endif" % (mname, macros[mname]))
+    protos = ["namespace %s {" % ns]
+    protos += types
+    for nm in order:
+        if by_name[nm][0] == "fn":
+            t = by_name[nm][1]
+            h = re.sub(r"^\s*static\s+", "", t[:t.find("{")].strip())
+            protos.append("TG_HD static %s;" % h)
+    protos.append("}")
+    # Export every non-static function (the file's public API) so lifted
+    # files call each other like the hellstone objects link.
+    protos += ["using %s::%s;" % (ns, nm) for nm in order
+               if by_name[nm][0] == "fn" and not re.match(r"\s*static\b", by_name[nm][1])]
+    body = ["namespace %s {" % ns]
+    for nm in order:
+        kind, text = by_name[nm]
+        if kind == "data":
+            dev = re.sub(r"\b%s\b" % nm, nm + "_d", text, count=1)
+            dev = re.sub(r"^\s*static\s+", "", dev)
+            body.append(text)
+            body.append("#ifdef __CUDACC__\n__device__ static " + dev + "\n#endif")
+            continue
+        start = src.find(text)
+        t = text
+        out = []
+        pos = 0
+        for m in re.finditer(r"\btr_tick_sim_fail\(", t):
+            line = src.count("\n", 0, start + m.start()) + 1
+            out.append(t[pos:m.start()])
+            out.append("TG_SIM_FAIL(%d, " % line)
+            pos = m.end()
+        out.append(t[pos:])
+        t = "".join(out)
+        for tb in tables:
+            t = re.sub(r"\b%s\b" % tb, "TG_T(%s)" % tb, t)
+        for k, v in statics.items():
+            t = re.sub(r"\b%s\b" % k, v, t)
+        # libc string calls have no device versions: arena_player_full.h
+        # provides tg_strcmp / tg_strlen / tg_memcmp.
+        t = re.sub(r"\b(strcmp|strlen|memcmp|strncmp)\(", r"tg_\1(", t)
+        brace = t.find("{")
+        t = t[:brace] + re.sub(r"(\n\s*)static\s+const\b", r"\1const", t[brace:])
+        t = re.sub(r"^\s*static\s+", "", t)
+        body.append("TG_HD static " + t)
+    body.append("}")
+    return "\n\n".join(head), "\n".join(protos), "\n\n".join(body)
 
 
 def main():
@@ -223,7 +411,17 @@ def main():
     for entry in DEVICE_ROOTS:
         parts.append(lift(*entry))
     open(os.path.join(HERE, "arena_dev_gen.inc"), "w").write("\n\n".join(parts) + "\n")
-    print("arena_dev_gen.inc written")
+    heads, protos, bodies = [], [], []
+    for entry in SIM_LIFT:
+        h, pr, b = sim_lift(*entry)
+        heads.append(h)
+        protos.append(pr)
+        bodies.append(b)
+    open(os.path.join(HERE, "arena_player_gen.inc"), "w").write(
+        "/* Generated by gen_device.py (SIM_LIFT) from hellstone sources. Do not hand-edit. */\n"
+        + "\n\n".join(heads) + "\n\n" + "\n\n".join(protos) + "\n\n"
+        + "\n\n".join(bodies) + "\n")
+    print("arena_dev_gen.inc, arena_player_gen.inc written")
 
 
 if __name__ == "__main__":

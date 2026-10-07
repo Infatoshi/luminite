@@ -70,6 +70,28 @@ static int visual_uses_rand(int32_t type)
     return 0;
 }
 
+/* The Item.cs line of the Next(90, 111) light-flicker draw for the
+ * UpdateItem_VisualEffects types whose branch is only that draw and a
+ * Lighting.AddLight; 0 for every other type. */
+static uint32_t visual_light_site(int32_t type)
+{
+    switch (type) {
+    case 5043: return 50052u;
+    case 3191: return 50057u;
+    case 520: case 3454: return 50062u;
+    case 521: case 3455: return 50067u;
+    case 547: case 3453: return 50072u;
+    case 548: return 50077u;
+    case 575: return 50082u;
+    case 549: return 50087u;
+    case 58: case 1734: case 1867: return 50092u;
+    case 184: case 1735: case 1868: case 4143: return 50097u;
+    case 522: return 50102u;
+    case 1332: return 50107u;
+    default: return 0u;
+    }
+}
+
 static int expert_mode(const tr_tick_sim_t *sim)
 {
     /* Main.expertMode Main.cs 2661. GameModeData is unbound; classic
@@ -1359,6 +1381,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                                   it->height, 0, 0, 1);
             it->position.x += clipped.x;
             it->position.y += clipped.y;
+            sim->world.collision_up = ctx.up ? 1u : 0u;
+            sim->world.collision_down = ctx.down ? 1u : 0u;
             init_collision_ctx(sim, &ctx);
             pos.x = it->position.x;
             pos.y = it->position.y;
@@ -1368,6 +1392,8 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_item_t *it)
                                                   it->height, 0, 0, 1);
             it->position.x += clipped.x;
             it->position.y += clipped.y;
+            sim->world.collision_up = ctx.up ? 1u : 0u;
+            sim->world.collision_down = ctx.down ? 1u : 0u;
         }
     }
     return TR_TICK_OK;
@@ -1470,6 +1496,13 @@ static int move_in_world(tr_tick_sim_t *sim, float gravity, float max_fall,
     vel.y = it->velocity.y;
     slope = tr_collision_slope_collision(&ctx, pos, vel, it->width, it->height,
                                          gravity, 0);
+    /* Collision.SlopeCollision statics (Collision.cs:1324-1491); its inner
+     * TileCollision rewrites up/down. */
+    sim->world.collision_up = ctx.up ? 1u : 0u;
+    sim->world.collision_down = ctx.down ? 1u : 0u;
+    sim->world.collision_stair = ctx.stair ? 1u : 0u;
+    sim->world.collision_stair_fall = ctx.stair_fall ? 1u : 0u;
+    sim->world.collision_sloping = ctx.sloping ? 1u : 0u;
     it->position.x = slope.x;
     it->position.y = slope.y;
     it->velocity.x = slope.z;
@@ -1646,7 +1679,11 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         it->being_grabbed = 0;
     }
 
-    if (visual_uses_rand(it->type)) {
+    if (visual_light_site(it->type) != 0u) {
+        /* Item.cs 50052-50108: Next(90, 111) scales a Lighting.AddLight
+         * (presentation); the draw is the only state change. */
+        (void)tr_rng_next_range(&sim->main_rand, 90, 111, visual_light_site(it->type));
+    } else if (visual_uses_rand(it->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
     }

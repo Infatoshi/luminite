@@ -99,6 +99,15 @@ enum { TR_TILE_SETS_COUNT = 693 };
 #ifndef TERRARIA_TABLES_WALL_SETS_H
 enum { TR_WALL_SETS_COUNT = 347 };
 #endif
+#ifndef TERRARIA_TABLES_NPC_SETS_H
+enum { TR_NPC_SETS_COUNT = 688 };
+#endif
+#ifndef TERRARIA_TABLES_PROJ_SETS_H
+enum { TR_PROJ_SETS_COUNT = 1022 };
+#endif
+#ifndef TERRARIA_TABLES_ITEM_SETS_H
+enum { TR_ITEM_SETS_COUNT = 5456 };
+#endif
 
 /* Packed tile record for the device collision fast path:
  * bits 0-15 tile type, 16 active, 17 actuated, 18 half block,
@@ -134,20 +143,73 @@ TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t 
     return 1;
 }
 
+#ifndef TERRARIA_COLLISION_QUERY_H
+/* terraria/collision_query.h, same layout (lifted collision_query.c). */
+enum {
+    TR_CQ_OK = 0,
+    TR_CQ_THREW = 1,
+    TR_CQ_TILE_COUNT = 693,
+    TR_CQ_MAX_PLAYERS = 255,
+    TR_CQ_MAX_NPCS = 200
+};
+typedef struct tr_cq_entity {
+    int active;
+    int dead;
+    int ghost;
+    int32_t x;
+    int32_t y;
+    int32_t width;
+    int32_t height;
+} tr_cq_entity_t;
+typedef struct tr_collision_query {
+    const tr_world_t *world;
+    int32_t max_tiles_x;
+    int32_t max_tiles_y;
+    int up;
+    int down;
+    const tr_cq_entity_t *players;
+    int32_t player_count;
+    const tr_cq_entity_t *npcs;
+    int32_t npc_count;
+    const uint8_t *tile_solid;
+    int32_t tile_solid_len;
+    const uint8_t *tile_solid_top;
+    int32_t tile_solid_top_len;
+} tr_collision_query_t;
+#endif
+
 #include "arena_dev_gen.inc"
+
+/* Host-only draw-site trace for the parity harness (tg_host_trace):
+ * when on, every draw appends its site; device builds compile it out. */
+#if !defined(__CUDA_ARCH__) && defined(__cplusplus)
+struct tg_rng_trace_t {
+    int on;
+    int n;
+    uint32_t site[4096];
+};
+inline tg_rng_trace_t g_tg_rng_trace;
+#define TG_RNG_NOTE(site_) \
+    do { \
+        if (g_tg_rng_trace.on && g_tg_rng_trace.n < 4096) \
+            g_tg_rng_trace.site[g_tg_rng_trace.n++] = (site_); \
+    } while (0)
+#else
+#define TG_RNG_NOTE(site_) ((void)(site_))
+#endif
 
 /* terraria/rng_stream.h draws on the slim stream: same arithmetic, same
  * draw counting, no call log. site is kept for the signature. */
 TG_HD static inline int32_t tr_rng_next(tg_rng_t *s, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count++;
     return tr_random_sample_fast(&s->r);
 }
 
 TG_HD static inline int32_t tr_rng_next_max(tg_rng_t *s, int32_t max_exclusive, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count++;
     return tr_random_next_max_fast(&s->r, max_exclusive);
 }
@@ -155,14 +217,14 @@ TG_HD static inline int32_t tr_rng_next_max(tg_rng_t *s, int32_t max_exclusive, 
 TG_HD static inline int32_t tr_rng_next_range(tg_rng_t *s, int32_t min_inclusive,
                                               int32_t max_exclusive, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count += ((int64_t)max_exclusive - (int64_t)min_inclusive > INT32_MAX) ? 2u : 1u;
     return tr_random_next_range_fast(&s->r, min_inclusive, max_exclusive);
 }
 
 TG_HD static inline double tr_rng_next_double(tg_rng_t *s, uint32_t site)
 {
-    (void)site;
+    TG_RNG_NOTE(site);
     s->draw_count++;
     return tr_random_next_double_fast(&s->r);
 }

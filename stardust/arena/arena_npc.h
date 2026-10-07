@@ -749,6 +749,52 @@ TG_HD static int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- ai_style_001.c: NPC.AI_001_Slimes for type 1. NPC.cs 45835-46424. ---- */
 
+/* NPC.AI_001_Slimes_GenerateItemInsideBody NPC.cs 46435-46508
+ * (ai_style_001.c slime_item_inside), netMode 0. */
+TG_HD static int32_t tg_slime_item_inside(tg_sim_t *sim, int ballooned)
+{
+    const int32_t ores[8] = {12, 699, 11, 700, 14, 701, 13, 702};
+    int32_t num = tr_rng_next_max(&sim->main_rand, 4, 46437u);
+    if (ballooned) {
+        switch (tr_rng_next_max(&sim->main_rand, 13, 46439u)) {
+        case 1: return 4368;
+        case 2: return 4369;
+        case 3: return 4370;
+        case 4: return 4371;
+        case 5: return 4612;
+        case 6: return 4674;
+        case 7: case 8: case 9: return 4343;
+        case 10: case 11: case 12: return 4344;
+        default: return 4367;
+        }
+    }
+    switch (num) {
+    case 0:
+        switch (tr_rng_next_max(&sim->main_rand, 7, 46467u)) {
+        case 0: return 290;
+        case 1: return 292;
+        case 2: return 296;
+        case 3: return 2322;
+        default: return 2350;
+        }
+    case 1:
+        switch (tr_rng_next_max(&sim->main_rand, 4, 46482u)) {
+        case 0: return 8;
+        case 1: return 166;
+        case 2: return 965;
+        default: return 58;
+        }
+    case 2:
+        return ores[tr_rng_next_max(&sim->main_rand, 8, 46493u)];
+    default:
+        switch (tr_rng_next_max(&sim->main_rand, 3, 46500u)) {
+        case 0: return 71;
+        case 1: return 72;
+        default: return 73;
+        }
+    }
+}
+
 TG_HD static int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
 {
     int flag;
@@ -766,10 +812,12 @@ TG_HD static int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
                 npc->ai[1] = 75.0f;
                 npc->net_update = 1;
             } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
-                return TG_UNPORTED(sim, 45859); /* GenerateItemInsideBody */
+                npc->ai[1] = (float)tg_slime_item_inside(sim, npc->ai[0] == -999.0f);
+                npc->net_update = 1;
             }
         } else if (tr_rng_next_max(&sim->main_rand, 20, 45858u) == 0) {
-            return TG_UNPORTED(sim, 45859); /* GenerateItemInsideBody */
+            npc->ai[1] = (float)tg_slime_item_inside(sim, npc->ai[0] == -999.0f);
+            npc->net_update = 1;
         }
     }
 

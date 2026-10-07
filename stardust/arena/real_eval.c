@@ -8,8 +8,10 @@
  *             [--precision bf16|fp32] [--align 8|4] [--input CHECKPOINT]
  *             [--dump-obs PATH]
  *
- * The world checkpoint is loaded once with tick_env's identity and the RL
- * options --locomotion 1 --tile-updates 0 --arena 1. K worker processes
+ * The world checkpoint (TE_DEFAULT_SCENARIO unless --input) is loaded once
+ * with tick_env's identity and the RL options --tile-updates 0 --arena 1
+ * and tick_env's default --player-full 1 (--player-full 0: the old e0
+ * abort tick plus --locomotion 1). K worker processes
  * (at most 32) each run episodes e = w, w + K, ...: every episode is a fork
  * of the pristine state, main_rand seeded with seed0 + e like tick_env, then
  * up to S steps of observe -> policy -> make_action (item 0) -> frame_skip
@@ -81,7 +83,7 @@ static int usage(void)
     fprintf(stderr,
             "usage: real_eval (--weights PATH | --random 1) [--hidden H --layers L] "
             "[--ini PATH] [--episodes N] [--workers K<=32] [--steps S] [--seed0 S] "
-            "[--greedy 0|1] [--frames DIR] [--fence N] [--json OUT] [--precision bf16|fp32] "
+            "[--greedy 0|1] [--frames DIR] [--fence N] [--battle 0|1] [--player-full 0|1] [--json OUT] [--precision bf16|fp32] "
             "[--align 8|4] [--input CHECKPOINT] [--dump-obs PATH]\n");
     return 2;
 }
@@ -91,7 +93,7 @@ static int parse(re_cfg *c, int argc, char **argv)
     int i;
     memset(c, 0, sizeof(*c));
     snprintf(c->input, sizeof(c->input), "%s",
-             "/home/infatoshi/dev/luminite/out/cs/tick/tape-e0-v1/scenario");
+             TE_DEFAULT_SCENARIO);
     c->episodes = 64;
     c->workers = 16;
     c->steps = 1000;
@@ -107,6 +109,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--frames")) snprintf(c->frames, sizeof(c->frames), "%s", v);
         else if (!strcmp(k, "--fence")) g_fence = atoi(v);
         else if (!strcmp(k, "--battle")) g_battle = atoi(v);
+        else if (!strcmp(k, "--player-full")) g_player_full = atoi(v);
         else if (!strcmp(k, "--json")) snprintf(c->json, sizeof(c->json), "%s", v);
         else if (!strcmp(k, "--dump-obs")) snprintf(c->dump_obs, sizeof(c->dump_obs), "%s", v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
@@ -198,28 +201,10 @@ static tr_tick_sim_t *load_world(const char *input, tr_tick_checkpoint_t *ck)
         fprintf(stderr, "no local player\n");
         return NULL;
     }
-    pin_identity(sim, ck);
     g_locomotion = 1;
     g_tile_updates = 0;
     g_arena = 1;
-    sim->tile_updates_frozen = 1;
-    {
-        tr_world_t *w = &ck->world;
-        int32_t x;
-        int32_t y;
-        for (x = 0; x < w->width; x++) {
-            for (y = 0; y < w->height; y++) {
-                size_t id = tr_tile_id(w, x, y);
-                uint16_t t = w->tile_type[id];
-                if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_cut[t]) {
-                    w->state[id].bits &= ~TR_STATE_ACTIVE;
-                    w->tile_type[id] = 0;
-                    w->state[id].frame_x = 0;
-                    w->state[id].frame_y = 0;
-                }
-            }
-        }
-    }
+    te_setup(sim, ck);
     return sim;
 }
 
@@ -259,7 +244,6 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         int k;
         int err = 0;
         int dead = 0;
-        tr_tick_action_t act;
         memset(a, 0, sizeof(a));
         if (dump)
             fwrite(obs, sizeof(float), TE_OBS, dump);
@@ -272,31 +256,14 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
         }
         a[4] = 0; /* item fixed to hotbar slot 0 */
         for (k = 0; k < 4; k++) {
-            int rc;
-            make_action(sim, a, &act);
-            rc = tr_tick_apply_action(sim, &act);
-            if (rc == TR_TICK_OK)
-                rc = tr_tick_run_in_world(sim);
-            if (rc == TR_TICK_OK)
-                rl_locomotion(sim);
-            if (rc == TR_TICK_OK) {
-                int32_t q;
-                for (q = 0; q < sim->npc_count && q < TR_TICK_SIM_NPC_CAP; q++)
-                    if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
-                        sim->npcs[q].active = 0;
-            }
-            sim->players[0].is_controlled_by_film = 0;
-            sim->world.ded_serv = 1;
-            sim->world.net_mode = 0;
-            sim->world.game_menu = 0;
-            sim->world.my_player = 0;
+            int rc = te_tick(sim, a);
             r->ticks++;
             if (rc != TR_TICK_OK) {
                 err = rc == TR_TICK_ERR_UNIMPLEMENTED ? 1 : 2;
                 break;
             }
             track_step(sim, &tr, &r->dealt, &r->kills, &r->hits, &r->taken);
-            if (sim->players[0].dead || sim->players[0].stat_life <= 0) {
+            if (te_dead(sim)) {
                 dead = 1;
                 break;
             }
@@ -461,10 +428,11 @@ int main(int argc, char **argv)
             json_str(f, c.random ? "" : c.weights);
             fprintf(f, ", \"random\": %d, \"hidden\": %d, \"layers\": %d, \"precision\": \"%s\", "
                     "\"episodes\": %d, \"workers\": %d, \"steps\": %d, \"seed0\": %d, "
-                    "\"greedy\": %d, \"frame_skip\": 4, \"locomotion\": 1, \"tile_updates\": 0, "
-                    "\"arena\": 1, \"fence\": %d, \"battle\": %d, \"input\": ",
+                    "\"greedy\": %d, \"frame_skip\": 4, \"player_full\": %d, \"locomotion\": %d, "
+                    "\"tile_updates\": 0, \"arena\": 1, \"fence\": %d, \"battle\": %d, \"input\": ",
                     c.random, net.hidden, net.layers, c.precision == EN_BF16 ? "bf16" : "fp32",
-                    n, c.workers, c.steps, c.seed0, c.greedy, g_fence, g_battle);
+                    n, c.workers, c.steps, c.seed0, c.greedy, g_player_full, g_player_full ? 0 : 1,
+                    g_fence, g_battle);
             json_str(f, c.input);
             fprintf(f, "},\n  \"summary\": {\"kills_per_1000_mean\": %.6f, "
                     "\"kills_per_1000_std\": %.6f, \"kills_per_1000_pooled\": %.6f, "

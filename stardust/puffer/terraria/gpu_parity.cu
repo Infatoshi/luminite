@@ -89,6 +89,7 @@ int main(int argc, char** argv)
         size_t cells = (size_t)hdr[3] * (size_t)hdr[4];
         off += tg_bind_shared(&init_host.world, buf.data() + off);
         memset(&ck_host, 0, sizeof(ck_host));
+        ck_host.world_owned = 1;
         ck_host.world.width = hdr[3];
         ck_host.world.height = hdr[4];
         ck_host.world.tile_type = (uint16_t*)(buf.data() + off);
@@ -98,6 +99,8 @@ int main(int argc, char** argv)
         ck_host.world.liquid = (tr_liquid_t*)(buf.data() + off);
         off += cells * sizeof(tr_liquid_t);
         ck_host.world.state = (tr_tile_state_t*)(buf.data() + off);
+        off += cells * sizeof(tr_tile_state_t);
+        tg_blob_item_section(hdr[1], buf.data(), buf.data(), off, &ck_host);
         init_host.ck = &ck_host;
     }
     /* Device init from the env loader. */
@@ -185,7 +188,8 @@ int main(int argc, char** argv)
             int eq = 1;
             for (int k = 0; k < TG_OBS; k++)
                 if (memcmp(&ho[k], &gobs[(size_t)i * TG_OBS + k], sizeof(float))) {
-                    if (i < 3)
+                    static int shown;
+                    if (shown++ < 8)
                         printf("env %d obs[%d] host %.9g gpu %.9g\n", i, k, ho[k], (float)gobs[(size_t)i * TG_OBS + k]);
                     eq = 0;
                 }

@@ -792,6 +792,16 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
                         line->interact = 1;
                     else if (strcmp(tok, "grapple") == 0)
                         line->grapple = 1;
+                    else if (strcmp(tok, "quickheal") == 0)
+                        line->quickheal = 1;
+                    else if (strcmp(tok, "quickmana") == 0)
+                        line->quickmana = 1;
+                    else if (strcmp(tok, "quickbuff") == 0)
+                        line->quickbuff = 1;
+                    else if (strcmp(tok, "throw") == 0)
+                        line->throw_key = 1;
+                    else if (strcmp(tok, "mount") == 0)
+                        line->mount = 1;
                     else if (strncmp(tok, "hotbar", 6) == 0) {
                         int slot;
                         if (strcmp(tok, "hotbar10") == 0)
@@ -1509,16 +1519,18 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
 
 static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
 {
-    static const char *const names[8] = {
-        "left", "right", "up", "down", "jump", "use", "interact", "grapple"
+    static const char *const names[13] = {
+        "left", "right", "up", "down", "jump", "use", "interact", "grapple",
+        "quickheal", "quickmana", "quickbuff", "throw", "mount"
     };
-    const uint8_t keys[8] = {
-        a->left, a->right, a->up, a->down, a->jump, a->use, a->interact, a->grapple
+    const uint8_t keys[13] = {
+        a->left, a->right, a->up, a->down, a->jump, a->use, a->interact, a->grapple,
+        a->quickheal, a->quickmana, a->quickbuff, a->throw_key, a->mount
     };
     size_t o = 0;
     int i;
     out[0] = 0;
-    for (i = 0; i < 8; i++) {
+    for (i = 0; i < 13; i++) {
         if (keys[i])
             o += (size_t)snprintf(out + o, cap - o, "%s%s", o ? "+" : "", names[i]);
     }
@@ -1534,7 +1546,10 @@ static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
 {
     return a->left == b->left && a->right == b->right && a->up == b->up && a->down == b->down
         && a->jump == b->jump && a->use == b->use && a->interact == b->interact
-        && a->grapple == b->grapple && a->mouse_left == b->mouse_left
+        && a->grapple == b->grapple && a->quickheal == b->quickheal
+        && a->quickmana == b->quickmana && a->quickbuff == b->quickbuff
+        && a->throw_key == b->throw_key && a->mount == b->mount
+        && a->mouse_left == b->mouse_left
         && a->mouse_right == b->mouse_right && a->mouse_x == b->mouse_x
         && a->mouse_y == b->mouse_y && a->selected_item == b->selected_item
         && memcmp(a->hotbar, b->hotbar, sizeof(a->hotbar)) == 0;
@@ -1716,6 +1731,15 @@ int main(int argc, char **argv)
             if (actions[ai].mouse_x != 0 || actions[ai].mouse_y != 0) {
                 aimed = 1;
                 break;
+            }
+        }
+        /* LuminiteTickTape.cs:96 FilmQuickKeys (both modes). */
+        {
+            int32_t qi;
+            for (qi = 0; qi < run_ticks; qi++) {
+                if (actions[qi].quickheal || actions[qi].quickmana || actions[qi].quickbuff
+                    || actions[qi].mount || actions[qi].throw_key)
+                    sim->film_quick_keys = 1;
             }
         }
         if (cfg.full_update) {

@@ -423,6 +423,22 @@ int main(void)
     for (t = 0; t < 688; t++)
         printf("%s%s%af", t ? "," : "", t % 8 ? "" : "\n    ",
                tr_npc_defaults_index(t) >= 0 ? (double)tr_npc_defaults_knockBackResist(t) : 0.0);
+    printf("\n};\nstatic const int32_t tg_npcdump_lifemax[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%d", t ? "," : "", t % 16 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (int)tr_npc_defaults_lifeMax(t) : 0);
+    printf("\n};\nstatic const int32_t tg_npcdump_width[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%d", t ? "," : "", t % 16 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (int)tr_npc_defaults_width(t) : 0);
+    printf("\n};\nstatic const int32_t tg_npcdump_height[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%d", t ? "," : "", t % 16 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (int)tr_npc_defaults_height(t) : 0);
+    printf("\n};\nstatic const float tg_npcdump_scale[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%af", t ? "," : "", t % 8 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (double)tr_npc_defaults_scale(t) : 0.0);
     printf("\n};\n#ifdef __CUDACC__\n");
     printf("__device__ static const uint8_t tg_npcdump_flags_d[688] = {");
     for (t = 0; t < 688; t++)
@@ -441,6 +457,22 @@ int main(void)
     for (t = 0; t < 688; t++)
         printf("%s%s%af", t ? "," : "", t % 8 ? "" : "\n    ",
                tr_npc_defaults_index(t) >= 0 ? (double)tr_npc_defaults_knockBackResist(t) : 0.0);
+    printf("\n};\n__device__ static const int32_t tg_npcdump_lifemax_d[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%d", t ? "," : "", t % 16 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (int)tr_npc_defaults_lifeMax(t) : 0);
+    printf("\n};\n__device__ static const int32_t tg_npcdump_width_d[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%d", t ? "," : "", t % 16 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (int)tr_npc_defaults_width(t) : 0);
+    printf("\n};\n__device__ static const int32_t tg_npcdump_height_d[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%d", t ? "," : "", t % 16 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (int)tr_npc_defaults_height(t) : 0);
+    printf("\n};\n__device__ static const float tg_npcdump_scale_d[688] = {");
+    for (t = 0; t < 688; t++)
+        printf("%s%s%af", t ? "," : "", t % 8 ? "" : "\n    ",
+               tr_npc_defaults_index(t) >= 0 ? (double)tr_npc_defaults_scale(t) : 0.0);
     printf("\n};\n#endif\n\n#endif\n");
     return 0;
 }

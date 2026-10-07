@@ -7,6 +7,14 @@ int tg_host_tick(tg_sim_t *sim, const int32_t *act) { return tg_tick(sim, act); 
 void tg_host_observe(const tg_sim_t *sim, float *obs, float *info) { tg_observe(sim, obs, info, 0, 0, 0); }
 void tg_host_seed(tg_sim_t *sim, int32_t seed) { tr_rng_stream_seed(&sim->main_rand, seed); }
 int tg_host_obs_dim(void) { return TG_OBS; }
+/* Draw-site trace: on resets and starts it, get copies up to cap sites. */
+void tg_host_trace(int on) { g_tg_rng_trace.on = on; g_tg_rng_trace.n = 0; }
+int tg_host_trace_get(uint32_t *buf, int cap)
+{
+    int n = g_tg_rng_trace.n < cap ? g_tg_rng_trace.n : cap;
+    memcpy(buf, g_tg_rng_trace.site, (size_t)n * sizeof(uint32_t));
+    return n;
+}
 }
 
 /* One phase of the arena tick, for the parity harness phase mode. Ids
@@ -24,8 +32,13 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
         return TG_OK;
     }
     case 1: return tg_phase_player(sim);
-    case 2: return tg_phase_after_player(sim);
-    case 3: return tg_phase_spawn(sim);
+    case 2: return sim->player_update_full ? tg_phase_full_tail(sim) : tg_phase_after_player(sim);
+    case 3: {
+        int rc = tg_phase_spawn(sim);
+        if (rc == TG_OK)
+            tg_despawn_critters(sim);
+        return rc;
+    }
     case 4: return tg_phase_before_npcs(sim);
     case 5: return tg_phase_npc(sim, slot);
     case 6: return tg_phase_projectile(sim, slot);
@@ -37,7 +50,7 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     case 12: {
         tg_player_t *p = &sim->players[0];
         int rc;
-        if (!p->active)
+        if (!p->active || sim->player_update_full)
             return TG_OK;
         if (p->control_use_item || p->item_animation > 0 || sim->world.mouse_x != 0
             || sim->world.mouse_y != 0) {
@@ -49,7 +62,11 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     }
     case 13: {
         int32_t q;
-        tg_locomotion(sim);
+        if (sim->player_update_full)
+            tg_fence(sim);
+        else
+            tg_locomotion(sim);
+        sim->players[0].is_controlled_by_film = 0;
         for (q = 0; q < sim->npc_count; q++)
             if (sim->npcs[q].active && sim->npcs[q].catch_item > 0)
                 sim->npcs[q].active = 0;

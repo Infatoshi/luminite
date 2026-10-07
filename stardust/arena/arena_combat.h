@@ -183,92 +183,56 @@ TG_HD static void tg_item_set_defaults_zero(const tg_sim_t *sim, tg_item_t *it)
     it->shop_custom_price = 0;
 }
 
-/* Banner items of the slime netIDs (Item.BannerToItem of banners 69, 99,
- * 167, 119, 151, 146, 90, 155, 159, 183, 131): NPC loot drops one every
- * KillsToBanner kills. */
-TG_HD static inline int tg_c_is_slime_banner(int32_t type)
+/* Item.SetDefaults rows (tg_item_def_t, arena_state.h) for the types the
+ * arena can drop: Gel, the slime banners, coins, hearts and stars, and the
+ * items a slime can carry (AI_001_Slimes_GenerateItemInsideBody). Built
+ * on the host with the verified tr_item_apply_defaults and the item sets
+ * (parity.c tg_build_item_defs), shipped in the init blob. */
+TG_HD static inline const tg_item_def_t *tg_item_def(const tg_sim_t *sim, int32_t type)
+{
+    int16_t k;
+    if (type <= 0 || type >= TG_ITEM_TYPES || !sim->ck->item_def_index)
+        return NULL;
+    k = sim->ck->item_def_index[type];
+    return k < 0 ? NULL : &sim->ck->item_defs[k];
+}
+
+/* Item types the item slots, NewItem and GrabItems port: the def rows. */
+TG_HD static inline int tg_c_world_item_ported(const tg_sim_t *sim, int32_t type)
+{
+    return tg_item_def(sim, type) != NULL;
+}
+
+/* tr_item_apply_defaults, item_new.c 76: Item.SetDefaults from the dump
+ * rows. Returns 0 when the type has no row (not ported). */
+TG_HD static int tg_item_apply_defaults(const tg_sim_t *sim, tg_item_t *it, int32_t type)
+{
+    const tg_item_def_t *d = tg_item_def(sim, type);
+    if (!d)
+        return 0;
+    *it = d->it;
+    return 1;
+}
+
+/* Item.UpdateItem_VisualEffects Next(90, 111) light flicker types
+ * (item_update.c visual_light_site); 0 for the others. */
+TG_HD static inline uint32_t tg_c_visual_light_site(int32_t type)
 {
     switch (type) {
-    case 1683: case 2908: case 2976: case 2928: case 2960: case 2955:
-    case 2899: case 2964: case 2968: case 2992: case 2940:
-        return 1;
-    default:
-        return 0;
+    case 5043: return 50052u;
+    case 3191: return 50057u;
+    case 520: case 3454: return 50062u;
+    case 521: case 3455: return 50067u;
+    case 547: case 3453: return 50072u;
+    case 548: return 50077u;
+    case 575: return 50082u;
+    case 549: return 50087u;
+    case 58: case 1734: case 1867: return 50092u;
+    case 184: case 1735: case 1868: case 4143: return 50097u;
+    case 522: return 50102u;
+    case 1332: return 50107u;
+    default: return 0u;
     }
-}
-
-/* Item types the item slots and GrabItems port: Gel and slime banners. */
-TG_HD static inline int tg_c_world_item_ported(int32_t type)
-{
-    return type == TG_ITEM_GEL || tg_c_is_slime_banner(type);
-}
-
-/* tr_item_apply_defaults, item_new.c 76: Item.SetDefaults from the dump.
- * Gel (23) and the slime banners are reachable in the arena; values are
- * the generated item_defaults rows (the banners differ only in type,
- * netID and placeStyle). Returns 0 when the type is not ported. */
-TG_HD static int tg_item_apply_defaults(tg_item_t *it, int32_t type)
-{
-    if (tg_c_is_slime_banner(type)) {
-        memset(it, 0, sizeof(*it));
-        it->active = 1;
-        it->direction = 1;
-        it->height = 24;
-        it->width = 10;
-        it->auto_reuse = 1;
-        it->consumable = 1;
-        it->create_tile = 91;
-        it->create_wall = -1;
-        it->damage = -1;
-        it->hair_dye = -1;
-        it->max_stack = 9999;
-        it->mount_type = -1;
-        it->net_id = type;
-        it->own_ignore = -1;
-        it->player_index_the_item_is_reserved_for = 255;
-        it->rare = 1;
-        it->scale = 1.0f;
-        it->stack = 1;
-        it->tile_wand = -1;
-        it->type = type;
-        it->use_animation = 14;
-        it->use_style = 1;
-        it->use_time = 10;
-        it->value = 1000;
-        return 1;
-    }
-    if (type != TG_ITEM_GEL)
-        return 0;
-    memset(it, 0, sizeof(*it));
-    it->active = 1;
-    it->direction = 1;
-    it->height = 12;
-    it->width = 10;
-    it->alpha = 175;
-    it->ammo = 23;
-    it->color.r = 0;
-    it->color.g = 80;
-    it->color.b = 255;
-    it->color.a = 100;
-    it->consumable = 1;
-    it->create_tile = -1;
-    it->create_wall = -1;
-    it->damage = -1;
-    it->hair_dye = -1;
-    it->material = 1;
-    it->max_stack = 9999;
-    it->mount_type = -1;
-    it->net_id = 23;
-    it->own_ignore = -1;
-    it->player_index_the_item_is_reserved_for = 255;
-    it->scale = 1.0f;
-    it->stack = 1;
-    it->tile_wand = -1;
-    it->type = 23;
-    it->use_animation = 100;
-    it->use_time = 100;
-    it->value = 5;
-    return 1;
 }
 
 /* Item.CanCombineStackInWorld, item_pickup.c 31. */
@@ -288,13 +252,16 @@ TG_HD static int tg_item_can_combine_stack_in_world(const tg_item_t *it)
     return 1;
 }
 
-/* Item.NewItem_Inner, item_new.c 263 / Item.cs 50476-50572. pfix is
- * Item.Prefix (prefix.c 703): Gel cannot take prefixes (ammo != 0,
- * CanHavePrefixes Item.cs 972) and banners drop with pfix 0, so no draw. */
+/* Item.NewItem_Inner, item_new.c 263 / Item.cs 50476-50572, for the
+ * def-table types. Item.Prefix (prefix.c 703) returns before any draw for
+ * pfix 0, for items that cannot take prefixes, and for pfix -1 with
+ * maxStack > 1; the def row records whether a -1 roll could draw, and
+ * that case fails closed. */
 TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t width,
                                   int32_t height, int32_t type, int32_t stack, int32_t pfix,
                                   int32_t *out_slot)
 {
+    const tg_item_def_t *def;
     tg_item_t *it;
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
@@ -305,12 +272,16 @@ TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t w
         return TG_UNPORTED(sim, 50470);
     if (sim->world.item_new_item_disabled)
         return TG_UNPORTED(sim, 50472);
-    if (!tg_c_world_item_ported(type))
+    def = tg_item_def(sim, type);
+    if (!def)
         return TG_UNPORTED(sim, 50470);
-    if (type != TG_ITEM_GEL && pfix != 0)
-        return TG_UNPORTED(sim, 50542);
+    if ((type == 58 || type == 184)
+        && (sim->world.tenth_anniversary_world || sim->world.halloween || sim->world.x_mas))
+        return TG_UNPORTED(sim, 50486);
     if (sim->world.item_cached_item_spawns_by_type[type] != -1)
         return TG_UNPORTED(sim, 50500);
+    if (pfix != 0 && def->prefix_draws)
+        return TG_UNPORTED(sim, 50542);
     /* Item.cs 50525: Main.item[400] = new Item() is the dummy slot. */
     /* PickAnItemSlotToSpawnItemOn Item.cs 50575 (item_new.c 236). */
     for (i = 0; i < TG_ITEM_CAP; i++) {
@@ -323,7 +294,7 @@ TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t w
         return tg_fail(sim, TG_ERR_CAP, 50575);
     sim->world.time_item_slot_cannot_be_reused_for[slot] = 0;
     it = &sim->items[slot];
-    tg_item_apply_defaults(it, type);
+    *it = def->it;
     it->stack = stack;
     it->position.x = (float)(x + width / 2 - it->width / 2);
     it->position.y = (float)(y + height / 2 - it->height / 2);
@@ -336,11 +307,13 @@ TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t w
     it->wet = tr_collision_wet_collision(&ctx, pos, it->width, it->height) ? 1 : 0;
     it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 50549u) * 0.1f;
     it->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -40, -15, 50550u) * 0.1f;
-    /* types 859/4743/520/521 and NebulaPickup are not Gel. */
+    if (type == 859 || type == 4743 || type == 520 || type == 521 || def->nebula)
+        return TG_UNPORTED(sim, 50553);
     it->active = 1;
-    it->time_since_item_spawned = 0; /* OverflowProtectionTimeOffset is 0 */
+    it->time_since_item_spawned = def->spawn_offset;
     sim->world.item_number_of_new_items++;
-    it->new_and_shiny = 1; /* NeverAppearsAsNewInInventory is false */
+    if (def->new_and_shiny)
+        it->new_and_shiny = 1;
     if (sim->world.net_mode == 0)
         it->player_index_the_item_is_reserved_for = sim->world.my_player;
     if (slot + 1 > sim->item_count)
@@ -642,17 +615,56 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
     return TG_OK;
 }
 
-/* NPCLoot_DropMoney, loot.c 1395 / NPC.cs 60712. Coin items are not
- * ported: any coin drop fails closed. */
+/* NPCLoot_DropMoney, loot.c drop_money / NPC.cs 60712-60814. */
+TG_HD static int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t *pl);
+
+/* loot.c drop_item_box: Item.NewItem plus CommonCode.ModifyItemDropFromNPC
+ * (gel takes the slime's color, CommonCode.cs 112). */
+TG_HD static int tg_c_drop_item_box(tg_sim_t *sim, tg_npc_t *npc, int32_t x, int32_t y, int32_t w,
+                                    int32_t h, int32_t type, int32_t stack, int32_t pfix)
+{
+    int32_t slot = -1;
+    int rc = tg_item_new_item(sim, x, y, w, h, type, stack, pfix, &slot);
+    if (rc != TG_OK)
+        return rc;
+    if (type == 23 && npc->type == 1 && npc->net_id != -1 && npc->net_id != -2
+        && npc->net_id != -5 && npc->net_id != -6) {
+        if (slot >= 0 && slot < TG_ITEM_CAP)
+            sim->items[slot].color = npc->color;
+    }
+    return TG_OK;
+}
+
+/* CommonCode.DropItem from the NPC hitbox center, pfix -1, loot.c 339
+ * drop_item_from_npc: npc.Hitbox is the int rectangle, so the center is
+ * (int)X + w / 2f. */
+TG_HD static int tg_c_drop_item_from_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
+{
+    int32_t x = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.x) + (float)npc->width / 2.0f);
+    int32_t y = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.y) + (float)npc->height / 2.0f);
+    return tg_c_drop_item_box(sim, npc, x, y, 0, 0, type, stack, -1);
+}
+
+/* Item.NewItem((int)position.X, (int)position.Y, width, height, type,
+ * stack), pfix 0: loot.c drop_item_npc_rect (money, hearts, stars). */
+TG_HD static int tg_c_drop_item_npc_rect(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
+{
+    return tg_c_drop_item_box(sim, npc, tr_f32_to_i32(npc->position.x),
+                              tr_f32_to_i32(npc->position.y), npc->width, npc->height, type,
+                              stack, 0);
+}
+
+/* NPCLoot_DropMoney, loot.c drop_money / NPC.cs 60712-60814. */
 TG_HD static int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t *pl)
 {
     float num = 0.0f;
     float luck;
     int num2 = 1;
     int i;
+    int rc;
 
     luck = pl->luck;
-    if ((float)tr_rng_next_double(&sim->main_rand, 60716u) < fabsf(luck))
+    if ((float)tr_rng_next_double(&sim->main_rand, 60717u) < fabsf(luck))
         num2 = 2;
     for (i = 0; i < num2; i++) {
         float num3 = npc->value;
@@ -683,29 +695,58 @@ TG_HD static int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t
         }
     }
     num += (float)npc->extra_value;
-    if (tr_f32_to_i32(num) > 0)
-        return TG_UNPORTED(sim, 60750);
-    return TG_OK;
-}
-
-/* CommonCode.DropItem from the NPC hitbox center, loot.c 339 / 316, with
- * ModifyItemDropFromNPC (gel takes the slime's color, CommonCode.cs 112). */
-TG_HD static int tg_c_drop_item_from_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
-{
-    int32_t x;
-    int32_t y;
-    int32_t slot = -1;
-    int rc;
-
-    x = tr_f32_to_i32(npc->position.x + (float)npc->width / 2.0f);
-    y = tr_f32_to_i32(npc->position.y + (float)npc->height / 2.0f);
-    rc = tg_item_new_item(sim, x, y, 0, 0, type, stack, -1, &slot);
-    if (rc != TG_OK)
-        return rc;
-    if (type == 23 && npc->type == 1 && npc->net_id != -1 && npc->net_id != -2
-        && npc->net_id != -5 && npc->net_id != -6) {
-        if (slot >= 0 && slot < TG_ITEM_CAP)
-            sim->items[slot].color = npc->color;
+    while (tr_f32_to_i32(num) > 0) {
+        if (num > 1000000.0f) {
+            int32_t num4 = tr_f32_to_i32(num / 1000000.0f);
+            int32_t num5;
+            if (num4 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60763u) == 0)
+                num4 /= tr_rng_next_max(&sim->main_rand, 3, 60764u) + 1;
+            if (tr_rng_next_max(&sim->main_rand, 5, 60766u) == 0)
+                num4 /= tr_rng_next_max(&sim->main_rand, 3, 60767u) + 1;
+            num5 = num4;
+            while (num5 > 999) {
+                num5 -= 999;
+                rc = tg_c_drop_item_npc_rect(sim, npc, 74, 999);
+                if (rc != TG_OK)
+                    return rc;
+            }
+            num -= (float)(1000000 * num4);
+            rc = tg_c_drop_item_npc_rect(sim, npc, 74, num5);
+            if (rc != TG_OK)
+                return rc;
+        } else if (num > 10000.0f) {
+            int32_t num6 = tr_f32_to_i32(num / 10000.0f);
+            if (num6 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60780u) == 0)
+                num6 /= tr_rng_next_max(&sim->main_rand, 3, 60781u) + 1;
+            if (tr_rng_next_max(&sim->main_rand, 5, 60783u) == 0)
+                num6 /= tr_rng_next_max(&sim->main_rand, 3, 60784u) + 1;
+            num -= (float)(10000 * num6);
+            rc = tg_c_drop_item_npc_rect(sim, npc, 73, num6);
+            if (rc != TG_OK)
+                return rc;
+        } else if (num > 100.0f) {
+            int32_t num7 = tr_f32_to_i32(num / 100.0f);
+            if (num7 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60791u) == 0)
+                num7 /= tr_rng_next_max(&sim->main_rand, 3, 60791u) + 1;
+            if (tr_rng_next_max(&sim->main_rand, 5, 60794u) == 0)
+                num7 /= tr_rng_next_max(&sim->main_rand, 3, 60795u) + 1;
+            num -= (float)(100 * num7);
+            rc = tg_c_drop_item_npc_rect(sim, npc, 72, num7);
+            if (rc != TG_OK)
+                return rc;
+        } else {
+            int32_t num8 = tr_f32_to_i32(num);
+            if (num8 > 50 && tr_rng_next_max(&sim->main_rand, 5, 60802u) == 0)
+                num8 /= tr_rng_next_max(&sim->main_rand, 3, 60803u) + 1;
+            if (tr_rng_next_max(&sim->main_rand, 5, 60806u) == 0)
+                num8 /= tr_rng_next_max(&sim->main_rand, 4, 60807u) + 1;
+            if (num8 < 1)
+                num8 = 1;
+            num -= (float)num8;
+            rc = tg_c_drop_item_npc_rect(sim, npc, 71, num8);
+            if (rc != TG_OK)
+                return rc;
+        }
     }
     return TG_OK;
 }
@@ -833,9 +874,31 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
     /* MechBossSpawnersDropRule.CanDrop needs value > 0 and hardMode. */
     if (npc->value > 0.0f && sim->world.hard_mode)
         return TG_UNPORTED(sim, 16);
-    /* SlimeBodyItemDropRule.CanDrop: type 1 carrying ai[1]. */
-    if (npc->type == 1 && npc->ai[1] > 0.0f)
-        return TG_UNPORTED(sim, 15);
+    /* SlimeBodyItemDropRule, loot.c 992 / SlimeBodyItemDropRule.cs 15-30:
+     * a type-1 slime carrying an item (ai[1]) drops it, pfix -1. */
+    if (npc->type == 1 && npc->ai[1] > 0.0f && npc->ai[1] < (float)TG_ITEM_TYPES) {
+        int32_t item_id = (int32_t)npc->ai[1];
+        int32_t amin = 1;
+        int32_t amax = 1;
+        int32_t stack;
+        switch (item_id) {
+        case 8: amin = 5; amax = 10; break;
+        case 166: amin = 2; amax = 6; break;
+        case 965: amin = 20; amax = 45; break;
+        case 71: amin = 50; amax = 99; break;
+        case 72: amin = 20; amax = 99; break;
+        case 73: amin = 1; amax = 2; break;
+        case 4343: case 4344: amin = 2; amax = 5; break;
+        /* ItemID.Sets.OreDropsFromSlime (ItemID.TML.cs 199): 3-13. */
+        case 12: case 699: case 11: case 700: case 14: case 701: case 13: case 702:
+            amin = 3; amax = 13; break;
+        default: break;
+        }
+        stack = tr_rng_next_range(&sim->main_rand, amin, amax + 1, 27u);
+        rc = tg_c_drop_item_from_npc(sim, npc, item_id, stack);
+        if (rc != TG_OK)
+            return rc;
+    }
     /* Rules 23-41 (Halloween weapons, biome keys, goodie bag, present,
      * living flames, souls, pirate map, yoyos): every condition needs
      * hardMode, halloween, xMas or downedBoss3 (Conditions.cs; souls also
@@ -875,15 +938,20 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
      * NeverDropsResourcePickups[1] is false. */
     roll = tg_c_roll_luck(sim, pl, 6, 60701u);
     if (roll == 0 && npc->life_max > 1 && npc->damage > 0) {
-        if (tr_rng_next_max(&sim->main_rand, 2, 60702u) == 0 && pl->stat_mana < pl->stat_mana_max2)
-            return TG_UNPORTED(sim, 60703);
-        else if (tr_rng_next_max(&sim->main_rand, 2, 60705u) == 0
-                 && pl->stat_life < pl->stat_life_max2)
-            return TG_UNPORTED(sim, 60706);
+        if (tr_rng_next_max(&sim->main_rand, 2, 60702u) == 0 && pl->stat_mana < pl->stat_mana_max2) {
+            rc = tg_c_drop_item_npc_rect(sim, npc, 184, 1);
+            if (rc != TG_OK)
+                return rc;
+        } else if (tr_rng_next_max(&sim->main_rand, 2, 60705u) == 0
+                   && pl->stat_life < pl->stat_life_max2) {
+            rc = tg_c_drop_item_npc_rect(sim, npc, 58, 1);
+            if (rc != TG_OK)
+                return rc;
+        }
     }
     roll = tg_c_roll_luck(sim, pl, 2, 60708u);
     if (roll == 0 && npc->life_max > 1 && npc->damage > 0 && pl->stat_mana < pl->stat_mana_max2)
-        return TG_UNPORTED(sim, 60709);
+        return tg_c_drop_item_npc_rect(sim, npc, 184, 1);
     return TG_OK;
 }
 
@@ -1077,47 +1145,123 @@ TG_HD static int tg_c_can_hit_with_melee_weapon(const tg_sim_t *sim, const tg_pr
     return tg_collision_can_hit_line(sim, ox, pcy, 0, 0, ncx, ncy + (float)(npc->height / 3), 0, 0);
 }
 
-/* Projectile.Colliding rapier AABB, combat.c 105 / Projectile.cs 12460. */
-TG_HD static int tg_c_colliding_rapier(const tg_projectile_t *proj, const tg_npc_t *npc)
+/* Utils.RotatedBy, center default. Utils.cs 966-974 (combat.c rotate_by). */
+TG_HD static inline void tg_c_rotate_by(float x, float y, float radians, float *ox, float *oy)
 {
-    float cx, cy, x0, y0, x1, y1, dx, dy, num, px, py, dw, dh, scale;
-    float nx, ny, nw, nh;
+    float c = (float)cos((double)radians);
+    float sn = (float)sin((double)radians);
+    *ox = x * c - y * sn;
+    *oy = x * sn + y * c;
+}
 
-    scale = proj->scale;
-    if (scale == 0.0f)
-        scale = 1.0f;
-    cx = proj->position.x + (float)(proj->width / 2);
-    cy = proj->position.y + (float)(proj->height / 2);
-    x0 = cx;
-    y0 = cy;
-    x1 = cx + proj->velocity.x * 6.0f;
-    y1 = cy + proj->velocity.y * 6.0f;
-    num = 10.0f * scale * 0.5f;
-    dx = x1 - x0;
-    dy = y1 - y0;
-    px = x0;
-    py = y0;
-    if (dx > 0.0f) {
-        dw = dx + 10.0f * scale;
+/* Collision.CheckAABBvLineCollision width overload, Collision.cs 224-310
+ * (combat.c aabb_v_line_width). */
+TG_HD static int tg_c_aabb_v_line_width(float ox, float oy, float ow, float oh, float lsx, float lsy,
+                                        float lex, float ley, float line_width)
+{
+    float num = line_width * 0.5f;
+    float px = lsx;
+    float py = lsy;
+    float dw = lex - lsx;
+    float dh = ley - lsy;
+    float ax[4];
+    float ay[4];
+    float vx;
+    float vy;
+    float num2;
+    float num3;
+    float cp;
+    int result;
+    int i;
+
+    if (dw > 0.0f) {
+        dw += line_width;
         px -= num;
     } else {
-        px += dx - num;
-        dw = -dx + 10.0f * scale;
+        px += dw - num;
+        dw = 0.0f - dw + line_width;
     }
-    if (dy > 0.0f) {
-        dh = dy + 10.0f * scale;
+    if (dh > 0.0f) {
+        dh += line_width;
         py -= num;
     } else {
-        py += dy - num;
-        dh = -dy + 10.0f * scale;
+        py += dh - num;
+        dh = 0.0f - dh + line_width;
     }
-    nx = npc->position.x;
-    ny = npc->position.y;
-    nw = (float)npc->width;
-    nh = (float)npc->height;
-    if (nx + nw <= px || nx >= px + dw || ny + nh <= py || ny >= py + dh)
+    if (!(ox < px + dw && oy < py + dh && ox + ow > px && oy + oh > py))
         return 0;
-    return 1;
+    vx = ox - lsx;
+    vy = oy - lsy;
+    num2 = sqrtf((lex - lsx) * (lex - lsx) + (ley - lsy) * (ley - lsy));
+    num3 = (float)atan2((double)(ley - lsy), (double)(lex - lsx));
+    tg_c_rotate_by(vx, vy, 0.0f - num3, &ax[0], &ay[0]);
+    tg_c_rotate_by(vx + ow, vy, 0.0f - num3, &ax[1], &ay[1]);
+    tg_c_rotate_by(vx + ow, vy + oh, 0.0f - num3, &ax[2], &ay[2]);
+    tg_c_rotate_by(vx, vy + oh, 0.0f - num3, &ax[3], &ay[3]);
+    cp = num2;
+    result = 0;
+    for (i = 0; i < 4; i++) {
+        if (fabsf(ay[i]) < num && ax[i] < cp && ax[i] >= 0.0f) {
+            cp = ax[i];
+            result = 1;
+        }
+    }
+    for (i = 0; i < 4; i++) {
+        int j = (i + 1) % 4;
+        float e1x = num2;
+        float e2x = ax[j] - ax[i];
+        float e2y = ay[j] - ay[i];
+        float d;
+        float t;
+        float u;
+        d = e1x * e2y;
+        if (d != 0.0f) {
+            float wx = ax[i];
+            float wy = ay[i] - num;
+            t = (wx * e2y - wy * e2x) / d;
+            if (t >= 0.0f && t <= 1.0f) {
+                u = (wx * 0.0f - wy * e1x) / d;
+                if (u >= 0.0f && u <= 1.0f) {
+                    result = 1;
+                    if (t * e1x < cp)
+                        cp = t * e1x;
+                }
+            }
+            wy = ay[i] - (0.0f - num);
+            t = (wx * e2y - wy * e2x) / d;
+            if (t >= 0.0f && t <= 1.0f) {
+                u = (wx * 0.0f - wy * e1x) / d;
+                if (u >= 0.0f && u <= 1.0f) {
+                    result = 1;
+                    if (t * e1x < cp)
+                        cp = t * e1x;
+                }
+            }
+        }
+    }
+    (void)cp;
+    return result;
+}
+
+/* Projectile.Colliding for shortswords, Projectile.cs 12415-12466
+ * (combat.c 3663): myRect.Intersects(npc.getRect()) first, then
+ * CheckAABBvLineCollision(Center, Center + velocity * 6, 10 * scale)
+ * against the int NPC rectangle. The projectile hitbox is
+ * Damage_GetHitbox, no inflate for 938. */
+TG_HD static int tg_c_colliding_rapier(const tg_projectile_t *proj, const tg_npc_t *npc)
+{
+    int32_t nx = tr_f32_to_i32(npc->position.x);
+    int32_t ny = tr_f32_to_i32(npc->position.y);
+    float cx;
+    float cy;
+    if (tg_c_rect_intersects(tr_f32_to_i32(proj->position.x), tr_f32_to_i32(proj->position.y),
+                             proj->width, proj->height, nx, ny, npc->width, npc->height))
+        return 1;
+    cx = proj->position.x + (float)(proj->width / 2);
+    cy = proj->position.y + (float)(proj->height / 2);
+    return tg_c_aabb_v_line_width((float)nx, (float)ny, (float)npc->width, (float)npc->height, cx,
+                                  cy, cx + proj->velocity.x * 6.0f, cy + proj->velocity.y * 6.0f,
+                                  10.0f * proj->scale);
 }
 
 /* apply_hit, combat.c 2743 / Projectile.cs 10385-11479, for the stab
@@ -2154,8 +2298,10 @@ TG_HD static int tg_c_owner_only_code(tg_sim_t *sim, tg_player_t *p, tg_item_t *
         float vy = p->position.y + (float)p->height * 0.5f;
         float dx = (float)sim->world.mouse_x + sim->world.screen_position.x - vx;
         float dy = (float)sim->world.mouse_y + sim->world.screen_position.y - vy;
-        float dist = (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+        /* num * num + num2 * num2 is a float sum before Math.Sqrt. */
+        float dist = dx * dx + dy * dy;
         float denom = (float)sim->world.screen_height / 1.0f;
+        dist = (float)sqrt((double)dist);
         dist /= denom / 2.0f;
         if (dist > 1.0f)
             dist = 1.0f;
@@ -2391,7 +2537,16 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
         if (item->buff_type > 0 && p->item_time == 0 && p->item_animation > 0)
             return TG_UNPORTED(sim, 36136);
         if (p->who_am_i == sim->world.my_player) {
-            /* lastVisualizedSelectedItem: not kept. tileWand -1. */
+            /* lastVisualizedSelectedItem (item_check.c 2896): Item.IsNotTheSameAs
+             * Item.cs 50709 compares netID, stack and prefix. */
+            {
+                const tg_item_t *lv = &p->last_visualized_selected_item;
+                int not_same = (item->net_id == lv->net_id && item->stack == lv->stack)
+                    ? (item->prefix != lv->prefix) : 1;
+                if ((p->item_time_max != 0 && p->item_time == p->item_time_max)
+                    || (!tg_c_item_is_air(item) && not_same))
+                    p->last_visualized_selected_item = *item;
+            }
             if (item->tile_wand > 0)
                 return TG_UNPORTED(sim, 36127);
             /* ConsumeStack Player.cs 36142: shortsword is not consumable. */
@@ -2637,6 +2792,7 @@ TG_HD static int tg_c_item_move_in_world(tg_sim_t *sim, float gravity, float max
  * 1417 / Item.cs 49300-49473, for Gel. */
 TG_HD static int tg_phase_item(tg_sim_t *sim, int32_t slot)
 {
+    const tg_item_def_t *def;
     tg_item_t *it;
     float gravity;
     float max_fall;
@@ -2654,7 +2810,8 @@ TG_HD static int tg_phase_item(tg_sim_t *sim, int32_t slot)
     }
     if (!it->active)
         return TG_OK;
-    if (!tg_c_world_item_ported(it->type))
+    def = tg_item_def(sim, it->type);
+    if (!def)
         return TG_UNPORTED(sim, 49300);
     if (sim->world.net_mode != 0)
         return TG_UNPORTED(sim, 49332);
@@ -2700,14 +2857,19 @@ TG_HD static int tg_phase_item(tg_sim_t *sim, int32_t slot)
                 it->shimmer_time = 0.0f;
         }
         if (it->shimmer_time == 0.0f) {
-            /* TryCombiningIntoNearbyItems Item.cs 49524: neither Gel nor a
-             * banner is a coin or a NebulaPickup. */
-            if (it->player_index_the_item_is_reserved_for == sim->world.my_player)
+            /* TryCombiningIntoNearbyItems Item.cs 49524: not for coins or
+             * NebulaPickup items. */
+            if (it->player_index_the_item_is_reserved_for == sim->world.my_player
+                && !tg_c_is_coin(it->type) && !def->nebula)
                 tg_c_combine_with_nearby(sim, slot);
         }
         if (it->time_left_in_which_the_item_cannot_be_taken_by_enemies > 0)
             it->time_left_in_which_the_item_cannot_be_taken_by_enemies--;
-        /* MonstersSpecial: types 89 / 3507 only; lunch money: coins only. */
+        /* MonstersSpecial: types 89 / 3507 only (no def rows); lunch
+         * money (GetPickedUpByMonsters_Money) is expert-only. */
+        if (tg_c_expert_mode(sim) && tg_c_is_coin(it->type)
+            && it->time_left_in_which_the_item_cannot_be_taken_by_enemies == 0)
+            return TG_UNPORTED(sim, 49445);
         rc = tg_c_item_move_in_world(sim, gravity, max_fall, &wet_velocity, slot);
         if (rc != TG_OK)
             return rc;
@@ -2717,10 +2879,12 @@ TG_HD static int tg_phase_item(tg_sim_t *sim, int32_t slot)
     } else {
         it->being_grabbed = 0;
     }
-    /* UpdateItem_VisualEffects draws only for listed types.
-     * ItemSpawnDecaySpeed is 1 for Gel and the banners. */
+    /* UpdateItem_VisualEffects: the light-flicker types draw Next(90, 111);
+     * no def-table type takes another drawing branch. */
+    if (tg_c_visual_light_site(it->type) != 0u)
+        (void)tr_rng_next_range(&sim->main_rand, 90, 111, tg_c_visual_light_site(it->type));
     if (it->time_since_item_spawned < 2147483547)
-        it->time_since_item_spawned += 1;
+        it->time_since_item_spawned += def->decay;
     if (it->wet) {
         it->position.x += wet_velocity.x;
         it->position.y += wet_velocity.y;
@@ -2764,14 +2928,44 @@ TG_HD static int tg_c_try_stack(tg_item_t *dest, tg_item_t *src)
     return 1;
 }
 
-/* Player.DoCoins, coins.c 51: only a stack of 100 copper/silver/gold rolls. */
-TG_HD static int tg_c_do_coins(tg_sim_t *sim, const tg_player_t *p, int32_t i)
+/* Player.DoCoins, coins.c 51 / Player.cs 32376: a stack of 100 copper,
+ * silver or gold turns into one coin of the next kind, merged into a
+ * matching stack in slots 0-53 when one has room. */
+TG_HD static int tg_c_do_coins(tg_sim_t *sim, tg_player_t *p, int32_t i)
 {
-    if (p->inventory[i].stack != 100
-        || (p->inventory[i].type != 71 && p->inventory[i].type != 72
-            && p->inventory[i].type != 73))
-        return TG_OK;
-    return TG_UNPORTED(sim, 32376);
+    int32_t j;
+    for (;;) {
+        if (p->inventory[i].stack != 100
+            || (p->inventory[i].type != 71 && p->inventory[i].type != 72
+                && p->inventory[i].type != 73))
+            return TG_OK;
+        if (!tg_item_apply_defaults(sim, &p->inventory[i], p->inventory[i].type + 1))
+            return TG_UNPORTED(sim, 32378);
+        /* Item.SetDefaults netMode 0 (coins.c item_setdefaults_netmode). */
+        p->inventory[i].player_index_the_item_is_reserved_for = sim->world.my_player;
+        for (j = 0; j < 54; j++) {
+            if (tg_c_item_same(&p->inventory[j], &p->inventory[i]) && j != i
+                && p->inventory[j].type == p->inventory[i].type
+                && p->inventory[j].stack < p->inventory[j].max_stack)
+                break;
+        }
+        if (j == 54)
+            return TG_OK;
+        p->inventory[j].stack++;
+        tg_item_set_defaults_zero(sim, &p->inventory[i]);
+        p->inventory[i].player_index_the_item_is_reserved_for = sim->world.my_player;
+        p->inventory[i].active = 0;
+        /* Item.TurnToAir Item.cs 50735, fullReset false. */
+        p->inventory[i].type = 0;
+        p->inventory[i].stack = 0;
+        p->inventory[i].prefix = 0;
+        p->inventory[i].net_id = 0;
+        p->inventory[i].dye = 0;
+        p->inventory[i].shoot = 0;
+        p->inventory[i].mount_type = -1;
+        p->inventory[i].active = 0;
+        i = j;
+    }
 }
 
 TG_HD static inline int tg_c_can_slot_accept(const tg_item_t *slot, const tg_item_t *item)
@@ -2814,22 +3008,70 @@ TG_HD static int tg_c_fill_empty(tg_sim_t *sim, tg_player_t *p, tg_item_t *it, i
     return 1;
 }
 
+/* CombatText.NewText, item_pickup.c 217 / CombatText.cs 42-68: two Next
+ * draws on netMode 0; the text is presentation. */
+TG_HD static void tg_c_combat_text(tg_sim_t *sim, const tg_player_t *p)
+{
+    int32_t xmin, xmax, ymin, ymax;
+    if (sim->world.net_mode == 2)
+        return;
+    xmin = -(int32_t)((double)p->width * 0.5);
+    xmax = (int32_t)((double)p->width * 0.5) + 1;
+    ymin = -(int32_t)((double)p->height * 0.5);
+    ymax = (int32_t)((double)p->height * 0.5) + 1;
+    (void)tr_rng_next_range(&sim->main_rand, xmin, xmax, 67u);
+    (void)tr_rng_next_range(&sim->main_rand, ymin, ymax, 68u);
+}
+
 /* Player.PickupItem / GetItem (PickupItemFromWorld), item_pickup.c 664 /
- * 553, Player.cs 28833 / 32475, for Gel and the slime banners. Hearts,
- * stars and nebula pickups are other types. Recipe.FindRecipes after a
- * fill writes only the UI recipe list. */
+ * 553, Player.cs 28833 / 32475, for the def-table types: hearts heal 20
+ * and stars give 100 mana (HealEffect / ManaEffect combat text), coins
+ * fill the coin slots 50-53 first, everything else stacks or takes an
+ * empty slot. Recipe.FindRecipes after a fill writes only the UI recipe
+ * list. */
 TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
 {
+    const tg_item_def_t *def = tg_item_def(sim, it->type);
     int32_t i;
+    int32_t num = 50;
+    int32_t num2 = 0;
+    int is_coin;
     int rc;
 
-    if (!tg_c_world_item_ported(it->type))
+    if (!def)
         return TG_UNPORTED(sim, 28833);
+    if (def->nebula)
+        return TG_UNPORTED(sim, 28836);
+    if (it->type == 58 || it->type == 1734 || it->type == 1867) {
+        /* Player.Heal Player.cs 28887 then HealEffect 3173. */
+        p->stat_life += 20;
+        if (sim->world.my_player == p->who_am_i)
+            tg_c_combat_text(sim, p);
+        if (p->stat_life > p->stat_life_max2)
+            p->stat_life = p->stat_life_max2;
+        tg_item_construct_new(it);
+        return TG_OK;
+    }
+    if (it->type == 184 || it->type == 1735 || it->type == 1868) {
+        p->stat_mana += 100;
+        if (sim->world.my_player == p->who_am_i)
+            tg_c_combat_text(sim, p);
+        if (p->stat_mana > p->stat_mana_max2)
+            p->stat_mana = p->stat_mana_max2;
+        tg_item_construct_new(it);
+        return TG_OK;
+    }
+    if (it->type == 4143)
+        return TG_UNPORTED(sim, 28905);
     if (it->no_grab_delay > 0)
         return TG_OK;
     if (it->unique_stack)
         return TG_UNPORTED(sim, 32480);
-    /* Not a coin: num 50, num2 0. */
+    is_coin = tg_c_is_coin(it->type);
+    if (is_coin) {
+        num2 = -4;
+        num = 54;
+    }
     if (tg_c_fits_ammo_slot(it)) {
         int emptied = 0;
         /* GetItem_FillIntoOccupiedSlot_Ammo Player.cs 32393. */
@@ -2862,13 +3104,14 @@ TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
             return TG_OK;
         }
     }
-    for (i = 0; i < 50; i++) {
-        tg_item_t *d = &p->inventory[i];
+    for (i = num2; i < 50; i++) {
+        int32_t k = i < 0 ? 54 + i : i;
+        tg_item_t *d = &p->inventory[k];
         if (!(d->type > 0 && d->stack < d->max_stack && tg_c_item_same(it, d)))
             continue;
         if (!tg_c_try_stack(d, it))
             continue;
-        rc = tg_c_do_coins(sim, p, i);
+        rc = tg_c_do_coins(sim, p, k);
         if (rc != TG_OK)
             return rc;
         if (it->stack <= 0) {
@@ -2876,7 +3119,7 @@ TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
             return TG_OK;
         }
     }
-    if (it->use_style != 0) {
+    if (!is_coin && it->use_style != 0) {
         for (i = 0; i < 10; i++) {
             if (tg_c_fill_empty(sim, p, it, i, &rc)) {
                 if (rc != TG_OK)
@@ -2887,7 +3130,7 @@ TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
         }
     }
     if (it->favorited) {
-        for (i = 0; i < 50; i++) {
+        for (i = 0; i < num; i++) {
             if (tg_c_fill_empty(sim, p, it, i, &rc)) {
                 if (rc != TG_OK)
                     return rc;
@@ -2896,7 +3139,7 @@ TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
             }
         }
     } else {
-        for (i = 49; i >= 0; i--) {
+        for (i = num - 1; i >= 0; i--) {
             if (tg_c_fill_empty(sim, p, it, i, &rc)) {
                 if (rc != TG_OK)
                     return rc;
@@ -2914,13 +3157,21 @@ TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
 TG_HD static int tg_c_item_space(tg_sim_t *sim, const tg_player_t *p, const tg_item_t *item,
                                  int *can_take)
 {
+    const tg_item_def_t *def = tg_item_def(sim, item->type);
     int32_t i;
+    int32_t num = 50;
     int take = 0;
 
     *can_take = 0;
+    if (def && def->is_pickup) {
+        *can_take = 1;
+        return TG_OK;
+    }
     if (item->unique_stack)
         return TG_UNPORTED(sim, 32302);
-    for (i = 0; i < 50; i++) {
+    if (tg_c_is_coin(item->type))
+        num = 54;
+    for (i = 0; i < num; i++) {
         if (tg_c_can_slot_accept(&p->inventory[i], item)) {
             take = 1;
             break;
@@ -2953,6 +3204,21 @@ TG_HD static int tg_c_item_space(tg_sim_t *sim, const tg_player_t *p, const tg_i
     return TG_OK;
 }
 
+/* Player.cs 28821 (item_pickup.c pull_item_pickup): magnet pull. */
+TG_HD static void tg_c_pull_item_pickup(const tg_player_t *p, tg_item_t *it, float speed, int acc)
+{
+    float vx = it->position.x + (float)(it->width / 2);
+    float vy = it->position.y + (float)(it->height / 2);
+    float num = (p->position.x + (float)(p->width / 2)) - vx;
+    float num2 = (p->position.y + (float)(p->height / 2)) - vy;
+    float num3 = sqrtf(num * num + num2 * num2);
+    num3 = speed / num3;
+    num *= num3;
+    num2 *= num3;
+    it->velocity.x = (it->velocity.x * (float)(acc - 1) + num) / (float)acc;
+    it->velocity.y = (it->velocity.y * (float)(acc - 1) + num2) / (float)acc;
+}
+
 /* tr_tick_player_grab_items, item_pickup.c 787 / Player.GrabItems
  * Player.cs 28725. */
 TG_HD static int tg_grab_items(tg_sim_t *sim, int32_t slot)
@@ -2978,12 +3244,18 @@ TG_HD static int tg_grab_items(tg_sim_t *sim, int32_t slot)
          * IgnoresEncumberingStone items (not Gel). */
         if (p->prevent_all_item_pickups)
             continue;
-        if (!tg_c_world_item_ported(item->type))
+        if (!tg_c_world_item_ported(sim, item->type))
             return TG_UNPORTED(sim, 28740);
         if (item->shimmered)
             return TG_UNPORTED(sim, 28745);
-        /* GetItemGrabRange, player_helper.c 66: 42, +150 treasure magnet. */
+        /* GetItemGrabRange, player_helper.c 66. */
         grab_range = 42;
+        if (p->gold_ring && tg_c_is_coin(item->type))
+            grab_range += 350;
+        if (p->mana_magnet && (item->type == 184 || item->type == 1735 || item->type == 1868))
+            grab_range += 300;
+        if (p->life_magnet && (item->type == 58 || item->type == 1734 || item->type == 1867))
+            grab_range += 250;
         if (p->treasure_magnet)
             grab_range += 150;
         if (tg_c_rect_intersects((int32_t)p->position.x, (int32_t)p->position.y, p->width,
@@ -3012,7 +3284,18 @@ TG_HD static int tg_grab_items(tg_sim_t *sim, int32_t slot)
         item->being_grabbed = 1;
         if (p->difficulty == 3)
             return TG_UNPORTED(sim, 28759);
-        /* Magnets / nebula / void vault / gold ring arms are for other types. */
+        if (p->mana_magnet && (item->type == 184 || item->type == 1735 || item->type == 1868)) {
+            tg_c_pull_item_pickup(p, item, 12.0f, 5);
+            continue;
+        }
+        if (p->life_magnet && (item->type == 58 || item->type == 1734 || item->type == 1867)) {
+            tg_c_pull_item_pickup(p, item, 15.0f, 5);
+            continue;
+        }
+        if (p->gold_ring && tg_c_is_coin(item->type)) {
+            tg_c_pull_item_pickup(p, item, 12.0f, 5);
+            continue;
+        }
         {
             float grab = sim->world.player_item_grab_speed;
             float grab_max = sim->world.player_item_grab_speed_max;
