@@ -26,6 +26,8 @@ int tr_npc_dust_new(tr_tick_sim_t *sim, float x, float y, int32_t width,
                     uint8_t ca, float scale, int32_t *out_slot);
 int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
                                float my);
+int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay);
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v);
 

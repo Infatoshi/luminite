@@ -3816,6 +3816,23 @@ int tr_npc_dust_scale_velocity(tr_tick_sim_t *sim, int32_t slot, float mx,
     return TR_TICK_OK;
 }
 
+int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "velocity");
+    if (!v || v->kind != TR_CK_KIND_VEC2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "Main.dust velocity Dust.cs 165");
+    v->u.vec2.x += ax;
+    v->u.vec2.y += ay;
+    return TR_TICK_OK;
+}
+
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v)
 {

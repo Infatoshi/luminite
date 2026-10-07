@@ -10,6 +10,8 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
+#include "terraria/tick_worldgen.h"
+#include "terraria/world/door.h"
 
 #include <math.h>
 #include <string.h>
@@ -589,6 +591,81 @@ static int expert_mode(const tr_tick_sim_t *sim)
     return 0;
 }
 
+static int bash_door(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t tx,
+                     int32_t ty, int32_t num56)
+{
+    /* Fighter at a closed door or tall gate. NPC.cs 45565-45631. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t type = npc->type;
+    int flag23;
+    int flag24 = 0;
+    int flag25 = 0;
+    int32_t num196 = 5;
+    int rc;
+
+    npc->ai[2] += 1.0f;
+    npc->ai[3] = 0.0f;
+    if (npc->ai[2] < 60.0f)
+        return TR_TICK_OK;
+    flag23 = type == 3 || type == 430 || type == 590 || type == 331
+        || type == 332 || type == 132 || type == 161 || type == 186
+        || type == 187 || type == 188 || type == 189 || type == 200
+        || type == 223 || type == 320 || type == 321 || type == 319
+        || type == 21 || type == 324 || type == 323 || type == 322
+        || type == 44 || type == 196 || type == 167 || type == 77
+        || type == 197 || type == 202 || type == 203 || type == 449
+        || type == 450 || type == 451 || type == 452 || type == 481
+        || type == 201 || type == 635;
+    {
+        const tr_tick_player_t *pl = player_at(sim, npc->target);
+
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented door target NPC.cs 45570");
+        if (zone_graveyard(pl)
+            && tr_rng_next_max(&sim->main_rand, 60, 45570u) == 0)
+            flag24 = 1;
+    }
+    if ((!sim->world.blood_moon || sim->world.get_good_world) && !flag24 && flag23)
+        npc->ai[1] = 0.0f;
+    npc->velocity.x = 0.5f * (float)(-npc->direction);
+    if (tile_type_at(w, tx, ty) == 388)
+        num196 = 2;
+    npc->ai[1] += (float)num196;
+    if (type == 27)
+        npc->ai[1] += 1.0f;
+    if (type == 31 || type == 294 || type == 295 || type == 296)
+        npc->ai[1] += 6.0f;
+    npc->ai[2] = 0.0f;
+    if (npc->ai[1] >= 10.0f) {
+        flag25 = 1;
+        npc->ai[1] = 10.0f;
+    }
+    if (type == 460)
+        flag25 = 1;
+    rc = tr_tick_kill_tile_fail(sim, tx, ty);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!flag25 || sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    if (type == 26)
+        return tr_tick_kill_tile(sim, tx, ty);
+    if (closed_door(w, tx, ty)) {
+        int opened = 0;
+
+        rc = tr_world_open_door(sim, tx, ty, npc->direction, &opened);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!opened) {
+            npc->ai[3] = (float)num56;
+            npc->net_update = 1;
+        }
+    }
+    if (tile_type_at(w, tx, ty) == 388)
+        return fail_line(sim, 45616);
+    return TR_TICK_OK;
+}
+
 static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
                          int flag5, int flag6, int flag8, int32_t num56)
 {
@@ -755,8 +832,14 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
     if (tile_nactive(w, num194, num195 - 1)
         && (closed_door(w, num194, num195 - 1)
             || tile_type_at(w, num194, num195 - 1) == 388)
-        && flag8)
-        return fail_line(sim, 45565);
+        && flag8) {
+        int rc;
+
+        rc = bash_door(sim, npc, num194, num195 - 1, num56);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto door_done;
+    }
 
     num197 = npc->sprite_direction;
     if (type == 425)
@@ -816,6 +899,7 @@ static int jump_and_step(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int flag,
         }
     }
 
+door_done:
     if ((type == 31 || type == 294 || type == 295 || type == 296 || type == 47
          || type == 77 || type == 104 || type == 168 || type == 196
          || type == 385 || type == 389 || type == 464 || type == 470

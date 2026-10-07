@@ -196,23 +196,37 @@ static int dust_mutate(tr_ck_value_t *slot, float vx_scale, float vy_scale,
     return TR_TICK_OK;
 }
 
-static int dust_loop50(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+static int dust_loop50(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                       uint32_t scale_site)
 {
     int i;
     int rc;
     int32_t idx;
     tr_ck_value_t *slot;
 
-    /* Teleport dust. NPC.cs 13815-13865 and 13876-13926. Scale/type args
-     * are unused when NewDust is culled. */
+    /* Teleport dust. NPC.cs 13815-13865 and 13876-13926. Types 29/45 draw
+     * the scale Next(1, 3) before NewDust, then set noGravity only when the
+     * returned dust's scale is above 1; the other args are unused when
+     * NewDust is culled. */
     for (i = 0; i < 50; i++) {
+        int caster = npc->type == 29 || npc->type == 45;
+
+        if (caster)
+            (void)tr_rng_next_range(&sim->main_rand, 1, 3, scale_site);
         rc = dust_new_culled(sim, npc->position.x, npc->position.y, &idx);
         if (rc != TR_TICK_OK)
             return rc;
         rc = dust_slot_6000(sim, &slot);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = dust_mutate(slot, 3.0f, 3.0f, 1, 0.0f);
+        if (caster) {
+            tr_ck_value_t *sc = slot ? ck_obj_field(slot, "scale") : NULL;
+            int big = sc && sc->kind == TR_CK_KIND_F32 && sc->u.f32 > 1.0f;
+
+            rc = dust_mutate(slot, 3.0f, 3.0f, big, 0.0f);
+        } else {
+            rc = dust_mutate(slot, 3.0f, 3.0f, 1, 0.0f);
+        }
         if (rc != TR_TICK_OK)
             return rc;
         (void)idx;
@@ -397,14 +411,11 @@ static int do_cast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 14095);
     if (sim->world.net_mode == 1)
         return TR_TICK_OK;
-    if (npc->type == 29)
-        return fail_line(sim, 14086);
-    if (npc->type == 45)
-        return fail_line(sim, 14089);
-    if (npc->type == 32) {
+    if (npc->type == 29 || npc->type == 45 || npc->type == 32) {
         nx = tr_f32_to_i32(npc->position.x) + npc->width / 2;
         ny = tr_f32_to_i32(npc->position.y) - 8;
-        spawn_type = 33;
+        /* NPC.cs 14086-14092: Chaos Ball 30, Shadowflame 665, Water Sphere 33. */
+        spawn_type = npc->type == 29 ? 30 : npc->type == 45 ? 665 : 33;
     } else {
         nx = tr_f32_to_i32(npc->position.x) + npc->width / 2
             + npc->direction * 8;
@@ -426,8 +437,28 @@ static int idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     tr_ck_value_t *slot;
 
     /* NPC.cs 14119-14185. Sound and lighting are presentation. */
-    if (npc->type == 29 || npc->type == 45)
-        return fail_line(sim, 14119);
+    if (npc->type == 29 || npc->type == 45) {
+        /* NPC.cs 14119-14125. */
+        if (tr_rng_next_max(&sim->main_rand, 5, 14120u) == 0) {
+            tr_ck_value_t *vel;
+
+            rc = dust_new_culled(sim, npc->position.x, npc->position.y + 2.0f,
+                                 &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_slot_6000(sim, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = dust_mutate(slot, 0.5f, 1.0f, 1, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            vel = slot ? ck_obj_field(slot, "velocity") : NULL;
+            if (vel && vel->kind == TR_CK_KIND_VEC2)
+                vel->u.vec2.y = -2.0f;
+            (void)idx;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 32) {
         if (tr_rng_next_max(&sim->main_rand, 3, 14128u) != 0) {
             rc = dust_new_culled(sim, npc->position.x, npc->position.y + 2.0f,
@@ -479,7 +510,7 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_008 has no sim");
     type = npc->type;
-    if (type != 24 && type != 32)
+    if (type != 24 && type != 32 && type != 29 && type != 45)
         return fail_line(sim, 13791);
 
     rc = tr_npc_target_closest(sim, npc, 1);
@@ -499,9 +530,7 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->ai[2] != 0.0f && npc->ai[3] != 0.0f) {
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
-        if (type == 29 || type == 45)
-            return fail_line(sim, 13816);
-        rc = dust_loop50(sim, npc);
+        rc = dust_loop50(sim, npc, 13817u);
         if (rc != TR_TICK_OK)
             return rc;
         npc->position.x -= npc->net_offset.x;
@@ -514,7 +543,7 @@ int tr_npc_ai_style_008(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->velocity.y = 0.0f;
         npc->ai[2] = 0.0f;
         npc->ai[3] = 0.0f;
-        rc = dust_loop50(sim, npc);
+        rc = dust_loop50(sim, npc, 13878u);
         if (rc != TR_TICK_OK)
             return rc;
     }
