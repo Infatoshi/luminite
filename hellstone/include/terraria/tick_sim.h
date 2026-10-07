@@ -111,6 +111,11 @@ typedef struct tr_tick_sim {
     /* 1 for player_update = full tapes: Player.Update runs to the end
      * (player_update_full.c), ItemCheck and GrabItems inside it. */
     int player_update_full;
+    /* 1 for the client-faithful full mode (oracle strip 0083): the
+     * LightingEngine ExportMetrics state runs SceneMetrics.ScanAndExportToMain
+     * every 4th tick (LightingEngine.cs:79-87, src/player/biomes.c). Off until
+     * 0083 lands. */
+    int client_scene_scan;
     /* 1 + PlayerDeathReason.ByOther index for the next Player.KillMe, set
      * by a Hurt caller with a known source (0 fell, 2 lava). 0 keeps the
      * original ByOther(8) burned body. Reset after each KillMe. */

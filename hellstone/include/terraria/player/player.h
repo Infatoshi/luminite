@@ -76,6 +76,8 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* LightingEngine ExportMetrics scan (0083 client mode). src/player/biomes.c. */
+int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene);
 int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot);
@@ -102,6 +104,15 @@ float tr_mount_run_speed(const tr_tick_player_t *p, int *ok);
 float tr_mount_dash_speed(const tr_tick_player_t *p);
 float tr_mount_acceleration(const tr_tick_player_t *p);
 int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
+/* Client use style (oracle strip 0083). src/player/use_style.c. */
+int tr_item_get_draw_hitbox(tr_tick_sim_t *sim, int32_t type, int32_t *w, int32_t *h);
+int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                              const tr_tick_item_t *it, int32_t fw, int32_t fh,
+                              float mount_offset);
+int tr_player_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               const tr_tick_item_t *it, int32_t fw, int32_t fh,
+                               float mount_offset);
+float tr_player_adjusted_item_scale(const tr_tick_player_t *p, const tr_tick_item_t *it);
 int tr_mount_can_mount(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                        int32_t type, int *out);
 int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,

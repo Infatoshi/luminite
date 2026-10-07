@@ -589,6 +589,42 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 498: case 499: case 500: case 501: case 502:
+    case 503: case 504: case 505: case 506:
+        /* Salamanders. NPC.cs 53077-53120 (critters lane). */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                if (npc->ai[1] < 12.0f)
+                    npc->frame.y = num * 8;
+                else if (npc->ai[1] < 34.0f)
+                    npc->frame.y = num * 9;
+                else
+                    npc->frame.y = num * 8;
+                npc->frame_counter = 0.0;
+                break;
+            }
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+            if (npc->frame_counter > 4.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 7)
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 10;
+        }
+        break;
     case 480:
         /* VanillaFindFrame Medusa. NPC.cs 56938-56986. */
         if (npc->velocity.y == 0.0f) {
@@ -978,6 +1014,22 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->position.y -= npc->net_offset.y;
             return rc;
         }
+    } else if (type == 42 || (type >= 231 && type <= 235)) {
+        /* Hornets. NPC.cs 56805-56822 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter < 2.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 4.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 6.0)
+            npc->frame.y = num * 2;
+        else if (npc->frame_counter < 8.0)
+            npc->frame.y = num;
+        else
+            npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type != 6 && type != 173 && type != 5) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

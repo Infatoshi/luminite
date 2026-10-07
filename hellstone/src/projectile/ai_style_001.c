@@ -16,7 +16,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 81, 82, 83, 174, 257, 508 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 55, 81, 82, 83, 174, 257, 508, 572 };
 
 int tr_projectile_style1_supported_type(int32_t type)
 {
@@ -72,9 +72,52 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 83 && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39216-39219 (Eyezor / Retinazer laser). */
         proj->ai[1] = 1.0f;
+    } else if (proj->type == 55) {
+        /* Hornet stinger. Projectile.cs 39424-39427. Culled dust. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 18, 0.0f, 0.0f,
+                                 0, 0, 0, 0, 0, 0.9f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39305-39308. Sound is presentation. */
         proj->ai[1] = 1.0f;
+    }
+
+    if (proj->type == 572) {
+        /* Salamander spit. Projectile.cs 40110-40124 (critters lane). Sound
+         * is presentation; two culled dusts, each written on the returned
+         * slot. */
+        int k;
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                     proj->width, proj->height, 40, proj->velocity.x,
+                                     proj->velocity.y, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x, proj->velocity.y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.2f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          (proj->position.x + (float)(proj->width / 2)
+                                           + proj->position.x) / 2.0f,
+                                          (proj->position.y + (float)(proj->height / 2)
+                                           + proj->position.y) / 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
@@ -96,6 +139,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
     }
     if (proj->type == 14 || proj->type == 83 || proj->type == 257)
+    if (proj->type == 14 || proj->type == 55)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
