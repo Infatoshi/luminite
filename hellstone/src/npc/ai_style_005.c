@@ -241,10 +241,6 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num2 = 0.06f;
             num = 5.0f;
         }
-        if (type == 173) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 type 173 NPC.cs 37752");
-        }
     } else if (type == 94) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 94 NPC.cs 37763");
