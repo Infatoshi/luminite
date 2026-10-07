@@ -35,6 +35,13 @@
  * abort, and --locomotion 1 adds the RL movement copy after each tick.
  * An episode ends when the player dies (stat_life 0 or dead).
  *
+ * --client 1 (default, with --player-full 1) runs the tick as the 0083
+ * full tapes record it: a single-player client (Main.dedServ false) with
+ * the client frame (src/tick/client_frame.c, LuminiteClientFrame.cs)
+ * before every world update: camera, lighting phase and SceneMetrics
+ * scan, weather and wind, on-screen dust. --client 0 is the dedicated
+ * server identity of the earlier full tapes.
+ *
  * RL-mode options (all outside the oracle-verified tick, see the comments
  * at each): --locomotion 1 (default, only with --player-full 0) moves the
  * player, which the e0 oracle never does; --tile-updates 0 freezes random
@@ -58,6 +65,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "terraria/client_frame.h"
 #include "terraria/collision_tile.h"
 #include "terraria/tick_driver.h"
 
@@ -110,6 +118,7 @@ static int g_arena = 0;
 static int g_fence = 0;
 static int g_battle = 0;
 static int g_player_full = 1;
+static int g_client = 1;
 static char g_frames[4096];
 static uint8_t *g_base;
 
@@ -155,6 +164,8 @@ static int parse_args(te_cfg *c, int argc, char **argv)
             g_battle = atoi(v);
         else if (strcmp(k, "--player-full") == 0)
             g_player_full = atoi(v);
+        else if (strcmp(k, "--client") == 0)
+            g_client = atoi(v);
         else if (strcmp(k, "--frames") == 0)
             snprintf(g_frames, sizeof(g_frames), "%s", v);
         else {
@@ -167,7 +178,7 @@ static int parse_args(te_cfg *c, int argc, char **argv)
         fprintf(stderr, "usage: tick_env --shm PATH [--envs N] [--frame-skip K] "
                         "[--max-steps S] [--input CHECKPOINT] [--locomotion 0|1] "
                         "[--tile-updates 0|1] [--arena 0|1] [--fence N] [--battle 0|1] "
-                        "[--player-full 0|1] [--frames DIR]\n");
+                        "[--player-full 0|1] [--client 0|1] [--frames DIR]\n");
         return 2;
     }
     return 0;
@@ -564,6 +575,10 @@ static long te_setup(tr_tick_sim_t *sim, tr_tick_checkpoint_t *ck)
             }
         }
     }
+    /* tick_tape: a full tape with a client identity (0083) starts the
+     * client frame after the restore and the pins. */
+    if (g_player_full && g_client && tr_client_frame_start(sim) != TR_TICK_OK)
+        return -1;
     return cleared;
 }
 
@@ -596,9 +611,16 @@ static int te_tick(tr_tick_sim_t *sim, const int32_t *a)
     tr_tick_action_t act;
     int rc;
     make_action(sim, a, &act);
-    rc = tr_tick_apply_action(sim, &act);
+    /* tick_tape's order: the client frame (a no-op unless started), the
+     * tape line, the screen-relative mouse, Main.DoUpdateInWorld. */
+    rc = tr_client_frame_before_tick(sim, 0);
     if (rc == TR_TICK_OK)
+        rc = tr_tick_apply_action(sim, &act);
+    if (rc == TR_TICK_OK) {
+        tr_client_frame_after_action(sim, act.mouse_left || act.use,
+                                     act.mouse_right || act.interact);
         rc = tr_tick_run_in_world(sim);
+    }
     if (rc == TR_TICK_OK) {
         if (!g_player_full) {
             if (g_locomotion)
@@ -614,7 +636,7 @@ static int te_tick(tr_tick_sim_t *sim, const int32_t *a)
                 sim->npcs[q].active = 0;
     }
     sim->players[0].is_controlled_by_film = 0;
-    sim->world.ded_serv = 1;
+    sim->world.ded_serv = sim->client.on ? 0 : 1;
     sim->world.net_mode = 0;
     sim->world.game_menu = 0;
     sim->world.my_player = 0;
@@ -1074,6 +1096,10 @@ int main(int argc, char **argv)
     }
     {
         long cleared = te_setup(sim, &ck);
+        if (cleared < 0) {
+            fprintf(stderr, "setup failed %s\n", sim->err);
+            return 1;
+        }
         if (g_arena)
             fprintf(stderr, "arena: cleared %ld cuttable tiles\n", cleared);
     }

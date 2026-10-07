@@ -27,7 +27,9 @@ sync_lane() {
 	local name=$1
 	local src="$LANES_MAC/$name"
 	[ -d "$src" ] || { echo "no lane $src" >&2; exit 2; }
-	rsync -a --exclude out --exclude .git --exclude '*.o' \
+	# --delete keeps Tetra in step when a tracked file is removed (a stale
+	# source would still be compiled). Tetra's build output lives in out/.
+	rsync -a --delete --exclude out --exclude .git --exclude '*.o' \
 		"$src/hellstone" "$src/scripts" "$src/verify" "tetra:$LANES_TETRA/$name/"
 }
 

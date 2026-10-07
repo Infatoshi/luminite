@@ -520,98 +520,112 @@ TG_HD static int32_t tg_c_roll_luck(tg_sim_t *sim, const tg_player_t *pl, int32_
     return tr_rng_next_max(&sim->main_rand, range, site);
 }
 
-/* Item.NPCtoBanner, loot.c 76. Negative netIDs are complete; positive ids
- * are the table row for the slime (1); others fail closed (-2). */
-TG_HD static int32_t tg_c_npc_to_banner(int32_t npc_id)
+/* Item.NPCtoBanner / BannerToItem (loot.c 76 / 108) and
+ * ItemID.Sets.KillsToBanner are lifted (arena_dev_gen.inc). */
+TG_HD static inline int32_t tg_c_npc_to_banner(int32_t npc_id)
 {
-    switch (npc_id) {
-    case -1: return 99;
-    case -2: return 167;
-    case -3: return 119;
-    case -4: return 151;
-    case -5: return 146;
-    case -6: return 90;
-    case -7: return 155;
-    case -8: return 159;
-    case -9: return 183;
-    case -10: return 131;
-    case 1: return 69; /* k_npc_to_banner[1] */
-    default: break;
-    }
-    if (npc_id < 0 || npc_id >= 688)
-        return 0;
-    return -2;
+    return tr_item_npc_to_banner(npc_id);
 }
 
-/* Item.BannerToItem, loot.c 108. */
-TG_HD static int32_t tg_c_banner_to_item(int32_t banner)
+TG_HD static inline int32_t tg_c_banner_to_item(int32_t banner)
 {
-    if (banner == 289)
-        return 5352;
-    if (banner >= 276)
-        return 4965 + banner - 276;
-    if (banner >= 274)
-        return 4687 + banner - 274;
-    if (banner == 273)
-        return 4602;
-    if (banner >= 267)
-        return 4541 + banner - 267;
-    if (banner >= 257)
-        return 3837 + banner - 257;
-    if (banner >= 252)
-        return 3789 + banner - 252;
-    if (banner == 251)
-        return 3780;
-    if (banner >= 249)
-        return 3593 + banner - 249;
-    if (banner >= 186)
-        return 3390 + banner - 186;
-    if (banner >= 88)
-        return 2897 + banner - 88;
-    return 1615 + banner - 1;
+    return tr_item_banner_to_item(banner);
 }
 
-/* ItemID.Sets.KillsToBanner for the slime banners (generated item_sets);
- * -1 when not ported. */
-TG_HD static int32_t tg_c_kills_to_banner(int32_t item)
+TG_HD static inline int32_t tg_c_kills_to_banner(int32_t item)
 {
-    switch (item) {
-    case 1683: case 2908: case 2976: case 2928: case 2955: case 2899:
-    case 2964: case 2968: case 2992: case 2940:
-        return 50;
-    case 2960:
-        return 25;
-    default:
-        return -1;
-    }
+    return tr_item_sets_kills_to_banner(item);
 }
 
-/* VanillaHitEffect type 1, combat.c 1402 / NPC.cs 68741. Dust.NewDust
- * culls off-screen before any draw (combat.c 594). */
+/* The NPC types the slim's combat path covers: the green slime (1, with
+ * its net ids), the vulture (61) and the umbrella slime (225). Each has no
+ * type arm in StrikeNPC, ApplyInteraction or checkDead, is neither a
+ * critter nor a jellyfish, and counts toward its banner. The flying fish
+ * (224) is not covered by the CPU port either (combat.c
+ * combat_supported_npc). */
+TG_HD static inline int tg_c_combat_npc(int32_t type)
+{
+    return type == 1 || type == 61 || type == 225;
+}
+
+/* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
+ * gore types. The CPU port keeps Main.gore in the checkpoint tree and never
+ * updates it (tick_in_world.c tr_tick_phase_gore), so a gore stays active
+ * once spawned: the slot is the next free one, the two velocity draws
+ * happen while one is free, and a gore spawned outside the world is
+ * deactivated at once. The slim keeps the live count (parity.c checks it
+ * against Main.gore). */
+TG_HD static int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type)
+{
+    int32_t tx;
+    int32_t ty;
+    if (sim->world.net_mode == 2 || sim->world.game_paused || sim->world.world_gen_gen)
+        return TG_OK;
+    if (type <= 0)
+        return TG_OK;
+    /* Vulture 86-88, flying fish 312-313, umbrella slime 314: none has a
+     * NewGore type arm (Gore.cs 1153) or SpecialAI 3. */
+    if (!(type >= 86 && type <= 88) && !(type >= 312 && type <= 314))
+        return TG_UNPORTED(sim, 1153);
+    if (sim->gore_count >= 600)
+        return TG_OK;
+    (void)tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
+    (void)tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
+    /* DeactivateIfOutsideOfWorld Gore.cs 245-258. */
+    tx = tr_f32_to_i32(x) >> 4;
+    ty = tr_f32_to_i32(y) >> 4;
+    if (tx < 0 || ty < 0 || tx >= sim->world.max_tiles_x || ty >= sim->world.max_tiles_y)
+        return TG_OK;
+    sim->gore_count++;
+    return TG_OK;
+}
+
+/* VanillaHitEffect (combat.c hit_effect) for the combat types, with the
+ * dust on the slim pool (arena_dust.h), culled off screen before any draw:
+ * the green slime's splatter (type 1, NPC.cs 68741), the umbrella slime's
+ * (hfx row 225, NPC.cs 68977) and the vulture's blood and gores (hfx row
+ * 61, NPC.cs 70277). Color, alpha and the gore scale are presentation. */
 TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direction, double dmg)
 {
     int32_t i;
-    int32_t n;
-    int quiet;
+    int32_t dust;
+    int rc;
 
-    (void)hit_direction;
     if (!npc->active)
         return TG_OK;
     if (npc->daybreak && npc->life <= 0)
         return TG_UNPORTED(sim, 66142);
-    if (npc->type != 1)
+    if (npc->type == 1 || npc->type == 225)
+        dust = 4;
+    else if (npc->type == 61)
+        dust = 5;
+    else
         return TG_UNPORTED(sim, 66064);
-    quiet = sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2;
     if (npc->life > 0) {
-        n = 0;
-        for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++)
-            n++;
-    } else {
-        n = 50;
+        for (i = 0; (double)i < dmg / (double)npc->life_max * 100.0; i++) {
+            rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, dust,
+                             (float)hit_direction, -1.0f, 1.0f, NULL);
+            if (rc != TG_OK)
+                return rc;
+        }
+        return TG_OK;
     }
-    if (n > 0 && !quiet && tg_c_dust_on_screen(sim, npc->position.x, npc->position.y))
-        return TG_UNPORTED(sim, 68745);
+    for (i = 0; i < 50; i++) {
+        rc = tg_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, dust,
+                         (float)(2 * hit_direction), -2.0f, 1.0f, NULL);
+        if (rc != TG_OK)
+            return rc;
+    }
+    if (npc->type == 225)
+        return tg_gore_new(sim, npc->position.x, npc->position.y, 314);
+    if (npc->type == 61) {
+        rc = tg_gore_new(sim, npc->position.x, npc->position.y, 86);
+        if (rc == TG_OK)
+            rc = tg_gore_new(sim, npc->position.x + 14.0f, npc->position.y, 87);
+        if (rc == TG_OK)
+            rc = tg_gore_new(sim, npc->position.x + 14.0f, npc->position.y, 88);
+        return rc;
+    }
     return TG_OK;
 }
 
@@ -821,8 +835,8 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         /* NPC.ExcludedFromDeathTally NPC.cs 60854 (loot.c 136). */
         if (npc->net_id < 0)
             excluded = npc->net_id == -5 ? 1 : (npc->net_id == -1);
-        else if (npc->net_id == 1)
-            excluded = 0; /* ProjectileNPC / PositiveNPCTypesExcluded[1] false */
+        else if (tg_c_combat_npc(npc->net_id))
+            excluded = 0; /* ProjectileNPC / PositiveNPCTypesExcluded false (parity.c checks) */
         else
             return TG_UNPORTED(sim, 60854);
         if (banner_id > 0 && !excluded) {
@@ -868,7 +882,7 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         int32_t row = npc->net_id;
         if (row < 0 || row >= 688)
             row = npc->type;
-        if (row != 1)
+        if (!tg_c_combat_npc(row))
             return TG_UNPORTED(sim, 60187);
     }
     /* MechBossSpawnersDropRule.CanDrop needs value > 0 and hardMode. */
@@ -907,21 +921,42 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
     if (sim->world.hard_mode || sim->world.halloween || sim->world.x_mas
         || sim->world.npc_downed_boss3)
         return TG_UNPORTED(sim, 442);
-    /* Rule 42 CommonDrop Gel 1-2, CommonDrop.cs 32. */
-    roll = tg_c_roll_luck(sim, pl, 1, 35u);
-    if (roll < 1) {
-        int32_t stack = tr_rng_next_range(&sim->main_rand, 1, 3, 36u);
-        rc = tg_c_drop_item_from_npc(sim, npc, 23, stack);
-        if (rc != TG_OK)
-            return rc;
+    if (npc->type == 1) {
+        /* Rule 42 CommonDrop Gel 1-2, CommonDrop.cs 32. */
+        roll = tg_c_roll_luck(sim, pl, 1, 35u);
+        if (roll < 1) {
+            int32_t stack = tr_rng_next_range(&sim->main_rand, 1, 3, 36u);
+            rc = tg_c_drop_item_from_npc(sim, npc, 23, stack);
+            if (rc != TG_OK)
+                return rc;
+        }
+        /* Rule 43 DropBasedOnExpertMode: Slime Staff 1309, 1/7000 expert,
+         * 1/10000 normal. */
+        roll = tg_c_roll_luck(sim, pl, tg_c_expert_mode(sim) ? 7000 : 10000, 35u);
+        if (roll < 1) {
+            (void)tr_rng_next_range(&sim->main_rand, 1, 2, 36u);
+            return TG_UNPORTED(sim, 1309);
+        }
+    } else if (npc->type == 225) {
+        /* Umbrella slime rules 5610-5611: CommonDrop Umbrella Hat 1243 1/45,
+         * chained TryIfFailedRandomRoll to CommonDrop Gel 2-6. */
+        roll = tg_c_roll_luck(sim, pl, 45, 35u);
+        if (roll < 1) {
+            int32_t stack = tr_rng_next_range(&sim->main_rand, 1, 2, 36u);
+            rc = tg_c_drop_item_from_npc(sim, npc, 1243, stack);
+            if (rc != TG_OK)
+                return rc;
+        } else {
+            roll = tg_c_roll_luck(sim, pl, 1, 35u);
+            if (roll < 1) {
+                int32_t stack = tr_rng_next_range(&sim->main_rand, 2, 7, 36u);
+                rc = tg_c_drop_item_from_npc(sim, npc, 23, stack);
+                if (rc != TG_OK)
+                    return rc;
+            }
+        }
     }
-    /* Rule 43 DropBasedOnExpertMode: Slime Staff 1309, 1/7000 expert,
-     * 1/10000 normal. */
-    roll = tg_c_roll_luck(sim, pl, tg_c_expert_mode(sim) ? 7000 : 10000, 35u);
-    if (roll < 1) {
-        (void)tr_rng_next_range(&sim->main_rand, 1, 2, 36u);
-        return TG_UNPORTED(sim, 1309);
-    }
+    /* The vulture (61) has only the global rules above. */
     /* DoDeathEvents NPC.cs 60414 (death_events.c 1137). */
     if (sim->world.slime_rain)
         return TG_UNPORTED(sim, 60319);
@@ -966,7 +1001,7 @@ TG_HD static int tg_c_check_dead(tg_sim_t *sim, tg_npc_t *npc)
         return TG_OK;
     if (npc->life > 0)
         return TG_OK;
-    if (npc->type != 1)
+    if (!tg_c_combat_npc(npc->type))
         return TG_UNPORTED(sim, 59367);
     if (npc->town_npc)
         return TG_UNPORTED(sim, 59449);
@@ -991,7 +1026,7 @@ TG_HD static int tg_c_player_interaction(tg_sim_t *sim, tg_npc_t *npc, int32_t p
         return TG_UNPORTED(sim, 61097);
     if (npc->last_interaction == player)
         return TG_OK;
-    if (npc->type != 1)
+    if (!tg_c_combat_npc(npc->type))
         return TG_UNPORTED(sim, 61029);
     npc->player_interaction[player] = 1u;
     if (player < 255)
@@ -1036,7 +1071,7 @@ TG_HD static int tg_c_strike_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t damage, i
             return rc;
     }
     npc->just_hit = 1u;
-    if (npc->type != 1)
+    if (!tg_c_combat_npc(npc->type))
         return TG_UNPORTED(sim, 65759); /* type arms 438/379/371/346/184/535/185 */
     if (npc->town_npc)
         return TG_UNPORTED(sim, 65765);
@@ -1288,7 +1323,7 @@ TG_HD static int tg_c_apply_hit(tg_sim_t *sim, tg_projectile_t *proj, tg_npc_t *
         return TG_UNPORTED(sim, 10310);
     pl = &sim->players[owner];
     flag = !proj->npc_proj && !proj->trap;
-    if (npc->type != 1)
+    if (!tg_c_combat_npc(npc->type))
         return TG_UNPORTED(sim, 10385);
     if (npc->reflects_projectiles)
         return TG_UNPORTED(sim, 10471);
@@ -1527,7 +1562,7 @@ TG_HD static int tg_c_projectile_damage_npcs(tg_sim_t *sim, tg_projectile_t *pro
             npc->position.y -= npc->net_offset.y;
             continue;
         }
-        if (npc->type != 1)
+        if (!tg_c_combat_npc(npc->type))
             return TG_UNPORTED(sim, 10387); /* critter / jellyfish / other types */
         rc = tg_c_apply_hit(sim, proj, npc, i, &flag4);
         if (rc != TG_OK)
@@ -2334,6 +2369,19 @@ TG_HD static int tg_c_owner_only_code(tg_sim_t *sim, tg_player_t *p, tg_item_t *
     return TG_UNPORTED(sim, 36353); /* melee swing: no_melee is set for 3507 */
 }
 
+/* use_style.c (lifted into arena_player_gen.inc, included after this file
+ * by arena_player_full.h). */
+namespace tgl_use_style {
+TG_HD static int tr_item_get_draw_hitbox(tg_sim_t *sim, int32_t type, int32_t *w, int32_t *h);
+TG_HD static int tr_player_apply_use_style(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it,
+                                           int32_t fw, int32_t fh, float mount_offset);
+TG_HD static int tr_player_apply_hold_style(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it,
+                                            int32_t fw, int32_t fh, float mount_offset);
+}
+using tgl_use_style::tr_item_get_draw_hitbox;
+using tgl_use_style::tr_player_apply_use_style;
+using tgl_use_style::tr_player_apply_hold_style;
+
 /* tr_tick_player_item_check / item_check_inner, item_check.c 2420-2937
  * (Player.ItemCheck Player.cs 35545). */
 TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
@@ -2343,6 +2391,10 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
     int32_t weapon_damage;
     int can_use;
     int auto_reuse;
+    float mount_offset = 0.0f;
+    const tg_item_t *item2;
+    int32_t draw_w = 0;
+    int32_t draw_h = 0;
 
     if (slot != 0 || sim->world.my_player != 0)
         return TG_UNPORTED(sim, 35545);
@@ -2359,10 +2411,13 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
     item = &p->inventory[p->selected_item];
     if (!tg_c_item_check_ported(item->type))
         return TG_UNPORTED(sim, 35562);
-    /* HeightOffsetHitboxCenter feeds ApplyUseStyle / hold styles only,
-     * which return or fail closed here. */
+    /* HeightOffsetHitboxCenter (item_check.c 2349): it feeds the use and
+     * hold styles. */
     if (p->mount.active)
         return TG_UNPORTED(sim, 2241);
+    if (p->portable_stool_info.is_in_use)
+        mount_offset = (float)(p->portable_stool_info.height_boost
+                               - p->portable_stool_info.visual_y_offset);
     /* Fishing cursor icon Player.cs 35571 (fishing.c 1822): acts only on a
      * stacked fishing pole; `new Item()` air has fishingPole 1, stack 0. */
     if (item->fishing_pole > 0 && item->stack > 0)
@@ -2502,24 +2557,37 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
     }
     if (!p->control_use_item)
         p->channel = 0;
+    item2 = (p->item_animation > 0) ? &p->last_visualized_selected_item : item;
+    /* Item.GetDrawHitbox(item2.type) Player.cs 35723 (use_style.c, lifted):
+     * Rectangle.Empty under dedServ. */
+    {
+        int rc = tr_item_get_draw_hitbox(sim, item2->type, &draw_w, &draw_h);
+        if (rc != TG_OK)
+            return rc;
+    }
     p->composite_front_arm.enabled = 0;
     p->composite_back_arm.enabled = 0;
     if (p->item_animation > 0) {
         if (item->mana > 0)
             return TG_UNPORTED(sim, 41749);
-        if (!sim->world.ded_serv)
-            return TG_UNPORTED(sim, 35735);
-        p->item_height = item->height;
-        p->item_width = item->width;
+        if (sim->world.ded_serv) {
+            p->item_height = item->height;
+            p->item_width = item->width;
+        } else {
+            p->item_height = draw_h;
+            p->item_width = draw_w;
+        }
     }
     /* ReleaseUseItem Player.cs 35752. */
     p->release_use_item = p->control_use_item ? 0 : 1;
-    if (p->item_animation > 0) {
-        /* ItemCheck_ApplyUseStyle returns under dedServ (checked above). */
-    } else if (p->is_petting_animal) {
-        return TG_UNPORTED(sim, 41487);
-    } else if (item->hold_style != 0) {
-        return TG_UNPORTED(sim, 41500);
+    {
+        /* ItemCheck_ApplyUseStyle / ItemCheck_ApplyHoldStyle Player.cs
+         * 41479-42420 (use_style.c, lifted). */
+        int rc = p->item_animation > 0
+            ? tr_player_apply_use_style(sim, p, item2, draw_w, draw_h, mount_offset)
+            : tr_player_apply_hold_style(sim, p, item2, draw_w, draw_h, mount_offset);
+        if (rc != TG_OK)
+            return rc;
     }
     if (!p->just_dropped_an_item) {
         int rc;

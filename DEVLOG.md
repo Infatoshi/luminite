@@ -3496,4 +3496,303 @@ Real-tick checkpoint curves (128 episodes each) climb 8.6 to 8.8 (v2a) and
 8.1 to 9.1 (v2b); damage taken falls 27 to 20 and 56 to 22. GPU-env
 error rate ends at 1 to 2% (vulture hits 10387 and rain NPCs 13050 stop
 slim episodes). GIF: out/arena/v2b_r15_taken.gif (seed 90019, 14 kills).
+## 2026-10-07 early: real stats everywhere, real-client comparison, arena v2
+
+The oracle now carries strip patches 0081 and 0082. 0081: checkpoint
+restore had zeroed the whole game-mode table, so every scenario or tape NPC
+had lifeMax 6 and damage 0; it also fixes the respawn crash and adds the
+tape keys quickheal, quickmana, quickbuff, mount and throw. 0082 adds a
+WorldGen.genRand trace (`rng_trace_gen`), mirrored in tick_tape. run.sh
+sets DOTNET_TieredCompilation=0 so oracle RNG site labels are the same from
+run to run.
+
+Every fixture with NPCs was re-recorded on 0081 (v2-*, rk-*/rf-*, pf2-*).
+The port now scales NPC stats with NormalMode, and it fails closed for
+expert, journey and getGoodWorld (NPC.cs 11706).
+
+On integrated statelog:
+- **Day runs:** v2-abort-day-54000 is clean on all 54,000 ticks.
+  v2-full-day-54000 is clean through tick 44,051; next come tombstone dust
+  types and HitEffect 357.
+- **Newly verified this round:** critters and town NPCs (AI_007), tree
+  chopping, liquids (pour, settle, obsidian, honey, shimmer, LiquidBuffer,
+  underworld evaporation), pot breaking with SpawnThingsFromPot, the slimy
+  saddle mount, quick keys, respawn, ranged enemies (Goblin Archer, Greek
+  Skeleton, Sorcerer, Tim, Spiked Ice Slime), Medusa, the Goblin Summoner,
+  weather, and spawn-table branches for every biome.
+- **Tick-accept:** 50 tick-accept fixtures from earlier waves encode the
+  zeroed stats and are being re-captured. The 11 `tape-e*` tick-accept
+  confs fail on main too (wrong runner).
+
+**Real client against the oracle** (client-mod lane, headless tModLoader
+client on Tetra, mod-driven tapes writing the same state log): Main.rand
+differs from tick 1, for five reasons.
+1. Client-only cosmetic draws: clouds, weather, AnimateTiles, music.
+2. The SceneMetrics scan runs at draw time every 4th frame (LightingEngine).
+   It grants buffs such as Happy!, which change spawnRate.
+3. Liquid settings follow gfxQuality.
+4. Weather is never updated on the tape.
+5. Full mode runs with dedServ = true, which skips
+   ItemCheck_ApplyUseStyle_Inner (itemLocation and the melee swing hitbox).
+
+With RNG reseeded per tick and causes 2 to 4 emulated, full-walk-256
+matches the client on every in-update draw. The play tape still diverges at
+the first sword swing (cause 5). Strip patch 0083 (in progress) makes full
+mode client-faithful: dedServ off with item texture sizes, weather, liquid
+settings, a SceneMetrics scan every 4th tick, a separate RNG for client-only
+cosmetics, and guards for shader and filter activations (blood moon,
+underworld heat distortion). The port and the arena must follow it.
+
+**Arena v2** (branch arena-v2, lane arena):
+- tick_env now uses base-v2 and the full Player.Update. The slim CUDA tick
+  copies the verified Player.Update unchanged via gen_device.py.
+- Parity: zero divergences over 12 variants (about 5.5M ticks). gpu_parity
+  is byte-identical on 2,048 envs.
+- An episode ends when the player dies.
+- Speed is 1.5M training steps/s, against 2.9M before.
+- Random play: 2.67 kills per 1,000 steps and 61% deaths, against 3.69 and
+  0% on the old zero-damage arena.
+
+Retraining started 2026-10-07. A second retrain will follow 0083.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: oracle matches the real client (strip 0083), arena v2 retrained
+
+Strip 0083 (client-mod lane) is installed. The bin was swapped and the
+pre-0083 bin is kept as `net8.0.pre0083`. In full mode it does the
+following:
+- runs with dedServ false, with item, NPC and projectile texture sizes read
+  from the XNB headers;
+- replays the client frame before each tick: camera, the lighting engine's
+  4-state cycle with SceneMetrics scans on ticks 1, 5, 9 and so on, the
+  cloud and wind reset, and the draw-end flags;
+- runs the client DoUpdate steps: weather, quality-1 liquid settings, tile
+  and item animation;
+- guards 26 filters, 18 skies and 2 overlays as presentation (blood moon,
+  underworld heat);
+- gives the client-only cosmetic consumers their own RNG streams;
+- restores the world-load statics the checkpoint lacks: cavernMonsterType,
+  critter chances, wind counters and SavedOreTiers.Gold.
+
+With it, the oracle and the real tModLoader client, driven by the mod
+headless on Tetra, agree with no reseeding on full-walk-256, full-jump-256
+and v2-play-full-1024: 266,809 world Main.rand draws, every tile chunk on
+every tick, and every non-presentation state field.
+
+Abort mode is unchanged (v2-play-abort-1024 is byte-identical), and all 87
+full-mode fixtures of 9,000 ticks or fewer run to the end. Tile-count
+zones (Dungeon, Snow, Jungle, Desert, Corrupt) now turn on. New full-mode
+gates: v3-play-full-1024, v3-walk-256, v3-jump-256, v3-full-day-54000.
+
+Three lanes are porting the mirror:
+- **client-port:** camera, lighting phase, streams, restore statics, and the
+  client-mode switch;
+- **player:** item sizes, use and hold style, melee hitbox, NPC frames;
+- **world:** weather and liquid settings.
+
+**Arena v2 retrain** (8B steps, 256x4, fence 150 + battle, real tick,
+256 episodes, sampled / greedy):
+
+| Run | Kills per 1,000 steps | Deaths | Damage per episode |
+|---|---|---|---|
+| v2b_r15_taken (reward 0.02 per point of damage taken) | 9.05 / 8.95 | 0.4% / 0% | 18 |
+| v2a_r15 | 8.71 / 8.47 | 1.2% / 0% | 21 |
+| Random | 2.67 | 61% | 95 |
+| Old r15 (zero-damage arena) | 7.67 | n/a | n/a |
+
+GIF: lane arena `out/arena/v2b_r15_taken.gif`. Merged into `arena-v2`.
+
+Gaps left for the next retrain (after the 0083 mirror):
+- the slim tick lacks vultures and rain NPCs (224, 225);
+- on the real tick, tombstones on tiles 185/187 and flying-fish hits still
+  fail closed.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: port matches the client-faithful oracle on v3 walk and jump
+
+The port now mirrors strip 0083 on statelog (fa994fd):
+- **client-port lane:** client frame, weather and liquid settings (one path,
+  turned on by `dedicated_server: false` in the tape identity);
+- **player lane:** texture tables, use and hold style, melee hitbox, NPC
+  frames.
+
+On that tree, v3-walk-256 and v3-jump-256 replay with no divergence against
+the 0083 oracle, which itself matched the real tModLoader client on those
+tapes. That is the first full-mode verification through a reference that
+agrees with the real game. v3-play-full-1024 matches through tick 88 and
+then stops on setFrameSize for slime net-ID variants (NPC.cs 11401, world
+lane).
+
+Strip 0084 is installed (bin swap; `net8.0.pre0084` kept): the client's
+cloudBGAlpha fade in DrawSurfaceBG, which 0083 lacked. The real client
+agrees with 0084 on every RNG call over 7,000 ticks of a full day; under
+0083 they split at tick 6,356. The client mod runs critter-cage animation
+on its own stream (no oracle change). v3-full-day-54000 is re-recorded on
+0084.
+
+Pre-0083 semantics: v2-full-day-54000 and v2-abort-day-54000 are clean on
+all 54,000 ticks, and abort-2day-172800 is clean on all 172,800.
+
+Also merged since the last entry:
+- pre-hardmode bosses: 19 fixtures clean, King Slime killed with loot;
+- dungeon enemies, hostile projectiles and pots;
+- environment buffs, the banner bonus and reduction, the item frame,
+  tile dust types, herb lava death and tall gates.
+
+Integrator lesson: `git checkout --ours/--theirs` on a conflicted file drops
+the other side's non-conflicting hunks. One merge was redone, and three
+earlier ones were audited (nothing lost). Conflicts are now resolved hunk by
+hunk.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: arena v3, the arena runs as a client (lane/arena)
+
+tick_env, parity and real_eval now run the tick the way the 0083 full
+tapes record it: a single-player client (`--client 1`, default; `--client
+0` is the old dedicated-server identity). The base scenario stays base-v2.
+The slim tick follows:
+- **lifted from hellstone:** the client frame (camera, LightingEngine
+  counter, input releases), weather, wind and clouds, the weather arms, and
+  the use and hold styles;
+- **the SceneMetrics scan** every fourth draw, read from summed-area
+  tables. Parity compares the exported values the tick reads (tile counts
+  27 and 85, shimmer, banners);
+- **on-screen dust:** a Main.dust pool (types 4, 5 and 32), compared slot
+  by slot, plus the live Main.gore count;
+- **buffs:** the SceneMetrics environment buffs (sunflower and the rest);
+- **NPCs:** client FindFrame heights, vulture and umbrella slime combat
+  with drops, gores and banners, and the flying fish AI. Hitting a flying
+  fish fails closed on both sides, because the CPU port does not cover it.
+
+Two parity fixes:
+- The slim now keeps its own copy of the tiles. Before this, a tombstone the
+  real tick placed on its death tick showed up in the slim mid-tick.
+- A fail-closed site reached after KillMe now ends the tick quietly
+  (`TG_DIED`), because the episode ends on that tick anyway.
+
+Parity, 12 variants (hunt, mix and random, each plain, fence 150,
+battle, and fence plus battle; 128 episodes each): 1,488 of 1,536 episodes
+clean over 5.40M ticks, with no divergence. The 48 stops:
+- 28 real: the antlion's on-screen dust (NPC.cs 16687);
+- 15 slim: the water spawn table (62516);
+- 3 slim: an on-screen water splash;
+- 2 real: hitting a flying fish.
+
+gpu_parity on 2048 envs over 4000 ticks is byte-identical (2048/2048) for
+both blobs. The slim sim is 57.4 KB per env (47.6 KB in v2).
+
+Env-only steps/s with bench_env, both runs on GPU 0 back to back:
+
+| Envs | v2 | v3 |
+|---|---|---|
+| 32k | 1.61M | 1.75M |
+| 65k | 1.66M | 1.74M |
+
+A v3 build with the scan switched off (`TG_BENCH_NO_SCAN`, measurement
+only) runs 1.72M and 1.71M. That is within noise of the build with the scan,
+so the scan has no measurable cost. Switching the scan off also changes the
+simulation (biome zones), so the comparison is approximate.
+
+Real-tick evals, 256 episodes at fence 150 with battle:
+- random policy on v3: 2.34 kills per 1000 steps, 57% deaths, 94.6 damage
+  taken, 829 steps per episode (v2: 2.67, 61%, 95.5, 814);
+- the v2b checkpoint on the v3 tick, sampled / greedy: 8.32 / 8.43 kills per
+  1000 steps, 3.1% / 1.2% deaths, 50.5 / 51.0 taken, 4.3% / 7.4% errors
+  (on v2: 9.05 / 8.95).
+
+### Arena v3 retrain (v3b_r15_taken)
+
+The v2b recipe (r15 plus `r_taken` 0.02, fence 150, battle, 256x4, 8B
+steps) on GPU 0 under a lease. The trainer is `puffer_terraria_v3` in
+`~/dev/pufferlib-lum-v2`, and the blob is `out/arena/arena_init_battle_v3.bin`.
+Training ran at 1.5-1.7M SPS, 1h21m, with a training error rate of about
+4-6%.
+
+The final checkpoint on the real tick (256 episodes, sampled / greedy):
+
+| | Kills/1000 | Deaths | Taken | Errors | Steps/ep |
+|---|---|---|---|---|---|
+| v3b | 8.72 / 8.86 | 0% / 0.4% | 13.0 / 12.0 | 5.1% / 3.9% | 983 / 991 |
+| v2b on v2 | 9.05 / 8.95 | 0.4% / 0% | 18.1 / 18.9 | 0% / 0.4% | 999 |
+| random on v3 | 2.34 | 57% | 94.6 | 0% | 829 |
+
+Every v3b error is a gap in the real tick itself:
+- the antlion's on-screen dust (NPC.cs 16687): 10 sampled, 9 greedy;
+- hitting a flying fish: 3 sampled, 1 greedy.
+
+Real-tick checkpoint curve (128 episodes, sampled): kills per 1000 steps go
+from 7.84 at 0.84B steps to 8.87 at 4.2B and 8.85 at 8.0B. Damage taken
+falls from 37.7 to 11.8 over the same span. PufferLib's own end-of-run
+dashboard eval reads 98% errors over 470-step episodes. That does not match
+training or the real tick; most likely it does not use the run's
+`--env.fence`/`--env.init` overrides (not checked).
+
+GIF: `out/arena/v3b_r15_taken.gif`, seed 90008, 13 kills.
+
+### After merging statelog (oracle 0087 client draw statics)
+
+The slim lifts the new client-frame steps unchanged: the cloudAlpha fade
+toward rain, the map timer, renderCount on a camera jump, the black fade and
+the camera modifier stack (one slot kept). It also adds the new Player.Update
+fields and fast-run particles.
+
+The 12-variant parity sweep, now run through `slot.sh`, again shows no
+divergence: 1,488 of 1,536 episodes clean over 5.40M ticks, with the same 48
+stops. gpu_parity is 2048/2048 identical on both blobs. bench_env runs
+1.77M / 1.76M steps/s at 32k / 65k envs.
+
+The v3b checkpoint on the merged real tick: 8.74 / 8.87 kills per 1000 steps,
+0 deaths, 13.0 / 12.0 taken, 5.1% / 4.3% errors. That is the same as before
+the merge, so the run was not repeated.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: full day clean against the client-faithful oracle
+
+On statelog (cb753fc), the port replays with no divergence against the 0084
+oracle on v3-walk-256, v3-jump-256, v3-play-full-1024 and
+v3-full-day-54000 (all 54,000 ticks: dusk, weather, night spawns, falling
+stars). The 0084 oracle matched the real tModLoader client exactly on world
+RNG, tiles and state for the walk, jump and play tapes.
+
+Biome idles on 0084 that run their full 6,000 ticks with no divergence:
+jungle, cavern, desert, under, corrupt and snow. Beach and ebonsand still
+stop at owned sites.
+
+Merged this round:
+- **client-port:** the corruption Devourer spawn arm.
+- **world:**
+  - netID frame sizes for slime variants;
+  - the jungle spawn rate and the gnome check;
+  - the tile-entity update loop;
+  - splash dust, scorpions and shellies.
+- **npc-combat:** blood moon (Blood Zombie, Drippler, Groom/Bride, corrupt
+  critters), the goblin army through to the end of the invasion, slime
+  rain, frog slime aggro, and the Ice Golem and tall-gate damage paths.
+- **player:**
+  - projectile hurt modifiers (banner, Warmth);
+  - an on-screen dust audit (about 25 sites now fail closed instead of
+    assuming an off-screen camera);
+  - the blood-moon abort-mode early exit, mirroring the oracle swallowing
+    the Filters exception in UpdateBiomes;
+  - the npcChatText intern and snow floor dust.
+- **critters:** Skeletron enrage, despawn and hands, and Deerclops shadow
+  hands.
+
+Tooling: the C state-log writer now logs non-pool collections fields
+(TileEntity.*) whenever sim code marks them for repack
+(tr_tick_collections_touch). Every merge now runs make test plus spot gates
+on a second worktree before it is pushed. The tick-accept sweep passes
+2,661 of 2,673; the 12 failures are tape-e* confs, which tick_accept cannot
+read.
+
+Next:
+- arena v3 (slim tick on the client path, vultures and rain NPCs,
+  retrain);
+- the real client against the oracle at scale (day, biomes, night fight,
+  boss);
+- multi-tile placement; full-mode boss kills and the Wall of Flesh.
 <!-- /ai -->

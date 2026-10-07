@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 31991-31993 / 49455-49798. Census ai_styles.json style=108.
  * Types 558-560 Etherian Wyvern, 574-575 Kobold Glider. */
 
+#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -211,6 +212,12 @@ static int dust_spawn_fade(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     tr_ck_value_t *f;
     int sec;
 
+    {
+        int rc_dc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
+                                                npc->width, npc->height, 128, "ai_style_108.c dust_spawn_fade");
+        if (rc_dc != TR_TICK_OK)
+            return rc_dc;
+    }
     if (!sim->ck) return TR_TICK_OK;
     sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
     if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
@@ -720,8 +727,12 @@ int tr_npc_ai_style_108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 vy = 0.0f;
             }
             speed = vec2_len(npc->velocity.x, npc->velocity.y);
-            npc->velocity.x = (npc->velocity.x * (num12 - 1.0f) + vx * (speed + num13)) / num12;
-            npc->velocity.y = (npc->velocity.y * (num12 - 1.0f) + vy * (speed + num13)) / num12;
+            {
+                /* NPC.cs 49696: FNA Vector2 / float multiplies by 1 / divider. */
+                float inv_div = 1.0f / num12;
+                npc->velocity.x = (npc->velocity.x * (num12 - 1.0f) + vx * (speed + num13)) * inv_div;
+                npc->velocity.y = (npc->velocity.y * (num12 - 1.0f) + vy * (speed + num13)) * inv_div;
+            }
         }
         if (flag2 && solid_collision(sim, npc)) {
             npc->ai[0] = 3.0f;
@@ -773,10 +784,12 @@ int tr_npc_find_frame_style108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (type == 558 || type == 559 || type == 560) {

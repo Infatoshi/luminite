@@ -9,10 +9,12 @@
  * is skipped under Main.dedServ.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/tile_sets.h"
@@ -233,17 +235,6 @@ static int sticky_branch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int *fl
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
 static void rot_by(float x, float y, float rot, float *ox, float *oy)
 {
@@ -253,78 +244,54 @@ static void rot_by(float x, float y, float rot, float *ox, float *oy)
     *oy = (float)((double)x * s + (double)y * c);
 }
 
-static void write_dummy_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                             float scale, float fade_in, float off_y)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *f;
-    float cx, cy, ox, oy;
-    int32_t i;
-
-    /* Main.dust[6000] is the NewDust cull sentinel. Writes after a culled
-     * NewDust still land here. Dust.cs 144-165, Projectile.cs 33990-34016. */
-    if (!sim->ck)
-        return;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return;
-    obj = &arr->u.seq.items[6000];
-    f = ck_obj_field(obj, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
-    f = ck_obj_field(obj, "fadeIn");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = fade_in;
-    f = ck_obj_field(obj, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1;
-    cx = proj->position.x + (float)(proj->width / 2);
-    cy = proj->position.y + (float)(proj->height / 2);
-    rot_by(0.0f, off_y, proj->rotation, &ox, &oy);
-    f = ck_obj_field(obj, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = cx + ox * 1.1f;
-        f->u.vec2.y = cy + oy * 1.1f;
-    }
-}
 
 static int fuse_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    int32_t a, b, c;
-    float scale;
-    float fade;
+    /* Projectile.cs 33990-34016 (critters lane: real Dust.NewDust; off-screen
+     * returns the dummy 6000, which takes the field writes). */
+    int32_t ds;
+    int rc;
+    float cx, cy, ox, oy;
 
-    /* Projectile.cs 33990-34016. NewDust is culled off-screen before its
-     * own RNG; Next calls around it still run because dust[6000] exists. */
     if (fuse_dust_skip_type(proj->type))
         return TR_TICK_OK;
-    if (tr_rng_next_max(&sim->main_rand, 2, 33990u) == 0) {
-        a = tr_rng_next_max(&sim->main_rand, 5, 33992u);
-        b = tr_rng_next_max(&sim->main_rand, 5, 33993u);
-        scale = 0.1f + (float)a * 0.1f;
-        fade = 1.5f + (float)b * 0.1f;
-        write_dummy_dust(sim, proj, scale, fade, (float)(-(proj->height / 2)));
-        if (proj->type == 773 || proj->type == 903 || proj->type == 904
-            || proj->type == 905 || proj->type == 910 || proj->type == 911) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_016 fuse dust type=%d Projectile.cs 33997",
-                                    (int)proj->type);
-        }
-        c = tr_rng_next_max(&sim->main_rand, 5, 34013u);
-        scale = 1.0f + (float)c * 0.1f;
-        write_dummy_dust(sim, proj, scale, fade,
-                         (float)(-(proj->height / 2) - 6));
-    }
-    return TR_TICK_OK;
+    if (tr_rng_next_max(&sim->main_rand, 2, 33990u) != 0)
+        return TR_TICK_OK;
+    if (proj->type == 773 || proj->type == 903 || proj->type == 904
+        || proj->type == 905 || proj->type == 910 || proj->type == 911)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_016 fuse dust type=%d Projectile.cs 33997",
+                                (int)proj->type);
+    cx = proj->position.x + (float)(proj->width / 2);
+    cy = proj->position.y + (float)(proj->height / 2);
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                         31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                 0.1f + (float)tr_rng_next_max(&sim->main_rand, 5, 33992u) * 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                 1.5f + (float)tr_rng_next_max(&sim->main_rand, 5, 33993u) * 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    rot_by(0.0f, (float)(-(proj->height / 2)), proj->rotation, &ox, &oy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + ox * 1.1f, cy + oy * 1.1f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    ds = 6000;
+    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                         6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                 1.0f + (float)tr_rng_next_max(&sim->main_rand, 5, 34013u) * 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    rot_by(0.0f, (float)(-(proj->height / 2) - 6), proj->rotation, &ox, &oy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + ox * 1.1f, cy + oy * 1.1f);
+    return rc;
 }
 
 int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

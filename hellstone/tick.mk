@@ -13,6 +13,7 @@ TICK_CODEC_SRCS := src/tick/tick_schema.c src/tick/tick_checkpoint.c
 TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_time.c \
 	src/tick/phase_weather.c \
 	src/tick/tick_in_world.c src/tick/tick_worldgen.c \
+	src/tick/client_frame.c src/tick/client_frame_world.c src/rng/fast_random.c \
 	src/item/item_update.c src/item/item_pickup.c src/item/item_new.c \
 	src/item/prefix.c \
 	src/item/item_liquids.c \
@@ -24,6 +25,8 @@ TICK_DRIVER_SRCS := src/tick/tick_sim.c src/tick/tick_driver.c src/tick/phase_ti
 	src/world/orb_smash.c \
 	src/world/meteor.c \
 	src/world/time_events.c \
+	src/tick/dust_update.c \
+	src/tick/tick_tile_dust.c \
 	src/world/boss_night_spawn.c \
 	src/world/invasion_start.c \
 	src/world/wiring.c \
@@ -184,7 +187,7 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/ai_style_087.c \
 	src/projectile/ai_style_091.c \
 	src/projectile/ai_style_092.c \
-	src/projectile/ai_style_093.c src/projectile/ai_style_095.c \
+	src/projectile/ai_style_093.c src/projectile/ai_style_094.c src/projectile/ai_style_095.c \
 	src/projectile/ai_style_096.c \
 	src/projectile/ai_style_099.c \
 	src/projectile/ai_style_100.c \
@@ -255,10 +258,10 @@ PROJ_TICK_SRCS := src/projectile/projectile_update.c src/projectile/explosion.c 
 	src/projectile/projectile_new.c src/projectile/projectile_shell.c
 TICK_ITEM_SUPPORT := src/collision/collision_tile.c src/collision/tile_collision.c \
 	src/worldgen/tile_query.c \
-	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c \
+	src/tables/item_defaults.c src/tables/item_sets.c src/tables/recipes.c src/tables/texture_sizes.c \
 	src/sim/player_helper.c
 TICK_WORLD_SUPPORT := src/collision/collision_query.c src/tables/wall_sets.c
-TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c \
+TICK_SHARED_SUPPORT := src/numeric/numeric.c src/tables/npc_sets.c src/tables/tile_sets.c src/tables/gore_sizes.c \
 	src/tables/npc_defaults.c src/tables/projectile_defaults.c src/tables/npc_drops.c
 TICK_SRCS := $(TICK_CODEC_SRCS) $(TICK_DRIVER_SRCS)
 TICK_INC := -Isrc/tick -Isrc/collision -Isrc/world

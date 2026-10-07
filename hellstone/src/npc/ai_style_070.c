@@ -322,8 +322,9 @@ static int hit_effect_type371(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         } else {
             /* vector25 * Next(45, 91) / 10f. NPC.cs 68354. */
             float mag = (float)tr_rng_next_range(&sim->main_rand, 45, 91, 68354u);
-            vx = (nx * mag) / 10.0f;
-            vy = (ny * mag) / 10.0f;
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            vx = (nx * mag) * (1.0f / 10.0f);
+            vy = (ny * mag) * (1.0f / 10.0f);
         }
         f = ck_obj_field(slot, "position");
         if (f && f->kind == TR_CK_KIND_VEC2) {
@@ -532,10 +533,12 @@ int tr_npc_find_frame_style70(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style70_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

@@ -7,6 +7,8 @@
  */
 
 #include "terraria/item/item.h"
+#include "terraria/dust_cull.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
@@ -68,28 +70,6 @@ static int visual_uses_rand(int32_t type)
     if (tr_item_sets_boss_bag(type))
         return 1;
     return 0;
-}
-
-/* The Item.cs line of the Next(90, 111) light-flicker draw for the
- * UpdateItem_VisualEffects types whose branch is only that draw and a
- * Lighting.AddLight; 0 for every other type. */
-static uint32_t visual_light_site(int32_t type)
-{
-    switch (type) {
-    case 5043: return 50052u;
-    case 3191: return 50057u;
-    case 520: case 3454: return 50062u;
-    case 521: case 3455: return 50067u;
-    case 547: case 3453: return 50072u;
-    case 548: return 50077u;
-    case 575: return 50082u;
-    case 549: return 50087u;
-    case 58: case 1734: case 1867: return 50092u;
-    case 184: case 1735: case 1868: case 4143: return 50097u;
-    case 522: return 50102u;
-    case 1332: return 50107u;
-    default: return 0u;
-    }
 }
 
 static int expert_mode(const tr_tick_sim_t *sim)
@@ -321,6 +301,15 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
     /* Item.cs 49475-49521. NewDust culls off-screen. Gore.NewGore runs. */
     if (it->type == 75 && sim->world.day_time && !sim->world.remix_world
         && !it->shimmered && !it->being_grabbed) {
+        /* Dust.NewDust(position, w, h, 15, velocity, 150, default, 1.2f)
+         * x10, Item.cs 49477-49479 (live on screen in full mode). */
+        for (k = 0; k < 10; k++) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width, it->height, 15,
+                                 it->velocity.x, it->velocity.y, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         for (k = 0; k < 3; k++) {
             int32_t gtype = tr_rng_next_range(&sim->main_rand, 16, 18, 49483u);
             rc = gore_new(sim, it->position.x, it->position.y,
@@ -333,6 +322,10 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         it->stack = 0;
     }
     if (it->type == 4143 && it->time_since_item_spawned > 300) {
+        rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                         it->width, it->height, 64, "Item.cs:49495");
+        if (rc != TR_TICK_OK)
+            return rc;
         for (k = 0; k < 20; k++) {
             /* Color.Lerp argument is evaluated before the culled NewDust. */
             (void)tr_rng_next_double(&sim->main_rand, 49495u);
@@ -345,6 +338,10 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
         int32_t num = tr_rng_next_range(&sim->main_rand, 18, 24, 49506u);
         float cx = it->position.x + (float)(it->width / 2);
         float cy = it->position.y + (float)(it->height / 2);
+        rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                         it->width, it->height, 64, "Item.cs:49508");
+        if (rc != TR_TICK_OK)
+            return rc;
         slot = dust_dummy(sim);
         if (!slot)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -377,14 +374,11 @@ static int despawn_if(tr_tick_sim_t *sim, int32_t i)
 
 /* Item.UpdateItem_VisualEffects type 75 (Fallen Star). Item.cs 50373-50381.
  * Lighting is presentation. Every 12 ticks NewDustPerfect: three
- * Main.rand.NextFloat draws, then Dust.NewDust, which culls off-screen
- * (Dust.cs 161-165) and leaves the writes on Main.dust[6000]. */
+ * Main.rand.NextFloat draws, then Dust.NewDust (on-screen dust is live in
+ * client-faithful full mode; off screen the writes land on dust[6000]). */
 static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
 {
     float nf, ang, ex, ey, k, px, py, vy;
-    int32_t pad, rx, ry, rw, rh, dx, dy;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
 
     if (it->time_since_item_spawned % 12 != 0)
         return TR_TICK_OK;
@@ -396,46 +390,21 @@ static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
     px = it->position.x + (float)(it->width / 2) + 0.0f + ex * k;
     py = it->position.y + (float)(it->height / 2) + (float)it->height * 0.2f + ey * k;
     vy = (0.0f - (float)tr_rng_next_double(&sim->main_rand, 50376u)) * 0.3f - 1.5f;
-    if (!sim->world.game_menu && !sim->world.game_paused && !sim->world.world_gen_gen
-        && sim->world.net_mode != 2) {
-        pad = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-        rx = tr_f32_to_i32(sim->world.screen_position.x - (float)pad);
-        ry = tr_f32_to_i32(sim->world.screen_position.y - (float)pad);
-        rw = sim->world.screen_width + pad * 2;
-        rh = sim->world.screen_height + pad * 2;
-        dx = tr_f32_to_i32(px);
-        dy = tr_f32_to_i32(py);
-        if (dx < rx + rw && rx < dx + 10 && dy < ry + rh && ry < dy + 10)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Fallen Star dust on screen Item.cs:50376");
+    /* Dust.NewDustPerfect(pos, 228, vel, 127) Dust.cs 98-105: NewDust
+     * (culls to Main.dust[6000] off screen), then position and velocity;
+     * the caller sets scale, fadeIn, noGravity, noLight (Item.cs 50377-50380). */
+    {
+        int32_t dslot = 6000;
+        int rc = tr_npc_dust_new(sim, px, py, 0, 0, 228, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f,
+                                 &dslot);
+        if (rc != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "position", px, py)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_vec2(sim, dslot, "velocity", 0.0f, vy)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "scale", 0.5f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_f32(sim, dslot, "fadeIn", 1.1f)) != TR_TICK_OK) return rc;
+        if ((rc = tr_npc_dust_set_bool(sim, dslot, "noGravity", 1)) != TR_TICK_OK) return rc;
+        return tr_npc_dust_set_bool(sim, dslot, "noLight", 1);
     }
-    slot = dust_dummy(sim);
-    if (!slot)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Item.cs 50376");
-    f = ck_obj_field(slot, "position");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = px;
-        f->u.vec2.y = py;
-    }
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = 0.0f;
-        f->u.vec2.y = vy;
-    }
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 0.5f;
-    f = ck_obj_field(slot, "fadeIn");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 1.1f;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "noLight");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    return TR_TICK_OK;
 }
 
 static int monsters_special(tr_tick_sim_t *sim, int32_t i)
@@ -543,6 +512,10 @@ static int monsters_money(tr_tick_sim_t *sim, int32_t i)
         num7 = (int32_t)((float)num6 * num2);
         npc->extra_value += num7;
         if (sim->world.net_mode == 0) {
+            rc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                             0, 0, 64, "NPC.moneyPing Item.cs:49959");
+            if (rc != TR_TICK_OK)
+                return rc;
             rc = money_ping_dummy(sim);
             if (rc != TR_TICK_OK)
                 return rc;
@@ -822,8 +795,11 @@ static int shimmer_effect(tr_tick_sim_t *sim, float cx, float cy)
 
     /* Item.ShimmerEffect Item.cs 49263. PlaySound skipped under dedServ.
      * NewDust culls off-screen; dummy slot 6000 still takes scale and color. */
-    (void)cx;
-    (void)cy;
+    {
+        int rc = tr_dust_require_culled_near(sim, cx, cy, 0, 0, 64, "Item.ShimmerEffect Item.cs:49263");
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     slot = dust_dummy(sim);
     if (!slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -1679,13 +1655,15 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
         it->being_grabbed = 0;
     }
 
-    if (visual_light_site(it->type) != 0u) {
-        /* Item.cs 50052-50108: Next(90, 111) scales a Lighting.AddLight
-         * (presentation); the draw is the only state change. */
-        (void)tr_rng_next_range(&sim->main_rand, 90, 111, visual_light_site(it->type));
-    } else if (visual_uses_rand(it->type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
+    if (visual_uses_rand(it->type)) {
+        /* Item.cs 50051-50110: glowing drops (hearts, mana stars, souls,
+         * ...) roll Main.rand.Next(90, 111) for Lighting.AddLight only
+         * (critters lane, pot hearts). Type 501 dust and boss bags stay
+         * closed. */
+        if (it->type == 501 || tr_item_sets_boss_bag(it->type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented Item.UpdateItem_VisualEffects Item.cs:50049");
+        (void)tr_rng_next_range(&sim->main_rand, 90, 111, 50092u);
     }
     if (it->type == 75) {
         rc = fallen_star_visual(sim, it);

@@ -12,6 +12,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/dust_cull.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -160,6 +161,9 @@ static int dust_perfect_windup(tr_tick_sim_t *sim, float px, float py,
     tr_ck_value_t *slot;
     int rc;
 
+    rc = tr_dust_require_culled(sim, px, py, "NewDustPerfect NPC AI_047");
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = dust_slot_6000(sim, &slot);
     if (rc != TR_TICK_OK)
         return rc;
@@ -182,6 +186,9 @@ static int dust_perfect_launch(tr_tick_sim_t *sim, float px, float py,
     tr_ck_value_t *slot;
     int rc;
 
+    rc = tr_dust_require_culled(sim, px, py, "NewDustPerfect NPC AI_047");
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = dust_slot_6000(sim, &slot);
     if (rc != TR_TICK_OK)
         return rc;
@@ -489,10 +496,13 @@ int tr_npc_find_frame_style47(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int32_t fh_unused;
+        int frc = tr_npc_frame_height(sim, npc->type, &fh_unused);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style47_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

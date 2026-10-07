@@ -472,6 +472,25 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed *= 1.1f;
         p->sunflower = 1;
         return TR_TICK_OK;
+    case 86: case 87: case 89: case 147: case 157: case 350:
+        /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner:
+         * no UpdateBuffs arm (Player.cs:8140-9620); their effects read
+         * SceneMetrics directly (regen, spawn zones, banner modifiers). */
+        return TR_TICK_OK;
+    case 38:
+        /* The Tongue Player.cs:9051-9054 (critters lane, Wall of Flesh). */
+        p->buff_time[idx] = 10;
+        p->tongued = 1;
+        return TR_TICK_OK;
+    case 158:
+        /* Star in a Bottle Player.cs:8150. */
+        p->mana_regen_delay_bonus += 0.5f;
+        p->mana_regen_bonus += 10;
+        return TR_TICK_OK;
+    case 215:
+        /* Bast Defense Player.cs:8288: statDefense += 5; DefenseStat is an
+         * empty layout. */
+        return TR_TICK_OK;
     case 324:
         /* Frostbite Player.cs:9610. */
         p->on_frost_burn2 = 1;

@@ -83,7 +83,7 @@ static int usage(void)
     fprintf(stderr,
             "usage: real_eval (--weights PATH | --random 1) [--hidden H --layers L] "
             "[--ini PATH] [--episodes N] [--workers K<=32] [--steps S] [--seed0 S] "
-            "[--greedy 0|1] [--frames DIR] [--fence N] [--battle 0|1] [--player-full 0|1] [--json OUT] [--precision bf16|fp32] "
+            "[--greedy 0|1] [--frames DIR] [--fence N] [--battle 0|1] [--player-full 0|1] [--client 0|1] [--json OUT] [--precision bf16|fp32] "
             "[--align 8|4] [--input CHECKPOINT] [--dump-obs PATH]\n");
     return 2;
 }
@@ -110,6 +110,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--fence")) g_fence = atoi(v);
         else if (!strcmp(k, "--battle")) g_battle = atoi(v);
         else if (!strcmp(k, "--player-full")) g_player_full = atoi(v);
+        else if (!strcmp(k, "--client")) g_client = atoi(v);
         else if (!strcmp(k, "--json")) snprintf(c->json, sizeof(c->json), "%s", v);
         else if (!strcmp(k, "--dump-obs")) snprintf(c->dump_obs, sizeof(c->dump_obs), "%s", v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
@@ -204,7 +205,10 @@ static tr_tick_sim_t *load_world(const char *input, tr_tick_checkpoint_t *ck)
     g_locomotion = 1;
     g_tile_updates = 0;
     g_arena = 1;
-    te_setup(sim, ck);
+    if (te_setup(sim, ck) < 0) {
+        fprintf(stderr, "setup failed %s\n", sim->err);
+        return NULL;
+    }
     return sim;
 }
 
@@ -428,10 +432,10 @@ int main(int argc, char **argv)
             json_str(f, c.random ? "" : c.weights);
             fprintf(f, ", \"random\": %d, \"hidden\": %d, \"layers\": %d, \"precision\": \"%s\", "
                     "\"episodes\": %d, \"workers\": %d, \"steps\": %d, \"seed0\": %d, "
-                    "\"greedy\": %d, \"frame_skip\": 4, \"player_full\": %d, \"locomotion\": %d, "
+                    "\"greedy\": %d, \"frame_skip\": 4, \"player_full\": %d, \"client\": %d, \"locomotion\": %d, "
                     "\"tile_updates\": 0, \"arena\": 1, \"fence\": %d, \"battle\": %d, \"input\": ",
                     c.random, net.hidden, net.layers, c.precision == EN_BF16 ? "bf16" : "fp32",
-                    n, c.workers, c.steps, c.seed0, c.greedy, g_player_full, g_player_full ? 0 : 1,
+                    n, c.workers, c.steps, c.seed0, c.greedy, g_player_full, g_player_full && g_client, g_player_full ? 0 : 1,
                     g_fence, g_battle);
             json_str(f, c.input);
             fprintf(f, "},\n  \"summary\": {\"kills_per_1000_mean\": %.6f, "

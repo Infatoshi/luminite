@@ -829,8 +829,12 @@ int tr_npc_ai_style_111(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->local_ai[0] += 1.0f;
 
     if (vec2_len(v4x, v4y) > num8 || !flag4) {
-        npc->velocity.x = (npc->velocity.x * (num3 - 1.0f) + v5x) / num3;
-        npc->velocity.y = (npc->velocity.y * (num3 - 1.0f) + v5y) / num3;
+        {
+            /* NPC.cs 50253: FNA Vector2 / float multiplies by 1 / divider. */
+            float inv_div = 1.0f / num3;
+            npc->velocity.x = (npc->velocity.x * (num3 - 1.0f) + v5x) * inv_div;
+            npc->velocity.y = (npc->velocity.y * (num3 - 1.0f) + v5y) * inv_div;
+        }
     } else if (v4y < num12) {
         npc->velocity.y -= 0.03f;
     } else if (npc->local_ai[0] >= 0.0f) {
@@ -909,10 +913,12 @@ int tr_npc_find_frame_style111(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style111_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

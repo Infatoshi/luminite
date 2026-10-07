@@ -769,6 +769,7 @@ int tr_projectile_ai_style_093_kill_visuals(tr_tick_sim_t *sim,
  * method=inline. Projectile.cs 25224-25255 and Kill 52967-52978.
  * This lane names Toxic Bubble (523).
  */
+int tr_projectile_ai_style_094(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_095(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_095_kill_visuals(tr_tick_sim_t *sim,
                                             tr_tick_projectile_t *proj);

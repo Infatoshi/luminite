@@ -590,10 +590,12 @@ int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     switch (type) {
@@ -673,6 +675,20 @@ int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
     }
+    case 490:
+        /* VanillaFindFrame Drippler. NPC.cs 55110-55118. */
+        npc->rotation = npc->velocity.x * 0.15f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 6.0) {
+            npc->frame_counter = 0.0;
+            npc->frame.y += num;
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     default:
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;

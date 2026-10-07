@@ -180,11 +180,9 @@ int tr_npc_ai_style_090(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "UNIMPLEMENTED npc type=%d aiStyle=90 NPC.cs 29752",
                                 (int)type);
 
-    /* NPC.cs 29754-29757.
-     * Main.GameModeInfo is an empty schema layout, so restore leaves the
-     * default struct (KnockbackToEnemiesMultiplier = 0). */
+    /* NPC.cs 29754-29757. NormalMode KnockbackToEnemiesMultiplier is 1. */
     npc->no_tile_collide = 0;
-    npc->knock_back_resist = 0.4f * 0.0f;
+    npc->knock_back_resist = 0.4f * 1.0f;
     npc->no_gravity = 1;
     npc->rotation = (npc->rotation * 9.0f + npc->velocity.x * 0.1f) / 10.0f;
 
@@ -447,10 +445,12 @@ int tr_npc_find_frame_style90(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 479) {
         npc->position.x -= npc->net_offset.x;

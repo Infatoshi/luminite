@@ -108,6 +108,54 @@ TG_HD static int tr_mount_try_apply_jump_height(tg_sim_t *sim, tg_player_t *p, i
     return TG_UNPORTED(sim, 16543);
 }
 
+/* Mount property getters (mount.c 2263-2345, height boost 160): with no
+ * mount, mount_data(-1) is NULL and each returns 0, as here. Mounting
+ * fails closed (tr_tick_player_quick_mount). */
+TG_HD static inline int tr_mount_can_fly(const tg_player_t *p) { (void)p; return 0; }
+TG_HD static inline int tr_mount_can_hover(const tg_player_t *p) { (void)p; return 0; }
+TG_HD static inline float tr_mount_fall_damage(const tg_player_t *p) { (void)p; return 0.0f; }
+TG_HD static inline int tr_mount_block_extra_jumps(const tg_player_t *p) { (void)p; return 0; }
+TG_HD static inline int32_t tr_mount_body_frame(const tg_player_t *p) { (void)p; return 0; }
+TG_HD static inline float tr_mount_run_speed(const tg_player_t *p, int *ok)
+{
+    (void)p;
+    *ok = 0;
+    return 0.0f;
+}
+TG_HD static inline float tr_mount_dash_speed(const tg_player_t *p) { (void)p; return 0.0f; }
+TG_HD static inline float tr_mount_acceleration(const tg_player_t *p) { (void)p; return 0.0f; }
+TG_HD static inline int32_t tr_mount_flight_time_max(const tg_player_t *p) { (void)p; return 0; }
+TG_HD static inline int32_t tr_mount_height_boost(const tg_player_t *p) { (void)p; return 0; }
+
+/* Mount.CheckMountBuff (ResetEffects, only with a mount type set),
+ * UpdateFrame, UpdateEffects and the run-speed block (only with a mount
+ * active), QuickMount (the mount key, never pressed by the arena). */
+TG_HD static int tr_mount_check_buff(tg_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return TG_UNPORTED(sim, 4010);
+}
+TG_HD static int tr_mount_update_frame(tg_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return TG_UNPORTED(sim, 29886);
+}
+TG_HD static int tr_mount_update_effects(tg_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return TG_UNPORTED(sim, 21420);
+}
+TG_HD static int tr_mount_run_speeds(tg_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return TG_UNPORTED(sim, 22209);
+}
+TG_HD static int tr_tick_player_quick_mount(tg_sim_t *sim, int32_t slot)
+{
+    (void)slot;
+    return TG_UNPORTED(sim, 20633);
+}
+
 /* Extra jumps (extra_jumps.c ProcessExtraJumps): no extra jump is ever
  * enabled on the arena loadout (refresh_or_consume_jumps fails closed when
  * one is). */
@@ -146,17 +194,77 @@ TG_HD static void tr_player_del_buff(tg_player_t *p, int32_t b)
     }
 }
 
-/* Player.AddBuff Player.cs:3711. The arena's buff set is fixed (the
- * optional Battle buff, see tg_full_effects): any new buff would change the
- * per-tick effects the slim keeps as imported, so it fails closed. */
+/* The buffs an arena player can carry: Battle (13, tick_env --battle) and
+ * the SceneMetrics environment buffs (Player.cs:21305-21330: water candle
+ * 86, campfire 87, heart lantern 89, sunflower 146, peace candle 157, star
+ * in a bottle 158, Bast 215, shadow candle 350). None is a pet, a minion,
+ * a melee buff, a fed state or has BuffID.Sets.TimeLeftDoesNotDecrease;
+ * the environment buffs are Main.debuff (tg_buff_debuff). parity.c checks
+ * these against the hellstone buff table at start. Any other buff fails
+ * closed. */
+TG_HD static inline int tg_buff_arena(int32_t t)
+{
+    return t == 13 || t == 86 || t == 87 || t == 89 || t == 146 || t == 157 || t == 158
+        || t == 215 || t == 350;
+}
+
+/* Main.debuff for an empty slot (type 0) or an arena buff. */
+TG_HD static inline int tg_buff_debuff(int32_t t)
+{
+    return t != 0 && t != 13;
+}
+
+/* Player.AddBuff Player.cs:3711 (debuffs.c tr_player_add_buff) for the
+ * arena's buffs: no fed-state, expert-time (LongerExpertDebuff is false
+ * for them), pet or melee arm applies. */
 TG_HD static int tr_player_add_buff(tg_sim_t *sim, tg_player_t *p, int32_t type,
                                     int32_t time_to_add, int quiet)
 {
-    (void)p;
-    (void)type;
-    (void)time_to_add;
+    int32_t i;
+    const int32_t cap = (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0]));
     (void)quiet;
-    return TG_UNPORTED(sim, 3711);
+    if (!tg_buff_arena(type))
+        return TG_UNPORTED(sim, 3711);
+    if (p->buff_immune[type])
+        return TG_OK;
+    /* AddBuff_TryUpdatingExistingBuffTime Player.cs:3801. */
+    for (i = 0; i < cap; i++) {
+        if (p->buff_type[i] != type)
+            continue;
+        if (p->buff_time[i] < time_to_add)
+            p->buff_time[i] = time_to_add;
+        return TG_OK;
+    }
+    for (i = 0; i < cap; i++) {
+        if (p->buff_type[i] != 0 && !tg_buff_arena(p->buff_type[i]))
+            return TG_UNPORTED(sim, 3739); /* Main.debuff of another buff */
+    }
+    /* AddBuff_ActuallyTryToAddTheBuff Player.cs:3739 (debuffs.c
+     * add_buff_actually_try). */
+    for (;;) {
+        int32_t num2 = -1;
+        int32_t num = -1;
+        for (i = 0; i < cap; i++) {
+            if (!tg_buff_debuff(p->buff_type[i])) {
+                num2 = i;
+                break;
+            }
+        }
+        if (num2 == -1)
+            return TG_OK;
+        for (i = num2; i < cap; i++) {
+            if (p->buff_type[i] == 0) {
+                num = i;
+                break;
+            }
+        }
+        if (num != -1) {
+            p->buff_type[num] = type;
+            p->buff_time[num] = time_to_add;
+            return TG_OK;
+        }
+        tr_player_del_buff(p, num2);
+    }
 }
 
 /* ---- per-tick effects: ResetEffects, UpdateDyes, UpdateBuffs, UpdateEquips,
@@ -166,15 +274,15 @@ TG_HD static int tr_player_add_buff(tg_sim_t *sim, tg_player_t *p, int32_t type,
  * UpdateArmorSets and UpdateBuffs would rebuild from the equipment and
  * buffs. The arena player's equipment never changes (no equip action;
  * armor and accessory slots are empty on the base-v2 loadout, so those
- * phases add nothing) and its only buff is the optional Battle buff: the
- * slim runs the buff timers and Battle's enemySpawns (UpdateBuffs,
- * Player.cs:8140) and fails closed on any other buff. */
+ * phases add nothing) and its buffs are tg_buff_arena's: the slim runs
+ * their timers and effects (UpdateBuffs, Player.cs:8117) and fails closed
+ * on any other buff. */
 TG_HD static int tg_full_guard_buffs(tg_sim_t *sim, const tg_player_t *p)
 {
     int32_t b;
     const int32_t cap = (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0]));
     for (b = 0; b < cap; b++) {
-        if (p->buff_type[b] > 0 && p->buff_time[b] > 0 && p->buff_type[b] != 13)
+        if (p->buff_type[b] > 0 && p->buff_time[b] > 0 && !tg_buff_arena(p->buff_type[b]))
             return TG_UNPORTED(sim, 8140);
     }
     return TG_OK;
@@ -188,26 +296,45 @@ TG_HD static int tr_tick_player_update_dyes(tg_sim_t *sim, int32_t slot)
     return TG_OK;
 }
 
-/* Player.UpdateBuffs Player.cs:8126 for the arena's buff set. */
+/* Player.UpdateBuffs Player.cs:8117 (buffs.c tr_tick_player_update_buffs
+ * and the debuffs.c arms) for the arena's buffs. */
 TG_HD static int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
 {
     tg_player_t *p = &sim->players[slot];
     int32_t j;
     const int32_t cap = (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0]));
-    if (p->soul_drain > 0)
-        return TG_UNPORTED(sim, 8132); /* AddBuff(151) */
+    if (p->soul_drain > 0 && p->who_am_i == sim->world.my_player)
+        return TG_UNPORTED(sim, 8124); /* AddBuff(151) */
     if (sim->world.dont_starve_world)
-        return TG_UNPORTED(sim, 8135);
+        return TG_UNPORTED(sim, 8127);
     for (j = 0; j < cap; j++) {
         if (p->buff_type[j] <= 0 || p->buff_time[j] <= 0)
             continue;
-        /* BuffID.Sets.TimeLeftDoesNotDecrease is false for Battle. */
+        if (!tg_buff_arena(p->buff_type[j]))
+            return TG_UNPORTED(sim, 8140);
         if (p->who_am_i == sim->world.my_player)
             p->buff_time[j]--;
-        if (p->buff_type[j] == 13)
-            p->enemy_spawns = 1; /* Battle Player.cs:8217 */
-        else
-            return TG_UNPORTED(sim, 8140);
+        switch (p->buff_type[j]) {
+        case 13: /* Battle Player.cs:8217 */
+            p->enemy_spawns = 1;
+            break;
+        case 146: /* Happy! Player.cs:9055 */
+            p->move_speed += 0.1f;
+            p->move_speed *= 1.1f;
+            p->sunflower = 1;
+            break;
+        case 158: /* Star in a Bottle Player.cs:8150 */
+            p->mana_regen_delay_bonus += 0.5f;
+            p->mana_regen_bonus += 10;
+            break;
+        default: /* 86 87 89 157 215 350: no UpdateBuffs arm */
+            break;
+        }
+    }
+    /* UpdateHungerBuffs Player.cs:9886: no fed state. */
+    if (p->who_am_i == sim->world.my_player && p->luck_potion != p->old_luck_potion) {
+        p->luck_needs_sync = 1;
+        p->old_luck_potion = p->luck_potion;
     }
     return TG_OK;
 }
@@ -433,6 +560,40 @@ TG_HD static inline int tr_tick_sim_intern(tg_sim_t *sim, const char *s, int32_t
     (void)n;
     (void)out;
     return TG_OK;
+}
+
+TG_HD static inline int tr_tick_sim_intern_empty(tg_sim_t *sim, int32_t *slot)
+{
+    (void)sim;
+    (void)slot;
+    return TG_OK;
+}
+
+/* biomes.c tr_scene_env_get: the skipped SceneMetrics environment values
+ * of the last persisted scan (tg_scene_lighting_step). */
+typedef struct {
+    int32_t water_candle;
+    int32_t peace_candle;
+    int32_t shadow_candle;
+    int has_campfire;
+    int has_cat_bast;
+    int has_heart_lantern;
+    int has_star_in_bottle;
+} tr_scene_env_t;
+
+TG_HD static int tr_scene_env_get(const tg_sim_t *sim, tr_scene_env_t *out)
+{
+    memset(out, 0, sizeof(*out));
+    if (!sim->tgs_scene_valid)
+        return 0;
+    out->water_candle = sim->tgs_scene.water_candle;
+    out->peace_candle = sim->tgs_scene.peace_candle;
+    out->shadow_candle = sim->tgs_scene.shadow_candle;
+    out->has_campfire = sim->tgs_scene.has_campfire;
+    out->has_cat_bast = sim->tgs_scene.has_cat_bast;
+    out->has_heart_lantern = sim->tgs_scene.has_heart_lantern;
+    out->has_star_in_bottle = sim->tgs_scene.has_star_in_bottle;
+    return 1;
 }
 
 /* ---- world edits and other entities: never reached on the arena path ---- */
@@ -669,11 +830,130 @@ TG_HD static int splash_particles(tg_sim_t *sim, float x, float y, int32_t width
                                   float scale_value, int set_alpha, int shimmer,
                                   uint32_t shimmer_site);
 }
+/* Player.GetAdjustedItemScale Player.cs 35517 (item_check.c
+ * tr_player_adjusted_item_scale): meleeScaleGlove comes from an accessory,
+ * and the arena loadout has none (equips are constant, see above). */
+TG_HD static inline float tr_player_adjusted_item_scale(const tg_player_t *p, const tg_item_t *it)
+{
+    (void)p;
+    return it->scale;
+}
+
+/* ---- the 0083 client frame (client_frame.c, client_frame_world.c) ------- */
+
+#define tr_tick_world_t tg_world_t
+#define tr_rng_stream_t tg_rng_t
+#define tr_client_frame_t tg_client_t
+#define tr_tick_sim tg_sim_s /* struct tr_tick_sim in client_frame.h prototypes */
+#ifndef TERRARIA_CLIENT_FRAME_H
+enum {
+    TR_CLIENT_SCREEN_WIDTH = 1152,
+    TR_CLIENT_SCREEN_HEIGHT = 864
+};
+enum {
+    TR_LIGHT_MINIMAP_UPDATE = 0,
+    TR_LIGHT_EXPORT_METRICS = 1,
+    TR_LIGHT_SCAN = 2,
+    TR_LIGHT_BLUR = 3
+};
+#endif
+
+/* The cursor text intern (client_frame.c) tests the string pool, which
+ * the slim does not keep: with no strings the test is true before it
+ * reads a length, and the intern stub above leaves the index alone. */
+#define TG_STR_N_NONE 0
+#define tg_str_len_none ((const int32_t *)0)
+
+/* SceneMetrics.ScanAndExportToMain in the ExportMetrics lighting state. */
+TG_HD static inline int tr_scene_metrics_lighting_step(tg_sim_t *sim)
+{
+    return tg_scene_lighting_step(sim);
+}
+
+/* Liquid's static work fields (world_update_priv.h wu_work_*): the client
+ * frame's quality block sets Liquid.cycles and curMaxLiquid, which only
+ * Liquid.UpdateLiquid reads; the slim treats liquid as frozen
+ * (arena_phase_world.h tg_phase_world), so they are not kept. */
+#ifndef TR_WU_FLD_MAX_LIQUID
+enum {
+    TR_WU_FLD_CUR_MAX = 2,
+    TR_WU_FLD_CYCLES = 3,
+    TR_WU_FLD_MAX_LIQUID = 4,
+    TR_WU_FLD_QUICK_SETTLE = 10
+};
+#endif
+TG_HD static inline int32_t wu_work_i32(tg_sim_t *sim, int idx)
+{
+    (void)sim;
+    (void)idx;
+    return 0;
+}
+TG_HD static inline int wu_work_bool(tg_sim_t *sim, int idx)
+{
+    (void)sim;
+    (void)idx;
+    return 0;
+}
+TG_HD static inline int wu_set_work_i32(tg_sim_t *sim, int idx, int32_t x)
+{
+    (void)sim;
+    (void)idx;
+    (void)x;
+    return 0;
+}
+
+namespace tgl_client_frame {
+/* Main.cs:14756-14758 tile and wall animation: Main.tileFrame /
+ * wallFrame on the animation stream, presentation for the arena. */
+TG_HD static inline void animate_walls(tg_world_t *w) { (void)w; }
+TG_HD static inline void animate_tiles(tg_world_t *w, uint8_t *anim)
+{
+    (void)w;
+    (void)anim;
+}
+}
+
+/* combat.c tr_npc_dust_new / tr_npc_dust_scale_velocity on the slim pool
+ * (color and alpha are presentation). */
+TG_HD static int tr_npc_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+                                 int32_t type, float speed_x, float speed_y, int32_t alpha,
+                                 uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca, float scale,
+                                 int32_t *out_slot)
+{
+    (void)alpha; (void)cr; (void)cg; (void)cb; (void)ca;
+    return tg_dust_new(sim, x, y, width, height, type, speed_x, speed_y, scale, out_slot);
+}
+
+TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float mx, float my)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    (void)sim;
+    if (d) {
+        d->vx *= mx;
+        d->vy *= my;
+    }
+    return TG_OK;
+}
+
+/* hurt.c dust_new (Dust.NewDust, Player.Hurt's blood and the dodge
+ * puffs) on the slim pool; alpha is presentation. */
+namespace tgl_hurt {
+TG_HD static int dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
+                          int32_t type, float speed_x, float speed_y, int32_t alpha, float scale,
+                          int32_t *out_slot)
+{
+    (void)alpha;
+    return tg_dust_new(sim, pos.x, pos.y, width, height, type, speed_x, speed_y, scale, out_slot);
+}
+}
+
 namespace tgl_player_update_full {
 TG_HD static int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
                                             int falling);
 TG_HD static int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p);
 TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type);
+TG_HD static int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
+TG_HD static int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
 }
 
 #include "arena_player_gen.inc"
@@ -736,11 +1016,10 @@ TG_HD static int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32
     return TR_TICK_OK;
 }
 
-/* Player.MakeFloorDust Player.cs:19864 (player_update_full.c
- * make_floor_dust). The dust itself is culled off screen and written to
- * Main.dust[6000] (presentation, checkpoint tree only); the slim keeps the
- * Main.rand draws, in the same order and under the same conditions, and
- * the fail-closed arms. */
+/* Player.MakeFloorDust Player.cs:19864, walk-dust arm (player_update_full.c
+ * make_floor_dust): Dust.NewDust (Player.cs:20006) through arena_dust.h,
+ * then the writes to the returned slot. A culled call returns the dummy
+ * slot 6000, whose writes are presentation; the draws happen either way. */
 TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type)
 {
     int32_t num2 = falling ? 20 : 1;
@@ -750,6 +1029,11 @@ TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int
     for (k = 0; k < num2; k++) {
         int flag2 = 1;
         int32_t num3 = 76;
+        float num5;
+        int32_t ds = TG_DUST_DUMMY;
+        tg_dust_t dummy;
+        tg_dust_t *d;
+        int drc;
         if (type == 666)
             return fail_line(sim, "MakeFloorDust 666 paint Player.cs:19903");
         if (type == 53) num3 = 32;
@@ -787,32 +1071,91 @@ TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int
         }
         if (!flag2)
             continue;
+        num5 = p->velocity.x;
+        if (num5 > 6.0f)
+            num5 = 6.0f;
+        if (num5 < -6.0f)
+            num5 = -6.0f;
         if (!(p->velocity.x != 0.0f || falling))
             continue;
-        if (!sim->world.game_menu && !sim->world.game_paused && sim->world.net_mode != 2
-            && dust_rect_intersects(tr_f32_to_i32(p->position.x),
-                                    tr_f32_to_i32(p->position.y + (float)p->height - 2.0f),
-                                    10, 10,
-                                    tr_f32_to_i32(sim->world.screen_position.x
-                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
-                                    tr_f32_to_i32(sim->world.screen_position.y
-                                                  - (float)tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count))),
-                                    sim->world.screen_width
-                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2,
-                                    sim->world.screen_height
-                                        + tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count)) * 2))
-            return fail_line(sim, "MakeFloorDust on-screen Dust.NewDust Player.cs:20006");
+        drc = tg_dust_new(sim, p->position.x, p->position.y + (float)p->height - 2.0f, p->width, 6,
+                          num3, 0.0f, 0.0f, 1.0f, &ds);
+        if (drc != TR_TICK_OK)
+            return drc;
+        d = tg_dust_at(sim, ds);
+        if (!d) {
+            memset(&dummy, 0, sizeof(dummy));
+            d = &dummy;
+        }
+        if (p->grav_dir == -1.0f)
+            d->py -= (float)(p->height + 4);
         if (num3 == 76)
-            (void)tr_rng_next_max(&sim->main_rand, 3, 20012u);
+            d->scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20012u) * 0.1f;
         if (num3 == 16 || num3 == 108 || num3 == 153)
-            (void)tr_rng_next_max(&sim->main_rand, 6, 20017u);
+            d->scale += (float)tr_rng_next_max(&sim->main_rand, 6, 20017u) * 0.1f;
+        if (num3 == 37)
+            d->scale += 0.25f;
         if (num3 == 5)
-            (void)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u);
+            d->scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
+        d->no_gravity = 1;
         if (num3 == 322)
             return fail_line(sim, "MakeFloorDust 322 Player.cs:20028");
-        if (num2 > 1)
-            (void)tr_rng_next_max(&sim->main_rand, 3, 20043u);
+        if (num2 > 1) {
+            d->vx *= 1.2f;
+            d->vy *= 0.8f;
+            d->vy -= 1.0f;
+            d->vx *= 0.8f;
+            d->vy *= 0.8f;
+            d->scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20043u) * 0.1f;
+            d->vx = (d->px - (p->position.x + (float)(p->width / 2))) * 0.2f;
+            if (d->vy > 0.0f)
+                d->vy *= -1.0f;
+            d->vx += num5 * 0.3f;
+        } else {
+            d->vx *= 0.2f;
+            d->vy *= 0.2f;
+        }
+        d->px -= num5 * 1.0f;
+        if (p->grav_dir == -1.0f)
+            d->vy *= -1.0f;
     }
+    return TR_TICK_OK;
+}
+
+/* PlayerMovementAccsCache.CopyFrom / PasteInto PlayerMovementAccsCache.cs:24
+ * and 48 (player_update_full.c movement_cache_copy_from / paste_into).
+ * canJumpAgain lives in the checkpoint tree (empty here); it is only read
+ * back when a mount blocks extra jumps, and no mount is ever active. */
+TG_HD static int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p)
+{
+    tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
+    (void)sim;
+    if (c->ready_to_paste)
+        return TR_TICK_OK;
+    c->ready_to_paste = 1;
+    c->mount_prevented_flight = 1;
+    c->mount_prevented_extra_jumps = tr_mount_block_extra_jumps(p) ? 1 : 0;
+    c->rocket_time = p->rocket_time;
+    c->rocket_delay = p->rocket_delay;
+    c->rocket_delay2 = p->rocket_delay2;
+    c->wing_time = p->wing_time;
+    return TR_TICK_OK;
+}
+
+TG_HD static int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p)
+{
+    tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
+    if (!c->ready_to_paste)
+        return TR_TICK_OK;
+    c->ready_to_paste = 0;
+    if (c->mount_prevented_flight) {
+        p->rocket_time = c->rocket_time;
+        p->rocket_delay = c->rocket_delay;
+        p->rocket_delay2 = c->rocket_delay2;
+        p->wing_time = c->wing_time;
+    }
+    if (c->mount_prevented_extra_jumps)
+        return TG_UNPORTED(sim, 48);
     return TR_TICK_OK;
 }
 

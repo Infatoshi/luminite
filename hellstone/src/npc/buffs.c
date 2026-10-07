@@ -14,6 +14,7 @@
  * StrikeNPC lives in combat.c. Gore.NewGore type 331 follows combat.c.
  */
 
+#include "terraria/world/dust_update.h"
 #include "terraria/npc/npc.h"
 
 #include "terraria/numeric.h"
@@ -1343,7 +1344,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
     if (npc->on_fire3) {
-        /* NPC.cs 74374-74388. customData is schema-skipped. */
+        /* NPC.cs 74374-74388. customData = 0 goes to the dust_update shadow. */
         if (tr_rng_next_max(&sim->main_rand, 4, 74375u) < 3) {
             rc = vfx_new_dust(sim, npc->position.x - 2.0f, npc->position.y - 2.0f,
                               npc->width + 4, npc->height + 4, 6,
@@ -1360,6 +1361,7 @@ int tr_npc_buff_apply_vfx(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 dust_set_bool(slot, "noGravity", 0);
                 dust_mul_scale(slot, 0.5f);
             }
+            tr_world_dust_custom_set_obj(sim, slot, TR_DUST_CUSTOM_INT0); /* NPC.cs 74385 */
         }
     }
     if (npc->daybreak) {

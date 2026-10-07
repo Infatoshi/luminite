@@ -75,7 +75,7 @@ static float entity_center_y(float pos_y, int32_t height)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length: Sqrt((double)X * (double)X + (double)Y * (double)Y). */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static void vec2_normalize(float x, float y, float *out_x, float *out_y)
@@ -418,10 +418,12 @@ int tr_npc_find_frame_style91(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->type != 483) {
         npc->position.x -= npc->net_offset.x;

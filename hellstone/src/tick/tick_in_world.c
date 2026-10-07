@@ -9,6 +9,7 @@
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/tick_profile.h"
 
@@ -153,12 +154,12 @@ int tr_tick_phase_gore(tr_tick_sim_t *sim, int32_t slot)
 
 int tr_tick_phase_dust(tr_tick_sim_t *sim, int32_t slot)
 {
-    /* Dust.UpdateDust Dust.cs:406. Inactive dust continues; scenario dust is
-     * cleared. lavaBubbles/snowDust/SandStormCount are presentation. */
+    /* Dust.UpdateDust Dust.cs:406. lavaBubbles/snowDust/SandStormCount are
+     * presentation. Body in src/world/dust_update.c. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     (void)slot;
-    return TR_TICK_OK;
+    return tr_world_update_dust(sim);
 }
 
 int tr_tick_phase_popup(tr_tick_sim_t *sim, int32_t slot)
@@ -248,7 +249,16 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
      * UpdateBiomes, so this assignment lives on the in-world path. */
     {
         int32_t slot = sim->world.my_player;
-        if (slot >= 0 && slot < sim->player_count
+        /* Blood moon in abort mode: ManageSpecialBiomeVisuals("BloodMoon",
+         * true) (Player.cs:14193, 14392-14406) calls Filters.Scene.Activate,
+         * which throws on the dedicated oracle; Main.ignoreErrors swallows it
+         * and Player.Update ends inside UpdateBiomes, before
+         * _shaderObstructionInternalValue (14245), lastChest (21191) and
+         * tileTargetX/Y (21197). Strip 0083 guards it only in full mode. */
+        int blood_visuals = slot >= 0 && slot < sim->player_count
+            && slot < TR_TICK_SIM_PLAYER_CAP
+            && (sim->world.blood_moon || sim->players[slot].blood_moon_monolith_shader);
+        if (!blood_visuals && slot >= 0 && slot < sim->player_count
             && slot < TR_TICK_SIM_PLAYER_CAP) {
             tr_tick_player_t *p = &sim->players[slot];
             int32_t tx;
@@ -466,7 +476,18 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
     }
 
     /* Chest.UpdateChestFrames: closed chests with frameCounter 0 are a no-op.
-     * cameraLerp / renderers are presentation. */
+     * Renderers are presentation. */
+    /* Main.cs:14398 cameraLerp ramp after SetCameraLerp (e.g. a near respawn).
+     * The reset in DoDraw_UpdateCameraPosition (Main.cs:51830) is draw-only. */
+    if (sim->world.camera_lerp > 0.0f) {
+        sim->world.camera_lerp_timer++;
+        if (sim->world.camera_lerp_timer >= sim->world.camera_lerp_time_toggle)
+            sim->world.camera_lerp += (float)((sim->world.camera_lerp_timer
+                                               - sim->world.camera_lerp_time_toggle) / 3 + 1)
+                * 0.001f;
+        if (sim->world.camera_lerp > 1.0f)
+            sim->world.camera_lerp = 1.0f;
+    }
 
     /* tape-e3: Player.Update aborts at Player.cs:21230. ItemCheck (35545)
      * and GrabItems (28725) run after DoUpdateInWorld in

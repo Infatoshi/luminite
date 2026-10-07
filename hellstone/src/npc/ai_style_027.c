@@ -462,9 +462,17 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         pl = player_at(sim, npc->target);
         if (!pl)
             pl = player_at(sim, 0);
-        if (pl && pl->dead)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_027 dead-player direction NPC.cs 17773");
+        if (pl && pl->dead) {
+            /* NPC.cs 17773-17786. The loop reads Main.player[target] each
+             * pass, so it reduces to that one player when active. */
+            int32_t num371 = 0;
+            if (pl->active) {
+                float ncx = npc->position.x + (float)(npc->width / 2);
+                float pcx = pl->position.x + (float)(pl->width / 2);
+                num371 = (ncx < pcx) ? 1 : -1;
+            }
+            npc->direction = num371;
+        }
         npc->velocity.x = (float)npc->direction;
     }
 
@@ -494,11 +502,16 @@ int tr_npc_ai_style_027(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                     "AI_027 missing player after WOF NPC.cs 17802");
     }
 
-    if (pl->dead)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_027 dead-player despawn NPC.cs 17805");
-    /* NPC.cs 17818. Alive: decay the despawn timer. */
-    {
+    if (pl->dead) {
+        /* NPC.cs 17805-17815. Sound is presentation. */
+        npc->local_ai[1] += 1.0f / 180.0f;
+        if (npc->local_ai[1] >= 1.0f) {
+            npc->life = 0;
+            npc->active = 0;
+            return TR_TICK_OK;
+        }
+    } else {
+        /* NPC.cs 17818. Alive: decay the despawn timer. */
         float clamped = npc->local_ai[1] - 1.0f / 30.0f;
         if (clamped < 0.0f)
             clamped = 0.0f;
@@ -555,10 +568,12 @@ int tr_npc_find_frame_style27(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style27_supported_type(type)) {

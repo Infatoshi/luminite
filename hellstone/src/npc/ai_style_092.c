@@ -51,7 +51,7 @@ static float vec2_distance(float ax, float ay, float bx, float by)
     /* FNA Vector2.Distance. */
     float dx = ax - bx;
     float dy = ay - by;
-    return (float)sqrt((double)dx * (double)dx + (double)dy * (double)dy);
+    return (float)sqrt((double)(dx * dx + dy * dy));
 }
 
 static int target_gone(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
@@ -165,10 +165,12 @@ int tr_npc_find_frame_style92(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style92_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;

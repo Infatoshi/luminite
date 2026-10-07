@@ -32,12 +32,31 @@ int tr_npc_projectile_from_npc(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                int32_t slot);
 int tr_npc_dust_mid_center(tr_tick_sim_t *sim, int32_t slot, float cx,
                            float cy);
+int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                         float x, float y);
+int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        int32_t v);
+int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        float v);
+int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
+float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot);
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
+                             float ay);
+int tr_npc_dust_add_position(tr_tick_sim_t *sim, int32_t slot, float ax,
                              float ay);
 int tr_npc_dust_set_bool(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          int v);
 
+/* Gore.NewGore followed by velocity *= vel_mul on the new slot. */
+int tr_npc_gore_new_scaled_vel(tr_tick_sim_t *sim, float x, float y, float vx,
+                               float vy, int32_t type, float scale,
+                               float vel_mul);
+
 /* Main.DoUpdateInWorld gore loop (Main.cs 15354). slot < 0 runs all 600. */
 int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
+
+/* Gore.NewGore (Gore.cs 1092-1260). *out_slot gets the slot or 600. */
+int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                    int32_t type, float scale, int32_t *out_slot);
 
 #endif

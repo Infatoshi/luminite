@@ -32,7 +32,7 @@ int tr_npc_style95_supported_type(int32_t type)
 static float vec2_len(float x, float y)
 {
     /* FNA Vector2.Length. */
-    return (float)sqrt((double)x * (double)x + (double)y * (double)y);
+    return (float)sqrt((double)(x * x + y * y));
 }
 
 static float clamp_f32(float v, float lo, float hi)
@@ -261,10 +261,12 @@ int tr_npc_find_frame_style95(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     type = npc->type;
     if (!tr_npc_style95_supported_type(type)) {

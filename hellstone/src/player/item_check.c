@@ -120,16 +120,19 @@ static int ammo_zeros_weapon_damage(int32_t use_ammo)
     }
 }
 
-static int32_t get_weapon_damage(const tr_tick_item_t *it)
+static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. */
+    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. The
+     * ammo-class zeroing is the pre-0083 unrestored-modifier artifact; a
+     * client-faithful run (0083) restores the modifiers (critters lane). */
     int32_t v;
 
     v = tr_f32_to_i32((float)it->damage + 5.0e-6f);
     if (v < 0)
         v = 0;
-    if (ammo_zeros_weapon_damage(it->use_ammo)
-        || tr_item_sets_is_ranged_specialist_weapon(it->type))
+    if (!sim->client.on
+        && (ammo_zeros_weapon_damage(it->use_ammo)
+            || tr_item_sets_is_ranged_specialist_weapon(it->type)))
         return 0;
     return v;
 }
@@ -251,10 +254,13 @@ static int find_buff_index(const tr_tick_player_t *p, int32_t type)
 {
     int32_t i;
 
-    /* Player.FindBuffIndex Player.cs 3690. */
-    for (i = 0; i < 44; i++) {
-        if (p->buff_type[i] == type)
-            return i;
+    /* Player.FindBuffIndex Player.cs:3690. */
+    if (type >= 0 && type < (int32_t)(sizeof(p->buff_immune) / sizeof(p->buff_immune[0]))
+        && p->buff_immune[type])
+        return -1;
+    for (i = 0; i < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); i++) {
+        if (p->buff_time[i] >= 1 && p->buff_type[i] == type)
+            return (int)i;
     }
     return -1;
 }
@@ -582,130 +588,18 @@ static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int apply_use_style_1(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                             const tr_tick_item_t *it, int32_t frame_w,
-                             int32_t frame_h, float mount_offset)
+float tr_player_adjusted_item_scale(const tr_tick_player_t *p, const tr_tick_item_t *it)
 {
-    float num;
-    int claw;
-
-    /* ItemCheck_ApplyUseStyle_Inner Player.cs 41822. */
-    if (sim->world.ded_serv)
-        return TR_TICK_OK;
-    if (it->use_style != 1)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyUseStyle useStyle %d Player.cs:41827",
-                                (int)it->use_style);
-    claw = 0;
-    if (it->type > -1 && it->type < 5546)
-        claw = sim->world.item_claw[it->type] ? 1 : 0;
-    if (claw)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ApplyUseStyle claw Player.cs:41828");
-    if ((double)p->item_animation < (double)p->item_animation_max * 0.333) {
-        num = 10.0f;
-        if (frame_w > 32)
-            num = 14.0f;
-        if (frame_w >= 52)
-            num = 24.0f;
-        if (frame_w >= 64)
-            num = 28.0f;
-        if (frame_w >= 92)
-            num = 38.0f;
-        if (it->type == 2330 || it->type == 2320 || it->type == 2341)
-            num += 8.0f;
-        if (it->type == 671)
-            num += 12.0f;
-        p->item_location.x = p->position.x + (float)p->width * 0.5f
-            + ((float)frame_w * 0.5f - num) * (float)p->direction;
-        p->item_location.y = p->position.y + 24.0f + mount_offset;
-    } else if ((double)p->item_animation
-               < (double)p->item_animation_max * 0.666) {
-        num = 10.0f;
-        if (frame_w > 32)
-            num = 18.0f;
-        if (frame_w >= 52)
-            num = 24.0f;
-        if (frame_w >= 64)
-            num = 28.0f;
-        if (frame_w >= 92)
-            num = 38.0f;
-        if (it->type == 2330 || it->type == 2320 || it->type == 2341)
-            num += 4.0f;
-        if (it->type == 671)
-            num += 6.0f;
-        p->item_location.x = p->position.x + (float)p->width * 0.5f
-            + ((float)frame_w * 0.5f - num) * (float)p->direction;
-        num = 10.0f;
-        if (frame_h > 32)
-            num = 8.0f;
-        if (frame_h > 52)
-            num = 12.0f;
-        if (frame_h > 64)
-            num = 14.0f;
-        if (it->type == 2330 || it->type == 2320 || it->type == 2341)
-            num += 4.0f;
-        if (it->type == 671)
-            num += 10.0f;
-        p->item_location.y = p->position.y + num + mount_offset;
-    } else {
-        num = 6.0f;
-        if (frame_w > 32)
-            num = 14.0f;
-        if (frame_w >= 48)
-            num = 18.0f;
-        if (frame_w >= 52)
-            num = 24.0f;
-        if (frame_w >= 64)
-            num = 28.0f;
-        if (frame_w >= 92)
-            num = 38.0f;
-        if (it->type == 2330 || it->type == 2320 || it->type == 2341)
-            num += 4.0f;
-        if (it->type == 671)
-            num += 8.0f;
-        p->item_location.x = p->position.x + (float)p->width * 0.5f
-            - ((float)frame_w * 0.5f - num) * (float)p->direction;
-        num = 10.0f;
-        if (frame_h > 32)
-            num = 10.0f;
-        if (frame_h > 52)
-            num = 12.0f;
-        if (frame_h > 64)
-            num = 14.0f;
-        if (it->type == 2330 || it->type == 2320 || it->type == 2341)
-            num += 4.0f;
-        if (it->type == 671)
-            num += 8.0f;
-        p->item_location.y = p->position.y + num + mount_offset;
-    }
-    if (it->type > -1 && tr_item_sets_uses_better_melee_item_location(it->type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UsesBetterMeleeItemLocation Player.cs:41959");
-    p->item_rotation = ((float)p->item_animation / (float)p->item_animation_max
-                        - 0.5f)
-        * (float)(-p->direction) * 3.5f
-        - (float)p->direction * 0.3f;
-    if (p->grav_dir == -1.0f) {
-        p->item_rotation = 0.0f - p->item_rotation;
-        p->item_location.y = p->position.y + (float)p->height
-            + (p->position.y - p->item_location.y);
-    }
-    return TR_TICK_OK;
-}
-
-static float adjusted_item_scale(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                                 const tr_tick_item_t *it)
-{
-    /* Player.GetAdjustedItemScale Player.cs 35518. */
-    (void)sim;
-    if (p->melee_scale_glove)
+    /* Player.GetAdjustedItemScale Player.cs 35517; ApplyMeleeScale 35527
+     * only for item.melee. */
+    if (tr_player_item_counts_as_melee(it) && p->melee_scale_glove)
         return it->scale * 1.1f;
     return it->scale;
 }
 
 static int get_melee_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                            const tr_tick_item_t *it, int *dont_attack,
+                            const tr_tick_item_t *it, int32_t frame_w, int32_t frame_h,
+                            int *dont_attack,
                             int32_t *rx, int32_t *ry, int32_t *rw, int32_t *rh)
 {
     int32_t x;
@@ -721,10 +615,18 @@ static int get_melee_hitbox(tr_tick_sim_t *sim, tr_tick_player_t *p,
     y = tr_f32_to_i32(p->item_location.y);
     w = 32;
     h = 32;
-    if (!sim->world.ded_serv)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GetMeleeHitbox client frame Player.cs:37613");
-    scale = adjusted_item_scale(sim, p, it);
+    if (!sim->world.ded_serv) {
+        /* heldItemFrame size Player.cs 37613-37635. */
+        w = frame_w;
+        h = frame_h;
+        switch (it->type) {
+        case 5094: case 5095: w -= 10; h -= 10; break;
+        case 5096: w -= 12; h -= 12; break;
+        case 5097: w -= 8; h -= 8; break;
+        default: break;
+        }
+    }
+    scale = tr_player_adjusted_item_scale(p, it);
     w = tr_f32_to_i32((float)w * scale);
     h = tr_f32_to_i32((float)h * scale);
     if (p->direction == -1)
@@ -1038,6 +940,9 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         source = 1.0f;
     damage = source;
     damage = damage + scaling_bonus * damage;
+    /* ApplyBannerOffenseBuff Player.cs:36901 -> TargetDamageMultiplier
+     * (NPC.TML.Hit.cs:215). */
+    damage *= tr_player_banner_offense_mul(sim, n);
     varied = damage_var(sim, damage, 15);
     damage = (float)varied;
     defense = n->defense;
@@ -1945,7 +1850,7 @@ static int minion_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 dy = py - (float)bottom;
             else
                 dy = 0.0f;
-            d = (float)sqrt((double)d * (double)d + (double)dy * (double)dy);
+            d = (float)sqrt((double)(d * d + dy * dy));
         }
         if (best == -1 || d < best_d) {
             best = i;
@@ -1993,7 +1898,8 @@ static int turret_alt_feature_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
 }
 
 static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                           tr_tick_item_t *it, int32_t weapon_damage)
+                           tr_tick_item_t *it, int32_t weapon_damage,
+                           int32_t frame_w, int32_t frame_h)
 {
     int flag;
     int dont_attack;
@@ -2126,7 +2032,7 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
          && it->type != 3542 && it->type != 3779)
         || p->item_animation <= 0)
         return TR_TICK_OK;
-    rc = get_melee_hitbox(sim, p, it, &dont_attack, &rx, &ry, &rw, &rh);
+    rc = get_melee_hitbox(sim, p, it, frame_w, frame_h, &dont_attack, &rx, &ry, &rw, &rh);
     if (rc != TR_TICK_OK)
         return rc;
     if (dont_attack)
@@ -2425,6 +2331,8 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     tr_tick_item_t *item;
     tr_tick_item_t *item2;
+    int32_t draw_w = 0;
+    int32_t draw_h = 0;
     int32_t weapon_damage;
     int can_use;
     int rc;
@@ -2654,8 +2562,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (dy < 0.0f)
                         dy = -dy;
                     dy *= 1.3f;
-                    d = (float)sqrt((double)dx * (double)dx
-                                    + (double)dy * (double)dy);
+                    d = (float)sqrt((double)(dx * dx + dy * dy));
                     if (d > 200.0f)
                         tool_strategy = 5;
                 }
@@ -2710,7 +2617,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
         }
     }
-    weapon_damage = get_weapon_damage(item);
+    weapon_damage = get_weapon_damage(sim, item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
     if (rc != TR_TICK_OK)
         return rc;
@@ -2733,13 +2640,9 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     /* UpdatePlacementPreview Player.cs 36201. TileObject.CanPlace onlyCheck
      * is a no-op for tiles without TileObjectData.CustomPlace. */
-    if (p->who_am_i == sim->world.my_player && p->item_animation == 0) {
-        if (item->create_tile >= 0 && item->create_tile != 0
-            && item->create_tile != 4) {
-            /* CustomPlace is false for simple tiles; CanPlace is skipped. */
-            (void)item->create_tile;
-        }
-    }
+    rc = tr_player_update_placement_preview(sim, p, item);
+    if (rc != TR_TICK_OK)
+        return rc;
     if (p->item_animation == 0 && p->alt_function_use == 2)
         p->alt_function_use = 0;
     /* GolfHelper.IsPlayerHoldingClub GolfHelper.cs:286. gravDir -1 skips use. */
@@ -2807,6 +2710,10 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!p->control_use_item)
         p->channel = 0;
     item2 = (p->item_animation > 0) ? &p->last_visualized_selected_item : item;
+    /* Item.GetDrawHitbox(item2.type) Player.cs 35723; Empty under dedServ. */
+    rc = tr_item_get_draw_hitbox(sim, item2->type, &draw_w, &draw_h);
+    if (rc != TR_TICK_OK)
+        return rc;
     p->composite_front_arm.enabled = 0;
     p->composite_back_arm.enabled = 0;
     if (p->item_animation > 0) {
@@ -2819,34 +2726,21 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             p->item_height = item->height;
             p->item_width = item->width;
         } else {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED GetDrawHitbox client Player.cs:35735");
+            p->item_height = draw_h;
+            p->item_width = draw_w;
         }
     }
     /* ReleaseUseItem Player.cs 35752. */
     p->release_use_item = p->control_use_item ? 0 : 1;
     if (p->item_animation > 0) {
-        rc = apply_use_style_1(sim, p, item2, item2->width, item2->height,
-                               mount_offset);
+        rc = tr_player_apply_use_style(sim, p, item2, draw_w, draw_h, mount_offset);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (p->is_petting_animal) {
-        int32_t stretch;
-        float num2;
-        const float pi = 3.14159265358979323846f;
-
-        /* ItemCheck_ApplyHoldStyle_Inner Player.cs 41487. */
-        stretch = 3;
-        if ((p->misc_counter % 14) / 7 == 1)
-            stretch = 0;
-        num2 = p->is_the_animal_being_pet_small ? 0.2f : 0.3f;
-        p->composite_back_arm.enabled = 1;
-        p->composite_back_arm.stretch = stretch;
-        p->composite_back_arm.rotation = pi * -2.0f * num2 * (float)p->direction;
-    } else if (item2->hold_style != 0) {
-        int frc = tr_player_fishing_apply_hold_style(sim, p, item2, mount_offset);
-        if (frc != TR_TICK_OK)
-            return frc;
+    } else {
+        /* ItemCheck_ApplyHoldStyle Player.cs 41479. */
+        rc = tr_player_apply_hold_style(sim, p, item2, draw_w, draw_h, mount_offset);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (!p->just_dropped_an_item) {
         rc = emit_held_item_light(sim, p, item);
@@ -2858,7 +2752,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
         rc = tr_player_item_emit_drink_particles(sim, p, item);
         if (rc != TR_TICK_OK)
             return rc;
-        rc = owner_only_code(sim, p, item, weapon_damage);
+        rc = owner_only_code(sim, p, item, weapon_damage, draw_w, draw_h);
         if (rc != TR_TICK_OK)
             return rc;
         if (item->hair_dye >= 0 && p->item_time == 0 && p->item_animation > 0) {

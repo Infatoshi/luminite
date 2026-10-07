@@ -129,26 +129,27 @@ static const char *const k_generic[TR_DEATH_GENERIC_N] = {
     " was smote",
 };
 
+#include "npc_names.inc"
+
 static const char *npc_type_name(int32_t net_id)
 {
-    /* Lang.GetNPCNameValue for the NPCs the death tapes use. */
-    switch (net_id) {
-    /* Negative net ids: NPCID.cs 11072-11079, names from NPCs.json. */
-    case -10: return "Jungle Slime";
-    case -9: return "Yellow Slime";
-    case -8: return "Red Slime";
-    case -7: return "Purple Slime";
-    case -6: return "Black Slime";
-    case -5: return "Baby Slime";
-    case -4: return "Pinky";
-    case -3: return "Green Slime";
-    case 1: return "Blue Slime";
-    case 2: return "Demon Eye";
-    case 3: return "Zombie";
-    case 61: return "Vulture";
-    default: return NULL;
-    }
+    /* Lang.GetNPCName Lang.cs:121; LocalizedText.Empty out of range. */
+    if (net_id > 0 && net_id < TR_NPC_NAME_COUNT)
+        return k_npc_name_pos[net_id];
+    if (net_id < 0 && -net_id - 1 < 65)
+        return k_npc_name_neg[-net_id - 1];
+    return "";
 }
+
+static const char *const k_suffocated[2] = {
+    " couldn't breathe.",
+    " was buried alive."
+};
+
+static const char *const k_licked[2] = {
+    " was licked.",
+    " got to 1st base with the Wall of Flesh!"
+};
 
 static const char *const k_burned[4] = {
     " couldn't put the fire out.",
@@ -285,7 +286,7 @@ static int inv_set_stack(tr_ck_value_t *inv, int32_t i, int32_t stack)
 
 static int intern_empty(tr_tick_sim_t *sim, int32_t *out)
 {
-    return tr_tick_sim_intern(sim, "", 0, out);
+    return tr_tick_sim_intern_empty(sim, out);
 }
 
 static void reset_floor_flags(tr_tick_player_t *p)
@@ -890,6 +891,19 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         p->leg_position.x = 0.0f;
         p->leg_position.y = 0.0f;
     }
+    {
+        /* Death dust, 100 Dust.NewDust. Player.cs 32159-32174; on screen
+         * they draw Main.rand. Armor shaders are presentation. */
+        int32_t l;
+        int32_t dtype = p->stoned ? 1 : p->frost_armor ? 135 : p->bone_armor ? 26 : 5;
+        for (l = 0; l < 100; l++) {
+            int32_t dslot = 6000;
+            int drc = tr_player_dust_new(sim, p->position, p->width, p->height, dtype,
+                                         (float)(2 * hit_direction), -2.0f, 0, 1.0f, &dslot);
+            if (drc != TR_TICK_OK)
+                return drc;
+        }
+    }
     if (p->mount.active) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED KillMe mount.Dismount Player.cs:32176");
@@ -918,10 +932,11 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
         sim->death_other_reason_plus1 = 0;
         if (ni < 0 || ni >= sim->npc_count || ni >= TR_TICK_SIM_NPC_CAP)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "KillMe ByNPC slot");
+        /* NPC.GetGivenOrTypeNetName Lang.cs:921: town NPC givenName unbound. */
         npc_name = npc_type_name(sim->npcs[ni].net_id);
-        if (!npc_name || sim->npcs[ni].town_npc)
+        if (sim->npcs[ni].town_npc)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED KillMe NPC name netID %d Lang.cs:955",
+                                    "UNIMPLEMENTED KillMe givenName netID %d Lang.cs:921",
                                     (int)sim->npcs[ni].net_id);
         if (w1)
             death_n = snprintf(death_line, sizeof(death_line), "%.*s%.*s%.*s%s by %s.",
@@ -939,6 +954,16 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
             suffix = k_fell[tr_rng_next_max(&sim->main_rand, 9, 981u)];
         } else if (other == 2) {
             suffix = k_lava[tr_rng_next_max(&sim->main_rand, 5, 987u)];
+        } else if (other == 7) {
+            /* DeathText.Suffocated_ Lang.cs:1002 (ByOther 7), Main.json 768-769. */
+            suffix = k_suffocated[tr_rng_next_max(&sim->main_rand, 2, 1002u)];
+        } else if (other == 12) {
+            /* DeathText.WasLicked_ Lang.cs:1017 (ByOther 12), Main.json 780-781. */
+            suffix = k_licked[tr_rng_next_max(&sim->main_rand, 2, 1017u)];
+        } else if (other != -1 && other != 8) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED KillMe death text ByOther(%d) Lang.cs:945",
+                                    (int)other);
         } else {
             burned = tr_rng_next_max(&sim->main_rand, 4, 1005u);
             suffix = k_burned[burned];

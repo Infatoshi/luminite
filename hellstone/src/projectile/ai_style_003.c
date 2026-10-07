@@ -7,6 +7,7 @@
  * sit before NewDust still run. SoundEngine is skipped under Main.dedServ.
  */
 
+#include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
@@ -33,6 +34,14 @@ static int style3_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* Projectile.cs 17161-17256. NewDust is presentation; consume the
      * Main.rand draws that happen before it. */
+    if (proj->type == 19 || proj->type == 1000 || proj->type == 867 || proj->type == 33
+        || proj->type == 6) {
+        int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
+                                             proj->width, proj->height, 128,
+                                             "Projectile.cs 17161-17256");
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 19) {
         /* Two NewDust calls, no Main.rand. Projectile.cs 17161-17167. */
         return TR_TICK_OK;

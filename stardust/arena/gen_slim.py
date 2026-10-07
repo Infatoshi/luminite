@@ -214,7 +214,7 @@ typedef struct {
     emit("tr_tick_projectile_t", "tg_projectile_t", F.PROJECTILE)
     fmw = field_map(structs, "tr_tick_world_t")
     ctype_size = {"uint8_t": 1, "int8_t": 1, "uint16_t": 2, "int16_t": 2, "int32_t": 4, "uint32_t": 4,
-                  "float": 4, "double": 8, "int64_t": 8, "uint64_t": 8}
+                  "float": 4, "double": 8, "int64_t": 8, "uint64_t": 8, "tr_tick_vec2_t": 8}
     bind = ["/* Shared world tables, in blob order: bind pointers into one blob. */",
             "static inline unsigned long tg_bind_shared(tg_world_t *w, const unsigned char *blob)", "{",
             "    unsigned long off = 0;"]
@@ -238,6 +238,12 @@ typedef struct {
     tr_random_t r;
     uint64_t draw_count;
 } tg_rng_t;
+
+#ifndef TERRARIA_FAST_RANDOM_H
+typedef struct {
+    uint64_t seed;
+} tr_fast_random_t; /* terraria/fast_random.h */
+#endif
 
 /* Shared read-only tile store: the checkpoint world (terraria/world.h
  * tr_world_t), device or host pointers. */
@@ -350,9 +356,79 @@ typedef struct {
 
 /* Fail-closed status: a path the arena does not port sets err and the
  * episode ends, the way UNIMPLEMENTED ends a CPU tick. */
-enum { TG_OK = 0, TG_ERR_UNPORTED = 21, TG_ERR_CAP = 25 };
+/* TG_DIED: a fail-closed site reached after the player died this tick;
+ * the episode ends on the death tick, so the tick just stops (tg_tick). */
+enum { TG_OK = 0, TG_ERR_UNPORTED = 21, TG_ERR_CAP = 25, TG_DIED = 30 };
 
+/* terraria/client_frame.h tr_client_frame_t (oracle strip 0083's client
+ * frame) without the cosmetic and animation streams: the cosmetic stream
+ * is not drawn in a tick, and the animation stream only drives tile and
+ * wall animation frames (presentation; the arena tick reads none). */
+#ifndef TERRARIA_CLIENT_FRAME_H
 typedef struct {
+    int32_t x, y, w, h;
+} tr_client_rect_t;
+#endif
+typedef struct {
+    int32_t on;
+    tg_rng_t wind;
+    uint8_t anim; /* not kept; arena_client.h animate_* are no-ops */
+    int32_t light_state;
+    tr_client_rect_t active_area;
+    tr_client_rect_t working_area;
+    int32_t first_tile_x, last_tile_x, first_tile_y, last_tile_y;
+    int32_t camera_pan_black;
+    int32_t trigger_mouse_left;
+    int32_t trigger_mouse_right;
+    float cloud_bg_active;
+    float cloud_bg_alpha;
+    double partial_world_event_updates;
+    /* Main.instance.CameraModifiers: only Deerclops punches the camera, so
+     * the slim keeps one slot (an import with more fails). */
+    struct {
+        float start_x, start_y, dir_x, dir_y;
+        float strength, cycles, falloff;
+        int32_t frames, lasted, uid, finished;
+    } cam_mod[1];
+    int32_t cam_mod_count;
+} tg_client_t;
+
+/* Main.dust's first TG_DUST_CAP slots, the fields the arena's dust types
+ * use (arena_dust.h). */
+#define TG_DUST_CAP 384
+typedef struct {
+    float px, py, vx, vy, scale;
+    int16_t type;
+    uint8_t active;
+    uint8_t no_gravity;
+} tg_dust_t;
+
+/* biomes.c tr_biome_scene_t without the per-type counts: the
+ * schema-skipped SceneMetrics values UpdateBiomes and the environment
+ * buffs read (arena_world_player.h tg_scan_and_export). */
+typedef struct {
+    int32_t shimmer_tiles;
+    int32_t evil_tiles;
+    int32_t holy_tiles;
+    int32_t snow_tiles;
+    int32_t sand_tiles;
+    int32_t mushroom_tiles;
+    int32_t meteor_tiles;
+    int32_t blood_tiles;
+    int32_t jungle_tiles;
+    int32_t dungeon_tiles;
+    int32_t graveyard_tiles;
+    int32_t water_candle;
+    int32_t peace_candle;
+    int32_t shadow_candle;
+    int32_t has_garden_gnome;
+    int32_t has_campfire;
+    int32_t has_cat_bast;
+    int32_t has_heart_lantern;
+    int32_t has_star_in_bottle;
+} tg_biome_scene_t;
+
+typedef struct tg_sim_s {
     tg_ck_t *ck;
     tg_world_t world;
     tg_player_t players[1];
@@ -379,8 +455,17 @@ typedef struct {
     float tgs_hurt_incoming_mul;
     int32_t tgs_hurt_proj_type;
     const tg_npc_t *tgs_hurt_npc;
+    int32_t tgs_hurt_pvp;
     int32_t tgs_touched_bouncy; /* a TouchedTiles entry is bouncy this tick */
     int32_t despawn_critters; /* sim->arena_despawn_critters (tick_env --arena 1) */
+    /* biomes.c g_tape_sc / g_tape_sc_owner: the last persisted scene scan
+     * (the client lighting export, every fourth draw). */
+    int32_t tgs_scene_valid;
+    tg_biome_scene_t tgs_scene;
+    tg_client_t client; /* sim->client */
+    int32_t gore_count; /* live Main.gore slots (arena_combat.h tg_gore_new) */
+    int32_t dust_hi; /* 1 + the highest live dust slot */
+    tg_dust_t dust[TG_DUST_CAP]; /* Main.dust (arena_dust.h) */
 } tg_sim_t;
 
 #endif""")
@@ -510,10 +595,42 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->tgs_hurt_incoming_mul = 1.0f;
     d->tgs_hurt_proj_type = -1;
     d->tgs_hurt_npc = NULL;
+    d->tgs_hurt_pvp = 0;
     d->player_talk_npc[0] = s->player_talk_npc[0];
     d->film_quick_keys = s->film_quick_keys;
     d->film_quick_buff_held = s->film_quick_buff_held;
     d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
+    /* biomes.c g_tape_sc: no scan has persisted at an episode start (the
+     * first lighting export is in tick 1's client frame). */
+    d->tgs_scene_valid = 0;
+    memset(&d->tgs_scene, 0, sizeof(d->tgs_scene));
+    /* Main.dust lives in the checkpoint tree: parity.c tg_import_dust. */
+    d->dust_hi = 0;
+    memset(d->dust, 0, sizeof(d->dust));
+    d->gore_count = 0; /* parity.c tg_import_dust counts Main.gore */
+    d->client.on = s->client.on;
+    memcpy(&d->client.wind.r, &s->client.wind.u.r, sizeof(d->client.wind.r));
+    d->client.wind.draw_count = s->client.wind.draw_count;
+    d->client.anim = 0;
+    d->client.light_state = s->client.light_state;
+    memcpy(&d->client.active_area, &s->client.active_area, sizeof(d->client.active_area));
+    memcpy(&d->client.working_area, &s->client.working_area, sizeof(d->client.working_area));
+    d->client.first_tile_x = s->client.first_tile_x;
+    d->client.last_tile_x = s->client.last_tile_x;
+    d->client.first_tile_y = s->client.first_tile_y;
+    d->client.last_tile_y = s->client.last_tile_y;
+    d->client.camera_pan_black = s->client.camera_pan_black;
+    d->client.trigger_mouse_left = s->client.trigger_mouse_left;
+    d->client.trigger_mouse_right = s->client.trigger_mouse_right;
+    d->client.cloud_bg_active = s->client.cloud_bg_active;
+    d->client.cloud_bg_alpha = s->client.cloud_bg_alpha;
+    d->client.partial_world_event_updates = s->client.partial_world_event_updates;
+    if (s->client.cam_mod_count > 1) {
+        snprintf(msg, len, "client camera modifiers %d > 1", s->client.cam_mod_count);
+        return 1;
+    }
+    d->client.cam_mod_count = s->client.cam_mod_count;
+    memcpy(d->client.cam_mod, s->client.cam_mod, sizeof(d->client.cam_mod));
     return 0;
 }
 """)
@@ -525,6 +642,48 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
         snprintf(msg, len, "main_rand (slim draws %llu, real %llu)",
                  (unsigned long long)a->main_rand.draw_count, (unsigned long long)s->main_rand.draw_count);
         return 1;
+    }
+    /* The client frame state (sim->client) the slim keeps. */
+#define TG_CMP_CLIENT(f) \
+    if (memcmp(&a->client.f, &s->client.f, sizeof(a->client.f))) { snprintf(msg, len, "client." #f); return 1; }
+    TG_CMP_CLIENT(on)
+    TG_CMP_CLIENT(light_state)
+    TG_CMP_CLIENT(active_area)
+    TG_CMP_CLIENT(working_area)
+    TG_CMP_CLIENT(first_tile_x)
+    TG_CMP_CLIENT(last_tile_x)
+    TG_CMP_CLIENT(first_tile_y)
+    TG_CMP_CLIENT(last_tile_y)
+    TG_CMP_CLIENT(camera_pan_black)
+    TG_CMP_CLIENT(trigger_mouse_left)
+    TG_CMP_CLIENT(trigger_mouse_right)
+    TG_CMP_CLIENT(cloud_bg_active)
+    TG_CMP_CLIENT(cloud_bg_alpha)
+    TG_CMP_CLIENT(partial_world_event_updates)
+    TG_CMP_CLIENT(cam_mod_count)
+    if (a->client.cam_mod_count > 0
+        && memcmp(&a->client.cam_mod[0], &s->client.cam_mod[0], sizeof(a->client.cam_mod[0]))) {
+        snprintf(msg, len, "client.cam_mod");
+        return 1;
+    }
+#undef TG_CMP_CLIENT
+    if (memcmp(&a->client.wind.r, &s->client.wind.u.r, sizeof(a->client.wind.r))) {
+        snprintf(msg, len, "client.wind");
+        return 1;
+    }
+    /* SceneMetrics: the exported values the slim keeps
+     * (arena_world_player.h tg_scan_and_export); world.scene_metrics is
+     * NOCOMPARE as a whole. */
+    {
+        const tr_tick_scene_metrics_t *x = &a->world.scene_metrics;
+        const tr_tick_scene_metrics_t *y = &s->world.scene_metrics;
+        if (x->tile_counts[27] != y->tile_counts[27] || x->tile_counts[85] != y->tile_counts[85]
+            || x->liquid_counts[3] != y->liquid_counts[3] || x->has_banner != y->has_banner
+            || x->best_ore != y->best_ore || x->can_play_credits_roll != y->can_play_credits_roll
+            || memcmp(x->npc_banner_buff, y->npc_banner_buff, sizeof(x->npc_banner_buff))) {
+            snprintf(msg, len, "world.scene_metrics (kept values)");
+            return 1;
+        }
     }""")
     imp += cmp_lines("tr_tick_world_t", F.WORLD, "a->world", "s->world", "world", "0")
     imp.append("    for (i = 0; i < a->player_count; i++) {")

@@ -5,9 +5,11 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
 #include <math.h>
@@ -130,6 +132,12 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
     npc->despawn_encouraged = 1;
 }
 
+static int expert_mode(const tr_tick_sim_t *sim)
+{
+    /* Main.expertMode. Main.cs 2661-2673. */
+    return sim->world.override_for_expert_mode || sim->world.get_good_world;
+}
+
 static int is_head_spawn_type(int32_t type)
 {
     return type == 7 || type == 10 || type == 13 || type == 39 || type == 95
@@ -243,9 +251,57 @@ static int netupdate_head(int32_t type)
 
 static int worm_die(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t line)
 {
-    (void)sim;
-    (void)npc;
-    return fail_line(sim, line);
+    /* life = 0; HitEffect(); checkDead(); active = false. NPC.cs 38717-38781
+     * (critters lane, EoW splits). */
+    int rc;
+    (void)line;
+    npc->life = 0;
+    rc = tr_npc_combat_hit_effect(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_check_dead(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->active = 0;
+    return TR_TICK_OK;
+}
+
+static int worm_retype(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type, int keep_ai0)
+{
+    /* EoW body becomes a head (keep ai[0]) or a tail (keep ai[1]).
+     * NPC.cs 38797-38823: SetDefaultsKeepPlayerInteraction, life scaled. */
+    uint8_t keep[sizeof(npc->player_interaction)];
+    float frac = (float)npc->life / (float)npc->life_max;
+    float keep_ai = keep_ai0 ? npc->ai[0] : npc->ai[1];
+    int32_t who = npc->who_am_i;
+    int rc;
+    tr_tick_npc_t before = *npc;
+    memcpy(keep, npc->player_interaction, sizeof(keep));
+    rc = tr_npc_set_defaults_keep_place(sim, npc, new_type);
+    if (rc != TR_TICK_OK)
+        return rc;
+    memcpy(npc->player_interaction, keep, sizeof(keep));
+    /* Fields NPC.SetDefaults leaves alone (NPC.cs 2700-2900). */
+    npc->velocity = before.velocity;
+    npc->old_velocity = before.old_velocity;
+    npc->old_position = before.old_position;
+    npc->direction_y = before.direction_y;
+    npc->old_direction_y = before.old_direction_y;
+    npc->frame = before.frame;
+    npc->last_interaction = before.last_interaction;
+    memcpy(npc->immune, before.immune, sizeof(npc->immune));
+    npc->life = (int32_t)((float)npc->life_max * frac);
+    if (keep_ai0)
+        npc->ai[0] = keep_ai;
+    else
+        npc->ai[1] = keep_ai;
+    rc = tr_npc_target_closest(sim, npc, 1);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->net_update = 1;
+    npc->who_am_i = who;
+    npc->alpha = 0;
+    return TR_TICK_OK;
 }
 
 static int spawn_segment(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t spawn_type)
@@ -279,7 +335,7 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t child_i;
 
     if (is_head_spawn_type(type)) {
-        if (type != 7)
+        if (type != 7 && type != 13 && type != 39)
             return fail_line(sim, 38608);
         if (type < 13 || type > 15) {
             npc->ai[3] = (float)npc->who_am_i;
@@ -288,10 +344,14 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 8, 13, 38614u);
         if (type == 10)
             return fail_line(sim, 38616);
-        if (type == 13)
-            return fail_line(sim, 38618);
-        if (type == 39)
-            return fail_line(sim, 38621);
+        if (type == 13) /* GetEaterOfWorldsSegmentsCount. NPC.cs 38268-38274. */
+            npc->ai[2] = expert_mode(sim) ? 70.0f : 65.0f;
+        if (type == 39) {
+            /* Bone Serpent. NPC.cs 38621-38627 (critters lane). */
+            npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 14, 23, 38622u);
+            if (sim->world.get_good_world)
+                return fail_line(sim, 38623);
+        }
         if (type == 95)
             return fail_line(sim, 38630);
         if (type == 98)
@@ -304,13 +364,13 @@ static int spawn_chain(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (is_body_spawn_type(type) && npc->ai[2] > 0.0f) {
-        if (type != 8)
+        if (type != 8 && type != 14 && type != 40)
             return fail_line(sim, 38645);
         rc = spawn_segment(sim, npc, type);
         if (rc != TR_TICK_OK)
             return rc;
     } else {
-        if (type != 8)
+        if (type != 8 && type != 14 && type != 40)
             return fail_line(sim, 38649);
         rc = spawn_segment(sim, npc, type + 1);
         if (rc != TR_TICK_OK)
@@ -463,18 +523,25 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             tr_tick_npc_t *n1 = npc_at(sim, tr_f32_to_i32(npc->ai[1]));
             int n0_active = (n0 && n0->active) ? 1 : 0;
             int n1_active = (n1 && n1->active) ? 1 : 0;
-            /* EoW segment liveness. NPC.cs 38770-38824. Death/transform stay
-             * fail-closed. */
+            /* EoW segment liveness. NPC.cs 38770-38824. */
             if (!n1_active && !n0_active)
-                return fail_line(sim, 38771);
+                return worm_die(sim, npc, 38771);
             if (type == 13 && !n0_active)
-                return fail_line(sim, 38780);
+                return worm_die(sim, npc, 38780);
             if (type == 15 && !n1_active)
-                return fail_line(sim, 38789);
-            if (type == 14 && (!n1_active || n1->ai_style != npc->ai_style))
-                return fail_line(sim, 38798);
-            if (type == 14 && (!n0_active || n0->ai_style != npc->ai_style))
-                return fail_line(sim, 38812);
+                return worm_die(sim, npc, 38789);
+            if (type == 14 && (!n1_active || n1->ai_style != npc->ai_style)) {
+                int rc3 = worm_retype(sim, npc, 13, 1);
+                if (rc3 != TR_TICK_OK)
+                    return rc3;
+                type = 13;
+            }
+            if (type == 14 && (!n0_active || n0->ai_style != npc->ai_style)) {
+                int rc3 = worm_retype(sim, npc, 15, 0);
+                if (rc3 != TR_TICK_OK)
+                    return rc3;
+                type = 15;
+            }
         }
     }
 
@@ -530,13 +597,14 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     && npc->position.y + (float)npc->height > vy
                     && npc->position.y < vy + 16.0f) {
                     flag2 = 1;
-                    /* Next(100) always runs on overlap. KillTile(fail, effectOnly)
-                     * is presentation: dust/gore/sound are suppressed under
-                     * dedServ before RNG, and effectOnly returns before tile
-                     * mutation. NPC.cs 38874-38875. */
+                    /* Next(100) always runs on overlap. KillTile(fail,
+                     * effectOnly) still rolls genRand for its culled dust.
+                     * NPC.cs 38874-38875. */
                     if (tr_rng_next_max(&sim->main_rand, 100, 38874u) == 0
                         && type != 117 && nact && solid) {
-                        /* no-op KillTile */
+                        int rc2 = tr_tick_kill_tile_effect_only(sim, tx, ty);
+                        if (rc2 != TR_TICK_OK)
+                            return rc2;
                     }
                 }
             }
@@ -898,9 +966,21 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1])) == NULL
                 || npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha >= 85)))
         return TR_TICK_OK;
-    /* NPC.cs 39424-39436. Dust.NewDust is unreached at alpha 0. */
-    if (npc->alpha > 0 && npc->life > 0)
-        return fail_line(sim, 39424);
+    /* NPC.cs 39424-39436. Fade-in dust; culled dusts write the dummy slot. */
+    if (npc->alpha > 0 && npc->life > 0) {
+        int k;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 14, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     {
         float dx = npc->position.x - npc->old_position.x;
         float dy = npc->position.y - npc->old_position.y;

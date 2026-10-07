@@ -90,24 +90,7 @@ TG_HD static inline int tg_tile_read_wall(const tg_sim_t *sim, int32_t x, int32_
     return 0;
 }
 
-/* Scene totals of biomes.c tr_biome_scene_t that UpdateBiomes reads. */
-typedef struct {
-    int32_t shimmer_tiles;
-    int32_t evil_tiles;
-    int32_t holy_tiles;
-    int32_t snow_tiles;
-    int32_t sand_tiles;
-    int32_t mushroom_tiles;
-    int32_t meteor_tiles;
-    int32_t blood_tiles;
-    int32_t jungle_tiles;
-    int32_t dungeon_tiles;
-    int32_t graveyard_tiles;
-    int32_t water_candle;
-    int32_t peace_candle;
-    int32_t shadow_candle;
-    int has_garden_gnome;
-} tg_biome_scene_t;
+/* tg_biome_scene_t: arena_state.h (gen_slim.py). */
 
 /* Per-tile contributions of biomes.c scan_and_export
  * (SceneMetrics.ScanAndExportToMain SceneMetrics.cs:143 +
@@ -121,7 +104,8 @@ enum {
     TG_SC_SHIMMER, TG_SC_ERR_LIQUID, TG_SC_METEOR, TG_SC_27, TG_SC_85, TG_SC_567,
     TG_SC_HOLY, TG_SC_SNOW, TG_SC_MUSHROOM, TG_SC_SAND, TG_SC_DUNGEON, TG_SC_EVIL,
     TG_SC_BLOOD, TG_SC_JUNGLE, TG_SC_WATER_CANDLE, TG_SC_PEACE_CANDLE, TG_SC_SHADOW_CANDLE,
-    TG_SC_ERR_BANNER, TG_SC_N
+    TG_SC_ERR_BANNER, TG_SC_CAMPFIRE, TG_SC_CAT_BAST, TG_SC_HEART_LANTERN,
+    TG_SC_STAR_IN_BOTTLE, TG_SC_N
 };
 
 TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j, int32_t *ch)
@@ -157,6 +141,15 @@ TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j
         ch[TG_SC_BLOOD] += tr_tile_sets_crimson_biome(t);
         ch[TG_SC_JUNGLE] += tr_tile_sets_jungle_biome(t);
     }
+    /* Frame-dependent flags, biomes.c scene_flag_tile (SceneMetrics.cs:167-180). */
+    if ((type == 215 && w->state[id].frame_y < 36) || (type == 405 && w->state[id].frame_x < 54))
+        ch[TG_SC_CAMPFIRE]++;
+    if (type == 506 && w->state[id].frame_x < 72)
+        ch[TG_SC_CAT_BAST]++;
+    if (type == 42 && w->state[id].frame_y >= 324 && w->state[id].frame_y <= 358)
+        ch[TG_SC_HEART_LANTERN]++;
+    if (type == 42 && w->state[id].frame_y >= 252 && w->state[id].frame_y <= 286)
+        ch[TG_SC_STAR_IN_BOTTLE]++;
     if (type == 49 && w->state[id].frame_x < 18)
         ch[TG_SC_WATER_CANDLE]++;
     if (type == 372 && w->state[id].frame_x < 18)
@@ -256,6 +249,24 @@ TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biom
     sc->water_candle = ch[TG_SC_WATER_CANDLE];
     sc->peace_candle = ch[TG_SC_PEACE_CANDLE];
     sc->shadow_candle = ch[TG_SC_SHADOW_CANDLE];
+    sc->has_campfire = ch[TG_SC_CAMPFIRE] > 0;
+    sc->has_cat_bast = ch[TG_SC_CAT_BAST] > 0;
+    sc->has_heart_lantern = ch[TG_SC_HEART_LANTERN] > 0;
+    sc->has_star_in_bottle = ch[TG_SC_STAR_IN_BOTTLE] > 0;
+    {
+        /* The exported SceneMetrics fields the tick reads: _tileCounts[27]
+         * and [85] (Player.cs:21312), _liquidCounts[3] (shimmer); the other
+         * per-type counts have no arena reader and are not kept (parity
+         * compares these). No banner is in range (fails closed above). */
+        tr_tick_scene_metrics_t *sm = &sim->world.scene_metrics;
+        sm->tile_counts[27] = ch[TG_SC_27];
+        sm->tile_counts[85] = ch[TG_SC_85];
+        sm->liquid_counts[3] = ch[TG_SC_SHIMMER];
+        memset(sm->npc_banner_buff, 0, sizeof(sm->npc_banner_buff));
+        sm->can_play_credits_roll = 0;
+        sm->has_banner = 0;
+        sm->best_ore = -1;
+    }
     if (ch[TG_SC_567] > 0)
         sc->has_garden_gnome = 1;
     sc->graveyard_tiles = ch[TG_SC_85];
@@ -275,6 +286,29 @@ TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biom
     if (sc->holy_tiles < 0) sc->holy_tiles = 0;
     if (sc->evil_tiles < 0) sc->evil_tiles = 0;
     if (sc->blood_tiles < 0) sc->blood_tiles = 0;
+    return TG_OK;
+}
+
+/* biomes.c tr_scene_metrics_lighting_step: LightingEngine's ExportMetrics
+ * state (LightingEngine.cs:79-87), called by the client frame's lighting
+ * counter (arena_client.h). */
+TG_HD static int tg_scene_lighting_step(tg_sim_t *sim)
+{
+    tg_biome_scene_t sc;
+    int rc;
+    if (sim->world.ded_serv)
+        return TG_OK;
+#ifdef TG_BENCH_NO_SCAN
+    /* Measurement-only build (bench_env cost of the scan); not a tick. */
+    return TG_OK;
+#endif
+    if (sim->players[0].acc_ore_finder)
+        return TG_UNPORTED(sim, 84); /* ScanOreFinderData LightingEngine.cs:84 */
+    rc = tg_scan_and_export(sim, &sim->players[0], &sc);
+    if (rc != TG_OK)
+        return rc;
+    sim->tgs_scene = sc;
+    sim->tgs_scene_valid = 1;
     return TG_OK;
 }
 
@@ -314,11 +348,13 @@ TG_HD static int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
     int32_t i;
     int rc;
 
-    /* biomes.c in_world_tick: the tape oracle never calls
-     * SceneMetrics.ScanAndExportToMain, so every scene count is zero and
-     * every EnoughTilesFor* flag reads false. tg_scan_and_export stays for
-     * reference (the scan the isolated step fixtures run). */
-    memset(&sc, 0, sizeof(sc));
+    /* biomes.c in_world_tick: the counts of the last persisted scan (the
+     * client lighting export, tg_scene_lighting_step), zero before the
+     * first one (and always on a dedicated server). */
+    if (sim->tgs_scene_valid)
+        sc = sim->tgs_scene;
+    else
+        memset(&sc, 0, sizeof(sc));
     (void)rc;
 
     tg_bits_set(&p->zone1, 0, 0); /* ZoneDungeon */

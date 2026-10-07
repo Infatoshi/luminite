@@ -309,9 +309,10 @@ static void stop_rain(tr_tick_sim_t *sim)
 static int change_rain(tr_tick_sim_t *sim)
 {
     float num;
-    /* Main.ChangeRain Main.cs:56205. cloudBGActive is schema-skipped
-     * presentation and is treated as 0, matching the time-phase census. */
-    if ((double)sim->world.num_clouds > 150.0) {
+    /* Main.ChangeRain Main.cs:56205. cloudBGActive is outside the schema;
+     * the client frame tracks it (sim->client, 0 unless a client frame
+     * runs updateCloudLayer, as on the dedicated-server oracle). */
+    if (sim->client.cloud_bg_active >= 1.f || (double)sim->world.num_clouds > 150.0) {
         if (tr_rng_next_max(&sim->main_rand, 3, 56207u) != 0)
             num = (float)tr_rng_next_range(&sim->main_rand, 40, 91, 56207u) * 0.01f;
         else
@@ -399,7 +400,7 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
 
     lantern = lanterns_up(sim);
     if (lantern) {
-        /* Main.cloudBGActive is schema-skipped and not packed. */
+        sim->client.cloud_bg_active = 0.f; /* Main.cs:56277 */
         if (sim->world.num_clouds > 30)
             sim->world.num_clouds = 30;
     }
@@ -453,16 +454,18 @@ int tr_tick_phase_time(tr_tick_sim_t *sim)
             if (!sim->world.slime_rain && !lantern && !sim->world.lantern_night_next_night_is_lantern_night) {
                 if (rate != 0.0) {
                     double num2 = 86400.0 / rate;
+                    /* Main.cs:56328-56334, an else-if chain. */
                     if (tr_rng_next_double(&sim->main_rand, 56329u) <= (1.0 / (num2 * 5.75))) {
                         rc = start_rain(sim);
                         if (rc != TR_TICK_OK) return rc;
-                    }
-                    /* Main.cloudBGActive is skipped; the extra StartRain draw is not taken. */
-                    if (lady > 0 && !sim->world.raining) {
-                        if (tr_rng_next_double(&sim->main_rand, 56333u) <= (1.0 / num2)) {
-                            rc = start_rain(sim);
-                            if (rc != TR_TICK_OK) return rc;
-                        }
+                    } else if (sim->client.cloud_bg_active >= 1.f
+                               && tr_rng_next_double(&sim->main_rand, 56331u) <= (1.0 / (num2 * 4.25))) {
+                        rc = start_rain(sim);
+                        if (rc != TR_TICK_OK) return rc;
+                    } else if (lady > 0
+                               && tr_rng_next_double(&sim->main_rand, 56333u) <= (1.0 / num2)) {
+                        rc = start_rain(sim);
+                        if (rc != TR_TICK_OK) return rc;
                     }
                 }
                 if (!sim->world.raining && !busy_invasion(sim) && sim->world.day_time

@@ -623,9 +623,10 @@ TG_HD static int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, float gra
     if (npc->wet_count > 0)
         npc->wet_count = (uint8_t)(npc->wet_count - 1u);
 
-    /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893: false for
-     * type 1 / aiStyle 1. */
-    fall = 0;
+    /* Collision_DecideFallThroughPlatforms. NPC.cs 75790-75893
+     * (npc_collision.c decide_fall_through): of the covered NPCs only the
+     * flying fish (aiStyle 44) falls through platforms. */
+    fall = npc->ai_style == 44 ? 1 : 0;
     npc->old_velocity = npc->velocity;
     npc->collide_x = 0;
     npc->collide_y = 0;
@@ -800,12 +801,13 @@ TG_HD static int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
     int flag;
     tr_collision_ctx_t ctx;
 
-    /* NPC.cs 45837-45838 */
-    if (npc->ai[1] == 1.0f || npc->ai[1] == 2.0f || npc->ai[1] == 3.0f)
+    /* NPC.cs 45837-45838. The type-1 arms (ai_style_001.c 159-188): the
+     * umbrella slime (225) has no type arm in AI_001. */
+    if (npc->type == 1 && (npc->ai[1] == 1.0f || npc->ai[1] == 2.0f || npc->ai[1] == 3.0f))
         npc->ai[1] = -1.0f;
 
     /* NPC.cs 45852-45863 */
-    if (npc->ai[1] == 0.0f && sim->world.net_mode != 1 && npc->value > 0.0f) {
+    if (npc->type == 1 && npc->ai[1] == 0.0f && sim->world.net_mode != 1 && npc->value > 0.0f) {
         npc->ai[1] = -1.0f;
         if (sim->world.remix_world && npc->ai[0] != -999.0f) {
             if (tr_rng_next_max(&sim->main_rand, 3, 45854u) == 0) {
@@ -821,7 +823,7 @@ TG_HD static int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
         }
     }
 
-    if (npc->ai[0] == -999.0f) {
+    if (npc->type == 1 && npc->ai[0] == -999.0f) {
         npc->frame.y = 0;
         npc->frame_counter = 0.0;
         npc->rotation = 0.0f;
@@ -955,9 +957,12 @@ TG_HD static int tg_npc_find_frame(tg_sim_t *sim, tg_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return TG_UNPORTED(sim, 50539); /* client FindFrame texture */
+        int frc = tg_npc_frame_height(sim, npc->type, &num);
+        if (frc != TG_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     /* VanillaFindFrame. NPC.cs 50551-50555. */
     if (npc->ai_action == 0)
@@ -1079,8 +1084,8 @@ TG_HD static int tg_npc_is_bird(int32_t type)
 /* Types and AI styles this port covers. */
 TG_HD static int tg_npc_supported(int32_t type, int32_t ai_style)
 {
-    if (type == 1 && ai_style == 1)
-        return 1;
+    if ((type == 1 || type == 225) && ai_style == 1)
+        return 1; /* green slime and its net ids, umbrella slime */
     if (ai_style == 24 && tg_npc_is_bird(type))
         return 1;
     if (ai_style == 115 && type == 669)
@@ -1088,6 +1093,8 @@ TG_HD static int tg_npc_supported(int32_t type, int32_t ai_style)
     if (ai_style == 17 && type == 61)
         return 1;
     if (ai_style == 19 && type == 69)
+        return 1;
+    if (ai_style == 44 && type == 224)
         return 1;
     return 0;
 }
@@ -1630,9 +1637,12 @@ TG_HD static int tg_npc_find_frame_style24(tg_sim_t *sim, tg_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return TG_UNPORTED(sim, 50539);
+        int frc = tg_npc_frame_height(sim, npc->type, &num);
+        if (frc != TG_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     npc->sprite_direction = npc->direction;
     npc->rotation = npc->velocity.x * 0.1f;
@@ -1665,9 +1675,12 @@ TG_HD static int tg_npc_find_frame_style115(tg_sim_t *sim, tg_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return TG_UNPORTED(sim, 50539);
+        int frc = tg_npc_frame_height(sim, npc->type, &num);
+        if (frc != TG_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     npc->sprite_direction = npc->direction;
     npc->frame_counter += 1.0;
@@ -1816,9 +1829,12 @@ TG_HD static int tg_npc_find_frame_style17(tg_sim_t *sim, tg_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return TG_UNPORTED(sim, 50539);
+        int frc = tg_npc_frame_height(sim, npc->type, &num);
+        if (frc != TG_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     npc->sprite_direction = npc->direction;
     npc->rotation = npc->velocity.x * 0.1f;
@@ -2096,9 +2112,12 @@ TG_HD static int tg_npc_find_frame_style19(tg_sim_t *sim, tg_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return TG_UNPORTED(sim, 50539);
+        int frc = tg_npc_frame_height(sim, npc->type, &num);
+        if (frc != TG_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (npc->ai[0] < 190.0f) {
         npc->frame_counter += 1.0;
@@ -2114,6 +2133,158 @@ TG_HD static int tg_npc_find_frame_style19(tg_sim_t *sim, tg_npc_t *npc)
         npc->frame_counter = 0.0;
         npc->frame.y = num * (count - 1);
     }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
+    return TG_OK;
+}
+
+/* ---- ai_style_044.c: the flying fish (224). NPC.cs 21861-22070. ---- */
+
+TG_HD static int tg_npc_ai_style_044(tg_sim_t *sim, tg_npc_t *npc)
+{
+    int32_t num694;
+    int32_t num695;
+    int retarget = 0;
+    const tg_player_t *pl;
+    float num696 = 0.05f;
+    float num697 = 0.01f;
+    float num698 = 3.0f;
+    float num699 = 1.0f;
+    float num700 = 30.0f;
+    float num701 = 100.0f;
+    float num702;
+    float num703;
+    int rc;
+
+    /* NPC.cs 21863. */
+    npc->no_gravity = 1;
+    if (npc->collide_x) {
+        npc->direction = npc->old_velocity.x > 0.0f ? -1 : 1;
+        npc->velocity.x = (float)npc->direction;
+    }
+    if (npc->collide_y) {
+        npc->direction_y = npc->old_velocity.y > 0.0f ? -1 : 1;
+        npc->velocity.y = (float)npc->direction_y;
+    }
+    num694 = npc->target;
+    num695 = npc->direction;
+    /* NPC.cs 21929. target == 255 short-circuits the player reads. */
+    if (npc->target == 255) {
+        retarget = 1;
+    } else {
+        if (npc->target != 0)
+            return TG_UNPORTED(sim, 21929);
+        pl = &sim->players[0];
+        if (pl->wet || pl->dead)
+            retarget = 1;
+        else if (tg_npc_can_hit(sim, npc->position.x + (float)npc->width * 0.5f,
+                                npc->position.y + (float)npc->height * 0.5f, 1, 1,
+                                pl->position.x + (float)pl->width * 0.5f,
+                                pl->position.y + (float)pl->height * 0.5f, 1, 1))
+            retarget = 1;
+    }
+    if (retarget) {
+        npc->ai[0] = 90.0f;
+        rc = tg_npc_target_closest(sim, npc, 1);
+        if (rc)
+            return rc;
+    } else if (npc->ai[0] > 0.0f) {
+        npc->ai[0] -= 1.0f;
+        rc = tg_npc_target_closest(sim, npc, 1);
+        if (rc)
+            return rc;
+    }
+    if (npc->net_update && num694 == npc->target && num695 == npc->direction)
+        npc->net_update = 0;
+    if (npc->target != 0)
+        return TG_UNPORTED(sim, 21947);
+    pl = &sim->players[0];
+    num702 = fabsf(npc->position.x + (float)(npc->width / 2)
+                   - (pl->position.x + (float)(pl->width / 2)));
+    num703 = pl->position.y - (float)(npc->height / 2);
+    if (npc->ai[0] <= 0.0f) {
+        num698 *= 0.8f;
+        num696 *= 0.7f;
+        num703 = npc->position.y + (float)npc->height * 0.5f + (float)(npc->direction_y * 1000);
+        if (npc->velocity.x < 0.0f)
+            npc->direction = -1;
+        else if (npc->velocity.x > 0.0f || npc->direction == 0)
+            npc->direction = 1;
+    }
+    if (num702 > num700) {
+        if (npc->direction == -1 && npc->velocity.x > 0.0f - num698) {
+            npc->velocity.x -= num696;
+            if (npc->velocity.x > num698)
+                npc->velocity.x -= num696;
+            else if (npc->velocity.x > 0.0f)
+                npc->velocity.x -= num696 / 2.0f;
+            if (npc->velocity.x < 0.0f - num698)
+                npc->velocity.x = 0.0f - num698;
+        } else if (npc->direction == 1 && npc->velocity.x < num698) {
+            npc->velocity.x += num696;
+            if (npc->velocity.x < 0.0f - num698)
+                npc->velocity.x += num696;
+            else if (npc->velocity.x < 0.0f)
+                npc->velocity.x += num696 / 2.0f;
+            if (npc->velocity.x > num698)
+                npc->velocity.x = num698;
+        }
+    }
+    if (num702 > num701)
+        num703 -= num701 / 2.0f;
+    if (npc->position.y < num703) {
+        npc->velocity.y += num697;
+        if (npc->velocity.y < 0.0f)
+            npc->velocity.y += num697;
+    } else {
+        npc->velocity.y -= num697;
+        if (npc->velocity.y > 0.0f)
+            npc->velocity.y -= num697;
+    }
+    if (npc->velocity.y < 0.0f - num699)
+        npc->velocity.y = 0.0f - num699;
+    if (npc->velocity.y > num699)
+        npc->velocity.y = num699;
+    if (npc->wet) {
+        if (npc->velocity.y > 0.0f)
+            npc->velocity.y *= 0.95f;
+        npc->velocity.y -= 0.5f;
+        if (npc->velocity.y < -4.0f)
+            npc->velocity.y = -4.0f;
+    }
+    return TG_OK;
+}
+
+/* ai_style_044.c tr_npc_find_frame_style44 for 224 (VanillaFindFrame
+ * NPC.cs 56686-56703). */
+TG_HD static int tg_npc_find_frame_style44(tg_sim_t *sim, tg_npc_t *npc)
+{
+    int32_t num = 1;
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    if (!sim->world.ded_serv) {
+        int frc = tg_npc_frame_height(sim, npc->type, &num);
+        if (frc != TG_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
+    }
+    if (npc->velocity.x > 0.0f) {
+        npc->sprite_direction = 1;
+        npc->rotation = npc->velocity.y * 0.2f;
+    }
+    if (npc->velocity.x < 0.0f) {
+        npc->sprite_direction = -1;
+        npc->rotation = (0.0f - npc->velocity.y) * 0.2f;
+    }
+    npc->frame_counter += 1.0;
+    if (npc->frame_counter >= 6.0) {
+        npc->frame.y += num;
+        npc->frame_counter = 0.0;
+    }
+    if (npc->frame.y >= num * 4)
+        npc->frame.y = 0;
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return TG_OK;
@@ -2200,6 +2371,8 @@ TG_HD static int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
         rc = tg_npc_ai_style_017(sim, npc);
     else if (npc->ai_style == 19)
         rc = tg_npc_ai_style_019(sim, npc);
+    else if (npc->ai_style == 44)
+        rc = tg_npc_ai_style_044(sim, npc);
     else
         rc = tg_npc_ai_style_115(sim, npc);
     if (rc) return rc;
@@ -2265,14 +2438,16 @@ TG_HD static int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
 
     rc = tg_npc_switch_tiles(sim, npc);
     if (rc) return rc;
-    if (npc->type == 1)
-        rc = tg_npc_find_frame(sim, npc); /* tr_npc_find_frame_owned */
+    if (npc->ai_style == 1)
+        rc = tg_npc_find_frame(sim, npc); /* tr_npc_find_frame_style1 */
     else if (npc->ai_style == 24)
         rc = tg_npc_find_frame_style24(sim, npc);
     else if (npc->ai_style == 17)
         rc = tg_npc_find_frame_style17(sim, npc);
     else if (npc->ai_style == 19)
         rc = tg_npc_find_frame_style19(sim, npc);
+    else if (npc->ai_style == 44)
+        rc = tg_npc_find_frame_style44(sim, npc);
     else
         rc = tg_npc_find_frame_style115(sim, npc);
     if (rc) return rc;

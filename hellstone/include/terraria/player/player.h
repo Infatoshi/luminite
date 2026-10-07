@@ -69,13 +69,31 @@ int tr_tick_player_sticky_movement(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out);
+int tr_player_hurt_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_npc_t *n,
+                            int32_t damage, int32_t hit_direction, int32_t cooldown_counter,
+                            int dodgeable, double *damage_out);
+/* Next Player.Hurt call is pvp (Projectile.BombsHurtPlayers). */
+void tr_player_hurt_set_pvp(int pvp);
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
-                                   int32_t projectile_type, int32_t damage,
+                                   const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
                                    int dodgeable, double *damage_out);
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Skipped SceneMetrics environment properties (SceneMetrics.cs:60-70). */
+typedef struct {
+    int32_t water_candle;
+    int32_t peace_candle;
+    int32_t shadow_candle;
+    int has_campfire;
+    int has_cat_bast;
+    int has_heart_lantern;
+    int has_star_in_bottle;
+} tr_scene_env_t;
+int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out);
+/* LightingEngine ExportMetrics scan (0083 client mode). src/player/biomes.c. */
+int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int persist_scene);
 int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot);
@@ -93,6 +111,34 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
+int tr_mount_can_fly(const tr_tick_player_t *p);
+int tr_mount_can_hover(const tr_tick_player_t *p);
+float tr_mount_fall_damage(const tr_tick_player_t *p);
+int tr_mount_block_extra_jumps(const tr_tick_player_t *p);
+int32_t tr_mount_body_frame(const tr_tick_player_t *p);
+float tr_mount_run_speed(const tr_tick_player_t *p, int *ok);
+float tr_mount_dash_speed(const tr_tick_player_t *p);
+float tr_mount_acceleration(const tr_tick_player_t *p);
+int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
+/* Multi-tile object placement (TileObject). src/player/tile_object.c. */
+int tr_tile_object_supported(int32_t type);
+int tr_player_object_preview_reset(tr_tick_sim_t *sim);
+int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *it);
+int tr_player_place_tile_object(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *it, int32_t tile_to_create,
+                                int32_t style, int *flag_out);
+/* Client use style (oracle strip 0083). src/player/use_style.c. */
+int tr_item_get_draw_hitbox(tr_tick_sim_t *sim, int32_t type, int32_t *w, int32_t *h);
+int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                              const tr_tick_item_t *it, int32_t fw, int32_t fh,
+                              float mount_offset);
+int tr_player_apply_hold_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                               const tr_tick_item_t *it, int32_t fw, int32_t fh,
+                               float mount_offset);
+/* Banner TargetDamageMultiplier (Player.cs:17248). hurt.c. */
+float tr_player_banner_offense_mul(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc);
+float tr_player_adjusted_item_scale(const tr_tick_player_t *p, const tr_tick_item_t *it);
 int tr_mount_can_mount(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                        int32_t type, int *out);
 int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -189,5 +235,11 @@ int tr_player_item_check_catch_critters(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t rx, int32_t ry, int32_t rw,
                                         int32_t rh);
 int tr_npc_catch_npc(tr_tick_sim_t *sim, int32_t npc_slot, int32_t player_slot);
+
+/* Dust.NewDust (Dust.cs 144-260) as Player.Hurt draws it, screen cull
+ * included. Body in hurt.c. */
+int tr_player_dust_new(tr_tick_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+                       int32_t height, int32_t type, float speed_x, float speed_y,
+                       int32_t alpha, float scale, int32_t *out_slot);
 
 #endif

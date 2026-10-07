@@ -641,6 +641,25 @@ static int mouse_over_door(tr_tick_player_t *p, const tr_world_t *w, int32_t my_
     return TR_TICK_OK;
 }
 
+/* Player.TileInteractionsMouseOver torch arm. Player.cs:26292. */
+static void mouse_over_torch(tr_tick_player_t *p, const tr_world_t *w, int32_t my_x,
+                             int32_t my_y)
+{
+    static const int32_t k_icon[24] = {
+        8, 0, 0, 0, 0, 0, 0, 0, 523, 974, 1245, 1333,
+        2274, 3004, 3045, 3114, 4383, 4384, 4385, 4386, 4387, 4388, 5293, 5353,
+    };
+    int32_t num15;
+
+    p->no_throw = 2;
+    p->cursor_item_icon_enabled = 1;
+    num15 = (int32_t)tile_frame_y(w, my_x, my_y) / 22;
+    if (num15 >= 0 && num15 < 24 && k_icon[num15] != 0)
+        p->cursor_item_icon_id = k_icon[num15];
+    else
+        p->cursor_item_icon_id = 426 + num15;
+}
+
 static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                         int32_t my_x, int32_t my_y)
 {
@@ -657,6 +676,10 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     type = tile_type_at(w, my_x, my_y);
     if (type == TR_DOOR_CLOSED || type == TR_DOOR_OPEN)
         return mouse_over_door(p, w, my_x, my_y);
+    if (type == 4) {
+        mouse_over_torch(p, w, my_x, my_y);
+        return TR_TICK_OK;
+    }
     rc = tr_player_chest_mouse_over(sim, p, my_x, my_y);
     if (rc != TR_TICK_OK)
         return rc;
@@ -780,12 +803,27 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int door_mount_is_cart(int32_t type)
+{
+    /* MountID.Sets.Cart MountID.cs:18; local copy so the world lib does not
+     * link src/player (mirrors tr_mount_is_cart). */
+    switch (type) {
+    case 6: case 11: case 13: case 15: case 16: case 18: case 19: case 20:
+    case 21: case 22: case 24: case 25: case 26: case 27: case 28: case 29:
+    case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 38:
+    case 39: case 51: case 53:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
 static int try_minecart_nearby(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t selected_x, int32_t selected_y)
 {
-    if (p->mount.active)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED minecart mount LookForTileInteractions Player.cs:25821");
+    /* Player.cs:25825. MountID.Sets.Cart. */
+    if (p->mount.active && door_mount_is_cart(p->mount.type))
+        return TR_TICK_OK;
     if (!p->bother_with_unaimed_minecart_tracks)
         return TR_TICK_OK;
     if (p->tile_interaction_happened)
@@ -889,4 +927,76 @@ int tr_tick_player_look_for_tile_interactions(tr_tick_sim_t *sim, int32_t slot)
             return rc;
     }
     return try_minecart_nearby(sim, p, sx, sy);
+}
+
+int tr_world_shift_tall_gate(tr_tick_sim_t *sim, int32_t x, int32_t y,
+                             int closing, int forced, int *shifted)
+{
+    /* WorldGen.ShiftTallGate. WorldGen.cs 36746-36790. Tile 388/389 data:
+     * 1x5, CoordinateHeights {18, 16, 16, 16, 18}, padding 2
+     * (TileObjectData.cs 2101-2139), so CoordinateFullHeight is 94. */
+    static const int32_t k_heights[5] = { 18, 16, 16, 16, 18 };
+    const int32_t full = 94;
+    const int32_t height = 5;
+    uint16_t type = closing ? 388 : 389;
+    uint16_t num = closing ? 389 : 388;
+    tr_world_t *w;
+    int32_t i;
+    int32_t num2;
+    int32_t k;
+    int32_t m;
+    int32_t n;
+    int rc;
+
+    if (shifted)
+        *shifted = 0;
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    w = &sim->ck->world;
+    /* GetTileSafely: out of world is an empty tile (type 0). */
+    if (!tile_in(w, x, y) || tile_type_at(w, x, y) != num)
+        return TR_TICK_OK;
+    num2 = (int32_t)tile_frame_y(w, x, y) % full;
+    for (i = 0; i < height && num2 - k_heights[i] >= 0; i++)
+        num2 -= k_heights[i];
+    y -= i;
+    if (sim->world.net_mode != 1 && sim->world.wiring_running)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ShiftTallGate Wiring.SkipWire WorldGen.cs:36765");
+    if (!forced) {
+        tr_collision_query_t cq;
+        tr_cq_entity_t players[TR_CQ_MAX_PLAYERS];
+        tr_cq_entity_t npcs[TR_CQ_MAX_NPCS];
+
+        fill_empty_tile_query(sim, &cq, players, npcs);
+        for (k = 0; k < height; k++) {
+            int empty = 0;
+            int qrc = tr_collision_empty_tile(&cq, x, y + k, 1, &empty);
+
+            if (qrc != TR_CQ_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "ShiftTallGate EmptyTile threw Collision.cs:960 at %d,%d",
+                                        x, y + k);
+            if (!empty)
+                return TR_TICK_OK;
+        }
+    }
+    /* SoundEngine.PlaySound(8) is a dedServ no-op. */
+    for (k = 0; k < height; k++) {
+        if (!tile_in(w, x, y + k))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ShiftTallGate GetTileSafely out of world WorldGen.cs:36780");
+        w->tile_type[tid(w, x, y + k)] = type;
+        dirty_xy(sim, x, y + k);
+    }
+    for (m = -1; m < 2; m++) {
+        for (n = -1; n < height + 1; n++) {
+            rc = tr_tick_tile_frame_ex(sim, x + m, y + n, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (shifted)
+        *shifted = 1;
+    return TR_TICK_OK;
 }

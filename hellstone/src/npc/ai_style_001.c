@@ -209,15 +209,43 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if ((type == 377 || type == 446) && npc->target != 255) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented critter slime aggro NPC.cs 45900");
+        /* NPC.cs 45900: frog / toad slime aggro within 200 px, dry only. */
+        const tr_tick_player_t *tp;
+        float dx, dy;
+
+        if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented critter slime aggro target NPC.cs 45900");
+        tp = &sim->players[npc->target];
+        if (!tp->dead) {
+            dx = npc->position.x + (float)(npc->width / 2)
+                - (tp->position.x + (float)(tp->width / 2));
+            dy = npc->position.y + (float)(npc->height / 2)
+                - (tp->position.y + (float)(tp->height / 2));
+            if ((float)sqrt((double)(dx * dx + dy * dy)) <= 200.0f && !npc->wet)
+                flag = 1;
+        }
     }
 
     if (type == 183 || type == 304 || type == 667)
         flag = 1;
 
-    if (type == 147)
-        (void)tr_rng_next_max(&sim->main_rand, 10, 45917u);
+    if (type == 147 && tr_rng_next_max(&sim->main_rand, 10, 45917u) == 0) {
+        /* NPC.cs 45917-45923. Culled dust; the dummy slot takes noGravity
+         * and the velocity scale. */
+        int32_t ds = 6000;
+        int drc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                  npc->position.y + npc->net_offset.y,
+                                  npc->width, npc->height, 76, 0.0f, 0.0f, 0, 0,
+                                  0, 0, 0, 1.0f, &ds);
+
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (drc == TR_TICK_OK)
+            drc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+        if (drc != TR_TICK_OK)
+            return drc;
+    }
 
     if (type == 667) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -247,8 +275,19 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 59) {
-        /* Lighting + Dust.NewDust. Dust skipped; NewDust still consumes RNG
-         * in the client. dedServ skips Dust before RNG. */
+        /* NPC.cs 46223-46229. Lighting is presentation; Dust.NewDust (type 6,
+         * alpha 100, scale 1.7) then noGravity on the returned slot, which is
+         * the dummy 6000 when culled (critters lane, sh-lavaslime). */
+        int32_t ds = 6000;
+        int rc;
+        rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                             npc->position.y + npc->net_offset.y,
+                             npc->width, npc->height, 6, npc->velocity.x * 0.2f,
+                             npc->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.7f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (npc->ai[2] > 1.0f)

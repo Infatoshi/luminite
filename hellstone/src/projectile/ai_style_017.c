@@ -15,6 +15,7 @@
 #include "terraria/projectile/projectile.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
+#include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
@@ -303,7 +304,10 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
     size_t id;
     const char *text;
     int32_t text_len;
-    static tr_ck_value_t s_fields[TR_SIGN_LAYOUT_N];
+    /* One field block per Main.sign slot: a shared block made every new
+     * sign alias the previous ones. */
+    static tr_ck_value_t s_fields_pool[1000][TR_SIGN_LAYOUT_N];
+    tr_ck_value_t *s_fields;
 
     w = &sim->ck->world;
     if (!tile_in_world(w, i, j))
@@ -380,8 +384,9 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 obj->u.object.type_len = (int32_t)(sizeof(k_sign_type) - 1);
             }
             obj->u.object.names = names;
+            s_fields = s_fields_pool[slot];
             obj->u.object.fields = s_fields;
-            memset(s_fields, 0, sizeof(s_fields));
+            memset(s_fields, 0, sizeof(s_fields_pool[slot]));
             for (n = 0; n < TR_SIGN_LAYOUT_N; n++) {
                 const char *nm = names[n];
                 if (nm && strcmp(nm, "text") == 0) {
@@ -422,6 +427,8 @@ static int sign_read_and_text(tr_tick_sim_t *sim, int32_t i, int32_t j,
         ft->u.str.ptr = text;
         ft->u.str.len = text_len;
     }
+    /* Main.sign lives only in the checkpoint tree; repack it on store. */
+    tr_tick_collections_touch(sim->ck, "Main.sign");
     return TR_TICK_OK;
 }
 
@@ -451,9 +458,16 @@ static int tomb_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t style)
                 continue;
             if (!main_cut(sim, t) && !tr_tile_sets_breakable_when_placing(t))
                 continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented TileObject.Place KillTile type=%d TileObject.cs 71",
-                                    t);
+            /* TileObject.cs:71 WorldGen.KillTile(x, y): drops, DropBait,
+             * seeds, framing (multi-tile partners too). */
+            {
+                int krc;
+                tr_tick_dirty_bind(sim);
+                krc = tr_tick_kill_tile(sim, tx, ty);
+                tr_tick_dirty_unbind();
+                if (krc != TR_TICK_OK)
+                    return krc;
+            }
         }
     }
 

@@ -103,7 +103,10 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (p->forced_gravity > 0)
         p->forced_gravity--;
     p->grav_control2 = 0;
-    /* PlayerLoader.ModifyMaxStats: no ModPlayer hooks. Player.cs:15617 */
+    /* PlayerLoader.ModifyMaxStats Player.cs:15617: ResetMaxStatsToVanilla
+     * (PlayerLoader.cs 108-112), then no ModPlayer hooks (critters lane). */
+    p->stat_life_max = 100 + p->consumed_life_crystals * 20 + p->consumed_life_fruit * 5;
+    p->stat_mana_max = 20 + p->consumed_mana_crystals * 20;
     p->stat_life_max2 = p->stat_life_max;
     p->stat_mana_max2 = p->stat_mana_max;
     p->chloro_ammo_cost80 = 0;
@@ -445,13 +448,14 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->portable_stool_info.visual_y_offset = 0;
     p->portable_stool_info.map_y_offset = 0;
     /* ResizeHitbox Player.cs:23806. HeightOffsetBoost is 0 after stool Reset
-     * unless mount.Active; Mount.HeightBoost reads unbound _data. */
-    if (p->mount.active) {
+     * unless mount.Active, then Mount.HeightBoost (Player.cs:2260). */
+    if (p->mount.active && !tr_mount_supported(p->mount.type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ResizeHitbox mount Active Player.cs:23809");
+                                "UNIMPLEMENTED ResizeHitbox mount type %d Player.cs:23809",
+                                (int)p->mount.type);
     }
     p->position.y += (float)p->height;
-    p->height = 42;
+    p->height = 42 + tr_mount_height_boost(p);
     p->position.y -= (float)p->height;
     p->auto_jump = 0;
     p->just_jumped = 0;
@@ -494,10 +498,11 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     }
     /* ResetDamageClassData Player.TML.cs:208. damageData is schema-skipped
      * tmodloader_hook; allocating the array is forbidden in phase execution. */
-    /* Mount.CheckMountBuff Mount.cs:4010. _data.buff is unbound. */
+    /* Mount.CheckMountBuff Mount.cs:4010 (mount.c). */
     if (p->mount.type != -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CheckMountBuff mount._data Player.cs:16021");
+        int crc = tr_mount_check_buff(sim, p->who_am_i);
+        if (crc != TR_TICK_OK)
+            return crc;
     }
     /* PlayerLoader.ResetEffects(this); no ModPlayer hooks. */
     /* PlayerLoader.ResetInfoAccessories(this); no ModPlayer hooks. */

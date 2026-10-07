@@ -48,8 +48,9 @@ static tr_tick_vec2_t vec_norm(tr_tick_vec2_t v)
 {
     float len = vec_len(v);
     tr_tick_vec2_t o;
-    o.x = v.x / len;
-    o.y = v.y / len;
+    /* FNA Vector2.Normalize: multiply by 1 / Length. */
+    o.x = v.x * (1.0f / len);
+    o.y = v.y * (1.0f / len);
     return o;
 }
 
@@ -327,8 +328,12 @@ int tr_projectile_ai_style_113(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 vector137.y *= 14.0f;
             }
             num904 = 5.0f;
-            proj->velocity.x = (proj->velocity.x * (num904 - 1.0f) + vector137.x) / num904;
-            proj->velocity.y = (proj->velocity.y * (num904 - 1.0f) + vector137.y) / num904;
+            {
+                /* Projectile.cs vector137 blend: FNA Vector2 / float multiplies by 1 / divider. */
+                float inv_div = 1.0f / num904;
+                proj->velocity.x = (proj->velocity.x * (num904 - 1.0f) + vector137.x) * inv_div;
+                proj->velocity.y = (proj->velocity.y * (num904 - 1.0f) + vector137.y) * inv_div;
+            }
         } else {
             proj->ai[1] += 1.0f;
             if (proj->ai[1] >= 45.0f) {

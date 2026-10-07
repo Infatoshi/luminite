@@ -1,6 +1,7 @@
 /* NPC.UpdateCollision, liquid entry, and Collision.StepConveyorBelt.
  * Oracle: NPC.cs 75460-76117, Collision.cs 1235-1320 / 2782-2925. */
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 
 #include "terraria/collision_tile.h"
@@ -349,47 +350,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, float pos_x, float pos_y)
-{
-    int32_t num;
-    int32_t rx, ry, rw, rh;
-    int32_t vx, vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return 0;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    return !(vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10);
-}
-
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
 static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
 {
     tr_ck_value_t *f;
@@ -471,89 +431,117 @@ static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b)
     }
 }
 
+/* Main.dust[idx] (6000 is the shared dummy). */
+static int dust_slot_at(tr_tick_sim_t *sim, int32_t idx, tr_ck_value_t **out)
+{
+    tr_ck_value_t *dusts;
+    int sec;
+
+    *out = NULL;
+    if (!sim->ck)
+        return TR_TICK_OK;
+    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
+    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
+    if (!dusts)
+        return TR_TICK_OK;
+    if ((dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST) || idx < 0
+        || idx >= dusts->n || !dusts->u.seq.items)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d]", (int)idx);
+    *out = &dusts->u.seq.items[idx];
+    return TR_TICK_OK;
+}
+
+/* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+static int32_t dust_water(const tr_tick_sim_t *sim)
+{
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
+}
+
 static int splash_dust_writes(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                               int lava, int leaving)
 {
     tr_ck_value_t *slot;
     int rc;
-    int32_t i;
-    int32_t n;
+    int32_t i, n, dtype, idx;
     int shimmer;
     int honey;
+    float px = npc->position.x - 6.0f;
+    float py = npc->position.y + (float)(npc->height / 2) - 8.0f;
 
-    /* Collision_WaterCollision splash. NPC.cs 75926-75996 / 76007-76077.
-     * NewDust is screen-culled before RNG; slot 6000 still receives the
-     * post-spawn field writes. Type 1 / aiStyle 1 skip PlaySound. */
-    if (dust_on_screen(sim, npc->position.x - 6.0f,
-                       npc->position.y + (float)(npc->height / 2) - 8.0f)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented splash Dust.NewDust on-screen NPC.cs 75932");
-    }
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-
+    /* Collision_WaterCollision splash. NPC.cs 75926-75996 / 76007-76077:
+     * Dust.NewDust(pos, width + 12, 24, type) then field writes on
+     * Main.dust[idx] (6000 when culled). PlaySound is presentation. */
     shimmer = npc->shimmer_wet ? 1 : 0;
     honey = npc->honey_wet ? 1 : 0;
     if (leaving)
         lava = npc->lava_wet ? 1 : 0;
-
-    if (!lava && shimmer) {
-        if (npc->type == 617 || npc->type == 616 || npc->type == 625)
-            return TR_TICK_OK;
-        for (i = 0; i < 30; i++) {
-            int32_t pick;
+    if (!lava && (shimmer || !honey)
+        && (npc->type == 617 || npc->type == 616 || npc->type == 625))
+        return TR_TICK_OK;
+    if (lava) {
+        dtype = 35;
+        n = 10;
+    } else if (shimmer) {
+        dtype = 308;
+        n = 30;
+    } else if (honey) {
+        dtype = 152;
+        n = 10;
+    } else {
+        dtype = dust_water(sim);
+        n = 30;
+    }
+    for (i = 0; i < n; i++) {
+        idx = 6000;
+        rc = tr_npc_dust_new(sim, px, py, npc->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                             1.0f, &idx);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = dust_slot_at(sim, idx, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!lava && shimmer) {
             dust_add_velocity_y(slot, -4.0f);
             dust_mul_velocity_x(slot, 2.5f);
             dust_set_f32(slot, "scale", 0.8f);
             dust_set_bool(slot, "noGravity", 1);
-            pick = tr_rng_next_max(&sim->main_rand, 6, 75937u);
-            switch (pick) {
-            case 0:
-                dust_set_color(slot, 255, 255, 210);
-                break;
-            case 1:
-                dust_set_color(slot, 190, 245, 255);
-                break;
-            case 2:
-                dust_set_color(slot, 255, 150, 255);
-                break;
-            default:
-                dust_set_color(slot, 190, 175, 255);
-                break;
+            switch (tr_rng_next_max(&sim->main_rand, 6, 75937u)) {
+            case 0: dust_set_color(slot, 255, 255, 210); break;
+            case 1: dust_set_color(slot, 190, 245, 255); break;
+            case 2: dust_set_color(slot, 255, 150, 255); break;
+            default: dust_set_color(slot, 190, 175, 255); break;
             }
-        }
-        return TR_TICK_OK;
-    }
-    if (!lava && honey) {
-        for (i = 0; i < 10; i++) {
+        } else if (!lava && honey) {
             dust_add_velocity_y(slot, -1.0f);
             dust_mul_velocity_x(slot, 2.5f);
             dust_set_f32(slot, "scale", 1.3f);
             dust_set_i32(slot, "alpha", 100);
             dust_set_bool(slot, "noGravity", 1);
-        }
-        return TR_TICK_OK;
-    }
-    if (!lava) {
-        if (npc->type == 617 || npc->type == 616 || npc->type == 625)
-            return TR_TICK_OK;
-        for (i = 0; i < 30; i++) {
+        } else if (!lava) {
             dust_add_velocity_y(slot, -4.0f);
             dust_mul_velocity_x(slot, 2.5f);
             dust_mul_scale(slot, 0.8f);
             dust_set_i32(slot, "alpha", 100);
             dust_set_bool(slot, "noGravity", 1);
+        } else {
+            dust_add_velocity_y(slot, -1.5f);
+            dust_mul_velocity_x(slot, 2.5f);
+            dust_set_f32(slot, "scale", 1.3f);
+            dust_set_i32(slot, "alpha", 100);
+            dust_set_bool(slot, "noGravity", 1);
         }
-        return TR_TICK_OK;
-    }
-    n = 10;
-    for (i = 0; i < n; i++) {
-        dust_add_velocity_y(slot, -1.5f);
-        dust_mul_velocity_x(slot, 2.5f);
-        dust_set_f32(slot, "scale", 1.3f);
-        dust_set_i32(slot, "alpha", 100);
-        dust_set_bool(slot, "noGravity", 1);
     }
     return TR_TICK_OK;
 }
@@ -783,19 +771,23 @@ static int water_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if (npc->type == 72 || npc->ai_style == 21 || npc->ai_style == 67
         || npc->type == 376 || npc->type == 579 || npc->type == 541
         || (npc->ai_style == 7 && npc->ai[0] == 25.0f)) {
+        /* Never wet; a wet one still runs the leave-water arm below
+         * (NPC.cs 75898-75902, 75998-76012). */
+        flag = 0;
         npc->wet_count = 0;
-        return 0;
-    }
-    pos.x = npc->position.x;
-    pos.y = npc->position.y;
-    flag = tr_collision_wet_collision(ctx, pos, npc->width, npc->height);
-    if (ctx->honey)
-        npc->honey_wet = 1;
-    if (ctx->shimmer) {
-        npc->shimmer_wet = 1;
-        rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
-        if (rc != TR_TICK_OK)
-            return rc;
+        lava = 0;
+    } else {
+        pos.x = npc->position.x;
+        pos.y = npc->position.y;
+        flag = tr_collision_wet_collision(ctx, pos, npc->width, npc->height);
+        if (ctx->honey)
+            npc->honey_wet = 1;
+        if (ctx->shimmer) {
+            npc->shimmer_wet = 1;
+            rc = tr_npc_add_buff(sim, npc, TR_BUFF_SHIMMER, 100, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->ai_style == 116)
         npc->wet_count = 10;
@@ -1169,8 +1161,10 @@ static int step_conveyor_belt(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         ny = (float)acc2;
         len = sqrtf(nx * nx + ny * ny);
         if (len != 0.0f) {
-            nx = nx / len * 2.5f;
-            ny = ny / len * 2.5f;
+            /* Vector2.Normalize(...) * 2.5f (Collision.cs 2919): FNA
+             * multiplies by 1 / Length. */
+            nx = nx * (1.0f / len) * 2.5f;
+            ny = ny * (1.0f / len) * 2.5f;
         }
         fill_ctx(sim, &ctx);
         pos.x = npc->position.x;

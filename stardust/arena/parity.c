@@ -4,7 +4,7 @@
  *
  *   parity [--episodes N] [--steps S] [--seed0 K] [--policy random|hunt|mix]
  *          [--input CHECKPOINT] [--verbose 1] [--fence N] [--battle 0|1]
- *          [--player-full 0|1] [--phases 1] [--slim 0] [--weights CKPT]
+ *          [--player-full 0|1] [--client 0|1] [--phases 1] [--slim 0] [--weights CKPT]
  *   parity --export PATH     write the arena init blob for the GPU env
  *
  * Each episode forks from the loaded state, seeds main_rand like tick_env
@@ -40,6 +40,65 @@ static int g_slim = 1;
 /* --rngtrace 1: on a main_rand divergence, print both sides' draw sites
  * for that tick (real: rng_stream call log; slim: tg_host_trace). */
 static int g_rngtrace = 0;
+/* --dust-stats 1: per episode, print (stderr) the most real Main.dust and
+ * Main.gore objects active at once and the dust and gore types seen. */
+static int g_dust_stats = 0;
+static int g_ds_max[2];
+static int g_ds_seen[2][1400];
+
+static void dust_stats_tick(const tr_tick_sim_t *sim)
+{
+    static const char *names[2] = {"Main.dust", "Main.gore"};
+    int which;
+    for (which = 0; which < 2; which++) {
+        const tr_ck_section_t *sec = &sim->ck->bin_section[3];
+        int32_t f;
+        for (f = 0; f < sec->field_count; f++) {
+            const tr_ck_value_t *arr = &sec->fields[f].value;
+            int32_t k, n = 0;
+            if (!sec->fields[f].name || strcmp(sec->fields[f].name, names[which]) != 0
+                || arr->kind != TR_CK_KIND_ARRAY)
+                continue;
+            for (k = 0; k < arr->n; k++) {
+                const tr_ck_value_t *o = &arr->u.seq.items[k];
+                int32_t q, act = 0, type = -1;
+                if (o->kind != TR_CK_KIND_OBJECT)
+                    continue;
+                for (q = 0; q < o->n; q++) {
+                    if (!o->u.object.names[q])
+                        continue;
+                    if (!strcmp(o->u.object.names[q], "active"))
+                        act = o->u.object.fields[q].b;
+                    else if (!strcmp(o->u.object.names[q], "type"))
+                        type = o->u.object.fields[q].u.i32;
+                }
+                if (!act)
+                    continue;
+                n++;
+                if (type >= 0 && type < 1400)
+                    g_ds_seen[which][type]++;
+            }
+            if (n > g_ds_max[which])
+                g_ds_max[which] = n;
+        }
+    }
+}
+
+static void dust_stats_print(int ep, const tr_tick_sim_t *sim)
+{
+    int which, t;
+    fprintf(stderr, "dust-stats ep %d maxdust %d maxgore %d buffs", ep, g_ds_max[0], g_ds_max[1]);
+    for (t = 0; t < (int)(sizeof(sim->players[0].buff_type) / sizeof(sim->players[0].buff_type[0])); t++)
+        if (sim->players[0].buff_type[t] > 0 && sim->players[0].buff_time[t] > 0)
+            fprintf(stderr, " %d/%d", sim->players[0].buff_type[t], sim->players[0].buff_time[t]);
+    for (which = 0; which < 2; which++) {
+        fprintf(stderr, which ? " | gore" : " | dust");
+        for (t = 0; t < 1400; t++)
+            if (g_ds_seen[which][t])
+                fprintf(stderr, " %d:%d", t, g_ds_seen[which][t]);
+    }
+    fprintf(stderr, "\n");
+}
 static tr_rng_call_t g_rt_calls[4096];
 void tg_host_trace(int on);
 int tg_host_trace_get(uint32_t *buf, int cap);
@@ -92,8 +151,15 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
     switch (phase) {
     case 0: {
         tr_tick_action_t act;
+        int rc;
         make_action(sim, a, &act);
-        return tr_tick_apply_action(sim, &act);
+        rc = tr_client_frame_before_tick(sim, 0);
+        if (rc == TR_TICK_OK)
+            rc = tr_tick_apply_action(sim, &act);
+        if (rc == TR_TICK_OK)
+            tr_client_frame_after_action(sim, act.mouse_left || act.use,
+                                         act.mouse_right || act.interact);
+        return rc;
     }
     case 1:
         sim->in_world_tick = 1;
@@ -199,8 +265,15 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
         return TR_TICK_OK;
     case 8:
         return tr_tick_phase_run(sim, "item", slot);
-    case 9:
-        return tr_tick_phase_run(sim, "time", TR_TICK_SLOT_NONE);
+    case 9: {
+        /* tick_in_world.c: dust, popup text, then time. */
+        int rc = tr_tick_phase_run(sim, "dust", TR_TICK_SLOT_NONE);
+        if (rc == TR_TICK_OK)
+            rc = tr_tick_phase_run(sim, "popup", TR_TICK_SLOT_NONE);
+        if (rc == TR_TICK_OK)
+            rc = tr_tick_phase_run(sim, "time", TR_TICK_SLOT_NONE);
+        return rc;
+    }
     case 10:
         return tr_tick_phase_run(sim, "world", TR_TICK_SLOT_NONE);
     case 11:
@@ -227,7 +300,7 @@ static int real_phase(tr_tick_sim_t *sim, int phase, int32_t slot, const int32_t
             if (sim->npcs[i].active && sim->npcs[i].catch_item > 0)
                 sim->npcs[i].active = 0;
         sim->players[0].is_controlled_by_film = 0;
-        sim->world.ded_serv = 1;
+        sim->world.ded_serv = sim->client.on ? 0 : 1;
         sim->world.net_mode = 0;
         sim->world.game_menu = 0;
         sim->world.my_player = 0;
@@ -241,6 +314,9 @@ enum { PB_MAGIC = 0x41524e41 /* ARNA */, PB_VERSION = 2 };
 
 #include "terraria/item/item.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/buff.h"
+#include "terraria/tables/tile_sets.h"
+#include "terraria/tables/npc_sets.h"
 
 /* The item types the arena can put in the world: Gel, the slime banners,
  * coins, heart and star pickups, and what a slime can carry
@@ -250,7 +326,9 @@ static const int32_t k_item_def_types[] = {
     71, 72, 73, 74, 58, 184,
     290, 292, 296, 2322, 2350, 8, 166, 965,
     11, 12, 13, 14, 699, 700, 701, 702,
-    4343, 4344, 4367, 4368, 4369, 4370, 4371, 4612, 4674
+    4343, 4344, 4367, 4368, 4369, 4370, 4371, 4612, 4674,
+    /* vulture and umbrella slime banners, umbrella hat */
+    1693, 1690, 1243
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -295,6 +373,139 @@ static int16_t g_item_def_index[TG_ITEM_TYPES];
 /* Slim view of the real world: same tile arrays, no scene tables (the slim
  * biome scan then reads tiles, the path the GPU tables are checked against). */
 static tg_ck_t g_host_ck;
+
+/* Main.dust in the real checkpoint tree (bin section 3), read the way
+ * src/tick/dust_update.c reads it. */
+typedef struct {
+    int active, no_gravity, type;
+    float px, py, vx, vy, scale, fade_in;
+} real_dust_t;
+
+static const tr_ck_value_t *real_pool(const tr_tick_sim_t *sim, const char *name)
+{
+    const tr_ck_section_t *sec = &sim->ck->bin_section[3];
+    int32_t f;
+    for (f = 0; f < sec->field_count; f++)
+        if (sec->fields[f].name && !strcmp(sec->fields[f].name, name)
+            && sec->fields[f].value.kind == TR_CK_KIND_ARRAY)
+            return &sec->fields[f].value;
+    return NULL;
+}
+
+static const tr_ck_value_t *real_dust_pool(const tr_tick_sim_t *sim)
+{
+    return real_pool(sim, "Main.dust");
+}
+
+static void real_dust_get(const tr_ck_value_t *o, real_dust_t *d);
+
+/* Live Main.gore slots (arena_combat.h tg_gore_new keeps the count). */
+static int32_t real_gore_count(const tr_tick_sim_t *sim)
+{
+    const tr_ck_value_t *pool = real_pool(sim, "Main.gore");
+    int32_t i;
+    int32_t n = 0;
+    if (!pool)
+        return 0;
+    for (i = 0; i < pool->n && i < 600; i++) {
+        real_dust_t r;
+        real_dust_get(&pool->u.seq.items[i], &r);
+        n += r.active != 0;
+    }
+    return n;
+}
+
+static void real_dust_get(const tr_ck_value_t *o, real_dust_t *d)
+{
+    int32_t q;
+    memset(d, 0, sizeof(*d));
+    d->type = -1;
+    if (o->kind != TR_CK_KIND_OBJECT)
+        return;
+    for (q = 0; q < o->n; q++) {
+        const char *n = o->u.object.names[q];
+        const tr_ck_value_t *v = &o->u.object.fields[q];
+        if (!n)
+            continue;
+        if (!strcmp(n, "active")) d->active = v->b;
+        else if (!strcmp(n, "noGravity")) d->no_gravity = v->b;
+        else if (!strcmp(n, "type")) d->type = v->u.i32;
+        else if (!strcmp(n, "position")) { d->px = v->u.vec2.x; d->py = v->u.vec2.y; }
+        else if (!strcmp(n, "velocity")) { d->vx = v->u.vec2.x; d->vy = v->u.vec2.y; }
+        else if (!strcmp(n, "scale")) d->scale = v->u.f32;
+        else if (!strcmp(n, "fadeIn")) d->fade_in = v->u.f32;
+    }
+}
+
+/* The real live dust into the slim pool and the live gore count
+ * (gen_slim.py zeroes both). */
+static int tg_import_dust(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
+{
+    const tr_ck_value_t *pool = real_dust_pool(sim);
+    int32_t i;
+    slim->gore_count = real_gore_count(sim);
+    if (!pool)
+        return 0;
+    for (i = 0; i < pool->n && i < 6000; i++) {
+        real_dust_t r;
+        real_dust_get(&pool->u.seq.items[i], &r);
+        if (!r.active)
+            continue;
+        /* arena_dust.h tg_dust_type_ported */
+        if (i >= TG_DUST_CAP || (r.type != 4 && r.type != 5 && r.type != 32) || r.fade_in != 0.0f) {
+            snprintf(msg, len, "dust[%d] type %d not importable", i, r.type);
+            return 1;
+        }
+        slim->dust[i].active = 1;
+        slim->dust[i].type = (int16_t)r.type;
+        slim->dust[i].no_gravity = (uint8_t)(r.no_gravity != 0);
+        slim->dust[i].px = r.px;
+        slim->dust[i].py = r.py;
+        slim->dust[i].vx = r.vx;
+        slim->dust[i].vy = r.vy;
+        slim->dust[i].scale = r.scale;
+        slim->dust_hi = i + 1;
+    }
+    return 0;
+}
+
+static int tg_import_all(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
+{
+    if (tg_import(slim, sim, msg, len))
+        return 1;
+    return tg_import_dust(slim, sim, msg, len);
+}
+
+/* First slim dust slot that differs from the real pool; 0 when equal. */
+static int tg_compare_dust(const tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
+{
+    const tr_ck_value_t *pool = real_dust_pool(sim);
+    int32_t i;
+    int32_t gores = real_gore_count(sim);
+    if (gores != slim->gore_count) {
+        snprintf(msg, len, "gore count real %d slim %d", gores, slim->gore_count);
+        return 1;
+    }
+    if (!pool)
+        return 0;
+    for (i = 0; i < pool->n && i < 6000; i++) {
+        real_dust_t r;
+        const tg_dust_t *d = i < TG_DUST_CAP ? &slim->dust[i] : NULL;
+        real_dust_get(&pool->u.seq.items[i], &r);
+        if (!r.active && (!d || !d->active))
+            continue;
+        if (!d || r.active != d->active || r.type != d->type || r.no_gravity != d->no_gravity
+            || r.px != d->px || r.py != d->py || r.vx != d->vx || r.vy != d->vy
+            || r.scale != d->scale) {
+            snprintf(msg, len, "dust[%d] real a%d t%d (%.9g,%.9g) s%.9g slim a%d t%d (%.9g,%.9g) s%.9g",
+                     i, r.active, r.type, (double)r.px, (double)r.py, (double)r.scale,
+                     d ? d->active : -1, d ? d->type : -1, d ? (double)d->px : 0.0,
+                     d ? (double)d->py : 0.0, d ? (double)d->scale : 0.0);
+            return 1;
+        }
+    }
+    return 0;
+}
 
 static int real_tick(tr_tick_sim_t *sim, const int32_t *a)
 {
@@ -351,7 +562,7 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
     long shared_end;
     tr_world_t *w = &ck->world;
     size_t n;
-    if (!slim || tg_import(slim, sim, msg, sizeof(msg))) {
+    if (!slim || tg_import_all(slim, sim, msg, sizeof(msg))) {
         fprintf(stderr, "import failed: %s\n", slim ? msg : "oom");
         return 1;
     }
@@ -430,8 +641,10 @@ int main(int argc, char **argv)
         else if (!strcmp(argv[i], "--fence")) g_fence = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--battle")) g_battle = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--player-full")) g_player_full = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--client")) g_client = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--slim")) g_slim = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--rngtrace")) g_rngtrace = atoi(argv[i + 1]);
+        else if (!strcmp(argv[i], "--dust-stats")) g_dust_stats = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--weights")) weights = argv[i + 1];
         else if (!strcmp(argv[i], "--hidden")) hidden = atoi(argv[i + 1]);
         else if (!strcmp(argv[i], "--layers")) layers = atoi(argv[i + 1]);
@@ -461,8 +674,62 @@ int main(int argc, char **argv)
         return 1;
     g_tile_updates = 0;
     g_arena = 1;
-    te_setup(sim, &ck);
-    g_host_ck.world = ck.world;
+    {
+        /* arena_player_full.h tg_buff_arena / tg_buff_debuff: the slim's
+         * AddBuff and UpdateBuffs assume these flags of the hellstone buff
+         * table. */
+        static const int32_t arena_buffs[] = {13, 86, 87, 89, 146, 157, 158, 215, 350};
+        size_t q;
+        int bad = 0;
+        for (q = 0; q < sizeof(arena_buffs) / sizeof(arena_buffs[0]); q++) {
+            int row = tr_buff_find(arena_buffs[q]);
+            if (row < 0 || tr_buff_sets_time_left_does_not_decrease(row)
+                || tr_buff_main_debuff(row) != (arena_buffs[q] != 13)
+                || tr_buff_sets_is_fed_state(row) || tr_buff_sets_longer_expert_debuff(row)
+                || tr_buff_main_light_pet(row)
+                || tr_buff_main_vanity_pet(row) || tr_buff_main_melee_buff(row)) {
+                fprintf(stderr, "buff %d breaks the slim's arena buff assumptions (row %d tl %d db %d fed %d lp %d vp %d mb %d)\n",
+                        arena_buffs[q], row, row < 0 ? -1 : tr_buff_sets_time_left_does_not_decrease(row),
+                        row < 0 ? -1 : tr_buff_main_debuff(row), row < 0 ? -1 : tr_buff_sets_is_fed_state(row),
+                        row < 0 ? -1 : tr_buff_main_light_pet(row), row < 0 ? -1 : tr_buff_main_vanity_pet(row),
+                        row < 0 ? -1 : tr_buff_main_melee_buff(row));
+                bad = 1;
+            }
+        }
+        /* arena_combat.h tg_c_combat_npc: counted toward banners. */
+        {
+            static const int32_t combat_npcs[] = {1, 61, 225};
+            for (q = 0; q < sizeof(combat_npcs) / sizeof(combat_npcs[0]); q++) {
+                if (tr_npc_sets_projectile_npc(combat_npcs[q])
+                    || tr_npc_sets_positive_npctypes_excluded_from_death_tally(combat_npcs[q])) {
+                    fprintf(stderr, "npc %d is excluded from the death tally\n", combat_npcs[q]);
+                    bad = 1;
+                }
+            }
+        }
+        if (bad)
+            return 1;
+    }
+    if (te_setup(sim, &ck) < 0) {
+        fprintf(stderr, "setup failed %s\n", sim->err);
+        return 1;
+    }
+    /* The slim's own copy of the tiles: the GPU world is read-only, so a
+     * tile the real tick changes (a tombstone, liquid settling) must not
+     * reach the slim through shared arrays. */
+    {
+        size_t n = (size_t)ck.world.width * (size_t)ck.world.height;
+        tr_world_t *cw = &g_host_ck.world;
+        *cw = ck.world;
+#define TG_DUP(f) if (ck.world.f) do { void *m_ = malloc(n * sizeof(*ck.world.f)); if (!m_) return 1; \
+        memcpy(m_, ck.world.f, n * sizeof(*ck.world.f)); cw->f = (__typeof__(cw->f))m_; } while (0)
+        TG_DUP(tile_type);
+        TG_DUP(wall_type);
+        TG_DUP(liquid);
+        TG_DUP(visibility);
+        TG_DUP(state);
+#undef TG_DUP
+    }
     g_host_ck.scene_sat = NULL;
     g_host_ck.world_owned = 1;
     if (tg_build_item_defs(sim, g_item_defs, g_item_def_index)) {
@@ -504,7 +771,7 @@ int main(int argc, char **argv)
             tr_rng_stream_seed(&sim->main_rand, seed0 + i);
             sim->main_rand.verify = 0;
             sim->main_rand.calls = NULL;
-            if (tg_import(slim, sim, msg, sizeof(msg)) && g_slim) {
+            if (tg_import_all(slim, sim, msg, sizeof(msg)) && g_slim) {
                 snprintf(line, sizeof(line), "E %d import %s\n", i, msg);
                 goto out;
             }
@@ -550,7 +817,8 @@ int main(int argc, char **argv)
                                 if (rslim != TG_OK)
                                     snprintf(pl, sizeof(pl), "P %d %ld %s %d slim-unported site %d\n", i, ticks,
                                              k_phase_names[ph], sl, slim->err_site);
-                                else if (tg_compare(slim, sim, msg, sizeof(msg))) {
+                                else if (tg_compare(slim, sim, msg, sizeof(msg))
+                                         || tg_compare_dust(slim, sim, msg, sizeof(msg))) {
                                     int it = -1;
                                     if (sscanf(msg, "item[%d]", &it) == 1 && it >= 0 && it < TG_ITEM_CAP)
                                         snprintf(pl, sizeof(pl), "P %d %ld %s %d %s (real a%d t%d s%d, slim a%d t%d s%d)\n", i, ticks,
@@ -579,7 +847,7 @@ int main(int argc, char **argv)
                                         wr = write(fds[1], pl, strlen(pl));
                                         (void)wr;
                                     }
-                                    tg_import(slim, sim, msg, sizeof(msg));
+                                    tg_import_all(slim, sim, msg, sizeof(msg));
                                     slim->ck = &g_host_ck;
             slim->fence_tiles = g_fence;
                                 }
@@ -596,6 +864,8 @@ int main(int argc, char **argv)
                     rr = real_tick(sim, a);
                     clock_gettime(CLOCK_MONOTONIC, &t1);
                     real_s += (double)(t1.tv_sec - t0.tv_sec) + 1e-9 * (double)(t1.tv_nsec - t0.tv_nsec);
+                    if (g_dust_stats && rr == TR_TICK_OK)
+                        dust_stats_tick(sim);
                     rslim = g_slim ? tg_host_tick(slim, a) : TG_OK;
                     clock_gettime(CLOCK_MONOTONIC, &t0);
                     slim_s += (double)(t0.tv_sec - t1.tv_sec) + 1e-9 * (double)(t0.tv_nsec - t1.tv_nsec);
@@ -615,6 +885,25 @@ int main(int argc, char **argv)
                                               slim->npcs[q].net_id);
                         snprintf(line, sizeof(line), "U %d %ld slim-unported site %d (npcs%s)\n", i, ticks,
                                  slim->err_site, nt);
+                        if (verbose) {
+                            int32_t tx = slim->world.player_tile_target_x, ty = slim->world.player_tile_target_y;
+                            size_t tid = tr_tile_id(&sim->ck->world, tx, ty);
+                            fprintf(stderr, "U detail: tile %d active %d sign %d dead real %d slim %d life real %d slim %d\n",
+                                    sim->ck->world.tile_type[tid], (sim->ck->world.state[tid].bits & TR_STATE_ACTIVE) != 0,
+                                    tr_tile_sets_main_tile_sign(sim->ck->world.tile_type[tid]),
+                                    sim->players[0].dead, slim->players[0].dead,
+                                    sim->players[0].stat_life, slim->players[0].stat_life);
+                        }
+                        if (verbose)
+                            fprintf(stderr, "U detail: target real %d,%d slim %d,%d mouse real %d,%d slim %d,%d "
+                                    "screen real %.1f,%.1f slim %.1f,%.1f pos real %.2f,%.2f slim %.2f,%.2f\n",
+                                    sim->world.player_tile_target_x, sim->world.player_tile_target_y,
+                                    slim->world.player_tile_target_x, slim->world.player_tile_target_y,
+                                    sim->world.mouse_x, sim->world.mouse_y, slim->world.mouse_x, slim->world.mouse_y,
+                                    (double)sim->world.screen_position.x, (double)sim->world.screen_position.y,
+                                    (double)slim->world.screen_position.x, (double)slim->world.screen_position.y,
+                                    (double)sim->players[0].position.x, (double)sim->players[0].position.y,
+                                    (double)slim->players[0].position.x, (double)slim->players[0].position.y);
                         goto out;
                     }
                     if (g_slim && te_dead(sim)) {
@@ -634,7 +923,8 @@ int main(int argc, char **argv)
                         snprintf(line, sizeof(line), "C %d %ld clean died\n", i, ticks);
                         goto out;
                     }
-                    if (g_slim && tg_compare(slim, sim, msg, sizeof(msg))) {
+                    if (g_slim && (tg_compare(slim, sim, msg, sizeof(msg))
+                                   || tg_compare_dust(slim, sim, msg, sizeof(msg)))) {
                         if (g_rngtrace && !strncmp(msg, "main_rand", 9)) {
                             static char tr[4000];
                             rt_dump(sim, tr, sizeof(tr));
@@ -667,6 +957,8 @@ int main(int argc, char **argv)
             }
             snprintf(line, sizeof(line), "C %d %ld clean\n", i, ticks);
         out:
+            if (g_dust_stats)
+                dust_stats_print(i, sim);
             {
                 char buf[700];
                 int len = snprintf(buf, sizeof(buf), "%ld %.6f %.6f %s", ticks, real_s, slim_s, line);
