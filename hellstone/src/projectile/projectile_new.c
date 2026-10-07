@@ -230,7 +230,8 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 704)
         return 1;
     /* Hostile pre-hardmode shots (critters lane): hornet stinger 55. */
-    if (type == 55 || type == 572)
+    /* Queen Bee stinger 719. NPC.cs 21705 (critters lane). */
+    if (type == 55 || type == 572 || type == 719)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)
