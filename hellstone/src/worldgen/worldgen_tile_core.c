@@ -3323,6 +3323,97 @@ static int check_super_443(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 }
 
 
+/* WorldGen.CheckSign. WorldGen.cs 29372-29530. Tombstones (85) anchor on
+ * the two tiles below; the other sign types use the edge attach tests,
+ * which fail closed here. Outside worldgen the break goes through
+ * tr_worldgen_sign_broken (KillSign, the item, the Ghost roll). */
+static int check_sign(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t mx = max_x(sim), my = max_y(sim);
+    int32_t num5, num6, num7, num8, num9, num10, num11, num12;
+    int32_t k, l, m, n;
+    int flag = 0;
+    size_t id;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (x - 2 < 0 || x + 3 > mx || y - 2 < 0 || y + 3 > my)
+        return TR_WG_OK;
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    num5 = (w->state[id].frame_x / 18) % 2;
+    num6 = (w->state[id].frame_y / 18) % 2;
+    num7 = x - num5;
+    num8 = y - num6;
+    if (!in_array(w, num7, num8))
+        return TR_WG_CS_EXCEPTION;
+    num9 = w->state[tr_tile_id(w, num7, num8)].frame_x / 18 / 2;
+    num10 = w->state[tr_tile_id(w, num7, num8)].frame_y / 18 / 2;
+    num11 = w->state[id].frame_x / 18;
+    num12 = 0;
+    while (num11 > 1) {
+        num11 -= 2;
+        num12++;
+    }
+    for (k = num7, num5 = 0; k < num7 + 2 && !flag; k++, num5++) {
+        for (l = num8, num6 = 0; l < num8 + 2; l++, num6++) {
+            size_t t = tr_tile_id(w, k, l);
+            if (!active_at(w, t) || (int32_t)w->tile_type[t] != type) {
+                flag = 1;
+                break;
+            }
+            if (w->state[t].frame_x / 18 != num5 + num9 * 2
+                || w->state[t].frame_y / 18 != num6 + num10 * 2) {
+                flag = 1;
+                break;
+            }
+        }
+    }
+    if (!flag) {
+        if (type != 85)
+            return TR_WG_ERR_UNIMPLEMENTED; /* edge attach tests WorldGen.cs 29437-29452 */
+        if (tr_worldgen_solid_tile_allow_bottom_slope(sim, num7, num8 + 2)
+            && tr_worldgen_solid_tile_allow_bottom_slope(sim, num7 + 1, num8 + 2))
+            num9 = num12;
+        else
+            flag = 1;
+    }
+    if (flag) {
+        if (type == 395)
+            return TR_WG_ERR_UNIMPLEMENTED; /* TEItemFrame WorldGen.cs 29458 */
+        sim->destroy_object = true;
+        for (m = num7; m < num7 + 2; m++) {
+            for (n = num8; n < num8 + 2; n++) {
+                if (in_array(w, m, n) && (int32_t)w->tile_type[tr_tile_id(w, m, n)] == type) {
+                    rc = tr_worldgen_kill_tile(sim, m, n);
+                    if (rc < 0)
+                        return restore_destroy_object(sim, rc);
+                }
+            }
+        }
+        if (!sim->gen) {
+            rc = tr_worldgen_sign_broken(sim, x, y, num7, num8, type, num12);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+        return restore_destroy_object(sim, TR_WG_OK);
+    }
+    /* Reframe in place. WorldGen.cs 29518-29527. */
+    for (k = 0; k < 2; k++) {
+        for (l = 0; l < 2; l++) {
+            size_t t = tr_tile_id(w, num7 + k, num8 + l);
+            w->state[t].bits |= TR_STATE_ACTIVE;
+            w->tile_type[t] = (uint16_t)type;
+            w->state[t].frame_x = (int16_t)(36 * num9 + 18 * k);
+            w->state[t].frame_y = (int16_t)(18 * l + num10 * 36);
+        }
+    }
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 29871-29930 CheckWallMultitile (paintings 240, 241, 242, 245, 246, 440) */
 static int check_wall_multitile(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height)
@@ -7859,6 +7950,14 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             }
             return TR_WG_OK;
         }
+        case 55:
+        case 85:
+        case 395:
+        case 425:
+        case 510:
+        case 511:
+        case 573:
+            return check_sign(sim, i, j, num);
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:

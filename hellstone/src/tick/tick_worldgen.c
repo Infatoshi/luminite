@@ -1471,6 +1471,85 @@ int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_ERR_INVAL;
 }
 
+/* Sign.KillSign (Sign.cs 15-21) and the CheckSign drop (WorldGen.cs
+ * 29476-29512). */
+int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t sign_x,
+                            int32_t sign_y, int32_t type, int32_t style)
+{
+    int rc;
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    if (type != 395) {
+        tr_ck_value_t *arr = NULL;
+        {
+            tr_ck_section_t *sec = &s_tick->ck->bin_section[3];
+            int32_t q;
+            for (q = 0; q < sec->field_count; q++)
+                if (sec->fields[q].name && strcmp(sec->fields[q].name, "Main.sign") == 0)
+                    arr = &sec->fields[q].value;
+        }
+        if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)) {
+            tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "Main.sign missing Sign.cs 17");
+            return TR_WG_ERR_INVAL;
+        }
+        {
+            int32_t k, f;
+            for (k = 0; k < arr->n && k < 1000; k++) {
+                tr_ck_value_t *o = &arr->u.seq.items[k];
+                int32_t sx = -1, sy = -1;
+                if (o->kind != TR_CK_KIND_OBJECT)
+                    continue;
+                for (f = 0; f < o->n; f++) {
+                    const char *nm = o->u.object.names[f];
+                    if (!nm || o->u.object.fields[f].kind != TR_CK_KIND_I32)
+                        continue;
+                    if (strcmp(nm, "x") == 0) sx = o->u.object.fields[f].u.i32;
+                    else if (strcmp(nm, "y") == 0) sy = o->u.object.fields[f].u.i32;
+                }
+                if (sx == sign_x && sy == sign_y)
+                    o->kind = TR_CK_KIND_NULL;
+            }
+        }
+    }
+    switch (type) {
+    case 85: {
+        int32_t item = 321;
+        if (style >= 6 && style <= 10)
+            item = 3229 + style - 6;
+        else if (style >= 1 && style <= 5)
+            item = 1173 + style - 1;
+        rc = wg_new_item_32(x, y, item);
+        if (rc < 0)
+            return rc;
+        if (s_tick->world.net_mode != 1 && tr_rng_next_max(&s_wg.gen_rand, 2, 29485u) == 0
+            && count_npc_type(s_tick, 316) < 2) {
+            int32_t plr = player_for_tile(s_tick, x, y);
+            const tr_tick_player_t *pl;
+            if (plr < 0 || plr >= TR_TICK_SIM_PLAYER_CAP)
+                plr = 0;
+            pl = &s_tick->players[plr];
+            if ((pl->zone4.value & (uint8_t)(1u << 6)) != 0 || !s_tick->world.day_time
+                || (double)y > s_tick->world.world_surface) {
+                s_tick->gen_rand = s_wg.gen_rand;
+                s_tick->main_rand = s_wg.main_rand;
+                rc = tr_npc_spawn_on_player(s_tick, plr, 316);
+                s_wg.gen_rand = s_tick->gen_rand;
+                s_wg.main_rand = s_tick->main_rand;
+                if (rc != TR_TICK_OK)
+                    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+            }
+        }
+        return TR_WG_OK;
+    }
+    case 425: return wg_new_item_32(sign_x, sign_y, 3617);
+    case 573: return wg_new_item_32(sign_x, sign_y, 4710);
+    case 511: return wg_new_item_32(sign_x, sign_y, 4320);
+    case 510: return wg_new_item_32(sign_x, sign_y, 4319);
+    default: return wg_new_item_32(x, y, 171);
+    }
+}
+
 int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,
                           int32_t frame_x, int32_t frame_y, int32_t liquid)
 {

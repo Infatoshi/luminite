@@ -2504,6 +2504,16 @@ static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
     return TR_WG15_OK;
 }
 
+/* CheckSign break side effects outside worldgen (Sign.KillSign, the item,
+ * the tombstone Ghost roll). The tick supplies the strong body. */
+__attribute__((weak)) int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x,
+                                                  int32_t y, int32_t sign_x, int32_t sign_y,
+                                                  int32_t type, int32_t style)
+{
+    (void)sim; (void)x; (void)y; (void)sign_x; (void)sign_y; (void)type; (void)style;
+    return TR_WG15_OK;
+}
+
 /* KillTile_MakeTileDust outside worldgen: the tick body
  * (tick_worldgen.c) does the full dust-type table and Dust.NewDust and
  * returns 0. This weak default returns 1 so callers keep the genRand-only
