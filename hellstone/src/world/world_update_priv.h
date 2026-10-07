@@ -433,4 +433,7 @@ static inline int32_t wu_underworld_layer(const tr_tick_sim_t *sim)
     return sim->world.max_tiles_y - 200;
 }
 
+/* WorldGen.PlayerLOS WorldGen.cs:51261 (tile_growth.c). */
+int tr_world_player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j);
+
 #endif

@@ -156,6 +156,14 @@ int tr_npc_ai_style_007(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* Town NPC combat. hellstone/src/npc/town_attack.c. NPC.cs 40334-42150. */
 int tr_npc_town_attack_supported_type(int32_t type);
 
+/* Utils.PlotTileLine with DelegateMethods.SearchAvoidedByNPCs. Utils.cs 1334. */
+int tr_npc_plot_tile_line_avoided(tr_tick_sim_t *sim, float sx, float sy,
+                                  float ex, float ey, float width);
+
+/* AI_007_TownEntities_GetWalkPrediction keepwalking. NPC.cs 42285-42297. */
+int tr_npc_walk_prediction_keepwalking(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                       int *keepwalking);
+
 int tr_npc_ai_007_search_hostiles(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                   float danger_range, int *flag13, int *flag14,
                                   int32_t *num11, int32_t *num12, int32_t *num13);

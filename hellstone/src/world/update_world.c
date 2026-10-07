@@ -8,6 +8,7 @@
 #include "terraria/world/invasion_start.h"
 #include "terraria/npc/moon_lord_countdown.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/collision_tile.h"
 
 #include "terraria/tick_profile.h"
 
@@ -521,10 +522,40 @@ static int update_world_inner(tr_tick_sim_t *sim)
         int32_t m;
         for (m = 0; m < sim->world.world_event_updates; m++) {
             double n7 = (double)sim->world.max_tiles_x / 4200.0;
-            n7 *= 1.0; /* Star.starfallBoost skipped in schema; default 1. */
+            int32_t num9, num10, slot;
+            float num14, num15, num16;
+            tr_collision_ctx_t ctx;
+            tr_vec2_t pos;
+            int solid;
+            n7 *= (double)sim->starfall_boost;
             if (!((double)wu_main(sim, 8000, 53090u) < 10.0 * n7))
                 continue;
-            return WU_UNIMP(sim, 53090, "falling star");
+            /* WorldGen.cs 53093-53122: falling star spawner projectile 720. */
+            num9 = (wu_main(sim, sim->world.max_tiles_x - 50, 53094u) + 100) * 16;
+            num10 = wu_main(sim, (int32_t)((double)sim->world.max_tiles_y * 0.05), 53096u) * 16;
+            if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+                return WU_UNIMP(sim, 53100, "falling star expertMode aim");
+            pos.x = (float)num9;
+            pos.y = (float)num10;
+            memset(&ctx, 0, sizeof(ctx));
+            ctx.world = &sim->ck->world;
+            ctx.max_tiles_x = sim->world.max_tiles_x;
+            ctx.max_tiles_y = sim->world.max_tiles_y;
+            solid = tr_collision_solid_collision(&ctx, pos, 16, 16);
+            if (solid < 0)
+                return WU_UNIMP(sim, 53109, "falling star SolidCollision");
+            if (solid)
+                continue;
+            num14 = (float)wu_main_range(sim, -100, 101, 53110u);
+            num15 = (float)(wu_main(sim, 200, 53111u) + 100);
+            num16 = (float)sqrt((double)(num14 * num14 + num15 * num15));
+            num16 = 12.0f / num16;
+            num14 *= num16;
+            num15 *= num16;
+            rc = tr_projectile_new(sim, pos.x, pos.y, num14, num15, 720, 0, 0.0f,
+                                   sim->world.my_player, 0.0f, -1.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;

@@ -2509,6 +2509,30 @@ int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
     return TR_WG_ERR_UNIMPLEMENTED;
 }
 
+int tr_worldgen_kill_tile_dust_rolls(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
+                                     int fail)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t type;
+    int n, d;
+
+    if (!in_world(w, x, y))
+        return 0;
+    id = tr_tile_id(w, x, y);
+    type = (int32_t)w->tile_type[id];
+    n = kill_tile_dust_amount(type, w->state[id].frame_x, fail);
+    for (d = 0; d < n; d++)
+        kill_tile_make_dust(sim, type, w->state[id].frame_x, w->state[id].frame_y);
+    return n;
+}
+
+int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
+                                        int32_t y, int32_t *out)
+{
+    return check_breakability(sim, x, y, out);
+}
+
 int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
 {
     tr_world_t *w;

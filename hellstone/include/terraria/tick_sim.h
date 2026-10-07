@@ -91,6 +91,9 @@ typedef struct tr_tick_sim {
     /* player.Craft reads this the way talk_npc is applied: tick_accept
      * copies conf `craft` before the phase. Recipe result item id. */
     int32_t craft_item_id;
+    /* Star.starfallBoost is static and schema-skipped: 1 at load
+     * (Star.cs 21), rolled by Star.NightSetup (Star.cs 25). */
+    float starfall_boost;
     char err[512];
     uint64_t pack_fp_player[TR_TICK_SIM_PLAYER_CAP];
     uint64_t pack_fp_npc[TR_TICK_SIM_NPC_CAP];

@@ -304,9 +304,21 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
         if (npc->ai[0] >= 20.0f && npc->ai[0] <= 22.0f)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented FindFrame town ai[0] 20-22 NPC.cs 52192");
-        if (npc->ai[0] == 2.0f)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame town ai[0]=2 NPC.cs 52354");
+        if (npc->ai[0] == 2.0f) {
+            /* NPC.cs 52354-52368. */
+            npc->frame_counter += 1.0;
+            if (npc->frame.y / num == num237 - 1 && npc->frame_counter >= 5.0) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else if (npc->frame.y / num == 0 && npc->frame_counter >= 40.0) {
+                npc->frame.y = num * (num237 - 1);
+                npc->frame_counter = 0.0;
+            } else if (npc->frame.y != 0 && npc->frame.y != num * (num237 - 1)) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            }
+            return TR_TICK_OK;
+        }
         if (npc->ai[0] == 11.0f) {
             /* Pirate anim. NPC.cs 52369-52404. Dust/Gore/Emote are presentation. */
             int32_t fy = npc->frame.y / num;

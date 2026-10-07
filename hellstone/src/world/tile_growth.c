@@ -75,6 +75,11 @@ static int player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
     return 0;
 }
 
+int tr_world_player_los(const tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    return player_los(sim, i, j);
+}
+
 /* WorldGen.CountNearBlocksTypes WorldGen.cs:51405, one type, cap. */
 static int count_near_type(const tr_tick_sim_t *sim, int32_t i, int32_t j,
                            int32_t radius, int cap, uint16_t tile_type)
@@ -1726,7 +1731,7 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                     tr_tick_dirty_xy(m, num15 - 1);
                     for (n = num15; n < num15 + 2; n++) {
                         if (wu_active(w, m, n)) {
-                            rc = tr_tick_kill_tile_noitem(sim, m, n);
+                            rc = tr_tick_kill_tile(sim, m, n); /* WorldGen.cs 54333 */
                             if (rc != TR_TICK_OK) return rc;
                         }
                     }
@@ -1805,8 +1810,12 @@ int tr_world_update_underground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
                             break;
                         }
                     }
-                    if (flag8)
-                        return WU_UNIMP(sim, 54390, "PlaceTile desert fossil 485");
+                    if (flag8) {
+                        /* WorldGen.cs 54390: antlion larva, style genRand.Next(4). */
+                        int32_t style485 = wu_gen(sim, 4, 54390u);
+                        rc = tr_tick_place_tile(sim, i, j - 1, 485, 1, 0, -1, style485);
+                        if (rc != TR_TICK_OK) return rc;
+                    }
                 }
             }
         } else if (type == 69) {
