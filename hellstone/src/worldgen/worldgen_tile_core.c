@@ -4445,8 +4445,11 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     if (!active_at(w, id0))
         frame_x = (int32_t)w->state[id1].frame_x;
     sim->destroy_object = true;
+    /* WorldGen.cs:32240-32244 KillTile(num, y) / KillTile(num + 1, y): in the
+     * tick these are full KillTile calls (DropBait, drops, framing);
+     * worldgen keeps the basic kill. */
     if (active_at(w, id0) && (int32_t)w->tile_type[id0] == type) {
-        rc = tr_worldgen_kill_tile_basic(sim, num, y);
+        rc = tr_worldgen_kill_tile(sim, num, y);
         if (rc < 0) {
             sim->destroy_object = false;
             return rc;
@@ -4455,7 +4458,7 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     if (in_array(w, num + 1, y)) {
         id1 = tr_tile_id(w, num + 1, y);
         if (active_at(w, id1) && (int32_t)w->tile_type[id1] == type) {
-            rc = tr_worldgen_kill_tile_basic(sim, num + 1, y);
+            rc = tr_worldgen_kill_tile(sim, num + 1, y);
             if (rc < 0) {
                 sim->destroy_object = false;
                 return rc;
