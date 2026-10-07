@@ -724,10 +724,24 @@ static int dust_fill_slot(tr_tick_sim_t *sim, tr_ck_value_t *dust, int32_t index
         ck_set_vec2(dust, "velocity", 0.0f, 0.0f);
     if (type == 80)
         ck_set_i32(dust, "alpha", 50);
-    if (type == 34 || type == 35 || type == 152)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust type %d WetCollision Dust.cs 265",
-                                (int)type);
+    if (type == 34 || type == 35 || type == 152) {
+        /* Dust.cs 265-270 (critters lane). */
+        tr_ck_value_t *vel = ck_obj_field(dust, "velocity");
+        tr_ck_value_t *dpos = ck_obj_field(dust, "position");
+
+        if (vel && vel->kind == TR_CK_KIND_VEC2) {
+            vel->u.vec2.x *= 0.1f;
+            vel->u.vec2.y *= 0.1f;
+            vel->u.vec2.y = -0.5f;
+        }
+        if (type == 34 && dpos && dpos->kind == TR_CK_KIND_VEC2) {
+            tr_vec2_t p;
+            p.x = dpos->u.vec2.x;
+            p.y = dpos->u.vec2.y - 8.0f;
+            if (!tr_tick_wet_collision(sim, p, 4, 4))
+                ck_set_bool(dust, "active", 0);
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -1130,6 +1144,39 @@ static int hit_effect_deerclops(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     if ((rc = gore_new(sim, cx + 10.0f, cy + 0.0f, vx, vy, 1273, sc)) != TR_TICK_OK) return rc;
     if ((rc = gore_new(sim, cx, npc->position.y, vx, vy, 1270, sc)) != TR_TICK_OK) return rc;
     return gore_new(sim, cx, npc->position.y, vx, vy, 1271, sc);
+}
+
+static int hit_effect_hungry(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction)
+{
+    /* VanillaHitEffect types 115/116. NPC.cs 70995-71018 (critters lane). */
+    int i;
+    int rc;
+    int n = 20;
+
+    if (npc->life > 0) {
+        n = 5;
+    } else if (npc->type == 115 && sim->world.net_mode != 1) {
+        int32_t slot = -1;
+        rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                        tr_f32_to_i32(npc->position.y + (float)npc->height), 116, 0,
+                        0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        n = 10;
+    }
+    for (i = 0; i < n; i++) {
+        rc = dust_new_npc(sim, npc, 5, (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->life > 0 || npc->type == 115)
+        return TR_TICK_OK;
+    rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                  132, npc->scale);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                    133, npc->scale);
 }
 
 static int hit_effect_king_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -2335,6 +2382,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return hit_effect_skeletron(sim, npc, hit_direction, dmg);
     if (npc->type == 668)
         return hit_effect_deerclops(sim, npc, hit_direction, dmg);
+    if (npc->type == 115 || npc->type == 116)
+        return hit_effect_hungry(sim, npc, hit_direction);
     if (npc->type == 266)
         return hit_effect_boc(sim, npc, hit_direction, dmg);
     if (npc->type == 13 || npc->type == 14 || npc->type == 15) {
@@ -4286,6 +4335,16 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
 
     if (obj)
         ck_set_f32(obj, name, v);
+    return TR_TICK_OK;
+}
+
+int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
+                        int32_t v)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+
+    if (obj)
+        ck_set_i32(obj, name, v);
     return TR_TICK_OK;
 }
 

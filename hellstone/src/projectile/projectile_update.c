@@ -5463,57 +5463,68 @@ static int automatically_changes_direction(const tr_tick_projectile_t *proj)
     return proj->ai_style != 150;
 }
 
+static int splash_dust_water(tr_tick_sim_t *sim)
+{
+    /* Dust.dustWater. Dust.cs 375-405. */
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
+}
+
 static int splash_dummy_writes(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                int lava, int honey, uint32_t site)
 {
-    /* Culled NewDust plus dummy writes. Projectile.cs 13149-13211 / 13221-13285.
-     * SoundEngine is skipped under Main.dedServ. */
-    tr_tick_vec2_t splash_pos;
+    /* Ten splash dusts. Projectile.cs 13149-13211 / 13221-13285. Off-screen
+     * NewDust returns the dummy 6000, which takes the field writes; on screen
+     * they land on the live dust (critters lane). SoundEngine is presentation. */
+    float sx = proj->position.x - 6.0f;
+    float sy = proj->position.y + (float)(proj->height / 2) - 8.0f;
+    int32_t dtype;
     int n;
+    int rc;
     float dy;
 
-    splash_pos.x = proj->position.x - 6.0f;
-    splash_pos.y = proj->position.y + (float)(proj->height / 2) - 8.0f;
     if (site == 13263u)
-        splash_pos.y = proj->position.y + (float)(proj->height / 2);
-    if (dust_on_screen(sim, splash_pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented splash Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    if (lava)
+        sy = proj->position.y + (float)(proj->height / 2);
+    if (lava) {
         dy = 1.5f;
-    else if (honey)
+        dtype = 35;
+    } else if (honey) {
         dy = 1.0f;
-    else
+        dtype = 152;
+    } else {
         dy = 4.0f;
+        if (sim->world.water_style >= 15)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented dustWater waterStyle Dust.cs 377");
+        dtype = splash_dust_water(sim);
+    }
     for (n = 0; n < 10; n++) {
-        tr_ck_field_t *f;
-        tr_ck_value_t *obj;
-        tr_ck_value_t *vel;
-        tr_ck_value_t *sc;
-        tr_ck_value_t *al;
-        tr_ck_value_t *ng;
-        f = ck_find_field(&sim->ck->bin_section[3], "Main.dust");
-        if (!f || (f->value.kind != TR_CK_KIND_ARRAY
-                   && f->value.kind != TR_CK_KIND_LIST)
-            || f->value.n < 6001)
-            continue;
-        obj = &f->value.u.seq.items[6000];
-        vel = ck_obj_field(obj, "velocity");
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.y -= dy;
-            vel->u.vec2.x *= 2.5f;
-        }
-        sc = ck_obj_field(obj, "scale");
-        if (sc && sc->kind == TR_CK_KIND_F32)
-            sc->u.f32 = 1.3f;
-        al = ck_obj_field(obj, "alpha");
-        if (al && al->kind == TR_CK_KIND_I32)
-            al->u.i32 = 100;
-        ng = ck_obj_field(obj, "noGravity");
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, sx, sy, proj->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0,
+                             0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, -0.0f, -dy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

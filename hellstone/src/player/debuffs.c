@@ -477,6 +477,11 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
          * no UpdateBuffs arm (Player.cs:8140-9620); their effects read
          * SceneMetrics directly (regen, spawn zones, banner modifiers). */
         return TR_TICK_OK;
+    case 38:
+        /* The Tongue Player.cs:9051-9054 (critters lane, Wall of Flesh). */
+        p->buff_time[idx] = 10;
+        p->tongued = 1;
+        return TR_TICK_OK;
     case 158:
         /* Star in a Bottle Player.cs:8150. */
         p->mana_regen_delay_bonus += 0.5f;

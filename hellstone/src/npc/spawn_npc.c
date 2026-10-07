@@ -1436,6 +1436,50 @@ static int town_critter_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t n
     return spawn_at(sim, num, num2, 46);
 }
 
+/* Underworld table. NPC.cs 64333 (critters lane, Wall of Flesh arena).
+ * Hardmode and remix arms stay closed. */
+static int spawn_underworld(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32_t *new_npc)
+{
+    if (sim->world.remix_world)
+        return UNIMP(sim, 64333, "underworld remix arm");
+    if (sim->world.hard_mode)
+        return UNIMP(sim, 64333, "underworld hardmode arms");
+    if (tr_rng_next_max(&sim->main_rand, 8, 64333u) == 0) {
+        /* SpawnNPC_SpawnLavaBaitCritters. NPC.cs 64599-64621. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 64601u) != 0) {
+            int rc;
+            if (sim->world.day_time)
+                return spawn_new(sim, num, num2, 653, 0, new_npc);
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64605u) == 0
+                && (rc = spawn_px(sim, num * 16 + 8 - 16, num2 * 16, 654)) != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64608u) == 0
+                && (rc = spawn_px(sim, num * 16 + 8 + 16, num2 * 16, 654)) != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64611u) == 0
+                && (rc = spawn_px(sim, num * 16 + 8, num2 * 16 - 16, 654)) != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, sim->world.npc_fire_fly_multiple, 64614u) == 0
+                && (rc = spawn_px(sim, num * 16 + 8, num2 * 16 + 16, 654)) != TR_TICK_OK)
+                return rc;
+            return spawn_new(sim, num, num2, 654, 0, new_npc);
+        }
+        return spawn_new(sim, num, num2, 655, 0, new_npc);
+    }
+    if (tr_rng_next_max(&sim->main_rand, 40, 64333u) == 0 && !any_npcs(sim, 39))
+        return spawn_new(sim, num, num2, 39, 1, new_npc);
+    if (tr_rng_next_max(&sim->main_rand, 14, 64333u) == 0)
+        return spawn_new(sim, num, num2, 24, 0, new_npc);
+    if (tr_rng_next_max(&sim->main_rand, 7, 64333u) == 0) {
+        if (tr_rng_next_max(&sim->main_rand, 10, 64333u) == 0)
+            return spawn_new(sim, num, num2, 66, 0, new_npc);
+        return spawn_new(sim, num, num2, 62, 0, new_npc);
+    }
+    if (tr_rng_next_max(&sim->main_rand, 3, 64333u) == 0)
+        return spawn_new(sim, num, num2, 59, 0, new_npc);
+    return spawn_new(sim, num, num2, 60, 0, new_npc);
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
@@ -1791,8 +1835,12 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         goto done;
     }
 
-    if (num2 > sim->world.max_tiles_y - 190)
-        return UNIMP(sim, 64333, "underworld spawn table");
+    if (num2 > sim->world.max_tiles_y - 190) {
+        rc = spawn_underworld(sim, num, num2, &new_npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
 
     rc = tr_npc_spawn_cavern(sim, p, num, num2, num3, num49, flag5, flag9,
                              flag10, &new_npc);

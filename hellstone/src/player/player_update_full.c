@@ -14,6 +14,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/item/item.h"
@@ -2962,6 +2963,87 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+static int wof_tongue(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.WOFTongue. Player.cs 18572-18622 (critters lane, Wall of Flesh). */
+    int32_t wi = sim->world.wof_npc_index;
+    tr_tick_npc_t *w;
+    float num;
+    int rc;
+
+    if (wi < 0 || wi >= TR_TICK_SIM_NPC_CAP || !sim->npcs[wi].active)
+        return TR_TICK_OK;
+    w = &sim->npcs[wi];
+    num = w->position.x + 40.0f;
+    if (w->direction > 0)
+        num -= 96.0f;
+    if (p->position.x + (float)p->width > num && p->position.x < num + 140.0f && p->gross) {
+        double dealt = 0.0;
+        p->no_knockback = 0;
+        /* GetAttackDamage_ScaledByStrength(50f), classic multiplier 1. */
+        rc = tr_player_hurt(sim, p, tr_f32_to_i32(50.0f * 1.0f * w->strength_multiplier),
+                            w->direction, -1, 1, &dealt);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (!p->gross && p->position.y > (float)((sim->world.max_tiles_y - 250) * 16)
+        && p->position.x > num - 1920.0f && p->position.x < num + 1920.0f) {
+        rc = tr_player_add_buff(sim, p, 37, 10, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (p->gross) {
+        int tongue = 0;
+        if (p->position.y < (float)((sim->world.max_tiles_y - 200) * 16))
+            tongue = 1;
+        if (w->direction < 0) {
+            if (p->position.x + (float)(p->width / 2)
+                > w->position.x + (float)(w->width / 2) + 40.0f)
+                tongue = 2;
+        } else if (p->position.x + (float)(p->width / 2)
+                   < w->position.x + (float)(w->width / 2) - 40.0f) {
+            tongue = 2;
+        }
+        /* Each arm is its own AddBuff(38, 10) call. */
+        if (tongue) {
+            if (p->position.y < (float)((sim->world.max_tiles_y - 200) * 16)) {
+                rc = tr_player_add_buff(sim, p, 38, 10, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tongue == 2) {
+                rc = tr_player_add_buff(sim, p, 38, 10, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (!p->tongued)
+        return TR_TICK_OK;
+    {
+        /* Player.cs 18608-18621. */
+        int32_t j;
+        float dx, dy;
+        p->control_hook = 0;
+        p->control_use_item = 0;
+        for (j = 0; j < 1000 && j < TR_TICK_SIM_PROJECTILE_CAP; j++) {
+            tr_tick_projectile_t *pr = &sim->projectiles[j];
+            if (pr->active && pr->owner == sim->world.my_player && pr->ai_style == 7) {
+                rc = tr_projectile_kill(sim, pr);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        dx = w->position.x + (float)(w->width / 2) - (p->position.x + (float)p->width / 2.0f);
+        dy = w->position.y + (float)(w->height / 2) - (p->position.y + (float)p->height / 2.0f);
+        if ((float)sqrt((double)(dx * dx + dy * dy)) > 3000.0f)
+            return fail_line(sim, "WOFTongue KillMe ByOther(11) Player.cs:18619");
+        if (w->position.x < 608.0f || w->position.x > (float)((sim->world.max_tiles_x - 38) * 16))
+            return fail_line(sim, "WOFTongue KillMe ByOther(12) Player.cs:18621");
+    }
+    return TR_TICK_OK;
+}
+
 static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -2979,12 +3061,52 @@ static int section_interact(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     rc = tr_tick_player_look_for_tile_interactions(sim, i);
     if (rc != TR_TICK_OK)
         return rc;
-    if (p->tongued)
-        return fail_line(sim, "tongued Player.cs:22793");
+    if (p->tongued) {
+        /* Tongue pull toward the Wall. Player.cs 22793-22834 (critters lane). */
+        int flag23 = 0;
+        p->is_petting_animal = 0;
+        p->is_the_animal_being_pet_small = 0;
+        if (p->sitting.is_sitting)
+            return fail_line(sim, "tongued SitUp Player.cs:27067");
+        if (p->sleeping.is_sleeping)
+            return fail_line(sim, "tongued StopSleeping Player.cs:27068");
+        if (sim->world.wof_npc_index >= 0) {
+            const tr_tick_npc_t *w;
+            float num72, y7, num73, num74, num75, num76 = 11.0f, num77;
+            if (sim->world.wof_npc_index >= TR_TICK_SIM_NPC_CAP)
+                return fail_line(sim, "tongued wofNPCIndex Player.cs:22797");
+            if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+                return fail_line(sim, "tongued expert pull Player.cs:22805");
+            w = &sim->npcs[sim->world.wof_npc_index];
+            num72 = w->position.x + (float)w->width / 2.0f + (float)(w->direction * 200);
+            y7 = w->position.y + (float)w->height / 2.0f;
+            num73 = num72 - (p->position.x + (float)p->width / 2.0f);
+            num74 = y7 - (p->position.y + (float)p->height / 2.0f);
+            num75 = (float)sqrt((double)(num73 * num73 + num74 * num74));
+            if (num75 > num76) {
+                num77 = num76 / num75;
+            } else {
+                num77 = 1.0f;
+                flag23 = 1;
+            }
+            p->velocity.x = num73 * num77;
+            p->velocity.y = num74 * num77;
+        } else {
+            flag23 = 1;
+        }
+        if (flag23 && sim->world.my_player == p->who_am_i) {
+            int32_t b;
+            for (b = 0; b < TR_PUF_MAX_BUFFS; b++) {
+                if (p->buff_type[b] == 38)
+                    tr_player_del_buff(p, b);
+            }
+        }
+    }
     if (sim->world.my_player == p->who_am_i) {
         /* WOFTongue Player.cs:18572. */
-        if (sim->world.wof_npc_index >= 0)
-            return fail_line(sim, "WOFTongue Player.cs:18574");
+        rc = wof_tongue(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (p->control_hook) {
             if (p->release_hook)
                 return fail_line(sim, "QuickGrapple Player.cs:22838");
@@ -3171,7 +3293,9 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (p->vortex_debuff)
         return fail_line(sim, "vortexDebuff velocity Player.cs:23383");
     if (p->tongued) {
-        return fail_line(sim, "tongued movement Player.cs:23389");
+        /* Player.cs 23389-23392 (critters lane): no collision while pulled. */
+        p->position.x += p->velocity.x;
+        p->position.y += p->velocity.y;
     } else if (p->shimmer_wet || p->shimmering) {
         return fail_line(sim, "ShimmerCollision Player.cs:23393");
     } else if (p->honey_wet && !p->ignore_water) {
