@@ -445,6 +445,8 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
 
 int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravity);
 
+/* FindFrame frame height (NPC.cs 50539); 1 under dedServ. find_frame.c. */
+int tr_npc_frame_height(tr_tick_sim_t *sim, int32_t type, int32_t *num);
 int tr_npc_find_frame_owned(int32_t type);
 
 int tr_npc_find_frame(tr_tick_sim_t *sim, tr_tick_npc_t *npc);

@@ -76,6 +76,17 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
 int32_t tr_main_damage_var(tr_tick_sim_t *sim, float dmg, float luck, uint32_t site);
 int tr_tick_player_update_biomes(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
+/* Skipped SceneMetrics environment properties (SceneMetrics.cs:60-70). */
+typedef struct {
+    int32_t water_candle;
+    int32_t peace_candle;
+    int32_t shadow_candle;
+    int has_campfire;
+    int has_cat_bast;
+    int has_heart_lantern;
+    int has_star_in_bottle;
+} tr_scene_env_t;
+int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out);
 /* LightingEngine ExportMetrics scan (0083 client mode). src/player/biomes.c. */
 int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,

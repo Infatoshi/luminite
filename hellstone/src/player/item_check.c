@@ -875,6 +875,17 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (!n->no_tile_collide && !player_can_hit_npc(sim, p, n))
         return TR_TICK_OK;
+    {
+        int32_t bn = -1;
+
+        /* ApplyBannerOffenseBuff Player.cs:17250 (TargetDamageMultiplier). */
+        rc = tr_player_melee_npc_to_banner(sim, n, &bn);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (bn > 0 && bn < 688 && sim->world.scene_metrics.npc_banner_buff[bn])
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ApplyBannerOffenseBuff Player.cs:17250");
+    }
     /* GetIncomingStrikeModifiers + standard crit Player.cs 36881. */
     flag3 = 0;
     weapon_crit = get_weapon_crit(it);

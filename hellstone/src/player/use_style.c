@@ -8,7 +8,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/tables/item_sets.h"
-#include "terraria/tables/item_sizes.h"
+#include "terraria/tables/texture_sizes.h"
 
 #include <math.h>
 
@@ -191,6 +191,9 @@ static int32_t stretch_px(int32_t s)
     default: return 8;
     }
 }
+
+static int headgear_offset(tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                           tr_tick_vec2_t *out);
 
 static int is_2330_group(int32_t type)
 {
@@ -479,8 +482,22 @@ int tr_player_apply_use_style(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return unimp(sim, "useStyle 8 golf", 42255);
     case 12:
         return unimp(sim, "useStyle 12 guitar", 42340);
-    case 14:
-        return unimp(sim, "useStyle 14 lamp", 42405);
+    case 14: {
+        /* Player.cs 42409. */
+        tr_tick_vec2_t off = {0.0f, 0.0f};
+        int rc = headgear_offset(sim, p, &off);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->item_rotation = 0.0f;
+        p->item_location.x = p->position.x + (float)(p->width / 2)
+            + (float)(6 * p->direction);
+        p->item_location.y = p->position.y + 40.0f + mount_offset - 8.0f;
+        p->item_location.x += off.x;
+        p->item_location.y += off.y;
+        set_arm(&p->composite_back_arm, p, ARM_FULL, pi_f() * -3.0f / 4.0f * dir);
+        flip_for_gravity(p);
+        return TR_TICK_OK;
+    }
     default:
         /* useStyle 0 / 10 have no arm: nothing is written. */
         if (it->use_style == 0 || it->use_style == 10)

@@ -13,6 +13,7 @@
 #include "terraria/player/player.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
@@ -47,8 +48,6 @@ enum {
     TR_PLAYER_CACTUS_THORNS_DMG = 15,
     TR_PLAYER_FOOTBALL_ITEM = 4743,
     TR_PLAYER_INVIS_BUFF = 10,
-    TR_NPC_BANNER_SLIME = 69,
-    TR_NPC_BANNER_JUNGLE_SLIME = 90,
     TR_DUST_DUMMY = 6000
 };
 
@@ -772,15 +771,8 @@ static int32_t npc_banner_id(const tr_tick_npc_t *npc)
 
 static int32_t npc_to_banner(int32_t id)
 {
-    /* Item.NPCtoBanner Item.cs:1897. Slime type 1 -> 69, jungle netID -6 -> 90. */
-    if (id == 1 || id == 302 || id == 333 || id == 334 || id == 335
-        || id == 336)
-        return TR_NPC_BANNER_SLIME;
-    if (id == -6)
-        return TR_NPC_BANNER_JUNGLE_SLIME;
-    if (id >= 0 && id < 688)
-        return 0;
-    return -1;
+    /* Item.NPCtoBanner Item.cs:1897. */
+    return tr_item_npc_to_banner(id);
 }
 
 static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -850,6 +842,10 @@ static int apply_damage_to_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     hit.knockback = kb;
 
+    banner = npc_to_banner(npc_banner_id(npc));
+    if (banner > 0 && banner < 688 && sim->world.scene_metrics.npc_banner_buff[banner])
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED ApplyBannerOffenseBuff Player.cs:17297");
     rc = tr_npc_strike_npc_hit(sim, npc_slot, &hit, 0, 0, &dealt);
     if (rc != TR_TICK_OK)
         return rc;
@@ -1925,15 +1921,26 @@ int tr_tick_player_update_npc_collision(tr_tick_sim_t *sim, int32_t slot)
                     return rc;
             }
 
+            /* CombinedHooks.ModifyHitByNPC CombinedHooks.cs:304:
+             * ApplyBannerDefenseBuff (Player.cs:17261), then resistCold. */
+            s_hurt_incoming_mul = 1.0f;
             banner = npc_to_banner(npc_banner_id(n));
             if (banner > 0 && banner < 688
-                && sim->world.scene_metrics.npc_banner_buff[banner])
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED ApplyBannerDefenseBuff Player.cs:17261");
-
-            s_hurt_incoming_mul = 1.0f;
+                && sim->world.scene_metrics.npc_banner_buff[banner]) {
+                int32_t bitem = tr_item_banner_to_item(banner);
+                uint32_t bits;
+                float eff;
+                if (bitem < 0 || tr_item_sets_banner_strength_is_null(bitem))
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "BannerStrength item %d Player.cs:17266", (int)bitem);
+                bits = expert_mode(sim)
+                    ? tr_item_sets_banner_strength_expert_damage_received_bits(bitem)
+                    : tr_item_sets_banner_strength_normal_damage_received_bits(bitem);
+                memcpy(&eff, &bits, sizeof(eff));
+                s_hurt_incoming_mul *= eff;
+            }
             if (p->resist_cold && n->cold_damage)
-                s_hurt_incoming_mul = 0.7f;
+                s_hurt_incoming_mul *= 0.7f;
             s_hurt_npc = n;
 
             dodgeable = is_damage_dodgeable(sim, n);

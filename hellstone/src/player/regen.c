@@ -221,8 +221,16 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
         num4 = 3 * 120 / 60;
         p->life_regen += num4;
     }
-    /* Main.SceneMetrics is unbound; skipped auto-properties restore false.
-     * Player.cs:16274 HasCampfire / 16277 HasHeartLantern. */
+    /* Player.cs:16274 HasCampfire / 16277 HasHeartLantern. */
+    if (p->who_am_i == sim->world.my_player) {
+        tr_scene_env_t env;
+
+        tr_scene_env_get(sim, &env);
+        if (env.has_campfire)
+            p->life_regen++;
+        if (env.has_heart_lantern)
+            p->life_regen += 2;
+    }
 
     /* PlayerLoader.UpdateLifeRegen: no ModPlayer hooks. */
 
@@ -274,7 +282,14 @@ int tr_tick_player_update_life_regen(tr_tick_sim_t *sim, int32_t slot)
         num5 *= 1.5f;
     if (p->shiny_stone)
         num5 *= 1.1f;
-    /* HasCampfire skipped. */
+    /* Player.cs:16340 HasCampfire. */
+    if (p->who_am_i == sim->world.my_player) {
+        tr_scene_env_t env;
+
+        tr_scene_env_get(sim, &env);
+        if (env.has_campfire)
+            num5 *= 1.1f;
+    }
     if (expert_mode(sim) && !p->well_fed)
         num5 = (!p->shiny_stone) ? (num5 / 2.0f) : (num5 * 0.75f);
     if (p->rabid)

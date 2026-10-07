@@ -2910,9 +2910,9 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
             /* DoEyebrellaRainEffect Player.cs:11854. dedServ returns
              * before Main.rand. */
             if (!(sim->world.net_mode == 2 || sim->world.ded_serv)) {
-                if (tr_rng_next_max(&sim->main_rand, 4, 11856u) != 0) {
-                    /* presentation rain spawn stays skipped. */
-                }
+                if (tr_rng_next_max(&sim->main_rand, 4, 11856u) == 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED DoEyebrellaRainEffect Rain.NewRainForced Player.cs:11858");
             }
             p->eyebrella_cloud = 1;
         }
