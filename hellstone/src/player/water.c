@@ -9,6 +9,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
@@ -237,8 +238,6 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int drown = 0;
     int rc;
     int32_t cd_max;
-    float dust_x;
-    float dust_y;
 
     /* Player.CheckDrowning Player.cs:19350. armor[0] fish bowl and
      * Breathing Reed (186) are copper-loadout absent. */
@@ -289,16 +288,28 @@ static int player_check_drowning(tr_tick_sim_t *sim, tr_tick_player_t *p)
         }
     }
 
-    if (drown && !p->lava_wet && !p->honey_wet) {
-        /* Player.cs:19421. Next(20) always; Dust is culled off-screen. */
-        if (tr_rng_next_max(&sim->main_rand, 20, 19421u) == 0) {
-            dust_x = p->position.x + (float)(12 * p->direction);
-            dust_y = p->position.y + 4.0f * p->grav_dir;
-            rc = require_off_screen_dust(sim, p, dust_x, dust_y,
-                                         "Player.cs:19429");
-            if (rc != TR_TICK_OK)
-                return rc;
+    /* Player.cs:19421-19430: Next(20) is drawn before the lava/honey test. */
+    if (drown && tr_rng_next_max(&sim->main_rand, 20, 19421u) == 0 && !p->lava_wet
+        && !p->honey_wet) {
+        int32_t num4 = 0;
+        int32_t slot = 6000;
+        tr_tick_vec2_t dpos;
+
+        if (p->grav_dir == -1.0f)
+            num4 += p->height - 12;
+        if (p->selected_item >= 0 && p->selected_item < 59
+            && p->inventory[p->selected_item].type == 186) {
+            dpos.x = p->position.x + (float)(10 * p->direction) + 4.0f;
+            dpos.y = p->position.y + (float)num4 - 54.0f * p->grav_dir;
+        } else {
+            dpos.x = p->position.x + (float)(12 * p->direction);
+            dpos.y = p->position.y + (float)num4 + 4.0f * p->grav_dir;
         }
+        /* combat.c NewDust carries the type 34 WetCollision tail (Dust.cs:265). */
+        rc = tr_npc_dust_new(sim, dpos.x, dpos.y, p->width - 8, 8, 34, 0.0f, 0.0f, 0, 0, 0,
+                             0, 0, 1.2f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

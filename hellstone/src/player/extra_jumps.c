@@ -18,6 +18,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -71,30 +72,6 @@ static int extra_can_start(const tr_tick_player_t *p, int idx)
     return 1;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs:161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    return rect_intersects(tr_f32_to_i32(x), tr_f32_to_i32(y), 10, 10,
-                           rx, ry, rw, rh);
-}
-
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     int32_t i;
@@ -119,42 +96,12 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
     return NULL;
 }
 
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
 static int ck_set_i32(tr_ck_value_t *obj, const char *name, int32_t v)
 {
     tr_ck_value_t *f = ck_obj_field(obj, name);
     if (!f || f->kind != TR_CK_KIND_I32)
         return -1;
     f->u.i32 = v;
-    return 0;
-}
-
-static int ck_set_u8(tr_ck_value_t *obj, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || (f->kind != TR_CK_KIND_U8 && f->kind != TR_CK_KIND_I8))
-        return -1;
-    if (f->kind == TR_CK_KIND_U8)
-        f->u8v = v;
-    else
-        f->i8v = (int8_t)v;
-    return 0;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
     return 0;
 }
 
@@ -166,104 +113,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     f->u.vec2.x = x;
     f->u.vec2.y = y;
     return 0;
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs:165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
-                    int32_t type, float scale, int32_t *out_slot)
-{
-    tr_ck_field_t *f;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *obj;
-    tr_ck_value_t *frame;
-    int32_t i;
-    int32_t num;
-    int32_t dy;
-    int32_t dx;
-
-    /* Gore.NewGore Gore.cs:1092-1151. netMode 2 returns 600 before RNG;
-     * identity netMode is 0. ChildSafety.Disabled is true. */
-    if (out_slot)
-        *out_slot = 600;
-    if (type <= 0)
-        return TR_TICK_OK;
-    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
-    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.gore missing Gore.cs:1092");
-    arr = &f->value;
-    num = 600;
-    for (i = 0; i < arr->n && i < 600; i++) {
-        tr_ck_value_t *active;
-        obj = &arr->u.seq.items[i];
-        active = ck_obj_field(obj, "active");
-        if (active && active->kind == TR_CK_KIND_BOOL && !active->b) {
-            num = i;
-            break;
-        }
-    }
-    if (out_slot)
-        *out_slot = num;
-    /* Gore.cs:1118. Full pool returns 600 before any RNG or field writes. */
-    if (num == 600)
-        return TR_TICK_OK;
-    obj = &arr->u.seq.items[num];
-    frame = ck_obj_field(obj, "Frame");
-    if (frame && frame->kind == TR_CK_KIND_OBJECT) {
-        ck_set_i32(frame, "PaddingX", 2);
-        ck_set_i32(frame, "PaddingY", 2);
-        ck_set_u8(frame, "ColumnCount", 1);
-        ck_set_u8(frame, "RowCount", 1);
-        ck_set_u8(frame, "_currentColumn", 0);
-        ck_set_u8(frame, "_currentRow", 0);
-    }
-    ck_set_u8(obj, "frameCounter", 0);
-    ck_set_bool(obj, "behindTiles", 0);
-    ck_set_f32(obj, "light", 0.0f);
-    ck_set_vec2(obj, "position", x, y);
-    dy = tr_rng_next_range(&sim->main_rand, 10, 31, 1127u);
-    dx = tr_rng_next_range(&sim->main_rand, -20, 21, 1128u);
-    vy -= (float)dy * 0.1f;
-    vx += (float)dx * 0.1f;
-    ck_set_vec2(obj, "velocity", vx, vy);
-    ck_set_i32(obj, "type", type);
-    ck_set_bool(obj, "active", 1);
-    ck_set_i32(obj, "alpha", 0);
-    ck_set_f32(obj, "rotation", 0.0f);
-    ck_set_f32(obj, "scale", scale);
-    /* Gore.cs:1141. Types 11-13 are not sticky. */
-    if (type == 11 || type == 12 || type == 13 || type == 16 || type == 17
-        || type == 61 || type == 62 || type == 63)
-        ck_set_bool(obj, "sticky", 0);
-    return TR_TICK_OK;
 }
 
 static int gore_patch_cloud(tr_tick_sim_t *sim, int32_t slot,
@@ -296,8 +145,6 @@ static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int32_t num22;
     int n;
     int rc;
-    tr_ck_value_t *dust;
-    tr_ck_value_t *vel;
     float dust_x;
     float dust_y;
     int32_t gt;
@@ -311,30 +158,25 @@ static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
         num22 = 0;
     dust_x = p->position.x - 34.0f;
     dust_y = p->position.y + (float)num22 - 16.0f;
-    if (dust_on_screen(sim, dust_x, dust_y)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED Cloud OnStarted Dust.NewDust on-screen VanillaExtraJumps.cs:394");
-    }
-    rc = dust_dummy_slot(sim, &dust);
-    if (rc != TR_TICK_OK)
-        return rc;
     for (n = 0; n < 10; n++) {
-        /* Culled NewDust returns 6000; caller still writes dummy velocity.
-         * VanillaExtraJumps.cs:394-396. Dummy velocity compounds. */
-        if (!dust)
-            continue;
-        vel = ck_obj_field(dust, "velocity");
-        if (!vel || vel->kind != TR_CK_KIND_VEC2)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000].velocity VanillaExtraJumps.cs:395");
-        vel->u.vec2.x = vel->u.vec2.x * 0.5f - p->velocity.x * 0.1f;
-        vel->u.vec2.y = vel->u.vec2.y * 0.5f - p->velocity.y * 0.3f;
+        /* VanillaExtraJumps.cs:394-396: NewDust(102x32, type 16, alpha 100,
+         * scale 1.5), then velocity = velocity * 0.5 - player velocity. */
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, dust_x, dust_y, 102, 32, 16, (0.0f - p->velocity.x) * 0.5f,
+                             p->velocity.y * 0.5f, 100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f),
+                                          -(p->velocity.y * 0.3f));
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     gx = p->position.x + (float)(p->width / 2) - 16.0f;
     gy = p->position.y + (float)num22 - 16.0f;
     gt = tr_rng_next_range(&sim->main_rand, 11, 14, 399u);
-    rc = gore_new(sim, gx, gy, -p->velocity.x, -p->velocity.y, gt, 1.0f, &slot);
+    rc = tr_npc_gore_new(sim, gx, gy, -p->velocity.x, -p->velocity.y, gt, 1.0f, &slot);
     if (rc != TR_TICK_OK)
         return rc;
     rc = gore_patch_cloud(sim, slot, p->velocity.x, p->velocity.y);
@@ -344,7 +186,7 @@ static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
     gx = p->position.x - 36.0f;
     gy = p->position.y + (float)num22 - 16.0f;
     gt = tr_rng_next_range(&sim->main_rand, 11, 14, 402u);
-    rc = gore_new(sim, gx, gy, -p->velocity.x, -p->velocity.y, gt, 1.0f, &slot);
+    rc = tr_npc_gore_new(sim, gx, gy, -p->velocity.x, -p->velocity.y, gt, 1.0f, &slot);
     if (rc != TR_TICK_OK)
         return rc;
     rc = gore_patch_cloud(sim, slot, p->velocity.x, p->velocity.y);
@@ -354,7 +196,7 @@ static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
     gx = p->position.x + (float)p->width + 4.0f;
     gy = p->position.y + (float)num22 - 16.0f;
     gt = tr_rng_next_range(&sim->main_rand, 11, 14, 405u);
-    rc = gore_new(sim, gx, gy, -p->velocity.x, -p->velocity.y, gt, 1.0f, &slot);
+    rc = tr_npc_gore_new(sim, gx, gy, -p->velocity.x, -p->velocity.y, gt, 1.0f, &slot);
     if (rc != TR_TICK_OK)
         return rc;
     return gore_patch_cloud(sim, slot, p->velocity.x, p->velocity.y);
@@ -450,3 +292,132 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
     return TR_TICK_OK;
 }
 
+
+static int gore_set_vel_alpha(tr_tick_sim_t *sim, int32_t slot, float vx, float vy, int32_t alpha)
+{
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    tr_ck_value_t *obj;
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore missing");
+    if (slot < 0 || slot >= f->value.n)
+        return TR_TICK_OK; /* slot 600: Main.gore[600] is the spare entry */
+    obj = &f->value.u.seq.items[slot];
+    ck_set_vec2(obj, "velocity", vx, vy);
+    ck_set_i32(obj, "alpha", alpha);
+    return TR_TICK_OK;
+}
+
+static int sandstorm_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* SandstormInABottleJump.ShowVisuals VanillaExtraJumps.cs:199-217. */
+    int32_t num3 = p->grav_dir == -1.0f ? -6 : p->height;
+    float num4 = ((float)p->jump / 75.0f + 1.0f) / 2.0f;
+    int i;
+    int rc;
+    for (i = 0; i < 3; i++) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, p->position.x, p->position.y + (float)(num3 / 2), p->width, 32,
+                             124, p->velocity.x * 0.3f, p->velocity.y * 0.3f, 150, 0, 0, 0, 0,
+                             1.0f * num4, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f * num4, 0.5f * num4);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f * num4);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    p->sand_storm_logic_enabled = 1; /* sandStorm = true */
+    if (p->misc_counter % 3 == 0) {
+        int32_t gt = tr_rng_next_range(&sim->main_rand, 220, 223, 214u);
+        int32_t slot = 600;
+        rc = tr_npc_gore_new(sim, p->position.x + (float)(p->width / 2) - 18.0f,
+                             p->position.y + (float)(num3 / 2), 0.0f - p->velocity.x,
+                             0.0f - p->velocity.y, gt, num4, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_set_vel_alpha(sim, slot, p->velocity.x * 0.3f * num4,
+                                  p->velocity.y * 0.3f * num4, 100);
+    }
+    return TR_TICK_OK;
+}
+
+static int blizzard_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* BlizzardInABottleJump.ShowVisuals VanillaExtraJumps.cs:231-266. */
+    int32_t num12 = p->grav_dir == -1.0f ? 6 : p->height - 6;
+    float bx = p->position.x;
+    float by = p->position.y + (float)num12;
+    int k;
+    int rc;
+    for (k = 0; k < 8; k++) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, bx, by, p->width, 12, 76, p->velocity.x * 0.3f,
+                             p->velocity.y * 0.3f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (k < 2) {
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+            if (rc == TR_TICK_OK && k == 0)
+                rc = tr_npc_dust_add_velocity(sim, ds, p->velocity.x * 0.03f, p->velocity.y * 0.03f);
+            if (rc == TR_TICK_OK && k == 1)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.03f), -(p->velocity.y * 0.03f));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f), -(p->velocity.y * 0.1f));
+        } else {
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.6f, 0.6f);
+            if (rc == TR_TICK_OK && k < 5)
+                rc = tr_npc_dust_add_velocity(sim, ds, p->velocity.x * 0.8f, p->velocity.y * 0.8f);
+            if (rc == TR_TICK_OK && k >= 5)
+                rc = tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.8f), -(p->velocity.y * 0.8f));
+        }
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int cloud_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* CloudInABottleJump.ShowVisuals VanillaExtraJumps.cs:411-419. */
+    int32_t num = p->grav_dir == -1.0f ? -6 : p->height;
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y + (float)num, p->width + 8, 4,
+                             16, (0.0f - p->velocity.x) * 0.5f, p->velocity.y * 0.5f, 100, 0, 0,
+                             0, 0, 1.5f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f), -(p->velocity.y * 0.3f));
+    return rc;
+}
+
+int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* ExtraJumpLoader.JumpVisuals ExtraJumpLoader.cs:134: every active jump
+     * whose CanShowVisuals holds (ExtraJump.cs:80). */
+    int i;
+    int rc;
+    int show = (p->grav_dir == 1.0f && p->velocity.y < 0.0f)
+        || (p->grav_dir == -1.0f && p->velocity.y > 0.0f);
+    for (i = 0; i < extra_jump_n(p); i++) {
+        if (!extra_active(&p->extra_jumps[i]) || !show)
+            continue;
+        switch (i) {
+        case TR_EXTRA_JUMP_SANDSTORM: rc = sandstorm_visuals(sim, p); break;
+        case TR_EXTRA_JUMP_BLIZZARD: rc = blizzard_visuals(sim, p); break;
+        case TR_EXTRA_JUMP_CLOUD: rc = cloud_visuals(sim, p); break;
+        default:
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED ExtraJump %d ShowVisuals VanillaExtraJumps.cs", i);
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
