@@ -74,6 +74,8 @@ int tr_player_hurt_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_npc
                             int dodgeable, double *damage_out);
 /* Next Player.Hurt call is pvp (Projectile.BombsHurtPlayers). */
 void tr_player_hurt_set_pvp(int pvp);
+int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y);
+int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon);
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,

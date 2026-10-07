@@ -234,7 +234,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Deerclops ice spike 961 (AI_157). NPC.cs 32816 (critters lane). */
     /* Deerclops shadow hand 965 (AI_187). NPC.cs 32638 (critters lane). */
     /* Deerclops rubble 962 (AI_001). NPC.cs 32706 (critters lane). */
-    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962)
+    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962 || type == 84)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)

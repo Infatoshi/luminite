@@ -123,24 +123,6 @@ static int dust_mul_velocity(tr_tick_sim_t *sim, float scale)
     return TR_TICK_OK;
 }
 
-static int dust_mul_velocity_xy(tr_tick_sim_t *sim, float sx, float sy)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= sx;
-        f->u.vec2.y *= sy;
-    }
-    return TR_TICK_OK;
-}
 
 static int dust_add_velocity(tr_tick_sim_t *sim, float vx, float vy)
 {
@@ -608,34 +590,27 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             continue;
         }
-        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                         npc->width, npc->height, 128, "AI_009 dust NPC.cs 14300");
-        if (rc != TR_TICK_OK) {
-            npc->position.x -= npc->net_offset.x;
-            npc->position.y -= npc->net_offset.y;
-            return rc;
-        }
-        if (npc->type == 112 || npc->type == 666) {
-            rc = dust_mul_velocity(sim, 0.3f);
-            if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return rc;
+        {
+            /* NPC.cs 14337-14349 (critters lane: real Dust.NewDust; the
+             * dummy 6000 takes the writes off-screen). */
+            int32_t ds = 6000;
+            if (npc->type == 112 || npc->type == 666) {
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
+                                     npc->height, 18, npc->velocity.x * 0.1f,
+                                     npc->velocity.y * 0.1f, 80, 0, 0, 0, 0, 1.3f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            } else {
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
+                                     npc->height, 6, npc->velocity.x * 0.2f,
+                                     npc->velocity.y * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
             }
-            rc = dust_set_nogravity(sim);
-            if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return rc;
-            }
-        } else {
-            rc = dust_set_nogravity(sim);
-            if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return rc;
-            }
-            rc = dust_mul_velocity_xy(sim, 0.3f, 0.3f);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;

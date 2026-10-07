@@ -166,12 +166,24 @@ int tr_npc_spawn_night_surface(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t 
         *new_npc = slot;
         goto done;
     }
-    if (!sim->world.day_time && sim->world.moon_phase == 0 && sim->world.hard_mode
-        && tr_rng_next_max(&sim->main_rand, 3, 64159u) != 0)
-        return UNIMP(sim, 64159, "werewolf");
-    if (!sim->world.day_time && sim->world.hard_mode
-        && tr_rng_next_max(&sim->main_rand, 3, 64162u) == 0)
-        return UNIMP(sim, 64162, "possessed armor");
+    {
+        /* Werewolf on a full moon, else Possessed Armor. NPC.cs 64159-64164
+         * (critters lane). */
+        int32_t t = -1;
+        if (!sim->world.day_time && sim->world.moon_phase == 0 && sim->world.hard_mode
+            && tr_rng_next_max(&sim->main_rand, 3, 64159u) != 0)
+            t = 104;
+        else if (!sim->world.day_time && sim->world.hard_mode
+                 && tr_rng_next_max(&sim->main_rand, 3, 64162u) == 0)
+            t = 140;
+        if (t >= 0) {
+            rc = spawn_new(sim, num, num2, t, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *new_npc = slot;
+            goto done;
+        }
+    }
     if (sim->world.blood_moon && tr_rng_next_max(&sim->main_rand, 5, 64165u) < 2) {
         /* NPC.cs:64166. Next(2) != 0 is Drippler 490, else Blood Zombie 489. */
         int32_t bt = tr_rng_next_max(&sim->main_rand, 2, 64166u) != 0 ? 490 : 489;

@@ -7,7 +7,9 @@
 
 #include "terraria/checkpoint.h"
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
@@ -121,76 +123,9 @@ static int style22_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
                                 pl->width, pl->height);
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name) return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
-static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scale)
-{
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int sec;
 
-    /* Dust.NewDust off-screen cull returns 6000 without RNG. Dust.cs 164. */
-    if (!sim->ck) return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= vx_scale;
-        f->u.vec2.y *= vy_scale;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_offscreen(const tr_tick_sim_t *sim, float px, float py)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust screen cull. Dust.cs 160-165. */
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !(vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10);
-}
 
 int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
@@ -341,8 +276,33 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (sim->world.net_mode != 1 && npc->ai[3] == 32.0f
             && !(npc->type >= 0 && npc->type < 688
                  && pl->npc_type_no_aggro[npc->type])) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_022 type 122 projectile NPC.cs 16909");
+            /* Gastropod pink laser. NPC.cs 16909-16925 (critters lane). */
+            float vx = npc->position.x + (float)npc->width * 0.5f;
+            float vy = npc->position.y + (float)npc->height * 0.5f;
+            float n303 = pl->position.x + (float)(pl->width / 2) - vx;
+            float n304 = pl->position.y + (float)(pl->height / 2) - vy;
+            float n305 = (float)sqrt((double)(n303 * n303 + n304 * n304));
+            double maxr;
+            double ang;
+            float c, sn, rx, ry;
+            int32_t slot = -1;
+            n305 = 7.0f / n305;
+            n303 *= n305;
+            n304 *= n305;
+            maxr = (double)(0.0125f * (3.14159274f * 2.0f));
+            ang = tr_rng_next_double(&sim->main_rand, 16919u) * maxr;
+            ang -= tr_rng_next_double(&sim->main_rand, 16919u) * maxr;
+            c = (float)cos(ang);
+            sn = (float)sin(ang);
+            rx = 0.0f + (n303 * c - n304 * sn);
+            ry = 0.0f + (n303 * sn + n304 * c);
+            rc = tr_projectile_new(sim, vx, vy, rx, ry, 84, 25, 0.0f, sim->world.my_player,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         num301 = 8;
         if (npc->ai[3] > 0.0f) {
@@ -368,13 +328,13 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
         if (tr_rng_next_max(&sim->main_rand, 6, 16947u) == 0) {
-            if (!dust_offscreen(sim, npc->position.x, npc->position.y)) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_022 type 75 Dust.NewDust NPC.cs 16948");
-            }
-            rc = dust_sentinel_write(sim, 0.3f, 0.3f);
+            /* Pixie dust. NPC.cs 16948-16950 (critters lane: real NewDust). */
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 55, 0.0f, 0.0f, 200, npc->color.r, npc->color.g,
+                                 npc->color.b, npc->color.a, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;

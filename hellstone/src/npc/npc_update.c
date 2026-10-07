@@ -1069,6 +1069,23 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
+    } else if (type == 94) {
+        /* Corruptor. NPC.cs 58405-58421 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter < 6.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 12.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 18.0)
+            npc->frame.y = num * 2;
+        else {
+            npc->frame.y = num;
+            if (npc->frame_counter >= 23.0)
+                npc->frame_counter = 0.0;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type == 210 || type == 211) {
         /* Bees. NPC.cs 56743-56786 (critters lane): no dust arm for bees. */
         if (npc->velocity.x > 0.0f)
@@ -1653,8 +1670,9 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->old_pos[0].y = hy;
         return TR_TICK_OK;
     }
-    if (num == 6) {
-        /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098.
+    if (num == 5 || num == 6) {
+        /* UpdateNPC_UpdateTrails trailing modes 5 and 6 (same body).
+         * NPC.cs 74084-74098; mode 5 added by the critters lane.
          * TrailCacheLength can exceed the typed bind cap of 10. */
         if (old_pos && old_pos->n > 0) {
             trail_shift_vec2(old_pos);
