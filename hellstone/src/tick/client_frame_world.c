@@ -298,7 +298,7 @@ int tr_client_frame_draw_bg(struct tr_tick_sim *sim)
         g->wind_speed_current = g->wind_speed_target;
         g->reset_clouds = 0;
     }
-    /* Oracle strip 0084: DrawBG -> DrawSurfaceBG (Main.cs:51445-51518) fades
+    /* Oracle strip 0084: DrawBG -> DrawSurfaceBG (Main.cs:51507-51518) fades
      * cloudBGAlpha every draw; UpdateWeather's cloud rolls read it. 0083
      * runs lack it; they agree while cloudBGActive stays <= 0. */
     flag = (!g->remix_world || (g->game_menu && !g->world_gen_remix_world_gen))
