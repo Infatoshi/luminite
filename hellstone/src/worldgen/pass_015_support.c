@@ -2478,10 +2478,46 @@ static int attempt_fossil_shattering(tr_worldgen_sim_t *sim, int32_t i,
     return TR_WG15_OK;
 }
 
+/* WorldGen.DropDoorItem is Item.NewItem, a no-op during worldgen. The
+ * tick (tick_worldgen.c) supplies the strong body. */
+/* Check*Wall painting drops are Item.NewItem, no-op during worldgen. The
+ * tick (tick_worldgen.c) supplies the strong body. */
+__attribute__((weak)) int tr_worldgen_wall_multitile_drop(tr_worldgen_sim_t *sim,
+                                                          int32_t x, int32_t y,
+                                                          int32_t type, int32_t num,
+                                                          int32_t num2, int32_t width,
+                                                          int32_t height)
+{
+    (void)sim; (void)x; (void)y; (void)type; (void)num; (void)num2;
+    (void)width; (void)height;
+    return TR_WG15_OK;
+}
+
+__attribute__((weak)) int tr_worldgen_drop_door_item(tr_worldgen_sim_t *sim,
+                                                     int32_t x, int32_t y,
+                                                     int32_t door_style)
+{
+    (void)sim;
+    (void)x;
+    (void)y;
+    (void)door_style;
+    return TR_WG15_OK;
+}
+
 __attribute__((weak)) int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim,
                                                int32_t x, int32_t y)
 {
     return tr_worldgen_kill_tile_basic(sim, x, y);
+}
+
+/* Pot gores and SpawnThingsFromPot outside worldgen. The tick build
+ * supplies the strong definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_pot_break(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
+                          int32_t y2, int32_t style, int32_t type)
+{
+    (void)sim; (void)i; (void)j; (void)x2; (void)y2; (void)style; (void)type;
+    return TR_WG_ERR_UNIMPLEMENTED;
 }
 
 /* Item.NewItem from a tile break (Check1xX and friends). Item.NewItem

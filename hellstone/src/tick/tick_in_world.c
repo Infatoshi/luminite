@@ -9,6 +9,7 @@
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/world/update_world.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/tick_profile.h"
 
@@ -153,12 +154,12 @@ int tr_tick_phase_gore(tr_tick_sim_t *sim, int32_t slot)
 
 int tr_tick_phase_dust(tr_tick_sim_t *sim, int32_t slot)
 {
-    /* Dust.UpdateDust Dust.cs:406. Inactive dust continues; scenario dust is
-     * cleared. lavaBubbles/snowDust/SandStormCount are presentation. */
+    /* Dust.UpdateDust Dust.cs:406. lavaBubbles/snowDust/SandStormCount are
+     * presentation. Body in src/world/dust_update.c. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     (void)slot;
-    return TR_TICK_OK;
+    return tr_world_update_dust(sim);
 }
 
 int tr_tick_phase_popup(tr_tick_sim_t *sim, int32_t slot)
