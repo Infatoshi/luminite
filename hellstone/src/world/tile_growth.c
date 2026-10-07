@@ -762,9 +762,40 @@ static int infection_wall(tr_tick_sim_t *sim, int32_t i, int32_t j, int wall_dis
         if (tr_wall_sets_corrupt((int32_t)dw) || tr_tile_sets_corrupt((int32_t)dt)) n = 1;
         if (tr_wall_sets_hallow((int32_t)dw) || tr_tile_sets_hallow((int32_t)dt)) n = 2;
         if (tr_wall_sets_crimson((int32_t)dw) || tr_tile_sets_crimson((int32_t)dt)) n = 3;
-        if (n != 0)
-            return WU_UNIMP(sim, 55331, "SpreadDesertWalls evil n=%d wall=%u type=%u",
-                            n, (unsigned)dw, (unsigned)dt);
+        if (n != 0) {
+            /* SpreadDesertWalls WorldGen.cs 55331-55433 (critters lane, WoF
+             * hardmode conversion). */
+            int32_t n2 = i + wu_gen_range(sim, -2, 3, 55331u);
+            int32_t n3 = j + wu_gen_range(sim, -2, 3, 55332u);
+            int found = 0;
+            if (tr_wall_sets_conversion_pure_sand((int32_t)wu_wall(w, n2, n3))) {
+                int32_t a, b;
+                for (a = i - wall_dist; a < i + wall_dist && !found; a++) {
+                    for (b = j - wall_dist; b < j + wall_dist; b++) {
+                        uint16_t t;
+                        if (!wu_active(w, a, b))
+                            continue;
+                        t = wu_type(w, a, b);
+                        if ((n == 3 && tr_tile_sets_crimson((int32_t)t))
+                            || (n == 2 && tr_tile_sets_hallow((int32_t)t))
+                            || (n == 1 && tr_tile_sets_corrupt((int32_t)t))) {
+                            found = 1;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (found) {
+                int32_t nw = -1;
+                uint16_t cur = wu_wall(w, n2, n3);
+                if (tr_wall_sets_conversion_sandstone((int32_t)cur))
+                    nw = n == 3 ? 221 : n == 2 ? 222 : 220;
+                if (tr_wall_sets_conversion_hardened_sand((int32_t)cur))
+                    nw = n == 3 ? 218 : n == 2 ? 219 : 217;
+                if (nw >= 0 && cur != (uint16_t)nw)
+                    wu_set_wall(w, n2, n3, (uint16_t)nw);
+            }
+        }
     }
     return TR_TICK_OK;
 }

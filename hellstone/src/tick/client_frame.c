@@ -1361,7 +1361,7 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         return TR_TICK_OK;
     p = &sim->players[g->my_player];
     /* The draw of the previous frame (Main.DoDraw), in its order. */
-    /* 0085: DoDraw's map timer, before the camera (Main.cs:53442-53446). */
+    /* Strip 0085: the map timer, Main.cs:53442-53446. */
     if (g->map_time > 0)
         g->map_time--;
     if (g->game_menu)
@@ -1379,16 +1379,15 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             rc = tr_client_light_tiles(sim);
         if (rc != TR_TICK_OK)
             return rc;
-        /* 0085: the render block ends with renderCount = 99 again
-         * (Main.cs:53481); the two LightTiles advanced it. */
+        /* Strip 0085: Main.cs:53481. */
         g->render_count = 99;
     }
-    /* 0085: DoDraw's cloudAlpha fade toward maxRaining (Main.cs:53599-53621);
-     * a client only moves cloudAlpha here. */
+    /* Strip 0085: DoDraw's cloudAlpha fade, Main.cs:53599-53621 (a
+     * dedicated server sets cloudAlpha = maxRaining in DoUpdate instead). */
     {
         float num4 = 0.0005f * (float)g->desired_world_events_update_rate;
         if (g->game_menu)
-            num4 *= 20.0f;
+            num4 *= 20.f;
         if (g->raining) {
             if (g->cloud_alpha > g->max_raining) {
                 g->cloud_alpha -= num4;
@@ -1401,8 +1400,8 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             }
         } else {
             g->cloud_alpha -= num4;
-            if (g->cloud_alpha < 0.0f)
-                g->cloud_alpha = 0.0f;
+            if (g->cloud_alpha < 0.f)
+                g->cloud_alpha = 0.f;
         }
     }
     rc = tr_client_frame_draw_bg(sim);
@@ -1427,13 +1426,9 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         g->stack_split = 0;
     if (g->stack_split > 0)
         g->stack_split--;
-    /* 0085: the camera's black fade decays once per draw (Main.cs:54047-54055,
-     * under !hideUI). */
-    if (!g->hide_ui && g->black_fade_in > 0) {
-        if (g->black_fade_in < 0)
-            g->black_fade_in = 0;
+    /* Strip 0085: the black fade decays once per draw, Main.cs:54047-54055. */
+    if (!g->hide_ui && g->black_fade_in > 0)
         g->black_fade_in -= 25;
-    }
 
     /* Main.DoUpdate, the client part, in its order. */
     /* MouseOversTryToClear Main.cs:14473 -> MouseOversClear 39863-39870. */

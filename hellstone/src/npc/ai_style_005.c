@@ -75,8 +75,8 @@ static int target_closest_non_bees(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* NPCUtils.TargetClosestNonBees -> SearchForTarget(All, null,
      * NonBeeNPCs). NPCUtils.cs 167-220, 235-244 (critters lane). */
-    float cx = npc->position.x + (float)npc->width / 2.0f;
-    float cy = npc->position.y + (float)npc->height / 2.0f;
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
     float num = 3.402823466e+38f;
     int32_t nearest_npc = -1;
     float num2 = 3.402823466e+38f;
@@ -97,8 +97,8 @@ static int target_closest_non_bees(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             continue;
         if (o->type == 211 || o->type == 210 || o->type == 222 || !npc_chaseable(o))
             continue;
-        dx = cx - (o->position.x + (float)o->width / 2.0f);
-        dy = cy - (o->position.y + (float)o->height / 2.0f);
+        dx = cx - (o->position.x + (float)(o->width / 2));
+        dy = cy - (o->position.y + (float)(o->height / 2));
         d2 = dx * dx + dy * dy;
         if (d2 < num) {
             nearest_npc = i;
