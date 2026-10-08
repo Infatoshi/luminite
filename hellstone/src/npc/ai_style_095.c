@@ -138,9 +138,11 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             dx = center_x - vec_x;
             dy = center_y - vec_y;
             inv = 1.0f / vec2_len(dx, dy);
-            scale_v = 1.5f * (10.0f - (float)num1490 * 2.0f) / 10.0f;
-            rc = dust_mutate_style95(slot, dx * inv * scale_v, dy * inv * scale_v,
-                                     num1493);
+            /* Normalize(...) * 1.5f * (10f - num1490 * 2f) / 10f, left to
+             * right; FNA Vector2 / float multiplies by 1 / divider. */
+            scale_v = 10.0f - (float)num1490 * 2.0f;
+            rc = dust_mutate_style95(slot, dx * inv * 1.5f * scale_v * (1.0f / 10.0f),
+                                     dy * inv * 1.5f * scale_v * (1.0f / 10.0f), num1493);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -179,9 +181,14 @@ int tr_npc_ai_style_095(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num1489 = clamp_f32(npc->ai[0] / num1488, 0.0f, 1.0f);
     npc->scale = 1.0f + 0.3f * num1489;
     if (npc->ai[0] >= num1488) {
-        /* Transform(405). NPC.cs 30586-30592. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Transform 405 NPC.cs 30588");
+        /* Transform(405). NPC.cs 30586-30592 (critters lane). */
+        if (sim->world.net_mode != 1) {
+            rc = tr_npc_transform(sim, npc, 405);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->net_update = 1;
+        }
+        return TR_TICK_OK;
     }
 
     npc->rotation += npc->velocity.x * 0.1f;
