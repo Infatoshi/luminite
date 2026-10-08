@@ -646,6 +646,7 @@ else
 fi
 
 if (( fail == 0 )); then
+    rm -rf "$run_dir"
     echo "PASS parallel test suite jobs=$jobs${cache:+ cached=$cached/${#cases[@]}}"
 fi
 exit "$fail"

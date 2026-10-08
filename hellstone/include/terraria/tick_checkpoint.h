@@ -199,6 +199,8 @@ typedef struct tr_tick_checkpoint {
     size_t *col_slot_len[16];
     uint8_t *pack_scratch;
     size_t pack_scratch_n;
+    /* Why prepare_digest last dropped the retained pack (empty: never). */
+    char col_fallback_err[160];
     uint8_t player_slot_dirty[256];
     uint8_t npc_slot_dirty[201];
     uint8_t proj_slot_dirty[1001];
