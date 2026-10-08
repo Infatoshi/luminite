@@ -514,6 +514,106 @@ static int selenian(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
     return TR_TICK_OK;
 }
 
+static int drakomire(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
+{
+    /* Drakomire 415: fire breath that spawns Solar Flares (516).
+     * NPC.cs 43209-43263 (critters lane). */
+    const int32_t num43 = 42, num44 = 18;
+    if (npc->just_hit) {
+        npc->ai[2] = 120.0f;
+        npc->net_update = 1;
+    }
+    if (npc->ai[2] > 0.0f)
+        npc->ai[2] -= 1.0f;
+    if (npc->ai[2] == 0.0f) {
+        int32_t num45 = 0, n;
+        for (n = 0; n < 200 && n < sim->npc_count; n++)
+            if (sim->npcs[n].active && sim->npcs[n].type == 516)
+                num45++;
+        if (num45 > 6) {
+            npc->ai[2] = 90.0f;
+        } else {
+            tr_tick_player_t *pl = player_at(sim, npc->target);
+            float cx = npc->position.x + (float)(npc->width / 2);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            float pcx, pcy;
+            tr_collision_query_t cq;
+            if (!pl)
+                return fail_line(sim, 43227);
+            pcx = pl->position.x + (float)(pl->width / 2);
+            pcy = pl->position.y + (float)(pl->height / 2);
+            medusa_cq(sim, &cq);
+            if (((pcx < cx && npc->direction < 0) || (pcx > cx && npc->direction > 0))
+                && tr_collision_can_hit(&cq, cx, cy, 1, 1, pcx, pcy, 1, 1)) {
+                npc->ai[2] = -1.0f;
+                npc->net_update = 1;
+                return tr_npc_target_closest(sim, npc, 1);
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->ai[2] < 0.0f && npc->ai[2] > (float)(-num43)) {
+        npc->ai[2] -= 1.0f;
+        if (npc->ai[2] == (float)(-num43))
+            npc->ai[2] = (float)(180 + 30 * tr_rng_next_max(&sim->main_rand, 10, 43237u));
+        npc->velocity.x *= 0.8f;
+        if (npc->ai[2] == (float)(-num44) || npc->ai[2] == (float)(-num44 - 8)
+            || npc->ai[2] == (float)(-num44 - 16)) {
+            int32_t k, slot = -1;
+            int rc;
+            npc->position.x += npc->net_offset.x;
+            npc->position.y += npc->net_offset.y;
+            for (k = 0; k < 20; k++) {
+                float sd = (float)npc->sprite_direction;
+                float v17x = npc->position.x + (float)(npc->width / 2) + 1.0f * sd * 40.0f;
+                float v17y = npc->position.y + (float)(npc->height / 2) + 0.0f * sd * 40.0f;
+                int32_t ds = 6000;
+                double a, b;
+                float c, sn, ux, uy, f;
+                rc = tr_npc_dust_new(sim, v17x, v17y, 0, 0, 259, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                     &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                a = tr_rng_next_double(&sim->main_rand, 43245u) * 6.2831854820251465;
+                b = tr_rng_next_double(&sim->main_rand, 43245u) * 6.2831854820251465;
+                c = (float)cos(a - b);
+                sn = (float)sin(a - b);
+                ux = 0.0f + (0.0f * c - 1.0f * sn);
+                uy = 0.0f + (0.0f * sn + 1.0f * c);
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", v17x + ux * 4.0f, v17y + uy * 4.0f);
+                f = (float)tr_rng_next_double(&sim->main_rand, 43247u);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                              ux * 2.0f + 1.0f * f * sd * 3.0f,
+                                              uy * 2.0f + 0.0f * f * sd * 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.3f + ux * (float)(-npc->sprite_direction));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            if (npc->velocity.x > -0.5f && npc->velocity.x < 0.5f)
+                npc->velocity.x = 0.0f;
+            if (sim->world.net_mode != 1) {
+                rc = tr_npc_new(sim,
+                                (int32_t)(npc->position.x + (float)(npc->width / 2))
+                                    + npc->sprite_direction * 45,
+                                (int32_t)(npc->position.y + (float)(npc->height / 2)) + 8, 516, 0,
+                                0.0f, 0.0f, 0.0f, 0.0f, npc->target, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        *ai_done = 1;
+    }
+    return TR_TICK_OK;
+}
+
 static int granite_golem(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 {
     /* Granite Golem curl-up. NPC.cs 42752-42784. */
@@ -1388,7 +1488,12 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
         if (grc != TR_TICK_OK || *ai_done)
             return grc;
     }
-    if (t == 415) return fail_line(sim, 43210);
+    if (t == 415) {
+        int grc = drakomire(sim, npc, ai_done);
+
+        if (grc != TR_TICK_OK || *ai_done)
+            return grc;
+    }
     if (t == 428) return fail_line(sim, 43268);
     if (t == 427) return fail_line(sim, 43297);
     if (t == 590) return torch_zombie(sim, npc);
