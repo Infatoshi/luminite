@@ -1648,7 +1648,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->mana_cost -= 0.08f;
             sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
             tr_player_set_item_ref(sim, p, "starCloakItem", item);
-            { /* skipped starCloakItem_manaCloakOverrideItem = currentItem */ }
+            {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][2] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_manaCloakOverrideItem", item);
+        }
             break;
         case 4002:
             p->magic_quiver = 1;
@@ -2035,7 +2038,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         tr_player_set_item_ref(sim, p, "starCloakItem", item);
         sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
         tr_player_set_item_ref(sim, p, "honeyCombItem", item);
-        { /* skipped starCloakItem_beeCloakOverrideItem = currentItem */ }
+        {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][1] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_beeCloakOverrideItem", item);
+        }
     }
     if (type == 1248) {
         tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
@@ -2164,7 +2170,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
         tr_player_set_item_ref(sim, p, "starCloakItem", item);
         p->long_invince = 1;
-        { /* skipped starCloakItem_starVeilOverrideItem = currentItem */ }
+        {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][0] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_starVeilOverrideItem", item);
+        }
     }
     if (type == 860)
         p->p_stone = 1;
