@@ -87,6 +87,8 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot);
 /* Gore.NewGorePerfect (Gore.cs 1063-1069). */
 int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                             int32_t type, float scale);
+int tr_npc_gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                                 int32_t type, float scale, int32_t *out_slot);
 int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot);
 

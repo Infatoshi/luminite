@@ -48,6 +48,12 @@ int tr_worldgen_check_tile_breakability(tr_worldgen_sim_t *sim, int32_t x,
 /* KillTile with DropBait/DropItems when !gen. Defaults to noItem during
  * worldgen. Tick overrides this so TileFrame vine breaks match 46522. */
 int tr_worldgen_kill_tile(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
+/* WorldGen.SmashAltar (WorldGen.cs 34128). Weak no-op under gen. */
+int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j);
+/* Projectile.NewProjectile(source, x, y, 0, 0, type, damage, kb, myPlayer)
+ * from a tile break. Weak no-op under gen. */
+int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,
+                                      int32_t type, int32_t damage, float knock_back);
 /* CheckSign break side effects (WorldGen.cs 29476-29512). */
 int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t sign_x,
                             int32_t sign_y, int32_t type, int32_t style);

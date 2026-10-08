@@ -899,6 +899,12 @@ int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, floa
     return gore_new_perfect_slot(sim, x, y, vx, vy, type, scale, NULL);
 }
 
+int tr_npc_gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                                 int32_t type, float scale, int32_t *out_slot)
+{
+    return gore_new_perfect_slot(sim, x, y, vx, vy, type, scale, out_slot);
+}
+
 static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
                                  float vy, int32_t type, float scale,
                                  int32_t *out_slot)

@@ -271,10 +271,12 @@ def c_functions(objdir):
     return {k: sorted(v) for k, v in out.items()}
 
 
-def executed(cachedir):
+def executed(cachedir, tapes_only=False):
     ex = set()
     n = 0
     for fn in os.listdir(cachedir):
+        if tapes_only and fn.startswith("accept--"):
+            continue
         if fn.endswith(".fns"):
             n += 1
             with open(os.path.join(cachedir, fn)) as f:
@@ -470,6 +472,8 @@ def main():
     ap.add_argument("--cache", default=LUM + "/out/cs/statelog-dev/runsweep-cache/" + os.path.basename(here),
                     help="run-sweep.sh cache of this tree (default: runsweep-cache/<tree>)")
     ap.add_argument("--subsystems", default=os.path.join(here, "docs/subsystems.tsv"))
+    ap.add_argument("--tapes-only", action="store_true",
+                    help="count only tape runs, not the accept fixtures (accept-coverage.sh)")
     ap.add_argument("--slack", type=int, default=25)
     ap.add_argument("--big", type=int, default=200)
     ap.add_argument("--top", type=int, default=30)
@@ -498,7 +502,7 @@ def main():
     us = make_units(a.root, ms, a.big)
     idx = Index(us)
     cfuncs = c_functions(a.objdir)
-    ex, nruns = executed(a.cache)
+    ex, nruns = executed(a.cache, a.tapes_only)
     st = scan_port(a.hellstone, idx, cfuncs, ex, a.slack)
     subs = load_subsystems(a.subsystems, idx)
     classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported", "deferred")

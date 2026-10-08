@@ -4,6 +4,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/player/fishing.h"
 #include "terraria/player/melee_hit.h"
 
@@ -467,7 +468,7 @@ static int held_rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_
     return TR_TICK_OK;
 }
 
-static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
+static int held_torch_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 const tr_tick_item_t *it)
 {
     /* ItemCheck_EmitHeldItemLight Player.cs 41168-41258 (torches): the dust
@@ -606,6 +607,210 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (rc != TR_TICK_OK)
         return rc;
     return tr_light_add_pos(sim, lx, ly, lr, lg, lb);
+}
+
+static int held_light(tr_tick_sim_t *sim, tr_tick_player_t *p, float lx, float ly, float r,
+                      float g, float b)
+{
+    /* Lighting.AddLight(RotatedRelativePoint(pos), r, g, b); only the client
+     * frame keeps a light map. */
+    int rc;
+    if (!sim->client.on)
+        return TR_TICK_OK;
+    rc = held_rotated_relative_point(sim, p, &lx, &ly);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_light_add_pos(sim, lx, ly, r, g, b);
+}
+
+static int held_candle(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t base, float dleft,
+                       float dright, int32_t dtype, float r, float g, float b, uint32_t site)
+{
+    /* The candle-style arms of ItemCheck_EmitHeldItemLight (Player.cs
+     * 41260-41356): Next(base or 7) dust above the hand, then the light at
+     * itemLocation.X - 16 / + 6 + velocity.X, itemLocation.Y - 14. */
+    int32_t max_value = p->item_animation > 0 ? 7 : base;
+    int rc;
+
+    if (tr_rng_next_max(&sim->main_rand, max_value, site) == 0) {
+        int32_t ds = 6000;
+        float dx = p->item_location.x + (p->direction == -1 ? dleft : dright);
+        float dy = p->item_location.y - 20.0f * p->grav_dir;
+        float vx, vy, px, py;
+        rc = tr_npc_dust_new(sim, dx, dy, 4, 4, dtype, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 3, site + 1u) != 0)
+            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vx *= 0.3f;
+        vy *= 0.3f;
+        vy -= 1.5f;
+        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+        rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = held_rotated_relative_point(sim, p, &px, &py);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+    }
+    return held_light(sim, p,
+                      p->item_location.x + (p->direction == -1 ? -16.0f : 6.0f) + p->velocity.x,
+                      p->item_location.y - 14.0f, r, g, b);
+}
+
+static int held_simple_light(tr_tick_sim_t *sim, tr_tick_player_t *p, float r, float g,
+                             float b)
+{
+    return held_light(sim, p,
+                      p->item_location.x + (p->direction == -1 ? -16.0f : 6.0f) + p->velocity.x,
+                      p->item_location.y - 14.0f, r, g, b);
+}
+
+static int hand_position(tr_tick_sim_t *sim, const tr_tick_player_t *p, float *hx, float *hy)
+{
+    /* Player.HandPosition Player.cs:2897-2915. */
+    int32_t idx = p->body_frame.y / 56;
+    float vx, vy;
+    if (p->mount.active)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED HandPosition mount delegate Player.cs:2899");
+    if (idx < 0 || idx >= 20)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED HandPosition OffsetsPlayerOnhand[%d] Player.cs:2905",
+                                (int)idx);
+    vx = sim->world.offsets_player_onhand[idx].x * 2.0f;
+    vy = sim->world.offsets_player_onhand[idx].y * 2.0f;
+    if (p->direction != 1)
+        vx = (float)p->body_frame.w - vx;
+    if (p->grav_dir != 1.0f)
+        vy = (float)p->body_frame.h - vy;
+    vx -= (float)(p->body_frame.w - p->width) / 2.0f;
+    vy -= (float)(p->body_frame.h - 42) / 2.0f;
+    vx += -20.0f / 2.0f;
+    vy += -42.0f / 2.0f;
+    *hx = p->position.x + (float)(p->width / 2) + vx;
+    *hy = p->position.y + 21.0f + vy;
+    return held_rotated_relative_point(sim, p, hx, hy);
+}
+
+static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                const tr_tick_item_t *it)
+{
+    /* Player.ItemCheck_EmitHeldItemLight Player.cs:41168-41437. */
+    int32_t t = it->type;
+    int rc = held_torch_light(sim, p, it);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    if ((t == 105 || t == 713) && !p->wet && !p->pulley) {
+        rc = held_candle(sim, p, 20, -12.0f, 4.0f, 6, 1.0f, 0.95f, 0.8f, 41264u);
+    } else if (t == 148 && !p->wet && !p->pulley) {
+        rc = held_candle(sim, p, 10, -12.0f, 4.0f, 172, 0.0f, 0.5f, 1.0f, 41294u);
+    } else if (t == 3117 && !p->wet && !p->pulley) {
+        p->item_location.x -= (float)(p->direction * 4);
+        rc = held_candle(sim, p, 10, -10.0f, 6.0f, 242, 0.9f, 0.1f, 0.75f, 41330u);
+    } else if (t == 5322 && !p->wet && !p->pulley) {
+        rc = held_simple_light(sim, p, 0.2f, 0.3f, 0.32f);
+    }
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t == 282 && !p->pulley)
+        rc = held_simple_light(sim, p, 0.7f, 1.0f, 0.8f);
+    else if (t == 3002 && !p->pulley) {
+        rc = held_simple_light(sim, p, 1.05f, 0.95f, 0.55f);
+        if (rc == TR_TICK_OK) {
+            p->spelunker_timer++;
+            if (p->spelunker_timer >= 10)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED SpelunkerProjectileHelper.AddSpotToCheck Player.cs:41383");
+        }
+    } else if (t == 286 && !p->pulley)
+        rc = held_simple_light(sim, p, 0.7f, 0.8f, 1.0f);
+    else if (t == 3112 && !p->pulley)
+        rc = held_simple_light(sim, p, 1.0f, 0.6f, 0.85f);
+    else if (t == 4776 && !p->pulley)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED held 4776 PlotTileArea spread light Player.cs:41400");
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t == 3542) {
+        /* Nebula Arcanum Player.cs:41412-41428. */
+        float hx, hy, vx, vy;
+        int32_t k;
+        rc = hand_position(sim, p, &hx, &hy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        vx = hx - p->velocity.x;
+        vy = hy - p->velocity.y;
+        for (k = 0; k < 4; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, p->position.x + (float)(p->width / 2),
+                                 p->position.y + (float)(p->height / 2), 0, 0, 242,
+                                 (float)(p->direction * 2), 0.0f, 150, 0, 0, 0, 0, 1.3f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_vec2(sim, ds, "position", vx, vy);
+            (void)tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            (void)tr_npc_dust_add_velocity(sim, ds, p->velocity.x, p->velocity.y);
+            if (tr_rng_next_max(&sim->main_rand, 2, 41422u) == 0) {
+                float rx = 8.0f * (float)tr_rng_next_double(&sim->main_rand, 41423u) + -4.0f;
+                float ry = 8.0f * (float)tr_rng_next_double(&sim->main_rand, 41423u) + -4.0f;
+                (void)tr_npc_dust_add_position(sim, ds, rx, ry);
+                (void)tr_npc_dust_scale_plus(sim, ds,
+                                             (float)tr_rng_next_double(&sim->main_rand, 41424u));
+                if (tr_rng_next_max(&sim->main_rand, 2, 41425u) == 0)
+                    tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
+            }
+        }
+    }
+    if (t != 4952 || p->pulley || p->is_petting_animal)
+        return TR_TICK_OK;
+    {
+        /* Nightglow Player.cs:41430-41445. */
+        float px = p->item_location.x + (float)(8 * p->direction);
+        float py = p->item_location.y + -10.0f * p->grav_dir;
+        rc = held_rotated_relative_point(sim, p, &px, &py);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sim->client.on) {
+            rc = tr_light_add_pos(sim, px, py, 1.0f * 1.3f, 0.7f * 1.3f, 0.8f * 1.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 40, 41443u) == 0) {
+            float ang = 0.0f + 6.2831855f * (float)tr_rng_next_double(&sim->main_rand, 41444u);
+            float ux = (float)cos((double)ang);
+            float uy = (float)sin((double)ang);
+            float f = (float)tr_rng_next_double(&sim->main_rand, 41444u);
+            float v3x = ux * 4.0f * f;
+            float v3y = uy * 4.0f * f;
+            int32_t ds = 6000;
+            float dpx = px + v3x;
+            float dpy = py + v3y;
+            rc = tr_npc_dust_new(sim, dpx, dpy, 0, 0, 43, 0.0f, 0.0f, 254, 255, 255, 0, 255,
+                                 0.3f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_vec2(sim, ds, "position", dpx, dpy);
+            (void)tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (v3x != 0.0f || v3y != 0.0f) {
+                float dx = dpx - px;
+                float dy = dpy - py;
+                float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+                (void)tr_npc_dust_set_vec2(sim, ds, "velocity", dx * inv * 0.2f, dy * inv * 0.2f);
+            }
+            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.3f);
+            (void)tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
+            tr_world_dust_custom_set_player(ds, p->who_am_i); /* customData = this */
+        }
+    }
+    return TR_TICK_OK;
 }
 
 static int start_actual_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
