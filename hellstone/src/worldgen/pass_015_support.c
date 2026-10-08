@@ -2305,6 +2305,11 @@ static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
     }
 }
 
+int tr_worldgen_kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
+{
+    return kill_tile_dust_amount(type, frame_x, fail);
+}
+
 static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t frame_x, int16_t frame_y)
 {
     tr_rng_stream_t *rng = &sim->gen_rand;

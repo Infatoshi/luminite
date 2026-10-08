@@ -192,6 +192,9 @@ int tr_projectile_style130_supported_type(int32_t type);
 int tr_projectile_style131_supported_type(int32_t type);
 
 int tr_projectile_style134_supported_type(int32_t type);
+/* Projectile.oldPos[j], unbound tail included; -1 past oldPos.Length. */
+int tr_projectile_old_pos_at(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t j,
+                             tr_tick_vec2_t *out);
 
 int tr_projectile_style139_supported_type(int32_t type);
 int tr_projectile_style156_supported_type(int32_t type);

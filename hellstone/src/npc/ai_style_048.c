@@ -397,9 +397,8 @@ int tr_npc_ai_style_048(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 22280-22283. */
     gb = sim->world.npc_golem_boss;
-    if (gb < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPCNoInteraction AI_048 NPC.cs 22281");
+    if (gb < 0) /* NPC.cs 22281 (critters lane). */
+        return tr_npc_strike_no_interaction_kill(sim, npc);
     boss = npc_at(sim, gb);
     if (!boss)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,

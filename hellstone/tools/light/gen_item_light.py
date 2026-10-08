@@ -1,7 +1,8 @@
 """Translate Item.UpdateItem_VisualEffects (tModLoader 1.4.4.9 Item.cs) into C
 for src/item/item_visual.inc: the per-frame lights of dropped items, with the
 Main.rand draws they make. Branches that create dust become LV_UNIMP (the
-fallen star, type 75, is patched by hand to the existing fallen_star_visual).
+fallen star, type 75, is patched to the existing fallen_star_visual; Pixie
+Dust, type 501, to pixie_dust_visual).
 
   python3 tools/light/gen_item_light.py itemvis.cs > src/item/item_visual.inc
 
@@ -74,6 +75,10 @@ star = re.search(r"( *)if \(it->time_since_item_spawned % 12 == 0\) \{\n *LV_UNI
 if star:
     ind = star.group(1)
     text = text[:star.start()] + ind + "/* Item.cs %d-%d: the existing fallen-star dust (item_update.c). */\n" % (first + 327, first + 333) + ind + "rc = fallen_star_visual(sim, it);\n" + ind + "if (rc != TR_TICK_OK)\n" + ind + "    return rc;" + text[star.end():]
+pix = re.search(r"( *)LV_UNIMP\(\"item visual dust Item.cs:" + str(first + 76) + r"\"\);", text)
+if pix:
+    ind = pix.group(1)
+    text = text[:pix.start()] + ind + "/* Item.cs %d-%d: Pixie Dust (item_update.c, critters lane). */\n" % (first + 76, first + 78) + ind + "rc = pixie_dust_visual(sim, it);\n" + ind + "if (rc != TR_TICK_OK)\n" + ind + "    return rc;" + text[pix.end():]
 print(text)
 print("    return rc;")
 print("}")

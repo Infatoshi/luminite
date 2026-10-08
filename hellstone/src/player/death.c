@@ -670,6 +670,11 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
         if (inv_type_stack(inv, i, &type, &stack) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "DropCoins inventory[%d] Player.cs:44645", (int)i);
+        if (i < TR_PLAYER_INV) {
+            /* Sim mirror, as in coins_count (critters lane). */
+            type = p->inventory[i].type;
+            stack = p->inventory[i].stack;
+        }
         if (!(((uint32_t)type - 71u) <= 3u))
             continue;
         rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y,
@@ -782,11 +787,17 @@ static int64_t coins_count(tr_tick_sim_t *sim, int32_t slot)
     inv = player_inventory(sim, slot);
     if (!inv || inv->kind != TR_CK_KIND_ARRAY)
         return 0;
+    /* The sim mirror (Player.inventory) is current; the checkpoint copy is
+     * refreshed only when the state log stores a tick (critters lane). */
     for (i = 0; i < inv->n; i++) {
         int32_t type = 0;
         int32_t stack = 0;
         if (inv_type_stack(inv, i, &type, &stack) != 0)
             continue;
+        if (i < TR_PLAYER_INV && slot >= 0 && slot < sim->player_count) {
+            type = sim->players[slot].inventory[i].type;
+            stack = sim->players[slot].inventory[i].stack;
+        }
         if (type == 71)
             num += stack;
         else if (type == 72)

@@ -4,9 +4,8 @@
  * (2/7), sharknado (3/8), 50% and 15% phase switches (4/9), phase-2/3
  * hover (5/10), teleport (12), spin (13), out-of-ocean enrage (36572),
  * and player-dead despawn (36561). Unknown types and unknown ai[0] stay
- * fail-closed. Dust.NewDust is screen-culled under netMode 0 (Dust.cs
- * 144-165); Main.rand draws before NewDust still run. SoundEngine is
- * presentation under dedServ. */
+ * fail-closed. Dust.NewDust runs through the shared dust pool (spawn-in
+ * ring and charge trails). SoundEngine is presentation under dedServ. */
 
 #include "terraria/npc/npc_ai.h"
 #include "terraria/npc/combat.h"
@@ -179,8 +178,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-
-/* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
 
 static int write_charge_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                              int32_t idx)
@@ -546,7 +543,38 @@ int tr_npc_ai_style_069(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (npc->alpha > 150)
                 npc->alpha = 150;
         }
-        /* NPC.cs 36690-36702. Dust.NewDust and PlaySound are presentation. */
+        if (npc->ai[2] == (float)(num11 - 30)) {
+            /* Spawn-in dust ring. NPC.cs 36690-36702 (critters lane); the
+             * sound is presentation. */
+            int32_t num24 = 36, i;
+            float qx, qy;
+            vec2_normalize(npc->velocity.x, npc->velocity.y, &qx, &qy);
+            for (i = 0; i < num24; i++) {
+                float bx = qx * ((float)npc->width / 2.0f) * 0.75f * 0.5f;
+                float by = qy * (float)npc->height * 0.75f * 0.5f;
+                float rx, ry, vx, vy, ux, uy;
+                int32_t idx = 6000;
+                vec_rotated_by(bx, by,
+                               (double)((float)(i - (num24 / 2 - 1)) * 6.2831855f
+                                        / (float)num24),
+                               &rx, &ry);
+                rx += center_x;
+                ry += center_y;
+                vx = rx - center_x;
+                vy = ry - center_y;
+                rc = tr_npc_dust_new(sim, rx + vx, ry + vy, 0, 0, 172, vx * 2.0f, vy * 2.0f,
+                                     100, 0, 0, 0, 0, 1.4f, &idx);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, idx, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, idx, "noLight", 1);
+                vec2_normalize(vx, vy, &ux, &uy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, idx, "velocity", ux * 3.0f, uy * 3.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
         npc->ai[2] += 1.0f;
         if (npc->ai[2] >= (float)num20) {
             npc->ai[0] = 0.0f;

@@ -530,6 +530,7 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (sim->world.net_mode != 1) {
             const tr_tick_player_t *tp;
             int32_t tgt = npc->target;
+            int valid;
             npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 5, 20, 38124u)
                 * 0.1f * npc->scale;
             if (type == 176)
@@ -542,10 +543,15 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented AI_005 hornet non-player target NPC.cs 38131");
             tp = &sim->players[tgt];
-            /* targetData.Type == Player for any target below 255. */
-            if (tp->stealth == 0.0f && tp->item_animation == 0)
+            /* targetData is GetTargetData(): None unless the target is an
+             * active, living, non-ghost player (NPC.cs 795-800, 983-992;
+             * critters lane). */
+            valid = tp->active && !tp->dead && !tp->ghost;
+            if (valid && tp->stealth == 0.0f && tp->item_animation == 0)
                 npc->ai[1] = 0.0f;
-            if (npc->ai[1] >= 130.0f) {
+            if (npc->ai[1] >= 130.0f && !valid) {
+                npc->ai[1] = 0.0f;
+            } else if (npc->ai[1] >= 130.0f) {
                 tr_collision_query_t cq;
                 int hit;
                 tr_collision_query_init(&cq, &sim->ck->world);
