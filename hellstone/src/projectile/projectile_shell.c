@@ -462,6 +462,16 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             return tr_player_add_buff(sim, pl, 24, 420, 1);
         return TR_TICK_OK;
     }
+    if (proj->type == 276) {
+        /* Poison seed. Projectile.cs 10014-10019 (critters lane). */
+        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            return tr_player_add_buff(sim, pl, 20,
+                                      tr_rng_next_range(&sim->main_rand, 120, 540, 10016u), 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, 10017u) == 0)
+            return tr_player_add_buff(sim, pl, 20,
+                                      tr_rng_next_range(&sim->main_rand, 180, 420, 10018u), 1);
+        return TR_TICK_OK;
+    }
     if (proj->type == 288) /* Ichor. Projectile.cs 10093-10095 (critters lane). */
         return tr_player_add_buff(sim, pl, 69, 900, 1);
     if (proj->type == 96 || proj->type == 101) {

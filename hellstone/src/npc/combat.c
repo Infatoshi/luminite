@@ -2857,6 +2857,63 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
+    if (npc->type >= 262 && npc->type <= 265) {
+        /* Plantera, hooks, tentacles, spores. NPC.cs 70774-70827 (critters
+         * lane). */
+        int32_t t = npc->type;
+        int k, rc;
+        if (t == 265) {
+            if (npc->life >= 0)
+                return TR_TICK_OK;
+            for (k = 0; k < 15; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                int32_t dt = tr_rng_next_max(&sim->main_rand, 3, 70819u) != 0 ? 166 : 167;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, dt,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 100.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                int32_t dt = 167;
+                if (t == 262 && npc->life > npc->life_max / 2
+                    && tr_rng_next_max(&sim->main_rand, 3, 70777u) != 0)
+                    dt = 166;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, dt,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 150; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 167,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            static const int32_t g262[9] = { 381, 382, 383, 384, 385, 386, 386, 387, 387 };
+            static const int32_t g263[2] = { 390, 391 };
+            static const int32_t g264[2] = { 388, 389 };
+            const int32_t *g = t == 262 ? g262 : (t == 263 ? g263 : g264);
+            int n = t == 262 ? 9 : 2;
+            for (k = 0; k < n; k++) {
+                float gx = npc->position.x
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->width, 70796u);
+                float gy = npc->position.y
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->height, 70796u);
+                rc = gore_new(sim, gx, gy, npc->velocity.x, npc->velocity.y, g[k], npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type >= 127 && npc->type <= 131) {
         /* Skeletron Prime head and arms. NPC.cs 72879-72960 (critters lane):
          * no living effect; on death two part gores then the mechanical

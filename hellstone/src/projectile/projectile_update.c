@@ -3773,6 +3773,16 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 275 || proj->type == 276) {
+        /* Plantera seeds. Projectile.cs 53896-53901 (critters lane). */
+        int k;
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
                || proj->type == 176 || proj->type == 498) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
@@ -3850,6 +3860,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 240
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
+                   && proj->type != 275 && proj->type != 276
                    && proj->type != 110 && proj->type != 180
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48

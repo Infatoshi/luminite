@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -184,9 +184,23 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if ((proj->type == 275 || proj->type == 276) && proj->ai[1] == 0.0f) {
+        /* Plantera seeds. Projectile.cs 39297-39304 (critters lane). */
+        proj->ai[1] = 1.0f;
     } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39305-39308. Sound is presentation. */
         proj->ai[1] = 1.0f;
+    }
+
+    if (proj->type == 275 || proj->type == 276) {
+        /* Projectile.cs 39044-39051 (critters lane). */
+        proj->frame_counter++;
+        if (proj->frame_counter > 1) {
+            proj->frame_counter = 0;
+            proj->frame++;
+            if (proj->frame > 1)
+                proj->frame = 0;
+        }
     }
 
     if (proj->type == 572) {
@@ -253,7 +267,20 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 40576 (81), 40583 (174), 41030 (508) and 41069-41108
      * (default arrow). */
-    if (proj->type == 81) {
+    if (proj->type == 275 || proj->type == 276) {
+        /* Projectile.cs 40824-40850 (critters lane). */
+        if (proj->alpha > 0)
+            proj->alpha -= 30;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->ai[0] >= 35.0f) {
+            proj->ai[0] = 35.0f;
+            proj->velocity.y += 0.025f;
+        }
+        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_001 expert seed homing Projectile.cs 40834");
+    } else if (proj->type == 81) {
         /* Projectile.cs 40576-40581. */
         if (proj->ai[0] >= 20.0f) {
             proj->ai[0] = 20.0f;
