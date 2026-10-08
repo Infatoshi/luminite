@@ -5406,6 +5406,61 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
     return TR_WG_OK;
 }
 
+/* Check4x2 bed (79) / bathtub (90) / picnic table (487) drops,
+ * WorldGen.cs 32757-32847. Check3x4 101/102/463/617, 35369-35383. */
+static int32_t check_4x2_item(int32_t type, int32_t num3)
+{
+    static const int16_t k_bed[] = {
+        2139, 2140, 2231, 2520, 2538, 2553, 2568, 2669, 2811, 3162, 3164, 3163,
+        3897, 3932, 3959, 4146, 4167, 4188, 4209, 4299, 4567, 5149, 5170, 5191
+    };
+    static const int16_t k_tub[] = {
+        2232, 2519, 2537, 2552, 2567, 2658, 2659, 2660, 2661, 2662, 2663, 2810,
+        3159, 3161, 3160, 3895, 3931, 3958, 4145, 4166, 4187, 4208, 4298, 4566,
+        5148, 5169, 5190
+    };
+    if (type == 79) {
+        if (num3 == 0) return 224;
+        if (num3 == 4) return 920;
+        if (num3 >= 9 && num3 <= 12) return 1710 + num3;
+        if (num3 >= 5 && num3 <= 8) return 1465 + num3;
+        if (num3 >= 13 && num3 <= 18) return 2066 + num3 - 13;
+        if (num3 >= 19 && num3 <= 42) return k_bed[num3 - 19];
+        return num3 + 643;
+    }
+    if (type == 487)
+        return num3 == 1 ? 4065 : 4064;
+    if (type == 90) {
+        if (num3 == 0) return 336;
+        if (num3 >= 1 && num3 <= 10) return 2072 + num3 - 1;
+        if (num3 >= 11 && num3 <= 15) return 2124 + num3 - 11;
+        if (num3 >= 16 && num3 <= 42) return k_tub[num3 - 16];
+        return 0;
+    }
+    return 0;
+}
+
+static int32_t check_3x4_item(int32_t type, int32_t num3)
+{
+    static const int16_t k_case[] = {
+        2233, 2536, 2540, 2554, 2569, 2670, 2817, 3165, 3167, 3166, 3917, 3933,
+        3960, 4147, 4168, 4189, 4210, 4300, 4568, 5150, 5171, 5192
+    };
+    if (type == 101) {
+        if (num3 >= 1 && num3 <= 3) return 1413 + num3;
+        if (num3 == 4) return 1463;
+        if (num3 == 5) return 1512;
+        if (num3 >= 6 && num3 <= 17) return 2014 + num3;
+        if (num3 >= 18 && num3 <= 21) return 2135 + num3 - 18;
+        if (num3 >= 22 && num3 <= 43) return k_case[num3 - 22];
+        return 354;
+    }
+    if (type == 102) return 355;
+    if (type == 463) return 3813;
+    if (type == 617) return num3 == 27 ? 5110 : 4924 + num3;
+    return 0;
+}
+
 /* WorldGen.cs 32565-32620 Check4x2 validity for beds (79), bathtubs (90), etc. */
 static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -5471,14 +5526,22 @@ static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 32528-32853 Check4x2 destroy. Item drops skipped. */
+    /* WorldGen.cs 32734-32853 Check4x2 destroy and drops. */
     sim->destroy_object = true;
     for (k = num; k < num + 4; k++) {
-        for (l = num2; l < num2 + 2; l++) {
+        for (l = num2; l < num2 + 3; l++) {
             int krc = kill_type_cell(sim, k, l, type);
 
             if (krc < 0)
                 return restore_destroy_object(sim, krc);
+        }
+    }
+    if (!sim->gen) {
+        int32_t item = check_4x2_item(type, num3);
+        if (item > 0) {
+            int irc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (irc < 0)
+                return restore_destroy_object(sim, irc);
         }
     }
     sim->destroy_object = false;
@@ -5535,7 +5598,7 @@ static int check_3x4(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 35384-35389 Check3x4 destroy. Item drops skipped. */
+    /* WorldGen.cs 35352-35389 Check3x4 destroy and drops. */
     sim->destroy_object = true;
     for (k = num; k < num + 3; k++) {
         for (l = num2; l < num2 + 4; l++) {
@@ -5543,6 +5606,14 @@ static int check_3x4(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
             if (krc < 0)
                 return restore_destroy_object(sim, krc);
+        }
+    }
+    if (!sim->gen) {
+        int32_t item = check_3x4_item(type, num3);
+        if (item > 0) {
+            int irc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (irc < 0)
+                return restore_destroy_object(sim, irc);
         }
     }
     sim->destroy_object = false;
