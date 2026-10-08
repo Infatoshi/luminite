@@ -5518,14 +5518,17 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->ai[0] = 0.0f;
                 proj->ai[1] = -1.0f;
                 proj->net_update = 1;
+            } else if (proj->type == 466 || proj->type == 580) {
+                /* Projectile.cs 14376-14382 (critters lane). */
+                rc = tr_projectile_ai_style_088_on_tile_collide(sim, proj, last_velocity);
+                if (rc != TR_TICK_OK)
+                    return rc;
             } else if (proj->type == 601
                        || proj->type == 584 || proj->type == 532
                        || proj->type == 533
                        || proj->type == 502 || proj->type == 617
                        || proj->type == 440 || proj->type == 449
                        || proj->type == 606
-                       || proj->type == 466
-                       || proj->type == 580
                        || proj->type == 640 || proj->type == 851
                        || proj->type == 855) {
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
