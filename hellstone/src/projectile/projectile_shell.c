@@ -462,6 +462,13 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             return tr_player_add_buff(sim, pl, 24, 420, 1);
         return TR_TICK_OK;
     }
+    if (proj->type == 258) {
+        /* Golem fireball. Projectile.cs 10008-10009 (critters lane). */
+        if (tr_rng_next_max(&sim->main_rand, 2, 10008u) == 0)
+            return tr_player_add_buff(sim, pl,
+                                      24, 60 * tr_rng_next_range(&sim->main_rand, 5, 8, 10009u), 1);
+        return TR_TICK_OK;
+    }
     if (proj->type == 276) {
         /* Poison seed. Projectile.cs 10014-10019 (critters lane). */
         if (sim->world.override_for_expert_mode || sim->world.get_good_world)
