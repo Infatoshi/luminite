@@ -22,6 +22,7 @@
 #include "terraria/world.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define UNIMP(sim, line, msg) \
@@ -781,6 +782,11 @@ static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
         && (b & TR_STATE_ACTUATED) == 0;
 }
 
+int tr_npc_spawn_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    return wg_solid_tile(sim, x, y);
+}
+
 /* First air pocket above (num, num2): liquid-free and three tiles not
  * solid. Returns n + 2 or -1, clamped to num2. NPC.cs 62529-62538. */
 static int32_t water_surface_above(const tr_tick_sim_t *sim, int32_t num, int32_t num2,
@@ -1027,7 +1033,8 @@ static int hornet_switch(tr_tick_sim_t *sim, int32_t num, int32_t num2, uint32_t
  * surface jungle, sandstorm, crimson and corruption ground. */
 static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
                            int32_t num2, int32_t num49, int32_t num50, int flag20,
-                           int flag5, int *matched, int32_t *new_npc)
+                           int flag5, int flag7, int flag17, int flag21, int flag24,
+                           int *matched, int32_t *new_npc)
 {
     const tr_world_t *w = tiles(sim);
     int32_t slot;
@@ -1039,11 +1046,9 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
     /* Hardmode: closed only where a branch of NPC.cs 63488-63841 can match
      * (critters lane; the underworld spawn reaches none of them). */
     if (sim->world.hard_mode
-        && (flag20 || num50 == 86 || num49 == 225 || num49 == 226 || num49 == 232
-            || num49 == 60 || num49 == 53 || num49 == 112 || num49 == 234 || num49 == 116
-            || num49 == 117 || num49 == 109 || num49 == 164 || num49 == 204 || num49 == 199
-            || num49 == 200 || num49 == 203 || num49 == 662 || num49 == 22 || num49 == 23
-            || num49 == 25 || num49 == 163 || num49 == 661 || sim->world.sandstorm_happening))
+        && ((flag20 && zone_bit(p->zone1, 4)) || num50 == 86 || num49 == 225 || num49 == 226
+            || num49 == 232
+            || num49 == 60 || sim->world.sandstorm_happening))
         return UNIMP(sim, 63488, "hardMode biome chain");
     if (flag20 && zone_bit(p->zone1, 4) && !zone_bit(p->zone1, 6) && !zone_bit(p->zone1, 1)
         && tr_rng_next_max(&sim->main_rand, 7, 63488u) == 0) {
@@ -1120,13 +1125,76 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
         *new_npc = slot;
         return rc;
     }
-    /* NPC.cs 63773: Next(50) is drawn before the hallow tile test (the
-     * tile-type gate above closes any matching num49). Critters lane. */
-    if (!flag5 && sim->world.hard_mode)
-        (void)tr_rng_next_max(&sim->main_rand, 50, 63773u);
+    if (sim->world.hard_mode) {
+        /* Hardmode mummies, hallow, NPC.cs 63753-63774 (critters lane). */
+        int hallow_tile = num49 == 116 || num49 == 117 || num49 == 109 || num49 == 164;
+        int32_t t = -1;
+        if (num49 == 53 && tr_rng_next_max(&sim->main_rand, 3, 63753u) == 0)
+            t = 78;
+        else if (num49 == 112 && tr_rng_next_max(&sim->main_rand, 2, 63756u) == 0)
+            t = 79;
+        else if (num49 == 234 && tr_rng_next_max(&sim->main_rand, 2, 63759u) == 0)
+            t = 630;
+        else if (num49 == 116 && tr_rng_next_max(&sim->main_rand, 2, 63762u) == 0)
+            t = 80;
+        else if (!flag7 && flag17 && hallow_tile) {
+            if (sim->world.npc_downed_plant_boss)
+                return UNIMP(sim, 63766, "hallow Prismatic Lacewing arm");
+            if (!flag24 || any_npcs(sim, 244) || tr_rng_next_max(&sim->main_rand, 12, 63768u) != 0) {
+                if (!sim->world.day_time && tr_rng_next_max(&sim->main_rand, 2, 63769u) == 0)
+                    t = 122;
+                else if (tr_rng_next_max(&sim->main_rand, 10, 63769u) != 0
+                         && (!zone_bit(p->zone1, 7) || tr_rng_next_max(&sim->main_rand, 10, 63769u) != 0))
+                    t = 75;
+                else
+                    t = 86;
+            } else {
+                t = 244;
+            }
+        } else if (!flag5 && tr_rng_next_max(&sim->main_rand, 50, 63773u) == 0 && !flag7 && flag21
+                   && hallow_tile) {
+            t = 84;
+        }
+        if (t >= 0) {
+            *matched = 1;
+            rc = spawn_new(sim, num, num2, t, 0, &slot);
+            *new_npc = slot;
+            return rc;
+        }
+    }
     if ((num49 == 204 && zone_bit(p->zone1, 6)) || num49 == 199 || num49 == 200
         || num49 == 203 || num49 == 234 || num49 == 662) {
         *matched = 1;
+        if (sim->world.hard_mode) {
+            /* NPC.cs 63777-63795 (critters lane). */
+            int f36 = (double)num2 >= sim->world.rock_layer;
+            int32_t t = -1;
+            if (sim->world.remix_world)
+                return UNIMP(sim, 63778, "remix crimson flag");
+            if (f36 && tr_rng_next_max(&sim->main_rand, 40, 63781u) == 0 && !flag5)
+                t = 179;
+            else if (f36 && tr_rng_next_max(&sim->main_rand, 5, 63784u) == 0 && !flag5)
+                t = 182;
+            else if (f36 && tr_rng_next_max(&sim->main_rand, 2, 63787u) == 0)
+                t = 268;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 63790u) == 0) {
+                rc = spawn_new(sim, num, num2, 183, 0, &slot);
+                if (rc != TR_TICK_OK) return rc;
+                *new_npc = slot;
+                if (tr_rng_next_max(&sim->main_rand, 3, 63792u) == 0)
+                    return apply_variant(sim, slot, -24);
+                if (tr_rng_next_max(&sim->main_rand, 3, 63794u) == 0)
+                    return apply_variant(sim, slot, -25);
+                return TR_TICK_OK;
+            } else if (tr_rng_next_max(&sim->main_rand, 2, 63797u) == 0
+                       || (double)num2 > sim->world.world_surface)
+                t = 174;
+            if (t >= 0) {
+                rc = spawn_new(sim, num, num2, t, 0, &slot);
+                *new_npc = slot;
+                return rc;
+            }
+        }
         if ((tile_wall_at(w, num, num2) > 0 && tr_rng_next_max(&sim->main_rand, 4, 63796u) != 0)
             || tr_rng_next_max(&sim->main_rand, 8, 63796u) == 0) {
             rc = spawn_new(sim, num, num2, 239, 0, &slot);
@@ -1150,6 +1218,34 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
     if ((num49 == 22 && zone_bit(p->zone1, 1)) || num49 == 23 || num49 == 25 || num49 == 112
         || num49 == 163 || num49 == 661) {
         *matched = 1;
+        if (sim->world.hard_mode) {
+            /* NPC.cs 63815-63830 (critters lane). */
+            int f37 = (double)num2 >= sim->world.rock_layer;
+            int32_t t = -1;
+            if (sim->world.remix_world)
+                return UNIMP(sim, 63816, "remix corruption flag");
+            if (f37 && tr_rng_next_max(&sim->main_rand, 40, 63819u) == 0 && !flag5)
+                t = 83;
+            else if (f37 && tr_rng_next_max(&sim->main_rand, 3, 63822u) == 0) {
+                rc = spawn_new(sim, num, num2, 101, 0, &slot);
+                if (rc != TR_TICK_OK) return rc;
+                *new_npc = slot;
+                if (slot >= 0 && slot < TR_TICK_SIM_NPC_CAP) {
+                    sim->npcs[slot].ai[0] = (float)num;
+                    sim->npcs[slot].ai[1] = (float)num2;
+                    sim->npcs[slot].net_update = 1;
+                }
+                return TR_TICK_OK;
+            } else if (tr_rng_next_max(&sim->main_rand, 3, 63828u) == 0)
+                t = tr_rng_next_max(&sim->main_rand, 3, 63829u) != 0 ? 81 : 121;
+            else if (tr_rng_next_max(&sim->main_rand, 2, 63831u) == 0 || f37)
+                t = 94;
+            if (t >= 0) {
+                rc = spawn_new(sim, num, num2, t, 0, &slot);
+                *new_npc = slot;
+                return rc;
+            }
+        }
         rc = spawn_new(sim, num, num2, 6, 0, &slot);
         if (rc != TR_TICK_OK) return rc;
         *new_npc = slot;
@@ -1517,6 +1613,21 @@ static int spawn_underworld(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32
     return spawn_new(sim, num, num2, 60, 0, new_npc);
 }
 
+/* NPC.NearSpikeBall NPC.cs:73352: an aiStyle 20 Spike Ball's anchor
+ * (ai[1], ai[2], 20x20) inside 300 px of the tile. */
+static int near_spike_ball(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t i;
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *o = &sim->npcs[i];
+        if (o->active && o->ai_style == 20
+            && rect_intersects(x * 16 - 300, y * 16 - 300, 600, 600,
+                               (int32_t)o->ai[1], (int32_t)o->ai[2], 20, 20))
+            return 1;
+    }
+    return 0;
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
@@ -1541,8 +1652,35 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     if (zone_bit(p->zone2, 3) || zone_bit(p->zone2, 2) || zone_bit(p->zone2, 4)
         || zone_bit(p->zone2, 1))
         return UNIMP(sim, 62202, "celestial tower spawn table");
-    if (flag3)
-        return UNIMP(sim, 62264, "sky spawn table");
+    if (flag3) {
+        /* Sky table NPC.cs 62264-62290. NewNPC's result is not stored here,
+         * so newNPC stays 200. */
+        int32_t half = sim->world.max_tiles_x / 2;
+        int32_t held = (p->selected_item >= 0 && p->selected_item < 58)
+            ? p->inventory[p->selected_item].type : 0;
+        int candle = held == 148 || zone_bit(p->zone1, 7);
+        uint16_t wl = tile_wall_at(w, num8, num9);
+        int flag28 = (float)abs(num - half) / (float)half > 0.33f
+            && (tr_wall_sets_main_wall_light(wl) || wl == 73);
+        if (flag6 && sim->world.invasion_type == 4)
+            return UNIMP(sim, 62275, "martian sky spawn");
+        if (flag28 && sim->world.hard_mode && sim->world.npc_downed_golem_boss)
+            return UNIMP(sim, 62277, "martian probe AnyDanger");
+        if (sim->world.hard_mode && !any_npcs(sim, 87) && !flag5) {
+            if (tr_rng_next_max(&sim->main_rand, 10, 62281u) == 0)
+                return spawn_new(sim, num, num2, 87, 1, &slot);
+            if (tr_rng_next_max(&sim->main_rand, 10, 62283u) == 0 && candle)
+                return spawn_new(sim, num, num2, 87, 1, &slot);
+        }
+        if (!sim->world.npc_unlocked_slime_purple_spawn) {
+            rl = roll_luck(sim, p, 25, 62285u);
+            if (rl < 0)
+                return UNIMP(sim, 62285, "RollLuck luck!=0");
+            if (rl == 0 && !any_npcs(sim, 686))
+                return spawn_new(sim, num, num2, 686, 0, &slot);
+        }
+        return spawn_new(sim, num, num2, 48, 0, &slot);
+    }
     if (flag6) {
         /* NPC.cs:62291 Goblin Army table. Other invasion types stay
          * fail-closed. */
@@ -1566,10 +1704,69 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             new_npc = slot;
             goto done;
         }
-        if (sim->world.invasion_type == 2)
-            return UNIMP(sim, 62306, "frost legion spawn table");
-        if (sim->world.invasion_type == 3)
-            return UNIMP(sim, 62314, "pirate spawn table");
+        if (sim->world.invasion_type == 2) {
+            /* Frost Legion. NPC.cs 62306-62313. */
+            int32_t ft;
+
+            if (tr_rng_next_max(&sim->main_rand, 7, 62307u) == 0)
+                ft = 145;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 62309u) == 0)
+                ft = 143;
+            else
+                ft = 144;
+            rc = spawn_new(sim, num, num2, ft, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
+        if (sim->world.invasion_type == 3) {
+            /* Pirates. NPC.cs 62314-62329. The Flying Dutchman spawns ten
+             * tiles up when the first half is beaten and the sky is clear. */
+            int32_t pt = -1;
+
+            if (sim->world.invasion_size < sim->world.invasion_size_start / 2
+                && tr_rng_next_max(&sim->main_rand, 20, 62315u) == 0
+                && !any_npcs(sim, 491)) {
+                tr_collision_query_t pcq;
+                int solid = 0;
+
+                tr_collision_query_init(&pcq, &sim->ck->world);
+                pcq.max_tiles_x = sim->world.max_tiles_x;
+                pcq.max_tiles_y = sim->world.max_tiles_y;
+                pcq.tile_solid = sim->world.tile_solid;
+                pcq.tile_solid_len = 699;
+                pcq.tile_solid_top = sim->world.tile_solid_top;
+                pcq.tile_solid_top_len = 699;
+                if (tr_collision_solid_tiles(&pcq, num - 20, num + 20, num2 - 40,
+                                             num2 - 10, &solid) != 0)
+                    return UNIMP(sim, 62315, "pirate ship SolidTiles");
+                if (!solid) {
+                    rc = spawn_new(sim, num, num2 - 10, 491, 0, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    new_npc = slot;
+                    goto done;
+                }
+            }
+            if (tr_rng_next_max(&sim->main_rand, 30, 62317u) == 0 && !any_npcs(sim, 216))
+                pt = 216;
+            else if (tr_rng_next_max(&sim->main_rand, 11, 62319u) == 0)
+                pt = 215;
+            else if (tr_rng_next_max(&sim->main_rand, 9, 62321u) == 0)
+                pt = 252;
+            else if (tr_rng_next_max(&sim->main_rand, 7, 62323u) == 0)
+                pt = 214;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 62325u) == 0)
+                pt = 213;
+            else
+                pt = 212;
+            rc = spawn_new(sim, num, num2, pt, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
         if (sim->world.invasion_type == 4)
             return UNIMP(sim, 62330, "martian spawn table");
         goto done;
@@ -1692,6 +1889,190 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return TR_TICK_OK; /* C# `break` out of the player loop, NPC.cs 62891 */
         goto done;
     }
+    if (zone_bit(p->zone1, 0)) {
+        /* ZoneDungeon spawn table. NPC.cs 63095-63191. num92 picks the
+         * brick colour from the dungeon wall here or above (blue 94/96/98,
+         * green 95/97/99), unless a luck roll draws it at random. */
+        int32_t num92 = 0;
+        int flag14 = sim->world.npc_downed_plant_boss && sim->world.hard_mode; /* NPC.cs 61425 */
+        uint16_t wall = w ? tile_wall_at(w, num, num2) : 0;
+        uint16_t wall2 = w ? tile_wall_at(w, num, num2 - 1) : 0;
+        int flag34;
+
+        if (wall == 94 || wall == 96 || wall == 98 || wall2 == 94 || wall2 == 96 || wall2 == 98)
+            num92 = 1;
+        if (wall == 95 || wall == 97 || wall == 99 || wall2 == 95 || wall2 == 97 || wall2 == 99)
+            num92 = 2;
+        rl = roll_luck(sim, p, 7, 63105u);
+        if (rl < 0)
+            return UNIMP(sim, 63105, "RollLuck range<=0");
+        if (rl == 0)
+            num92 = tr_rng_next_max(&sim->main_rand, 3, 63106u);
+        flag34 = !sim->world.npc_downed_boss3;
+        if (sim->world.drunk_world
+            && p->position.y / 16.0f < (float)(sim->world.dungeon_y + 40))
+            flag34 = 0;
+        slot = 200;
+        if (flag34) {
+            rc = spawn_new(sim, num, num2, 68, 0, &slot);
+            new_npc = slot;
+        } else if (sim->world.npc_downed_boss3 && !sim->world.npc_saved_mech
+                   && tr_rng_next_max(&sim->main_rand, 5, 63115u) == 0 && !flag7
+                   && !any_npcs(sim, 123)
+                   && (double)num2 > (sim->world.world_surface * 4.0 + sim->world.rock_layer) / 5.0) {
+            /* NPC.cs 63116: the result is not kept in newNPC. */
+            rc = spawn_new(sim, num, num2, 123, 0, &slot);
+        } else if (flag14 && tr_rng_next_max(&sim->main_rand, 30, 63118u) == 0) {
+            rc = spawn_new(sim, num, num2, 287, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && num92 == 0 && tr_rng_next_max(&sim->main_rand, 15, 63121u) == 0) {
+            rc = spawn_new(sim, num, num2, 293, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && num92 == 1 && tr_rng_next_max(&sim->main_rand, 15, 63124u) == 0) {
+            rc = spawn_new(sim, num, num2, 291, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && num92 == 2 && tr_rng_next_max(&sim->main_rand, 15, 63127u) == 0) {
+            rc = spawn_new(sim, num, num2, 292, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && !any_npcs(sim, 290) && num92 == 0
+                   && tr_rng_next_max(&sim->main_rand, 35, 63130u) == 0) {
+            rc = spawn_new(sim, num, num2, 290, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && (num92 == 1 || num92 == 2)
+                   && tr_rng_next_max(&sim->main_rand, 30, 63133u) == 0) {
+            rc = spawn_new(sim, num, num2, 289, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && tr_rng_next_max(&sim->main_rand, 20, 63136u) == 0) {
+            int32_t num93 = 281;
+            if (num92 == 0)
+                num93 += 2;
+            if (num92 == 2)
+                num93 += 4;
+            num93 += tr_rng_next_max(&sim->main_rand, 2, 63144u);
+            rc = TR_TICK_OK;
+            if (!any_npcs(sim, num93)) {
+                rc = spawn_new(sim, num, num2, num93, 0, &slot);
+                new_npc = slot;
+            }
+        } else if (flag14 && tr_rng_next_max(&sim->main_rand, 3, 63148u) != 0) {
+            int32_t num94 = 269;
+            if (num92 == 0)
+                num94 += 4;
+            if (num92 == 2)
+                num94 += 8;
+            rc = spawn_new(sim, num, num2, num94 + tr_rng_next_max(&sim->main_rand, 4, 63156u), 0,
+                           &slot);
+            new_npc = slot;
+        } else {
+            rl = roll_luck(sim, p, 35, 63158u);
+            if (rl < 0)
+                return UNIMP(sim, 63158, "RollLuck range<=0");
+            if (rl == 0) {
+                rc = spawn_new(sim, num, num2, 71, 0, &slot);
+                new_npc = slot;
+            } else if (num92 == 1 && tr_rng_next_max(&sim->main_rand, 3, 63161u) == 0
+                       && !near_spike_ball(sim, num, num2)) {
+                rc = spawn_new(sim, num, num2, 70, 0, &slot);
+                new_npc = slot;
+            } else if (num92 == 2 && tr_rng_next_max(&sim->main_rand, 5, 63164u) == 0) {
+                rc = spawn_new(sim, num, num2, 72, 0, &slot);
+                new_npc = slot;
+            } else if (num92 == 0 && tr_rng_next_max(&sim->main_rand, 7, 63167u) == 0) {
+                rc = spawn_new(sim, num, num2, 34, 0, &slot);
+                new_npc = slot;
+            } else if (tr_rng_next_max(&sim->main_rand, 7, 63170u) == 0) {
+                rc = spawn_new(sim, num, num2, 32, 0, &slot);
+                new_npc = slot;
+            } else {
+                switch (tr_rng_next_max(&sim->main_rand, 5, 63174u)) {
+                case 0:
+                    rc = spawn_new(sim, num, num2, 294, 0, &slot);
+                    break;
+                case 1:
+                    rc = spawn_new(sim, num, num2, 295, 0, &slot);
+                    break;
+                case 2:
+                    rc = spawn_new(sim, num, num2, 296, 0, &slot);
+                    break;
+                default:
+                    rc = spawn_new(sim, num, num2, 31, 0, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    /* NPC.cs 63186-63189: Angry Bones variants. */
+                    if (tr_rng_next_max(&sim->main_rand, 4, 63186u) == 0)
+                        rc = apply_variant(sim, slot, -14);
+                    else if (tr_rng_next_max(&sim->main_rand, 5, 63188u) == 0)
+                        rc = apply_variant(sim, slot, -13);
+                    break;
+                }
+                new_npc = slot;
+            }
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
+    if (zone_bit(p->zone1, 3)) {
+        /* ZoneMeteor. NPC.cs 63194-63196. */
+        rc = spawn_new(sim, num, num2, 23, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
+    if (sim->world.dd2_event_ongoing && zone_bit(p->zone4, 0))
+        return UNIMP(sim, 63197, "DD2Event.SpawnNPC");
+    if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
+        && !sim->world.day_time && sim->world.snow_moon)
+        return UNIMP(sim, 63200, "Frost Moon spawn table");
+    if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
+        && !sim->world.day_time && sim->world.pumpkin_moon)
+        return UNIMP(sim, 63290, "Pumpkin Moon spawn table");
+    if (((double)num2 <= sim->world.world_surface
+         || (sim->world.remix_world && (double)num2 > sim->world.rock_layer))
+        && sim->world.day_time && sim->world.eclipse) {
+        /* Solar Eclipse. NPC.cs 63377-63383: one conditional chain on
+         * line 63382; each Main.rand.Next is drawn only when the terms
+         * before it in its arm hold. */
+        int plant = sim->world.npc_downed_plant_boss;
+        int flag35 = sim->world.npc_downed_mech_boss1 && sim->world.npc_downed_mech_boss2
+                     && sim->world.npc_downed_mech_boss3;
+        int32_t type;
+        enum { S = 63382 };
+        if (plant && tr_rng_next_max(&sim->main_rand, 80, S) == 0 && !any_npcs(sim, 477))
+            type = 477;
+        else if (tr_rng_next_max(&sim->main_rand, 50, S) == 0 && !any_npcs(sim, 251))
+            type = 251;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 5, S) == 0 && !any_npcs(sim, 466))
+            type = 466;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 20, S) == 0 && !any_npcs(sim, 463))
+            type = 463;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 20, S) == 0 && count_npcs(sim, 467) < 2)
+            type = 467;
+        else if (tr_rng_next_max(&sim->main_rand, 15, S) == 0)
+            type = 159;
+        else if (flag35 && tr_rng_next_max(&sim->main_rand, 13, S) == 0)
+            type = 253;
+        else if (tr_rng_next_max(&sim->main_rand, 8, S) == 0)
+            type = 469;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 7, S) == 0)
+            type = 468;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 5, S) == 0)
+            type = 460;
+        else if (tr_rng_next_max(&sim->main_rand, 4, S) == 0)
+            type = 162;
+        else if (tr_rng_next_max(&sim->main_rand, 3, S) == 0)
+            type = 461;
+        else if (tr_rng_next_max(&sim->main_rand, 2, S) != 0)
+            type = 166;
+        else
+            type = 462;
+        rc = spawn_new(sim, num, num2, type, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
     /* Underground fairy NPC.cs:63384; SpawnNPC_CheckToSpawnUndergroundFairy
      * NPC.cs 64575-64597. fairyLog false skips with no RNG. */
     if (sim->world.npc_fairy_log) {
@@ -1780,20 +2161,57 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             goto done;
         }
     }
-    if (sim->world.hard_mode) {
-        /* Hardmode arms (critters lane, after the Wall of Flesh): only the
-         * underworld path is ported; NPC.cs 63400-64333. */
-        if (num3 == 70)
-            return UNIMP(sim, 63400, "hardMode mushroom arms");
-        if (num2 <= sim->world.max_tiles_y - 190)
-            return UNIMP(sim, 63400, "hardMode spawn table above the underworld");
-        if (num49 == 60 || num49 == 53 || num49 == 112 || num49 == 234 || num49 == 116
-            || num49 == 117 || num49 == 109 || num49 == 164)
-            return UNIMP(sim, 63574, "hardMode tile-type arms");
+    /* Mushroom arms. NPC.cs 63400-63448 (critters lane). */
+    if (num3 == 70) {
+        const int hm = sim->world.hard_mode;
+        int32_t mt = -1;
+        int bulb = 0;
+        if (hm && flag7) {
+            mt = 256;
+        } else if ((double)num2 <= sim->world.world_surface
+                   && tr_rng_next_max(&sim->main_rand, 3, 63403u) != 0) {
+            if ((!hm && tr_rng_next_max(&sim->main_rand, 6, 63404u) == 0)
+                || tr_rng_next_max(&sim->main_rand, 12, 63404u) == 0)
+                mt = 360;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 63407u) != 0)
+                mt = tr_rng_next_max(&sim->main_rand, 2, 63408u) != 0 ? 255 : 254;
+            else if (tr_rng_next_max(&sim->main_rand, 4, 63410u) != 0)
+                mt = tr_rng_next_max(&sim->main_rand, 2, 63411u) != 0 ? 258 : 257;
+            else if (hm && tr_rng_next_max(&sim->main_rand, 3, 63413u) != 0)
+                mt = 260, bulb = 1;
+            else
+                mt = 259, bulb = 1;
+        } else if (hm && (double)num2 >= sim->world.world_surface
+                   && tr_rng_next_max(&sim->main_rand, 3, 63426u) != 0
+                   && (!sim->world.remix_world || sim->world.get_good_world
+                       || num2 < sim->world.max_tiles_y - 360)) {
+            rl = roll_luck(sim, p, 5, 63427u);
+            if (rl < 0)
+                return UNIMP(sim, 63427, "RollLuck luck!=0");
+            if (rl == 0)
+                mt = 374;
+            else if (tr_rng_next_max(&sim->main_rand, 8, 63430u) == 0)
+                mt = 360;
+            else if (tr_rng_next_max(&sim->main_rand, 4, 63433u) != 0)
+                mt = tr_rng_next_max(&sim->main_rand, 2, 63434u) != 0 ? 258 : 257;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 63436u) != 0)
+                mt = 260, bulb = 1;
+            else
+                mt = 259, bulb = 1;
+        }
+        if (mt >= 0) {
+            rc = spawn_new(sim, num, num2, mt, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            if (bulb && slot >= 0 && slot < 200) {
+                sim->npcs[slot].ai[0] = (float)num;
+                sim->npcs[slot].ai[1] = (float)num2;
+                sim->npcs[slot].net_update = 1;
+            }
+            goto done;
+        }
     }
-    if (num3 == 70 && (double)num2 <= sim->world.world_surface
-        && tr_rng_next_max(&sim->main_rand, 3, 63403u) != 0)
-        return UNIMP(sim, 63403, "surface mushroom");
     /* NPC.cs 63449-63450: corruption Devourer (hardMode failed closed
      * above). maxValue 65 (61634); the remix arm (25) is not ported. */
     if (zone_bit(p->zone1, 1)) {
@@ -1801,7 +2219,11 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return UNIMP(sim, 61635, "remix corrupt maxValue");
         /* The roll comes before the !flag5 test. */
         if (tr_rng_next_max(&sim->main_rand, 65, 63449u) == 0 && !flag5) {
-            rc = spawn_new(sim, num, num2, 7, 1, &slot);
+            /* Hardmode: World Feeder 3 times in 4. NPC.cs 63450. */
+            rc = spawn_new(sim, num, num2,
+                           (!sim->world.hard_mode
+                            || tr_rng_next_max(&sim->main_rand, 4, 63450u) == 0) ? 7 : 98,
+                           1, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
             new_npc = slot;
@@ -1844,6 +2266,16 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         && tr_rng_next_max(&sim->main_rand, 20, 63458u) == 0) {
         /* NPC.cs 63458-63460. */
         rc = spawn_new(sim, num, num2, 85, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
+    if (sim->world.hard_mode && (double)num2 <= sim->world.world_surface && !sim->world.day_time
+        && (tr_rng_next_max(&sim->main_rand, 20, 63461u) == 0
+            || (tr_rng_next_max(&sim->main_rand, 5, 63461u) == 0 && sim->world.moon_phase == 4))) {
+        /* Wraith. NPC.cs 63461-63463 (critters lane). */
+        rc = spawn_new(sim, num, num2, 82, 0, &slot);
         if (rc != TR_TICK_OK)
             return rc;
         new_npc = slot;
@@ -1900,7 +2332,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     }
     {
         int matched = 0;
-        rc = biome_mid_chain(sim, p, num, num2, num49, num50, flag20, flag5, &matched, &new_npc);
+        rc = biome_mid_chain(sim, p, num, num2, num49, num50, flag20, flag5, flag7, flag17, flag21, flag24, &matched, &new_npc);
         if (rc != TR_TICK_OK)
             return rc;
         if (matched)
@@ -1909,10 +2341,38 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
 
     if (flag20) {
         if (zone_bit(p->zone4, 6) && !flag7 && (num3 == 2 || num3 == 477)
-            && tr_rng_next_max(&sim->main_rand, 10, 63847u) == 0)
-            return UNIMP(sim, 63847, "graveyard maggot");
-        if (sim->world.hard_mode)
-            return UNIMP(sim, 63853, "hardMode surface extras");
+            && tr_rng_next_max(&sim->main_rand, 10, 63847u) == 0) {
+            /* Graveyard Maggot or Rat. NPC.cs 63847-63852 (critters lane).
+             * NewNPC's result is not stored, so newNPC stays 200. */
+            rc = spawn_new(sim, num, num2,
+                           tr_rng_next_max(&sim->main_rand, 2, 63848u) == 0 ? 606 : 610, 0,
+                           &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            goto done;
+        }
+        if (sim->world.hard_mode) {
+            /* NPC.cs 63853-63861 (critters lane). flag24 = cloudAlpha > 0. */
+            int f24 = sim->world.cloud_alpha > 0.0f;
+            if (zone_bit(p->zone1, 5) && f24 && !any_npcs(sim, 243)) {
+                rl = roll_luck(sim, p, 20, 63853u);
+                if (rl < 0) return UNIMP(sim, 63853, "RollLuck luck!=0");
+                if (rl == 0) {
+                    rc = spawn_new(sim, num, num2, 243, 0, &slot);
+                    if (rc != TR_TICK_OK) return rc;
+                    new_npc = slot;
+                    goto done;
+                }
+            } else if (!zone_bit(p->zone1, 5) && f24 && count_npcs(sim, 250) < 2
+                       && tr_rng_next_max(&sim->main_rand, 10, 63856u) == 0) {
+                rc = spawn_new(sim, num, num2, 250, 0, &slot);
+                if (rc != TR_TICK_OK) return rc;
+                new_npc = slot;
+                goto done;
+            }
+            if (sim->world.npc_downed_golem_boss)
+                return UNIMP(sim, 63859, "Martian probe arm");
+        }
         if (!zone_bit(p->zone4, 6) && sim->world.day_time) {
             rc = spawn_day_surface(sim, p, num, num2, num3, num49, num50, k,
                                    flag7, flag15, flag19, flag20, too_windy,
@@ -2150,7 +2610,9 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
             && (double)p->position.y < sim->world.world_surface * 16.0)
             return UNIMP(sim, 61513, "pumpkin/snow moon spawnRate");
     } else if (sim->world.day_time && sim->world.eclipse) {
-        return UNIMP(sim, 61518, "eclipse spawnRate");
+        /* NPC.cs 61518-61521. */
+        spawn_rate = mul_f64(spawn_rate, 0.2);
+        max_spawns = mul_f32(max_spawns, 1.9f);
     }
 
     if (zone_bit(p->zone1, 5)

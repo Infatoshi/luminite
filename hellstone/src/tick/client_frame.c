@@ -1674,6 +1674,9 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         return TR_TICK_OK;
     p = &sim->players[g->my_player];
     /* The draw of the previous frame (Main.DoDraw), in its order. */
+    /* Strip 0091: the mouse-interface handoff, Main.cs:53436-53439. */
+    p->last_mouse_interface = p->mouse_interface;
+    p->mouse_interface = 0;
     /* Strip 0087: the map timer, Main.cs:53442-53446. */
     if (g->map_time > 0)
         g->map_time--;
@@ -1734,6 +1737,8 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     rc = tr_client_light_tiles(sim);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Strip 0091: Main.cs:53886. */
+    g->has_interactible_object_that_is_not_a_tile = 0;
     /* Strip 0090: the soul/heart glow pulse, Main.cs:53903-53914. */
     if (!g->game_paused) {
         g->ess_scale += (float)g->ess_dir * 0.01f;
@@ -1792,9 +1797,25 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     g->max_dust_to_draw = 6000;
     /* Strip 0089: Main.cs:14751-14753. */
     animate_colors(sim);
+    /* Strip 0091: DoUpdate_AnimateVisualPlayerAura, Main.cs:16638-16652. */
+    if (g->g_fade_dir == 1) {
+        g->g_fader += 0.1f;
+        g->g_fade = (uint8_t)(int32_t)g->g_fader;
+        if (g->g_fade > 150)
+            g->g_fade_dir = 0;
+    } else {
+        g->g_fader -= 0.1f;
+        g->g_fade = (uint8_t)(int32_t)g->g_fader;
+        if (g->g_fade < 100)
+            g->g_fade_dir = 1;
+    }
     /* Main.cs:14756-14758 on the animation stream. */
     animate_walls(g);
     animate_tiles(g, &sim->client.anim);
+    /* Strip 0091: the visual-effects clock, Main.cs:14769-14770. */
+    g->time_for_visual_effects += 1.0;
+    if (g->time_for_visual_effects >= 216000.0)
+        g->time_for_visual_effects = 0.0;
     rc = tr_client_frame_world_steps(sim);
     if (rc != TR_TICK_OK)
         return rc;

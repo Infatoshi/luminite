@@ -1196,6 +1196,28 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         set_event_flag_cleared(sim, &sim->world.npc_downed_slime_king, 11);
         break;
+    case 125:
+    case 126:
+        /* The Twins. NPC.cs 60597-60602 (critters lane). */
+        if (npc->boss) {
+            set_event_flag_cleared(sim, &sim->world.npc_downed_mech_boss2, 17);
+            sim->world.npc_downed_mech_boss_any = 1;
+        }
+        break;
+    case 127:
+        /* Skeletron Prime. NPC.cs 60634-60639 (critters lane). */
+        if (npc->boss) {
+            set_event_flag_cleared(sim, &sim->world.npc_downed_mech_boss3, 18);
+            sim->world.npc_downed_mech_boss_any = 1;
+        }
+        break;
+    case 134:
+        /* The Destroyer. NPC.cs 60640-60645 (critters lane). */
+        if (npc->boss) {
+            set_event_flag_cleared(sim, &sim->world.npc_downed_mech_boss1, 16);
+            sim->world.npc_downed_mech_boss_any = 1;
+        }
+        break;
     case 222:
         set_event_flag_cleared(sim, &sim->world.npc_downed_queen_bee, 8);
         break;
@@ -1228,16 +1250,30 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         break;
+    case 216: {
+        /* Pirate Captain leaves the Pirate's Curse. NPC.SpawnBoss
+         * NPC.cs 65168-65200 (no chat text for 662). */
+        int32_t bs = 200;
+
+        rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x),
+                        tr_f32_to_i32(npc->position.y), 662, 1, 0.0f, 0.0f, 0.0f,
+                        0.0f, 255, &bs);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (bs >= 0 && bs < 200 && bs < sim->npc_count) {
+            sim->npcs[bs].target = npc->target;
+            sim->npcs[bs].time_left *= 20;
+        }
+        break;
+    }
     default:
         /* Unreached switch arms stay fail-closed. Types with no case
          * (Blue Slime 1) fall through. */
-        if (npc->type == 216 || npc->type == 327
+        if (npc->type == 327
             || npc->type == 344 || npc->type == 346
             || npc->type == 245 || npc->type == 370
             || npc->type == 657 || npc->type == 109 || npc->type == 439
-            || npc->type == 398 || npc->type == 125 || npc->type == 126
-            || npc->type == 262 || npc->type == 127 || npc->type == 134
-            || npc->type == 661)
+            || npc->type == 398 || npc->type == 262 || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
                                     (int)npc->type);

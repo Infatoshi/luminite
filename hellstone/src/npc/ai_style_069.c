@@ -9,6 +9,7 @@
  * presentation under dedServ. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
@@ -165,17 +166,6 @@ static void zero_old_pos(tr_tick_npc_t *npc)
     }
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -189,65 +179,17 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 36826");
-}
-
-static int write_charge_dust6000(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
+static int write_charge_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                             int32_t idx)
 {
     tr_ck_value_t *slot;
     tr_ck_value_t *f;
-    int rc;
 
-    /* Callers write Main.dust[6000] even when NewDust is culled. NPC.cs 36827-36829. */
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
+    /* NPC.cs 36827-36830 on the returned dust (6000 when culled). */
+    slot = tr_npc_dust_obj(sim, idx);
     if (!slot)
         return TR_TICK_OK;
     f = ck_obj_field(slot, "noGravity");
@@ -302,10 +244,15 @@ static int charge_dust_rng(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
         mag = tr_rng_next_range(&sim->main_rand, 3, 8, site);
         t2x *= (float)mag;
         t2y *= (float)mag;
-        rc = dust_new_culled(sim, v4x + t2x, v4y + t2y);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = write_charge_dust6000(sim, npc);
+        {
+            int32_t idx = 6000;
+
+            rc = tr_npc_dust_new(sim, v4x + t2x, v4y + t2y, 0, 0, 172, t2x * 2.0f,
+                                 t2y * 2.0f, 100, 0, 0, 0, 0, 1.4f, &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = write_charge_dust(sim, npc, idx);
+        }
         if (rc != TR_TICK_OK)
             return rc;
     }

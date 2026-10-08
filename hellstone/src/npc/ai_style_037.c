@@ -8,7 +8,9 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/world.h"
@@ -130,62 +132,6 @@ static int tile_solid_top(const tr_tick_sim_t *sim, int32_t type)
     return sim->world.tile_solid_top[type] != 0;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static int dust_dummy_nogravity_nolight(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-
-    /* Culled Dust.NewDust returns 6000; callers still write noGravity/noLight.
-     * NPC.cs 37351-37353. Dust.cs 164. */
-    if (!sim || !sim->ck)
-        return TR_TICK_OK;
-    sec = &sim->ck->bin_section[3];
-    arr = ck_named(sec, "Main.dust");
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001 || !arr->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for culled NewDust Dust.cs 165");
-    slot = &arr->u.seq.items[6000];
-    if (slot->kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    v = ck_obj_field(slot, "noGravity");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    v->b = 1;
-    v = ck_obj_field(slot, "noLight");
-    if (!v || v->kind != TR_CK_KIND_BOOL)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noLight");
-    v->b = 1;
-    return TR_TICK_OK;
-}
-
 static int style37_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     tr_collision_query_t cq;
@@ -298,7 +244,26 @@ static int body_laser(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num9 *= num10;
     num8 += (float)tr_rng_next_range(&sim->main_rand, -20, 21, 37412u) * 0.05f;
     num9 += (float)tr_rng_next_range(&sim->main_rand, -20, 21, 37413u) * 0.05f;
-    return fail_line(sim, 37418);
+    {
+        /* NPC.cs 37414-37420 (critters lane). GetAttackDamage_ForProjectiles
+         * (22, 18); classic amount 0. */
+        int32_t dmg = (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            ? tr_f32_to_i32(22.0f + (18.0f - 22.0f) * 1.0f) : 22;
+        float vx = npc->position.x + (float)npc->width * 0.5f + num8 * 5.0f;
+        float vy = npc->position.y + (float)(npc->height / 2) + num9 * 5.0f;
+        int32_t slot = -1;
+        rc = tr_projectile_new(sim, vx, vy, num8, num9, 100, dmg, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+            sim->projectiles[slot].time_left = 300;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -362,16 +327,20 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                             && npc_at(sim, tr_f32_to_i32(npc->ai[1]))
                             && npc_at(sim, tr_f32_to_i32(npc->ai[1]))->alpha < 128)) {
             if (npc->alpha != 0) {
-                rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                                 npc->width, npc->height, 128, "NPC.cs 37351");
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_dummy_nogravity_nolight(sim);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_dummy_nogravity_nolight(sim);
-                if (rc != TR_TICK_OK)
-                    return rc;
+                /* NPC.cs 37350-37354 (critters lane: real Dust.NewDust). */
+                int k;
+                for (k = 0; k < 2; k++) {
+                    int32_t ds = 6000;
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                         npc->height, 182, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f,
+                                         &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
             }
             npc->alpha -= 42;
             if (npc->alpha < 0)
@@ -388,8 +357,17 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (!parent || parent->life <= 0)
                 flag = 1;
         }
-        if (flag)
-            return fail_line(sim, 37371);
+        if (flag) {
+            /* NPC.cs 37370-37374 (critters lane). A segment whose parent
+             * index is 0 (head in slot 0) takes this every tick. */
+            npc->life = 0;
+            rc = tr_npc_combat_hit_effect(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_check_dead(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     if (sim->world.net_mode != 1) {

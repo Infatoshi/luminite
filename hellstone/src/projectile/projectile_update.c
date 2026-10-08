@@ -34,6 +34,79 @@
 #define PL_ADD(r, g, b) do { rc = tr_light_add(sim, (int32_t)((pr->position.x + (float)(pr->width / 2)) / 16.0f), \
         (int32_t)((pr->position.y + (float)(pr->height / 2)) / 16.0f), (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
 #define PL_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
+/* Projectile.cs:12972-12977 (type 870): Utils.PlotTileArea (Utils.cs:1376)
+ * from the centre tile with DelegateMethods.SpreadLightOpen_StopForSolids
+ * (DelegateMethods.cs:587, radius 4.5), then the centre light. The flood keeps
+ * the C# list order, duplicates included (a point queued twice is plotted
+ * twice). */
+static int proj_spread_light(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr, float r, float g, float b)
+{
+    enum { CAP = 4096 };
+    static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
+    static uint8_t seen[64][64];
+    const tr_world_t *w = &sim->ck->world;
+    float cx = pr->position.x + (float)(pr->width / 2);
+    float cy = pr->position.y + (float)(pr->height / 2);
+    int32_t px = (int32_t)cx >> 4, py = (int32_t)cy >> 4;
+    int32_t ncur, nnxt = 0, k;
+    int rc;
+    memset(seen, 0, sizeof(seen));
+    if (px >= 0 && py >= 0 && px < sim->world.max_tiles_x && py < sim->world.max_tiles_y) {
+        nxt_x[0] = px;
+        nxt_y[0] = py;
+        nnxt = 1;
+    }
+    while (nnxt > 0) {
+        ncur = nnxt;
+        memcpy(cur_x, nxt_x, sizeof(int32_t) * (size_t)ncur);
+        memcpy(cur_y, nxt_y, sizeof(int32_t) * (size_t)ncur);
+        nnxt = 0;
+        for (k = 0; k < ncur; k++) {
+            int32_t x = cur_x[k], y = cur_y[k];
+            int32_t dx = x - px + 32, dy = y - py + 32;
+            int plotted = 0;
+            float ddx, ddy;
+            if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1 || y >= sim->world.max_tiles_y - 1)
+                continue;
+            if (dx < 0 || dy < 0 || dx >= 64 || dy >= 64)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "spread light outside its window");
+            seen[dx][dy] = 1;
+            /* SpreadLightOpen_StopForSolids: Vector2.Distance(v2_1, (x, y)) > 4.5. */
+            ddx = (float)px - (float)x;
+            ddy = (float)py - (float)y;
+            if (!(sqrtf(ddx * ddx + ddy * ddy) > 4.5f)) {
+                size_t id = tr_tile_id(w, x, y);
+                uint32_t bits = w->state[id].bits;
+                int32_t t = (int32_t)w->tile_type[id];
+                if ((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0
+                    || (t < 699 && sim->world.tile_solid_top[t]) || !(t < 699 && sim->world.tile_solid[t])) {
+                    rc = tr_light_add(sim, x, y, r, g, b);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    plotted = 1;
+                }
+            }
+            if (plotted) {
+                static const int32_t ox[4] = { -1, 1, 0, 0 }, oy[4] = { 0, 0, -1, 1 };
+                int q;
+                for (q = 0; q < 4; q++) {
+                    int32_t nx = x + ox[q], ny = y + oy[q];
+                    int32_t ex = nx - px + 32, ey = ny - py + 32;
+                    if (ex >= 0 && ey >= 0 && ex < 64 && ey < 64 && seen[ex][ey])
+                        continue;
+                    if (nnxt >= CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "spread light queue overflow");
+                    nxt_x[nnxt] = nx;
+                    nxt_y[nnxt] = ny;
+                    nnxt++;
+                }
+            }
+        }
+    }
+    /* Lighting.AddLight(base.Center, rgb). */
+    return tr_light_add_pos(sim, cx, cy, r, g, b);
+}
+#define PL_SPREAD(r, g, b) do { rc = proj_spread_light(sim, pr, (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
 #include "proj_light.inc"
 
 enum { TR_PROJ_MAX = 1000 };
@@ -2025,7 +2098,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
      * culled. Gore.NewGore runs at netMode 0. */
-    if (proj->type == 28 || proj->type == 30 || proj->type == 37) {
+    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102) {
         /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
          * dummy 6000 takes the writes off-screen). */
         static const float k_gd[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
@@ -2075,6 +2148,25 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     vel->u.vec2.y += k_gd[n][1];
                 }
             }
+        }
+        if (proj->type == 102) {
+            /* Prime's bomb blast. Projectile.cs 56792-56806 (critters lane):
+             * 128x128 around the centre, damage 40, Damage(), then back to
+             * the saved position at 22x22. */
+            tr_tick_vec2_t saved = proj->position;
+            proj->position.x += (float)(proj->width / 2);
+            proj->position.y += (float)(proj->height / 2);
+            proj->width = 128;
+            proj->height = 128;
+            proj->position.x -= (float)(proj->width / 2);
+            proj->position.y -= (float)(proj->height / 2);
+            proj->damage = 40;
+            rc = tr_projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->position = saved;
+            proj->width = 22;
+            proj->height = 22;
         }
         return TR_TICK_OK;
     }
@@ -2741,6 +2833,100 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 14) {
         /* Projectile.cs 55112-55114. Sound skipped under dedServ. */
         rc = tr_projectile_hit_tiles(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (proj->type == 240) {
+        /* Cannonball blast. Projectile.cs 54992-55036. */
+        int32_t k;
+        static const float gd[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
+                                        { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 4; k++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55010u);
+
+            rc = tr_npc_gore_new_muladd(sim, proj->position.x, proj->position.y, gt,
+                                        0.4f, gd[k][0], gd[k][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 96;
+        proj->height = 96;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (proj->type == 501) {
+        /* Dr. Man Fly's flask bursts. Projectile.cs 52576-52621: grow the
+         * hitbox by 20, dust, five gas gores, grow by 40 more, Damage. */
+        int32_t k;
+        int32_t num264 = 20;
+
+        proj->position.x -= (float)num264;
+        proj->position.y -= (float)num264;
+        proj->width += num264 * 2;
+        proj->height += num264 * 2;
+        num264 += 20;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 188, 0.0f, 0.0f, 100,
+                                 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 5; k++) {
+            float gx = proj->position.x
+                + (float)tr_rng_next_max(&sim->main_rand, proj->width, 52591u);
+            float gy = proj->position.y
+                + (float)tr_rng_next_max(&sim->main_rand, proj->height, 52591u);
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 435, 438, 52591u);
+            float dvx = k == 0 || k == 2 ? 1.0f : -1.0f;
+            float dvy = k == 0 || k == 1 ? 1.0f : -1.0f;
+
+            rc = tr_npc_gore_new_flask(sim, gx, gy, gt, dvx, dvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->position.x -= (float)num264;
+        proj->position.y -= (float)num264;
+        proj->width += num264 * 2;
+        proj->height += num264 * 2;
+        rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (proj->type == 518) {
@@ -3581,20 +3767,29 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 83 || proj->type == 257) {
+    } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 110
+               || proj->type == 180 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
-               || proj->type == 176) {
-        /* Projectile.cs 53660 (81) and 54745-54749 (82): ten culled dusts;
-         * types 174 and 176 have no Kill visual arm. Sound skipped under
-         * dedServ. */
-        if (proj->type != 174 && proj->type != 176
-            && dust_on_screen(sim, proj->position))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill type 82 dust Projectile.cs 54747");
+               || proj->type == 176 || proj->type == 498) {
+        /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
+         * critters lane); types 174 and 176 have no Kill visual arm. Sound
+         * is presentation. */
+        int k;
+        for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
+            int32_t ds = 6000;
+            if (proj->type == 81)
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            else
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
                && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
@@ -3652,8 +3847,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
-                   && proj->type != 38
-                   && proj->type != 83
+                   && proj->type != 38 && proj->type != 498 && proj->type != 501
+                   && proj->type != 240
+                   && proj->type != 83 && proj->type != 84 && proj->type != 100
+                   && proj->type != 110 && proj->type != 180
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
@@ -3803,6 +4000,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
+                   && proj->type != 38
                    && proj->type != 518) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -4370,6 +4568,13 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dodgeable = proj_is_damage_dodgable(proj);
         /* pvp unless 108/1002. Projectile.cs 11917-11921. */
         tr_player_hurt_set_pvp(proj->type != 108 && proj->type != 1002);
+        /* playerIndex. Projectile.cs 11915-11924. */
+        if (proj->type >= 0 && proj->type < TR_PROJ_SETS_COUNT
+            && tr_proj_sets_is_agravestone(proj->type))
+            tr_player_hurt_set_death_player((int32_t)proj->ai[0]);
+        else
+            tr_player_hurt_set_death_player(proj->type != 108 && proj->type != 1002
+                                            ? proj->owner : -1);
         rc = tr_player_hurt_from_projectile(sim, pl, proj, num,
                                             proj->direction, -1, dodgeable,
                                             &hurt);

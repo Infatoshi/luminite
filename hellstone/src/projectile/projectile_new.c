@@ -157,7 +157,7 @@ int tr_projectile_new_supported_type(int32_t type)
     /* AI_001 hostile shots: Goblin Archer arrow 81 and Greek Skeleton
      * javelin 508 (NPC.cs 45093-45137), flaming arrow 82, Spiked Ice Slime
      * spike 174 (NPC.cs 46011). */
-    if (type == 38 || type == 44 || type == 81 || type == 82 || type == 174 || type == 176
+    if (type == 38 || type == 44 || type == 110 || type == 180 || type == 240 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
         || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).
@@ -238,7 +238,11 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Deerclops ice spike 961 (AI_157). NPC.cs 32816 (critters lane). */
     /* Deerclops shadow hand 965 (AI_187). NPC.cs 32638 (critters lane). */
     /* Deerclops rubble 962 (AI_001). NPC.cs 32706 (critters lane). */
-    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962)
+    /* Ichor Sticker Golden Shower stream 288 (AI_012). NPC.cs 17043. */
+    if (type == 55 || type == 572 || type == 719 || type == 961 || type == 965 || type == 962 || type == 84
+        || type == 288
+        /* Spazmatism Eye Fire 101 (AI_023). NPC.cs 19143 (critters lane). */
+        || type == 101)
         return 1;
     /* Coin portal from SpawnThingsFromPot (WorldGen.cs 41140). */
     if (type == 518)

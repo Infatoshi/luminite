@@ -3,6 +3,7 @@
  * FindFrame: NPC.cs 55440-55447. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
@@ -168,18 +169,6 @@ static int style48_fire(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -194,60 +183,7 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_slot_6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
 
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t *out_index)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, and the
-     * screen rectangle return 6000 with no RNG. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2) {
-        *out_index = 6000;
-        return TR_TICK_OK;
-    }
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10) {
-        *out_index = 6000;
-        return TR_TICK_OK;
-    }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 22457");
-}
 
 static int dust_perfect_write(tr_ck_value_t *slot, float px, float py,
                               float vx, float vy)
@@ -316,18 +252,15 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     mag = 2.0f + rng_next_float(sim, 22457u);
     vx = (float)cos((double)ang) * mag;
     vy = (float)sin((double)ang) * mag;
-    rc = dust_new_culled(sim, px, py, &idx);
+    idx = 6000;
+    rc = tr_npc_dust_new(sim, px, py, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                         &idx);
     if (rc != TR_TICK_OK) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return rc;
     }
-    rc = dust_slot_6000(sim, &slot);
-    if (rc != TR_TICK_OK) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return rc;
-    }
+    slot = tr_npc_dust_obj(sim, idx);
     dust_perfect_write(slot, px, py, vx, vy);
     if (slot) {
         f = ck_obj_field(slot, "velocity");
@@ -343,18 +276,15 @@ static int style48_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     py = bottom_y + (rng_next_float(sim, 22461u) * -4.0f - 8.0f) * scale;
     vx = 0.0f;
     vy = 2.0f + rng_next_float(sim, 22461u);
-    rc = dust_new_culled(sim, px, py, &idx);
+    idx = 6000;
+    rc = tr_npc_dust_new(sim, px, py, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                         &idx);
     if (rc != TR_TICK_OK) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return rc;
     }
-    rc = dust_slot_6000(sim, &slot);
-    if (rc != TR_TICK_OK) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return rc;
-    }
+    slot = tr_npc_dust_obj(sim, idx);
     dust_perfect_write(slot, px, py, vx, vy);
     if (slot) {
         f = ck_obj_field(slot, "fadeIn");

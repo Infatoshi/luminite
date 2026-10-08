@@ -9,6 +9,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -28,12 +29,6 @@ int tr_npc_style36_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int fail_line(tr_tick_sim_t *sim, int32_t line)
-{
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_036 NPC.cs %d", line);
 }
 
 static tr_tick_npc_t *npc_at(tr_tick_sim_t *sim, int32_t i)
@@ -140,8 +135,16 @@ int tr_npc_ai_style_036(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 20137-20143. Parent-dead HitEffect stays fail-closed.
      * netMode 0 takes the HitEffect arm whenever the parent is gone. */
-    if (!parent->active || parent->ai_style != 32)
-        return fail_line(sim, 20140);
+    if (!parent->active || parent->ai_style != 32) {
+        /* NPC.cs 20137-20143 (critters lane). netMode != 2 always takes the
+         * death arm; the update carries on with the arm inactive. */
+        npc->ai[2] += 10.0f;
+        npc->life = -1;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+    }
 
     if (npc->ai[2] == 0.0f || npc->ai[2] == 3.0f) {
         float vector68_x;
@@ -151,13 +154,45 @@ int tr_npc_ai_style_036(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float num561;
 
         /* NPC.cs 20147-20148. Head despawn phase. */
-        if (parent->ai[1] == 3.0f)
-            return fail_line(sim, 20148);
+        if (parent->ai[1] == 3.0f) {
+            if (npc->time_left > 10)
+                npc->time_left = 10;
+            npc->despawn_encouraged = 1;
+        }
 
-        /* NPC.cs 20150-20185. Head spin / enrage hover. */
-        if (parent->ai[1] != 0.0f)
-            return fail_line(sim, 20150);
-
+        if (parent->ai[1] != 0.0f) {
+            /* Head spin / rage. NPC.cs 20150-20185 (critters lane). */
+            npc->local_ai[0] += 3.0f;
+            if (npc->position.y > parent->position.y - 100.0f) {
+                if (npc->velocity.y > 0.0f)
+                    npc->velocity.y *= 0.96f;
+                npc->velocity.y -= 0.07f;
+                if (npc->velocity.y > 6.0f)
+                    npc->velocity.y = 6.0f;
+            } else if (npc->position.y < parent->position.y - 100.0f) {
+                if (npc->velocity.y < 0.0f)
+                    npc->velocity.y *= 0.96f;
+                npc->velocity.y += 0.07f;
+                if (npc->velocity.y < -6.0f)
+                    npc->velocity.y = -6.0f;
+            }
+            if (npc->position.x + (float)(npc->width / 2)
+                > parent->position.x + (float)(parent->width / 2) - 120.0f * npc->ai[0]) {
+                if (npc->velocity.x > 0.0f)
+                    npc->velocity.x *= 0.96f;
+                npc->velocity.x -= 0.1f;
+                if (npc->velocity.x > 8.0f)
+                    npc->velocity.x = 8.0f;
+            }
+            if (npc->position.x + (float)(npc->width / 2)
+                < parent->position.x + (float)(parent->width / 2) - 120.0f * npc->ai[0]) {
+                if (npc->velocity.x < 0.0f)
+                    npc->velocity.x *= 0.96f;
+                npc->velocity.x += 0.1f;
+                if (npc->velocity.x < -8.0f)
+                    npc->velocity.x = -8.0f;
+            }
+        } else {
         /* NPC.cs 20187-20228. Hover beside the idle head. */
         npc->ai[3] += 1.0f;
         if (npc->ai[3] >= 800.0f) {
@@ -198,6 +233,7 @@ int tr_npc_ai_style_036(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.x += 0.14f;
             if (npc->velocity.x < -8.0f)
                 npc->velocity.x = -8.0f;
+        }
         }
 
         /* NPC.cs 20231-20236. */

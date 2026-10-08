@@ -130,6 +130,7 @@ static const char *const k_generic[TR_DEATH_GENERIC_N] = {
 };
 
 #include "npc_names.inc"
+#include "proj_names.inc"
 
 static const char *npc_type_name(int32_t net_id)
 {
@@ -920,7 +921,40 @@ static int kill_me(tr_tick_sim_t *sim, int32_t slot, int hit_direction)
      * DeathText.Burned_(Next(4)+1) Lang.cs:1005. */
     generic_i = tr_rng_next_max(&sim->main_rand, TR_DEATH_GENERIC_N, 377u);
     name = sim_str(sim, p->name, &name_len);
-    if (sim->death_npc_plus1 > 0) {
+    if (sim->death_proj_plus1 > 0) {
+        /* ByProjectile: DeathSource.Player "{0} by {1}'s {2}." when the
+         * player index is valid, else DeathSource.Projectile "{0} by {1}."
+         * Lang.cs:968-976 (critters lane). */
+        int32_t pt = sim->death_proj_plus1 - 1;
+        int32_t pi = sim->death_proj_player_plus1 - 1;
+        const char *pname = pt >= 0 && pt < TR_PROJ_NAME_COUNT ? k_proj_name[pt] : "";
+        const char *g = k_generic[generic_i];
+        const char *w1 = strstr(g, "{1}");
+        int32_t wl = 0;
+        const char *wname = sim_str(sim, sim->world.world_name, &wl);
+        char tail[160];
+        sim->death_proj_plus1 = 0;
+        sim->death_proj_player_plus1 = 0;
+        sim->death_npc_plus1 = 0;
+        sim->death_other_reason_plus1 = 0;
+        if (pi >= 0 && pi < 255) {
+            int32_t ol = 0;
+            const char *oname;
+            if (pi >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "KillMe ByProjectile player");
+            oname = sim_str(sim, sim->players[pi].name, &ol);
+            snprintf(tail, sizeof(tail), " by %.*s's %s.", (int)ol, oname, pname);
+        } else {
+            snprintf(tail, sizeof(tail), " by %s.", pname);
+        }
+        if (w1)
+            death_n = snprintf(death_line, sizeof(death_line), "%.*s%.*s%.*s%s%s",
+                               (int)name_len, name, (int)(w1 - g), g, (int)wl, wname,
+                               w1 + 3, tail);
+        else
+            death_n = snprintf(death_line, sizeof(death_line), "%.*s%s%s",
+                               (int)name_len, name, g, tail);
+    } else if (sim->death_npc_plus1 > 0) {
         /* DeathSource.NPC "{0} by {1}." Lang.cs:973. */
         int32_t ni = sim->death_npc_plus1 - 1;
         const char *npc_name;
@@ -1126,13 +1160,9 @@ static int spawn_revive(tr_tick_sim_t *sim, int32_t slot)
             }
         }
     }
-    /* UpdateGraveyard(now: true) Player.cs:31168 / 13917. GraveyardTileCount
-     * is schema-skipped and restores at 0, so lerpValue is 0. */
-    p->grave_immediate_time = 30;
-    if (p->grave_immediate_time > 0) {
-        p->grave_immediate_time--;
-        sim->world.graveyard_visual_intensity = 0.0f;
-    }
+    /* UpdateGraveyard(now: true) Player.cs:31168 / 13917, with the last
+     * exported SceneMetrics.GraveyardTileCount (src/player/biomes.c). */
+    tr_player_update_graveyard_now(sim, p);
     if (p->who_am_i == sim->world.my_player && p->difficulty == 3) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Spawn AutoFinchStaff Player.cs:31169");
@@ -1192,6 +1222,7 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     p->headcovered = 0;
     p->vortex_debuff = 0;
     p->wind_pushed = 0;
+    sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0; /* equippedWings Player.cs:14564 */
     p->set_forbidden = 0;
     p->set_monk_t3 = 0;
     p->set_huntress_t3 = 0;
@@ -1285,8 +1316,13 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     }
     if (p->who_am_i == sim->world.my_player && !sim->world.drawing_player_chat
         && !sim->world.edit_sign && !sim->world.edit_chest && !sim->world.block_input) {
-        /* PlayerInput.Triggers.Current.CopyInto is a no-op when every
-         * trigger is false. TryOpeningInGameOptionsBasedOnInput: */
+        /* PlayerInput.Triggers.Current.CopyInto. The tape sets
+         * Triggers.MouseLeft = MouseLeft || Use (LuminiteTickTape.cs 581),
+         * which ApplyAction also put in controlUseItem: held, it leaves
+         * controlUseItem true; up, Main.blockMouse = false (TriggersSet.cs
+         * 619-625, critters lane). TryOpeningInGameOptionsBasedOnInput: */
+        if (!p->control_use_item)
+            sim->world.block_mouse = 0;
         if (p->control_inv) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED UpdateDead controlInv Player.cs:14685");

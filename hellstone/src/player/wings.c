@@ -12,6 +12,8 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
 
 #include <string.h>
 
@@ -371,18 +373,136 @@ static int wing_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int wav_dust(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                    int32_t alpha, float scale, int32_t *slot)
+{
+    *slot = 6000;
+    return tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, slot);
+}
+
+static int wav_side(tr_tick_sim_t *sim, const tr_tick_player_t *p, float x, float y, int32_t w,
+                    int32_t h, int32_t type, float scale, float vdiv)
+{
+    /* noGravity, noLight, velocity /= 4, velocity -= player.velocity / vdiv. */
+    int32_t slot;
+    int rc = wav_dust(sim, x, y, w, h, type, 100, scale, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+    (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+    (void)tr_npc_dust_scale_velocity(sim, slot, 0.25f, 0.25f);
+    if (vdiv == 1.0f)
+        (void)tr_npc_dust_add_velocity(sim, slot, -p->velocity.x, -p->velocity.y);
+    else
+        (void)tr_npc_dust_add_velocity(sim, slot, -(p->velocity.x / vdiv), -(p->velocity.y / vdiv));
+    return TR_TICK_OK;
+}
+
 static int wing_air_visuals(tr_tick_sim_t *sim, const tr_tick_player_t *p)
 {
-    /* Player.WingAirVisuals Player.cs:24719. Dust draws Main.rand. Types
-     * 2 (Angel), 15 (Bee), 22 (Hoverboard) take no branch and return at
-     * wings != 31 (Player.cs:24870). */
-    if (p->wings == 10 || p->wings == 34 || p->wings == 9 || p->wings == 6
-        || p->wings == 5 || p->wings == 26 || p->wings == 37 || p->wings == 29
-        || p->wings == 31)
+    /* Player.WingAirVisuals Player.cs:24719-24880. Shader writes are
+     * presentation; type 55 never comes out of SelectRandom(31, 31, 31). */
+    int nle = p->wings_logic != p->wings;
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2) - 15.0f;
+    int32_t slot;
+    int rc;
+
+    if (p->wings == 10 && tr_rng_next_max(&sim->main_rand, 2, 24722u) == 0) {
+        rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 76, 50, 0.6f,
+                      &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
+        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+    }
+    if (p->wings == 34 && tr_rng_next_max(&sim->main_rand, 2, 24735u) == 0) {
+        rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 261, 50, 0.6f,
+                      &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
+        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+    }
+    if (p->wings == 9 && tr_rng_next_max(&sim->main_rand, 2, 24753u) == 0) {
+        rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 6, 200, 2.0f,
+                      &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+    }
+    if (p->wings == 6 && tr_rng_next_max(&sim->main_rand, 4, 24764u) == 0) {
+        rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 55, 200, 1.0f,
+                      &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+    }
+    if (p->wings == 5 && tr_rng_next_max(&sim->main_rand, 3, 24774u) == 0) {
+        rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -30 : 6), p->position.y, 18,
+                      p->height, 58, 255, 1.2f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+    }
+    if (p->wings == 26 || p->wings == 37) {
+        int is37 = p->wings == 37;
+        float y2;
+        if (is37)
+            (void)tr_rng_next_max(&sim->main_rand, 3, 24818u); /* SelectRandom */
+        rc = wav_side(sim, p, cx + (float)(p->direction == 1 ? -30 : 6), p->position.y,
+                      is37 ? 24 : 18, p->height, is37 ? 31 : 217, is37 ? 1.0f : 1.4f,
+                      is37 ? 2.0f : 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, is37 ? 3 : 2, 24800u) == 0) {
+            y2 = p->position.y;
+            if (p->grav_dir == -1.0f)
+                y2 += (float)(p->height / 2);
+            if (is37)
+                (void)tr_rng_next_max(&sim->main_rand, 3, 24838u);
+            rc = wav_side(sim, p, cx + (float)(p->direction == 1 ? 12 : -24), y2, is37 ? 16 : 12,
+                          p->height / 2, is37 ? 31 : 217, is37 ? 1.0f : 1.4f,
+                          is37 ? 2.0f : 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (p->wings == 29 && tr_rng_next_max(&sim->main_rand, 3, 24856u) == 0) {
+        rc = wav_dust(sim, cx + (float)(p->direction == 1 ? -40 : 4), cy, 30, 30, 6, 100, 2.4f,
+                      &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+        if (tr_rng_next_max(&sim->main_rand, 10, 24864u) == 0)
+            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 2.0f);
+    }
+    if (p->wings == 31)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED WingAirVisuals wings=%d Player.cs:24722",
-                                (int)p->wings);
+                                "UNIMPLEMENTED WingAirVisuals wings=31 Player.cs:24870");
     return TR_TICK_OK;
+}
+
+static int wings_always_animated(const tr_tick_player_t *p)
+{
+    /* Player.ShouldDrawWingsThatAreAlwaysAnimated; ShouldFloatInWater
+     * Player.cs:2700. */
+    int floats = p->can_float_in_water && !p->control_down
+        && (!p->mount.active || p->mount.type == 37);
+    if ((p->velocity.y != 0.0f || p->grappling[0] != -1) && (!p->wet || !floats))
+        return !p->mount.active;
+    return 0;
 }
 
 static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
@@ -403,6 +523,21 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
                                 "UNIMPLEMENTED WingFrame wings=%d Player.cs:24022",
                                 (int)p->wings);
 
+    if (p->wings == 34 && wings_always_animated(p)) {
+        /* Player.cs WingFrame wings 34. */
+        int32_t per;
+        if (wing_flap || p->jump > 0)
+            per = 4;
+        else if (p->velocity.y != 0.0f)
+            per = p->control_jump ? 9 : 6;
+        else
+            per = 4;
+        p->wing_frame_counter++;
+        if (p->wing_frame_counter >= per * 6)
+            p->wing_frame_counter = 0;
+        p->wing_frame = p->wing_frame_counter / per;
+        return TR_TICK_OK;
+    }
     if (p->wings == 22) {
         /* Player.cs:24091. Lighting.AddLight is presentation. */
         if (!p->control_jump) {

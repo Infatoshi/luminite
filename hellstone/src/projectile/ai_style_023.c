@@ -12,6 +12,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/numeric.h"
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -30,136 +31,42 @@ int tr_projectile_style23_supported_type(int32_t type)
     return 0;
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
-
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    /* Dust.NewDust Dust.cs 161-165. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *dummy_dust_obj(tr_tick_sim_t *sim)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (!sim || !sim->ck)
-        return NULL;
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
-        || arr->n < 6001)
-        return NULL;
-    return &arr->u.seq.items[6000];
-}
-
 static int spray_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                       int32_t num214, float num213)
 {
-    tr_ck_value_t *obj;
-    tr_ck_value_t *vel;
-    tr_ck_value_t *scale;
-    tr_ck_value_t *ng;
+    /* Projectile.cs 19264-19297 (critters lane: real Dust.NewDust; culled
+     * calls write and read Main.dust[6000]). */
+    int32_t ds = 6000;
     int boost;
-    int32_t r;
-    int nograv;
-
-    /* Projectile.cs 19264-19297. NewDust is culled off-screen before RNG. */
-    if (dust_on_screen(sim, proj->position)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs 19266");
-    }
-
-    r = tr_rng_next_max(&sim->main_rand, 3, 19268u);
-    boost = 0;
-    if (r != 0)
-        boost = 1;
-    else if (num214 == 75) {
-        r = tr_rng_next_max(&sim->main_rand, 3, 19268u);
-        if (r == 0)
-            boost = 1;
-    }
-
-    obj = dummy_dust_obj(sim);
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing Projectile.cs 19266");
-    }
-    vel = ck_obj_field(obj, "velocity");
-    scale = ck_obj_field(obj, "scale");
-    ng = ck_obj_field(obj, "noGravity");
-
+    int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, num214, proj->velocity.x * 0.2f,
+                             proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    boost = tr_rng_next_max(&sim->main_rand, 3, 19268u) != 0;
+    if (!boost && num214 == 75)
+        boost = tr_rng_next_max(&sim->main_rand, 3, 19268u) == 0;
     if (boost) {
-        if (ng && ng->kind == TR_CK_KIND_BOOL)
-            ng->b = 1u;
-        if (scale && scale->kind == TR_CK_KIND_F32)
-            scale->u.f32 *= 3.0f;
-        if (vel && vel->kind == TR_CK_KIND_VEC2) {
-            vel->u.vec2.x *= 2.0f;
-            vel->u.vec2.y *= 2.0f;
-        }
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 3.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
-
-    if (scale && scale->kind == TR_CK_KIND_F32) {
-        if (proj->type == 188)
-            scale->u.f32 *= 1.25f;
-        else
-            scale->u.f32 *= 1.5f;
+    rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                             tr_npc_dust_get_scale(sim, ds) * (proj->type == 188 ? 1.25f : 1.5f));
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 1.2f, 1.2f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * num213);
+    if (rc == TR_TICK_OK && num214 == 75) {
+        rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x, proj->velocity.y);
+        if (rc == TR_TICK_OK && !tr_npc_dust_get_no_gravity(sim, ds))
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
     }
-    if (vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x *= 1.2f;
-        vel->u.vec2.y *= 1.2f;
-    }
-    if (scale && scale->kind == TR_CK_KIND_F32)
-        scale->u.f32 *= num213;
-    if (num214 == 75 && vel && vel->kind == TR_CK_KIND_VEC2) {
-        vel->u.vec2.x += proj->velocity.x;
-        vel->u.vec2.y += proj->velocity.y;
-        nograv = (ng && ng->kind == TR_CK_KIND_BOOL && ng->b);
-        if (!nograv) {
-            vel->u.vec2.x *= 0.5f;
-            vel->u.vec2.y *= 0.5f;
-        }
-    }
-    return TR_TICK_OK;
+    return rc;
 }
 
 int tr_projectile_ai_style_023(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)

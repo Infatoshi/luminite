@@ -3936,6 +3936,100 @@ tick_tape 11). make test passes.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-07 night: run-sweep.sh, every cached oracle run in one gate
+
+`scripts/run-sweep.sh WORKTREE` replays all 543 runs under
+out/cs/statelog-dev/runs with the worktree's tick_tape through slot.sh (20
+jobs), then gets the first divergent state key for failures up to 20,000
+ticks, and prints one row per run: clean, FAIL, stale (diverges, recorded
+before the newest strip patch by install time), unimpl (stops on a port
+UNIMPLEMENTED) or incomplete. Against statelog 0e5f86c: 537 s at 20 jobs
+(a first pass took 409 s at 20 and 696 s at 16, under different load from
+other users); 463 clean, 18 FAIL, 33 stale, 29 unimpl, 0 incomplete. The 18
+FAIL are the full-mode runs recorded on 0090 (the v3-* gates, fk-eye,
+fk-wof): the first state key, at tick 1, is Main.GlobalTimeWrappedHourly or
+Main.ColorOfSurfaceBackgroundsBase, the 0090 client clock the port does not
+mirror yet. Most stale full-mode runs (recorded on 0089) fail only at their
+final digest, with no divergence in the state log before it.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 late: BigMimicSummonCheck, stale runs triaged
+
+NPC.BigMimicSummonCheck (NPC.cs:58808) is ported (src/player/chest.c,
+counting path; the Big Mimic spawn stays fail-closed). The 15 hm-* runs pass
+it and stop later at the hardmode spawn table (NPC.cs:63400, 12 runs), the
+sky table, AI_002 pigron and AI_006 worms.
+
+The 33 stale runs: 10 moved to runs/retired/ (superseded): abort-day-54000,
+full-day-54000, v2-full-day-54000, full-cycle-86400, play-abort-1024,
+play-full-1024, wl-biome-corrupt, wl-biome-ebonsand, cr-bunny46,
+cr-squirrel299. 20 re-recorded on 0090 with rerecord.sh: dg-bones,
+dg-spike2, sh-imp, sh-summoner, iv594, the four pf2-*, wl-bloodmoon,
+wl-dawn-full, wl-gen-day-48200, wl-night-full, wl-te-place, gdoor26/27
+day and night, eye190-night, vulture61-day. v3-2day-172800,
+v3-week-604800 and wl-wind-high were re-recorded by their lanes meanwhile.
+run-sweep.sh skips runs/retired. Sweep after triage (561 runs, 193 s): 491
+clean, 20 FAIL, 0 stale, 49 unimpl, 1 incomplete (pf3-acc-honeyballoon-320,
+being recorded). Of the 20 FAIL, 15 are full-mode runs on 0090 that fail
+only at the final digest or past 20,000 ticks; the rest diverge in the port:
+iv594 (abort, tick 2 Main.rand 280 vs 249), dg-bones (tick 293
+npc[1].height 40 -> 18), wl-wind-high (tick 2401 npc[3].position.y) and
+v3-2day / v3-week (tick 135053 Main.rand 313 vs 312).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: waterfall lights are an underworld-only client gap
+
+The one known light the real client adds and the oracle cannot is
+`WaterfallManager.DrawWaterfall`'s `AddLight` (WaterfallManager.cs:806-850),
+which runs only while drawing. In the cached client runs, falls were on screen
+in v3-biome-cavern, corrupt, jungle and under (`Main.ambientWaterfallX` set)
+and in fk-wof (`Main.ambientLavafallX`). Water falls (waterfall type 0) add no
+light: the client's light maps on cavern and jungle match the oracle's
+exactly. Lava falls (type 1, plus the rainbow and gem fall types) do: fk-wof
+differs in 368 of 375 maps, about 346 extra lights per map. So the gap is
+underworld runs (and the rare special falls). Tick logic does not read these
+lights; porting `DrawWaterfall` waits until pixel observations need it.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: client-faithful oracle through 0092, week run clean, whole-cache gate
+
+Oracle strips 0091 (per-frame client clocks: timeForVisualEffects,
+mouseInterface clear, HasInteractibleObjectThatIsNotATile, gFade) and 0092
+(tML damage class rebuilt on every equipped and banked item after restore) are
+installed on Tetra, and every full-mode run was re-recorded on them. With 0091
+the real tModLoader client matches the oracle over all 86,400 ticks of
+v3-cycle (world RNG identical, no state difference outside presentation).
+
+statelog 37949e3 merges every lane. scripts/run-sweep.sh replays every cached
+oracle run: 621 of 623 clean, 0 FAIL, 0 stale, in 383 s at 20 jobs. That
+includes v3-week-604800, v3-2day-172800, v3-cycle-86400 and v3-full-day-54000.
+The two stops are known unported code (buff 48 Honey, beach liquid light). The
+accept sweep passes 2,673 of 2,673.
+
+Found and fixed on the way:
+- incremental digest dropped collections touches made before the first store
+  (tr_tick_collections_touch); tick_tape digest_check=1 now cross-checks it;
+- the port skipped the Dungeon, Meteor and event spawn tables (dg-bones);
+- bamboo that loses support now drops its item (week tick 227501);
+- NPC transform no longer resets stepSpeed and directionY;
+- player defense, melee speed and per-class crit were never stored.
+
+Content added today: mechanical bosses (Twins, Destroyer, Prime) with kills,
+Solar Eclipse, Pirate and Frost Legion invasions, hardmode spawns and
+enemies, chlorophyte and Life Fruit growth, armor sets, wings, potion buffs
+and common accessories.
+
+Tetra: nsmbw-rl's trainer leaked thousands of boot_plat processes and made
+Tetra unreachable on 2026-10-07; it was power-cycled through the BMC from
+Anvil (ForceOff then On; the BMC offers no PowerCycle). slot.sh now allows 20
+jobs with a 16 GB MemAvailable guard.
+
+Next: Plantera, Golem, Fishron, Queen Slime and Empress; a 30-day hardmode
+idle run; the arena tile overlay and on-demand window light.
+
 ## 2026-10-07 night: arena slim light map and pixel observation, antlion sand ball
 
 The slim tick can now carry Terraria's light map. A build with

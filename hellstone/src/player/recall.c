@@ -515,13 +515,9 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
                                     "UNIMPLEMENTED Spawn ForceUpdateBiomes Player.cs:31161");
         }
     }
-    /* UpdateGraveyard(now: true) Player.cs:31168 / 13917. GraveyardTileCount
-     * is schema-skipped and restores at 0, so lerpValue is 0. */
-    p->grave_immediate_time = 30;
-    if (p->grave_immediate_time > 0) {
-        p->grave_immediate_time--;
-        sim->world.graveyard_visual_intensity = 0.0f;
-    }
+    /* UpdateGraveyard(now: true) Player.cs:31168 / 13917, with the last
+     * exported SceneMetrics.GraveyardTileCount (src/player/biomes.c). */
+    tr_player_update_graveyard_now(sim, p);
     if (p->who_am_i == sim->world.my_player && p->difficulty == 3) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED Spawn AutoFinchStaff Player.cs:31169");

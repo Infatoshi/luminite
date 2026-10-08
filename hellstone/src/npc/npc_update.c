@@ -6,6 +6,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
@@ -75,38 +76,7 @@ static void vec2_normalize(tr_tick_vec2_t *v)
     v->y *= val;
 }
 
-static int dust_rect_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10;
-}
-
-static int dust_newdust_culled(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 144-165. netMode 2 / paused / gen / off-screen
-     * return 6000 before the spawn RNG. Argument Next still runs. */
-    if (sim->world.game_menu || sim->world.game_paused
-        || sim->world.world_gen_gen || sim->world.net_mode == 2)
-        return 1;
-    if (dust_rect_on_screen(sim, x, y))
-        return 0;
-    return 1;
-}
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target)
 {
@@ -629,6 +599,237 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         break;
     }
+    case 166:
+        /* VanillaFindFrame Swamp Thing. NPC.cs case 166. */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 2.0;
+                if (npc->frame_counter > 7.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 5)
+                    npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 9.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 12)
+                npc->frame.y = num * 7;
+            if (npc->frame.y / num < 7)
+                npc->frame.y = num * 7;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 6;
+        }
+        break;
+    case 466:
+        /* VanillaFindFrame Psycho. NPC.cs case 466 (never a bestiary dummy
+         * in the tick). */
+        rc = TR_TICK_OK;
+        if (npc->ai[2] <= 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] == 0.0f)
+                npc->frame.y = 0;
+            else if (npc->ai[2] < -8.0f)
+                npc->frame.y = num;
+            else
+                npc->frame.y = num * 2;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+                break;
+            }
+            if (npc->frame.y / num < 4)
+                npc->frame.y = num * 4;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 7.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 17)
+                npc->frame.y = num * 4;
+            if (npc->frame.y / num < 4)
+                npc->frame.y = num * 4;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 3;
+        }
+        break;
+    case 468:
+        /* VanillaFindFrame Dr. Man Fly. NPC.cs 54345-54389. */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                int32_t num44 = 0;
+
+                npc->sprite_direction = npc->direction;
+                if (npc->ai[1] < 22.0f)
+                    num44 = -15;
+                else if (npc->ai[1] < 28.0f)
+                    num44 = 3;
+                else if (npc->ai[1] < 34.0f)
+                    num44 = 2;
+                else if (npc->ai[1] < 40.0f)
+                    num44 = 1;
+                npc->frame.y = num * (15 + num44);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= 15)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
+    case 469:
+        /* VanillaFindFrame The Possessed. NPC.cs case 469. */
+        rc = TR_TICK_OK;
+        if (npc->ai[2] == 1.0f) {
+            npc->rotation = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x)
+                + 1.57f;
+            if (npc->velocity.x < 0.0f)
+                npc->direction = -1;
+            if (npc->velocity.x > 0.0f)
+                npc->direction = 1;
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)fabsf(sqrtf(npc->velocity.x * npc->velocity.x
+                                                      + npc->velocity.y * npc->velocity.y));
+            if (npc->frame_counter > 11.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 5)
+                npc->frame.y = num * 2;
+            if (npc->frame.y / num < 2)
+                npc->frame.y = num * 2;
+            break;
+        }
+        npc->rotation = 0.0f;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter = 0.0;
+                npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 9.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 11)
+                npc->frame.y = num * 6;
+            if (npc->frame.y / num < 6)
+                npc->frame.y = num * 6;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
+    case 461:
+        /* VanillaFindFrame Creature from the Deep. NPC.cs case 461. */
+        rc = TR_TICK_OK;
+        if (npc->wet) {
+            float num234;
+
+            if (npc->velocity.x < 0.0f)
+                npc->direction = -1;
+            if (npc->velocity.x > 0.0f)
+                npc->direction = 1;
+            if (npc->sprite_direction != npc->direction) {
+                npc->rotation *= -1.0f;
+                npc->sprite_direction = npc->direction;
+            }
+            num234 = (float)atan2((double)(npc->velocity.y * (float)npc->direction),
+                                  (double)(npc->velocity.x * (float)npc->direction));
+            if ((double)fabsf(npc->rotation - num234) >= 3.14) {
+                if (num234 < npc->rotation)
+                    npc->rotation -= 6.28f;
+                else
+                    npc->rotation += 6.28f;
+            }
+            npc->rotation = (npc->rotation * 4.0f + num234) / 5.0f;
+            npc->frame_counter += (double)fabsf(sqrtf(npc->velocity.x * npc->velocity.x
+                                                      + npc->velocity.y * npc->velocity.y));
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 20)
+                npc->frame.y = num * 16;
+            else if (npc->frame.y / num < 16)
+                npc->frame.y = num * 19;
+            break;
+        }
+        if ((double)npc->rotation > 3.14)
+            npc->rotation -= 6.28f;
+        if ((double)npc->rotation > -0.01 && (double)npc->rotation < 0.01)
+            npc->rotation = 0.0f;
+        else
+            npc->rotation *= 0.9f;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                break;
+            }
+            if (npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 15)
+                npc->frame.y = num * 2;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
     case 220:
         /* VanillaFindFrame Sea Snail. NPC.cs 56613-56622. */
         if (npc->velocity.y == 0.0f)
@@ -876,6 +1077,41 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 110:
+    case 206:
+    case 214:
+    case 215:
+    case 216:
+    case 293:
+        /* VanillaFindFrame Skeleton Archer family and Icy Merman (same body).
+         * NPC.cs 57665-57733. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * (int32_t)npc->ai[2];
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 6)
+                    npc->frame.y = num * 6;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)npc->velocity.x;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 6;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 111:
         /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
         if (npc->velocity.y == 0.0f) {
@@ -1059,71 +1295,7 @@ static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scal
     return TR_TICK_OK;
 }
 
-static int dust_dummy_scale_nogravity(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *f;
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    int sec;
 
-    /* Culled Dust.NewDustDirect still writes Main.dust[6000]. NPC.cs 73628-73631. */
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_teleport(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *f;
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    int sec;
-
-    /* Culled Dust.NewDust returns 6000; caller writes scale / noGravity /
-     * velocity *= 1.1. NPC.cs 75160-75163. */
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= 1.1f;
-        f->u.vec2.y *= 1.1f;
-    }
-    return TR_TICK_OK;
-}
 
 static int should_bestiary_girl_be_lycantrope(const tr_tick_sim_t *sim)
 {
@@ -1144,10 +1316,14 @@ static int make_transition_effects(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     /* MakeTransitionEffectsForTextureChanges. NPC.cs 73612-73633. */
     if (old_alt == 0 && current == 1) {
         for (i = 0; i < 20; i++) {
-            (void)tr_rng_next_max(&sim->main_rand, 4, 73616u);
-            if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented altTexture Dust.NewDust on-screen NPC.cs 73616");
+            int32_t ds = 6000;
+            int32_t dt = 139 + tr_rng_next_max(&sim->main_rand, 4, 73616u);
+            int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                     npc->width, npc->height / 4, dt, 0.0f, -2.0f,
+                                     0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     if (old_alt == 1 && current == 0)
@@ -1157,11 +1333,16 @@ static int make_transition_effects(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     if ((old_alt == 0 && current == 2) || (old_alt == 2 && current == 0)) {
         for (i = 0; i < 20; i++) {
-            if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented BestiaryGirl Dust.NewDust on-screen NPC.cs 73629");
             {
-                int rc = dust_dummy_scale_nogravity(sim, 2.0f);
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 262, 0.0f, -2.0f,
+                                         0, 0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -1210,6 +1391,57 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->frame.y = num;
         else
             npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 94) {
+        /* Corruptor. NPC.cs 58405-58421 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter < 6.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 12.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 18.0)
+            npc->frame.y = num * 2;
+        else {
+            npc->frame.y = num;
+            if (npc->frame_counter >= 23.0)
+                npc->frame_counter = 0.0;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 252) {
+        /* Parrot. VanillaFindFrame case 252/301. */
+        if ((double)npc->velocity.x > 0.5)
+            npc->sprite_direction = 1;
+        if ((double)npc->velocity.x < -0.5)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+            if (npc->frame.y > num * 4 || npc->frame.y == 0)
+                npc->frame.y = num;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 176) {
+        /* Moss Hornet. VanillaFindFrame case 176. */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 4.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y > num)
+            npc->frame.y = 0;
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
@@ -1655,6 +1887,33 @@ static tr_ck_value_t *npc_ck_slot(tr_tick_sim_t *sim, int32_t slot)
     return &npcs->u.seq.items[slot];
 }
 
+void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = npc_ck_slot(sim, slot);
+    tr_ck_value_t *arr;
+    int32_t i;
+    if (!obj)
+        return;
+    arr = ck_obj_field(obj, "oldPos");
+    if (arr && (arr->kind == TR_CK_KIND_ARRAY || arr->kind == TR_CK_KIND_LIST)
+        && arr->u.seq.items) {
+        for (i = 0; i < arr->n; i++) {
+            if (arr->u.seq.items[i].kind == TR_CK_KIND_VEC2) {
+                arr->u.seq.items[i].u.vec2.x = 0.0f;
+                arr->u.seq.items[i].u.vec2.y = 0.0f;
+            }
+        }
+    }
+    arr = ck_obj_field(obj, "oldRot");
+    if (arr && (arr->kind == TR_CK_KIND_ARRAY || arr->kind == TR_CK_KIND_LIST)
+        && arr->u.seq.items) {
+        for (i = 0; i < arr->n; i++) {
+            if (arr->u.seq.items[i].kind == TR_CK_KIND_F32)
+                arr->u.seq.items[i].u.f32 = 0.0f;
+        }
+    }
+}
+
 static void trail_shift_vec2(tr_ck_value_t *arr)
 {
     int32_t i;
@@ -1811,8 +2070,9 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->old_pos[0].y = hy;
         return TR_TICK_OK;
     }
-    if (num == 6) {
-        /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098.
+    if (num == 5 || num == 6) {
+        /* UpdateNPC_UpdateTrails trailing modes 5 and 6 (same body).
+         * NPC.cs 74084-74098; mode 5 added by the critters lane.
          * TrailCacheLength can exceed the typed bind cap of 10. */
         if (old_pos && old_pos->n > 0) {
             trail_shift_vec2(old_pos);
@@ -2026,10 +2286,19 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             int32_t roll = tr_rng_next_max(&sim->main_rand, 100, 75159u);
 
             if ((float)roll <= 100.0f * npc->teleport_time * 2.0f) {
-                if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented TeleportVisuals Dust.NewDust on-screen NPC.cs 75160");
-                rc = dust_dummy_teleport(sim, npc->teleport_time * 1.5f);
+                /* NPC.cs 75160-75163 on getRect(). */
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, (float)tr_f32_to_i32(npc->position.x),
+                                     (float)tr_f32_to_i32(npc->position.y),
+                                     npc->width, npc->height, 159, 0.0f, 0.0f, 0, 0,
+                                     0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", npc->teleport_time * 1.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 1.1f, 1.1f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

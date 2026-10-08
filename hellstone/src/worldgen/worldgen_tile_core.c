@@ -8089,10 +8089,18 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 485:
             return check_super_485(sim, i, j);
+        case 36:
         case 135:
         case 141:
         case 144:
+        case 210:
+        case 239:
+        case 428:
+        case 593:
+        case 624:
+        case 650:
         case 656:
+            /* WorldGen.cs 60856-60869. */
             return check_1x1(sim, i, j, num);
         case 419:
         case 420:

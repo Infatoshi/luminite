@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 174, 176, 257, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -125,8 +125,13 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 257 && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39273-39276 (Ice Golem frost beam). */
         proj->ai[1] = 1.0f;
-    } else if (proj->type == 83 && proj->ai[1] == 0.0f) {
-        /* Projectile.cs 39216-39219 (Eyezor / Retinazer laser). */
+    } else if ((proj->type == 110 || proj->type == 180) && proj->ai[1] == 0.0f) {
+        /* Snowman / pirate bullets. Projectile.cs 39228-39231, 39309-39312. */
+        proj->ai[1] = 1.0f;
+    } else if ((proj->type == 83 || proj->type == 84 || proj->type == 100)
+               && proj->ai[1] == 0.0f) {
+        /* 100 Death Laser: Projectile.cs 39277-39280 (critters lane). */
+        /* Projectile.cs 39216-39219 / 39265-39268 (lasers; 84 critters lane). */
         proj->ai[1] = 1.0f;
     } else if (proj->type == 55) {
         /* Hornet stinger. Projectile.cs 39424-39427. Culled dust. */
@@ -218,7 +223,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
-    if (proj->type == 14 || proj->type == 83) {
+    if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100
+        || proj->type == 110 || proj->type == 180) {
         if (proj->alpha > 0)
             proj->alpha -= 15;
         if (proj->alpha < 0)
@@ -235,8 +241,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
-    if (proj->type == 14 || proj->type == 38 || proj->type == 55
-        || proj->type == 83 || proj->type == 257)
+    if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
+        || proj->type == 84 || proj->type == 100 || proj->type == 110
+        || proj->type == 180 || proj->type == 257 || proj->type == 498)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
@@ -304,6 +311,20 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 15.0f;
             proj->velocity.y += 0.05f;
         }
+    } else if (proj->type == 498) {
+        /* Nailhead nail. Projectile.cs 41045-41060; the sound is
+         * presentation. Rotation is set here, not by the default arm. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] += 1.0f;
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] >= 50.0f) {
+            proj->velocity.x *= 0.98f;
+            proj->velocity.y += 0.15f;
+            proj->rotation += (float)proj->direction * 0.5f;
+        } else {
+            proj->rotation = (float)atan2((double)proj->velocity.y,
+                                          (double)proj->velocity.x) + 1.57f;
+        }
     } else if (proj->type == 508) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
@@ -318,10 +339,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y += 0.1f;
     }
 
-    /* Projectile.cs 41111-41227. Default rotation. */
-    proj->rotation = (float)atan2((double)proj->velocity.y,
-                                  (double)proj->velocity.x)
-        + 1.57f;
+    /* Projectile.cs 41111-41227. Default rotation (498 sets its own,
+     * Projectile.cs 41224). */
+    if (proj->type != 498)
+        proj->rotation = (float)atan2((double)proj->velocity.y,
+                                      (double)proj->velocity.x)
+            + 1.57f;
 
     /* Projectile.cs 41229-41240. */
     flag7 = 1;

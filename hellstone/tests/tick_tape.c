@@ -67,6 +67,17 @@ typedef struct {
      * strip patch 0078 (out/cs/statelog-dev/oracle.sh) pin all tapes; the
      * older idle e0 gold tapes did not. */
     int abort_pins_all;
+    /* digest_check = K: at each digest tick, compare the incremental digest
+     * inputs (retained collections pack, cached tile chunk digests) with a
+     * full re-encode of the live state and name the first stale field, slot
+     * or chunk (tr_tick_checkpoint_digest_check). K > 1 also stores and
+     * checks every K ticks; those extra stores build the retained pack early,
+     * which can hide a lost touch, so K = 1 is the faithful check. */
+    int32_t digest_check;
+    /* draw_trace = 1: record Main.rand and WorldGen.genRand calls without
+     * the state log, so a rand_draws failure lists the failing tick's calls
+     * (main_draw, gen_draw lines) with their sites. */
+    int draw_trace;
     /* statelog_threads = N (default 16): state log encoder threads; the
      * log is the same for any N. */
     int statelog_threads;
@@ -351,6 +362,20 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (!end || *end != 0 || v < 1 || v > 256)
             return fail_cfg(err, "statelog_threads must be 1..256", value);
         c->statelog_threads = (int)v;
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "draw_trace") == 0) {
+        if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
+            return fail_cfg(err, "draw_trace must be 0 or 1", value);
+        c->draw_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "digest_check") == 0) {
+        char *end = NULL;
+        long v = strtol(value, &end, 10);
+        if (!end || *end != 0 || v < 0 || v > 100000000)
+            return fail_cfg(err, "digest_check must be 0 or a positive tick count", value);
+        c->digest_check = (int32_t)v;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "abort_pins") == 0) {
@@ -1951,6 +1976,14 @@ int main(int argc, char **argv)
         fprintf(stderr, "rng_trace, rng_trace_gen and light_log need statelog\n");
         goto fail;
     }
+    if (cfg.draw_trace && !sim->main_rand.calls) {
+        sim->main_rand.verify = 1;
+        sim->main_rand.calls = sim->main_draws;
+        sim->main_rand.call_cap = TR_TICK_DRAW_CAP;
+        sim->gen_rand.verify = 1;
+        sim->gen_rand.calls = sim->gen_draws;
+        sim->gen_rand.call_cap = TR_TICK_DRAW_CAP;
+    }
     if (cfg.bench && cfg.workers > 1) {
         /* Workers block on a start pipe until all are forked, so their
          * tick loops run together. Throughput is every worker's ticks
@@ -2047,11 +2080,11 @@ worker:
         int32_t tick_number = t + 1;
 
         draws_before = sim->main_rand.draw_count;
-        if (rng_out) {
+        if (rng_out || cfg.draw_trace) {
             sim->main_rand.call_count = 0;
             sim->main_rand.overflow = 0;
         }
-        if (rng_gen_out) {
+        if (rng_gen_out || cfg.draw_trace) {
             sim->gen_rand.call_count = 0;
             sim->gen_rand.overflow = 0;
         }
@@ -2175,6 +2208,18 @@ worker:
                         i, c->site, (unsigned)c->op, c->arg0, c->arg1,
                         c->result_i32);
             }
+            if (cfg.draw_trace) {
+                n = sim->gen_rand.call_count;
+                if (n > (uint64_t)TR_TICK_DRAW_CAP)
+                    n = (uint64_t)TR_TICK_DRAW_CAP;
+                for (i = 0; i < n; i++) {
+                    const tr_rng_call_t *c = &sim->gen_draws[i];
+                    fprintf(stderr,
+                            "gen_draw i=%" PRIu64 " site=%u op=%u a0=%d a1=%d r=%d\n",
+                            i, c->site, (unsigned)c->op, c->arg0, c->arg1,
+                            c->result_i32);
+                }
+            }
             goto fail;
         }
         if (strcmp(state_hex, rec->rand_state) != 0) {
@@ -2248,6 +2293,24 @@ worker:
                         (int)tick_number, cfg.dump_dir, ck.root_hex);
             }
         }
+        if (cfg.digest_check > 1 && tick_number % cfg.digest_check == 0
+            && !(rec->digest[0]
+                 && (meta.digest_every <= 0 || tick_number % meta.digest_every == 0
+                     || tick_number == meta.ticks))) {
+            rc = tr_tick_sim_store(sim, &ck);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d digest_check store rc=%d %s\n",
+                        (int)tick_number, rc, sim->err);
+                goto fail;
+            }
+            rc = tr_tick_checkpoint_prepare_digest(&ck, &arena, err, sizeof(err));
+            if (rc == TR_CK_OK)
+                rc = tr_tick_checkpoint_digest_check(&ck, err, sizeof(err));
+            if (rc != TR_CK_OK) {
+                fprintf(stderr, "FAIL tick=%d digest_check %s\n", (int)tick_number, err);
+                goto fail;
+            }
+        }
         if (rec->digest[0]
             && cfg.bench != 2
             && (cfg.bench ? tick_number == run_ticks
@@ -2282,6 +2345,12 @@ worker:
                     tprof_end(TPROF_DIGEST);
                     fprintf(stderr, "FAIL tick=%d digest rc=%d %s\n",
                             (int)tick_number, rc, err);
+                    goto fail;
+                }
+                if (cfg.digest_check > 0
+                    && tr_tick_checkpoint_digest_check(&ck, err, sizeof(err)) != TR_CK_OK) {
+                    tprof_end(TPROF_DIGEST);
+                    fprintf(stderr, "FAIL tick=%d digest_check %s\n", (int)tick_number, err);
                     goto fail;
                 }
                 if (g_col_hash_fail || col_hash_submit(&ck, tick_number, rec->digest, stderr) != 0) {
