@@ -113,8 +113,8 @@ static void rotate_by(float x, float y, float radians, float *ox, float *oy)
     float c = (float)cos((double)radians);
     float sn = (float)sin((double)radians);
 
-    *ox = x * c - y * sn;
-    *oy = x * sn + y * c;
+    *ox = 0.0f + (x * c - y * sn);
+    *oy = 0.0f + (x * sn + y * c);
 }
 
 static int aabb_v_line_width(float ox, float oy, float ow, float oh,

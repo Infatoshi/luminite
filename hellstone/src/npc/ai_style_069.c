@@ -150,8 +150,8 @@ static void vec_rotated_by(float x, float y, double radians,
 
     c = (float)cos(radians);
     s = (float)sin(radians);
-    *out_x = x * c - y * s;
-    *out_y = x * s + y * c;
+    *out_x = 0.0f + (x * c - y * s);
+    *out_y = 0.0f + (x * s + y * c);
 }
 
 static void zero_old_pos(tr_tick_npc_t *npc)

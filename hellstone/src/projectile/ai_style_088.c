@@ -64,8 +64,8 @@ static float cy88(const tr_tick_projectile_t *p) { return p->position.y + (float
 static void rot88(float x, float y, double r, float *ox, float *oy)
 {
     float c = (float)cos(r), s = (float)sin(r);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static void norm88(float x, float y, float *ox, float *oy)

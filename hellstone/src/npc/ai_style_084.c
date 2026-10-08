@@ -94,8 +94,8 @@ static void vec2_rotated_by(float x, float y, double radians,
     /* Utils.RotatedBy. Utils.cs 966-974. Center defaults to 0. */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static int32_t attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,

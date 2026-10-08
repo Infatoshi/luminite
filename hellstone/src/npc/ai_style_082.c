@@ -76,8 +76,8 @@ static void rot_by(float x, float y, double radians, float *ox, float *oy)
     /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static int hit_effect_type401(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

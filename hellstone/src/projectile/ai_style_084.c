@@ -80,8 +80,8 @@ static void vec2_rotated_by(float x, float y, double radians, float *ox, float *
     /* FNA Vector2.RotatedBy(double). */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static float math_helper_lerp(float a, float b, float amount)

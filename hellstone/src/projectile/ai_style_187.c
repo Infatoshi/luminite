@@ -71,8 +71,8 @@ static void vec_rotated_by(float x, float y, double radians, float *ox, float *o
 
     c = (float)cos(radians);
     s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static float wrap_angle(float angle)

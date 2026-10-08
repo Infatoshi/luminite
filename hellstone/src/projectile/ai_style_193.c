@@ -181,8 +181,8 @@ static tr_tick_vec2_t rotated_by_random(tr_tick_sim_t *sim, float x, float y,
         - tr_rng_next_double(&sim->main_rand, site) * max_radians;
     c = (float)cos(rad);
     s = (float)sin(rad);
-    out.x = x * c - y * s;
-    out.y = x * s + y * c;
+    out.x = 0.0f + (x * c - y * s);
+    out.y = 0.0f + (x * s + y * c);
     return out;
 }
 

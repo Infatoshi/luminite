@@ -321,8 +321,8 @@ static void rot_by(float x, float y, float radians, float *ox, float *oy)
     /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
     float c = (float)cos((double)radians);
     float s = (float)sin((double)radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static void to_rotation_vector2(float ang, float *ox, float *oy)

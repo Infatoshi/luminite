@@ -89,8 +89,8 @@ static float angle_lerp1(float cur, float target, float amount)
 static void rot1(float x, float y, double r, float *ox, float *oy)
 {
     float c = (float)cos(r), s = (float)sin(r);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 /* -UnitX.RotatedByRandom(max).RotatedBy(velocity.ToRotation()). */

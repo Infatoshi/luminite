@@ -1094,8 +1094,8 @@ static void vec_rotated_by(float x, float y, float radians, float *ox, float *oy
 {
     float c = (float)cos((double)radians);
     float s = (float)sin((double)radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static int aabb_line_width(float ox, float oy, float ow, float oh,

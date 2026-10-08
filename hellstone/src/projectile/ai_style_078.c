@@ -58,8 +58,8 @@ static void vec2_rotated_by(float x, float y, double radians, float *ox, float *
     /* Utils.RotatedBy. Utils.cs 966-974. Cos/Sin of double, then float. */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static void vec2_normalize(float x, float y, float *ox, float *oy)
