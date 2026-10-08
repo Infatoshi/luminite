@@ -446,6 +446,19 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     *hit = rect_intersects(hx, hy, hw, hh, px, py, pw, ph);
     if (*hit)
         return TR_TICK_OK;
+    if (proj->type == 466 || proj->type == 580 || proj->type == 686) {
+        /* Lightning trails. Projectile.cs 12534-12542 (critters lane). */
+        int32_t n;
+        tr_tick_vec2_t o;
+        for (n = 0; tr_projectile_old_pos_at(sim, proj, n, &o) == 0 && (o.x != 0.0f || o.y != 0.0f);
+             n++) {
+            if (rect_intersects((int32_t)o.x, (int32_t)o.y, hw, hh, px, py, pw, ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (proj->type == 464 && proj->ai[1] != 1.0f) {
         /* Ice Mist burst ring. Projectile.cs 12556-12565 (critters lane). */
         float rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
@@ -471,8 +484,8 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     if (proj->type == 461 || proj->type == 699 || proj->type == 642 || proj->type == 802
         || (proj->type >= 938 && proj->type <= 945) || proj->type == 842 || proj->type == 632
         || proj->type == 455 || proj->type == 611 || proj->type == 684 || proj->type == 537
-        || proj->type == 756 || proj->type == 961 || proj->type == 687 || proj->type == 466
-        || proj->type == 580 || proj->type == 686 || proj->type == 711 || proj->type == 697
+        || proj->type == 756 || proj->type == 961 || proj->type == 687
+        || proj->type == 711 || proj->type == 697
         || proj->type == 707)
         /* Post-Intersects special hitboxes. Projectile.cs 12420-12566. */
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

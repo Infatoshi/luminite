@@ -6710,7 +6710,7 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         } else if (mode == 1) {
             int32_t ti;
             /* Projectile.cs 13379-13403. Shift when frameCounter==0 or
-             * oldPos[0] is zero. Type 466/580 dust stays fail-closed. */
+             * oldPos[0] is zero. Types 466/580 drop a dust (critters lane). */
             if (proj->frame_counter == 0
                 || (proj->old_pos[0].x == 0.0f && proj->old_pos[0].y == 0.0f)) {
                 for (ti = 9; ti > 0; ti--)
@@ -6718,9 +6718,9 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 proj->old_pos[0] = proj->position;
                 if (proj->velocity.x == 0.0f && proj->velocity.y == 0.0f
                     && (proj->type == 466 || proj->type == 580)) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented TrailingMode=%d Projectile.cs 13372",
-                                            (int)mode);
+                    rc = tr_projectile_ai_style_088_trailing_mode1_dust(sim, proj);
+                    if (rc != TR_TICK_OK)
+                        return rc;
                 }
             }
         } else if (mode == 5) {

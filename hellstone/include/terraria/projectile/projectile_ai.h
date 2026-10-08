@@ -1341,9 +1341,9 @@ int tr_projectile_ai_style_088(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_088_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
-int tr_projectile_ai_style_088_trailing_mode1(tr_tick_sim_t *sim,
-                                              tr_tick_projectile_t *proj,
-                                              int32_t slot);
+/* TrailingMode 1 shift dust for 466 and 580 (Projectile.cs 13385-13401). */
+int tr_projectile_ai_style_088_trailing_mode1_dust(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 102 (stardust jellyfish / nebula).
