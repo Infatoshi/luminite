@@ -109,6 +109,14 @@ typedef struct tr_tick_sim {
      * Set only in Main.TryInteractingWithMoneyTrough (a right-click on the
      * pet while drawing). Zero-initialised with the sim. */
     int32_t piggy_tracker_index[TR_TICK_SIM_PLAYER_CAP];
+    /* Projectile.DamageType (TML class, schema-skipped) as the vanilla
+     * DamageClass type id, and OriginalCritChance / OriginalArmorPenetration
+     * (Projectile.TML.cs 93, 119-137). A restored projectile reads 0, the
+     * Default class the step harness assigns; SetDefaults and
+     * ApplyStatsFromSource fill them for projectiles spawned in the run. */
+    int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */

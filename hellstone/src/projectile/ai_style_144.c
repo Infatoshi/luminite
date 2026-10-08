@@ -1,14 +1,15 @@
 /* Exact port of Projectile.AI_144_DD2Pet.
  * Oracle: Projectile.cs 28666-28667 dispatch and body 50303-50470.
  * Census types 701 (Dragon), 702 (Ghost), 703 (Gato), 764 (Upbeat Star).
- * Unknown types fail closed. Dust.NewDust screen-culls before RNG
- * (Dust.cs 161-165); later writes land on Main.dust[6000]. PlotTileLine /
+ * Unknown types fail closed. Dust goes through the shared Dust.NewDust
+ * port (tr_npc_dust_new, Dust.cs 144-273). PlotTileLine /
  * CastLightOpen is Lighting.AddLight and returns under TerraRL_Headless
  * (Lighting.cs 178) with no RNG. Sound is absent.
  */
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -40,96 +41,13 @@ static float rng_next_float(tr_tick_sim_t *sim, uint32_t site)
     return (float)tr_rng_next_double(&sim->main_rand, site);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    int32_t num;
-    int32_t rx, ry, rw, rh, vx, vy;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
 
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
-static int dummy_fail(tr_tick_sim_t *sim, const char *field, uint32_t site)
-{
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                            "Main.dust[6000].%s Projectile.cs %u", field,
-                            (unsigned)site);
-}
 
-static int dust_set_bool(tr_ck_value_t *slot, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int dust_get_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t *out)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2 || !out)
-        return -1;
-    out->x = f->u.vec2.x;
-    out->y = f->u.vec2.y;
-    return 0;
-}
-
-static int dust_set_vec2(tr_ck_value_t *slot, const char *name, tr_tick_vec2_t v)
-{
-    tr_ck_value_t *f = ck_obj_field(slot, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = v.x;
-    f->u.vec2.y = v.y;
-    return 0;
-}
 
 static tr_tick_vec2_t proj_center(const tr_tick_projectile_t *proj)
 {
@@ -203,23 +121,14 @@ static void set_opacity(tr_tick_projectile_t *proj, float value)
     proj->alpha = tr_f32_to_i32(a);
 }
 
-static int require_culled(tr_tick_sim_t *sim, tr_tick_vec2_t pos, uint32_t site)
-{
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    return TR_TICK_OK;
-}
-
 static int ghost_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Projectile.cs 50332-50346. */
+    /* Projectile.cs 50332-50346. Dust.NewDustDirect (Dust.cs 144-273). */
     tr_tick_vec2_t vector3;
     tr_tick_vec2_t pos;
-    tr_ck_value_t *slot;
-    tr_tick_vec2_t vel;
+    int32_t ds = 6000;
+    float vx;
+    float vy;
     float sc;
     int rc;
 
@@ -231,86 +140,38 @@ static int ghost_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     pos = proj_center(proj);
     pos.x += vector3.x;
     pos.y += vector3.y;
-    rc = require_culled(sim, pos, 50333u);
-    if (rc != TR_TICK_OK)
-        return rc;
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
+    rc = tr_npc_dust_new(sim, pos.x, pos.y, 4, 4, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
     if (rc != TR_TICK_OK)
         return rc;
     if (tr_rng_next_max(&sim->main_rand, 3, 50334u) != 0) {
-        if (slot) {
-            if (dust_set_bool(slot, "noGravity", 1) != 0)
-                return dummy_fail(sim, "noGravity", 50335u);
-            if (dust_get_vec2(slot, "velocity", &vel) != 0)
-                return dummy_fail(sim, "velocity", 50336u);
-            vel.y -= 3.0f;
-            if (dust_set_vec2(slot, "velocity", vel) != 0)
-                return dummy_fail(sim, "velocity", 50336u);
-            if (dust_set_bool(slot, "noLight", 1) != 0)
-                return dummy_fail(sim, "noLight", 50337u);
-        }
+        (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        (void)tr_npc_dust_add_velocity(sim, ds, 0.0f, -3.0f);
+        (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
     } else if (tr_rng_next_max(&sim->main_rand, 2, 50339u) != 0) {
-        if (slot) {
-            if (dust_set_bool(slot, "noLight", 1) != 0)
-                return dummy_fail(sim, "noLight", 50340u);
-        }
+        (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
     }
-    if (slot) {
-        if (dust_get_vec2(slot, "velocity", &vel) != 0)
-            return dummy_fail(sim, "velocity", 50343u);
-        vel.x *= 0.5f;
-        vel.y *= 0.5f;
-        vel.y -= 0.9f;
-        if (dust_set_vec2(slot, "velocity", vel) != 0)
-            return dummy_fail(sim, "velocity", 50344u);
-        {
-            tr_ck_value_t *sf = ck_obj_field(slot, "scale");
-            if (!sf || sf->kind != TR_CK_KIND_F32)
-                return dummy_fail(sim, "scale", 50345u);
-            sc = rng_next_float(sim, 50345u);
-            sf->u.f32 += 0.1f + sc * 0.6f;
-        }
-    } else {
-        (void)rng_next_float(sim, 50345u);
-    }
+    if (tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy) == TR_TICK_OK)
+        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 0.5f, vy * 0.5f - 0.9f);
+    sc = rng_next_float(sim, 50345u);
+    (void)tr_npc_dust_scale_plus(sim, ds, 0.1f + sc * 0.6f);
     return TR_TICK_OK;
 }
 
 static int star_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int slow)
 {
     /* Projectile.cs 50386-50396. */
-    tr_tick_vec2_t pos;
-    tr_ck_value_t *slot;
-    tr_tick_vec2_t vel;
+    int32_t ds = 6000;
     int rc;
-    uint32_t site;
 
-    site = slow ? 50386u : 50395u;
-    pos.x = proj->position.x - proj->velocity.x;
-    pos.y = proj->position.y - proj->velocity.y;
-    rc = require_culled(sim, pos, site);
+    rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x,
+                         proj->position.y - proj->velocity.y, proj->width, proj->height, 292,
+                         proj->velocity.x * 0.5f, proj->velocity.y * 0.5f, 150, 0, 0, 0, 0,
+                         slow ? 1.0f : 0.9f, &ds);
     if (rc != TR_TICK_OK)
         return rc;
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    if (slow) {
-        if (dust_get_vec2(slot, "velocity", &vel) != 0)
-            return dummy_fail(sim, "velocity", 50388u);
-        vel.x *= 0.3f;
-        vel.y *= 0.3f;
-        if (dust_set_vec2(slot, "velocity", vel) != 0)
-            return dummy_fail(sim, "velocity", 50388u);
-        if (dust_set_bool(slot, "noLightEmittence", 1) != 0)
-            return dummy_fail(sim, "noLightEmittence", 50389u);
-    } else {
-        if (dust_set_bool(slot, "noLightEmittence", 1) != 0)
-            return dummy_fail(sim, "noLightEmittence", 50396u);
-    }
+    if (slow)
+        (void)tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+    (void)tr_npc_dust_set_bool(sim, ds, "noLightEmittence", 1);
     return TR_TICK_OK;
 }
 

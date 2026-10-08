@@ -191,10 +191,6 @@ static int get_player_arm_position(tr_tick_sim_t *sim, const tr_tick_player_t *p
 static int held_use_animation(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
                               int32_t *out)
 {
-    tr_ck_value_t *pl;
-    tr_ck_value_t *inv;
-    tr_ck_value_t *item;
-    tr_ck_value_t *tp;
     int32_t type;
 
     /* ContentSamples.ItemsByType[HeldItem.type].useAnimation.
@@ -205,17 +201,10 @@ static int held_use_animation(tr_tick_sim_t *sim, int32_t owner, int32_t selecte
         return -1;
     if (owner < 0 || owner >= sim->player_count)
         return -1;
-    pl = &sim->ck->players.objects[owner];
-    inv = ck_obj_field(pl, "inventory");
-    if (!inv || (inv->kind != TR_CK_KIND_ARRAY && inv->kind != TR_CK_KIND_LIST))
+    /* Player.inventory is typed (the checkpoint copy is only repacked for the state log). */
+    if (selected < 0 || selected >= 59)
         return -1;
-    if (selected < 0 || selected >= inv->n)
-        return -1;
-    item = &inv->u.seq.items[selected];
-    tp = ck_obj_field(item, "type");
-    if (!tp || tp->kind != TR_CK_KIND_I32)
-        return -1;
-    type = tp->u.i32;
+    type = sim->players[owner].inventory[selected].type;
     if (type < 0 || (uint32_t)type >= TR_ITEM_DEFAULTS_COUNT)
         return -1;
     *out = tr_item_defaults_use_animation((uint32_t)type);

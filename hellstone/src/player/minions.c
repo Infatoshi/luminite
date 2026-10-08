@@ -242,7 +242,7 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
     }
     {
         /* Pet buffs: buffTime = 18000, the pet flag, and the pet projectile
-         * when the player owns none (Player.cs 9095-9520,
+         * when the player owns none; 341 (two pets) is not listed (Player.cs 9095-9520,
          * BuffHandle_SpawnPetIfNeeded Player.cs 9586). */
         uint8_t *flag = NULL;
         int32_t proj = -1;
@@ -257,6 +257,50 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 91: flag = &p->puppy; proj = 334; break;
         case 92: flag = &p->grinch; proj = 353; break;
         case 154: flag = &p->baby_face_monster; proj = 499; break;
+        case 155: flag = &p->crimson_heart; proj = 500; break;
+        case 191: flag = &p->companion_cube; proj = 653; break;
+        case 354: flag = &p->pet_flag_dirtiest_block; proj = 1018; break;
+        /* BuffHandle_SpawnPetIfNeededAndSetTime callers, Player.cs 9081-9229. */
+        case 202: flag = &p->pet_flag_dd2_dragon; proj = 701; break;
+        case 217: flag = &p->pet_flag_upbeat_star; proj = 764; break;
+        case 219: flag = &p->pet_flag_baby_shark; proj = 774; break;
+        case 258: flag = &p->pet_flag_lil_harpy; proj = 815; break;
+        case 260: flag = &p->pet_flag_glittery_butterfly; proj = 817; break;
+        case 262: flag = &p->pet_flag_baby_red_panda; proj = 825; break;
+        case 267: flag = &p->pet_flag_baby_werewolf; proj = 859; break;
+        case 268: flag = &p->pet_flag_shadow_mimic; proj = 860; break;
+        case 274: flag = &p->pet_flag_volt_bunny; proj = 875; break;
+        case 284: flag = &p->pet_flag_king_slime_pet; proj = 881; break;
+        case 285: flag = &p->pet_flag_eye_of_cthulhu_pet; proj = 882; break;
+        case 286: flag = &p->pet_flag_eater_of_worlds_pet; proj = 883; break;
+        case 287: flag = &p->pet_flag_brain_of_cthulhu_pet; proj = 884; break;
+        case 288: flag = &p->pet_flag_skeletron_pet; proj = 885; break;
+        case 289: flag = &p->pet_flag_queen_bee_pet; proj = 886; break;
+        case 290: flag = &p->pet_flag_destroyer_pet; proj = 887; break;
+        case 291: flag = &p->pet_flag_twins_pet; proj = 888; break;
+        case 292: flag = &p->pet_flag_skeletron_prime_pet; proj = 889; break;
+        case 293: flag = &p->pet_flag_plantera_pet; proj = 890; break;
+        case 294: flag = &p->pet_flag_golem_pet; proj = 891; break;
+        case 295: flag = &p->pet_flag_duke_fishron_pet; proj = 892; break;
+        case 296: flag = &p->pet_flag_lunatic_cultist_pet; proj = 893; break;
+        case 297: flag = &p->pet_flag_moon_lord_pet; proj = 894; break;
+        case 298: flag = &p->pet_flag_fairy_queen_pet; proj = 895; break;
+        case 299: flag = &p->pet_flag_pumpking_pet; proj = 896; break;
+        case 300: flag = &p->pet_flag_everscream_pet; proj = 897; break;
+        case 301: flag = &p->pet_flag_ice_queen_pet; proj = 898; break;
+        case 302: flag = &p->pet_flag_martian_pet; proj = 899; break;
+        case 303: flag = &p->pet_flag_dd2_ogre_pet; proj = 900; break;
+        case 304: flag = &p->pet_flag_dd2_betsy_pet; proj = 901; break;
+        case 317: flag = &p->pet_flag_queen_slime_pet; proj = 934; break;
+        case 327: flag = &p->pet_flag_bernie_pet; proj = 956; break;
+        case 328: flag = &p->pet_flag_glommer_pet; proj = 957; break;
+        case 329: flag = &p->pet_flag_deerclops_pet; proj = 958; break;
+        case 330: flag = &p->pet_flag_pig_pet; proj = 959; break;
+        case 345: flag = &p->pet_flag_junimo_pet; proj = 994; break;
+        case 349: flag = &p->pet_flag_blue_chicken_pet; proj = 998; break;
+        case 352: flag = &p->pet_flag_caveling; proj = 1004; break;
+        case 200: flag = &p->pet_flag_dd2_gato; proj = 703; break;
+        case 201: flag = &p->pet_flag_dd2_ghost; proj = 702; break;
         case 218: flag = &p->pet_flag_sugar_glider; proj = 765; break;
         case 259: flag = &p->pet_flag_fennec_fox; proj = 816; break;
         case 261: flag = &p->pet_flag_baby_imp; proj = 821; break;
@@ -280,6 +324,52 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
                                        proj, 0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
                 if (rc != TR_TICK_OK)
                     return rc;
+            }
+            return 1;
+        }
+    }
+    {
+        /* Minion buffs of the form: flag when the player owns one of the
+         * projectiles, else DelBuff; buffTime = 18000 (Player.cs 8650-8910;
+         * 64 Baby Slime is handled below). */
+        uint8_t *flag = NULL;
+        int32_t projs[3] = { -1, -1, -1 };
+        switch (type) {
+        case 83: flag = &p->raven; projs[0] = 317; break;
+        case 125: flag = &p->hornet_minion; projs[0] = 373; break;
+        case 126: flag = &p->imp_minion; projs[0] = 375; break;
+        case 133: flag = &p->spider_minion; projs[0] = 390; projs[1] = 391; projs[2] = 392; break;
+        case 134: flag = &p->twins_minion; projs[0] = 387; projs[1] = 388; break;
+        case 135: flag = &p->pirate_minion; projs[0] = 393; projs[1] = 394; projs[2] = 395; break;
+        case 214: flag = &p->vampire_frog; projs[0] = 758; break;
+        case 139: flag = &p->sharknado_minion; projs[0] = 407; break;
+        case 140: flag = &p->ufo_minion; projs[0] = 423; break;
+        case 182: flag = &p->stardust_minion; projs[0] = 613; break;
+        case 213: flag = &p->bats_of_light; projs[0] = 755; break;
+        case 325: flag = &p->flinx_minion; projs[0] = 951; break;
+        case 271: flag = &p->smolstar; projs[0] = 864; break;
+        case 322: flag = &p->empress_blade; projs[0] = 946; break;
+        case 187: flag = &p->stardust_guardian; projs[0] = 623; break;
+        case 188: flag = &p->stardust_dragon; projs[0] = 625; break;
+        case 161: flag = &p->deadly_sphere_minion; projs[0] = 533; break;
+        default: break;
+        }
+        if (flag) {
+            int32_t k;
+            for (k = 0; k < 3 && projs[k] >= 0; k++) {
+                count = owned_count(p, projs[k]);
+                if (count < 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d",
+                                            (int)projs[k]);
+                if (count > 0)
+                    *flag = 1;
+            }
+            if (!*flag) {
+                tr_player_del_buff(p, *j);
+                (*j)--;
+            } else {
+                p->buff_time[*j] = 18000;
             }
             return 1;
         }

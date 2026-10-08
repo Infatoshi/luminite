@@ -34,24 +34,30 @@ static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want, in
         return 0;
     if (want < 0 || want > TR_PROJ_TRAIL_MAX)
         return -1;
-    if (arr->n == want)
-        return 0;
-    if (want < arr->n) {
+    if (want <= arr->n) {
         arr->n = want;
         if (arr->u.seq.lengths)
             arr->u.seq.lengths[0] = want;
+        /* The arrays are then zeroed. Projectile.cs 551-556. */
+        for (i = 0; i < want && arr->u.seq.items; i++) {
+            if (arr->u.seq.items[i].kind == kind)
+                memset(&arr->u.seq.items[i].u, 0, sizeof(arr->u.seq.items[i].u));
+        }
         return 0;
     }
     if (pslot < 0 || pslot >= TR_PROJ_TRAIL_SLOTS)
         return -1;
     dst = s_trail_buf[pslot][which];
     for (i = 0; i < want; i++) {
+        /* Array.Resize then zero (Projectile.cs 545-556). */
         if (i < arr->n && arr->u.seq.items)
             dst[i] = arr->u.seq.items[i];  /* no-op when already in dst */
         else {
             memset(&dst[i], 0, sizeof(dst[i]));
             dst[i].kind = kind;
         }
+        if (dst[i].kind == kind)
+            memset(&dst[i].u, 0, sizeof(dst[i].u));
     }
     arr->u.seq.items = dst;
     arr->n = want;
@@ -177,6 +183,18 @@ int tr_projectile_new_supported_type(int32_t type)
         return 1;
     /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
     if (tr_projectile_style26_supported_type(type))
+        return 1;
+    if (tr_projectile_style67_supported_type(type))
+        return 1;
+    if (tr_projectile_style144_supported_type(type))
+        return 1;
+    if (tr_projectile_style62_supported_type(type))
+        return 1;
+    if (tr_projectile_style156_supported_type(type))
+        return 1;
+    /* Flails (15), spears (19), whips (165): ItemCheck_Shoot default arm. */
+    if (tr_projectile_style15_supported_type(type) || tr_projectile_style19_supported_type(type)
+        || tr_projectile_style165_supported_type(type))
         return 1;
     if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251
@@ -463,6 +481,14 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 "SetDefaults miscText intern Projectile.cs 9159");
     /* SetDefaults leaves nameOverride at the constructor null. Projectile.cs 630-670. */
     proj->name_override = -1;
+    if (proj >= sim->projectiles && proj < sim->projectiles + TR_TICK_SIM_PROJECTILE_CAP) {
+        /* DamageType from SetDefaults; ApplyStatsFromSource starts the
+         * Original stats from the defaults (Projectile.TML.cs 121-123). */
+        size_t k = (size_t)(proj - sim->projectiles);
+        sim->proj_damage_class[k] = (int8_t)tr_projectile_defaults__damageClass_type_id(type);
+        sim->proj_original_crit[k] = proj->crit;
+        sim->proj_original_armor_pen[k] = proj->armor_penetration;
+    }
     return TR_TICK_OK;
 }
 
