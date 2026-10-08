@@ -5943,9 +5943,33 @@ static int check_door_open(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     }
 }
 
-/* WorldGen.cs 29169-29202 Check1x2 validity for chairs (15) and other 1x2s.
- * Saplings (20, 590) are not handled and fail closed.
- * A valid object is a no-op. The destroy branch is not ported: fail closed. */
+/* WorldGen.GetItemDrop_Chair WorldGen.cs 29027. */
+static int32_t chair_item(int32_t style)
+{
+    static const int16_t k[] = {
+        34, 358, 628, 629, 630, 806, 807, 808, 809, 810, 826, 915, 1143, 1396,
+        1399, 1402, 1459, 1509, 1703, 1704, 1705, 1706, 1707, 1708, 1792, 1814,
+        1925, 2228, 2288, 2524, 2557, 2572, 2812, 3174, 3176, 3175, 3889, 3937,
+        3963, 4151, 4172, 4193, 4214, 4304, 4572, 5154, 5175, 5196
+    };
+    if (style >= 0 && style < (int32_t)(sizeof(k) / sizeof(k[0])))
+        return k[style];
+    return 34;
+}
+
+/* WorldGen.GetItemDrop_Toilet WorldGen.cs 29124. */
+static int32_t toilet_item(int32_t style)
+{
+    static const int16_t k[] = {
+        4141, 4165, 4186, 4207, 4228, 4316, 4586, 4731, 5168, 5189, 5210
+    };
+    if (style >= 32 && style <= 42)
+        return k[style - 32];
+    return 4096 + style;
+}
+
+/* WorldGen.Check1x2 WorldGen.cs 29169-29332: chairs, saplings, toilets and
+ * other 1x2s. Saplings restyle to their ground (genRand.Next(3)). */
 static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -5955,8 +5979,11 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
     int32_t num = j;
     int32_t num2;
     int32_t num3 = 0;
+    int32_t num4;
     int32_t bot_type;
+    int32_t item = 0;
     int flag = 1;
+    int rc;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -5973,10 +6000,13 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
         num--;
 
     if (!in_array(w, x, num) || !in_array(w, x, num + 1) || !in_array(w, x, num + 2))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_CS_EXCEPTION;
 
     id = tr_tile_id(w, x, num);
     id_low = tr_tile_id(w, x, num + 1);
+    num4 = w->state[id].frame_x / 18;
+    if (w->state[id].frame_x == -1)
+        num4 = w->state[id_low].frame_x / 18;
     if ((int32_t)w->state[id].frame_y == 40 * num3
         && (int32_t)w->state[id_low].frame_y == 40 * num3 + 18
         && (int32_t)w->tile_type[id] == type
@@ -5989,25 +6019,72 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
         && !is_platform(bot_type))
         flag = 1;
 
+    if (tr_tile_sets_tree_sapling((int32_t)w->tile_type[id])) {
+        /* WorldGen.cs 29197-29268. SaplingGrowthType is vanilla false. */
+        int32_t original = (int32_t)w->tile_type[id];
+        int32_t num5 = w->state[id].frame_x / 54;
+        int32_t num6 = -1;
+        switch (bot_type) {
+        case 2: case 477: num6 = 0; break;
+        case 147: num6 = 1; break;
+        case 60: num6 = 2; break;
+        case 23: case 661: num6 = 3; break;
+        case 199: case 662: num6 = 4; break;
+        case 109: case 492: num6 = 5; break;
+        case 53: num6 = 6; break;
+        case 116: num6 = 7; break;
+        case 234: num6 = 8; break;
+        case 112: num6 = 9; break;
+        case 633: num6 = 10; break;
+        default: flag = 1; break;
+        }
+        if (!flag && (original != 20 || num5 != num6)) {
+            int32_t num7 = 54 * num6;
+            w->tile_type[id] = 20;
+            w->tile_type[id_low] = 20;
+            num7 += tr_rng_next_max(&sim->gen_rand, 3, 29262u) * 18;
+            w->state[id].frame_x = (int16_t)num7;
+            w->state[id_low].frame_x = (int16_t)num7;
+        }
+    }
+
     if (!flag)
         return TR_WG_OK;
-    {
-        int rc;
-
-        /* WorldGen.cs 29277-29283. NewItem is a no-op while WorldGen.gen. */
-        sim->destroy_object = true;
-        if ((int32_t)w->tile_type[id] == type) {
-            rc = tr_worldgen_kill_tile(sim, x, num);
-            if (rc < 0)
-                return restore_destroy_object(sim, rc);
-        }
-        if ((int32_t)w->tile_type[id_low] == type) {
-            rc = tr_worldgen_kill_tile(sim, x, num + 1);
-            if (rc < 0)
-                return restore_destroy_object(sim, rc);
-        }
-        return restore_destroy_object(sim, TR_WG_OK);
+    sim->destroy_object = true;
+    if ((int32_t)w->tile_type[id] == type) {
+        rc = tr_worldgen_kill_tile(sim, x, num);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
     }
+    if ((int32_t)w->tile_type[id_low] == type) {
+        rc = tr_worldgen_kill_tile(sim, x, num + 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    /* WorldGen.cs 29285-29329 drops. */
+    if (type == 216)
+        item = 970 + num3;
+    if (type == 338)
+        item = 2738;
+    if (type == 390) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, num * 16, 16, 32, 3253);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    if (type == 493 && num4 >= 0 && num4 <= 5)
+        item = 4083 + num4;
+    if (type == 15)
+        item = chair_item(num3);
+    if (type == 497)
+        item = toilet_item(num3);
+    if (type == 134)
+        item = num3 == 1 ? 1220 : 525;
+    if (item > 0) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, num * 16, 32, 32, item);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
 }
 
 /* WorldGen.cs 31784-31829 Check1x2Top validity for hanging 1x2 objects
@@ -8332,13 +8409,16 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 538:
             return check_3x2_general(sim, i, j, num);
         case 15:
+        case 20:
         case 216:
         case 338:
         case 390:
         case 493:
         case 497:
+        case 590:
         case 595:
         case 615:
+            /* WorldGen.cs 60822-60836 (20 via TileID.Sets.TreeSapling). */
             return check_1x2(sim, i, j, num);
         case 16:
         case 18:
