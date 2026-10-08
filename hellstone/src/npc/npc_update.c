@@ -1971,6 +1971,58 @@ int tr_npc_old_pos_at(tr_tick_sim_t *sim, int32_t slot, int32_t j, float *x, flo
     return 0;
 }
 
+/* Grown NPC trail arrays, one buffer per NPC slot (oldPos, oldRot). The
+ * longest TrailCacheLength is 60 (type 677). Critters lane. */
+enum { TR_NPC_TRAIL_MAX = 64 };
+static tr_ck_value_t s_npc_trail_buf[TR_TICK_SIM_NPC_CAP][2][TR_NPC_TRAIL_MAX];
+
+static int npc_trail_resize(tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t slot,
+                            int which)
+{
+    int32_t i;
+    tr_ck_value_t *dst;
+    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
+        return 0;
+    if (want < 0 || want > TR_NPC_TRAIL_MAX)
+        return -1;
+    if (arr->n == want)
+        return 0;
+    if (want < arr->n) {
+        arr->n = want;
+        if (arr->u.seq.lengths)
+            arr->u.seq.lengths[0] = want;
+        return 0;
+    }
+    dst = s_npc_trail_buf[slot][which];
+    for (i = 0; i < want; i++) {
+        if (i < arr->n && arr->u.seq.items)
+            dst[i] = arr->u.seq.items[i];
+        else {
+            memset(&dst[i], 0, sizeof(dst[i]));
+            dst[i].kind = kind;
+        }
+    }
+    arr->u.seq.items = dst;
+    arr->n = want;
+    if (arr->u.seq.lengths)
+        arr->u.seq.lengths[0] = want;
+    return 0;
+}
+
+int tr_npc_trail_resize_ck(tr_tick_sim_t *sim, int32_t slot, int32_t want)
+{
+    /* NPC.SetDefaults: Array.Resize(oldPos/oldRot, TrailCacheLength).
+     * NPC.cs 2702-2709 (critters lane). */
+    tr_ck_value_t *obj = npc_ck_slot(sim, slot);
+    if (!obj || slot < 0 || slot >= TR_TICK_SIM_NPC_CAP)
+        return TR_TICK_OK;
+    if (npc_trail_resize(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0
+        || npc_trail_resize(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NPC TrailCacheLength %d NPC.cs 2706",
+                                (int)want);
+    return TR_TICK_OK;
+}
+
 void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_ck_value_t *obj = npc_ck_slot(sim, slot);

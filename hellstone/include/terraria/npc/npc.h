@@ -446,6 +446,8 @@ int tr_npc_spawn_boss(tr_tick_sim_t *sim, int32_t spawn_x, int32_t spawn_y,
 int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t type);
 /* Zero Main.npc[slot].oldPos / oldRot in the checkpoint collections. */
 void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.SetDefaults trail resize to TrailCacheLength (NPC.cs 2702-2709). */
+int tr_npc_trail_resize_ck(tr_tick_sim_t *sim, int32_t slot, int32_t want);
 /* NPC.AI_AttemptToFindTeleportSpot (NPC.cs 12340-12400), fluff 1. */
 int tr_npc_attempt_teleport_spot(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                  int32_t target_tile_x, int32_t target_tile_y,
