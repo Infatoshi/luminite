@@ -427,6 +427,7 @@ int tr_tick_run_in_world(tr_tick_sim_t *sim)
         return rc;
 
     tprof_begin(TPROF_PROJ);
+    sim->had_active_interactible_projectile = 0; /* Main.cs 15374 */
     rc = run_slots(sim, "projectile", 1000);
     tprof_end(TPROF_PROJ);
     if (rc != TR_TICK_OK)

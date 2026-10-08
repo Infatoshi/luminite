@@ -2305,6 +2305,11 @@ static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
     }
 }
 
+int tr_worldgen_kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
+{
+    return kill_tile_dust_amount(type, frame_x, fail);
+}
+
 static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t frame_x, int16_t frame_y)
 {
     tr_rng_stream_t *rng = &sim->gen_rand;
@@ -2608,6 +2613,25 @@ int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
 {
     (void)sim; (void)x; (void)y; (void)width; (void)height; (void)type;
     return TR_WG_OK;
+}
+
+/* Projectile.NewProjectile from a tile break (Check2x2 boulders,
+ * WorldGen.cs 33916-33935). Skipped while gen; tick_worldgen.c is strong. */
+__attribute__((weak))
+int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,
+                                      int32_t type, int32_t damage, float knock_back)
+{
+    (void)x; (void)y; (void)type; (void)damage; (void)knock_back;
+    return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs
+ * 34130); the tick build supplies the strong definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    (void)i; (void)j;
+    return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
 }
 
 /* TEWeaponsRack at (x, y) for CheckWeaponsRack: 0 when none. Worldgen has

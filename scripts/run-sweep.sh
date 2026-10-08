@@ -5,7 +5,7 @@
 #
 # Replays use a --coverage build of tick_tape, so each one also records
 # which port objects it executed. Every row is cached (CACHE, default
-# statelog-dev/runsweep-cache, shared by all trees) with the SHA-256 of the
+# statelog-dev/runsweep-cache/<tree>, one per tree) with the SHA-256 of the
 # files it executed and their headers, the build files, tests/tick_tape.c
 # and the run's recording stamp (scripts/run_sweep_cache.py). --changed
 # replays only runs whose cached files, build, harness or recording differ
@@ -84,7 +84,9 @@ COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unuse
 	|| { echo "coverage tick_tape build failed: $O/build.log" >&2; exit 3; }
 COVTT=$W/out/hellstone-cov/tick_tape
 COVOBJ=$W/out/hellstone-cov/obj-tick
-CACHE=${CACHE:-$D/runsweep-cache}
+# Per tree: a row and its executed-function list describe one tree's code,
+# and trees at different commits would otherwise overwrite each other.
+CACHE=${CACHE:-$D/runsweep-cache/$(basename "$W")}
 mkdir -p "$CACHE"
 python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$COVOBJ" "$O/hashes.txt" \
 	|| { echo "source hashing failed" >&2; exit 3; }
@@ -97,9 +99,14 @@ else
 	LABEL="$(git -C "$W" rev-parse --short HEAD 2>/dev/null || echo '?') (Tetra git HEAD)"
 fi
 
-# Patch install times, oldest first: "mtime number".
+# Install times of the patches that change simulation, oldest first:
+# "mtime number". Sim-neutral ones (scripts/sim-neutral-patches.txt) do not
+# date a recording: its level is the newest sim patch at or before it.
+NEUTRAL=$(grep -Eo '^[0-9]{4}' "$W/scripts/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
 for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
-	n=$(basename "$p"); echo "$(stat -c %Y "$p") ${n%%-*}"
+	n=$(basename "$p"); n=${n%%-*}
+	case " $NEUTRAL " in *" $n "*) continue;; esac
+	echo "$(stat -c %Y "$p") $n"
 done | sort -n > "$O/patches.txt"
 NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
 export W D SLOT O KEY_MAX_TICKS NEWEST COVTT COVOBJ CACHE

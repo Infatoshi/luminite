@@ -22,6 +22,7 @@ count as ported. Each unit is one of
   unexercised   cited, but no fixture executes the citing code
   fail-closed   only UNIMPLEMENTED messages cite it
   not-ported    never cited
+  deferred      out of scope by decision (DEFERRED, e.g. expert mode)
 weighted by line count and grouped by docs/subsystems.tsv (anchors, then
 csharp_refs ranges), else by C# file. "partial" counts the ported units
 that also carry an UNIMPLEMENTED site. "exercised" is function-level: the
@@ -102,6 +103,17 @@ TABLES = [("Item", "SetDefaults1"), ("Item", "SetDefaults2"), ("Item", "SetDefau
           ("Lang", "FillNameCacheArray")]
 
 
+# Methods deliberately left out of scope (type, method): reason. They count
+# as "deferred", not "not-ported", and leave the work list.
+DEFERRED = {
+    # Classic mode is the target; expert/master scaling fails closed at
+    # NPC.cs 11706 (npc_new.c apply_live_scale). Coordinator, 2026-10-08.
+    ("NPC", "ScaleStats_ApplyMultiplayerStats"): "expert mode",
+    ("NPC", "ScaleStats_ApplyExpertTweaks"): "expert mode",
+    ("NPC", "GetStatScalingFactors"): "expert mode",
+}
+
+
 def is_table(m):
     for t, n in TABLES:
         if m["type"] == t and (n == m["name"] or n == "*" or (n.endswith("*") and m["name"].startswith(n[:-1]))):
@@ -179,7 +191,8 @@ def make_units(root, ms, big):
     units = []
     for mi, m in enumerate(ms):
         base = {"file": m["file"], "type": m["type"], "name": m["name"], "method": mi,
-                "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m)}
+                "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m),
+                "deferred": DEFERRED.get((m["type"], m["name"]))}
         pieces = [(m["start"], m["end"])]
         if m["lines"] > big and not base["table"]:
             pieces = split_method(read_code(root, m["file"]), m["start"], m["end"], big)
@@ -258,10 +271,12 @@ def c_functions(objdir):
     return {k: sorted(v) for k, v in out.items()}
 
 
-def executed(cachedir):
+def executed(cachedir, tapes_only=False):
     ex = set()
     n = 0
     for fn in os.listdir(cachedir):
+        if tapes_only and fn.startswith("accept--"):
+            continue
         if fn.endswith(".fns"):
             n += 1
             with open(os.path.join(cachedir, fn)) as f:
@@ -269,6 +284,9 @@ def executed(cachedir):
                     src, name = line.rstrip("\n").split("\t")
                     ex.add((src, name))
     return ex, n
+
+
+FILE_HEADER = "<file header>"
 
 
 def citing_function(funcs, line):
@@ -282,6 +300,8 @@ def citing_function(funcs, line):
             best = (sl, el, name)
     if best:
         return best[2]
+    if line < funcs[0][0] and line < 40:
+        return FILE_HEADER  # the file's header comment describes the whole file
     for sl, el, name in funcs:
         if sl > line:
             return name
@@ -308,7 +328,12 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                         continue
                     strs = " ".join(STRING.findall(text))
                     cf = citing_function(funcs, ln)
-                    run = cf is not None and (rel, cf) in ex
+                    if cf is None and rel.endswith(".h"):
+                        continue  # a declaration's comment; the .c carries the port
+                    if cf == FILE_HEADER:
+                        run = any((rel, f[2]) in ex for f in funcs)
+                    else:
+                        run = cf is not None and (rel, cf) in ex
                     for pat, named in ((CITE, False), (CITE_NAME, True)):
                         for mo in pat.finditer(text):
                             # "File.cs 57-482, 840-1019": every range in the list.
@@ -323,7 +348,9 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                             hits = []
                             for fl in idx.resolve_file(mo.group(1)):
                                 if named:
-                                    hits += [i for i in idx.by_file[fl] if idx.us[i]["name"] == mo.group(2)]
+                                    # A name claims a whole method, not one piece of a split one.
+                                    hits += [i for i in idx.by_file[fl] if idx.us[i]["name"] == mo.group(2)
+                                             and "@" not in idx.us[i]["label"]]
                                 for a_, b_ in spans:
                                     if b_ and int(b_) > int(a_):
                                         hits += idx.overlap(fl, int(a_), int(b_))
@@ -338,6 +365,8 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                             for i in set(hits):
                                 u = idx.us[i]
                                 u["cites"] += 1
+                                if not unimp:
+                                    u.setdefault("citers", set()).add("%s:%s" % (rel, cf or "-"))
                                 if unimp:
                                     u["unimp"] += 1
                                 elif run:
@@ -348,6 +377,8 @@ def scan_port(hs, idx, cfuncs, ex, slack):
 def classify(u):
     if u["table"]:
         return "table"
+    if u["deferred"] and not u["cites"]:
+        return "deferred"
     ported = u["cites"] - u["unimp"]
     if u["exec"]:
         return "exercised"
@@ -438,14 +469,19 @@ def main():
     ap.add_argument("--root", default=LUM + "/cs/tModLoader/src/tModLoader/Terraria")
     ap.add_argument("--hellstone", default=os.path.join(here, "hellstone"))
     ap.add_argument("--objdir", default=os.path.join(here, "out/hellstone-cov/obj-tick"))
-    ap.add_argument("--cache", default=LUM + "/out/cs/statelog-dev/runsweep-cache")
+    ap.add_argument("--cache", default=LUM + "/out/cs/statelog-dev/runsweep-cache/" + os.path.basename(here),
+                    help="run-sweep.sh cache of this tree (default: runsweep-cache/<tree>)")
     ap.add_argument("--subsystems", default=os.path.join(here, "docs/subsystems.tsv"))
+    ap.add_argument("--tapes-only", action="store_true",
+                    help="count only tape runs, not the accept fixtures (accept-coverage.sh)")
     ap.add_argument("--slack", type=int, default=25)
     ap.add_argument("--big", type=int, default=200)
     ap.add_argument("--top", type=int, default=30)
     ap.add_argument("--all", action="store_true", help="every subsystem, not only the 40 with most left")
     ap.add_argument("--tsv", help="write the per-unit table here")
     ap.add_argument("--why", help="print the call path from Main.Update to Type.Method")
+    ap.add_argument("--unexercised", type=int, metavar="N",
+                    help="list the N C functions citing the most unexercised tick-scope lines")
     a = ap.parse_args()
 
     ms = load_methods(a.methods)
@@ -466,10 +502,10 @@ def main():
     us = make_units(a.root, ms, a.big)
     idx = Index(us)
     cfuncs = c_functions(a.objdir)
-    ex, nruns = executed(a.cache)
+    ex, nruns = executed(a.cache, a.tapes_only)
     st = scan_port(a.hellstone, idx, cfuncs, ex, a.slack)
     subs = load_subsystems(a.subsystems, idx)
-    classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported")
+    classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported", "deferred")
     for u in us:
         u["class"] = classify(u)
         u["reached"] = u["method"] in parent
@@ -479,8 +515,8 @@ def main():
 
     def table(title, groups):
         print(title)
-        print("  %-58s %7s %6s %6s %6s %6s %6s %6s %6s" % (
-            "", "lines", "table", "exer", "unexer", "fclose", "notp", "done", "part"))
+        print("  %-58s %7s %6s %6s %6s %6s %6s %6s %6s %6s" % (
+            "", "lines", "table", "exer", "unexer", "fclose", "notp", "defer", "done", "part"))
         for name, g in groups:
             tot = sum(u["lines"] for u in g) or 1
             by = collections.Counter()
@@ -489,7 +525,7 @@ def main():
                 if u["partial"]:
                     by["partial"] += u["lines"]
             pct = lambda x: 100.0 * x / tot
-            print("  %-58s %7d %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%%" % (
+            print("  %-58s %7d %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%%" % (
                 name[:58], tot, *(pct(by[c]) for c in classes),
                 pct(by["table"] + by["exercised"] + by["unexercised"]), pct(by["partial"])))
         print()
@@ -499,7 +535,7 @@ def main():
           % (len(ms), len(us), sum(u["lines"] for u in us), st["citations"], st["unresolved"]))
     print("  %d C functions executed by %d cached runs; tick scope = sim code on the name-based"
           " call graph from Main.Update/DoUpdate\n" % (len(ex), nruns))
-    print("columns: share of lines; done = table + exercised + unexercised; part = ported units"
+    print("columns: share of lines; done = table + exercised + unexercised; defer = out of scope; part = ported units"
           " that also have an UNIMPLEMENTED site\n")
     table("totals", [("all C# methods", us), ("tick scope", work)])
 
@@ -527,6 +563,20 @@ def main():
     for u in todo[:a.top]:
         sub = subs[u["sub"]][1] if u["sub"] is not None else "-"
         print("  %5d  %s:%d-%d %s  [%s]" % (u["lines"], u["file"], u["start"], u["end"], u["label"], sub[:50]))
+    if a.unexercised:
+        groups = collections.defaultdict(list)
+        for u in work:
+            if u["class"] == "unexercised":
+                for c in sorted(u.get("citers", ())):
+                    groups[c].append(u)
+        ranked = sorted(groups.items(), key=lambda kv: -sum(u["lines"] for u in kv[1]))
+        tot = sum(u["lines"] for u in work if u["class"] == "unexercised")
+        print("\nunexercised tick-scope lines by citing C function (%d lines in all; a unit"
+              " cited from several functions counts under each)" % tot)
+        for c, g in ranked[:a.unexercised]:
+            print("  %5d  %s" % (sum(u["lines"] for u in g), c))
+            for u in sorted(g, key=lambda u: -u["lines"])[:4]:
+                print("         %5d %s:%d %s" % (u["lines"], u["file"], u["start"], u["label"]))
     if a.tsv:
         with open(a.tsv, "w") as f:
             f.write("file\tunit\tstart\tend\tlines\tclass\tcites\texec_cites\tunimpl_cites\treached\tsim\tsubsystem\n")

@@ -16,10 +16,11 @@
 # and events.zst byte for byte, and rng.zst columns 1-6 (the site labels move
 # with JIT tiering). Output: OUT (default out/oracle-determinism/<date>), one
 # line per run and a summary. Exit 1 if any run differs. COMPARE_ONLY=<dir>
-# re-checks an earlier recording dir without recording.
+# re-checks an earlier recording dir without recording. ORACLE_BIN=<dir>
+# records with another build (a candidate strip patch before its install).
 set -u
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
-BIN=/home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0
+BIN=${ORACLE_BIN:-/home/infatoshi/dev/luminite/cs/tModLoader/src/tModLoader/Terraria/bin/Release/net8.0}
 STRIP=/home/infatoshi/dev/luminite/cs/strip
 SLOT=${SLOT:-$D/slot.sh}
 N=5
@@ -28,7 +29,13 @@ OUT=${COMPARE_ONLY:-${OUT:-/home/infatoshi/dev/luminite/out/oracle-determinism/$
 mkdir -p "$OUT"
 export PATH=/data/gamer-home-20260916/dotnet:$PATH DOTNET_ROOT=/data/gamer-home-20260916/dotnet
 
-newest=$(stat -c %Y "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch | sort -n | tail -1)
+# The newest patch that changes simulation (scripts/sim-neutral-patches.txt).
+NEUTRAL=$(grep -Eo '^[0-9]{4}' "$(dirname "$0")/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
+newest=$(for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
+	n=$(basename "$p"); n=${n%%-*}
+	case " $NEUTRAL " in *" $n "*) continue;; esac
+	stat -c %Y "$p"
+done | sort -n | tail -1)
 if [ -n "${COMPARE_ONLY:-}" ]; then
 	:
 elif [ $# -gt 0 ]; then

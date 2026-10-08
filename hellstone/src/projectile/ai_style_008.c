@@ -17,7 +17,7 @@
 
 #include <string.h>
 
-static const int32_t k_style8_types[] = { 15, 27, 96 };
+static const int32_t k_style8_types[] = { 15, 27, 96, 258 };
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -91,26 +91,6 @@ static int dust_dummy_nogravity(tr_tick_sim_t *sim)
     if (!v || v->kind != TR_CK_KIND_BOOL)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
     v->b = 1;
-    return TR_TICK_OK;
-}
-
-static int style8_dust_type15(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *slot;
-    int i;
-    int rc;
-
-    /* Projectile.cs 18087-18096. NewDust culled; dummy-slot writes remain. */
-    for (i = 0; i < 2; i++) {
-        rc = dust_dummy(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = dust_dummy_nogravity(sim);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (dust_dummy_mul_vel(slot, 0.3f) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    }
     return TR_TICK_OK;
 }
 
@@ -197,15 +177,26 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         if (rc != TR_TICK_OK)
             return rc;
-    } else if (proj->type == 15) {
-        int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
-                                             proj->width, proj->height, 128,
-                                             "Projectile.cs 18066");
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = style8_dust_type15(sim);
-        if (rc != TR_TICK_OK)
-            return rc;
+    } else if (proj->type == 15 || proj->type == 258) {
+        /* Projectile.cs 18032-18035 (258 sound) and 18086-18097 (critters
+         * lane: real Dust.NewDust; culled calls write Main.dust[6000]). */
+        int k;
+        if (proj->type == 258 && proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, proj->velocity.x * 0.2f,
+                                     proj->velocity.y * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK && proj->type == 258 && sim->world.get_good_world)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     /* Projectile.cs 18099-18100. Type 27 does not accumulate gravity. */
@@ -286,6 +277,8 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
     int i;
     int rc;
 
+    if (proj && proj->type == 258)
+        return TR_TICK_OK; /* No Kill visual arm for 258 (Projectile.cs 55000-55400). */
     if (proj && proj->type == 96) {
         /* Cursed Flame. Projectile.cs 55234-55245 (critters lane: real
          * Dust.NewDust; culled calls land on Main.dust[6000]). */

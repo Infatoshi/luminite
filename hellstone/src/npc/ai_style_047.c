@@ -11,6 +11,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/dust_cull.h"
 #include "terraria/numeric.h"
@@ -80,118 +81,43 @@ static void next_vector2_circular(tr_tick_sim_t *sim, float half_w, float half_h
     *out_y = (float)sin(rad) * half_h * mag;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_F32)
-        return -1;
-    f->u.f32 = v;
-    return 0;
-}
-
-static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_BOOL)
-        return -1;
-    f->b = v ? 1u : 0u;
-    return 0;
-}
-
-static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, name);
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return -1;
-    f->u.vec2.x = x;
-    f->u.vec2.y = y;
-    return 0;
-}
-
-static int dust_slot_6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDustPerfect Dust.cs 100");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    if (dusts->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-/* NewDustPerfect after a culled NewDust. Dust.cs 98-105 / 164. */
+/* Dust.NewDustPerfect (Dust.cs 98-105) with real Dust.NewDust; culled
+ * calls write Main.dust[6000] (critters lane). Wind-up NPC.cs 12585-12592. */
 static int dust_perfect_windup(tr_tick_sim_t *sim, float px, float py,
                                float vx, float vy)
 {
-    tr_ck_value_t *slot;
-    int rc;
-
-    rc = tr_dust_require_culled(sim, px, py, "NewDustPerfect NPC AI_047");
-    if (rc != TR_TICK_OK)
-        return rc;
-    rc = dust_slot_6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (ck_set_vec2(slot, "position", px, py) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    if (ck_set_vec2(slot, "velocity", vx, vy) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    if (ck_set_f32(slot, "fadeIn", 1.5f) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].fadeIn");
-    if (ck_set_f32(slot, "scale", 0.5f) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
-    if (ck_set_bool(slot, "noGravity", 1) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].noGravity");
-    return TR_TICK_OK;
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, px, py, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.5f);
+    if (rc == TR_TICK_OK && sim->world.get_good_world)
+        rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    return rc;
 }
 
+/* Launch dust 306 in Main.OurFavoriteColor (255, 231, 69), scale 2.
+ * NPC.cs 12647. */
 static int dust_perfect_launch(tr_tick_sim_t *sim, float px, float py,
                                float vx, float vy)
 {
-    tr_ck_value_t *slot;
-    int rc;
-
-    rc = tr_dust_require_culled(sim, px, py, "NewDustPerfect NPC AI_047");
-    if (rc != TR_TICK_OK)
-        return rc;
-    rc = dust_slot_6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (ck_set_vec2(slot, "position", px, py) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].position");
-    if (ck_set_vec2(slot, "velocity", vx, vy) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity");
-    if (ck_set_f32(slot, "scale", 2.0f) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].scale");
-    return TR_TICK_OK;
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, px, py, 0, 0, 306, 0.0f, 0.0f, 0, 255, 231, 69, 255, 1.0f,
+                             &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.0f);
+    return rc;
 }
 
 /* NPC.GetMyBalance. NPC.cs 11791-11797. Classic / 1-player returns 1. */
@@ -256,9 +182,8 @@ int tr_npc_ai_style_047(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 12502-12505. */
     gb = sim->world.npc_golem_boss;
-    if (gb < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPCNoInteraction AI_047 NPC.cs 12503");
+    if (gb < 0) /* NPC.cs 12503 (critters lane). */
+        return tr_npc_strike_no_interaction_kill(sim, npc);
 
     n = sim->npc_count;
     if (n > 200)

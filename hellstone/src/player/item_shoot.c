@@ -20,6 +20,7 @@
 #include "world_update_priv.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -409,6 +410,14 @@ static int pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int summon_class(int32_t type)
+{
+    /* Item.summon: CountsAsClass(Summon): Summon, SummonMeleeSpeed,
+     * MagicSummonHybrid (VanillaDamageClasses.cs GetEffectInheritance). */
+    int32_t dc = tr_item_defaults_damage_class_type_id((uint32_t)type);
+    return dc == 6 || dc == 7 || dc == 8;
+}
+
 static int apply_item_time(tr_tick_sim_t *sim, const tr_tick_item_t *sitem, tr_tick_player_t *p)
 {
     /* Player.ApplyItemTime Player.cs 3082. */
@@ -648,6 +657,14 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    /* Spear 280, Trident 277, Wooden Yoyo 3278, kites 4367/4368: default arm
+     * verified by hv-spear-280, hv-spear-277, hv-yoyo-3278, hv-kite-4367,
+     * hv-kite-4368 (scripts/shoot-probe workflow, harness2 lane). */
+    case 277:
+    case 280:
+    case 3278:
+    case 4367:
+    case 4368:
     case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
     case 39:
     case 42:
@@ -1498,17 +1515,45 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (sitem->shoot > 0
         && (tr_proj_sets_main_proj_pet(sitem->shoot) || sitem->shoot == 72
             || sitem->shoot == 18 || sitem->shoot == 500 || sitem->shoot == 650)
-        && tr_item_defaults_damage_class_type_id((uint32_t)sitem->type) != 6)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ItemCheck_Shoot pet Player.cs:40476");
+        && !summon_class(sitem->type)) {
+        /* Player.cs:40476-40490: replace the owner's existing pet/light pet. */
+        int32_t k;
+        for (k = 0; k < sim->projectile_count && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+            int kill = 0;
+            if (!q->active || q->owner != p->who_am_i)
+                continue;
+            if (sitem->shoot == 72 && (q->type == 72 || q->type == 86 || q->type == 87))
+                kill = 1;
+            else if (sitem->type == 5131 && (q->type == 881 || q->type == 934))
+                kill = 1;
+            else if (sitem->shoot == q->type)
+                kill = 1;
+            if (kill) {
+                rc = tr_projectile_kill(sim, q);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot, 0, 0.0f,
+                         0.0f, 0.0f, 0.0f, &slot);
+    }
     if (shoot_special_unported(sitem->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
                                 (int)sitem->type);
+#ifdef TR_SHOOT_GATE_PROBE
+    /* Gate probe (CFLAGS+=-DTR_SHOOT_GATE_PROBE): items outside the
+     * default-arm allow-list take the default arm and are named on stderr,
+     * so a fixture can show whether that arm is right for them. */
+    if (!shoot_default_type(sitem->type))
+        fprintf(stderr, "SHOOT-PROBE item=%d\n", (int)sitem->type);
+#else
     if (!shoot_default_type(sitem->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
                                 (int)sitem->type);
+#endif
     rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot,
                    damage, knock_back, 0.0f, 0.0f, 0.0f, &slot);
     if (rc != TR_TICK_OK)

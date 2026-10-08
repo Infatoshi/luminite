@@ -895,22 +895,18 @@ static int __attribute__((unused)) spawn_town_npc(tr_tick_sim_t *sim, int32_t x,
             npc->direction = -1;
         npc->net_update = 1;
         /* Main.NewText / BroadcastChatMessage are presentation. netMode 0. */
-        if (npc->type != TR_HOUSING_GUIDE && npc->type != 0) {
-            switch (npc->type) {
-            case 160:
-            case 17:
-            case 207:
-            case 18:
-            case 19:
-            case 38:
-            case 208:
-            case 663:
-            case 678:
-                return WU_UNIMP(sim, 1693, "SpawnTownNPC unlock type %d",
-                                npc->type);
-            default:
-                break;
-            }
+        /* WorldGen.cs 1686-1718. Achievements and SendData are no-ops. */
+        switch (npc->type) {
+        case 160: sim->world.npc_unlocked_truffle_spawn = 1; break;
+        case 17: sim->world.npc_unlocked_merchant_spawn = 1; break;
+        case 207: sim->world.npc_unlocked_dye_trader_spawn = 1; break;
+        case 18: sim->world.npc_unlocked_nurse_spawn = 1; break;
+        case 19: sim->world.npc_unlocked_arms_dealer_spawn = 1; break;
+        case 38: sim->world.npc_unlocked_demolitionist_spawn = 1; break;
+        case 208: sim->world.npc_unlocked_party_girl_spawn = 1; break;
+        case 663: sim->world.npc_unlocked_princess_spawn = 1; break;
+        case 678: sim->world.npc_unlocked_slime_green_spawn = 1; break;
+        default: break;
         }
         /* CheckAchievement_RealEstateAndTownSlimes is achievement-only. */
         sim->world.world_gen_prioritized_town_npc_type = 0;

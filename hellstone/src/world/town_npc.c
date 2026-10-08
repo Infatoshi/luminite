@@ -8,6 +8,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -870,22 +871,18 @@ static int spawn_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
             npc->direction = -1;
         npc->net_update = 1;
         /* Main.NewText / BroadcastChatMessage are presentation. netMode 0. */
-        if (npc->type != TR_TOWN_GUIDE && npc->type != 0) {
-            switch (npc->type) {
-            case 160:
-            case 17:
-            case 207:
-            case 18:
-            case 19:
-            case 38:
-            case 208:
-            case 663:
-            case 678:
-                return WU_UNIMP(sim, 1693, "SpawnTownNPC unlock type %d",
-                                npc->type);
-            default:
-                break;
-            }
+        /* WorldGen.cs 1686-1718. Achievements and SendData are no-ops. */
+        switch (npc->type) {
+        case 160: sim->world.npc_unlocked_truffle_spawn = 1; break;
+        case 17: sim->world.npc_unlocked_merchant_spawn = 1; break;
+        case 207: sim->world.npc_unlocked_dye_trader_spawn = 1; break;
+        case 18: sim->world.npc_unlocked_nurse_spawn = 1; break;
+        case 19: sim->world.npc_unlocked_arms_dealer_spawn = 1; break;
+        case 38: sim->world.npc_unlocked_demolitionist_spawn = 1; break;
+        case 208: sim->world.npc_unlocked_party_girl_spawn = 1; break;
+        case 663: sim->world.npc_unlocked_princess_spawn = 1; break;
+        case 678: sim->world.npc_unlocked_slime_green_spawn = 1; break;
+        default: break;
         }
         sim->world.world_gen_prioritized_town_npc_type = 0;
     }
@@ -920,15 +917,68 @@ int tr_world_try_spawning_town_npc(tr_tick_sim_t *sim, int32_t x, int32_t y)
 
 static int spawn_allowed_merchant(const tr_tick_sim_t *sim)
 {
-    int32_t i, n;
+    /* NPC.SpawnAllowed_Merchant NPC.cs 1297-1329: 50 silver of coins across
+     * the 58 inventory slots of any active player. num2 is a C# int. */
+    int32_t i, j, n;
+    uint32_t num2 = 0;
     if (sim->world.npc_unlocked_merchant_spawn) return 1;
-    /* Inventory coin scan. Copper loadout has no coins; fail-closed if any
-     * non-default inventory would need to be read. */
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
-    for (i = 0; i < n; i++) {
-        if (sim->players[i].active && sim->world.npc_unlocked_merchant_spawn)
-            return 1;
+    for (i = 0; i < n && i < 255; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        if (!pl->active)
+            continue;
+        for (j = 0; j < 58; j++) {
+            const tr_tick_item_t *it = &pl->inventory[j];
+            if (it->stack <= 0)
+                continue;
+            if (it->type == 71)
+                num2 += (uint32_t)it->stack;
+            if (it->type == 72)
+                num2 += (uint32_t)it->stack * 100u;
+            if (it->type == 73)
+                num2 += (uint32_t)it->stack * 10000u;
+            if (it->type == 74)
+                num2 += (uint32_t)it->stack * 1000000u;
+            if ((double)(int32_t)num2 >= 5000.0)
+                return 1;
+        }
+    }
+    return 0;
+}
+
+/* NPC.SpawnAllowed_Demolitionist / ArmsDealer / DyeTrader NPC.cs 1208-1278:
+ * an inventory scan of the first 58 slots of every active player. */
+static int spawn_allowed_by_inventory(const tr_tick_sim_t *sim, int which)
+{
+    int32_t i, j, n;
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < n && i < 255; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        if (!pl->active)
+            continue;
+        for (j = 0; j < 58; j++) {
+            const tr_tick_item_t *it = &pl->inventory[j];
+            if (it->stack <= 0)
+                continue;
+            if (which == 0 && it->type >= 0
+                && tr_item_sets_items_that_count_as_bombs_for_demolitionist_to_spawn(it->type))
+                return 1;
+            if (which == 1 && (it->ammo == 97 || it->use_ammo == 97))
+                return 1;
+            if (which == 2 && (it->dye > 0 || (it->type >= 1107 && it->type <= 1120)
+                               || (it->type >= 3385 && it->type <= 3388)))
+                return 1;
+        }
+        if (which == 2) {
+            for (j = 0; j < 10; j++)
+                if (pl->dye_stack[j] > 0 && pl->dye_dye[j] > 0)
+                    return 1;
+            for (j = 0; j < 5; j++)
+                if (pl->misc_dyes_stack[j] > 0 && pl->misc_dyes_dye[j] > 0)
+                    return 1;
+        }
     }
     return 0;
 }
@@ -1032,10 +1082,10 @@ int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim)
     }
     if (sim->world.world_gen_prioritized_town_npc_type == 0) {
         flag = spawn_allowed_merchant(sim);
-        flag2 = sim->world.npc_unlocked_arms_dealer_spawn ? 1 : 0;
+        flag2 = sim->world.npc_unlocked_arms_dealer_spawn ? 1 : spawn_allowed_by_inventory(sim, 1);
         flag3 = spawn_allowed_nurse(sim);
-        flag4 = sim->world.npc_unlocked_dye_trader_spawn ? 1 : 0;
-        flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : 0;
+        flag4 = sim->world.npc_unlocked_dye_trader_spawn ? 1 : spawn_allowed_by_inventory(sim, 2);
+        flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : spawn_allowed_by_inventory(sim, 0);
         /* GetBestiaryProgressReport: fresh world completion is 0. Zoologist
          * needs >= 0.1; leave townNPCCanSpawn[633] false. */
         /* Main.cs 57054-57058: Old Man at the dungeon entrance. */

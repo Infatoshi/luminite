@@ -3,6 +3,7 @@
  * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
  */
 
+#include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
 
 #include "terraria/player/player.h"
@@ -523,6 +524,13 @@ static int in_tile_interaction_range(const tr_tick_sim_t *sim,
     return 0;
 }
 
+int tr_player_in_tile_interaction_range(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        int32_t target_x, int32_t target_y)
+{
+    /* Player.IsInTileInteractionRange(TileReachCheckSettings.Simple) Player.cs:25896. */
+    return in_tile_interaction_range(sim, p, target_x, target_y);
+}
+
 static int32_t door_cursor_icon(int32_t num10)
 {
     switch (num10) {
@@ -678,6 +686,47 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return mouse_over_door(p, w, my_x, my_y);
     if (type == 4) {
         mouse_over_torch(p, w, my_x, my_y);
+        return TR_TICK_OK;
+    }
+    {
+        /* Single-icon arms of Player.TileInteractionsMouseOver
+         * (Player.cs 27167-28620): noThrow 2 and a fixed cursor item.
+         * 237 is the Lihzahrd altar's own arm below. */
+        static const int16_t k_simple[][2] = {
+            {621, 3750}, {464, 3814}, {356, 3064}, {663, 5381}, {377, 3198},
+            {335, 2700}, {480, 4054}, {509, 4318}, {657, 5345}, {658, 5347},
+            {463, 3813}, {491, 4076}, {494, 4089}, {338, 2738}, {455, 3747},
+            {212, 949}, {29, 87}, {97, 346}, {49, 148}, {372, 3117},
+            {646, 5322}, {174, 713}, {466, 3828}, {125, 487}, {354, 2999},
+            {287, 2177}, {132, 513}, {136, 538}, {475, 3977}
+        };
+        size_t n;
+        for (n = 0; n < sizeof(k_simple) / sizeof(k_simple[0]); n++) {
+            if (k_simple[n][0] == type) {
+                p->no_throw = 2;
+                p->cursor_item_icon_enabled = 1;
+                p->cursor_item_icon_id = k_simple[n][1];
+                return TR_TICK_OK;
+            }
+        }
+    }
+    if (type == 104) {
+        /* Grandfather clock. Player.cs 27677-27786. */
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (st >= 0 && st <= 43)
+            p->cursor_item_icon_id = tr_clock_item(st);
+        return TR_TICK_OK;
+    }
+    if (type == 139) {
+        /* Music box. Player.cs 28220-28407. */
+        int32_t num18 = 0, num19;
+        p->no_throw = 2;
+        for (num19 = (int32_t)tile_frame_y(w, my_x, my_y) / 18; num19 >= 2; num19 -= 2)
+            num18++;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = tr_music_box_item(139, num18);
         return TR_TICK_OK;
     }
     if (type == 314 && p->grav_dir == 1.0f) {

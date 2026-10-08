@@ -3676,12 +3676,48 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     }
     sim->world.player_tile_target_x = tx;
     sim->world.player_tile_target_y = ty;
-    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209. The list is
-     * cleared; Main.CurrentFrameFlags is unbound and false on the tape. */
+    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209-19237. */
     if (i == sim->world.my_player) {
+        static tr_ck_value_t s_interact_items[TR_TICK_SIM_PROJECTILE_CAP];
         tr_ck_value_t *lst = ck_field(ck_player(sim, i), "_projectilesToInteractWith");
-        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY))
-            lst->n = 0;
+        int32_t n = 0;
+        if (sim->had_active_interactible_projectile) {
+            float csx = p->position.x + (float)(p->width / 2);
+            float csy = p->position.y + (float)(p->height / 2);
+            int32_t k;
+            for (k = 0; k < 1000 && k < sim->projectile_count; k++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[k];
+                float qx, qy;
+                if (!q->active || q->type < 0 || q->type >= 1022
+                    || !tr_proj_sets_is_interactable(q->type))
+                    continue;
+                /* Rectangle.ClosestPointInRect (Utils.cs 901) on the hitbox. */
+                {
+                    int32_t rl = (int32_t)q->position.x, rt = (int32_t)q->position.y;
+                    int32_t rr = rl + q->width, rb = rt + q->height;
+                    qx = csx;
+                    qy = csy;
+                    if (qx < (float)rl) qx = (float)rl;
+                    if (qx > (float)rr) qx = (float)rr;
+                    if (qy < (float)rt) qy = (float)rt;
+                    if (qy > (float)rb) qy = (float)rb;
+                }
+                if (!tr_player_in_tile_interaction_range(sim, p, (int32_t)(qx / 16.0f),
+                                                         (int32_t)(qy / 16.0f)))
+                    continue;
+                memset(&s_interact_items[n], 0, sizeof(s_interact_items[n]));
+                s_interact_items[n].kind = TR_CK_KIND_I32;
+                s_interact_items[n].u.i32 = k;
+                n++;
+            }
+        }
+        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY)) {
+            lst->n = n;
+            lst->u.seq.items = n ? s_interact_items : NULL;
+            if (lst->u.seq.lengths)
+                lst->u.seq.lengths[0] = n;
+        }
+        p->projectiles_to_interact_with = n;
     }
     /* SmartCursorLookup needs Main.instance.IsActive, false on the
      * dedicated tape. Player.cs:21233. */

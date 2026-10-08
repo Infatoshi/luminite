@@ -20,6 +20,14 @@ static const char *const k_guide_names[] = {
     "Kevin", "Brian", "Colin", "Jan"
 };
 
+/* MerchantNames. Localization/Content/en-US/Town.json. Insertion order. */
+static const char *const k_merchant_names[] = {
+    "Alfred", "Barney", "Calvin", "Edmund", "Edwin", "Eugene", "Frank",
+    "Frederick", "Gilbert", "Gus", "Wilbur", "Seymour", "Louis", "Humphrey",
+    "Harold", "Milton", "Mortimer", "Howard", "Walter", "Isaac", "Joseph",
+    "Kristian", "Ralph"
+};
+
 /* SlimeNames_Blue. Localization/Content/en-US/Town.json. Insertion order. */
 static const char *const k_slime_names_blue[] = {
     "Steve", "Seymour", "Simon", "Sheldon", "Sam", "Samson", "Sid", "Sigvard",
@@ -61,6 +69,10 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     if (type == 22) {
         names = k_guide_names;
         count = (int32_t)(sizeof(k_guide_names) / sizeof(k_guide_names[0]));
+    } else if (type == 17) {
+        /* Merchant (world lane; town NPC move-in fixture wl-movein). */
+        names = k_merchant_names;
+        count = (int32_t)(sizeof(k_merchant_names) / sizeof(k_merchant_names[0]));
     } else if (type == 368) {
         names = k_travel_names;
         count = (int32_t)(sizeof(k_travel_names) / sizeof(k_travel_names[0]));

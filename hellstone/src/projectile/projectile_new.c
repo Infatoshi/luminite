@@ -7,22 +7,25 @@
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/projectile_defaults.h"
 
+#include <stdio.h>
 #include <string.h>
 
-enum { TR_PROJ_TRAIL_POOL = 8, TR_PROJ_TRAIL_MAX = 120 };
+enum { TR_PROJ_TRAIL_SLOTS = 1001, TR_PROJ_TRAIL_MAX = 120 };
 
-static tr_ck_value_t s_trail_pool[TR_PROJ_TRAIL_POOL][TR_PROJ_TRAIL_MAX];
-static int s_trail_pool_used;
+/* Grown trail arrays, one buffer per projectile slot and array (oldPos,
+ * oldRot, oldSpriteDirection), reused when the slot is reused (critters
+ * lane: the old 8-buffer pool ran out under the Empress bolt volleys). */
+static tr_ck_value_t s_trail_buf[TR_PROJ_TRAIL_SLOTS][3][TR_PROJ_TRAIL_MAX];
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
     return tr_ck_obj_field_fast(obj, name);
 }
 
-static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want)
+static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want, int32_t pslot,
+                              int which)
 {
     int32_t i;
-    int slot;
     tr_ck_value_t *dst;
 
     /* Projectile.SetDefaults resizes oldPos/oldRot/oldSpriteDirection to
@@ -39,13 +42,12 @@ static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want)
             arr->u.seq.lengths[0] = want;
         return 0;
     }
-    if (s_trail_pool_used >= TR_PROJ_TRAIL_POOL)
+    if (pslot < 0 || pslot >= TR_PROJ_TRAIL_SLOTS)
         return -1;
-    slot = s_trail_pool_used++;
-    dst = s_trail_pool[slot];
+    dst = s_trail_buf[pslot][which];
     for (i = 0; i < want; i++) {
         if (i < arr->n && arr->u.seq.items)
-            dst[i] = arr->u.seq.items[i];
+            dst[i] = arr->u.seq.items[i];  /* no-op when already in dst */
         else {
             memset(&dst[i], 0, sizeof(dst[i]));
             dst[i].kind = kind;
@@ -71,14 +73,14 @@ static int apply_trail_cache_length(tr_tick_sim_t *sim, int32_t slot, int32_t ty
     want = tr_projectile_defaults_oldPos_count(type);
     if (want <= 0)
         want = 10;
-    if (resize_trail_array(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want) != 0)
+    if (resize_trail_array(ck_obj_field(obj, "oldPos"), TR_CK_KIND_VEC2, want, slot, 0) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldPos TrailCacheLength Projectile.cs 544");
-    if (resize_trail_array(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want) != 0)
+    if (resize_trail_array(ck_obj_field(obj, "oldRot"), TR_CK_KIND_F32, want, slot, 1) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldRot TrailCacheLength Projectile.cs 544");
     if (resize_trail_array(ck_obj_field(obj, "oldSpriteDirection"), TR_CK_KIND_I32,
-                           want) != 0)
+                           want, slot, 2) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldSpriteDirection TrailCacheLength Projectile.cs 544");
     return TR_TICK_OK;
@@ -146,6 +148,11 @@ int tr_projectile_new_supported_type(int32_t type)
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
         return 1;
+    /* Spears 47/49 (AI_019), Wooden Yoyo 541 (AI_099), kites 766/767
+     * (AI_160) from the default ItemCheck_Shoot arm: hv-spear-277/280,
+     * hv-yoyo-3278, hv-kite-4367/4368 run clean through use and Kill. */
+    if (type == 47 || type == 49 || type == 541 || type == 766 || type == 767)
+        return 1;
     if (type == 12)
         return 1;
     /* Star Cloak / Bee Cloak / Star Veil stars from Player.Hurt
@@ -165,11 +172,16 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Bunny pet re-summon from UpdateBuffs buffType 40. Player.cs 9275. */
     if (type == 111)
         return 1;
+    /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
+    if (tr_projectile_style26_supported_type(type))
+        return 1;
     if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 325 || type == 344 || type == 348 || type == 349 || type == 350 || type == 351 || type == 352 || type == 374 || type == 376
         || type == 275 || type == 276 || type == 277
         || type == 258 || type == 259
+        || type == 920 || type == 921 || type == 922 || type == 926
+        || type == 872 || type == 873 || type == 919 || type == 923
         || type == 100
         || type == 102
         || type == 378
@@ -469,10 +481,17 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "NewProjectile has no sim");
     if (owner == -1)
         owner = sim->world.my_player;
+#ifdef TR_SHOOT_GATE_PROBE
+    /* Gate probe build (scripts/shoot-probe.sh): spawn any type, name the
+     * ones the allow-list refuses. */
+    if (!tr_projectile_new_supported_type(type))
+        fprintf(stderr, "NEWPROJ-PROBE type=%d\n", (int)type);
+#else
     if (!tr_projectile_new_supported_type(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented NewProjectile type=%d Projectile.cs 9159",
                                 (int)type);
+#endif
 
     /* Projectile.cs 9164-9173. Scan the 1000 live slots even when the
      * checkpoint prefix count is 0 (inactive slots stay zeroed). tape-e3
