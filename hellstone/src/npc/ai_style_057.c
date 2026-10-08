@@ -9,6 +9,7 @@
 
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
@@ -53,32 +54,17 @@ static int style57_feet_solid(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
     return tr_collision_solid_collision(&ctx, pos, num909, num910);
 }
 
-static int style57_fire_greek(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
-                              float x, float y, float vx, float vy,
-                              int32_t damage, uint32_t line)
+/* Projectile.NewProjectile from AI_057 with the NPC source bookkeeping. */
+static int style57_shoot(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, float vx,
+                         float vy, int32_t type, int32_t damage, float ai0, float ai1)
 {
-    int32_t slot;
-    tr_tick_projectile_t *proj;
-    int rc;
+    int32_t ps = 1000;
+    int rc = tr_projectile_new(sim, x, y, vx, vy, type, damage, 0.0f, sim->world.my_player, ai0,
+                               ai1, 0.0f, &ps);
 
-    /* Projectile.NewProjectile type 325 (GreekFire1). NPC.cs 23564 / 23644.
-     * GetSpawnSource_ForProjectile is EntitySource_Parent(this). NPC.cs 74013.
-     * NPCtoBanner(325/344) default 0. Item.cs 2636-2640. */
-    rc = tr_projectile_new(sim, x, y, vx, vy, 325, damage, 0.0f,
-                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (slot < 0 || slot >= TR_TICK_SIM_PROJECTILE_CAP)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
-                                "AI_057 NewProjectile slot %d NPC.cs %u",
-                                (int)slot, line);
-    proj = &sim->projectiles[slot];
-    /* ApplyStatsFromSource. Projectile.TML.cs 121. */
-    proj->original_damage = proj->damage;
-    /* FindBannerToAssociateTo. Projectile.cs 9381-9388. */
-    proj->banner_id_to_respond_to = 0;
-    (void)npc;
-    return TR_TICK_OK;
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_projectile_from_npc(sim, npc, ps);
+    return rc;
 }
 
 int tr_npc_ai_style_057(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -118,9 +104,11 @@ int tr_npc_ai_style_057(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* Lighting.AddLight is presentation. NPC.cs 23490-23494. */
 
     if (sim->world.day_time) {
-        /* EncourageDespawn(10) plus num877 = 8. NPC.cs 23496-23498. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_057 day despawn NPC.cs 23496");
+        /* EncourageDespawn(10), num877 = 8. NPC.cs 23496-23499. */
+        if (npc->time_left > 10)
+            npc->time_left = 10;
+        npc->despawn_encouraged = 1;
+        num877 = 8.0f;
     } else if (npc->ai[0] == 0.0f) {
         npc->ai[1] += 1.0f;
         if ((double)npc->life < (double)npc->life_max * 0.5)
@@ -128,63 +116,194 @@ int tr_npc_ai_style_057(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if ((double)npc->life < (double)npc->life_max * 0.25)
             npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 300.0f && sim->world.net_mode != 1) {
-            /* Main.rand.Next(1, 3) or Next(3, 5). NPC.cs 23508-23515. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_057 ai[0] select NPC.cs 23508");
-        }
-    } else if (npc->ai[0] == 1.0f) {
-        if (npc->type == 344) {
-            /* Dust.NewDust plus projectile 345. NPC.cs 23519-23548. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_057 type 344 ai[0]=1 NPC.cs 23519");
-        }
-        flag45 = 1;
-        npc->ai[1] += 1.0f;
-        if (fmodf(npc->ai[1], 15.0f) == 0.0f) {
-            float vector111_x;
-            float vector111_y;
-            float num884;
-            float num885;
-            float num886;
-            float num887;
-
-            vector111_x = npc->position.x + (float)npc->width * 0.5f;
-            vector111_y = npc->position.y + (float)npc->height * 0.5f + 30.0f;
-            pl = player_at(sim, npc->target);
-            if (!pl)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "AI_057 missing player NPC.cs 23555");
-            num884 = pl->position.x + (float)pl->width * 0.5f - vector111_x;
-            num885 = pl->position.y - vector111_y;
-            num886 = (float)sqrt((double)(num884 * num884 + num885 * num885));
-            num887 = 10.0f;
-            num886 = num887 / num886;
-            num884 *= num886;
-            num885 *= num886;
-            num884 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23562u)
-                * 0.01f;
-            num885 *= 1.0f
-                + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23563u)
-                * 0.01f;
-            rc = style57_fire_greek(sim, npc, vector111_x, vector111_y,
-                                    num884, num885, 50, 23564u);
-            if (rc != TR_TICK_OK)
-                return rc;
-        }
-        if (npc->ai[1] >= 120.0f) {
+            /* NPC.cs 23508-23515. */
             npc->ai[1] = 0.0f;
-            npc->ai[0] = 0.0f;
+            if ((double)npc->life < (double)npc->life_max * 0.25 && npc->type != 344)
+                npc->ai[0] = (float)tr_rng_next_range(&sim->main_rand, 3, 5, 23511u);
+            else
+                npc->ai[0] = (float)tr_rng_next_range(&sim->main_rand, 1, 3, 23513u);
+            npc->net_update = 1;
         }
-    } else if (npc->ai[0] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_057 ai[0]=2 NPC.cs 23573");
-    } else if (npc->ai[0] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_057 ai[0]=3 NPC.cs 23630");
-    } else if (npc->ai[0] == 4.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_057 ai[0]=4 NPC.cs 23652");
+    } else {
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_057 missing player NPC.cs 23519");
+        if (npc->ai[0] == 1.0f && npc->type == 344) {
+            /* Everscream needles. NPC.cs 23519-23548. */
+            if (tr_rng_next_max(&sim->main_rand, 5, 23520u) == 0) {
+                /* position + NextVector2Square(0, 1) * Size - (1, 2). */
+                float qx = (1.0f - 0.0f) * (float)tr_rng_next_double(&sim->main_rand, 23521u) + 0.0f;
+                float qy = (1.0f - 0.0f) * (float)tr_rng_next_double(&sim->main_rand, 23521u) + 0.0f;
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, npc->position.x + qx * (float)npc->width - 1.0f,
+                                     npc->position.y + qy * (float)npc->height - 2.0f, 10, 14,
+                                     245, 0.0f, 0.0f, 254, 0, 0, 0, 0, 0.25f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            flag45 = 1;
+            npc->ai[1] += 1.0f;
+            if (fmodf(npc->ai[1], 5.0f) == 0.0f) {
+                float vx0 = npc->position.x + 20.0f
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->width - 40, 23529u);
+                float vy0 = npc->position.y + 20.0f
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->height - 40, 23529u);
+                float a = pl->position.x + (float)pl->width * 0.5f - vx0;
+                float b = pl->position.y - vy0;
+                float d;
+
+                a += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 23532u);
+                b += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 23533u);
+                b -= fabsf(a) * ((float)tr_rng_next_range(&sim->main_rand, 0, 21, 23534u) * 0.01f);
+                d = (float)sqrt((double)(a * a + b * b));
+                d = 12.5f / d;
+                a *= d;
+                b *= d;
+                a *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23540u) * 0.02f;
+                b *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23541u) * 0.02f;
+                rc = style57_shoot(sim, npc, vx0, vy0, a, b, 345, 43,
+                                   (float)tr_rng_next_range(&sim->main_rand, 0, 31, 23542u), 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->ai[1] >= 180.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[0] = 0.0f;
+            }
+        } else if (npc->ai[0] == 1.0f) {
+            /* NPC.cs 23550-23569. */
+            flag45 = 1;
+            npc->ai[1] += 1.0f;
+            if (fmodf(npc->ai[1], 15.0f) == 0.0f) {
+                float vx0 = npc->position.x + (float)npc->width * 0.5f;
+                float vy0 = npc->position.y + (float)npc->height * 0.5f + 30.0f;
+                float a = pl->position.x + (float)pl->width * 0.5f - vx0;
+                float b = pl->position.y - vy0;
+                float d = (float)sqrt((double)(a * a + b * b));
+
+                d = 10.0f / d;
+                a *= d;
+                b *= d;
+                a *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23562u) * 0.01f;
+                b *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23563u) * 0.01f;
+                rc = style57_shoot(sim, npc, vx0, vy0, a, b, 325, 50, 0.0f, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->ai[1] >= 120.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[0] = 0.0f;
+            }
+        } else if (npc->ai[0] == 2.0f) {
+            /* NPC.cs 23573-23628. */
+            int ev = npc->type == 344;
+
+            flag45 = 1;
+            npc->ai[1] += 1.0f;
+            if (npc->ai[1] > 60.0f && npc->ai[1] < 240.0f
+                && fmodf(npc->ai[1], ev ? 15.0f : 8.0f) == 0.0f) {
+                float sp = ev ? 4.5f : 10.0f;
+                float vx0, vy0, a, b, d;
+
+                if (ev) {
+                    vx0 = npc->position.x + 20.0f
+                        + (float)tr_rng_next_max(&sim->main_rand, npc->width - 40, 23580u);
+                    vy0 = npc->position.y + 60.0f
+                        + (float)tr_rng_next_max(&sim->main_rand, npc->height - 80, 23580u);
+                } else {
+                    vx0 = npc->position.x + (float)npc->width * 0.5f;
+                    vy0 = npc->position.y + (float)npc->height * 0.5f + 30.0f;
+                }
+                a = pl->position.x + (float)pl->width * 0.5f - vx0;
+                b = pl->position.y - vy0;
+                b -= fabsf(a) * 0.3f;
+                sp += fabsf(a) * 0.004f;
+                if (!ev && sp > 14.0f)
+                    sp = 14.0f;
+                a += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 23585u);
+                b -= (float)tr_rng_next_range(&sim->main_rand, 50, 201, 23586u);
+                d = (float)sqrt((double)(a * a + b * b));
+                d = sp / d;
+                a *= d;
+                b *= d;
+                a *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23592u) * 0.01f;
+                b *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23593u) * 0.01f;
+                if (ev)
+                    rc = style57_shoot(sim, npc, vx0, vy0, a, b, 346, 57, 0.0f,
+                                       (float)tr_rng_next_max(&sim->main_rand, 2, 23594u));
+                else
+                    rc = style57_shoot(sim, npc, vx0, vy0, a, b,
+                                       tr_rng_next_range(&sim->main_rand, 326, 329, 23621u), 40,
+                                       0.0f, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->ai[1] >= 300.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[0] = 0.0f;
+            }
+        } else if (npc->ai[0] == 3.0f) {
+            /* NPC.cs 23630-23650. */
+            num877 = 4.0f;
+            npc->ai[1] += 1.0f;
+            if (fmodf(npc->ai[1], 30.0f) == 0.0f) {
+                float vx0 = npc->position.x + (float)npc->width * 0.5f;
+                float vy0 = npc->position.y + (float)npc->height * 0.5f + 30.0f;
+                float a = pl->position.x + (float)pl->width * 0.5f - vx0;
+                float b = pl->position.y - vy0;
+                float d = (float)sqrt((double)(a * a + b * b));
+
+                d = 16.0f / d;
+                a *= d;
+                b *= d;
+                a *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23641u) * 0.001f;
+                b *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -20, 21, 23642u) * 0.001f;
+                rc = style57_shoot(sim, npc, vx0, vy0, a, b, 325, 75, 0.0f, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->ai[1] >= 120.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[0] = 0.0f;
+            }
+        } else if (npc->ai[0] == 4.0f) {
+            /* NPC.cs 23652-23679. */
+            num877 = 4.0f;
+            npc->ai[1] += 1.0f;
+            if (fmodf(npc->ai[1], 10.0f) == 0.0f) {
+                float sp = 12.0f;
+                float vx0 = npc->position.x + (float)npc->width * 0.5f;
+                float vy0 = npc->position.y + (float)npc->height * 0.5f + 30.0f;
+                float a = pl->position.x + (float)pl->width * 0.5f - vx0;
+                float b = pl->position.y - vy0;
+                float d;
+
+                b -= fabsf(a) * 0.2f;
+                sp += fabsf(a) * 0.002f;
+                if (sp > 16.0f)
+                    sp = 16.0f;
+                a += (float)tr_rng_next_range(&sim->main_rand, -50, 51, 23664u);
+                b -= (float)tr_rng_next_range(&sim->main_rand, 50, 201, 23665u);
+                d = (float)sqrt((double)(a * a + b * b));
+                d = sp / d;
+                a *= d;
+                b *= d;
+                a *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23671u) * 0.005f;
+                b *= 1.0f + (float)tr_rng_next_range(&sim->main_rand, -30, 31, 23672u) * 0.005f;
+                rc = style57_shoot(sim, npc, vx0, vy0, a, b,
+                                   tr_rng_next_range(&sim->main_rand, 326, 329, 23673u), 50, 0.0f,
+                                   0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (npc->ai[1] >= 240.0f) {
+                npc->ai[1] = 0.0f;
+                npc->ai[0] = 0.0f;
+            }
+        }
     }
 
     pl = player_at(sim, npc->target);
