@@ -15,6 +15,7 @@
 #include "terraria/player/melee_hit.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/projectile/projectile_ai.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/gore_sizes.h"
@@ -308,7 +309,9 @@ static int combat_supported_proj(int32_t type)
         || type == 434 || type == 688 || type == 689 || type == 690
         /* DD2 hostile shots that hit the Eternia Crystal: no type arm in
          * Damage's NPC branch (Projectile.cs 10185-11875). */
-        || type == 662 || type == 675 || type == 681 || type == 685;
+        || type == 662 || type == 675 || type == 681 || type == 685
+        /* Whips 841 (Leather), 914 (Thorn), 952 (Bone): hv-whip-*. */
+        || type == 841 || type == 914 || type == 952;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -5233,6 +5236,35 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    /* Whip tags. Projectile.cs 9466-9499. */
+    switch (proj->type) {
+    case 841: rc = npc_add_buff(sim, npc, 307, 240); break;
+    case 952: rc = npc_add_buff(sim, npc, 326, 240); break;
+    case 847: rc = npc_add_buff(sim, npc, 309, 240); break;
+    case 849: rc = npc_add_buff(sim, npc, 310, 240); break;
+    case 913:
+        rc = TR_TICK_OK;
+        if (proj->local_ai[0] == 0.0f)
+            rc = npc_add_buff(sim, npc, 313, 240);
+        if (rc == TR_TICK_OK)
+            rc = npc_add_buff(sim, npc, 323, 240);
+        break;
+    case 912:
+        rc = npc_add_buff(sim, npc, 340, 240);
+        if (rc == TR_TICK_OK)
+            rc = npc_add_buff(sim, npc, 324, 240);
+        break;
+    case 914:
+        rc = npc_add_buff(sim, npc, 315, 240);
+        if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 5, 9490u) == 0)
+            rc = npc_add_buff(sim, npc, 20, 180);
+        break;
+    case 848: rc = npc_add_buff(sim, npc, 319, 240); break;
+    case 915: rc = npc_add_buff(sim, npc, 316, 240); break;
+    default: rc = TR_TICK_OK; break;
+    }
+    if (rc != TR_TICK_OK)
+        return rc;
     if ((melee || ranged) && !proj->npc_proj && pl->frost_burn
         && !proj->no_enchantments) {
         roll = tr_rng_next_range(&sim->main_rand, 5, 15, 9639u);
@@ -5267,7 +5299,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Gem staff bolts: no StatusNPC arm. */
         || (proj->type >= 121 && proj->type <= 126)
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
-        || proj->type == 662 || proj->type == 675 || proj->type == 681 || proj->type == 685)
+        || proj->type == 662 || proj->type == 675 || proj->type == 681 || proj->type == 685
+        /* Whips: tag buffs above are their only StatusNPC arm. */
+        || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)))
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -5328,7 +5362,13 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (flag) {
         /* DamageType.UseStandardCritCalcs is true for Ranged/Default.
          * CritChance is proj->_crit. Projectile.cs 10628. */
-        if (tr_rng_next_max(&sim->main_rand, 100, 10628u) < proj->crit)
+        int32_t dcls = (proj_type_ok(proj->type) && proj->type < TR_PROJECTILE_DEFAULTS_COUNT)
+            ? tr_projectile_defaults__damageClass_type_id(proj->type) : 0;
+
+        /* Summon (6) and SummonMeleeSpeed (7) skip the roll
+         * (VanillaDamageClasses.cs 66 / 89). */
+        if (dcls != 6 && dcls != 7
+            && tr_rng_next_max(&sim->main_rand, 100, 10628u) < proj->crit)
             crit = 1;
         /* Monk set extra crit. Projectile.cs 10632-10639. */
         if (proj->type >= 688 && proj->type <= 690) {
@@ -5483,6 +5523,21 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         hit_dir = dir_at_modifiers;
     }
 
+    /* Whip multihit penalty, run after ToHitInfo (tML moves it into the
+     * OnHit block). Projectile.cs 11043-11067. */
+    switch (proj->type) {
+    case 841: proj->damage = (int32_t)((double)proj->damage * 0.5); break;
+    case 914: proj->damage = (int32_t)((double)proj->damage * 0.6); break;
+    case 952: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
+    case 913: proj->damage = (int32_t)((double)proj->damage * 0.66); break;
+    case 912: proj->damage = (int32_t)((double)proj->damage * 0.7); break;
+    case 847: proj->damage = (int32_t)((double)proj->damage * 0.8); break;
+    case 848: proj->damage = (int32_t)((double)proj->damage * 0.95); break;
+    case 849: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
+    case 915: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
+    default: break;
+    }
+
     /* StatusNPC. Projectile.cs 9427-9756. Type 1/3 with meleeEnchant 0 and
      * frostBurn/magmaStone 0 is a no-op. Type 2 rolls On Fire. */
     rc = status_npc(sim, proj, npc, pl);
@@ -5546,6 +5601,17 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 else
                     pl->beetle_counter += (float)dealt;
                 pl->beetle_countdown = 0;
+            }
+            /* Whip owner buffs. Projectile.cs 11300-11321. */
+            if (proj->type == 914 || proj->type == 847 || proj->type == 849) {
+                int32_t bt = proj->type == 914 ? 314 : proj->type == 847 ? 308 : 311;
+
+                rc = tr_player_add_buff(sim, pl, bt, 180, 0);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else if (proj->type == 912) {
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented Cool Whip snowflake Projectile.cs 11311");
             }
         }
     }
@@ -5618,6 +5684,8 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             *flag4 = 0;
         }
     }
+    if (proj->ai_style == 165 && npc->active)
+        pl->minion_attack_target_npc = i; /* Projectile.cs 11600-11603. */
     proj->num_hits++;
     if (proj->uses_owner_melee_hit_cd && flag && owner < 255 && i >= 0
         && i < 200)
@@ -5818,6 +5886,26 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
             if (!rect_intersects(hx, hy, hw, hh, nx, ny,
                                  npc->width + num2 * 2,
                                  npc->height + num2 * 2)) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)) {
+            /* Colliding whip arm: WhipPointsForCollision refilled, myRect
+             * centred on each point. Projectile.cs 12342-12352. */
+            tr_tick_vec2_t wp[64];
+            int32_t wn = 0, k, hit = 0;
+            int rcw = tr_projectile_style165_fill_whip_control_points(sim, proj, wp, 64, &wn);
+
+            if (rcw != TR_TICK_OK)
+                return rcw;
+            for (k = 0; k < wn && !hit; k++) {
+                int32_t px = tr_f32_to_i32(wp[k].x), py = tr_f32_to_i32(wp[k].y);
+
+                hit = rect_intersects(px - hw / 2, py - hh / 2, hw, hh, nx, ny, npc->width,
+                                      npc->height);
+            }
+            if (!hit) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 continue;

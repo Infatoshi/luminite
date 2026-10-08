@@ -10,7 +10,9 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/tick_checkpoint.h"
@@ -104,8 +106,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians,
     s = (float)sin(radians);
     v.x = p.x - center.x;
     v.y = p.y - center.y;
-    r.x = center.x + v.x * c - v.y * s;
-    r.y = center.y + v.x * s + v.y * c;
+    r.x = center.x + (v.x * c - v.y * s); /* result.X += ... */
+    r.y = center.y + (v.x * s + v.y * c);
     return r;
 }
 
@@ -427,6 +429,44 @@ int tr_projectile_style165_fill_whip_control_points(tr_tick_sim_t *sim,
     return TR_TICK_OK;
 }
 
+/* Whip tip: WhipPointsForCollision refilled, the 30x30 box centred on the
+ * last point (Utils.CenteredRectangle Utils.cs 559) and the last segment's
+ * direction (Vector2.DirectionTo then SafeNormalize(Zero)). */
+static int whip_tip(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t *bx,
+                    int32_t *by, float *dx, float *dy)
+{
+    tr_tick_vec2_t pts[k_whip_pts_cap];
+    int32_t n = 0;
+    float vx, vy, inv;
+    int rc = tr_projectile_style165_fill_whip_control_points(sim, proj, pts, k_whip_pts_cap,
+                                                              &n);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (n < 2)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "whip tip n=%d Projectile.cs 34226",
+                                (int)n);
+    *bx = tr_f32_to_i32(pts[n - 1].x - 30.0f / 2.0f);
+    *by = tr_f32_to_i32(pts[n - 1].y - 30.0f / 2.0f);
+    vx = pts[n - 1].x - pts[n - 2].x;
+    vy = pts[n - 1].y - pts[n - 2].y;
+    inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+    vx *= inv;
+    vy *= inv;
+    /* SafeNormalize normalizes the already-normalized vector again. */
+    if ((vx == 0.0f && vy == 0.0f) || isnan(vx) || isnan(vy)) {
+        vx = 0.0f;
+        vy = 0.0f;
+    } else {
+        inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+        vx *= inv;
+        vy *= inv;
+    }
+    *dx = vx;
+    *dy = vy;
+    return TR_TICK_OK;
+}
+
 static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 const tr_tick_player_t *pl, float time_to_fly_out)
 {
@@ -481,18 +521,48 @@ static int style165_dust_switch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 914: {
         /* Projectile.cs 34267-34280. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
-        if (env > 0.1f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=914 dust Projectile.cs 34270");
+        if (env > 0.1f && (float)tr_rng_next_double(&sim->main_rand, 34269u) < env / 2.0f) {
+            /* Leather-ish thorn whip 914. Projectile.cs 34269-34278. */
+            int32_t bx, by, ds = 6000;
+            float dx, dy;
+            int rc = whip_tip(sim, proj, &bx, &by, &dx, &dy);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 39, 0.0f, 0.0f, 0, 0, 0,
+                                     0, 0, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity",
+                                          tr_rng_next_max(&sim->main_rand, 3, 34276u) == 0);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         break;
     }
     case 952: {
         /* Projectile.cs 34282-34298. */
         env = get_lerp_value(0.1f, 0.7f, t) * get_lerp_value(0.9f, 0.7f, t);
-        if (env > 0.15f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_165 type=952 dust Projectile.cs 34285");
+        if (env > 0.15f && (float)tr_rng_next_double(&sim->main_rand, 34284u) < env) {
+            /* Projectile.cs 34284-34296. */
+            int32_t bx, by, ds = 6000;
+            float dx, dy;
+            int ng;
+            int rc = whip_tip(sim, proj, &bx, &by, &dx, &dy);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_new(sim, (float)bx, (float)by, 30, 30, 26, 0.0f, 0.0f, 0, 0, 0,
+                                     0, 0, 0.7f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ng = tr_rng_next_max(&sim->main_rand, 3, 34290u) == 0;
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", ng);
+            if (rc == TR_TICK_OK && ng)
+                rc = tr_npc_dust_scale_plus(sim, ds, 0.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, dx * 2.0f, dy * 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         break;
     }
