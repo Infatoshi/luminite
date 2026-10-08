@@ -484,6 +484,19 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         }
         return TR_TICK_OK;
     }
+    if (proj->type == 461 || proj->type == 642 || proj->type == 632 || proj->type == 455
+        || proj->type == 537) {
+        /* Laser beams: Center to Center + velocity * localAI[1]. Projectile.cs
+         * 12418-12424, 12452-12458, 12468-12474, 12476-12482, 12501-12507
+         * (critters lane). */
+        float w = proj->type == 642 ? 30.0f : (proj->type == 455 ? 36.0f : 22.0f);
+        float bcx = proj->position.x + (float)(proj->width / 2);
+        float bcy = proj->position.y + (float)(proj->height / 2);
+        *hit = aabb_line_width((float)px, (float)py, (float)pw, (float)ph, bcx, bcy,
+                               bcx + proj->velocity.x * proj->local_ai[1],
+                               bcy + proj->velocity.y * proj->local_ai[1], w * proj->scale);
+        return TR_TICK_OK;
+    }
     if (proj->type == 461 || proj->type == 699 || proj->type == 642 || proj->type == 802
         || (proj->type >= 938 && proj->type <= 945) || proj->type == 842 || proj->type == 632
         || proj->type == 455 || proj->type == 611 || proj->type == 684 || proj->type == 537
