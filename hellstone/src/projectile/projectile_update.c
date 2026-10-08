@@ -1133,8 +1133,9 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians)
 
     c = (float)cos(radians);
     s = (float)sin(radians);
-    r.x = p.x * c - p.y * s;
-    r.y = p.x * s + p.y * c;
+    /* center + ...: a zero center turns -0 into +0. */
+    r.x = 0.0f + (p.x * c - p.y * s);
+    r.y = 0.0f + (p.x * s + p.y * c);
     return r;
 }
 
@@ -3313,57 +3314,46 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             int n;
             tr_tick_vec2_t unit_y;
             tr_tick_vec2_t center;
-            /* Projectile.cs 52279-52312. Resize, Damage, then culled dust. */
+            /* Projectile.cs 52279-52312. Resize, Damage, then real dust
+             * (critters lane). FNA Vector2 / float multiplies by 1 / divider. */
             tr_projectile_resize(proj, 80, 80);
             rc = projectile_damage(sim, proj);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Kill type=539 Projectile.cs 52279");
-            }
-            center = entity_center(proj->position, proj->width, proj->height);
             unit_y.x = 0.0f;
             unit_y.y = 1.0f;
-            for (n = 0; n < 4; n++) {
+            for (n = 0; n < 54; n++) {
+                static const int32_t dt[4] = { 31, 176, 180, 31 };
+                static const int32_t da[4] = { 100, 200, 0, 0 };
+                static const float dsc[4] = { 1.5f, 3.7f, 2.7f, 1.5f };
+                int g = n < 4 ? 0 : (n < 24 ? 1 : (n < 44 ? 2 : 3));
+                int32_t ds = 6000;
                 tr_tick_vec2_t spin;
-                spin = vec_rotated_by_random(sim, unit_y, 3.1415927410125732,
-                                             52288u);
-                (void)tr_rng_next_double(&sim->main_rand, 52288u);
-                (void)spin;
-            }
-            for (n = 0; n < 20; n++) {
-                tr_tick_vec2_t spin;
-                spin = vec_rotated_by_random(sim, unit_y, 3.1415927410125732,
-                                             52292u);
-                (void)tr_rng_next_double(&sim->main_rand, 52292u);
-                rc = dust_sentinel_no_gravity(sim);
+                float m;
+                center = entity_center(proj->position, proj->width, proj->height);
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, dt[g], 0.0f, 0.0f, da[g], 0, 0, 0, 0, dsc[g],
+                                     &ds);
                 if (rc != TR_TICK_OK)
                     return rc;
-                rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                (void)spin;
-                (void)center;
-            }
-            for (n = 0; n < 20; n++) {
-                (void)vec_rotated_by_random(sim, (tr_tick_vec2_t){ 1.0f, 0.0f },
-                                            3.1415927410125732, 52300u);
-                (void)vec_to_rotation(proj->velocity);
-                rc = dust_sentinel_no_gravity(sim);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
-                if (rc != TR_TICK_OK)
-                    return rc;
-            }
-            for (n = 0; n < 10; n++) {
-                (void)vec_rotated_by_random(sim, (tr_tick_vec2_t){ 1.0f, 0.0f },
-                                            3.1415927410125732, 52308u);
-                rc = dust_sentinel_no_gravity(sim);
-                if (rc != TR_TICK_OK)
-                    return rc;
-                rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+                if (g < 2) {
+                    spin = vec_rotated_by_random(sim, unit_y, 3.1415927410125732, 52288u);
+                    m = (float)tr_rng_next_double(&sim->main_rand, 52288u);
+                    spin.x = spin.x * m * (float)proj->width * (1.0f / 2.0f);
+                    spin.y = spin.y * m * (float)proj->width * (1.0f / 2.0f);
+                } else {
+                    spin = vec_rotated_by_random(sim, (tr_tick_vec2_t){ 1.0f, 0.0f },
+                                                 3.1415927410125732, 52300u);
+                    spin = vec_rotated_by(spin, (double)vec_to_rotation(proj->velocity));
+                    spin.x = spin.x * (float)proj->width * (1.0f / 2.0f);
+                    spin.y = spin.y * (float)proj->width * (1.0f / 2.0f);
+                }
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", center.x + spin.x,
+                                          center.y + spin.y);
+                if (rc == TR_TICK_OK && g > 0)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK && g > 0)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

@@ -2930,8 +2930,9 @@ static int hfx_405_ring(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t k, int d
         rc = tr_npc_dust_set_vec2(sim, ds, "velocity", nx * len * 2.0f, ny * len * 2.0f);
     } else {
         float r = (float)tr_rng_next_range(&sim->main_rand, 45, 91, 67604u);
-        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 2.0f * nx * r / 10.0f,
-                                  2.0f * ny * r / 10.0f);
+        /* FNA Vector2 / float multiplies by 1 / divider. */
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 2.0f * nx * r * (1.0f / 10.0f),
+                                  2.0f * ny * r * (1.0f / 10.0f));
     }
     if (rc == TR_TICK_OK)
         rc = dust_set_no_gravity(sim, ds);
