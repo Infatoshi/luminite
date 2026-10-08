@@ -496,6 +496,11 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Honey Player.cs:8270. */
         p->honey = 1;
         return TR_TICK_OK;
+    case 163:
+        /* Obstructed Player.cs:9648-9651 (critters lane). */
+        p->headcovered = 1;
+        p->bleed = 1;
+        return TR_TICK_OK;
     case 194:
         /* Wind Pushed Player.cs:9655. */
         p->wind_pushed = 1;
