@@ -522,6 +522,19 @@ static int ai_175(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     return TR_TICK_OK;
 }
 
+/* Projectile.Chester_IsAnyPlayerTrackingThisProjectile Projectile.cs 46526:
+ * any active player whose piggyBankProjTracker index is this whoAmI. */
+static int chester_tracked(const tr_tick_sim_t *sim, const tr_tick_projectile_t *proj)
+{
+    int32_t i;
+    int32_t me = (int32_t)(proj - sim->projectiles);
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        if (sim->players[i].active && sim->piggy_tracker_index[i] == me)
+            return 1;
+    }
+    return 0;
+}
+
 static int is_type(int32_t t, const int32_t *list, size_t n)
 {
     size_t k;
@@ -1085,12 +1098,29 @@ static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_p
                 }
                 if (proj->frame >= 12)
                     proj->frame = 0;
-            } else if (sim->client.on) {
-                /* Chester_IsAnyPlayerTrackingThisProjectile (Projectile.cs
-                 * 46526): piggyBankProjTracker is set by the client-frame
-                 * Main.TryInteractingWithMoneyTrough (Main.cs 31597), which
-                 * the port does not run yet. */
-                return fail_line(sim, 44783);
+            } else if (chester_tracked(sim, proj)) {
+                /* Projectile.cs 44798-44823. */
+                if (proj->local_ai[0] == 0.0f) {
+                    if (proj->local_ai[1] == 0.0f) {
+                        proj->local_ai[1] = 1.0f;
+                        proj->frame_counter = 0;
+                    }
+                    proj->frame = 13;
+                    proj->frame_counter++;
+                    if (proj->frame_counter > 6) {
+                        proj->local_ai[0] = 1.0f;
+                        proj->frame = 14;
+                        proj->frame_counter = 0;
+                    }
+                } else {
+                    proj->frame_counter++;
+                    if (proj->frame_counter > 6) {
+                        proj->frame++;
+                        if (proj->frame > 18)
+                            proj->frame = 14;
+                        proj->frame_counter = 0;
+                    }
+                }
             } else {
                 proj->local_ai[0] = 0.0f;
                 if (proj->local_ai[1] == 1.0f) {
