@@ -459,6 +459,8 @@ static int combat_listed_npc(int32_t type)
          * 246/247 (fk-golem-kill), critters lane on gate-probe evidence. */
         || type == 75 || type == 122 || type == 245 || type == 246 || type == 247
         || type == 153 || type == 177 || type == 43 || type == 439
+        /* Solar pillar enemies (critters lane). */
+        || (type >= 412 && type <= 419) || (type >= 516 && type <= 519)
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)
@@ -2706,6 +2708,71 @@ static int town_pet_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+/* Lunar-event enemies share one HitEffect shape: a base dust per hit (or
+ * dead_n on death) with a chance (1 in `chance`, 1 = always) of a glowing
+ * flame dust (noGravity, scale 1.5, fadeIn 1, velocity * 3). NPC.cs
+ * 67072-67860 (critters lane). */
+static int hfx_lunar_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction,
+                          double dmg, int32_t base, int32_t flame, double live_k,
+                          int32_t live_chance, int32_t dead_n, int32_t dead_chance,
+                          uint32_t site)
+{
+    int dead = npc->life <= 0;
+    int32_t k;
+    for (k = 0; dead ? k < dead_n : (double)k < dmg / (double)npc->life_max * live_k; k++) {
+        int32_t ds = TR_DUST_DUMMY, chance = dead ? dead_chance : live_chance;
+        int rc = dust_new(sim, npc->position, npc->width, npc->height, base,
+                          (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (chance == 1 || tr_rng_next_max(&sim->main_rand, chance, site) == 0) {
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, flame, 0.0f, 0.0f, 0, 0, 0,
+                          0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Gore list: {type, dy (0/20/38), scaled (npc scale), center (Center and
+ * velocity * mul)}. */
+typedef struct {
+    int16_t type;
+    int8_t dy;
+    uint8_t scaled;
+    float center_vmul; /* 0 = position + (0, dy) and velocity */
+} lunar_gore_t;
+
+static int hfx_lunar_gores(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const lunar_gore_t *g,
+                           int n)
+{
+    int k, rc;
+    for (k = 0; k < n; k++) {
+        if (g[k].center_vmul != 0.0f)
+            rc = gore_new(sim, npc->position.x + (float)(npc->width / 2),
+                          npc->position.y + (float)(npc->height / 2),
+                          npc->velocity.x * g[k].center_vmul, npc->velocity.y * g[k].center_vmul,
+                          g[k].type, 1.0f);
+        else
+            rc = gore_new(sim, npc->position.x, npc->position.y + (float)g[k].dy,
+                          npc->velocity.x, npc->velocity.y, g[k].type,
+                          g[k].scaled ? npc->scale : 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                       int32_t hit_direction, double dmg)
 {
@@ -2986,6 +3053,96 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
                           npc->velocity.y, npc->type == 175 ? 228 : 72, 1.0f);
         return rc;
+    }
+    if (npc->type == 518 || npc->type == 416 || npc->type == 419 || npc->type == 415
+        || npc->type == 417 || npc->type == 418) {
+        /* Solar enemies. NPC.cs 67072-67258 (critters lane). */
+        static const lunar_gore_t g518[5] = { { 844, 0, 1, 0 }, { 845, 20, 1, 0 }, { 847, 20, 1, 0 },
+                                              { 835, 20, 1, 0 }, { 836, 20, 1, 0 } };
+        static const lunar_gore_t g419[6] = { { 844, 0, 1, 0 }, { 845, 20, 1, 0 }, { 846, 20, 1, 0 },
+                                              { 846, 20, 1, 0 }, { 847, 20, 1, 0 }, { 847, 20, 1, 0 } };
+        static const lunar_gore_t g415[4] = { { 831, 0, 0, 0.8f }, { 832, 0, 0, 0.8f },
+                                              { 833, 0, 0, 0.9f }, { 834, 0, 0, 0.9f } };
+        static const lunar_gore_t g417[8] = { { 837, 0, 1, 0 }, { 838, 20, 1, 0 }, { 838, 20, 1, 0 },
+                                              { 838, 20, 1, 0 }, { 839, 20, 1, 0 }, { 839, 20, 1, 0 },
+                                              { 840, 38, 1, 0 }, { 840, 38, 1, 0 } };
+        static const lunar_gore_t g418[5] = { { 841, 0, 0, 0.8f }, { 842, 0, 0, 0.8f },
+                                              { 842, 0, 0, 0.8f }, { 843, 0, 0, 0.9f },
+                                              { 843, 0, 0, 0.9f } };
+        int32_t t = npc->type, dn, dc, lc;
+        int rc;
+        lc = t == 418 ? 2 : 4;
+        dn = t == 415 ? 40 : (t == 417 ? 30 : 20);
+        dc = (t == 415 || t == 418) ? 1 : (t == 417 ? 2 : 3);
+        rc = hfx_lunar_dust(sim, npc, hit_direction, dmg, 241, 6, 20.0, lc, dn, dc, 67076u);
+        if (rc != TR_TICK_OK || npc->life > 0)
+            return rc;
+        if (t == 518 || t == 416)
+            return hfx_lunar_gores(sim, npc, g518, 5);
+        if (t == 419)
+            return hfx_lunar_gores(sim, npc, g419, 6);
+        if (t == 415)
+            return hfx_lunar_gores(sim, npc, g415, 4);
+        if (t == 417)
+            return hfx_lunar_gores(sim, npc, g417, 8);
+        return hfx_lunar_gores(sim, npc, g418, 5);
+    }
+    if (npc->type == 412 || npc->type == 413 || npc->type == 414) {
+        /* Crawltipede. NPC.cs 67141-67157 (critters lane). */
+        int32_t k;
+        int rc;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 241,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 6; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 241,
+                          2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 2; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6,
+                          2.5f * (float)hit_direction, -2.5f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                        npc->type - 412 + 828, 1.0f);
+    }
+    if (npc->type == 516) {
+        /* Solar Flare. NPC.cs 67260-67272 (critters lane). */
+        int32_t k;
+        int rc;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6,
+                          2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_plus(sim, ds, (float)tr_rng_next_double(&sim->main_rand, 67266u));
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, 2, 67267u) == 0) {
+                ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 259,
+                              2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
     }
     if (npc->type == 519) {
         /* Solar Fragment: dust along its trail. NPC.cs 67274-67288 (critters lane). */
