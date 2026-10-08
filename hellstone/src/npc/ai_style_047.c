@@ -182,9 +182,8 @@ int tr_npc_ai_style_047(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 12502-12505. */
     gb = sim->world.npc_golem_boss;
-    if (gb < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented StrikeNPCNoInteraction AI_047 NPC.cs 12503");
+    if (gb < 0) /* NPC.cs 12503 (critters lane). */
+        return tr_npc_strike_no_interaction_kill(sim, npc);
 
     n = sim->npc_count;
     if (n > 200)
