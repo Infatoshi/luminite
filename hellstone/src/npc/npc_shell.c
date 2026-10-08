@@ -435,8 +435,7 @@ static int get_melee_collision_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 {
     int32_t t;
 
-    /* GetMeleeCollisionData. NPC.cs 77822-77861. Default keeps Hitbox. */
-    (void)npc;
+    /* GetMeleeCollisionData. NPC.cs 77822-77945. Default keeps Hitbox. */
     t = other->type;
     if (((t >= 430 && t <= 436) || t == 591) && other->ai[2] > 5.0f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -449,6 +448,64 @@ static int get_melee_collision_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     *rw = other->width;
     *rh = other->height;
     *damage_mul = 1.0f;
+    if (t == 576 || t == 577) {
+        /* NPC.cs 77885-77933. The switch reads frame.Y itself (pixels), so
+         * only frame.Y 15-18 picks a stomp box. */
+        int32_t fy = other->frame.y;
+        int32_t bw = 0, bh = 0, num3 = 0, num4 = 0;
+
+        if (fy == 15) {
+            bw = 120; bh = 30; num4 = 24;
+        } else if (fy == 16) {
+            bw = 120; bh = 60; num3 = 10;
+        } else if (fy == 17) {
+            bw = 100; bh = 90; num3 = 50;
+        } else if (fy == 18) {
+            bw = 100; bh = 50; num3 = 90; num4 = 10;
+        }
+        if (bw > 0) {
+            int32_t bx = tr_f32_to_i32(other->position.x + (float)(other->width / 2))
+                - num3 * other->direction;
+            int32_t by = tr_f32_to_i32(other->position.y + (float)(other->height / 2)) - bh + num4;
+            int32_t vx = tr_f32_to_i32(npc->position.x), vy = tr_f32_to_i32(npc->position.y);
+
+            if (other->direction < 0)
+                bx -= bw;
+            if (bx < vx + npc->width && vx < bx + bw && by < vy + npc->height && vy < by + bh) {
+                *rx = bx;
+                *ry = by;
+                *rw = bw;
+                *rh = bh;
+                *damage_mul = 1.75f;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 417 || t == 668)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented GetMeleeCollisionData type=%d NPC.cs 77866",
+                                (int)t);
+    if (t == 460 || t == 466
+        || ((t == 552 || t == 553 || t == 554) && other->ai[0] > 0.0f
+            && other->ai[0] < 24.0f)) {
+        /* NPC.cs 77854-77884 / 77935-77945: a strike box in front of the
+         * attacker, used only when it touches the victim. */
+        int32_t bw = t == 460 ? 30 : t == 466 ? 30 : 34;
+        int32_t bh = t == 460 ? 14 : t == 466 ? 8 : 14;
+        int32_t up = t == 466 ? 32 : 20;
+        int32_t bx = tr_f32_to_i32(other->position.x + (float)(other->width / 2));
+        int32_t by = tr_f32_to_i32(other->position.y) + other->height - up;
+        int32_t vx = tr_f32_to_i32(npc->position.x), vy = tr_f32_to_i32(npc->position.y);
+
+        if (other->direction < 0)
+            bx -= bw;
+        if (bx < vx + npc->width && vx < bx + bw && by < vy + npc->height && vy < by + bh) {
+            *rx = bx;
+            *ry = by;
+            *rw = bw;
+            *rh = bh;
+        }
+    }
     return TR_TICK_OK;
 }
 

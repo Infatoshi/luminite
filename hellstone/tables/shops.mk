@@ -42,13 +42,19 @@ tables-shops-gen:
 		--source $(SHOPS_SRC) \
 		--dump-c $(SHOPS_DUMP_SRC)
 
-$(SHOPS_HDR) $(SHOPS_SRC) $(SHOPS_DUMP_SRC): $(SHOPS_GEN) $(SHOPS_DUMP) $(SHOPS_MANIFEST)
+$(OUT)/stamps/tables-shops.gen: $(SHOPS_GEN) $(SHOPS_DUMP) $(SHOPS_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
 	$(UV_PYTHON) -B $(SHOPS_GEN) \
 		--dump $(SHOPS_DUMP) \
 		--manifest $(SHOPS_MANIFEST) \
 		--header $(SHOPS_HDR) \
 		--source $(SHOPS_SRC) \
 		--dump-c $(SHOPS_DUMP_SRC)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp; the generator rewrites a file only when its
+# text changes, so an unchanged table does not rebuild its dependents.
+$(SHOPS_HDR) $(SHOPS_SRC) $(SHOPS_DUMP_SRC): $(OUT)/stamps/tables-shops.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-shops.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(TABLES_SHOPS_DUMP): $(SHOPS_DUMP_SRC) $(SHOPS_SRC) $(SHOPS_HDR)
 	@mkdir -p $(OUT)

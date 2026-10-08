@@ -32,9 +32,15 @@ endif
 
 .PHONY: tables-buff-gen tables-buff-check
 
-$(BUFF_SRC) $(BUFF_HDR): $(BUFF_GEN) $(BUFF_DUMP) $(BUFF_MANIFEST)
+$(OUT)/stamps/tables-buff.gen: $(BUFF_GEN) $(BUFF_DUMP) $(BUFF_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
 	$(UV_PYTHON) -B $(BUFF_GEN) --dump $(BUFF_DUMP) --manifest $(BUFF_MANIFEST) \
 		--out-c $(BUFF_SRC) --out-h $(BUFF_HDR)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp; the generator rewrites a file only when its
+# text changes, so an unchanged table does not rebuild its dependents.
+$(BUFF_SRC) $(BUFF_HDR): $(OUT)/stamps/tables-buff.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-buff.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 tables-buff-gen: $(BUFF_SRC) $(BUFF_HDR)
 

@@ -877,6 +877,15 @@ int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
  * This lane names Ballista Rod (677), Ballista Cane (678), and Ballista
  * Staff (679). The bolt is type 680.
  */
+/* new Projectile() field initializers (ignoreErrors catch). projectile_update.c. */
+void tr_projectile_construct_new(tr_tick_projectile_t *p);
+/* aiStyle 132 Old One's Army defeat scene (672). ai_style_132.c. */
+int tr_projectile_style132_supported_type(int32_t type);
+int tr_projectile_ai_style_132(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 133 Dark Mage spell marks (673, 674). ai_style_133.c. */
+int tr_projectile_style133_supported_type(int32_t type);
+int tr_projectile_ai_style_133(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_146(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
@@ -886,6 +895,10 @@ int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  */
 int tr_projectile_style135_supported_type(int32_t type);
 int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/* aiStyle 136 Betsy's flame breath (687). ai_style_136.c. */
+int tr_projectile_style136_supported_type(int32_t type);
+int tr_projectile_ai_style_136(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 139 (ProjAIStyleID.DD2ExplosiveTrapExplosion).

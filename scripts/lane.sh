@@ -62,7 +62,10 @@ runs)
 test)
 	name=${1:?name}
 	sync_lane "$name"
-	ssh tetra "cd $LANES_TETRA/$name && make -j32 test > ../out-test-$name.log 2>&1; rc=\$?; grep -E '^FAIL|FAIL ' ../out-test-$name.log | head; tail -1 ../out-test-$name.log; echo make-test rc=\$rc"
+	# TEST_CACHE skips unit-test cases whose binary and input files match
+	# their last PASS (tests/run_tests_parallel.sh). The integrator gate
+	# runs make test without it.
+	ssh tetra "cd $LANES_TETRA/$name && TEST_CACHE=$LANES_TETRA/$name/out/hellstone/test-cache make -j32 test > ../out-test-$name.log 2>&1; rc=\$?; grep -E '^FAIL|FAIL ' ../out-test-$name.log | head; tail -1 ../out-test-$name.log; echo make-test rc=\$rc"
 	;;
 *)
 	echo "unknown command $cmd" >&2

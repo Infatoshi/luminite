@@ -5,6 +5,7 @@
 
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
+#include "terraria/world/wiring.h"
 
 #include "terraria/player/player.h"
 #include "terraria/collision_query.h"
@@ -488,9 +489,14 @@ int tr_world_close_door(tr_tick_sim_t *sim, int32_t i, int32_t j, int forced,
         }
     }
 
-    if (sim->world.net_mode != 1 && sim->world.wiring_running)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CloseDoor Wiring.SkipWire WorldGen.cs:19901");
+    if (sim->world.net_mode != 1 && sim->world.wiring_running) {
+        /* WorldGen.cs:19901-19904. */
+        for (m = num3; m < num3 + 3; m++) {
+            rc = tr_wiring_skip_wire(sim, num2, m);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
 
     rc = frame_rect(sim, num2 - 1, num3 - 1, num2 + 1, num3 + 2);
     if (rc != TR_TICK_OK)
@@ -522,6 +528,13 @@ static int in_tile_interaction_range(const tr_tick_sim_t *sim,
         return (p->position.y + (float)p->height) / 16.0f + (float)y - 2.0f
                >= (float)target_y;
     return 0;
+}
+
+int tr_player_in_tile_interaction_range(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        int32_t target_x, int32_t target_y)
+{
+    /* Player.IsInTileInteractionRange(TileReachCheckSettings.Simple) Player.cs:25896. */
+    return in_tile_interaction_range(sim, p, target_x, target_y);
 }
 
 static int32_t door_cursor_icon(int32_t num10)
@@ -703,6 +716,14 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
     }
+    if (type == 144) {
+        /* Timer. Player.cs 28463-28470. */
+        int32_t num27 = (int32_t)tile_frame_x(w, my_x, my_y) / 18;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = num27 < 3 ? 583 + num27 : 4484 + (num27 - 3);
+        return TR_TICK_OK;
+    }
     if (type == 104) {
         /* Grandfather clock. Player.cs 27677-27786. */
         int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
@@ -764,6 +785,18 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (!flag)
         return TR_TICK_OK;
 
+    if (type == 132 || type == 136 || type == 144) {
+        /* Lever, switch, timer. Player.cs 26036-26040. */
+        rc = tr_wiring_hit_switch(sim, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->tile_interaction_happened = 1;
+        return TR_TICK_OK;
+    }
+    if (type == 411 && tile_frame_x(w, my_x, my_y) < 36)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED detonator TileInteractionsUse Player.cs:26138");
+
     if (is_closed_door(type)) {
         flag2 = 1;
         if (is_locked_door(w, my_x, my_y))
@@ -819,6 +852,9 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (rc != TR_TICK_OK)
             return rc;
         rc = tr_player_altar_tile_use(sim, p, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
     }

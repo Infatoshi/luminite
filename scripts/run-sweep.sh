@@ -99,9 +99,14 @@ else
 	LABEL="$(git -C "$W" rev-parse --short HEAD 2>/dev/null || echo '?') (Tetra git HEAD)"
 fi
 
-# Patch install times, oldest first: "mtime number".
+# Install times of the patches that change simulation, oldest first:
+# "mtime number". Sim-neutral ones (scripts/sim-neutral-patches.txt) do not
+# date a recording: its level is the newest sim patch at or before it.
+NEUTRAL=$(grep -Eo '^[0-9]{4}' "$W/scripts/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
 for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
-	n=$(basename "$p"); echo "$(stat -c %Y "$p") ${n%%-*}"
+	n=$(basename "$p"); n=${n%%-*}
+	case " $NEUTRAL " in *" $n "*) continue;; esac
+	echo "$(stat -c %Y "$p") $n"
 done | sort -n > "$O/patches.txt"
 NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
 export W D SLOT O KEY_MAX_TICKS NEWEST COVTT COVOBJ CACHE

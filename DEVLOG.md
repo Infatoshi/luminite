@@ -3906,3 +3906,91 @@ match the oracle exactly. In the whole-cache sweep, every non-clean row
 is left on full-day: the light scan with surface light (about 20%), world
 tile updates and RNG.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: sim-neutral strip patches
+
+scripts/sim-neutral-patches.txt lists the strip patches that do not change
+simulation (0093 so far). run-sweep.sh and oracle-determinism.sh leave them
+out when dating a recording, so a run's level is the newest sim-changing
+patch at or before it. Every new strip patch has to be classified at
+install: listed only if sim-neutral, with an all-SAME
+`ORACLE_BIN=<candidate> scripts/oracle-determinism.sh` before the swap. A
+patch not in the list counts as changing simulation. On 7570a94 the nine
+recordings that had shown as stale since 0093 are FAILs again (wl-1x2,
+wl-2x1, wl-2x2, wl-3x2, wl-3x3, wl-3x4, wl-4x2, wl-movein, hv-p171-4952),
+plus the new wl-2xX: 672 clean, 10 FAIL, 0 stale, 76 unimpl, 1 incomplete
+of 759 in 419 s.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: wiring: levers, doors, dart traps, timers, actuators
+
+src/world/wiring.c now handles the lever (132) in Wiring.HitSwitch,
+WorldGen.CloseDoor from HitWireSingle (with SkipWire while wiring runs,
+tr_wiring_skip_wire, also used by door.c), the dart trap (137, frameY 0,
+PoisonDartTrap 98; other trap styles fail closed), and actuators
+(ActuateForced / DeActive / ReActive; CanKillTile ported for plain blocks,
+the other clauses fail closed). Player.TileInteractionsUse calls HitSwitch
+for 132/136/144 (it had silently ignored them), the timer has its
+mouse-over icon, the Actuator item (849) places actuators, and projectile
+98 has its AI_001, StatusPlayer and Kill arms. Every top-level type
+HitWireSingle handles is ported or fails closed.
+Fixtures (full mode, out/cs/statelog-dev/scen/wire-batch.sh): wire-lever-door
+(the lever opens then closes a door), wire-plate-dart (a pressure plate fires
+a dart into a wall), wire-timer-torch (a 1 s timer toggles a torch for 400
+ticks), wire-actuator (the player places an actuator, the lever actuates
+the block and back). All four are clean, with the wiring functions they target
+executed. Whole cache 716 clean, 0 FAIL; accept 2673/2673.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: DD2 scenario start and tier (oracle strip 0094, installed)
+
+Strip 0094 adds the scenario key `dd2.difficulty=N` (DD2Event.OngoingDifficulty,
+0..3; the key list in LuminiteTickOracle.cs and the setter in
+LuminiteTickScenario.cs). It is sim-neutral: 5 of 5 recordings re-recorded
+byte-identical on the candidate build, so it is listed in
+scripts/sim-neutral-patches.txt. The tier lives in the checkpoint schema,
+so the port needs no loader change. A real start needs no new key: the
+Eternia Crystal Stand (466, 5x4, frames col*18,row*18) placed with `tile=`
+and right-clicked with an Eternia Crystal (3828) in the inventory runs
+Player.TileInteractionsUse -> DD2Event.SummonCrystal. It needs a flat arena
+at least 60 tiles each side (DD2Event.WouldFailSpawningHere). Fixtures:
+dd2-start (full mode; Ongoing true and tier 1 at tick 21) and dd2-t2
+(dd2-w1 with dd2.difficulty=2). The port now fails closed on the stand
+interaction (it had ignored it); dd2-t2 stops at PurgeDD2EnergyCrystals,
+as dd2-w1 does. scen/mk.sh and pf-mk.sh take ORACLE_BIN.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: ck_poison, a detector for stale checkpoint reads
+
+Typed-backed checkpoint values (anything a bind row stores) are refreshed
+from the typed fields only by tr_tick_sim_store, i.e. on digest ticks or
+with the state log on. tick_tape `ck_poison=MASK` calls
+tr_tick_sim_poison before every tick after the first: those values get
+sentinels (ints 0x5A..., floats NaN, bools 0xA5), and each poisoned slot is
+marked dirty so the next store rewrites it. Correct code is unaffected; a
+reader of the checkpoint copy gets garbage and the replay diverges. It works
+with the state log on, which then names the first wrong field. MASK is a
+TR_CK_POISON_* set (1 = all; 2 player fields, 4 player items, 8 NPCs, 16
+projectiles, 32 items, 1 world). After a store, any sentinel left is
+reported as "ck_poison residue". scripts/ck-poison-sweep.sh replays every
+clean cached run with it and prints the first differing fields per run.
+
+Results on 861bc04 + this change (716 clean runs; multi-day runs left
+out):
+- all categories: 313+ runs diverge, 276 first at player equippedWings
+  (UpdateEquips reads armor and wing state from the checkpoint), the rest
+  at other equipment effects (luck bonus, cordage, dash, autoJump,
+  buffImmune, accRunSpeed, run speed), buffTime, and 13 at NPC oldPos.
+- world, NPCs, projectiles, items only (57): 2 runs, both
+  Player.dropItemCheck reading Main.mouseItem from the checkpoint
+  (item_drop.c load_world_item; Main.mouseItem is typed).
+Fixed (shared): NPC trailing modes 4-7 shifted the trail in the checkpoint
+array and copied its prefix back into the typed oldPos, so with the state
+log off any typed write to oldPos[0-9] between stores was lost. The typed
+fields now own entries 0-9 and the checkpoint only the tail (10 and up).
+Whole cache unchanged (716 clean, 0 FAIL).
+<!-- /ai -->
