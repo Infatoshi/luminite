@@ -2893,6 +2893,22 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
+    if (npc->type == 75) {
+        /* Pixie. NPC.cs 69389-69401 (critters lane). */
+        int k, rc;
+        int dead = npc->life <= 0;
+        for (k = 0; dead ? k < 50 : (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 55,
+                          dead ? (float)hit_direction : 0.0f, 0.0f, 200, npc->color.r,
+                          npc->color.g, npc->color.b, npc->color.a, 1.0f, &ds);
+            if (rc == TR_TICK_OK && dead)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 370) {
         /* Duke Fishron. NPC.cs 68364-68382 (critters lane). */
         int k, rc;
