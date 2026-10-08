@@ -171,6 +171,9 @@ int tr_projectile_new_supported_type(int32_t type)
     /* Bunny pet re-summon from UpdateBuffs buffType 40. Player.cs 9275. */
     if (type == 111)
         return 1;
+    /* Pets from ItemCheck_Shoot (Player.cs:40476) and their pet buffs. */
+    if (tr_projectile_style26_supported_type(type))
+        return 1;
     if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251
         || type == 264 || type == 309 || type == 325 || type == 344 || type == 348 || type == 349 || type == 350 || type == 351 || type == 352 || type == 374 || type == 376

@@ -523,6 +523,13 @@ static int in_tile_interaction_range(const tr_tick_sim_t *sim,
     return 0;
 }
 
+int tr_player_in_tile_interaction_range(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                        int32_t target_x, int32_t target_y)
+{
+    /* Player.IsInTileInteractionRange(TileReachCheckSettings.Simple) Player.cs:25896. */
+    return in_tile_interaction_range(sim, p, target_x, target_y);
+}
+
 static int32_t door_cursor_icon(int32_t num10)
 {
     switch (num10) {

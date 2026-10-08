@@ -240,6 +240,50 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         }
         return 1;
     }
+    {
+        /* Pet buffs: buffTime = 18000, the pet flag, and the pet projectile
+         * when the player owns none (Player.cs 9095-9520,
+         * BuffHandle_SpawnPetIfNeeded Player.cs 9586). */
+        uint8_t *flag = NULL;
+        int32_t proj = -1;
+        switch (type) {
+        case 41: flag = &p->penguin; proj = 112; break;
+        case 42: flag = &p->turtle; proj = 127; break;
+        case 56: flag = &p->sapling; proj = 210; break;
+        case 81: flag = &p->spider; proj = 313; break;
+        case 82: flag = &p->squashling; proj = 314; break;
+        case 84: flag = &p->black_cat; proj = 319; break;
+        case 85: flag = &p->c_sapling; proj = 324; break;
+        case 91: flag = &p->puppy; proj = 334; break;
+        case 92: flag = &p->grinch; proj = 353; break;
+        case 154: flag = &p->baby_face_monster; proj = 499; break;
+        case 218: flag = &p->pet_flag_sugar_glider; proj = 765; break;
+        case 259: flag = &p->pet_flag_fennec_fox; proj = 816; break;
+        case 261: flag = &p->pet_flag_baby_imp; proj = 821; break;
+        case 264: flag = &p->pet_flag_plantero; proj = 854; break;
+        case 266: flag = &p->pet_flag_dynamite_kitten; proj = 858; break;
+        case 331: flag = &p->pet_flag_chester_pet; proj = 960; break;
+        case 351: flag = &p->pet_flag_spiffo; proj = 1003; break;
+        default: break;
+        }
+        if (flag) {
+            p->buff_time[*j] = 18000;
+            *flag = 1;
+            count = owned_count(p, proj);
+            if (count < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d",
+                                        (int)proj);
+            if (count == 0 && p->who_am_i == sim->world.my_player) {
+                rc = tr_projectile_new(sim, entity_center_x(p->position.x, p->width),
+                                       entity_center_y(p->position.y, p->height), 0.0f, 0.0f,
+                                       proj, 0, 0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return 1;
+        }
+    }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */
         count = owned_count(p, TR_PROJ_BABY_SLIME);

@@ -95,6 +95,10 @@ typedef struct tr_tick_sim {
      * rebuilds it (ResetDamageClassData Player.TML.cs 208). 0 reads as the
      * DamageClassData default 1 (src/player/attack_speed.c). */
     float player_attack_speed[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile (static,
+     * schema-skipped): cleared before the projectile loop (Main.cs 15374),
+     * set by Chester / money trough / void lens AI. */
+    int had_active_interactible_projectile;
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
