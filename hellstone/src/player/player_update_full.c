@@ -910,11 +910,23 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         p->acc_run_speed = p->max_run_speed;
     if (p->mount.active) {
         int32_t mt = p->mount.type;
-        if (mt == 43 || tr_mount_is_cart(mt))
+        if (tr_mount_is_cart(mt))
             return fail_line(sim, "HorizontalMovement mount type Player.cs:16700");
     }
     flag2 = p->control_left || p->control_right;
     num = (p->acc_run_speed + p->max_run_speed) / 2.0f;
+    if (flag2 && p->mount.active && p->mount.type == 43 && p->velocity.y == 0.0f
+        && !p->control_jump) {
+        /* Pogo stick hop. Player.cs 16697-16707; sound skipped. */
+        float num3 = sim->world.player_jump_speed * p->grav_dir * 0.5f;
+        if (num3 < 2.0f)
+            num3 = 2.0f;
+        num3 += 0.01f;
+        p->velocity.y = 0.0f - num3;
+        p->jump = sim->world.player_jump_height;
+        p->full_rotation = 0.0f;
+        return TR_TICK_OK;
+    }
     /* Mount.AllowDirectionChange (Scutlix ability cooldown). Player.cs 16692. */
     turn_ok = (p->item_animation == 0 || it->use_turn) && tr_mount_allow_direction_change(p);
     /* Player.cs:16710-16727. isLockedToATile: sitting or sleeping. */
@@ -4844,8 +4856,13 @@ static int section_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
             rc = dry_collision(sim, p, fall_through, ignore_plats);
             p->velocity.x = vx;
         }
-        if (rc == TR_TICK_OK && p->mount.active && p->mount.type == 43 && p->velocity.y != 0.0f)
-            return fail_line(sim, "pogo stick DryCollision Player.cs:23419");
+        if (rc == TR_TICK_OK && p->mount.active && p->mount.type == 43 && p->velocity.y != 0.0f) {
+            /* Player.cs 23418-23423. */
+            float vx = p->velocity.x;
+            p->velocity.x = 0.0f;
+            rc = dry_collision(sim, p, fall_through, ignore_plats);
+            p->velocity.x = vx;
+        }
     }
     if (rc != TR_TICK_OK)
         return rc;

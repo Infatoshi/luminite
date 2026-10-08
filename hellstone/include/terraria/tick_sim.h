@@ -114,6 +114,22 @@ typedef struct tr_tick_sim {
      * (Projectile.TML.cs 93, 119-137). A restored projectile reads 0, the
      * Default class the step harness assigns; SetDefaults and
      * ApplyStatsFromSource fill them for projectiles spawned in the run. */
+    /* Mount._mountSpecificData DrillMountData (Mount.cs 19-49), schema-
+     * skipped: has = 0 is the null a restored mount reads. */
+    struct {
+        int has;
+        float diode_rotation_target;
+        float diode_rotation;
+        float outer_ring_rotation;
+        struct {
+            int16_t x;
+            int16_t y;
+            int32_t cooldown;
+            int32_t last_purpose;
+        } beams[8];
+        int32_t beam_cooldown;
+        tr_tick_vec2_t crosshair;
+    } mount_drill[TR_TICK_SIM_PLAYER_CAP];
     int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
     int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
