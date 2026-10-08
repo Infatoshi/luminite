@@ -9032,6 +9032,141 @@ static int check_gnome(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     return restore_destroy_object(sim, TR_WG_OK);
 }
 
+/* WorldGen.CheckXmasTree WorldGen.cs 28817-28864 (171). */
+static int check_xmas_tree(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = x, num2 = y, num3 = 0, i, j;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, x, y))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    if (w->state[id].frame_x < 10) {
+        num -= w->state[id].frame_x;
+        num2 -= w->state[id].frame_y;
+    }
+    for (i = num; i < num + 4; i++) {
+        int32_t num4 = 0;
+        for (j = num2; j < num2 + 8; j++) {
+            if (!in_array(w, i, j))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, i, j);
+            if (active_at(w, id) && w->tile_type[id] == 171) {
+                if (num3 != 0 && num4 != 0 && w->state[id].frame_x != num3
+                    && w->state[id].frame_y != num4)
+                    flag = 1;
+            } else {
+                flag = 1;
+            }
+            num4++;
+        }
+        num3++;
+        if (i > num && i < num + 3) {
+            int st = tr_worldgen_solid_tile2(sim, i, num2 + 8);
+            if (st < 0)
+                return st;
+            if (!st)
+                flag = 1;
+        }
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (i = num; i < num + 4; i++)
+        for (j = num2; j < num2 + 8; j++) {
+            if (w->tile_type[tr_tile_id(w, i, j)] == 171) {
+                rc = tr_worldgen_kill_tile(sim, i, j);
+                if (rc < 0)
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    if (!sim->gen) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, y * 16, 32, 32, 1873);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
+
+/* WorldGen.CheckCannon WorldGen.cs 35886-35963 (209). */
+static int check_cannon(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2 = 0, num3, num4 = 0, num5, k, l, item;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    num = w->state[id].frame_x / 18;
+    while (num >= 4) {
+        num2++;
+        num -= 4;
+    }
+    num = i - num;
+    num3 = w->state[id].frame_y / 18;
+    while (num3 >= 3) {
+        num4 += 54;
+        num3 -= 3;
+    }
+    num3 = j - num3;
+    num5 = 72 * num2;
+    for (k = num; k < num + 4; k++) {
+        int32_t num6 = num4;
+        int allow;
+        for (l = num3; l < num3 + 3; l++) {
+            if (!in_array(w, k, l))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || w->state[id].frame_x != num5 || w->state[id].frame_y != num6)
+                flag = 1;
+            num6 += 18;
+        }
+        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num3 + 3);
+        if (allow < 0)
+            return allow;
+        if (!allow && k != num && k != num + 3)
+            flag = 1;
+        num5 += 18;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (k = num; k < num + 4; k++)
+        for (l = num3; l < num3 + 3; l++) {
+            rc = kill_type_cell(sim, k, l, type);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    item = 928;
+    if (num2 == 1) item = 1337;
+    if (num2 == 2) item = 3369;
+    if (num2 == 3 || num2 == 4) item = 3664;
+    if (!sim->gen) {
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    sim->destroy_object = false;
+    for (k = num; k < num + 4; k++)
+        for (l = num3; l < num3 + 3; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0)
+                return rc;
+        }
+    return TR_WG_OK;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9393,6 +9528,10 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_golf_1x1(sim, i, j);
         case 567:
             return check_gnome(sim, i, j);
+        case 171:
+            return check_xmas_tree(sim, i, j);
+        case 209:
+            return check_cannon(sim, i, j, num);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);

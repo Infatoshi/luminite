@@ -724,6 +724,21 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_id = num27 < 3 ? 583 + num27 : 4484 + (num27 - 3);
         return TR_TICK_OK;
     }
+    if (type == 209) {
+        /* Cannon. Player.cs 27950-27969. */
+        int32_t fx = (int32_t)tile_frame_x(w, my_x, my_y);
+        int32_t n11;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (fx < 72) p->cursor_item_icon_id = 928;
+        else if (fx < 144) p->cursor_item_icon_id = 1337;
+        else if (fx < 216) p->cursor_item_icon_id = 3369;
+        else if (fx < 360) p->cursor_item_icon_id = 3664;
+        for (n11 = fx / 18; n11 >= 4; n11 -= 4)
+            ;
+        p->cursor_item_icon_reversed = n11 < 2 ? 1 : 0;
+        return TR_TICK_OK;
+    }
     if (type == 104) {
         /* Grandfather clock. Player.cs 27677-27786. */
         int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
