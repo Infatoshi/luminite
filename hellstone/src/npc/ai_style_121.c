@@ -886,10 +886,7 @@ int tr_npc_ai_style_121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (ds != 6000)
-                tr_world_dust_custom_set_npc(ds, npc->who_am_i);
-            else
-                tr_world_dust_custom_set_npc(6000, npc->who_am_i);
+            tr_world_dust_custom_set_npc(ds, npc->who_am_i);
         }
         if (flag2) {
             rc = qs_fly_movement(sim, npc);

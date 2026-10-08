@@ -467,6 +467,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_131(sim, proj);
     if (proj->ai_style == 134)
         return tr_projectile_ai_style_134(sim, proj);
+    if (proj->ai_style == 135)
+        return tr_projectile_ai_style_135(sim, proj);
     if (proj->ai_style == 137)
         return tr_projectile_ai_style_137(sim, proj);
     if (proj->ai_style == 139)
@@ -3242,6 +3244,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style134_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
+    } else if (tr_projectile_style135_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-922 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (tr_projectile_style165_supported_type(proj->type)) {
@@ -3783,6 +3787,40 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 920 || proj->type == 921 || proj->type == 926) {
+        /* Queen Slime spikes. Projectile.cs 51273-51295 (critters lane). */
+        int k, n = proj->type == 920 ? 6 : proj->type == 921 ? 12 : 22;
+        const float tau = 6.2831855f;
+        for (k = 0; k < n; k++) {
+            float ang = (float)k * tau + rng_next_float(sim, 51275u) * tau * 0.5f;
+            float mag = (proj->type == 920 ? 2.0f : 3.0f) + rng_next_float(sim, 51275u) * 0.5f;
+            float c = (float)cos((double)ang), sn = (float)sin((double)ang);
+            float vx = (0.0f * c - 1.0f * sn) * mag;
+            float vy = (0.0f * sn + 1.0f * c) * mag;
+            int32_t ds = 6000;
+            if (proj->type == 926) {
+                uint8_t cr, cg, cb;
+                tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
+                rc = tr_npc_dust_new(sim, proj->position.x - 8.0f, proj->position.y - 8.0f,
+                                     proj->width + 16, proj->height + 16, 31, vx, vy, 40,
+                                     cr, cg, cb, 255, 1.5f, &ds);
+            } else {
+                float sx = 1.0f * (float)tr_rng_next_double(&sim->main_rand, 51276u) + 0.0f;
+                float sy = 1.0f * (float)tr_rng_next_double(&sim->main_rand, 51276u) + 0.0f;
+                float px = proj->position.x + (float)proj->width * sx;
+                float py = proj->position.y + (float)proj->height * sy;
+                if (proj->type == 920)
+                    rc = tr_npc_dust_new(sim, px, py, 4, 4, 4, vx, vy, 80, 78, 136, 255, 150,
+                                         1.5f, &ds);
+                else
+                    rc = tr_npc_dust_new(sim, px, py, 6, 6, 243, vx, vy, 80, 0, 0, 0, 0,
+                                         1.5f, &ds);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
                || proj->type == 176 || proj->type == 498) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
@@ -3945,6 +3983,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style130_supported_type(proj->type)
                    && !tr_projectile_style131_supported_type(proj->type)
                    && !tr_projectile_style134_supported_type(proj->type)
+                   && !tr_projectile_style135_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
@@ -5574,6 +5613,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                         "unimplemented OnTileCollide aiStyle=%d Projectile.cs 14401",
                                         (int)proj->ai_style);
+            } else if (proj->type == 921 || proj->type == 926) {
+                /* Projectile.cs 14484-14491 (critters lane). */
+                if (proj->velocity.x != last_velocity.x && fabsf(last_velocity.x) > 1.0f)
+                    proj->velocity.x = last_velocity.x * -0.4f;
+                if (proj->velocity.y != last_velocity.y && fabsf(last_velocity.y) > 1.0f)
+                    proj->velocity.y = last_velocity.y * -0.95f;
+                proj->penetrate--;
             } else if (proj->type == 931) {
                 /* Projectile.cs 14562-14567. */
                 if (proj->velocity.x != last_velocity.x)

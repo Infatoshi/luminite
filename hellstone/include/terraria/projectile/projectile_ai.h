@@ -880,6 +880,14 @@ int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
 int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /*
+ * VanillaAI dispatch for aiStyle 135 (AI_135_OgreStomp). Projectile.cs
+ * 28638-28640 and body 49428-49526. Critters lane: type 922 (Queen Slime
+ * stomp) only.
+ */
+int tr_projectile_style135_supported_type(int32_t type);
+int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+
+/*
  * VanillaAI dispatch for aiStyle 139 (ProjAIStyleID.DD2ExplosiveTrapExplosion).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=139
  * method=AI_139_ExplosiveTrapExplosion. Projectile.cs 28650-28653 and
