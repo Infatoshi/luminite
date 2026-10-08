@@ -22,6 +22,7 @@ count as ported. Each unit is one of
   unexercised   cited, but no fixture executes the citing code
   fail-closed   only UNIMPLEMENTED messages cite it
   not-ported    never cited
+  deferred      out of scope by decision (DEFERRED, e.g. expert mode)
 weighted by line count and grouped by docs/subsystems.tsv (anchors, then
 csharp_refs ranges), else by C# file. "partial" counts the ported units
 that also carry an UNIMPLEMENTED site. "exercised" is function-level: the
@@ -102,6 +103,17 @@ TABLES = [("Item", "SetDefaults1"), ("Item", "SetDefaults2"), ("Item", "SetDefau
           ("Lang", "FillNameCacheArray")]
 
 
+# Methods deliberately left out of scope (type, method): reason. They count
+# as "deferred", not "not-ported", and leave the work list.
+DEFERRED = {
+    # Classic mode is the target; expert/master scaling fails closed at
+    # NPC.cs 11706 (npc_new.c apply_live_scale). Coordinator, 2026-10-08.
+    ("NPC", "ScaleStats_ApplyMultiplayerStats"): "expert mode",
+    ("NPC", "ScaleStats_ApplyExpertTweaks"): "expert mode",
+    ("NPC", "GetStatScalingFactors"): "expert mode",
+}
+
+
 def is_table(m):
     for t, n in TABLES:
         if m["type"] == t and (n == m["name"] or n == "*" or (n.endswith("*") and m["name"].startswith(n[:-1]))):
@@ -179,7 +191,8 @@ def make_units(root, ms, big):
     units = []
     for mi, m in enumerate(ms):
         base = {"file": m["file"], "type": m["type"], "name": m["name"], "method": mi,
-                "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m)}
+                "cites": 0, "exec": 0, "unimp": 0, "sub": None, "table": is_table(m),
+                "deferred": DEFERRED.get((m["type"], m["name"]))}
         pieces = [(m["start"], m["end"])]
         if m["lines"] > big and not base["table"]:
             pieces = split_method(read_code(root, m["file"]), m["start"], m["end"], big)
@@ -348,6 +361,8 @@ def scan_port(hs, idx, cfuncs, ex, slack):
 def classify(u):
     if u["table"]:
         return "table"
+    if u["deferred"] and not u["cites"]:
+        return "deferred"
     ported = u["cites"] - u["unimp"]
     if u["exec"]:
         return "exercised"
@@ -469,7 +484,7 @@ def main():
     ex, nruns = executed(a.cache)
     st = scan_port(a.hellstone, idx, cfuncs, ex, a.slack)
     subs = load_subsystems(a.subsystems, idx)
-    classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported")
+    classes = ("table", "exercised", "unexercised", "fail-closed", "not-ported", "deferred")
     for u in us:
         u["class"] = classify(u)
         u["reached"] = u["method"] in parent
@@ -479,8 +494,8 @@ def main():
 
     def table(title, groups):
         print(title)
-        print("  %-58s %7s %6s %6s %6s %6s %6s %6s %6s" % (
-            "", "lines", "table", "exer", "unexer", "fclose", "notp", "done", "part"))
+        print("  %-58s %7s %6s %6s %6s %6s %6s %6s %6s %6s" % (
+            "", "lines", "table", "exer", "unexer", "fclose", "notp", "defer", "done", "part"))
         for name, g in groups:
             tot = sum(u["lines"] for u in g) or 1
             by = collections.Counter()
@@ -489,7 +504,7 @@ def main():
                 if u["partial"]:
                     by["partial"] += u["lines"]
             pct = lambda x: 100.0 * x / tot
-            print("  %-58s %7d %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%%" % (
+            print("  %-58s %7d %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%% %5.1f%%" % (
                 name[:58], tot, *(pct(by[c]) for c in classes),
                 pct(by["table"] + by["exercised"] + by["unexercised"]), pct(by["partial"])))
         print()
@@ -499,7 +514,7 @@ def main():
           % (len(ms), len(us), sum(u["lines"] for u in us), st["citations"], st["unresolved"]))
     print("  %d C functions executed by %d cached runs; tick scope = sim code on the name-based"
           " call graph from Main.Update/DoUpdate\n" % (len(ex), nruns))
-    print("columns: share of lines; done = table + exercised + unexercised; part = ported units"
+    print("columns: share of lines; done = table + exercised + unexercised; defer = out of scope; part = ported units"
           " that also have an UNIMPLEMENTED site\n")
     table("totals", [("all C# methods", us), ("tick scope", work)])
 
