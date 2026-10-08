@@ -888,6 +888,10 @@ int tr_projectile_style135_supported_type(int32_t type);
 /* aiStyle 98, tablet spark 526. Projectile.cs 25360-25378 (critters lane). */
 int tr_projectile_style098_supported_type(int32_t type);
 int tr_projectile_ai_style_098(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 122 lunar shield drain 629 (critters lane). */
+int tr_projectile_style122_supported_type(int32_t type);
+int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 103 stardust marks (critters lane). */
 int tr_projectile_style103_supported_type(int32_t type);
 int tr_projectile_ai_style_103(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);

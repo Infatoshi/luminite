@@ -12,6 +12,8 @@
  * smCallBack synchronously inside the death call (oracle strip 0085). */
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/collision_query.h"
 #include "terraria/player/defense.h"
 #include "terraria/world/hardmode_start.h"
@@ -125,6 +127,74 @@ static int trigger_lunar_apocalypse(tr_tick_sim_t *sim)
     }
     /* MessageLunarApocalypse is chat. */
     return TR_TICK_OK;
+}
+
+/* WorldGen.UpdateLunarApocalypse, StartImpendingDoom and GetRidOfCultists.
+ * WorldGen.cs 64987-65055 (critters lane). Broadcast text is chat. */
+static void update_lunar_apocalypse(tr_tick_sim_t *sim)
+{
+    int f398 = 0, f517 = 0, f422 = 0, f507 = 0, f493 = 0;
+    int32_t i, n = sim->npc_count < 200 ? sim->npc_count : 200;
+    if (!sim->world.npc_lunar_apocalypse_is_up)
+        return;
+    for (i = 0; i < n; i++) {
+        if (!sim->npcs[i].active)
+            continue;
+        switch (sim->npcs[i].type) {
+        case 398: f398 = 1; break;
+        case 517: f517 = 1; break;
+        case 422: f422 = 1; break;
+        case 507: f507 = 1; break;
+        case 493: f493 = 1; break;
+        default: break;
+        }
+    }
+    if (!f517)
+        sim->world.npc_tower_active_solar = 0;
+    if (!f422)
+        sim->world.npc_tower_active_vortex = 0;
+    if (!f507)
+        sim->world.npc_tower_active_nebula = 0;
+    if (!f493)
+        sim->world.npc_tower_active_stardust = 0;
+    if (!sim->world.npc_tower_active_solar && !sim->world.npc_tower_active_vortex
+        && !sim->world.npc_tower_active_nebula && !sim->world.npc_tower_active_stardust && !f398) {
+        sim->world.npc_lunar_apocalypse_is_up = 0;
+        sim->world.npc_max_moon_lord_countdown = 3600;
+        sim->world.npc_moon_lord_countdown = 3600;
+        if (sim->world.net_mode != 1) {
+            for (i = 0; i < n; i++) {
+                int32_t t = sim->npcs[i].type;
+                if (sim->npcs[i].active && (t == 437 || t == 438 || t == 379))
+                    sim->npcs[i].active = 0;
+            }
+        }
+    }
+}
+
+/* Lunar enemy death: a 629 shield drain flies to its pillar while the
+ * shield is up. NPC.cs 60480-60512 (critters lane). */
+static int lunar_shield_drain(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t shield,
+                              int32_t tower)
+{
+    int32_t i, n = sim->npc_count < 200 ? sim->npc_count : 200, first = -1, slot = -1;
+    if (shield <= 0)
+        return TR_TICK_OK;
+    for (i = 0; i < n; i++) {
+        if (sim->npcs[i].active && sim->npcs[i].type == tower) {
+            first = i;
+            break;
+        }
+    }
+    {
+        int rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                   npc->position.y + (float)(npc->height / 2), 0.0f, 0.0f, 629,
+                                   0, 0.0f, sim->world.my_player, (float)first, 0.0f, 0.0f,
+                                   &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_npc_projectile_from_npc(sim, npc, slot);
+    }
 }
 
 enum {
@@ -1301,6 +1371,47 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     case 657:
         /* Queen Slime. NPC.cs 60549-60551 (critters lane). */
         set_event_flag_cleared(sim, &sim->world.npc_downed_queen_slime, 24);
+        break;
+    case 412: case 413: case 414: case 415: case 416: case 417: case 418: case 419:
+    case 518:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_solar, 517);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 425: case 426: case 427: case 429:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_vortex, 422);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 420: case 421: case 423: case 424:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_nebula, 507);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 402: case 405: case 407: case 409: case 411:
+        rc = lunar_shield_drain(sim, npc, sim->world.npc_shield_strength_tower_stardust, 493);
+        if (rc != TR_TICK_OK)
+            return rc;
+        break;
+    case 517:
+    case 422:
+    case 507:
+    case 493:
+        /* Pillar down. NPC.cs 60513-60536 (critters lane). */
+        if (npc->type == 517) {
+            sim->world.npc_downed_tower_solar = 1;
+            sim->world.npc_tower_active_solar = 0;
+        } else if (npc->type == 422) {
+            sim->world.npc_downed_tower_vortex = 1;
+            sim->world.npc_tower_active_vortex = 0;
+        } else if (npc->type == 507) {
+            sim->world.npc_downed_tower_nebula = 1;
+            sim->world.npc_tower_active_nebula = 0;
+        } else {
+            sim->world.npc_downed_tower_stardust = 1;
+            sim->world.npc_tower_active_stardust = 0;
+        }
+        update_lunar_apocalypse(sim);
         break;
     case 439:
         /* Lunatic Cultist. NPC.cs 60576-60579 (critters lane). */
