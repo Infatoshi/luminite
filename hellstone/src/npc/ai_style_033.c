@@ -9,6 +9,7 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 
@@ -26,12 +27,6 @@ int tr_npc_style33_supported_type(int32_t type)
             return 1;
     }
     return 0;
-}
-
-static int fail_line(tr_tick_sim_t *sim, int32_t line)
-{
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_033 NPC.cs %d", line);
 }
 
 static tr_tick_npc_t *npc_at(tr_tick_sim_t *sim, int32_t i)
@@ -117,8 +112,16 @@ int tr_npc_ai_style_033(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->sprite_direction = -tr_f32_to_i32(npc->ai[0]);
 
     /* NPC.cs 19486-19492. Parent-dead HitEffect stays fail-closed. */
-    if (!parent->active || parent->ai_style != 32)
-        return fail_line(sim, 19488);
+    if (!parent->active || parent->ai_style != 32) {
+        /* Parent gone (critters lane): netMode != 2 dies, and the update
+         * carries on with the limb inactive. */
+        npc->ai[2] += 10.0f;
+        npc->life = -1;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+    }
 
     if (npc->ai[2] == 99.0f) {
         /* NPC.cs 19495-19529. Return toward the head. */
@@ -161,8 +164,11 @@ int tr_npc_ai_style_033(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         float num522;
 
         /* NPC.cs 19532-19533. Head despawn phase. */
-        if (parent->ai[1] == 3.0f)
-            return fail_line(sim, 19533);
+        if (parent->ai[1] == 3.0f) {
+            if (npc->time_left > 10)
+                npc->time_left = 10;
+            npc->despawn_encouraged = 1;
+        }
 
         if (parent->ai[1] != 0.0f) {
             float vector57_x;
