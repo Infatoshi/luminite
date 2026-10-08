@@ -17,7 +17,8 @@ harness main, or the run's recording forces a replay.
   hashes HELLSTONE OBJDIR OUT        sha of every file the .d files name,
                                      the .c files, and the global set
   record RUN COVROOT OBJDIR HASHES CACHEDIR STAMP ROW
-                                     write CACHEDIR/RUN.map
+                                     write CACHEDIR/RUN.map and RUN.fns
+                                     (executed functions: source, name)
   select HASHES CACHEDIR STAMPS      for each "RUN STAMP" line of STAMPS:
                                      "reuse RUN<TAB>ROW" or "replay RUN SECS"
 """
@@ -27,7 +28,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from gcda_touched import touched  # noqa: E402
+from gcda_touched import gcno_functions, touched, touched_idents  # noqa: E402
 
 GLOBAL = ["Makefile", "tick.mk", "tests/tick_tape.c"]
 
@@ -100,11 +101,19 @@ def cmd_record(run, covroot, objdir, hashes_path, cachedir, stamp, row):
     objdir = os.path.abspath(objdir)
     base = covroot + objdir
     closure = set()
+    funcs = set()
     for dp, _, fs in os.walk(base):
         for fn in fs:
-            if not fn.endswith(".gcda") or not touched(os.path.join(dp, fn)):
+            if not fn.endswith(".gcda"):
+                continue
+            ids = touched_idents(os.path.join(dp, fn))
+            if not ids and not touched(os.path.join(dp, fn)):
                 continue
             rel_d = os.path.relpath(os.path.join(dp, fn[:-5] + ".d"), base)
+            names = gcno_functions(os.path.join(objdir, rel_d[:-2] + ".gcno"))
+            for i in ids:
+                if i in names:
+                    funcs.add("%s\t%s" % (names[i][1], names[i][0]))
             deps = deps_of(os.path.join(objdir, rel_d))
             if not deps:
                 deps = [rel_d[:-2] + ".c"]
@@ -117,6 +126,10 @@ def cmd_record(run, covroot, objdir, hashes_path, cachedir, stamp, row):
         f.write("@global\t%s\n" % h.get("@global", "?"))
         for p in sorted(closure):
             f.write("%s\t%s\n" % (p, h.get(p, "missing")))
+    # The executed functions (source, name), for scripts/coverage-map.py.
+    with open(tmp + "f", "w") as f:
+        f.writelines(x + "\n" for x in sorted(funcs))
+    os.replace(tmp + "f", os.path.join(cachedir, run + ".fns"))
     os.replace(tmp, os.path.join(cachedir, run + ".map"))
 
 

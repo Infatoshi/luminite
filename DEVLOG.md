@@ -3722,3 +3722,23 @@ identity, state.zst and events.zst byte for byte, rng.zst values). First run:
 5 of 5 identical (pf2-potion-91, dd491, dd491-inv, pf2-lava-128,
 pf2-eye-160). Meant to run weekly.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: coverage map of the port against the C#
+
+`scripts/coverage-map.py` (about 5 s on Tetra) joins out/csharp/methods.tsv,
+the port's `File.cs:N` / `File.cs N-M` / `File.cs Method` citations, and
+the C functions fixtures execute. run-sweep now also writes
+runsweep-cache/RUN.fns (functions with nonzero gcda counters, named from the
+gcno), so the union stays current under `--changed`. Methods over 200 lines
+(per-type dispatchers such as NPC.VanillaAI_Inner) are split into
+statement and case pieces. Classes: table (replaced by a generated table
+from an oracle dump), exercised, unexercised, fail-closed (only
+UNIMPLEMENTED messages cite it), not-ported. Tick scope is a name-based
+call graph from Main.Update/DoUpdate that skips UI, drawing, audio, net and
+tML infrastructure. First map (656 runs, statelog 5308ed7 plus lane): tick
+scope 260,798 lines, of which table 25.2%, exercised 50.2%, unexercised
+11.0%, fail-closed 1.3%, not ported 12.4%. 21.5% of the lines are in
+ported units that also have an UNIMPLEMENTED site. "Exercised" is
+function-level, and citation line numbers drift by up to about 20 lines.
+<!-- /ai -->
