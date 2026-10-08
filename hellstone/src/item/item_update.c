@@ -41,8 +41,6 @@ static int money_ping_dummy(tr_tick_sim_t *sim);
 static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type);
 static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim);
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site);
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static int tile_in_world(const tr_world_t *w, int32_t x, int32_t y);
 static int aabb_v_line2(float ax, float ay, float aw, float ah,
@@ -638,18 +636,6 @@ static int ck_set_vec2(tr_ck_value_t *obj, const char *name, float x, float y)
     return 0;
 }
 
-static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
-                        uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
 
 static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
 {
@@ -664,23 +650,6 @@ static tr_ck_value_t *dust_dummy(tr_tick_sim_t *sim)
     return &dusts->u.seq.items[6000];
 }
 
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site)
-{
-    int32_t pick;
-
-    pick = tr_rng_next_max(&sim->main_rand, 6, site);
-    switch (pick) {
-    case 0:
-        return ck_set_color(slot, 255, 255, 210, 255);
-    case 1:
-        return ck_set_color(slot, 190, 245, 255, 255);
-    case 2:
-        return ck_set_color(slot, 255, 150, 255, 255);
-    default:
-        return ck_set_color(slot, 190, 175, 255, 255);
-    }
-}
 
 static int i32_sign(int32_t v)
 {
@@ -1651,35 +1620,36 @@ static int update_item(tr_tick_sim_t *sim, int32_t i)
 
     if (!it->being_grabbed) {
         if (it->shimmered) {
-            tr_ck_value_t *slot;
-            tr_ck_value_t *f;
             int32_t pick;
             /* Item.cs 49367-49415. Lighting.AddLight skipped under TerraRL. */
             pick = tr_rng_next_max(&sim->main_rand, 30, 49368u);
             if (pick == 0) {
-                int32_t dx, dy;
-                slot = dust_dummy(sim);
-                if (!slot)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000] missing Item.cs 49369");
+                /* Real dust (critters lane). */
+                static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                                   { 255, 150, 255 }, { 190, 175, 255 } };
+                int32_t ds = 6000, dx, dy, c;
+                float px, py;
+                int src = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width,
+                                          it->height, 309, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (src != TR_TICK_OK)
+                    return src;
                 dx = tr_rng_next_range(&sim->main_rand, -8, 5, 49370u);
                 dy = tr_rng_next_range(&sim->main_rand, -8, 5, 49371u);
-                f = ck_obj_field(slot, "position");
-                if (f && f->kind == TR_CK_KIND_VEC2) {
-                    f->u.vec2.x += (float)dx;
-                    f->u.vec2.y += (float)dy;
-                }
-                f = ck_obj_field(slot, "scale");
-                if (f && f->kind == TR_CK_KIND_F32)
-                    f->u.f32 *= 1.1f;
-                f = ck_obj_field(slot, "velocity");
-                if (f && f->kind == TR_CK_KIND_VEC2) {
-                    f->u.vec2.x *= 0.3f;
-                    f->u.vec2.y *= 0.3f;
-                }
-                if (shimmer_dust_color(sim, slot, 49374u) != 0)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                            "Main.dust[6000].color missing Item.cs 49374");
+                src = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_set_vec2(sim, ds, "position", px + (float)dx, py + (float)dy);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_scale_mul(sim, ds, 1.1f);
+                if (src == TR_TICK_OK)
+                    src = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (src != TR_TICK_OK)
+                    return src;
+                c = tr_rng_next_max(&sim->main_rand, 6, 49374u);
+                if (c > 3)
+                    c = 3;
+                src = tr_npc_dust_set_color(sim, ds, "color", col[c][0], col[c][1], col[c][2], 255);
+                if (src != TR_TICK_OK)
+                    return src;
             }
             gravity = 0.0f;
             if (it->shimmer_wet) {

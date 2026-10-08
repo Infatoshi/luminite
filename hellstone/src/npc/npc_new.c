@@ -42,6 +42,14 @@ static const char *const k_skeleton_merchant_names[] = {
     "Tom", "Rattles Magoo", "Mandible Calavera", "Mika", "No-Eyed Wiley", "Victor"
 };
 
+/* Language "SlimeNames_Rainbow", en-US Town.json order (critters lane). */
+static const char *const k_slime_names_rainbow[] = {
+    "Sylvia", "Skye", "Stephanie", "Sophia", "Shanna", "Serenity", "Shian", "Slimestar",
+    "Shimmer", "Surai", "Stella", "Sasha", "Sweety", "Sparkle", "Sapphire", "Seraph",
+    "Starry", "Sprinkes", "Sherbet", "Sugar", "Stardew", "Sheena", "Sveta", "Shampoo",
+    "Sproink", "Secreta", "Sponsa", "Skyler", "Sorai"
+};
+
 static const char *const k_travel_names[] = {
     "Abraham", "Bohemas", "Eladon", "Aphraim", "Gallius", "Llewellyn",
     "Riley", "Rawleigh", "Shipton", "Romeo", "Aedan", "Mercer", "Willy"
@@ -89,6 +97,9 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     } else if (type == 670) {
         names = k_slime_names_blue;
         count = (int32_t)(sizeof(k_slime_names_blue) / sizeof(k_slime_names_blue[0]));
+    } else if (type == 681) {
+        names = k_slime_names_rainbow;
+        count = (int32_t)(sizeof(k_slime_names_rainbow) / sizeof(k_slime_names_rainbow[0]));
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented GiveTownUniqueData type=%d NPC.cs 65313",
