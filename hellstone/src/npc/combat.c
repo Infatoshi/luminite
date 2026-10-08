@@ -371,7 +371,7 @@ static int combat_lane_verified_npc(int32_t type)
          * rk667. */
         || type == 176 || type == 300 || type == 546 || type == 667
         /* Windy Balloon iv594/rk594 (world lane pop), Giant Bat iv93. */
-        || type == 594 || type == 93
+        || type == 594 || type == 93 || type == 147
         /* Solar Eclipse (ivN / rkN, eclipse=true for iv468e and iv463e;
          * ev-eclipse-1500 runs to the end with RNG agreeing). */
         || type == 162 || type == 166 || type == 253 || (type >= 460 && type <= 463)
@@ -5600,6 +5600,11 @@ float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
     if (v && v->kind == TR_CK_KIND_F32)
         return v->u.f32;
     return 0.0f;
+}
+
+tr_ck_value_t *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot)
+{
+    return dust_array_item(sim, slot);
 }
 
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)

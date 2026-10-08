@@ -7,6 +7,7 @@
  * fixtures (Dust.cs 158-165); Next(2)/NextFloat still run. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -126,49 +127,8 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
     return &sim->players[i];
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
 
-static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
-{
-    /* Dust.NewDust. Dust.cs 145-165. Returns 1 if the call is a no-op
-     * with no RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen)
-        return 1;
-    if (sim->world.net_mode == 2)
-        return 1;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
-}
-
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -182,27 +142,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
 static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
 {
@@ -330,12 +269,15 @@ static int hover_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         vy = ((float)tr_rng_next_double(&sim->main_rand, 30229u) - 0.5f) * 20.0f
             + (float)(npc->height / 2) + 10.0f;
         vec2_rotated_by(vx, vy, (double)npc->rotation, &rx, &ry);
-        if (!dust_newdust_culled(sim, cx, cy))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDust on-screen NPC.cs 30230");
-        rc = dust_slot6000(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
+        {
+            int32_t idx = 6000;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                 1.0f, &idx);
+            if (rc != TR_TICK_OK)
+                return rc;
+            slot = tr_npc_dust_obj(sim, idx);
+        }
         dust_set_vec2(slot, "position", cx + rx, cy + ry);
         dust_set_vec2(slot, "velocity", 0.0f, 0.0f);
         dust_set_bool(slot, "noGravity", 1);

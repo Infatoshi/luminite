@@ -5,6 +5,7 @@
  * no RNG; SoundEngine.PlaySound is a TML no-op under dedServ. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -60,17 +61,6 @@ static void vec2_normalize(float x, float y, float *ox, float *oy)
     *oy = y * val;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -84,27 +74,6 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
 static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
 {
@@ -160,34 +129,6 @@ static void dust_mul_add_velocity(tr_ck_value_t *slot, float mul, float ax, floa
     }
 }
 
-/* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t line)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs %d",
-                            (int)line);
-}
 
 static int style86_separate_same_type(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
@@ -248,6 +189,7 @@ static int style86_type472_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float num1372;
     float num1373;
     tr_ck_value_t *slot;
+    int32_t idx;
 
     /* NPC.cs 28792-28842. */
     if (!(npc->local_ai[0] < num1369))
@@ -285,14 +227,16 @@ static int style86_type472_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 * 0.2f;
             vx *= scale;
             vy *= scale;
-            rc = dust_new_culled(sim, center_x, center_y, 28813);
+            idx = 6000;
+            rc = tr_npc_dust_new(sim, center_x, center_y, 1, 1, 27, 0.0f, 0.0f, 0,
+                                 0, 0, 0, 0, 1.0f, &idx);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 return rc;
             }
-            /* Culled NewDust still writes Main.dust[6000]. NPC.cs 28814-28820. */
-            rc = dust_slot6000(sim, &slot);
+            /* NPC.cs 28814-28820 on the returned dust (6000 when culled). */
+            slot = tr_npc_dust_obj(sim, idx);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
@@ -315,13 +259,15 @@ static int style86_type472_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (tr_rng_next_max(&sim->main_rand, 5, 28830u) == 0) {
             npc->position.x += npc->net_offset.x;
             npc->position.y += npc->net_offset.y;
-            rc = dust_new_culled(sim, npc->position.x, npc->position.y, 28832);
+            idx = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 27, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &idx);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 return rc;
             }
-            rc = dust_slot6000(sim, &slot);
+            slot = tr_npc_dust_obj(sim, idx);
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
             if (rc != TR_TICK_OK)
@@ -344,6 +290,7 @@ static int style86_type521_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t num1377;
     int32_t num1378;
     tr_ck_value_t *slot;
+    int32_t idx;
 
     /* NPC.cs 28845-28866. */
     if (!(npc->local_ai[0] < num1376))
@@ -366,13 +313,16 @@ static int style86_type521_spawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y += npc->net_offset.y;
         dx = npc->position.x - (float)num1377;
         dy = npc->position.y - (float)num1377;
-        rc = dust_new_culled(sim, dx, dy, 28861);
+        idx = 6000;
+        rc = tr_npc_dust_new(sim, dx, dy, npc->width + num1377 * 2,
+                             npc->height + num1377 * 2, 228, 0.0f, 0.0f, 100, 0, 0,
+                             0, 0, 2.0f, &idx);
         if (rc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
             return rc;
         }
-        rc = dust_slot6000(sim, &slot);
+        slot = tr_npc_dust_obj(sim, idx);
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         if (rc != TR_TICK_OK)
@@ -519,6 +469,7 @@ static int style86_type521_trail_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t num1394;
     int rc;
     tr_ck_value_t *slot;
+    int32_t idx;
 
     /* NPC.cs 28963-28972. Loop bound is 1. */
     npc->position.x += npc->net_offset.x;
@@ -526,13 +477,16 @@ static int style86_type521_trail_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     for (num1394 = 0; num1394 < 1; num1394++) {
         float dx = npc->position.x - (float)num1393;
         float dy = npc->position.y - (float)num1393;
-        rc = dust_new_culled(sim, dx, dy, 28967);
+        idx = 6000;
+        rc = tr_npc_dust_new(sim, dx, dy, npc->width + num1393 * 2,
+                             npc->height + num1393 * 2, 228, 0.0f, 0.0f, 100, 0, 0,
+                             0, 0, 2.0f, &idx);
         if (rc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
             return rc;
         }
-        rc = dust_slot6000(sim, &slot);
+        slot = tr_npc_dust_obj(sim, idx);
         if (rc != TR_TICK_OK) {
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
