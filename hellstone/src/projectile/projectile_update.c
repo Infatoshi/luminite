@@ -4722,9 +4722,8 @@ static int vanilla_cannot_damage(const tr_tick_projectile_t *proj)
         && (t != 533 || !(ai0 >= 6.0f) || !(ai0 <= 8.0f)) && (t < 625 || t > 628)
         && (t != 755 || ai0 == 0.0f) && (t != 946 || ai0 == 0.0f) && t != 758 && t != 951
         && t != 963 && t != 833 && t != 834 && t != 835 && t != 864
-        && (t != 623 || ai0 != 2.0f)) {
-        if (t == 759)
-            return -1;
+        && (t != 623 || ai0 != 2.0f)
+        && (t != 759 || proj->frame == tr_proj_sets_main_proj_frames(759) - 1)) {
         return 1;
     }
     return 0;
