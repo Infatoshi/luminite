@@ -22,7 +22,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -498,6 +498,107 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 350 || proj->type == 325) {
+        /* Santa-NK1 rocket 350 (Projectile.cs 39147-39176) and Mourning
+         * Wood greek fire 325 (39178-39205). Lighting and sound skipped. */
+        int rc;
+        int r350 = proj->type == 350;
+
+        proj->alpha -= 100;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->alpha == 0) {
+            const int32_t n2 = 2;
+            float bx = proj->position.x + (float)(proj->width / 2) - (float)n2
+                - proj->velocity.x * 0.5f;
+            float by = proj->position.y + (float)(proj->height / 2) - (float)n2 - 2.0f
+                - proj->velocity.y * 0.5f;
+
+            if (tr_rng_next_max(&sim->main_rand, 3, r350 ? 39155u : 39186u) != 0) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, bx, by, n2 * 2, n2 * 2, 6, 0.0f, 0.0f, 100, 0, 0, 0,
+                                     0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_mul(
+                        sim, ds,
+                        (r350 ? 1.3f : 1.2f)
+                            + (float)tr_rng_next_max(&sim->main_rand, 10, r350 ? 39157u : 39188u)
+                                * 0.05f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 4, r350 ? 39164u : 39195u) == 0) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, bx, by, n2 * 2, n2 * 2, 31, 0.0f, 0.0f, 100, 0, 0, 0,
+                                     0, 0.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(
+                        sim, ds, "fadeIn",
+                        r350 ? 0.6f + (float)tr_rng_next_max(&sim->main_rand, 5, 39166u) * 0.1f
+                             : 0.5f + (float)tr_rng_next_max(&sim->main_rand, 5, 39197u) * 0.05f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.05f, 0.05f);
+                if (rc == TR_TICK_OK && r350)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                                  proj->velocity.y * 0.25f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+    }
+    if (proj->type == 349) {
+        /* Ice Queen's frost wave. Projectile.cs 40065-40084. */
+        proj->frame = tr_f32_to_i32(proj->ai[0]);
+        proj->velocity.y += 0.2f;
+        if (proj->local_ai[0] == 0.0f || proj->local_ai[0] == 2.0f) {
+            proj->scale += 0.01f;
+            proj->alpha -= 50;
+            if (proj->alpha <= 0) {
+                proj->local_ai[0] = 1.0f;
+                proj->alpha = 0;
+            }
+        } else if (proj->local_ai[0] == 1.0f) {
+            proj->scale -= 0.01f;
+            proj->alpha += 50;
+            if (proj->alpha >= 255) {
+                proj->local_ai[0] = 2.0f;
+                proj->alpha = 255;
+            }
+        }
+    }
+    if (proj->type == 348) {
+        /* Ice Queen's frost shard. Projectile.cs 40086-40107. Sound skipped. */
+        if (proj->local_ai[1] == 0.0f)
+            proj->local_ai[1] = 1.0f;
+        if (proj->ai[0] == 0.0f || proj->ai[0] == 2.0f) {
+            proj->scale += 0.01f;
+            proj->alpha -= 50;
+            if (proj->alpha <= 0) {
+                proj->ai[0] = 1.0f;
+                proj->alpha = 0;
+            }
+        } else if (proj->ai[0] == 1.0f) {
+            proj->scale -= 0.01f;
+            proj->alpha += 50;
+            if (proj->alpha >= 255) {
+                proj->ai[0] = 2.0f;
+                proj->alpha = 255;
+            }
+        }
+    }
     if (proj->type == 686) {
         /* Betsy's fireball. Projectile.cs 40309-40333. Sound skipped. */
         int rc;
@@ -728,6 +829,14 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->rotation = (float)atan2((double)proj->velocity.y,
                                           (double)proj->velocity.x) + 1.57f;
         }
+    } else if (proj->type == 345) {
+        /* Everscream needle. Projectile.cs 40770-40779; sound skipped. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        if (proj->ai[0] >= 50.0f) {
+            proj->ai[0] = 50.0f;
+            proj->velocity.y += 0.5f;
+        }
     } else if (proj->type == 675) {
         /* Projectile.cs 41069: 675 takes no gravity arm. */
     } else if (proj->type == 686) {
@@ -769,6 +878,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     else if (proj->type == 676) {
         /* Projectile.cs 41139: no rotation change. */
     }
+    else if (proj->type == 325)
+        /* Projectile.cs 41221-41222. */
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+            - 3.14159265358979323846f / 2.0f;
     else if (proj->type == 686)
         /* Projectile.cs 41156-41157. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)

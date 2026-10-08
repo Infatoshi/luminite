@@ -752,18 +752,36 @@ static int valid_tile_for_replacement(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (type_cut(sim, occ))
         return TR_TICK_OK;
-    if (tr_tile_sets_platforms(occ) && occ == create)
-        return TR_TICK_OK;
-    if (tr_tile_sets_torch(occ) && tr_tile_sets_torch(create))
-        return TR_TICK_OK;
-    if (tr_tile_sets_campfire(occ) && tr_tile_sets_campfire(create))
-        return TR_TICK_OK;
-    if (tr_tile_sets_basic_chest(occ) && tr_tile_sets_basic_chest(create))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ValidTileForReplacement chest Player.cs:33049");
-    if (tr_tile_sets_basic_dresser(occ) && tr_tile_sets_basic_dresser(create))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED ValidTileForReplacement dresser Player.cs:33056");
+    {
+        /* Player.cs 33035-33058: same-kind replacement by style. */
+        int32_t ofx = 0;
+        int32_t ofy = 0;
+        if (tile_in(sim, tx, ty)) {
+            size_t oid = tile_id(sim, tx, ty);
+            ofx = (int32_t)sim->ck->world.state[oid].frame_x;
+            ofy = (int32_t)sim->ck->world.state[oid].frame_y;
+        }
+        if (tr_tile_sets_platforms(occ) && occ == create) {
+            *out = ofy != style * 18;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_torch(occ) && tr_tile_sets_torch(create)) {
+            *out = occ != create || ofy != style * 22;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_campfire(occ) && tr_tile_sets_campfire(create)) {
+            *out = occ != create || ofx / 54 != style;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_basic_chest(occ) && tr_tile_sets_basic_chest(create)) {
+            *out = ofx / 36 == style ? occ != create : 1;
+            return TR_TICK_OK;
+        }
+        if (tr_tile_sets_basic_dresser(occ) && tr_tile_sets_basic_dresser(create)) {
+            *out = ofx / 54 == style ? occ != create : 1;
+            return TR_TICK_OK;
+        }
+    }
     rope_occ = 0;
     if (type_rope(sim, occ)) {
         if (create != 314 && !tr_tile_sets_platforms(create))

@@ -539,10 +539,37 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
     }
     if (proj->type == 467 || proj->type == 581 || proj->type == 687
         || proj->type == 436 || proj->type == 435
-        || proj->type == 437 || proj->type == 348 || proj->type == 349)
+        || proj->type == 437)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
                                 (int)proj->type);
+    if (proj->type == 348) {
+        /* Ice Queen's frost shard. Projectile.cs 10033-10046. */
+        int brc = tr_player_add_buff(sim, pl, 46,
+                                     tr_rng_next_max(&sim->main_rand, 2, 10034u) == 0 ? 600
+                                                                                      : 300,
+                                     1);
+
+        if (brc != TR_TICK_OK)
+            return brc;
+        if (tr_rng_next_max(&sim->main_rand, 3, 10039u) != 0) {
+            if (tr_rng_next_max(&sim->main_rand, 16, 10040u) == 0)
+                return tr_player_add_buff(sim, pl, 47, 60, 1);
+            if (tr_rng_next_max(&sim->main_rand, 12, 10042u) == 0)
+                return tr_player_add_buff(sim, pl, 47, 40, 1);
+            if (tr_rng_next_max(&sim->main_rand, 8, 10044u) == 0)
+                return tr_player_add_buff(sim, pl, 47, 20, 1);
+        }
+        return TR_TICK_OK;
+    }
+    if (proj->type == 349) {
+        /* Ice Queen's frost wave. Projectile.cs 10049-10054. */
+        if (tr_rng_next_max(&sim->main_rand, 3, 10050u) == 0)
+            return tr_player_add_buff(sim, pl, 46, 600, 1);
+        if (tr_rng_next_max(&sim->main_rand, 2, 10052u) == 0)
+            return tr_player_add_buff(sim, pl, 46, 300, 1);
+        return TR_TICK_OK;
+    }
     if (proj->type == 687) /* Betsy's breath. Projectile.cs 10005-10006. */
         return tr_player_add_buff(sim, pl, 24,
                                   60 * tr_rng_next_range(&sim->main_rand, 7, 11, 10006u), 1);

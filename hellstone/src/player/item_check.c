@@ -122,14 +122,18 @@ static int ammo_zeros_weapon_damage(int32_t use_ammo)
     }
 }
 
-static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_item_t *it)
+static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                 const tr_tick_item_t *it)
 {
-    /* Player.GetWeaponDamage Player.cs 43705. Default StatModifier. The
-     * ammo-class zeroing is the pre-0083 unrestored-modifier artifact; a
-     * client-faithful run (0083) restores the modifiers (critters lane). */
+    /* Player.GetWeaponDamage Player.cs 43708-43761: GetTotalDamage of the
+     * item's class applied to item.damage. The ammo-class zeroing is the
+     * pre-0083 unrestored-modifier artifact; a client-faithful run (0083)
+     * restores the arrow / bullet / specialist modifiers, whose effects
+     * (archery, magic quiver, ...) are not stored yet. */
     int32_t v;
+    int32_t dc = it->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)it->type) : 0;
 
-    v = tr_f32_to_i32((float)it->damage + 5.0e-6f);
+    v = tr_f32_to_i32(tr_player_total_damage_apply(sim, p, dc, (float)it->damage) + 5.0e-6f);
     if (v < 0)
         v = 0;
     if (!sim->client.on
@@ -2959,7 +2963,7 @@ static int item_check_inner(tr_tick_sim_t *sim, tr_tick_player_t *p)
             }
         }
     }
-    weapon_damage = get_weapon_damage(sim, item);
+    weapon_damage = get_weapon_damage(sim, p, item);
     rc = can_auto_reuse(sim, p, item, &auto_reuse);
     if (rc != TR_TICK_OK)
         return rc;

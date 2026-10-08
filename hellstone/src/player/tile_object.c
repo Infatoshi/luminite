@@ -41,7 +41,7 @@ typedef struct {
     int32_t start;
 } tod_anchor_t;
 
-enum { HOOK_DISPLAY_DOLL = 3, HOOK_ITEM_FRAME = 4 };
+enum { HOOK_DISPLAY_DOLL = 3, HOOK_ITEM_FRAME = 4, HOOK_CHEST = 5 };
 
 typedef struct {
     int32_t width;
@@ -174,10 +174,19 @@ static const tod_t k_tod_33 = {
     LP_ALLOWED, LP_NOT_ALLOWED, HOOK_NONE, 0, 0
 };
 
+/* Chest 21: Style2x2 (TileObjectData.cs 3376-3388) + 3389-3410, Origin (0,1),
+ * heights {16, 18}, FindEmptyChest / AfterPlacement_Hook. */
+static const int32_t k_inv_21[5] = { 127, 138, 664, 665, 484 };
+static const tod_t k_tod_21 = {
+    2, 2, 0, 1, 16, 2, { 16, 18, 0 }, 1, 1, 0, 1, 0, DIR_NONE,
+    A_SSS(2), A_NONE, A_NONE, A_NONE, 0, k_inv_21, 5,
+    LP_ALLOWED, LP_NOT_ALLOWED, HOOK_CHEST, 0, 0
+};
+
 int tr_tile_object_supported(int32_t type)
 {
     return type == 378 || type == 423 || type == 470 || type == 395 || type == 10
-        || type == 15 || type == 18 || type == 14 || type == 17 || type == 33;
+        || type == 15 || type == 18 || type == 14 || type == 17 || type == 33 || type == 21;
 }
 
 /* Styles whose SubTile data differs (liquid placement, size); not ported. */
@@ -221,6 +230,7 @@ static const tod_t *tod_get(int32_t type, int32_t style, int32_t alternate)
     case 18: return &k_tod_18;
     case 14: case 17: return &k_tod_3x2;
     case 33: return &k_tod_33;
+    case 21: return &k_tod_21;
     default: return NULL;
     }
 }
@@ -683,6 +693,26 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
                     num24 += 1.0f;
             }
         }
+        if (d->hook == HOOK_CHEST) {
+            /* HookCheckIfCanPlace Chest.FindEmptyChest TileObject.cs 558-569
+             * (called with the cursor coordinates). */
+            int32_t empty;
+            rc = tr_world_find_empty_chest(sim, x, y, &empty);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (empty == -1) {
+                num24 = 0.0f;
+                num22 = 0.0f;
+                if (only_check) {
+                    int32_t ii;
+                    int32_t jj;
+                    for (ii = 0; ii < op->size_x; ii++)
+                        for (jj = 0; jj < op->size_y; jj++)
+                            if (op->data[ii * op->dsy + jj] != 0)
+                                op->data[ii * op->dsy + jj] = 2;
+                }
+            }
+        }
         num33 = num24 / num25;
         if (num25 == 0.0f)
             num33 = 1.0f;
@@ -999,6 +1029,18 @@ static int post_place_hook(tr_tick_sim_t *sim, const tile_object_t *o, int32_t t
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED %s Hook_AfterPlacement",
                                 d->hook == HOOK_DISPLAY_DOLL ? "TEDisplayDoll" : "TEItemFrame");
+    if (d->hook == HOOK_CHEST) {
+        /* Chest.AfterPlacement_Hook Chest.cs:797: OriginToTopLeft with the
+         * base data, FindEmptyChest, new Chest. */
+        const tod_t *bd = tod_get(o->type, o->style, 0);
+        int32_t num;
+        int32_t cx = tx - bd->origin_x;
+        int32_t cy = ty - bd->origin_y;
+        rc = tr_world_find_empty_chest(sim, cx, cy, &num);
+        if (rc != TR_TICK_OK || num == -1)
+            return rc;
+        return tr_world_chest_create(sim, cx, cy, num);
+    }
     if (d->hook == HOOK_TRAINING_DUMMY)
         /* TETrainingDummy.Hook_AfterPlacement TETrainingDummy.cs 107. */
         return te_add(sim, HOOK_TRAINING_DUMMY, tx - 1, ty - 2, 0, 0, &id);

@@ -317,7 +317,7 @@ static int combat_supported_proj(int32_t type)
         || type == 434 || type == 688 || type == 689 || type == 690
         /* DD2 hostile shots that hit the Eternia Crystal: no type arm in
          * Damage's NPC branch (Projectile.cs 10185-11875). */
-        || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685 || type == 686 || type == 687 || (type >= 326 && type <= 328) || type == 352
+        || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685 || type == 686 || type == 687 || (type >= 325 && type <= 329) || type == 345 || type == 346 || type == 347 || type == 348 || type == 349 || type == 350 || type == 352 || type == 1001
         /* Whips 841 (Leather), 914 (Thorn), 952 (Bone): hv-whip-*. */
         || type == 841 || type == 914 || type == 952
         /* Minions (player lane fixtures): Pirates 393-395 (hv-p67-2584),
@@ -2042,8 +2042,11 @@ enum {
     HFX_DUST_GREY = 2,  /* 100, Color(100, 100, 100, 100) */
     HFX_DUST_GHOST = 3, /* as GREY, then noGravity = true */
     HFX_DUST_BLUE = 4,  /* 100, Color(0, 80, 255, 100) */
+    HFX_DUST_S11 = 5,   /* 0, default, scale 1.1f */
+    HFX_DUST_NOGRAV = 6, /* plain, then noGravity = true */
     HFX_GORE_SCALED = 1,
-    HFX_MAX_GORE = 7
+    HFX_GORE_ZEROVEL = 2, /* velocity * 0f */
+    HFX_MAX_GORE = 9
 };
 
 typedef struct {
@@ -2067,6 +2070,8 @@ typedef struct {
 
 #define HG(t, x, y) { t, x, y, HFX_GORE_SCALED }
 #define HU(t, x, y) { t, x, y, 0 }
+#define HZ(t) { t, 0, 0, HFX_GORE_SCALED | HFX_GORE_ZEROVEL }
+#define SCARECROW HG(441, 0, 0), HG(442, 0, 20), HG(443, 0, 20), HG(444, 0, 34), HG(445, 0, 34)
 #define ZOMBIE_BODY HU(4, 0, 20), HU(4, 0, 20), HU(5, 0, 34), HU(5, 0, 34)
 #define BONES(a, b) HG(a, 0, 20), HG(a, 0, 20), HG(b, 0, 34), HG(b, 0, 34)
 
@@ -2268,6 +2273,53 @@ static const hfx_t k_hfx[] = {
     { 252, 70310, 5, 100, 50, HFX_DEAD_2, 0, 2, { HU(373, 0, 0), HU(374, 0, 0) } },
     /* Harpy NPC.cs 73240-73254. */
     { 48, 73240, 5, 100, 50, HFX_DEAD_2, 0, 2, { HU(80, 0, 0), HU(81, 0, 0) } },
+    /* Pumpkin Moon. Scarecrows 305-314 NPC.cs 68784-68800, Pumpking 327
+     * 68803-68817, Mourning Wood 325 68820-68834, Mourning Wood's 326
+     * splinterling 68866-68876, Poltergeist 330
+     * 72474-72486. */
+    { 305, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 306, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 307, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 308, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 309, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 310, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 311, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 312, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 313, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 314, 68784, 194, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 5, { SCARECROW } },
+    { 327, 68803, 189, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 9,
+      { HZ(476), HZ(477), HZ(478), HZ(479), HZ(480), HZ(481), HZ(482), HZ(483), HZ(484) } },
+    { 325, 68820, 191, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 7,
+      { HZ(469), HZ(470), HZ(471), HZ(472), HZ(473), HZ(474), HZ(475) } },
+    { 326, 68866, 191, 100, 60, HFX_DEAD_2, HFX_DUST_S11, 0, { HU(0, 0, 0) } },
+    { 330, 72474, 192, 100, 50, HFX_DEAD_2, HFX_DUST_GHOST, 0, { HU(0, 0, 0) } },
+    /* Frost Moon. Flocko 352 NPC.cs 68769-68781, Everscream 344 68845-68863,
+     * Ice Queen 345 68837-68843, nutcrackers 348/349 70018-70035, Krampus
+     * 351 70037-70054, Elf Archer 350 70056-70072, Gingerbread Man 342
+     * 70499-70516, zombie elves 338-340 70518-70542, Yeti 343 70544-70560. */
+    { 352, 68769, 67, 100, 60, HFX_DEAD_2, HFX_DUST_NOGRAV, 0, { HU(0, 0, 0) } },
+    { 344, 68845, 196, 100, 60, HFX_DEAD_2, HFX_DUST_PLAIN, 9,
+      { HZ(508), HZ(509), HZ(510), HZ(511), HZ(512), HZ(509), HZ(510), HZ(511), HZ(512) } },
+    { 345, 68837, 0, 0, 0, HFX_DEAD_2, HFX_DUST_PLAIN, 5,
+      { HZ(513), HZ(514), HZ(514), HZ(515), HZ(516) } },
+    { 348, 70018, 5, 20, 10, HFX_DEAD_2, HFX_DUST_PLAIN, 5,
+      { HU(528, 0, 0), HU(529, 0, 0), HU(530, 0, 0), HU(531, 0, 0), HU(532, 0, 0) } },
+    { 349, 70018, 5, 20, 10, HFX_DEAD_2, HFX_DUST_PLAIN, 5,
+      { HU(528, 0, 0), HU(529, 0, 0), HU(530, 0, 0), HU(531, 0, 0), HU(532, 0, 0) } },
+    { 351, 70037, 5, 20, 10, HFX_DEAD_2, HFX_DUST_PLAIN, 5,
+      { HU(538, 0, 0), HU(539, 0, 0), HU(540, 0, 0), HU(541, 0, 0), HU(542, 0, 0) } },
+    { 350, 70056, 5, 20, 10, HFX_DEAD_2, HFX_DUST_PLAIN, 4,
+      { HU(533, 0, 0), HU(534, 0, 0), HU(535, 0, 0), HU(536, 0, 0) } },
+    { 342, 70499, 0, 100, 50, HFX_DEAD_25, HFX_DUST_PLAIN, 5,
+      { HG(500, 0, 0), HG(501, 0, 20), HG(501, 0, 20), HG(502, 0, 34), HG(502, 0, 34) } },
+    { 338, 70518, 5, 100, 50, HFX_DEAD_25, HFX_DUST_PLAIN, 4,
+      { HG(494, 0, 0), HG(497, 0, 20), HG(498, 0, 20), HG(499, 0, 34) } },
+    { 339, 70518, 5, 100, 50, HFX_DEAD_25, HFX_DUST_PLAIN, 4,
+      { HG(495, 0, 0), HG(497, 0, 20), HG(498, 0, 20), HG(499, 0, 34) } },
+    { 340, 70518, 5, 100, 50, HFX_DEAD_25, HFX_DUST_PLAIN, 4,
+      { HG(496, 0, 0), HG(497, 0, 20), HG(498, 0, 20), HG(499, 0, 34) } },
+    { 343, 70544, 5, 100, 50, HFX_DEAD_25, HFX_DUST_PLAIN, 4,
+      { HG(503, 0, 0), HG(504, 0, 20), HG(505, 0, 20), HG(506, 0, 34) } },
     /* Demon / Voodoo Demon NPC.cs 73256-73270. */
     { 62, 73256, 5, 100, 50, HFX_DEAD_2, 0, 3, { HU(93, 0, 0), HU(94, 0, 0), HU(94, 0, 0) } },
     { 66, 73256, 5, 100, 50, HFX_DEAD_2, 0, 3, { HU(93, 0, 0), HU(94, 0, 0), HU(94, 0, 0) } },
@@ -2275,6 +2327,8 @@ static const hfx_t k_hfx[] = {
 
 #undef HG
 #undef HU
+#undef HZ
+#undef SCARECROW
 #undef ZOMBIE_BODY
 #undef BONES
 
@@ -2310,6 +2364,15 @@ static int hfx_dust(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
     case HFX_DUST_BLUE:
         return dust_new(sim, npc->position, npc->width, npc->height, e->dust,
                         sx, sy, 100, 0, 80, 255, 100, 1.0f, &slot);
+    case HFX_DUST_S11:
+        return dust_new(sim, npc->position, npc->width, npc->height, e->dust,
+                        sx, sy, 0, 0, 0, 0, 0, 1.1f, &slot);
+    case HFX_DUST_NOGRAV:
+        rc = dust_new(sim, npc->position, npc->width, npc->height, e->dust,
+                      sx, sy, 0, 0, 0, 0, 0, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return dust_set_no_gravity(sim, slot);
     default:
         return dust_new(sim, npc->position, npc->width, npc->height, e->dust,
                         sx, sy, 0, 0, 0, 0, 0, 1.0f, &slot);
@@ -2410,6 +2473,148 @@ static int critter_death_gores(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+/* Moon-enemy HitEffect arms that the table cannot express. Headless
+ * Horseman 315 NPC.cs 72508-72538, Present Mimic 341 72218-72236, Santa-NK1
+ * 346 72833-72877, Elf Copter 347 72799-72831. */
+static int moon_gore_kick(tr_tick_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
+                          float scale, float mul, float ax, float ay)
+{
+    int32_t gs = 600;
+    float gx = 0.0f, gy = 0.0f;
+    int rc = gore_new_slot(sim, x, y, vx, vy, type, scale, &gs);
+
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gx, &gy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gx * mul + ax, gy * mul + ay);
+    return rc;
+}
+
+static int moon_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction,
+                           double dmg, int *handled)
+{
+    float px = npc->position.x, py = npc->position.y, hd = (float)hit_direction;
+    int32_t i, t = npc->type;
+    int rc;
+
+    *handled = 0;
+    if (t == 315) {
+        int32_t n = 20;
+
+        *handled = 1;
+        if (npc->life > 0)
+            n = -1;
+        for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 50.0 : i < n; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 54, 0.0f, 0.0f, 50, 0, 0,
+                          0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = moon_gore_kick(sim, px, py - 10.0f, hd, 0.0f, 99, npc->scale, 0.3f, 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = moon_gore_kick(sim, px, py + (float)(npc->height / 2) - 15.0f, hd, 0.0f, 99,
+                                npc->scale, 0.3f, 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = moon_gore_kick(sim, px, py + (float)npc->height - 20.0f, hd, 0.0f, 99,
+                                npc->scale, 0.3f, 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = moon_gore_kick(sim, px, py, hd, 0.0f, 446, npc->scale, 0.1f, 0.0f, 0.0f);
+        return rc;
+    }
+    if (t == 341) {
+        *handled = 1;
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 50.0; i++) {
+                rc = dust_new_npc(sim, npc, 196, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; i < 20; i++) {
+            rc = dust_new_npc(sim, npc, 196, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = moon_gore_kick(sim, px, py - 10.0f, hd, 0.0f, 61, npc->scale, 0.3f, 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, px, py + (float)(npc->height / 2) - 10.0f, hd, 0.0f, 62,
+                          npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = moon_gore_kick(sim, px, py + (float)npc->height - 20.0f, hd, 0.0f, 99,
+                                npc->scale, 0.3f, 0.0f, 0.0f);
+        return rc;
+    }
+    if (t == 346 || t == 347) {
+        static const int16_t k346[6] = { 518, 519, 520, 521, 522, 523 };
+        static const int16_t k347[4] = { 524, 525, 526, 527 };
+        static const float kx[4] = { 1.0f, -1.0f, 1.0f, -1.0f };
+        static const float ky[4] = { 1.0f, 1.0f, -1.0f, -1.0f };
+        int32_t ng = t == 346 ? 6 : 4, nd = t == 346 ? 10 : 7, nf = t == 346 ? 5 : 4;
+        int32_t nk = t == 346 ? 4 : 2;
+
+        *handled = 1;
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (i = 0; i < ng; i++) {
+            rc = gore_new(sim, px, py, npc->velocity.x, npc->velocity.y,
+                          t == 346 ? k346[i] : k347[i], 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < nd; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 31, 0.0f, 0.0f, 100, 0, 0,
+                          0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < nf; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f, 100, 0, 0,
+                          0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f, 100, 0, 0,
+                          0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < nk; i++) {
+            /* Gore.NewGore(position, default, Main.rand.Next(61, 64)), velocity
+             * *= 0.4 then +- 1. The 347 pair is (+1, +1) then (-1, -1). */
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, t == 346 ? 72857u : 72821u);
+            float ax = t == 346 ? kx[i] : (i == 0 ? 1.0f : -1.0f);
+            float ay = t == 346 ? ky[i] : (i == 0 ? 1.0f : -1.0f);
+
+            rc = moon_gore_kick(sim, px, py, 0.0f, 0.0f, gt, 1.0f, 0.4f, ax, ay);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    return TR_TICK_OK;
+}
+
 static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             int32_t hit_direction, double dmg, int *handled)
 {
@@ -2485,9 +2690,10 @@ static int hit_effect_table(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         const hfx_gore_t *g = &e->g[i];
 
         rc = gore_new(sim, npc->position.x + (float)g->dx,
-                      npc->position.y + (float)g->dy, npc->velocity.x,
-                      npc->velocity.y, g->gore,
-                      (g->flags & HFX_GORE_SCALED) ? npc->scale : 1.0f);
+                      npc->position.y + (float)g->dy,
+                      (g->flags & HFX_GORE_ZEROVEL) ? npc->velocity.x * 0.0f : npc->velocity.x,
+                      (g->flags & HFX_GORE_ZEROVEL) ? npc->velocity.y * 0.0f : npc->velocity.y,
+                      g->gore, (g->flags & HFX_GORE_SCALED) ? npc->scale : 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -3069,6 +3275,36 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 npc->position.y + (float)npc->height - 20.0f,
                 (float)hit_direction, 0.0f, mush ? 377 : 99, npc->scale, 0.3f);
         return rc;
+    }
+    if (npc->type == 583 || npc->type == 584 || npc->type == 585) {
+        /* Fairy critters. NPC.cs 66998-67024 (world lane). Color.Lerp's
+         * NextFloat is an argument, drawn before NewDust's screen cull. */
+        static const uint8_t k_col[3][6] = {
+            {255, 105, 180, 255, 182, 193}, /* HotPink, LightPink */
+            {50, 205, 50, 32, 178, 170},    /* LimeGreen, LightSeaGreen */
+            {65, 105, 225, 173, 216, 230}   /* RoyalBlue, LightBlue */
+        };
+        const uint8_t *c = k_col[npc->type - 583];
+        float px = npc->position.x + (float)(npc->width / 2) - 2.0f;
+        float py = npc->position.y + (float)(npc->height / 2) - 2.0f;
+        int dead = npc->life <= 0;
+        int32_t k;
+        int rc;
+
+        for (k = 0; dead ? k < 20 : (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            float t = (float)tr_rng_next_double(&sim->main_rand, dead ? 67019u : 67013u);
+            rc = tr_npc_dust_new(sim, px, py, 8, 8, 278, 0.0f, 0.0f, 200,
+                                 color_lerp_ch(c[0], c[3], t), color_lerp_ch(c[1], c[4], t),
+                                 color_lerp_ch(c[2], c[5], t), 255, 0.65f, &ds);
+            if (rc == TR_TICK_OK && dead)
+                rc = dust_mul_vel(sim, ds, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     if (npc->type == 594) {
         /* Windy Balloon. NPC.cs 66197-66222; no other branch matches 594
@@ -3801,6 +4037,13 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
             return TR_TICK_OK;
         }
+    }
+    {
+        int handled = 0;
+        int trc = moon_hit_effect(sim, npc, hit_direction, dmg, &handled);
+
+        if (trc != TR_TICK_OK || handled)
+            return trc;
     }
     {
         int handled = 0;
@@ -5894,7 +6137,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Gem staff bolts and star cloak stars: no StatusNPC arm. */
         || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 724 && proj->type <= 726)
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
-        || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687 || (proj->type >= 326 && proj->type <= 328) || proj->type == 352
+        || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687 || (proj->type >= 325 && proj->type <= 329) || proj->type == 345 || proj->type == 346 || proj->type == 347 || proj->type == 348 || proj->type == 349 || proj->type == 350 || proj->type == 352 || proj->type == 1001
         /* Whips: tag buffs above are their only StatusNPC arm. */
         || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))
         /* Minions: no StatusNPC arm except 374 above. */

@@ -14,11 +14,15 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/collision_tile.h"
 #include "terraria/numeric.h"
+#include "terraria/tick_checkpoint.h"
+#include "terraria/world.h"
 #include "terraria/projectile/projectile.h"
 
 #include <math.h>
 #include <stdint.h>
+#include <string.h>
 
 static int require_slot(tr_tick_sim_t *sim, int32_t slot, tr_tick_player_t **out)
 {
@@ -231,6 +235,107 @@ static int get_grappling_forces(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int misc_equip_cart(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t *mount_type)
+{
+    /* miscEquips[2] (schema item array, not typed): a cart mount item
+     * replaces the default Minecart 13. Player.cs:18829. */
+    tr_ck_value_t *pl;
+    tr_ck_value_t *me;
+    tr_ck_value_t *it;
+    tr_ck_value_t *f;
+    int32_t stack = 0;
+    int32_t mt = -1;
+    int expert = 0;
+    int master = 0;
+    *mount_type = 13;
+    if (!sim->ck || !sim->ck->players.objects || p->who_am_i < 0
+        || p->who_am_i >= sim->ck->players.count)
+        return TR_TICK_OK;
+    pl = &sim->ck->players.objects[p->who_am_i];
+    me = tr_ck_obj_field_fast(pl, "miscEquips");
+    if (!me || me->kind != TR_CK_KIND_ARRAY || me->n < 3)
+        return TR_TICK_OK;
+    it = &me->u.seq.items[2];
+    if (it->kind == TR_CK_KIND_NULLABLE)
+        it = it->u.inner;
+    if (!it || it->kind != TR_CK_KIND_OBJECT)
+        return TR_TICK_OK;
+    f = tr_ck_obj_field_fast(it, "stack");
+    if (f && f->kind == TR_CK_KIND_I32) stack = f->u.i32;
+    f = tr_ck_obj_field_fast(it, "mountType");
+    if (f && f->kind == TR_CK_KIND_I32) mt = f->u.i32;
+    f = tr_ck_obj_field_fast(it, "expertOnly");
+    if (f && f->kind == TR_CK_KIND_BOOL) expert = f->b;
+    f = tr_ck_obj_field_fast(it, "masterOnly");
+    if (f && f->kind == TR_CK_KIND_BOOL) master = f->b;
+    if (stack > 0 && mt >= 0 && tr_mount_is_cart(mt)
+        && (!expert || sim->world.override_for_expert_mode || sim->world.get_good_world) && (!master || sim->world.override_for_master_mode))
+        *mount_type = mt;
+    return TR_TICK_OK;
+}
+
+static int minecart_hook(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t gi)
+{
+    /* GrappleMovement minecart hook (projectile 403). Player.cs 18817-18842. */
+    const tr_world_t *w = &sim->ck->world;
+    tr_tick_projectile_t *pr = &sim->projectiles[gi];
+    int32_t num2;
+    int32_t num3;
+    float px;
+    float py;
+    float rot;
+    int32_t num4;
+    int32_t num5;
+    int on;
+    int rc;
+
+    if (!(pr->position.x < p->position.x + (float)p->width
+          && pr->position.x + (float)pr->width >= p->position.x
+          && pr->position.y < p->position.y + (float)p->height
+          && pr->position.y + (float)pr->height >= p->position.y))
+        return TR_TICK_OK;
+    num2 = tr_f32_to_i32(pr->position.x + (float)(pr->width / 2)) / 16;
+    num3 = tr_f32_to_i32(pr->position.y + (float)(pr->height / 2)) / 16;
+    p->velocity.x = 0.0f;
+    p->velocity.y = 0.0f;
+    if (num2 < 0 || num3 < 0 || num2 >= w->width || num3 >= w->height
+        || w->tile_type[tr_tile_id(w, num2, num3)] != 314)
+        return TR_TICK_OK;
+    px = pr->position.x + (float)(pr->width / 2) - (float)(p->width / 2);
+    py = pr->position.y + (float)(pr->height / 2) - (float)(p->height / 2);
+    rc = tr_player_remove_all_grappling_hooks(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = misc_equip_cart(sim, p, &num4);
+    if (rc != TR_TICK_OK)
+        return rc;
+    num5 = p->height + tr_mount_type_height_boost(num4);
+    on = tr_minecart_get_on_track(sim, num2, num3, &px, &py, p->width, num5);
+    if (on < 0)
+        return TR_TICK_ERR_STATE;
+    if (on) {
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos;
+        memset(&ctx, 0, sizeof(ctx));
+        ctx.world = &sim->ck->world;
+        ctx.max_tiles_x = sim->world.max_tiles_x;
+        ctx.max_tiles_y = sim->world.max_tiles_y;
+        pos.x = px;
+        pos.y = py;
+        if (!tr_collision_solid_collision(&ctx, pos, p->width, num5 - 20)) {
+            p->position.x = px;
+            p->position.y = py;
+            rot = p->full_rotation; /* DelegateMethods.Minecart.rotation */
+            rc = tr_mount_set(sim, p, num4, p->minecart_left);
+            if (rc != TR_TICK_OK)
+                return rc;
+            return tr_minecart_wheel_sparks(sim, p, rot, p->position.x, p->position.y,
+                                            p->width, p->height, 25);
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_tick_player_t *p = NULL;
@@ -311,8 +416,9 @@ int tr_tick_player_grapple_movement(tr_tick_sim_t *sim, int32_t slot)
     p->velocity.x = pref_vx;
     p->velocity.y = pref_vy;
     if (num != -1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED GrappleMovement minecart hook Player.cs:18817");
+        rc = minecart_hook(sim, p, p->grappling[num]);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (p->item_animation == 0) {
