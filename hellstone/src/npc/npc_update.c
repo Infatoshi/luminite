@@ -1207,6 +1207,51 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 419:
+        /* Selenian. NPC.cs 53390-53442 (critters lane). */
+        if (npc->ai[2] < 0.0f) {
+            const int32_t num61 = 1;
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->frame.y / num >= 9) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num < 2) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+            }
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= (double)(num61 * 4 + 6))
+                npc->frame_counter = 8.0;
+            if (npc->frame_counter < 6.0)
+                npc->frame.y = num * (int32_t)(2.0 + npc->frame_counter / 3.0);
+            else
+                npc->frame.y = num * (int32_t)(4.0 + (npc->frame_counter - 6.0) / (double)num61);
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 9;
+                if (npc->frame.y / num < 9)
+                    npc->frame.y = num * 9;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 379:
     case 380:
         /* Cultist Archers. NPC.cs 54389-54424 (critters lane). */
