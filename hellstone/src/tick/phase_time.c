@@ -2,6 +2,7 @@
  * Census: out/cs/tick/census-v1/phases.json name=time, Main.cs 15448,
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
+#include "terraria/npc/npc_ai.h"
 #include "terraria/tick_sim.h"
 #include "terraria/player/defense.h"
 #include "terraria/tick_weather.h"
@@ -224,29 +225,9 @@ static int lantern_update_time(tr_tick_sim_t *sim)
  * tick identity (D2 is dedServ). Ongoing false makes StopInvasion a no-op. */
 static int dd2_update_time(tr_tick_sim_t *sim)
 {
-    int32_t tleft;
     if (!sim->world.dd2_event_ongoing && !sim->world.ded_serv) return TR_TICK_OK;
-    if (sim->world.net_mode != 1 && !any_npcs_type(sim, 548)) {
-        if (sim->world.dd2_event_ongoing) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.StopInvasion");
-        }
-    }
-    tleft = sim->world.dd2_event_time_left_until_spawning_begins;
-    if (sim->world.net_mode == 1) {
-        if (tleft > 0) tleft--;
-        if (tleft < 0) tleft = 0;
-        sim->world.dd2_event_time_left_until_spawning_begins = tleft;
-        return TR_TICK_OK;
-    }
-    if (tleft > 0) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DD2Event spawn timer");
-    }
-    if (tleft < 0) {
-        sim->world.dd2_event_time_left_until_spawning_begins = 0;
-    }
-    return TR_TICK_OK;
+    /* Body in src/npc/ai_style_105.c (npc-combat lane). */
+    return tr_dd2_update_time(sim);
 }
 
 /* CreditsRollEvent.UpdateTime. CreditsRollEvent.cs 29-32. */

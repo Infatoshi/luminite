@@ -690,6 +690,20 @@ int tr_npc_find_frame_style106(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_style107_supported_type(int32_t type);
+/* DD2Event (ai_style_105.c). DD2Event.cs. */
+int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *required,
+                               int32_t *current, int in_check, int *victory);
+void tr_dd2_report_loss(tr_tick_sim_t *sim);
+int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win);
+int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim);
+int tr_dd2_update_time(tr_tick_sim_t *sim);
+void tr_dd2_find_arena_hitbox(tr_tick_sim_t *sim);
+void tr_dd2_clear_dead_goblin_spots(tr_tick_sim_t *sim);
+int tr_dd2_announce_goblin_death(tr_tick_sim_t *sim, const tr_tick_npc_t *n);
+int tr_dd2_should_drop_crystals(tr_tick_sim_t *sim, int *out);
+int tr_dd2_can_raise_goblins_here(tr_tick_sim_t *sim, float x, float y);
+/* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-232 (ai_style_107.c). */
+int tr_npc_target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face);
 
 int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
