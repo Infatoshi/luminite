@@ -86,7 +86,7 @@ int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 typedef struct {
     /* SceneMetrics.EvilTileCount, BloodTileCount, JungleTileCount,
      * MushroomTileCount after the last export (SetBackColor, strip 0088). */
-    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles;
+    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles, holy_tiles;
     int32_t water_candle;
     int32_t peace_candle;
     int32_t shadow_candle;

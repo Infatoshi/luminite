@@ -2202,10 +2202,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (type == 1303) {
-        if (!p->wet)
-            { /* presentation */ }
-        if (p->wet)
-            { /* presentation */ }
+        /* Player.cs:12534-12538. */
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16, (int32_t)(p->position.y + (float)(p->height / 2)) / 16, p->wet ? 1.8f : 0.225f, p->wet ? 0.4f : 0.05f, p->wet ? 1.2f : 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 1860) {
         {
@@ -2214,10 +2214,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 return rc;
         }
         p->acc_diving_helm = 1;
-        if (!p->wet)
-            { /* presentation */ }
-        if (p->wet)
-            { /* presentation */ }
+        /* Player.cs:12544-12548. */
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16, (int32_t)(p->position.y + (float)(p->height / 2)) / 16, p->wet ? 1.8f : 0.225f, p->wet ? 0.4f : 0.05f, p->wet ? 1.2f : 0.15f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 1861) {
         p->arctic_diving_gear = 1;
@@ -2228,10 +2228,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         p->acc_diving_helm = 1;
         p->ice_skate = 1;
-        if (!p->wet)
-            { /* presentation */ }
-        if (p->wet)
-            { /* presentation */ }
+        /* Player.cs:12556-12560. */
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16, (int32_t)(p->position.y + (float)(p->height / 2)) / 16, p->wet ? 0.4f : 0.05f, p->wet ? 1.2f : 0.15f, p->wet ? 1.8f : 0.225f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (type == 2214)
         p->equipped_any_tile_speed_acc = 1;
