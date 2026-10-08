@@ -1945,71 +1945,53 @@ void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
     }
 }
 
-static void trail_shift_vec2(tr_ck_value_t *arr)
+/* Trailing modes 4-7 keep TrailCacheLength positions, which can exceed the
+ * typed old_pos[10] / old_rot[10]. The typed fields own entries 0-9 and the
+ * checkpoint array owns only the tail (10 and up): its copy of the prefix
+ * is refreshed from the typed fields only when the sim is stored, so it is
+ * stale between stores (tick_tape ck_poison). Shift the tail from the typed
+ * prefix, then shift the prefix. */
+static void trail_shift_long(tr_tick_npc_t *npc, tr_ck_value_t *old_pos,
+                             tr_ck_value_t *old_rot, int rot, float hx, float hy)
 {
     int32_t i;
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return;
-    if (!arr->u.seq.items || arr->n <= 1)
-        return;
-    for (i = arr->n - 1; i > 0; i--) {
-        if (arr->u.seq.items[i].kind == TR_CK_KIND_VEC2
-            && arr->u.seq.items[i - 1].kind == TR_CK_KIND_VEC2)
-            arr->u.seq.items[i].u.vec2 = arr->u.seq.items[i - 1].u.vec2;
-    }
-}
 
-static void trail_shift_f32(tr_ck_value_t *arr)
-{
-    int32_t i;
-    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST))
-        return;
-    if (!arr->u.seq.items || arr->n <= 1)
-        return;
-    for (i = arr->n - 1; i > 0; i--) {
-        if (arr->u.seq.items[i].kind == TR_CK_KIND_F32
-            && arr->u.seq.items[i - 1].kind == TR_CK_KIND_F32)
-            arr->u.seq.items[i].u.f32 = arr->u.seq.items[i - 1].u.f32;
-    }
-}
-
-static void trail_set_head_vec2(tr_ck_value_t *arr, float x, float y)
-{
-    if (!arr || !arr->u.seq.items || arr->n < 1)
-        return;
-    if (arr->u.seq.items[0].kind == TR_CK_KIND_VEC2) {
-        arr->u.seq.items[0].u.vec2.x = x;
-        arr->u.seq.items[0].u.vec2.y = y;
-    }
-}
-
-static void trail_set_head_f32(tr_ck_value_t *arr, float v)
-{
-    if (!arr || !arr->u.seq.items || arr->n < 1)
-        return;
-    if (arr->u.seq.items[0].kind == TR_CK_KIND_F32)
-        arr->u.seq.items[0].u.f32 = v;
-}
-
-static void trail_copy_prefix(tr_tick_npc_t *npc, tr_ck_value_t *old_pos,
-                             tr_ck_value_t *old_rot, int copy_rot)
-{
-    int32_t i;
-    int32_t n;
-
-    n = 10;
-    if (old_pos && old_pos->n >= 0 && old_pos->n < n)
-        n = old_pos->n;
-    for (i = 0; i < n; i++) {
-        if (old_pos && old_pos->u.seq.items
-            && old_pos->u.seq.items[i].kind == TR_CK_KIND_VEC2) {
-            npc->old_pos[i].x = old_pos->u.seq.items[i].u.vec2.x;
-            npc->old_pos[i].y = old_pos->u.seq.items[i].u.vec2.y;
+    if (old_pos && (old_pos->kind == TR_CK_KIND_ARRAY || old_pos->kind == TR_CK_KIND_LIST)
+        && old_pos->u.seq.items) {
+        for (i = old_pos->n - 1; i >= 10; i--) {
+            if (old_pos->u.seq.items[i].kind != TR_CK_KIND_VEC2)
+                continue;
+            if (i - 1 >= 10) {
+                if (old_pos->u.seq.items[i - 1].kind == TR_CK_KIND_VEC2)
+                    old_pos->u.seq.items[i].u.vec2 = old_pos->u.seq.items[i - 1].u.vec2;
+            } else {
+                old_pos->u.seq.items[i].u.vec2.x = npc->old_pos[i - 1].x;
+                old_pos->u.seq.items[i].u.vec2.y = npc->old_pos[i - 1].y;
+            }
         }
-        if (copy_rot && old_rot && old_rot->u.seq.items && i < old_rot->n
-            && old_rot->u.seq.items[i].kind == TR_CK_KIND_F32)
-            npc->old_rot[i] = old_rot->u.seq.items[i].u.f32;
     }
+    if (rot && old_rot && (old_rot->kind == TR_CK_KIND_ARRAY || old_rot->kind == TR_CK_KIND_LIST)
+        && old_rot->u.seq.items) {
+        for (i = old_rot->n - 1; i >= 10; i--) {
+            if (old_rot->u.seq.items[i].kind != TR_CK_KIND_F32)
+                continue;
+            if (i - 1 >= 10) {
+                if (old_rot->u.seq.items[i - 1].kind == TR_CK_KIND_F32)
+                    old_rot->u.seq.items[i].u.f32 = old_rot->u.seq.items[i - 1].u.f32;
+            } else {
+                old_rot->u.seq.items[i].u.f32 = npc->old_rot[i - 1];
+            }
+        }
+    }
+    for (i = 9; i > 0; i--) {
+        npc->old_pos[i] = npc->old_pos[i - 1];
+        if (rot)
+            npc->old_rot[i] = npc->old_rot[i - 1];
+    }
+    npc->old_pos[0].x = hx;
+    npc->old_pos[0].y = hy;
+    if (rot)
+        npc->old_rot[0] = npc->rotation;
 }
 
 static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -2090,9 +2072,7 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         /* UpdateNPC_UpdateTrails trailing mode 4. NPC.cs 74075-74082.
          * Lighting.AddLight is presentation (TerraRL_Headless). */
         if (old_pos && old_pos->n > 0) {
-            trail_shift_vec2(old_pos);
-            trail_set_head_vec2(old_pos, hx, hy);
-            trail_copy_prefix(npc, old_pos, NULL, 0);
+            trail_shift_long(npc, old_pos, NULL, 0, hx, hy);
             return TR_TICK_OK;
         }
         for (i = 9; i > 0; i--)
@@ -2106,9 +2086,7 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
          * NPC.cs 74084-74098; mode 5 added by the critters lane.
          * TrailCacheLength can exceed the typed bind cap of 10. */
         if (old_pos && old_pos->n > 0) {
-            trail_shift_vec2(old_pos);
-            trail_set_head_vec2(old_pos, hx, hy);
-            trail_copy_prefix(npc, old_pos, NULL, 0);
+            trail_shift_long(npc, old_pos, NULL, 0, hx, hy);
             return TR_TICK_OK;
         }
         for (i = 9; i > 0; i--)
@@ -2122,11 +2100,7 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
          * TrailCacheLength 20, so the checkpoint array is longer than the
          * typed old_pos[10] prefix. */
         if (old_pos && old_pos->n > 0) {
-            trail_shift_vec2(old_pos);
-            trail_shift_f32(old_rot);
-            trail_set_head_vec2(old_pos, hx, hy);
-            trail_set_head_f32(old_rot, npc->rotation);
-            trail_copy_prefix(npc, old_pos, old_rot, 1);
+            trail_shift_long(npc, old_pos, old_rot, 1, hx, hy);
             return TR_TICK_OK;
         }
         for (i = 9; i > 0; i--) {

@@ -4008,14 +4008,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
-               || proj->type == 176 || proj->type == 498) {
+               || proj->type == 176 || proj->type == 498 || proj->type == 98) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
          * critters lane); types 174 and 176 have no Kill visual arm. Sound
          * is presentation. */
         int k;
         for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
             int32_t ds = 6000;
-            if (proj->type == 81)
+            if (proj->type == 81 || proj->type == 98) /* 98: Projectile.cs 53660 */
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             else
@@ -4245,6 +4245,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 38 && proj->type != 594
                    && proj->type != 662 && proj->type != 675 && proj->type != 681 && proj->type != 685
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
+                   /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
+                   && proj->type != 98
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
                    && !(proj->type >= 724 && proj->type <= 726)) {

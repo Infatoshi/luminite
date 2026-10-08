@@ -21,7 +21,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 594, 662, 675, 685, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 594, 662, 675, 685, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -220,6 +220,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if ((proj->type == 275 || proj->type == 276) && proj->ai[1] == 0.0f) {
         /* Plantera seeds. Projectile.cs 39297-39304 (critters lane). */
         proj->ai[1] = 1.0f;
+    } else if (proj->type == 98 && proj->ai[1] == 0.0f) {
+        /* PoisonDartTrap. Projectile.cs 39281-39284. Sound is presentation. */
+        proj->ai[1] = 1.0f;
     } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39305-39308. Sound is presentation. */
         proj->ai[1] = 1.0f;
@@ -289,6 +292,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
     }
     if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
+        || proj->type == 98 /* Projectile.cs 39830 */
         || proj->type == 84 || proj->type == 100 || proj->type == 110
         || proj->type == 180 || proj->type == 257 || proj->type == 498)
         flag3 = 0;
