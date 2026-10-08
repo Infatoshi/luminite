@@ -327,9 +327,37 @@ int tr_npc_ai_style_093(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 30173-30180. */
     if (sim->world.net_mode != 1
-        && tr_rng_next_max(&sim->main_rand, 300, 30173u) == 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented pirate dump NewNPC AI_093 NPC.cs 30173");
+        && tr_rng_next_max(&sim->main_rand, 300, 30173u) == 0) {
+        /* A pirate jumps overboard. */
+        static const int32_t k_pirates[4] = { 213, 215, 214, 212 };
+        float vx = ((float)tr_rng_next_double(&sim->main_rand, 30174u) - 0.5f)
+            * (float)(npc->width - 70);
+        float vy = ((float)tr_rng_next_double(&sim->main_rand, 30174u) - 0.5f) * 20.0f
+            - (float)(npc->height / 2) - 20.0f;
+        float rx, ry;
+        int32_t pt, slot = 200;
+
+        vec2_rotated_by(vx, vy, (double)npc->rotation, &rx, &ry);
+        rx += npc_center_x(npc);
+        ry += npc_center_y(npc);
+        pt = k_pirates[tr_rng_next_max(&sim->main_rand, 4, 30176u)];
+        rc = tr_npc_new(sim, tr_f32_to_i32(rx), tr_f32_to_i32(ry), pt, 0, 0.0f, 0.0f,
+                        0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        {
+            float nvx = ((float)tr_rng_next_double(&sim->main_rand, 30177u) - 0.5f) * 5.0f;
+
+            if (slot >= 0 && slot < sim->npc_count) {
+                tr_tick_npc_t *p = &sim->npcs[slot];
+
+                p->velocity.x = nvx + npc->velocity.x;
+                p->velocity.y = -8.01f + npc->velocity.y;
+                p->net_update = 1;
+                p->time_left = 600;
+            }
+        }
+    }
 
     /* NPC.cs 30182-30183. */
     npc->local_ai[3] += 1.0f;

@@ -1411,6 +1411,28 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
+    } else if (type == 252) {
+        /* Parrot. VanillaFindFrame case 252/301. */
+        if ((double)npc->velocity.x > 0.5)
+            npc->sprite_direction = 1;
+        if ((double)npc->velocity.x < -0.5)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.1f;
+        if (npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+            }
+            if (npc->frame.y > num * 4 || npc->frame.y == 0)
+                npc->frame.y = num;
+        }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type == 176) {
         /* Moss Hornet. VanillaFindFrame case 176. */
         npc->frame_counter += 1.0;
