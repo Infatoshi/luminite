@@ -4,6 +4,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/light.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/tile_query.h"
@@ -173,8 +174,21 @@ int tr_npc_ai_style_018(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     }
 
-    /* Lighting.AddLight is presentation. TerraRL_Headless returns before
-     * any engine write. Lighting.cs 176-182. NPC.cs 16447-16452. */
+    /* NPC.cs 16441-16452: the jellyfish glow (light only; a no-op outside the
+     * client frame). X uses height/2 as the decompiled source does. */
+    {
+        float num271 = flag12 ? 1.5f : 1.0f;
+        rc = TR_TICK_OK;
+        int32_t li = tr_f32_to_i32(npc->position.x + (float)(npc->height / 2)) / 16;
+        int32_t lj = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
+        if (npc->type == 63)
+            rc = tr_light_add(sim, li, lj, 0.05f * num271, 0.15f * num271, 0.4f * num271);
+        else if (npc->type == 103)
+            rc = tr_light_add(sim, li, lj, 0.05f * num271, 0.45f * num271, 0.1f * num271);
+        else if (npc->type != 221 && npc->type != 242)
+            rc = tr_light_add(sim, li, lj, 0.35f * num271, 0.05f * num271, 0.2f * num271);
+        if (rc != TR_TICK_OK) return rc;
+    }
 
     if (npc->direction == 0) {
         rc = tr_npc_target_closest(sim, npc, 1);
