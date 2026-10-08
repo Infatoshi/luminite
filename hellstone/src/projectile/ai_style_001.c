@@ -22,7 +22,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 325, 345, 348, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 325, 345, 348, 349, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -558,6 +558,26 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->ai[1] == 0.0f)
             proj->ai[1] = 1.0f;
+    }
+    if (proj->type == 349) {
+        /* Ice Queen's frost wave. Projectile.cs 40065-40084. */
+        proj->frame = tr_f32_to_i32(proj->ai[0]);
+        proj->velocity.y += 0.2f;
+        if (proj->local_ai[0] == 0.0f || proj->local_ai[0] == 2.0f) {
+            proj->scale += 0.01f;
+            proj->alpha -= 50;
+            if (proj->alpha <= 0) {
+                proj->local_ai[0] = 1.0f;
+                proj->alpha = 0;
+            }
+        } else if (proj->local_ai[0] == 1.0f) {
+            proj->scale -= 0.01f;
+            proj->alpha += 50;
+            if (proj->alpha >= 255) {
+                proj->local_ai[0] = 2.0f;
+                proj->alpha = 255;
+            }
+        }
     }
     if (proj->type == 348) {
         /* Ice Queen's frost shard. Projectile.cs 40086-40107. Sound skipped. */

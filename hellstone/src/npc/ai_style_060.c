@@ -567,10 +567,8 @@ int tr_npc_find_frame_style60(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (npc->frame.y < num * 3)
             npc->frame.y = num * 3;
     } else if (npc->ai[0] == 2.0f) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame ai[0]==2 NPC.cs 55061");
+        /* NPC.cs 55061-55063. */
+        npc->frame.y = num * 5;
     } else if (npc->ai[0] != -1.0f) {
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
