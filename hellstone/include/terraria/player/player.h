@@ -143,6 +143,12 @@ void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
 void tr_player_defense_div(tr_tick_sim_t *sim, const tr_tick_player_t *p, float div);
 void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add);
+/* GetDamage(class) += add / *= mul (meleeDamage, allDamage, ...). */
+void tr_player_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add);
+void tr_player_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float mul);
+/* GetTotalDamage(class).ApplyTo(value) Player.TML.cs:302, StatModifier.cs:121. */
+float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   int32_t dc, float value);
 float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                   int32_t dc);
 int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,

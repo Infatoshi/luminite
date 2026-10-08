@@ -4202,8 +4202,8 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (held_item(p)->type == 3106 || p->shroomite_stealth || p->set_vortex)
         return fail_line(sim, "stealth arms Player.cs:21476");
     p->stealth = 1.0f;
-    /* manaSick scales magicDamage, a StatModifier in the unbound damageData
-     * (Player.cs:21612); no stored state changes. */
+    if (p->mana_sick) /* Player.cs:21618-21619 */
+        tr_player_damage_mul(sim, p, 5, 1.0f - p->mana_sick_reduction);
     if (p->tile_speed > 3.0f)
         p->tile_speed = 3.0f;
     p->tile_speed = 1.0f / p->tile_speed;

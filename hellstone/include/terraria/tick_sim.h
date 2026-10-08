@@ -137,6 +137,16 @@ typedef struct tr_tick_sim {
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
     float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.damageData[].damage StatModifier (DamageClassData.cs), schema-
+     * skipped: set = 0 reads as StatModifier.Default; ResetEffects sets it
+     * (src/player/attack_speed.c). */
+    struct {
+        float additive;
+        float multiplicative;
+        float flat;
+        float base;
+        int set;
+    } player_damage[TR_TICK_SIM_PLAYER_CAP][10];
     /* Player.honeyCombItem / starCloakItem (unbound Item references): the
      * equipped item type, 0 for null. ResetEffects clears both
      * (Player.cs 15614, 15914). */

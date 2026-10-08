@@ -29,7 +29,95 @@ void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     for (i = 0; i < 10; i++) {
         sim->player_attack_speed[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 1.0f;
         sim->player_crit_bonus[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i] = 0.0f;
+        sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].additive = 1.0f;
+        sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].multiplicative = 1.0f;
+        sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].flat = 0.0f;
+        sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].base = 0.0f;
+        sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][i].set = 1;
     }
+}
+
+typedef struct {
+    float additive;
+    float multiplicative;
+    float flat;
+    float base;
+} stat_mod_t;
+
+static stat_mod_t damage_mod(const tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
+{
+    stat_mod_t m = { 1.0f, 1.0f, 0.0f, 0.0f };
+    const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+    if (sim->player_damage[w][dc].set) {
+        m.additive = sim->player_damage[w][dc].additive;
+        m.multiplicative = sim->player_damage[w][dc].multiplicative;
+        m.flat = sim->player_damage[w][dc].flat;
+        m.base = sim->player_damage[w][dc].base;
+    }
+    return m;
+}
+
+static void damage_slot_init(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc)
+{
+    const int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+    if (!sim->player_damage[w][dc].set) {
+        sim->player_damage[w][dc].additive = 1.0f;
+        sim->player_damage[w][dc].multiplicative = 1.0f;
+        sim->player_damage[w][dc].flat = 0.0f;
+        sim->player_damage[w][dc].base = 0.0f;
+        sim->player_damage[w][dc].set = 1;
+    }
+}
+
+void tr_player_damage_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add)
+{
+    /* StatModifier operator + / - (StatModifier.cs 61-71). */
+    if (dc < 0 || dc >= 10)
+        return;
+    damage_slot_init(sim, p, dc);
+    sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][dc].additive += add;
+}
+
+void tr_player_damage_mul(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float mul)
+{
+    /* StatModifier operator * (StatModifier.cs 79). */
+    if (dc < 0 || dc >= 10)
+        return;
+    damage_slot_init(sim, p, dc);
+    sim->player_damage[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][dc].multiplicative *= mul;
+}
+
+static float crit_inheritance(int32_t dc, int32_t from);
+
+float tr_player_total_damage_apply(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                   int32_t dc, float value)
+{
+    /* GetTotalDamage Player.TML.cs:302: CombineWith(other.Scale(inherit))
+     * (StatModifier.cs 127-134); damageInheritance equals the
+     * critChanceInheritance table for the vanilla classes. */
+    stat_mod_t s;
+    int32_t i;
+    if (dc < 0 || dc >= 10)
+        dc = 0;
+    s = damage_mod(sim, p, dc);
+    for (i = 0; i < 10; i++) {
+        stat_mod_t o;
+        float sc;
+        if (i == dc)
+            continue;
+        o = damage_mod(sim, p, i);
+        sc = crit_inheritance(dc, i);
+        o.additive = 1.0f + (o.additive - 1.0f) * sc;
+        o.multiplicative = 1.0f + (o.multiplicative - 1.0f) * sc;
+        o.flat = o.flat * sc;
+        o.base = o.base * sc;
+        s.additive = s.additive + o.additive - 1.0f;
+        s.multiplicative = s.multiplicative * o.multiplicative;
+        s.flat = s.flat + o.flat;
+        s.base = s.base + o.base;
+    }
+    /* StatModifier.ApplyTo StatModifier.cs:121. */
+    return (value + s.base) * s.additive * s.multiplicative + s.flat;
 }
 
 void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add)

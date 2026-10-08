@@ -1123,9 +1123,8 @@ static int ai_075_type_633(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     rc = held_item(sim, pl, &it);
     if (rc != TR_TICK_OK)
         return rc;
-    /* GetTotalDamage(Magic).ApplyTo is identity on a default player.
-     * Projectile.cs 47789. */
-    proj->damage = tr_f32_to_i32((float)it->damage);
+    /* GetTotalDamage(Magic).ApplyTo. Projectile.cs 47789. */
+    proj->damage = tr_f32_to_i32(tr_player_total_damage_apply(sim, pl, 5, (float)it->damage));
     proj->ai[0] += 1.0f;
     proj->ai[1] += 1.0f;
     flag8 = 0;
