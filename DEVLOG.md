@@ -3599,3 +3599,18 @@ point at them, the tape confs with `abort_pins = all`. The originals stay.
 Sweep on lane harness2: 2,673 of 2,673 pass (tick_accept 2,662,
 tick_tape 11). make test passes.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: waterfall lights are an underworld-only client gap
+
+The one known light the real client adds and the oracle cannot is
+`WaterfallManager.DrawWaterfall`'s `AddLight` (WaterfallManager.cs:806-850),
+which runs only while drawing. In the cached client runs, falls were on screen
+in v3-biome-cavern, corrupt, jungle and under (`Main.ambientWaterfallX` set)
+and in fk-wof (`Main.ambientLavafallX`). Water falls (waterfall type 0) add no
+light: the client's light maps on cavern and jungle match the oracle's
+exactly. Lava falls (type 1, plus the rainbow and gem fall types) do: fk-wof
+differs in 368 of 375 maps, about 346 extra lights per map. So the gap is
+underworld runs (and the rare special falls). Tick logic does not read these
+lights; porting `DrawWaterfall` waits until pixel observations need it.
+<!-- /ai -->
