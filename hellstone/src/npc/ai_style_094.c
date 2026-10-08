@@ -13,6 +13,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
@@ -389,6 +390,85 @@ static int spawn_stardust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int new_proj94(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t type,
+                      float kb)
+{
+    int32_t slot = -1;
+    int rc = tr_projectile_new(sim, x, y, 0.0f, 0.0f, type, 0, kb, sim->world.my_player, 0.0f,
+                               0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_projectile_from_npc(sim, npc, slot);
+}
+
+static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile. WorldGen.cs 51917-51934 (critters lane). */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    uint16_t t;
+    if (!tile_in(w, x, y))
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if ((int32_t)t >= 699)
+        return 0;
+    return (b & TR_STATE_ACTIVE) && sim->world.tile_solid[t] && !sim->world.tile_solid_top[t]
+        && !(b & TR_STATE_HALF_BLOCK) && !(b & TR_STATE_SLOPE_MASK) && !(b & TR_STATE_ACTUATED);
+}
+
+static int vortex_portal_search(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                const tr_tick_player_t *pl, float cx, float cy, float pcx,
+                                float pcy)
+{
+    /* NPC.cs 30505-30540 (critters lane). */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t p12x = (int32_t)(cx / 16.0f), p12y = (int32_t)(cy / 16.0f);
+    int32_t p13x = (int32_t)(pcx / 16.0f), p13y = (int32_t)(pcy / 16.0f);
+    float dx = pcx - cx, dy = pcy - cy;
+    int32_t tries = 0;
+    tr_collision_query_t cq;
+    (void)pl;
+    if ((float)sqrt((double)(dx * dx + dy * dy)) > 2000.0f)
+        return TR_TICK_OK;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    while (tries < 100) {
+        int32_t x, y;
+        size_t id;
+        uint32_t b;
+        int solid = 0;
+        tries++;
+        x = tr_rng_next_range(&sim->main_rand, p13x - 20, p13x + 20 + 1, 30521u);
+        y = tr_rng_next_range(&sim->main_rand, p13y - 20, p13y + 20 + 1, 30522u);
+        if (!((y < p13y - 8 || y > p13y + 8 || x < p13x - 8 || x > p13x + 8)
+              && (y < p12y - 3 || y > p12y + 3 || x < p12x - 3 || x > p12x + 3)))
+            continue;
+        if (!tile_in(w, x, y))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "vortex portal tile out of world NPC.cs 30523");
+        id = tr_tile_id(w, x, y);
+        b = w->state[id].bits;
+        if ((b & TR_STATE_ACTIVE) && !(b & TR_STATE_ACTUATED))
+            continue;
+        if ((w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == (uint8_t)TR_LIQUID_LAVA)
+            continue;
+        if (tr_collision_solid_tiles(&cq, x - 2, x + 2, y - 2, y + 2, &solid) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SolidTiles NPC.cs 30528");
+        if (solid)
+            continue;
+        if (!can_hit_line_centers(sim, cx, cy, pcx, pcy))
+            continue;
+        return new_proj94(sim, npc, (float)(x * 16 + 8), (float)(y * 16 + 8), 579, 0.0f);
+    }
+    return TR_TICK_OK;
+}
+
 static int spawn_vortex(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                         const tr_tick_player_t *pl)
 {
@@ -413,15 +493,30 @@ static int spawn_vortex(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     dist = vec2_distance(cx, cy, pcx, pcy);
     if (npc->ai[1] <= 0.0f && dist < 3240.0f) {
         hit = can_hit_line_centers(sim, cx, cy, pcx, pcy);
-        if (!hit)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile 578/579 NPC.cs 30485");
+        if (!hit) {
+            /* Portal or lightning above the player. NPC.cs 30486-30502 (critters lane). */
+            int32_t px = (int32_t)(entity_center_x(pl->position.x, pl->width) / 16.0f);
+            int32_t py = (int32_t)(pl->position.y / 16.0f), k;
+            int flag89;
+            npc->ai[1] = (float)(60 + tr_rng_next_max(&sim->main_rand, 120, 30487u));
+            flag89 = count_npcs(sim, 428) + count_npcs(sim, 427) + count_npcs(sim, 426) < 14;
+            for (k = 0; k < 10; k++) {
+                if (wg_solid_tile(sim, px, py))
+                    break;
+                if (py <= 10)
+                    break;
+                py--;
+            }
+            return flag89 ? new_proj94(sim, npc, (float)(px * 16 + 8), (float)(py * 16 + 24), 579, 0.0f)
+                          : new_proj94(sim, npc, (float)(px * 16 + 8), (float)(py * 16 + 17), 578, 1.0f);
+        }
     }
     if (npc->ai[1] <= 0.0f && dist < 1080.0f
         && pl->position.y - npc->position.y < 400.0f
-        && count_npcs(sim, 427) + count_npcs(sim, 426) * 3 + count_npcs(sim, 428) < 20)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewProjectile 579 spawn loop NPC.cs 30505");
+        && count_npcs(sim, 427) + count_npcs(sim, 426) * 3 + count_npcs(sim, 428) < 20) {
+        npc->ai[1] = (float)(420 + tr_rng_next_max(&sim->main_rand, 360, 30506u));
+        return vortex_portal_search(sim, npc, pl, cx, cy, pcx, pcy);
+    }
     return TR_TICK_OK;
 }
 
