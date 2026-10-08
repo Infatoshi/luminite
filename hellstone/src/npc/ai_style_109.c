@@ -370,8 +370,12 @@ int tr_npc_ai_style_109(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num12 = 0.9f;
         npc->ai[0] -= 1.0f;
         /* PlayTrackedSound is presentation. NPC.cs 49846-49847 / 49861. */
-        if (npc->ai[1] == 2.0f && npc->ai[0] == 64.0f && sim->world.net_mode != 1)
+        if (npc->ai[1] == 2.0f && npc->ai[0] == 64.0f && sim->world.net_mode != 1) {
+            /* NPC.cs 49849-49852: projectile 673 then DD2Event.RaiseGoblins
+             * (tr_dd2_raise_goblins, ported). No fixture yet kills three
+             * goblins near a Dark Mage, so this stays fail-closed. */
             return fail_line(sim, 49850);
+        }
         if (npc->ai[1] == 0.0f && npc->ai[0] == 32.0f) {
             rc = fire_dark_bolt(sim, npc, target_x, target_y);
             if (rc != TR_TICK_OK)

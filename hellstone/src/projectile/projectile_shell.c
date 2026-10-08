@@ -502,11 +502,13 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         return TR_TICK_OK;
     }
     if (proj->type == 467 || proj->type == 581 || proj->type == 687
-        || proj->type == 436 || proj->type == 435 || proj->type == 682
+        || proj->type == 436 || proj->type == 435
         || proj->type == 437 || proj->type == 348 || proj->type == 349)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
                                 (int)proj->type);
+    if (proj->type == 682) /* Lightning bug zap. Projectile.cs 10027-10028. */
+        return tr_player_add_buff(sim, pl, 196, 300, 1);
     if (proj->type >= 399 && proj->type <= 402 && !proj->hostile)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer 399-402 Projectile.cs 10056");

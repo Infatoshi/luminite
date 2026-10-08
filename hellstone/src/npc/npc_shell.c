@@ -448,7 +448,40 @@ static int get_melee_collision_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     *rw = other->width;
     *rh = other->height;
     *damage_mul = 1.0f;
-    if (t == 417 || t == 576 || t == 577 || t == 668)
+    if (t == 576 || t == 577) {
+        /* NPC.cs 77885-77933. The switch reads frame.Y itself (pixels), so
+         * only frame.Y 15-18 picks a stomp box. */
+        int32_t fy = other->frame.y;
+        int32_t bw = 0, bh = 0, num3 = 0, num4 = 0;
+
+        if (fy == 15) {
+            bw = 120; bh = 30; num4 = 24;
+        } else if (fy == 16) {
+            bw = 120; bh = 60; num3 = 10;
+        } else if (fy == 17) {
+            bw = 100; bh = 90; num3 = 50;
+        } else if (fy == 18) {
+            bw = 100; bh = 50; num3 = 90; num4 = 10;
+        }
+        if (bw > 0) {
+            int32_t bx = tr_f32_to_i32(other->position.x + (float)(other->width / 2))
+                - num3 * other->direction;
+            int32_t by = tr_f32_to_i32(other->position.y + (float)(other->height / 2)) - bh + num4;
+            int32_t vx = tr_f32_to_i32(npc->position.x), vy = tr_f32_to_i32(npc->position.y);
+
+            if (other->direction < 0)
+                bx -= bw;
+            if (bx < vx + npc->width && vx < bx + bw && by < vy + npc->height && vy < by + bh) {
+                *rx = bx;
+                *ry = by;
+                *rw = bw;
+                *rh = bh;
+                *damage_mul = 1.75f;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (t == 417 || t == 668)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented GetMeleeCollisionData type=%d NPC.cs 77866",
                                 (int)t);
