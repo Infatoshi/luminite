@@ -2857,6 +2857,64 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
+    if (npc->type >= 245 && npc->type <= 249) {
+        /* Golem body, head, fists, free head. NPC.cs 68907-68952 (critters
+         * lane). */
+        int32_t t = npc->type;
+        int k, rc;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 100.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 148,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        if (t == 246) {
+            int32_t slot = -1;
+            if (sim->world.net_mode == 1)
+                return TR_TICK_OK;
+            return tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                              tr_f32_to_i32(npc->position.y) + npc->height, 249, npc->who_am_i,
+                              0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        }
+        for (k = 0; k < 50; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 148,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            static const int32_t r245[6] = { 368, 370, 368, 370, 368, 370 };
+            static const int32_t p245[7] = { 360, 361, 362, 363, 364, 367, 366 };
+            static const int32_t r249[4] = { 368, 370, 368, 370 };
+            static const int32_t p249[3] = { 365, 363, 362 };
+            static const int32_t pfist[3] = { 369, 371, 370 };
+            const int32_t *rg = t == 245 ? r245 : (t == 249 ? r249 : NULL);
+            const int32_t *pg = t == 245 ? p245 : (t == 249 ? p249 : pfist);
+            int nr = t == 245 ? 6 : (t == 249 ? 4 : 0);
+            int np = t == 245 ? 7 : 3;
+            for (k = 0; k < nr; k++) {
+                float gx = npc->position.x
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->width, 68923u);
+                float gy = npc->position.y
+                    + (float)tr_rng_next_max(&sim->main_rand, npc->height, 68923u);
+                rc = gore_new(sim, gx, gy, npc->velocity.x, npc->velocity.y, rg[k], npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < np; k++) {
+                rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                              npc->velocity.y, pg[k], npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type >= 262 && npc->type <= 265) {
         /* Plantera, hooks, tentacles, spores. NPC.cs 70774-70827 (critters
          * lane). */
