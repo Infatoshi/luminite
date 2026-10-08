@@ -8,12 +8,15 @@
 #include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/collision_query.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/item_defaults.h"
 #include "terraria/world.h"
 
+#include <math.h>
 #include <string.h>
 
 enum {
@@ -629,8 +632,9 @@ static int tile_is_minecart(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return w->tile_type[id] == TR_TILE_MINECART_TRACK ? 1 : 0;
 }
 
-static int scan_minecart_tiles(tr_tick_sim_t *sim, float left, float top,
-                               float right, float bottom, int *found)
+static int scan_minecart_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p, float left,
+                               float top, float right, float bottom, int *found,
+                               int32_t *fx, int32_t *fy)
 {
     int32_t max_x;
     int32_t max_y;
@@ -640,12 +644,24 @@ static int scan_minecart_tiles(tr_tick_sim_t *sim, float left, float top,
     int32_t y1;
     int32_t x;
     int32_t y;
+    float cx = p->position.x + (float)(p->width / 2);
+    float cy = p->position.y + (float)(p->height / 2);
+    tr_collision_query_t cq;
 
-    /* Collision.GetTilesIn Collision.cs:2927 then type == 314. */
+    /* Collision.GetTilesIn Collision.cs:2927, then the nearest active 314
+     * tile in list order (x outer), later ones only if CanHitLine
+     * (Player.cs:4278-4284 / 4299-4305). */
     *found = 0;
     if (!sim->ck || !sim->ck->world_owned)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "world tiles missing QuickMinecart Player.cs:4290");
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
     max_x = sim->world.max_tiles_x;
     max_y = sim->world.max_tiles_y;
     if (max_x < 1)
@@ -658,41 +674,74 @@ static int scan_minecart_tiles(tr_tick_sim_t *sim, float left, float top,
     y1 = clamp_i32(tr_f32_to_i32(bottom / 16.0f), 0, max_y - 1);
     for (x = x0; x <= x1; x++) {
         for (y = y0; y <= y1; y++) {
-            if (tile_is_minecart(sim, x, y)) {
+            float vx;
+            float vy;
+            if (!tile_is_minecart(sim, x, y))
+                continue;
+            vx = (float)x * 16.0f + 8.0f;
+            vy = (float)y * 16.0f + 8.0f;
+            if (!*found) {
                 *found = 1;
-                return TR_TICK_OK;
+                *fx = x;
+                *fy = y;
+            } else {
+                float ox = (float)*fx * 16.0f + 8.0f;
+                float oy = (float)*fy * 16.0f + 8.0f;
+                float d1 = (float)sqrt((double)((cx - vx) * (cx - vx) + (cy - vy) * (cy - vy)));
+                float d2 = (float)sqrt((double)((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)));
+                if (d1 < d2 && tr_collision_can_hit_line(&cq, cx, cy, 0, 0, vx, vy, 0, 0)) {
+                    *fx = x;
+                    *fy = y;
+                }
             }
         }
     }
     return TR_TICK_OK;
 }
 
-static int quick_minecart_snap(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                               int *snapped)
+int tr_player_launch_minecart_hook(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                                   int32_t y)
 {
-    int found;
+    /* Player.LaunchMinecartHook: track hook 403 at the tile center. */
+    int32_t slot = -1;
     int rc;
-    float left;
-    float top;
-    float right;
-    float bottom;
 
-    /* Player.QuickMinecartSnap Player.cs:4290. */
-    *snapped = 0;
-    left = p->position.x - 24.0f;
-    top = p->position.y - 24.0f;
-    right = p->position.x + (float)p->width + 24.0f;
-    bottom = p->position.y + (float)p->height + 24.0f;
-    rc = scan_minecart_tiles(sim, left, top, right, bottom, &found);
+    p->minecart_left = p->direction > 0 ? 0 : 1;
+    rc = tr_player_remove_all_grappling_hooks(sim, p);
     if (rc != TR_TICK_OK)
         return rc;
-    if (found)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickMinecartSnap track Player.cs:4308");
+    rc = tr_projectile_new(sim, (float)(x * 16 + 8), (float)(y * 16 + 8), 0.0f, 0.0f, 403, 0,
+                           0.0f, p->who_am_i, 0.0f, 0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    p->release_hook = 0;
     return TR_TICK_OK;
 }
 
-static int quick_minecart(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+static int quick_minecart_snap(tr_tick_sim_t *sim, tr_tick_player_t *p, int *snapped)
+{
+    int found;
+    int rc;
+    int32_t fx = 0;
+    int32_t fy = 0;
+
+    /* Player.QuickMinecartSnap Player.cs:4290. */
+    *snapped = 0;
+    rc = scan_minecart_tiles(sim, p, p->position.x - 24.0f, p->position.y - 24.0f,
+                             p->position.x + (float)p->width + 24.0f,
+                             p->position.y + (float)p->height + 24.0f, &found, &fx, &fy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (found) {
+        rc = tr_player_launch_minecart_hook(sim, p, fx, fy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        *snapped = 1;
+    }
+    return TR_TICK_OK;
+}
+
+static int quick_minecart(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     int found;
     int rc;
@@ -703,10 +752,8 @@ static int quick_minecart(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     int32_t value3;
     int32_t value4;
     int32_t num2;
-    float left;
-    float top;
-    float right;
-    float bottom;
+    int32_t fx = 0;
+    int32_t fy = 0;
 
     /* Player.QuickMinecart Player.cs:4260. */
     range_x = sim->world.player_tile_range_x;
@@ -719,16 +766,13 @@ static int quick_minecart(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     value2 = clamp_i32(value2, 10, sim->world.max_tiles_x - 10);
     value3 = clamp_i32(value3, 10, sim->world.max_tiles_y - 10);
     value4 = clamp_i32(value4, 10, sim->world.max_tiles_y - 10);
-    left = (float)num2 * 16.0f;
-    top = (float)value3 * 16.0f;
-    right = (float)(value2 + 1) * 16.0f;
-    bottom = (float)(value4 + 1) * 16.0f;
-    rc = scan_minecart_tiles(sim, left, top, right, bottom, &found);
+    rc = scan_minecart_tiles(sim, p, (float)num2 * 16.0f, (float)value3 * 16.0f,
+                             (float)(value2 + 1) * 16.0f, (float)(value4 + 1) * 16.0f, &found,
+                             &fx, &fy);
     if (rc != TR_TICK_OK)
         return rc;
     if (found)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED QuickMinecart LaunchMinecartHook Player.cs:4287");
+        return tr_player_launch_minecart_hook(sim, p, fx, fy);
     return TR_TICK_OK;
 }
 
