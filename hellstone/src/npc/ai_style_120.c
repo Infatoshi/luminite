@@ -665,10 +665,15 @@ static int new_proj(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, fl
 
 /* Boss_CanShootExtraAt skips the main target; netMode 0 has no other
  * player. NPC.cs 34947-34963. */
-static int extras_none(tr_tick_sim_t *sim, int32_t line)
+static int extras_none(tr_tick_sim_t *sim, const tr_tick_npc_t *npc, int32_t line)
 {
-    if (sim->player_count > 1)
-        return fail120(sim, line, "Boss_CanShootExtraAt other players");
+    int32_t i;
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+        if (i == npc->target)
+            continue;
+        if (sim->players[i].active && !sim->players[i].dead)
+            return fail120(sim, line, "Boss_CanShootExtraAt other players");
+    }
     return TR_TICK_OK;
 }
 
@@ -873,7 +878,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 rc = new_proj(sim, npc, npc_center_x(npc) + ox, npc_center_y(npc) + oy, vx, vy,
                               873, num8, (float)npc->target, ai3);
                 if (rc == TR_TICK_OK)
-                    rc = extras_none(sim, 34362);
+                    rc = extras_none(sim, npc, 34362);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -900,7 +905,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 rc = new_proj(sim, npc, npc_center_x(npc) + ox, npc_center_y(npc) + oy, vx, vy,
                               873, num8, (float)npc->target, num23);
                 if (rc == TR_TICK_OK)
-                    rc = extras_none(sim, 34827);
+                    rc = extras_none(sim, npc, 34827);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -946,7 +951,7 @@ int tr_npc_ai_style_120(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 }
                 rc = lance_at(sim, npc, &td, nx, ny, 300.0f, num6);
                 if (rc == TR_TICK_OK)
-                    rc = extras_none(sim, 34465);
+                    rc = extras_none(sim, npc, 34465);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
