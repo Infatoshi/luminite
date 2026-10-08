@@ -99,6 +99,16 @@ typedef struct tr_tick_sim {
      * schema-skipped): cleared before the projectile loop (Main.cs 15374),
      * set by Chester / money trough / void lens AI. */
     int had_active_interactible_projectile;
+    /* Player.piggyBankProjTracker.ProjectileLocalIndex per player (struct,
+     * schema "empty object layout"). The checkpoint restore leaves the
+     * struct at default(TrackedProjectileReference), index 0, so a restored
+     * player tracks projectile slot 0 (IsTracking compares whoAmI only,
+     * TrackedProjectileReference.cs). Clear (index -1) runs in
+     * HandleBeingInChestRange, which a film-controlled player skips
+     * (Player.cs:20543), and in the dresser arm of TileInteractionsUse;
+     * Set only in Main.TryInteractingWithMoneyTrough (a right-click on the
+     * pet while drawing). Zero-initialised with the sim. */
+    int32_t piggy_tracker_index[TR_TICK_SIM_PLAYER_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
