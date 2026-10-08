@@ -29,7 +29,13 @@ OUT=${COMPARE_ONLY:-${OUT:-/home/infatoshi/dev/luminite/out/oracle-determinism/$
 mkdir -p "$OUT"
 export PATH=/data/gamer-home-20260916/dotnet:$PATH DOTNET_ROOT=/data/gamer-home-20260916/dotnet
 
-newest=$(stat -c %Y "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch | sort -n | tail -1)
+# The newest patch that changes simulation (scripts/sim-neutral-patches.txt).
+NEUTRAL=$(grep -Eo '^[0-9]{4}' "$(dirname "$0")/sim-neutral-patches.txt" 2>/dev/null | tr '\n' ' ')
+newest=$(for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
+	n=$(basename "$p"); n=${n%%-*}
+	case " $NEUTRAL " in *" $n "*) continue;; esac
+	stat -c %Y "$p"
+done | sort -n | tail -1)
 if [ -n "${COMPARE_ONLY:-}" ]; then
 	:
 elif [ $# -gt 0 ]; then
