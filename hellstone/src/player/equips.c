@@ -2515,7 +2515,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (!hide || (p->velocity.y != 0.0f && !p->mount.active))
             p->wings = wing;
         p->wings_logic = wing;
-        { /* skipped equippedWings = currentItem */ }
+        sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* equippedWings Player.cs:12864 */
     }
 
     /* ItemLoader.UpdateAccessory: no ModItem. */

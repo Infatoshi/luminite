@@ -494,6 +494,17 @@ static int wing_air_visuals(tr_tick_sim_t *sim, const tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int wings_always_animated(const tr_tick_player_t *p)
+{
+    /* Player.ShouldDrawWingsThatAreAlwaysAnimated; ShouldFloatInWater
+     * Player.cs:2700. */
+    int floats = p->can_float_in_water && !p->control_down
+        && (!p->mount.active || p->mount.type == 37);
+    if ((p->velocity.y != 0.0f || p->grappling[0] != -1) && (!p->wet || !floats))
+        return !p->mount.active;
+    return 0;
+}
+
 static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
 {
     int num27;
@@ -512,6 +523,21 @@ static int wing_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int wing_flap)
                                 "UNIMPLEMENTED WingFrame wings=%d Player.cs:24022",
                                 (int)p->wings);
 
+    if (p->wings == 34 && wings_always_animated(p)) {
+        /* Player.cs WingFrame wings 34. */
+        int32_t per;
+        if (wing_flap || p->jump > 0)
+            per = 4;
+        else if (p->velocity.y != 0.0f)
+            per = p->control_jump ? 9 : 6;
+        else
+            per = 4;
+        p->wing_frame_counter++;
+        if (p->wing_frame_counter >= per * 6)
+            p->wing_frame_counter = 0;
+        p->wing_frame = p->wing_frame_counter / per;
+        return TR_TICK_OK;
+    }
     if (p->wings == 22) {
         /* Player.cs:24091. Lighting.AddLight is presentation. */
         if (!p->control_jump) {

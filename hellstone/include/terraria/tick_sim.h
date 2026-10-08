@@ -104,6 +104,10 @@ typedef struct tr_tick_sim {
      * (Player.cs 15614, 15914). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.equippedWings (unbound Item reference) as the item type, 0
+     * for null; cleared in ResetEffects and UpdateDead (Player.cs 15902,
+     * 14564). */
+    int32_t player_equipped_wings[TR_TICK_SIM_PLAYER_CAP];
     /* Player.statDefense (DefenseStat, Player.TML.Hurt.cs 264) and
      * Player.DefenseEffectiveness (Player.cs 1292): schema-skipped value
      * types. All-zero is C# default(DefenseStat), which reads as 0 the way

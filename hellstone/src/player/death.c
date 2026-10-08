@@ -1192,6 +1192,7 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     p->headcovered = 0;
     p->vortex_debuff = 0;
     p->wind_pushed = 0;
+    sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0; /* equippedWings Player.cs:14564 */
     p->set_forbidden = 0;
     p->set_monk_t3 = 0;
     p->set_huntress_t3 = 0;

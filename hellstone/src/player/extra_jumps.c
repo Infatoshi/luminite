@@ -318,8 +318,9 @@ static int tsunami_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (p->jump <= 0)
             (void)tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 0.8f);
         else
-            (void)tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x / 5.0f),
-                                           -(p->velocity.y / 5.0f));
+            /* FNA Vector2 / float multiplies by 1 / divider. */
+            (void)tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * (1.0f / 5.0f)),
+                                           -(p->velocity.y * (1.0f / 5.0f)));
         (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         tsunami_vector_rng(sim);
     }

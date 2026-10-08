@@ -2,8 +2,8 @@
  * Isolated type-B phase player.Fall. Full Player.Update still returns at
  * UpdateBiomes (Player.cs:14188); this block is not reached from phase
  * player. Hurt overlaps player-npc-collision hurt.c (Player.cs:31431 /
- * 31761). equippedWings is a skipped entity reference and restores null,
- * so flag11 is false after type-B restore.
+ * 31761). equippedWings is a skipped entity reference; the sim keeps its
+ * item type (0 after a type-B restore).
  *
  * SoundEngine.PlaySound is a no-op under Main.dedServ (SoundEngine.cs:87).
  * Dust.NewDust screen-culls / netMode 2 before its own RNG (Dust.cs:158);
@@ -388,8 +388,8 @@ int tr_player_fall(tr_tick_sim_t *sim, int32_t slot)
             }
         }
 
-        /* equippedWings is schema-skipped and restores null. */
-        flag11 = 0;
+        /* flag11 = equippedWings != null Player.cs:21150 (sim, equips.c). */
+        flag11 = sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] != 0;
 
         if (p->stoned) {
             num24 = tr_f32_to_i32(((float)num18 * p->grav_dir - 2.0f) * 20.0f);

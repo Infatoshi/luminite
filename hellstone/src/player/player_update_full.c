@@ -1316,8 +1316,16 @@ static int step_down(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_vec2_t vel)
         for (j = num3; j <= num3 + 1; j++) {
             if (!tr_worldgen_in_world(i, j, 1, sim->world.max_tiles_x, sim->world.max_tiles_y))
                 continue;
-            if (water_walk && t_liquid(sim, i, j) > 0 && t_liquid(sim, i, j - 1) == 0)
-                return fail_line(sim, "StepDown waterWalk Collision.cs:2560");
+            if (water_walk && t_liquid(sim, i, j) > 0 && t_liquid(sim, i, j - 1) == 0) {
+                /* Collision.cs:2560-2565: Rectangle.Intersects on ints. */
+                int32_t num7 = t_liquid(sim, i, j) / 32 * 2 + 2;
+                int32_t num8 = j * 16 + 16 - num7;
+                int32_t rx = i * 16, ry = j * 16 - 17;
+                int32_t px = tr_f32_to_i32(p->position.x), py = tr_f32_to_i32(p->position.y);
+                if (rx < px + p->width && px < rx + 16 && ry < py + p->height && py < ry + 16
+                    && (float)num8 < num5)
+                    num5 = (float)num8;
+            }
             if ((float)j >= num6
                 || (t_nactive(sim, i, j)
                     && (m_solid(sim, t_type(sim, i, j)) || m_solid_top(sim, t_type(sim, i, j))))) {
@@ -1430,10 +1438,47 @@ static int step_up(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_vec2_t *velocity,
                 || (t_half(sim, num2, num3 - 1) && t_nactive(sim, num2, num3 - 1)));
         flag4 = flag4 && (!m_solid_top(sim, t) || !m_solid_top(sim, t2));
     } else {
-        return fail_line(sim, "StepUp gravDir -1 Collision.cs:2646");
+        /* Collision.StepUp gravDir -1 branch. */
+        int32_t ya = num3 - grav_dir;
+        int32_t yb = num3 - (num4 + 1) * grav_dir;
+        if (!t_in(sim, num2, ya) || !t_in(sim, num2, yb) || !t_in(sim, num2, num3 + 1))
+            return TR_TICK_OK;
+        t = t_type(sim, num2, ya);
+        t2 = t_type(sim, num2, yb);
+        flag3 = flag3 && (!t_nactive(sim, num2, ya) || !m_solid(sim, t) || m_solid_top(sim, t)
+                          || t_slope(sim, num2, ya) != 0
+                          || (t_half(sim, num2, ya)
+                              && (!t_nactive(sim, num2, yb) || !m_solid(sim, t2)
+                                  || m_solid_top(sim, t2))));
+        t = t_type(sim, num2, num3);
+        t2 = t_type(sim, num2, num3 + 1);
+        flag4 = flag4
+            && ((t_nactive(sim, num2, num3)
+                 && ((m_solid(sim, t) && !m_solid_top(sim, t))
+                     || (holds_matching && m_solid_top(sim, t) && t_frame_y(sim, num2, num3) == 0
+                         && (!m_solid(sim, t2) || !t_nactive(sim, num2, num3 + 1)))))
+                || (t_half(sim, num2, num3 + 1) && t_nactive(sim, num2, num3 + 1)));
     }
     if (!((float)(num2 * 16) < vx + (float)width) || !((float)(num2 * 16 + 16) > vx))
         return TR_TICK_OK;
+    if (grav_dir != 1) {
+        int sb = t_slope(sim, num2, num3);
+        float num7;
+        float num8;
+        if (!(flag4 && flag3 && flag && flag2) || sb == 3 || sb == 4 || tr_tile_sets_platforms(t2))
+            return TR_TICK_OK;
+        num7 = (float)(num3 * 16 + 16);
+        if (!(num7 > vy))
+            return TR_TICK_OK;
+        num8 = num7 - vy;
+        if ((double)num8 <= 16.1) {
+            p->gfx_off_y -= num7 - p->position.y;
+            p->position.y = num7;
+            velocity->y = 0.0f;
+            p->step_speed = num8 < 9.0f ? 1.0f : 2.0f;
+        }
+        return TR_TICK_OK;
+    }
     if (!(flag4 && flag3 && flag && flag2))
         return TR_TICK_OK;
     {
@@ -1720,6 +1765,130 @@ static int update_touching_and_bounce(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
+static int t_liquid_lava(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    const tr_world_t *w = wld(sim);
+    if (!t_in(sim, x, y))
+        return 0;
+    return (w->liquid[tr_tile_id(w, x, y)].flags & TR_LIQUID_TYPE_MASK) == 1;
+}
+
+static tr_vec2_t water_collision(const tr_tick_sim_t *sim, tr_vec2_t pos, tr_vec2_t vel,
+                                 int32_t width, int32_t height, int fall_through,
+                                 int lava_walk)
+{
+    /* Collision.WaterCollision Collision.cs (fall2 false). */
+    tr_vec2_t result = vel;
+    float vx = pos.x + vel.x;
+    float vy = pos.y + vel.y;
+    int32_t x0 = tr_f32_to_i32(pos.x / 16.0f) - 1;
+    int32_t x1 = tr_f32_to_i32((pos.x + (float)width) / 16.0f) + 2;
+    int32_t y0 = tr_f32_to_i32(pos.y / 16.0f) - 1;
+    int32_t y1 = tr_f32_to_i32((pos.y + (float)height) / 16.0f) + 2;
+    int32_t mx = sim->world.max_tiles_x - 1;
+    int32_t my = sim->world.max_tiles_y - 1;
+    int32_t i;
+    int32_t j;
+
+    x0 = x0 < 0 ? 0 : (x0 > mx ? mx : x0);
+    x1 = x1 < 0 ? 0 : (x1 > mx ? mx : x1);
+    y0 = y0 < 0 ? 0 : (y0 > my ? my : y0);
+    y1 = y1 < 0 ? 0 : (y1 > my ? my : y1);
+    for (i = x0; i < x1; i++) {
+        for (j = y0; j < y1; j++) {
+            if (t_liquid(sim, i, j) > 0 && t_liquid(sim, i, j - 1) == 0
+                && (!t_liquid_lava(sim, i, j) || lava_walk)) {
+                int32_t num2 = t_liquid(sim, i, j) / 32 * 2 + 2;
+                float tx = (float)(i * 16);
+                float ty = (float)(j * 16 + 16 - num2);
+                if (vx + (float)width > tx && vx < tx + 16.0f && vy + (float)height > ty
+                    && vy < ty + (float)num2 && pos.y + (float)height <= ty && !fall_through)
+                    result.y = ty - (pos.y + (float)height);
+            }
+        }
+    }
+    return result;
+}
+
+static int dry_collision_fast(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_through,
+                              int ignore_plats, int32_t num)
+{
+    /* Player.DryCollision substeps when velocity.Length() > 16 Player.cs:19617-19672. */
+    tr_vec2_t first = tr_tick_tile_collision(sim, v2(p->position.x, p->position.y),
+                                             v2(p->velocity.x, p->velocity.y), p->width, num,
+                                             fall_through, ignore_plats,
+                                             tr_f32_to_i32(p->grav_dir));
+    float num2 = sqrtf(p->velocity.x * p->velocity.x + p->velocity.y * p->velocity.y);
+    float inv = 1.0f / num2;
+    float nx = p->velocity.x * inv;
+    float ny = p->velocity.y * inv;
+    float zx = 0.0f;
+    float zy = 0.0f;
+    int32_t mt = p->mount.type;
+    int flag = mt == 7 || mt == 8 || mt == 12 || mt == 44 || mt == 49;
+    int rc;
+
+    if (first.y == 0.0f)
+        ny = 0.0f;
+    while (num2 > 0.0f) {
+        float num3 = num2 > 16.0f ? 16.0f : num2;
+        tr_vec2_t v3;
+        tr_vec2_t v4;
+        int falling;
+
+        num2 -= num3;
+        p->velocity.x = nx * num3;
+        p->velocity.y = ny * num3;
+        slope_down_movement(sim, p);
+        v3 = v2(p->velocity.x, p->velocity.y);
+        if (p->velocity.y == p->gravity
+            && (!p->mount.active || (!tr_mount_is_cart(mt) && mt != 48 && !flag))) {
+            rc = step_down(sim, p, v3);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->grav_dir == -1.0f) {
+            if ((p->carpet_frame != -1 || p->velocity.y <= p->gravity) && !p->control_up) {
+                rc = step_up(sim, p, &v3, -1, p->control_up);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else if (flag
+                   || ((p->carpet_frame != -1 || p->velocity.y >= p->gravity) && !p->control_down
+                       && !(p->mount.active && tr_mount_is_cart(mt)))) {
+            rc = step_up(sim, p, &v3, 1, p->control_up);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        v4 = tr_tick_tile_collision(sim, v2(p->position.x, p->position.y), v3, p->width, num,
+                                    fall_through, ignore_plats, tr_f32_to_i32(p->grav_dir));
+        if (sim->world.collision_up && p->grav_dir == 1.0f)
+            p->jump = 0;
+        if (p->water_walk || p->water_walk2)
+            v4 = water_collision(sim, v2(p->position.x, p->position.y), v4, p->width,
+                                 p->height, fall_through, p->water_walk);
+        p->position.x += v4.x;
+        p->position.y += v4.y;
+        falling = v4.y > p->gravity || v4.y < 0.0f - p->gravity;
+        p->velocity.x = v4.x;
+        p->velocity.y = v4.y;
+        rc = update_touching_and_bounce(sim, p, p->who_am_i, falling);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = sloping_collision(sim, p, fall_through, ignore_plats);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = step_conveyor_belt(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        zx += p->velocity.x;
+        zy += p->velocity.y;
+    }
+    p->velocity.x = zx;
+    p->velocity.y = zy;
+    return TR_TICK_OK;
+}
+
 static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_through,
                          int ignore_plats)
 {
@@ -1728,7 +1897,7 @@ static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_throu
     tr_vec2_t vel;
     float len = sqrtf(p->velocity.x * p->velocity.x + p->velocity.y * p->velocity.y);
     if (len > 16.0f)
-        return fail_line(sim, "DryCollision fast substeps Player.cs:19617");
+        return dry_collision_fast(sim, p, fall_through, ignore_plats, num);
     vel = tr_tick_tile_collision(sim, v2(p->position.x, p->position.y),
                                  v2(p->velocity.x, p->velocity.y), p->width, num,
                                  fall_through, ignore_plats, tr_f32_to_i32(p->grav_dir));
@@ -1736,8 +1905,14 @@ static int dry_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, int fall_throu
     p->velocity.y = vel.y;
     if (sim->world.collision_up && p->grav_dir == 1.0f)
         p->jump = 0;
-    if (p->water_walk || p->water_walk2)
-        return fail_line(sim, "DryCollision WaterCollision waterWalk Player.cs:19684");
+    if (p->water_walk || p->water_walk2) {
+        /* Player.cs:19680-19685; the fallStart test compares velocity with
+         * itself before the assignment, so it never fires. */
+        vel = water_collision(sim, v2(p->position.x, p->position.y), vel, p->width, p->height,
+                              fall_through, p->water_walk);
+        p->velocity.x = vel.x;
+        p->velocity.y = vel.y;
+    }
     p->position.x += p->velocity.x;
     p->position.y += p->velocity.y;
     return TR_TICK_OK;
@@ -3977,8 +4152,12 @@ static int section_movement(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (p->forced_gravity > 0) {
         p->grav_dir = -1.0f;
     } else if ((p->grav_control || p->grav_control2) && !p->mount.active) {
-        if (p->control_up && p->release_up)
-            return fail_line(sim, "gravControl flip Player.cs:22212");
+        /* Player.cs 22251-22280 (PlaySound is presentation). */
+        if (p->control_up && p->release_up) {
+            p->grav_dir = p->grav_dir == 1.0f ? -1.0f : 1.0f;
+            p->fall_start = (int32_t)(p->position.y / 16.0f);
+            p->jump = 0;
+        }
     } else {
         p->grav_dir = 1.0f;
     }
