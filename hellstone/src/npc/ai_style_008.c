@@ -121,7 +121,8 @@ static int dust_loop50(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                  npc->height, 27, 0.0f, 0.0f, 100, 0, 0, 0, 0, sc, &ds);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
-            if (rc == TR_TICK_OK && sc > 1.0f)
+            /* NPC.cs 13820: the dust's own scale after NewDust's jitter. */
+            if (rc == TR_TICK_OK && tr_npc_dust_get_scale(sim, ds) > 1.0f)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         } else if (t == 283 || t == 284) {
             rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,

@@ -979,8 +979,16 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     /* Bound Goblin, Wizard, Old Man slime. NPC.cs 62721-62729: each
      * RollLuck draws as soon as its first flag holds. */
-    if (sim->world.npc_downed_goblins)
-        return UNIMP(sim, 62721, "bound Goblin RollLuck");
+    if (sim->world.npc_downed_goblins) {
+        /* Bound Goblin. NPC.cs 62721-62723. */
+        rl = roll_luck(sim, p, 20, 62721u);
+        if (rl < 0) return UNIMP(sim, 62721, "RollLuck range<=0");
+        if (rl == 0 && !flag7 && flag21 && num2 < sim->world.max_tiles_y - 210
+            && !sim->world.npc_saved_goblin && !any_npcs(sim, 105)) {
+            *matched = 1;
+            return spawn_at(sim, num, num2, 105);
+        }
+    }
     if (sim->world.hard_mode) {
         /* Bound Wizard. NPC.cs 62724-62726 (critters lane). */
         rl = roll_luck(sim, p, 20, 62724u);

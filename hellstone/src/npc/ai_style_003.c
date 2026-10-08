@@ -1113,6 +1113,8 @@ static int goblin_summoner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
                 if (rc == TR_TICK_OK)
                     rc = tr_npc_dust_set_vec2(sim, ds, "velocity", -vx * 0.3f,
                                               -vy * 0.3f);
+                if (rc == TR_TICK_OK) /* NPC.cs 43110. */
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
                 if (rc != TR_TICK_OK)
                     return rc;
                 if (tr_rng_next_max(&sim->main_rand, 2, 43111u) == 0) {

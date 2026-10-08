@@ -3790,7 +3790,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
+    } else if (proj->type != 1 && proj->type != 2 && proj->type != 24 && proj->type != 594
                && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
@@ -4000,7 +4000,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
-                   && proj->type != 38
+                   && proj->type != 38 && proj->type != 594
                    && proj->type != 518) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -6237,10 +6237,12 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
     if (proj->type == 2 || proj->type == 82) {
         /* Projectile.cs 13319. Dust.NewDust is screen-culled before RNG. */
-        if (dust_on_screen(sim, proj->position))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Update dust type=%d on-screen Projectile.cs 13319",
-                                    (int)proj->type);
+        int32_t ds = 6000;
+        int rcd = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                  proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rcd != TR_TICK_OK)
+            return rcd;
     } else if (proj->type == 172) {
         if (dust_on_screen(sim, proj->position))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

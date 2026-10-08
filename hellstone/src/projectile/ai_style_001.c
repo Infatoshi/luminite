@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 594, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -247,6 +247,45 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
+
+    if (proj->type == 594) {
+        /* Dutchman wreck fireball. Projectile.cs 39992-40012. */
+        int32_t num140 = tr_f32_to_i32(43.0f - proj->ai[1]) / 13;
+        int32_t num141 = proj->ai[1] < 20.0f ? 6 : 31;
+        int32_t k;
+
+        if (num140 < 1)
+            num140 = 1;
+        for (k = 0; k < num140; k++) {
+            int32_t ds = 6000;
+            float px = 0.0f, py = 0.0f;
+            int rc = tr_npc_dust_new(sim, proj->position.x + 4.0f, proj->position.y + 4.0f,
+                                     proj->width - 8, proj->height - 8, num141,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 0,
+                                     0, 0, 0, 0, 2.0f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px - proj->velocity.x * 2.0f,
+                                          py - proj->velocity.y * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK && num141 == 6)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                         (float)tr_rng_next_double(&sim->main_rand, 40005u)
+                                             * 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->ai[1] += 1.0f;
+        if (proj->ai[1] > (float)(43 * (proj->extra_updates + 1)))
+            return tr_projectile_kill(sim, proj);
+    }
 
     /* Projectile.cs 39911-41068: type-specific homing, dust, scale. Types 1
      * and 14 skip them and fall through to the default gravity arm. */
