@@ -8,6 +8,7 @@
 
 #include "terraria/dust_cull.h"
 #include "terraria/item/item.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_tile.h"
 #include "terraria/rng_stream.h"
@@ -51,51 +52,53 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-/* Dust.NewDust off-screen cull returns 6000 without RNG (Dust.cs 164).
- * MoveInWorld still writes Main.dust[6000]. Item.cs 49701-49835. */
-static int splash_dummy_dust(tr_tick_sim_t *sim, int loops, float dy,
-                             int scale_assign, float scale_value)
+/* Item splash dust, Item.cs 49701-49835 (critters lane: real Dust.NewDust
+ * so on-screen splashes run; culled ones land on Main.dust[6000]). */
+static int splash_real_dust(tr_tick_sim_t *sim, const tr_tick_item_t *it, int32_t dtype,
+                            int loops, float dy, int scale_assign, float scale_value,
+                            float y_off)
 {
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
     int i;
-    int sec;
-
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for splash Item.cs 49740");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "collections section missing for splash Item.cs 49740");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        || dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] missing for splash Item.cs 49740");
-    slot = &dusts->u.seq.items[6000];
     for (i = 0; i < loops; i++) {
-        f = ck_obj_field(slot, "velocity");
-        if (f && f->kind == TR_CK_KIND_VEC2) {
-            f->u.vec2.y -= dy;
-            f->u.vec2.x *= 2.5f;
-        }
-        f = ck_obj_field(slot, "scale");
-        if (f && f->kind == TR_CK_KIND_F32) {
-            if (scale_assign)
-                f->u.f32 = scale_value;
-            else
-                f->u.f32 *= scale_value;
-        }
-        f = ck_obj_field(slot, "alpha");
-        if (f && f->kind == TR_CK_KIND_I32)
-            f->u.i32 = 100;
-        f = ck_obj_field(slot, "noGravity");
-        if (f && f->kind == TR_CK_KIND_BOOL)
-            f->b = 1u;
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, it->position.x - 6.0f,
+                                 it->position.y + (float)(it->height / 2) + y_off,
+                                 it->width + 12, 24, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, -0.0f, -dy);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.5f, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                     scale_assign ? scale_value
+                                                  : tr_npc_dust_get_scale(sim, ds) * scale_value);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", 100);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
+}
+
+/* Dust.dustWater Dust.cs 375-404 (no modded water styles). */
+static int32_t item_dust_water(const tr_tick_sim_t *sim)
+{
+    switch (sim->world.water_style) {
+    case 2: return 98;
+    case 3: return 99;
+    case 4: return 100;
+    case 5: return 101;
+    case 6: return 102;
+    case 7: return 103;
+    case 8: return 104;
+    case 9: return 105;
+    case 10: return 123;
+    case 12: return 288;
+    default: return 33;
+    }
 }
 
 static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
@@ -132,20 +135,21 @@ static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
 static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
                                  int lava_flag, int leaving)
 {
-    {
-        int rc_dc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
-                                                it->width, it->height, 128, "item_liquids.c splash_enter_or_leave");
-        if (rc_dc != TR_TICK_OK)
-            return rc_dc;
-    }
     /* Item.cs 49701-49835. SoundEngine is skipped under dedServ. Shimmer
      * draws Main.rand.Next(6) after the culled NewDust. */
     int use_lava;
 
     use_lava = leaving ? (it->lava_wet ? 1 : 0) : lava_flag;
     if (use_lava)
-        return splash_dummy_dust(sim, 5, 1.5f, 1, 1.3f);
+        return splash_real_dust(sim, it, 35, 5, 1.5f, 1, 1.3f, -8.0f);
     if (it->shimmer_wet) {
+        {
+            int rc_dc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
+                                                    it->width, it->height, 128,
+                                                    "item_liquids.c shimmer splash");
+            if (rc_dc != TR_TICK_OK)
+                return rc_dc;
+        }
         tr_ck_value_t *dusts;
         tr_ck_value_t *slot;
         tr_ck_value_t *f;
@@ -185,8 +189,9 @@ static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
         return TR_TICK_OK;
     }
     if (it->honey_wet)
-        return splash_dummy_dust(sim, 5, 1.0f, 1, 1.3f);
-    return splash_dummy_dust(sim, 10, 4.0f, 0, 0.8f);
+        return splash_real_dust(sim, it, 152, 5, 1.0f, 1, 1.3f, -8.0f);
+    return splash_real_dust(sim, it, item_dust_water(sim), 10, 4.0f, 0, 0.8f,
+                            leaving ? 0.0f : -8.0f); /* Item.cs 49813 has no -8. */
 }
 
 int tr_item_liquids_detect(tr_tick_sim_t *sim, tr_tick_item_t *it)

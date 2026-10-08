@@ -21,4 +21,7 @@ int tr_npc_spawn_cavern(tr_tick_sim_t *sim, tr_tick_player_t *p,
                         int32_t num, int32_t num2, int32_t num3, int32_t num49,
                         int flag5, int flag9, int flag10, int32_t *new_npc);
 
+/* WorldGen.SolidTile (WorldGen.cs 51917) for the spawn tables. */
+int tr_npc_spawn_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+
 #endif

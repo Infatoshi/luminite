@@ -393,6 +393,10 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t ty
     /* Field initializers SetDefaults does not overwrite. NPC.cs 112, 462. */
     npc->direction_y = 1;
     npc->last_interaction = 255;
+    /* oldPos / oldRot are zeroed for the whole TrailCacheLength, including
+     * the checkpoint array past the typed prefix. NPC.cs 2711-2716. */
+    if (npc >= sim->npcs && npc < sim->npcs + TR_TICK_SIM_NPC_CAP)
+        tr_npc_trail_reset_ck(sim, (int32_t)(npc - sim->npcs));
     return TR_TICK_OK;
 }
 
@@ -627,14 +631,29 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
         int32_t bw = old_w;
         int32_t bh = old_h;
 
+        /* The defaults table holds sizes after the base SetDefaults scaled
+         * them, so they are num3/num4 as they are. NPC.cs 11406-11407. */
         if (tr_npc_defaults_index(base) >= 0) {
-            float bs = tr_npc_defaults_scale(base);
-
-            bw = (int32_t)((float)tr_npc_defaults_width(base) * bs);
-            bh = (int32_t)((float)tr_npc_defaults_height(base) * bs);
+            bw = (int32_t)tr_npc_defaults_width(base);
+            bh = (int32_t)tr_npc_defaults_height(base);
         }
-        npc->position.x = px + (float)(bw / 2) - (float)(npc->width / 2);
-        npc->position.y = py + (float)bh - (float)npc->height;
+        {
+            /* The variant's own table size is (int)(raw * override) with the
+             * 16/32 bump, except -15, which sets height = 44 after the
+             * recentre (NPC.cs 2062); its placed height is (int)(40 * 1.15). */
+            int32_t ws = npc->width;
+            int32_t hs = npc->height;
+            if (type == -15) {
+                if (tr_npc_defaults_scale(base) != 1.0f)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "SetDefaults -15 base scale NPC.cs 2054");
+                hs = (int32_t)((float)tr_npc_defaults_height(base) * npc->scale);
+                if (hs == 16 || hs == 32)
+                    hs++;
+            }
+            npc->position.x = px + (float)(bw / 2) - (float)(ws / 2);
+            npc->position.y = py + (float)bh - (float)hs;
+        }
     } else {
         npc->position.x = px;
         npc->position.y = py;

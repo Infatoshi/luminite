@@ -3249,8 +3249,19 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     if (sim->world.net_mode != 1) {
         /* NPC.BigMimicSummonCheck NPC.cs:58808 returns at once outside
          * hardmode. */
-        if (p->chest == -1 && p->last_chest >= 0 && sim->world.hard_mode)
-            return fail_line(sim, "NPC.BigMimicSummonCheck Player.cs:21177");
+        if (p->chest == -1 && p->last_chest >= 0 && sim->world.hard_mode) {
+            /* Player.cs:21174-21178 (critters lane). Main.chest[lastChest]
+             * non-null is the chest_find hit inside the check. */
+            int32_t cx = 0, cy = 0;
+            int summon = 0;
+            if (tr_player_chest_xy(sim, p->last_chest, &cx, &cy)) {
+                rc = tr_player_big_mimic_check(sim, cx, cy, &summon);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (summon)
+                    return fail_line(sim, "NPC.BigMimicSummonCheck summon NPC.cs:58833");
+            }
+        }
         if (p->last_chest != p->chest && p->chest >= 0)
             return fail_line(sim, "Projectile.GasTrapCheck Player.cs:21183");
         p->last_chest = p->chest;

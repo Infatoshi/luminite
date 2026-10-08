@@ -876,6 +876,41 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 110:
+    case 206:
+    case 214:
+    case 215:
+    case 216:
+    case 293:
+        /* VanillaFindFrame Skeleton Archer family and Icy Merman (same body).
+         * NPC.cs 57665-57733. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * (int32_t)npc->ai[2];
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 6)
+                    npc->frame.y = num * 6;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)npc->velocity.x;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 6;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 111:
         /* VanillaFindFrame Goblin Archer. NPC.cs 57768-57801. */
         if (npc->velocity.y == 0.0f) {
@@ -1210,6 +1245,23 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->frame.y = num;
         else
             npc->frame_counter = 0.0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
+    } else if (type == 94) {
+        /* Corruptor. NPC.cs 58405-58421 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter < 6.0)
+            npc->frame.y = 0;
+        else if (npc->frame_counter < 12.0)
+            npc->frame.y = num;
+        else if (npc->frame_counter < 18.0)
+            npc->frame.y = num * 2;
+        else {
+            npc->frame.y = num;
+            if (npc->frame_counter >= 23.0)
+                npc->frame_counter = 0.0;
+        }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
@@ -1655,6 +1707,33 @@ static tr_ck_value_t *npc_ck_slot(tr_tick_sim_t *sim, int32_t slot)
     return &npcs->u.seq.items[slot];
 }
 
+void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = npc_ck_slot(sim, slot);
+    tr_ck_value_t *arr;
+    int32_t i;
+    if (!obj)
+        return;
+    arr = ck_obj_field(obj, "oldPos");
+    if (arr && (arr->kind == TR_CK_KIND_ARRAY || arr->kind == TR_CK_KIND_LIST)
+        && arr->u.seq.items) {
+        for (i = 0; i < arr->n; i++) {
+            if (arr->u.seq.items[i].kind == TR_CK_KIND_VEC2) {
+                arr->u.seq.items[i].u.vec2.x = 0.0f;
+                arr->u.seq.items[i].u.vec2.y = 0.0f;
+            }
+        }
+    }
+    arr = ck_obj_field(obj, "oldRot");
+    if (arr && (arr->kind == TR_CK_KIND_ARRAY || arr->kind == TR_CK_KIND_LIST)
+        && arr->u.seq.items) {
+        for (i = 0; i < arr->n; i++) {
+            if (arr->u.seq.items[i].kind == TR_CK_KIND_F32)
+                arr->u.seq.items[i].u.f32 = 0.0f;
+        }
+    }
+}
+
 static void trail_shift_vec2(tr_ck_value_t *arr)
 {
     int32_t i;
@@ -1811,8 +1890,9 @@ static int update_trails(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->old_pos[0].y = hy;
         return TR_TICK_OK;
     }
-    if (num == 6) {
-        /* UpdateNPC_UpdateTrails trailing mode 6. NPC.cs 74092-74098.
+    if (num == 5 || num == 6) {
+        /* UpdateNPC_UpdateTrails trailing modes 5 and 6 (same body).
+         * NPC.cs 74084-74098; mode 5 added by the critters lane.
          * TrailCacheLength can exceed the typed bind cap of 10. */
         if (old_pos && old_pos->n > 0) {
             trail_shift_vec2(old_pos);

@@ -1209,6 +1209,12 @@ static float s_hurt_incoming_mul = 1.0f;
 /* Hurt(pvp: true) from BombsHurtPlayers (critters lane): immune 8,
  * Player.cs:31796, defense effectiveness 0.5. Reset after each call. */
 static int s_hurt_pvp = 0;
+static int32_t s_hurt_death_player = -1;
+
+void tr_player_hurt_set_death_player(int32_t player_index)
+{
+    s_hurt_death_player = player_index;
+}
 
 void tr_player_hurt_set_pvp(int pvp)
 {
@@ -1624,8 +1630,13 @@ int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     s_hurt_proj_type = proj->type;
+    sim->death_proj_plus1 = proj->type + 1;
+    sim->death_proj_player_plus1 = s_hurt_death_player + 1;
     rc = tr_player_hurt(sim, p, damage, hit_direction, cooldown_counter, dodgeable,
                         damage_out);
+    sim->death_proj_plus1 = 0;
+    sim->death_proj_player_plus1 = 0;
+    s_hurt_death_player = -1;
     s_hurt_proj_type = -1;
     s_hurt_incoming_mul = 1.0f;
     return rc;

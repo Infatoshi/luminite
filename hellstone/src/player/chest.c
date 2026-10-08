@@ -618,3 +618,84 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
     }
     return TR_TICK_OK;
 }
+
+/* NPC.BigMimicSummonCheck NPC.cs 58808-58880 up to the summon (critters
+ * lane): *summon = 1 when the chest holds exactly one Key of Light/Night and
+ * nothing else; the summon itself stays with the caller (fail-closed). */
+int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon)
+{
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj;
+    const tr_ck_value_t *items;
+    const tr_world_t *w;
+    int32_t num;
+    int32_t cx, cy;
+    int32_t num2 = 0, num3 = 0, num4 = 0;
+    int32_t i;
+    int rc;
+
+    *summon = 0;
+    if (sim->world.net_mode == 1 || !sim->world.hard_mode)
+        return TR_TICK_OK;
+    rc = chest_find(sim, x, y, &num);
+    if (rc != TR_TICK_OK || num < 0)
+        return rc;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    obj = unwrap_obj(&f->value.u.seq.items[num]);
+    if (!obj)
+        return TR_TICK_OK;
+    if (!tr_player_chest_xy(sim, num, &cx, &cy))
+        return TR_TICK_OK;
+    items = obj_field(obj, "item");
+    if (!items || items->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest item array NPC.cs 58820");
+    w = &sim->ck->world;
+    for (i = 0; i < 40 && i < items->n; i++) {
+        const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[i]);
+        const tr_ck_value_t *tv;
+        const tr_ck_value_t *sv;
+        uint16_t ct = tile_type_at(w, cx, cy);
+        int32_t fx36 = (int32_t)tile_frame_x(w, cx, cy) / 36;
+        if (!it)
+            continue;
+        tv = obj_field(it, "type");
+        sv = obj_field(it, "stack");
+        if (!tv || tv->kind != TR_CK_KIND_I32 || tv->u.i32 <= 0)
+            continue;
+        if (!tr_tile_sets_basic_chest((int32_t)ct) || (ct == 21 && fx36 >= 5 && fx36 <= 6))
+            continue;
+        if (tv->u.i32 == 3092)
+            num2 += (sv && sv->kind == TR_CK_KIND_I32) ? sv->u.i32 : 0;
+        else if (tv->u.i32 == 3091)
+            num3 += (sv && sv->kind == TR_CK_KIND_I32) ? sv->u.i32 : 0;
+        else
+            num4++;
+    }
+    if (num4 == 0 && num2 + num3 == 1)
+        *summon = 1;
+    return TR_TICK_OK;
+}
+
+/* Main.chest[index] != null; *x, *y get its position. */
+int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
+{
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *obj;
+    const tr_ck_value_t *fx;
+    const tr_ck_value_t *fy;
+    if (!sim || !sim->ck || index < 0)
+        return 0;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || index >= f->value.n)
+        return 0;
+    obj = unwrap_obj(&f->value.u.seq.items[index]);
+    if (!obj)
+        return 0;
+    fx = obj_field(obj, "x");
+    fy = obj_field(obj, "y");
+    if (!fx || !fy || fx->kind != TR_CK_KIND_I32 || fy->kind != TR_CK_KIND_I32)
+        return 0;
+    *x = fx->u.i32;
+    *y = fy->u.i32;
+    return 1;
+}

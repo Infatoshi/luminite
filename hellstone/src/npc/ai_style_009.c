@@ -4,6 +4,7 @@
  * Other registered types fail closed at the first unreached branch. */
 
 #include "terraria/dust_cull.h"
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -39,144 +40,8 @@ static void encourage_despawn(tr_tick_npc_t *npc, int32_t despawn_time)
     npc->despawn_encouraged = 1;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Callers still
  * write Main.dust[6000]. Dust.cs 164. */
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static int dust_set_nogravity(tr_tick_sim_t *sim)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    return TR_TICK_OK;
-}
-
-static int dust_mul_velocity(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= scale;
-        f->u.vec2.y *= scale;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_mul_velocity_xy(tr_tick_sim_t *sim, float sx, float sy)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= sx;
-        f->u.vec2.y *= sy;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_add_velocity(tr_tick_sim_t *sim, float vx, float vy)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x += vx;
-        f->u.vec2.y += vy;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_mul_scale(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int rc;
-
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 *= scale;
-    return TR_TICK_OK;
-}
 
 static int any_interactions(const tr_tick_npc_t *npc)
 {
@@ -348,26 +213,28 @@ static int npc_loot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return npc_loot_drop_heals(sim, npc, pl);
 }
 
-static int hit_effect_type112(tr_tick_sim_t *sim)
+static int hit_effect_type112(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
 {
     int num401;
     int rc;
 
-    /* VanillaHitEffect type 112/666. NPC.cs 69284-69296.
-     * NewDust is screen-culled; Next(2) still runs. */
+    /* VanillaHitEffect type 112/666. NPC.cs 69284-69296 (critters lane:
+     * real Dust.NewDust; culled calls land on Main.dust[6000]). */
     for (num401 = 0; num401 < 20; num401++) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
+                             npc->height, 18, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (tr_rng_next_max(&sim->main_rand, 2, 69287u) == 0) {
-            rc = dust_mul_scale(sim, 0.6f);
-            if (rc != TR_TICK_OK)
-                return rc;
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 0.6f);
         } else {
-            rc = dust_mul_velocity(sim, 1.4f);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_set_nogravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
+            rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
         }
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }
@@ -420,11 +287,7 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->life -= npc->life;
     }
     if (npc->type == 112 || npc->type == 666) {
-        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                         npc->width, npc->height, 128, "NPC.cs 69284");
-        if (rc != TR_TICK_OK)
-            return rc;
-        rc = hit_effect_type112(sim);
+        rc = hit_effect_type112(sim, npc);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (npc->type == 25) {
@@ -434,7 +297,10 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented HitEffect type NPC.cs 66064");
     }
-    /* HitSound is null for type 112. PlaySound is a no-op under dedServ. */
+    /* HitSound is null for type 112. PlaySound is a no-op under dedServ.
+     * Hardmode loot runs the full drop rules (critters lane). */
+    if (sim->world.hard_mode)
+        return tr_npc_check_dead(sim, npc);
     return check_dead(sim, npc);
 }
 
@@ -496,18 +362,18 @@ static int style9_type112_ai(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x += npc->velocity.x;
         npc->position.y += npc->velocity.y;
         /* PlaySound is presentation; skipped under dedServ. NPC.cs 14263. */
-        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                         npc->width, npc->height, 128, "NPC.cs 14264");
-        if (rc != TR_TICK_OK)
-            return rc;
+        /* NPC.cs 14264-14271 (critters lane: real Dust.NewDust). */
         for (num122 = 0; num122 < 20; num122++) {
-            rc = dust_mul_velocity(sim, 1.3f);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_add_velocity(sim, npc->velocity.x, npc->velocity.y);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_set_nogravity(sim);
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                 npc->position.y + 2.0f + npc->net_offset.y, npc->width,
+                                 npc->height, 18, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.8f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.3f, 1.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x, npc->velocity.y);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -608,39 +474,33 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             continue;
         }
-        rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                         npc->width, npc->height, 128, "AI_009 dust NPC.cs 14300");
-        if (rc != TR_TICK_OK) {
-            npc->position.x -= npc->net_offset.x;
-            npc->position.y -= npc->net_offset.y;
-            return rc;
-        }
-        if (npc->type == 112 || npc->type == 666) {
-            rc = dust_mul_velocity(sim, 0.3f);
-            if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return rc;
+        {
+            /* NPC.cs 14337-14349 (critters lane: real Dust.NewDust; the
+             * dummy 6000 takes the writes off-screen). */
+            int32_t ds = 6000;
+            if (npc->type == 112 || npc->type == 666) {
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
+                                     npc->height, 18, npc->velocity.x * 0.1f,
+                                     npc->velocity.y * 0.1f, 80, 0, 0, 0, 0, 1.3f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            } else {
+                /* Lighting.AddLight before the fire dust. NPC.cs 14344. */
+                rc = tr_light_add(sim,
+                                  (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                                  (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                                  1.0f, 0.3f, 0.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
+                                     npc->height, 6, npc->velocity.x * 0.2f,
+                                     npc->velocity.y * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
             }
-            rc = dust_set_nogravity(sim);
-            if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return rc;
-            }
-        } else {
-            /* NPC.cs 14344. */
-            rc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
-                              (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
-                              1.0f, 0.3f, 0.1f);
-            if (rc == TR_TICK_OK)
-                rc = dust_set_nogravity(sim);
-            if (rc != TR_TICK_OK) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return rc;
-            }
-            rc = dust_mul_velocity_xy(sim, 0.3f, 0.3f);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
