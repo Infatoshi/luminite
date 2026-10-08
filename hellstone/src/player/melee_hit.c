@@ -715,11 +715,9 @@ static int spawn_proj(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return rc;
     /* ApplyStatsFromSource item branch. Projectile.TML.cs 126-137. */
     if (from_item && *out_slot >= 0 && *out_slot < TR_TICK_SIM_PROJECTILE_CAP) {
-        float crit;
-
         pr = &sim->projectiles[*out_slot];
-        crit = (float)from_item->crit + 4.0f;
-        pr->crit += tr_f32_to_i32(crit + 5.0e-6f);
+        if (owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP)
+            pr->crit += tr_player_weapon_crit(sim, &sim->players[owner], from_item);
         if (from_item->damage >= 0)
             pr->original_damage = from_item->damage;
     }

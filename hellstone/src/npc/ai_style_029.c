@@ -247,6 +247,7 @@ int tr_npc_ai_style_029(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->rotation = (float)atan2((double)num407, (double)num406) + 3.14f;
     }
 
-    /* Lighting.AddLight is presentation. NPC.cs 18196. */
-    return TR_TICK_OK;
+    /* NPC.cs 18196. */
+    return tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
+                        (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16, 0.3f, 0.2f, 0.1f);
 }

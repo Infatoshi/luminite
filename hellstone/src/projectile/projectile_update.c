@@ -31,6 +31,11 @@
 #include <math.h>
 #include <string.h>
 
+#define PL_ADD(r, g, b) do { rc = tr_light_add(sim, (int32_t)((pr->position.x + (float)(pr->width / 2)) / 16.0f), \
+        (int32_t)((pr->position.y + (float)(pr->height / 2)) / 16.0f), (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
+#define PL_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
+#include "proj_light.inc"
+
 enum { TR_PROJ_MAX = 1000 };
 
 static int proj_type_ok(int32_t type)
@@ -6010,7 +6015,12 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return TR_TICK_OK;
     }
 
-    /* ProjLight is Lighting.AddLight. Presentation. Projectile.cs 13314. */
+    /* Projectile.ProjLight Projectile.cs 13315 (light.c per-frame light). */
+    {
+        int rcl = proj_light(sim, proj);
+        if (rcl != TR_TICK_OK)
+            return rcl;
+    }
 
     if (!proj->npc_proj && proj->friendly) {
         int32_t owner = proj->owner;
