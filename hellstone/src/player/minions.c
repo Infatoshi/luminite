@@ -328,23 +328,51 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             return 1;
         }
     }
-    if (type == 135) {
-        /* Pirate Staff. Player.cs 8722-8732. */
-        int32_t c393 = owned_count(p, 393);
-        int32_t c394 = owned_count(p, 394);
-        int32_t c395 = owned_count(p, 395);
-        if (c393 < 0 || c394 < 0 || c395 < 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts Player.cs:8723");
-        if (c393 > 0 || c394 > 0 || c395 > 0)
-            p->pirate_minion = 1;
-        if (!p->pirate_minion) {
-            tr_player_del_buff(p, *j);
-            (*j)--;
-        } else {
-            p->buff_time[*j] = 18000;
+    {
+        /* Minion buffs of the form: flag when the player owns one of the
+         * projectiles, else DelBuff; buffTime = 18000 (Player.cs 8650-8910;
+         * 64 Baby Slime is handled below). */
+        uint8_t *flag = NULL;
+        int32_t projs[3] = { -1, -1, -1 };
+        switch (type) {
+        case 83: flag = &p->raven; projs[0] = 317; break;
+        case 125: flag = &p->hornet_minion; projs[0] = 373; break;
+        case 126: flag = &p->imp_minion; projs[0] = 375; break;
+        case 133: flag = &p->spider_minion; projs[0] = 390; projs[1] = 391; projs[2] = 392; break;
+        case 134: flag = &p->twins_minion; projs[0] = 387; projs[1] = 388; break;
+        case 135: flag = &p->pirate_minion; projs[0] = 393; projs[1] = 394; projs[2] = 395; break;
+        case 214: flag = &p->vampire_frog; projs[0] = 758; break;
+        case 139: flag = &p->sharknado_minion; projs[0] = 407; break;
+        case 140: flag = &p->ufo_minion; projs[0] = 423; break;
+        case 182: flag = &p->stardust_minion; projs[0] = 613; break;
+        case 213: flag = &p->bats_of_light; projs[0] = 755; break;
+        case 325: flag = &p->flinx_minion; projs[0] = 951; break;
+        case 271: flag = &p->smolstar; projs[0] = 864; break;
+        case 322: flag = &p->empress_blade; projs[0] = 946; break;
+        case 187: flag = &p->stardust_guardian; projs[0] = 623; break;
+        case 188: flag = &p->stardust_dragon; projs[0] = 625; break;
+        case 161: flag = &p->deadly_sphere_minion; projs[0] = 533; break;
+        default: break;
         }
-        return 1;
+        if (flag) {
+            int32_t k;
+            for (k = 0; k < 3 && projs[k] >= 0; k++) {
+                count = owned_count(p, projs[k]);
+                if (count < 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts type %d",
+                                            (int)projs[k]);
+                if (count > 0)
+                    *flag = 1;
+            }
+            if (!*flag) {
+                tr_player_del_buff(p, *j);
+                (*j)--;
+            } else {
+                p->buff_time[*j] = 18000;
+            }
+            return 1;
+        }
     }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */

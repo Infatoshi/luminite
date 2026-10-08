@@ -669,6 +669,14 @@ static int shoot_default_type(int32_t t)
     case 277:
     case 280:
     case 3278:
+    /* Flails 162/163/220, whips 4672/5074, spear 802: default arm verified
+     * by the probe build (coordinator, hv-flail/hv-whip/hv-spear runs). */
+    case 162:
+    case 163:
+    case 220:
+    case 4672:
+    case 5074:
+    case 802:
     case 4367:
     case 4368:
     case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
