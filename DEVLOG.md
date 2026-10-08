@@ -3695,3 +3695,30 @@ jobs with a 16 GB MemAvailable guard.
 Next: Plantera, Golem, Fishron, Queen Slime and Empress; a 30-day hardmode
 idle run; the arena tile overlay and on-demand window light.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 early: run-sweep --changed, oracle determinism check
+
+`scripts/run-sweep.sh` now replays with a `--coverage` build of tick_tape
+(about 12% slower) and caches every row in out/cs/statelog-dev/runsweep-cache
+with the SHA-256 of the port files the run executed (objects with nonzero
+gcda counters, plus the headers their .d files name), the build files,
+tests/tick_tape.c and its headers, the compiler version and the run's
+recording stamp (`scripts/run_sweep_cache.py`, `scripts/gcda_touched.py`).
+`--changed` replays only runs whose cached closure, build or recording
+differs and reuses the other rows (secs shown as cN): a run whose executed
+code is unchanged takes the same path, so it cannot reach the changed code.
+Replays are ordered by their last wall time, longest first. Measured on lane
+harness2 (statelog 5308ed7), with other jobs on Tetra: full sweep 593 s
+(coverage build) against 784 s (plain build); on the 632 runs both saw,
+results and first failures are identical. `--changed` with 26 new or
+re-recorded runs took 33 s. A probe edit to src/npc/ai_style_003.c replayed
+exactly the runs that execute it.
+
+`scripts/oracle-determinism.sh [N] [RUN...]` re-records the N (default 5)
+smallest runs recorded on the current strip level and checks them against
+the cached recordings (tape.json records, final section digests without the
+identity, state.zst and events.zst byte for byte, rng.zst values). First run:
+5 of 5 identical (pf2-potion-91, dd491, dd491-inv, pf2-lava-128,
+pf2-eye-160). Meant to run weekly.
+<!-- /ai -->
