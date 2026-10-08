@@ -2,6 +2,7 @@
  * Oracle: NPC.cs 39439-39758. Census ai_styles.json style=2. */
 
 #include "terraria/dust_cull.h"
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
@@ -254,9 +255,12 @@ int tr_npc_ai_style_002(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->velocity.y = 2.5f;
         }
     } else if (type == 116) {
-        /* The Hungry II. NPC.cs 39551-39602 (critters lane); AddLight is
-         * presentation. */
+        /* The Hungry II. NPC.cs 39551-39602 (critters lane). */
         rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK) return rc;
+        rc = tr_light_add(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)) / 16,
+                          (int32_t)(npc->position.y + (float)(npc->height / 2)) / 16,
+                          0.3f, 0.2f, 0.1f);
         if (rc != TR_TICK_OK) return rc;
         steer_x(npc, 6.0f, 0.1f, 0.1f, -0.2f);
         if (npc->direction_y == -1 && npc->velocity.y > -2.5f) {
