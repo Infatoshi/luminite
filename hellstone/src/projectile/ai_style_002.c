@@ -1,7 +1,8 @@
 /* Exact port of Projectile.VanillaAI aiStyle 2 (ThrownProjectile).
  * Oracle: Projectile.cs 16721-17154. Census ai_styles.json projectile style=2.
  *
- * Supported types: 3 (Shuriken), 48 (Throwing Knife). Other style-2 types
+ * Supported types: 3 (Shuriken), 48 (Throwing Knife), 501 (Dr. Man Fly
+ * flask). Other style-2 types
  * fail closed. Dust, lighting, and sound are presentation; dedServ plus the
  * Dust.NewDust screen cull skip them before RNG.
  */
@@ -12,7 +13,7 @@
 
 #include <math.h>
 
-static const int32_t k_style2_types[] = { 3, 48 };
+static const int32_t k_style2_types[] = { 3, 48, 501 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -51,6 +52,17 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 16765-17147. Types 909, 162, 281, 240, 497, 861, 249,
      * 347, 501, 504/954/979, 69/70/621, 166, 300, 306, 304, 370/371/936
      * are not 3 or 48; they fall through to the default timer. */
+    if (proj->type == 501) {
+        /* Dr. Man Fly's flask. Projectile.cs 17008-17013. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] >= 18.0f) {
+            proj->velocity.x *= 0.995f;
+            proj->velocity.y += 0.2f;
+        }
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
     num29 = 20;
     proj->ai[0] += 1.0f;
     if (proj->ai[0] >= (float)num29) {
