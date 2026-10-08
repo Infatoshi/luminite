@@ -12,6 +12,7 @@
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/numeric.h"
 
 #include <math.h>
@@ -207,10 +208,15 @@ static int pop_attached_projectiles(tr_tick_sim_t *sim, const tr_tick_npc_t *npc
             continue;
         if (p->owner != my)
             continue;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PopAllAttachedProjectiles NPC.cs 12335");
+        /* ProjectileID.Sets.IsAnNPCAttachedExplosive and IsAttachedTo
+         * (Projectile.cs 50654-50660; critters lane). */
+        if (tr_proj_sets_is_an_npcattached_explosive(p->type) && p->ai_style == 113
+            && p->ai[0] == 1.0f && p->ai[1] == (float)npc->who_am_i) {
+            int rc = tr_projectile_kill(sim, &sim->projectiles[i]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
-    (void)npc;
     return TR_TICK_OK;
 }
 

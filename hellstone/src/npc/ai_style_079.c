@@ -11,6 +11,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/proj_sets.h"
 #include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -334,9 +335,25 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                 "unimplemented AI_079 missing core HitEffect NPC.cs 27467");
 
     /* NPC.cs 27472-27473. */
-    if (npc->local_ai[3] == 13.0f && !npc->dont_take_damage)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented PopAllAttachedProjectiles NPC.cs 27473");
+    if (npc->local_ai[3] == 13.0f && !npc->dont_take_damage) {
+        /* NPC.PopAllAttachedProjectilesAndTakeDamageForThem. NPC.cs 12330-12338,
+         * Projectile.IsAttachedTo 50654-50660 (critters lane). */
+        int32_t i, n = sim->projectile_count;
+        if (n > 1000)
+            n = 1000;
+        if (n > TR_TICK_SIM_PROJECTILE_CAP)
+            n = TR_TICK_SIM_PROJECTILE_CAP;
+        for (i = 0; i < n; i++) {
+            tr_tick_projectile_t *p = &sim->projectiles[i];
+            if (p->active && p->owner == sim->world.my_player
+                && tr_proj_sets_is_an_npcattached_explosive(p->type) && p->ai_style == 113
+                && p->ai[0] == 1.0f && p->ai[1] == (float)npc->who_am_i) {
+                rc = tr_projectile_kill(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
 
     /* NPC.cs 27475-27477. */
     npc->dont_take_damage = (npc->local_ai[3] >= 15.0f) ? 1u : 0u;
