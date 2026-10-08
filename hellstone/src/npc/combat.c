@@ -327,7 +327,10 @@ static int combat_supported_proj(int32_t type)
         || (type >= 393 && type <= 395) || type == 374 || type == 376 || type == 755 || type == 946
         /* Stardust Dragon 625-628 (hv-p121-3531): no type arm in Damage
          * besides the shared immunity array (Projectile.cs 10315). */
-        || (type >= 625 && type <= 628);
+        || (type >= 625 && type <= 628)
+        /* Bee Gun / Hive Pack bees 181 and 566 (hv-shoot-1121): only the
+         * expert Eater of Worlds arm at Projectile.cs 10993 (fails closed). */
+        || type == 181 || type == 566;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -5906,7 +5909,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (proj->type >= 393 && proj->type <= 395) || proj->type == 374
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
-        || (proj->type >= 625 && proj->type <= 628))
+        || (proj->type >= 625 && proj->type <= 628)
+        || proj->type == 181 || proj->type == 566)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -5987,6 +5991,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 (int)proj->type);
     }
 
+    if ((sim->world.override_for_expert_mode || sim->world.get_good_world)
+        && (proj->type == 30 || proj->type == 181 || proj->type == 566)
+        && npc->type >= 13 && npc->type <= 15)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented expert Eater of Worlds damage /5 Projectile.cs 10993");
     crit = 0;
     if (flag) {
         /* DamageType.UseStandardCritCalcs is true for Ranged/Default.
