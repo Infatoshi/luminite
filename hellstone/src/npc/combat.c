@@ -317,7 +317,7 @@ static int combat_supported_proj(int32_t type)
         || type == 434 || type == 688 || type == 689 || type == 690
         /* DD2 hostile shots that hit the Eternia Crystal: no type arm in
          * Damage's NPC branch (Projectile.cs 10185-11875). */
-        || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685 || type == 686 || type == 687 || (type >= 325 && type <= 329) || type == 348 || type == 350 || type == 352
+        || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685 || type == 686 || type == 687 || (type >= 325 && type <= 329) || type == 345 || type == 346 || type == 347 || type == 348 || type == 350 || type == 352 || type == 1001
         /* Whips 841 (Leather), 914 (Thorn), 952 (Bone): hv-whip-*. */
         || type == 841 || type == 914 || type == 952
         /* Minions (player lane fixtures): Pirates 393-395 (hv-p67-2584),
@@ -5894,7 +5894,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Gem staff bolts and star cloak stars: no StatusNPC arm. */
         || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 724 && proj->type <= 726)
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
-        || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687 || (proj->type >= 325 && proj->type <= 329) || proj->type == 348 || proj->type == 350 || proj->type == 352
+        || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687 || (proj->type >= 325 && proj->type <= 329) || proj->type == 345 || proj->type == 346 || proj->type == 347 || proj->type == 348 || proj->type == 350 || proj->type == 352 || proj->type == 1001
         /* Whips: tag buffs above are their only StatusNPC arm. */
         || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))
         /* Minions: no StatusNPC arm except 374 above. */

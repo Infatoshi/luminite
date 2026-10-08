@@ -14,7 +14,7 @@
 
 #include <math.h>
 
-static const int32_t k_style2_types[] = { 3, 48, 240, 501 };
+static const int32_t k_style2_types[] = { 3, 48, 240, 347, 501 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -122,6 +122,15 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 }
             }
         }
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
+    if (proj->type == 347) {
+        /* Everscream ornament shard. Projectile.cs 17003-17007. */
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] >= 5.0f)
+            proj->velocity.y += 0.25f;
         if (proj->velocity.y > 16.0f)
             proj->velocity.y = 16.0f;
         return TR_TICK_OK;

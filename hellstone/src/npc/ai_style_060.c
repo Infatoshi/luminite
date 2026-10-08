@@ -1,7 +1,7 @@
 /* Exact port of the inline aiStyle 60 body (Ice Queen).
  * Oracle: NPC.cs 23999-24254. Census ai_styles.json style=60.
  * Types: 345 Ice Queen. Fixtures reach type 345. Unknown types fail closed.
- * Daytime despawn, ai[0]==2 spin, and ai[0]==-1 mode pick stay fail-closed. */
+ * All modes are ported (fm-w16 and the frost moon waves reach them). */
 
 #include "terraria/npc/npc_ai.h"
 
@@ -441,12 +441,15 @@ int tr_npc_ai_style_060(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (!pl)
         pl = player_at(sim, 0);
 
-    /* NPC.cs 24001-24008. Daytime fly-away / despawn. */
-    if (sim->world.day_time)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED aiStyle=60 dayTime NPC.cs 24001");
-
-    if (npc->ai[0] == 0.0f) {
+    if (sim->world.day_time) {
+        /* NPC.cs 24001-24009. Daytime fly-away. */
+        if (npc->velocity.x > 0.0f)
+            npc->velocity.x += 0.25f;
+        else
+            npc->velocity.x -= 0.25f;
+        npc->velocity.y -= 0.1f;
+        npc->rotation = npc->velocity.x * 0.05f;
+    } else if (npc->ai[0] == 0.0f) {
         rc = style60_mode0(sim, npc, pl);
         if (rc != TR_TICK_OK)
             return rc;
@@ -456,8 +459,45 @@ int tr_npc_ai_style_060(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return rc;
     } else if (npc->ai[0] == 2.0f) {
         /* NPC.cs 24203-24240. Spin frost-wave spray. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED aiStyle=60 ai[0]==2 NPC.cs 24203");
+        float v6x, v6y, a, b, d;
+        int32_t num963 = 7;
+
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        v6x = entity_center_x(npc->position.x, npc->width);
+        v6y = npc->position.y + (float)(npc->height / 2) - 20.0f;
+        a = (float)tr_rng_next_range(&sim->main_rand, -1000, 1001, 24206u);
+        b = (float)tr_rng_next_range(&sim->main_rand, -1000, 1001, 24207u);
+        d = (float)sqrt((double)(a * a + b * b));
+        npc->velocity.x *= 0.95f;
+        npc->velocity.y *= 0.95f;
+        d = 15.0f / d;
+        a *= d;
+        b *= d;
+        npc->rotation += 0.2f;
+        v6x += a * 4.0f;
+        v6y += b * 4.0f;
+        npc->ai[3] += 1.0f;
+        if ((double)npc->life < (double)npc->life_max * 0.75)
+            num963--;
+        if ((double)npc->life < (double)npc->life_max * 0.5)
+            num963 -= 2;
+        if ((double)npc->life < (double)npc->life_max * 0.25)
+            num963 -= 3;
+        if ((double)npc->life < (double)npc->life_max * 0.1)
+            num963 -= 4;
+        if (npc->ai[3] > (float)num963) {
+            npc->ai[3] = 0.0f;
+            rc = style60_fire(sim, npc, v6x, v6y, a, b, 349, 35, 0.0f, 24234u);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.net_mode != 1) {
+            npc->ai[1] += (float)tr_rng_next_range(&sim->main_rand, 1, 4, 24237u);
+            if (npc->ai[1] > 500.0f)
+                npc->ai[0] = -1.0f;
+        }
     } else if (npc->ai[0] != -1.0f) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED aiStyle=60 ai[0]=%g NPC.cs 24000",
@@ -465,9 +505,25 @@ int tr_npc_ai_style_060(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 24243-24253. Mode pick after a timer trip. */
-    if (npc->ai[0] == -1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED aiStyle=60 ai[0]==-1 NPC.cs 24243");
+    if (npc->ai[0] == -1.0f) {
+        /* NPC.cs 24243-24253. */
+        int32_t num965 = tr_rng_next_max(&sim->main_rand, 3, 24244u);
+        const tr_tick_player_t *tp;
+
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        tp = player_at(sim, npc->target);
+        if (!tp)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_060 target NPC.cs 24246");
+        if (fabsf(entity_center_x(npc->position.x, npc->width)
+                  - entity_center_x(tp->position.x, tp->width)) > 1000.0f)
+            num965 = 0;
+        npc->ai[0] = (float)num965;
+        npc->ai[1] = 0.0f;
+        npc->ai[2] = 0.0f;
+        npc->ai[3] = 0.0f;
+    }
     return TR_TICK_OK;
 }
 

@@ -22,7 +22,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 325, 348, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 325, 345, 348, 350, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -808,6 +808,14 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else {
             proj->rotation = (float)atan2((double)proj->velocity.y,
                                           (double)proj->velocity.x) + 1.57f;
+        }
+    } else if (proj->type == 345) {
+        /* Everscream needle. Projectile.cs 40770-40779; sound skipped. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        if (proj->ai[0] >= 50.0f) {
+            proj->ai[0] = 50.0f;
+            proj->velocity.y += 0.5f;
         }
     } else if (proj->type == 675) {
         /* Projectile.cs 41069: 675 takes no gravity arm. */

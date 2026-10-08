@@ -514,6 +514,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_136(sim, proj);
     if (proj->ai_style == 56)
         return tr_projectile_ai_style_056(sim, proj);
+    if (proj->ai_style == 194)
+        return tr_projectile_ai_style_194(sim, proj);
     if (proj->ai_style == 137)
         return tr_projectile_ai_style_137(sim, proj);
     if (proj->ai_style == 139)
@@ -3085,6 +3087,37 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 345) {
+        /* Everscream needle. Projectile.cs 53667-53673. */
+        int32_t k;
+
+        for (k = 0; k < 6; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 196, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", proj->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 346) {
+        /* Everscream ornament. Projectile.cs 53834-53843. Sound skipped. */
+        int32_t k;
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, proj->ai[1] == 1.0f ? 4 : 10, 0.0f, 0.0f, 0, 0, 0,
+                                 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 686) {
         /* Betsy's fireball. Projectile.cs 52479-52551; the impact sound at
          * 51350 is presentation. oldPos has 20 entries (TrailCacheLength). */
@@ -3661,6 +3694,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
     } else if (tr_projectile_style135_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-922 Kill visual body. */
+    } else if (tr_projectile_style194_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-1001 Kill visual body. */
     } else if (tr_projectile_style56_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-329 Kill visual body. */
     } else if (tr_projectile_style136_supported_type(proj->type)) {
@@ -4259,7 +4294,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24 && proj->type != 594
                && proj->type != 374 && proj->type != 376 && proj->type != 682
-               && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350
+               && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 345 && proj->type != 346 && proj->type != 347
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
@@ -4321,7 +4356,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 240 && proj->type != 681 && proj->type != 662
-                   && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 672
+                   && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 345 && proj->type != 346 && proj->type != 347 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 672
                    && proj->type != 673 && proj->type != 674 && proj->type != 713
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
                    && proj->type != 275 && proj->type != 276
@@ -4412,6 +4447,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style135_supported_type(proj->type)
                    && !tr_projectile_style136_supported_type(proj->type)
                    && !tr_projectile_style56_supported_type(proj->type)
+                   && !tr_projectile_style194_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
@@ -4482,7 +4518,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 38 && proj->type != 594
                    && proj->type != 374 && proj->type != 376 && proj->type != 682
-                   && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350
+                   && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 329 && proj->type != 352 && proj->type != 325 && proj->type != 348 && proj->type != 350 && proj->type != 345 && proj->type != 346 && proj->type != 347
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                    /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
                    && proj->type != 98
@@ -6927,7 +6963,10 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->old_pos[0] = proj->position;
             proj->old_rot[0] = proj->rotation;
             proj->old_sprite_direction[0] = proj->sprite_direction;
-            if (tr_projectile_style193_supported_type(proj->type)) {
+            /* Slots past the bound 10 (193's 60, 1001's 12) shift in the
+             * checkpoint array. */
+            if (tr_projectile_style193_supported_type(proj->type)
+                || tr_proj_sets_trail_cache_length(proj->type) > 10) {
                 rc = tr_projectile_style193_trail_tail(sim, proj, saved_p9,
                                                        saved_r9, saved_d9);
                 if (rc != TR_TICK_OK)
