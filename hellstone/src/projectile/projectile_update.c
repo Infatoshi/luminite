@@ -2835,6 +2835,48 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 501) {
+        /* Dr. Man Fly's flask bursts. Projectile.cs 52576-52621: grow the
+         * hitbox by 20, dust, five gas gores, grow by 40 more, Damage. */
+        int32_t k;
+        int32_t num264 = 20;
+
+        proj->position.x -= (float)num264;
+        proj->position.y -= (float)num264;
+        proj->width += num264 * 2;
+        proj->height += num264 * 2;
+        num264 += 20;
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                 proj->width, proj->height, 188, 0.0f, 0.0f, 100,
+                                 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 5; k++) {
+            float gx = proj->position.x
+                + (float)tr_rng_next_max(&sim->main_rand, proj->width, 52591u);
+            float gy = proj->position.y
+                + (float)tr_rng_next_max(&sim->main_rand, proj->height, 52591u);
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 435, 438, 52591u);
+            float dvx = k == 0 || k == 2 ? 1.0f : -1.0f;
+            float dvy = k == 0 || k == 1 ? 1.0f : -1.0f;
+
+            rc = tr_npc_gore_new_flask(sim, gx, gy, gt, dvx, dvy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->position.x -= (float)num264;
+        proj->position.y -= (float)num264;
+        proj->width += num264 * 2;
+        proj->height += num264 * 2;
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 518) {
         /* Coin portal: no Kill visual arm (critters lane). */
     } else if (proj->type == 572) {
@@ -3752,7 +3794,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         } else if (proj->type != 1 && proj->type != 2 && proj->type != 9
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
-                   && proj->type != 38 && proj->type != 498
+                   && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48

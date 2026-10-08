@@ -905,6 +905,29 @@ static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
     return TR_TICK_OK;
 }
 
+int tr_npc_gore_new_flask(tr_tick_sim_t *sim, float x, float y, int32_t type,
+                          float dvx, float dvy)
+{
+    /* Projectile 501 Kill gore: NewGore(pos, default, type), velocity *= 0.5,
+     * += (dvx, dvy), *= 0.5. Projectile.cs 52594-52614. */
+    int32_t slot = 600;
+    tr_ck_field_t *f;
+    int rc = gore_new_slot(sim, x, y, 0.0f, 0.0f, type, 1.0f, &slot);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
+        tr_ck_value_t *v = ck_obj_field(&f->value.u.seq.items[slot], "velocity");
+
+        if (v && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = (v->u.vec2.x * 0.5f + dvx) * 0.5f;
+            v->u.vec2.y = (v->u.vec2.y * 0.5f + dvy) * 0.5f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot)
 {
