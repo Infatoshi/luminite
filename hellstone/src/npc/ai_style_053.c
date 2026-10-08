@@ -72,9 +72,12 @@ int tr_npc_ai_style_053(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 23033-23037. */
-    if (sim->world.npc_plant_boss < 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_053 plantBoss<0 StrikeNPCNoInteraction NPC.cs 23033");
+    if (sim->world.npc_plant_boss < 0) {
+        /* NPC.cs 23033-23037 (critters lane). */
+        int rcs = tr_npc_strike_no_interaction_kill(sim, npc);
+        npc->net_update = 1;
+        return rcs;
+    }
 
     /* NPC.cs 23039-23041. */
     num826 = sim->world.npc_plant_boss;

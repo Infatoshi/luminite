@@ -74,14 +74,7 @@ static int master_mode(const tr_tick_sim_t *sim)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *player_object(tr_tick_sim_t *sim, int32_t slot)
@@ -2950,7 +2943,13 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
                 return rc;
         }
     }
-    /* SceneMetrics.HasClock is a skipped auto-property and restores at 0. */
+    /* Player.cs 10611: a clock in the last VisualScanArea (world lane). */
+    {
+        tr_scene_env_t env;
+        if (p->who_am_i == sim->world.my_player && tr_scene_env_get(sim, &env)
+            && env.has_clock && p->acc_watch < 3)
+            p->acc_watch++;
+    }
     {
         int32_t create_tile = 0;
 

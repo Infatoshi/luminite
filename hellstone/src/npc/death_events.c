@@ -79,28 +79,12 @@ static int master_mode(const tr_tick_sim_t *sim)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
 {
-    int32_t i;
-
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i];
-    }
-    return NULL;
+    return tr_ck_section_field_fast(sec, name);
 }
 
 static void set_event_flag_cleared(tr_tick_sim_t *sim, uint8_t *flag,
@@ -1204,6 +1188,23 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             sim->world.npc_downed_mech_boss_any = 1;
         }
         break;
+    case 262:
+        /* Plantera. NPC.cs 60603-60613 (critters lane); the first-kill
+         * NewText is chat. */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_plant_boss, 12);
+        break;
+    case 245:
+        /* Golem. NPC.cs 60537-60539 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_golem_boss, 6);
+        break;
+    case 370:
+        /* Duke Fishron. NPC.cs 60540-60542 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_fishron, 7);
+        break;
+    case 657:
+        /* Queen Slime. NPC.cs 60549-60551 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_queen_slime, 24);
+        break;
     case 127:
         /* Skeletron Prime. NPC.cs 60634-60639 (critters lane). */
         if (npc->boss) {
@@ -1271,9 +1272,8 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * (Blue Slime 1) fall through. */
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
-            || npc->type == 245 || npc->type == 370
-            || npc->type == 657 || npc->type == 109 || npc->type == 439
-            || npc->type == 398 || npc->type == 262 || npc->type == 661)
+            || npc->type == 109 || npc->type == 439
+            || npc->type == 398 || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
                                     (int)npc->type);

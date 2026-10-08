@@ -68,6 +68,7 @@ static int item_type_ok(int32_t type)
         rc = tr_light_add(sim, (int32_t)LV_CX / 16, (int32_t)LV_CY / 16, lr_, lg_, lb_); if (rc != TR_TICK_OK) return rc; } while (0)
 #define LV_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
 static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
+static int pixie_dust_visual(tr_tick_sim_t *sim, tr_tick_item_t *it);
 #include "item_visual.inc"
 
 static int expert_mode(const tr_tick_sim_t *sim)
@@ -405,6 +406,20 @@ static int fallen_star_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
     }
 }
 
+/* Pixie Dust dropped-item dust. Item.cs 50125-50127 (critters lane). */
+static int pixie_dust_visual(tr_tick_sim_t *sim, tr_tick_item_t *it)
+{
+    int32_t dslot = 6000;
+    int rc = tr_npc_dust_new(sim, it->position.x, it->position.y, it->width, it->height, 55,
+                             0.0f, 0.0f, 200, it->color.r, it->color.g, it->color.b,
+                             it->color.a, 1.0f, &dslot);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, dslot, 0.3f, 0.3f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_mul(sim, dslot, 0.5f);
+    return rc;
+}
+
 static int monsters_special(tr_tick_sim_t *sim, int32_t i)
 {
     tr_tick_item_t *it = &sim->items[i];
@@ -569,14 +584,7 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static int ck_set_bool(tr_ck_value_t *obj, const char *name, int v)
