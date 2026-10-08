@@ -1207,6 +1207,23 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 409:
+        /* Twinkle Popper. NPC.cs 53720-53734 (critters lane). */
+        if (npc->velocity.y == 0.0f && npc->ai[1] <= 30.0f && npc->ai[1] > 0.0f) {
+            npc->frame.y = num * (sim->world.npc_frame_count[type] - 1);
+            npc->frame_counter = 0.0;
+        } else {
+            if (npc->velocity.y == 0.0f)
+                npc->sprite_direction = npc->direction;
+            if ((npc->frame_counter += 1.0) >= 6.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 2)
+                    npc->frame.y = 0;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
     case 424:
         /* Nebula Soldier. NPC.cs 53644-53677 (critters lane). */
         if (npc->velocity.y == 0.0f) {

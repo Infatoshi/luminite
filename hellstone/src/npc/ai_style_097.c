@@ -443,9 +443,33 @@ int tr_npc_ai_style_097(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     flag93 = 0;
 
     /* NPC.cs 30697-30717. Despawn after player death. */
-    if (npc->ai[1] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_097 despawn ai[1]==1 NPC.cs 30697");
+    if (npc->ai[1] == 1.0f) {
+        /* Sound is presentation (critters lane). */
+        if (npc->local_ai[3] == 0.0f) {
+            int k;
+            npc->local_ai[3] = 1.0f;
+            npc->ai[3] = 3.0f;
+            for (k = 0; k < 20; k++) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        npc->ai[3] -= 1.0f;
+        if (npc->ai[3] <= 0.0f) {
+            npc->active = 0;
+            npc->net_update = 1;
+        }
+        return TR_TICK_OK;
+    }
 
     /* NPC.cs 30719-30732. */
     if (vec2_length(vector291_x, vector291_y) > 400.0f || !flag92) {

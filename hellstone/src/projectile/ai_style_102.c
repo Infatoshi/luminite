@@ -351,9 +351,14 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     tr_collision_query_init(&cq, &sim->ck->world);
                     if (tr_collision_can_hit_line(&cq, center.x, center.y, 0, 0,
                                                   pc.x, pc.y, 0, 0)) {
+                        /* DirectionTo normalizes before ToRotation. */
                         tr_tick_vec2_t d;
+                        float inv;
                         d.x = pc.x - center.x;
                         d.y = pc.y - center.y;
+                        inv = 1.0f / (float)sqrt((double)(d.x * d.x + d.y * d.y));
+                        d.x *= inv;
+                        d.y *= inv;
                         num843 = to_rotation(d);
                     }
                 }

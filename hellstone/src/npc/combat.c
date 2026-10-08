@@ -1836,6 +1836,8 @@ static int reflect_projectile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     vy = (float)tr_rng_next_range(&sim->main_rand, -100, 101, 50341u);
     /* velocity.Normalize(); *= vector.Length(); += vector * 20f;
      * Normalize(); *= vector.Length(). NPC.cs 50342-50346. */
+    /* vector.Length() is re-measured on the scaled vector (critters lane). */
+    want = vec2_length_fna(dx, dy);
     vec2_normalize_fna(&vx, &vy);
     vx *= want;
     vy *= want;
