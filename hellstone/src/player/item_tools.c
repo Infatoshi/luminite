@@ -305,9 +305,28 @@ static int can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
             break;
         }
     }
-    if (tr_tile_sets_boulders((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CanKillTile boulder WorldGen.cs:45145");
+    if (tr_tile_sets_boulders((int32_t)type)) {
+        /* WorldGen.CheckBoulderChest / IsAContainer WorldGen.cs 34032-34055
+         * (world lane): a container above either top cell keeps it. */
+        int32_t bx = tile_frame_x(sim, x, y) / 18 * -1;
+        int32_t by, k2;
+        if (bx < -1)
+            bx += 2;
+        bx += x;
+        for (by = tile_frame_y(sim, x, y); by >= 36; by -= 36)
+            ;
+        by = y - by / 18;
+        for (k2 = bx; k2 < bx + 2; k2++) {
+            int32_t ct;
+            if (!tile_in(sim, k2, by - 1))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "CheckBoulderChest out of world WorldGen.cs:34043");
+            ct = (int32_t)tile_type(sim, k2, by - 1);
+            if (tr_tile_sets_basic_dresser(ct) || ct == 470 || ct == 475
+                || tr_tile_sets_basic_chest(ct) || tr_tile_sets_basic_chest_fake(ct))
+                return TR_TICK_OK;
+        }
+    }
     switch (type) {
     case 10:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

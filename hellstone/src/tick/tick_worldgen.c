@@ -2343,6 +2343,25 @@ static int smash_ore_runner(int32_t i, int32_t j, double strength, int32_t steps
 
 /* WorldGen.SmashAltar WorldGen.cs 34128-34268. Main.NewText and the
  * achievement are presentation. */
+int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,
+                                      int32_t type, int32_t damage, float knock_back)
+{
+    int32_t slot = -1;
+    int rc;
+
+    if (!s_tick || !sim || sim->gen)
+        return TR_WG_OK;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_projectile_new(s_tick, x, y, 0.0f, 0.0f, type, damage, knock_back,
+                           s_tick->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc == TR_TICK_OK)
+        return TR_WG_OK;
+    return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+}
+
 int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
     tr_tick_sim_t *t = s_tick;
