@@ -378,7 +378,7 @@ static int tile_in(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
-static int worldgen_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+int tr_player_worldgen_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w;
     size_t id;
@@ -449,7 +449,7 @@ static int place_flowers_on_tile(tr_tick_sim_t *sim, tr_tick_player_t *p)
         return TR_TICK_OK;
     if (w->liquid[id].amount != 0)
         return TR_TICK_OK;
-    if (!worldgen_solid_tile(sim, x, y + 1))
+    if (!tr_player_worldgen_solid_tile(sim, x, y + 1))
         return TR_TICK_OK;
     w->state[id].frame_y = 0;
     w->state[id].bits &= ~TR_STATE_SLOPE_MASK;
@@ -1630,7 +1630,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         case 4001:
             p->mana_flower = 1;
             p->mana_cost -= 0.08f;
-            { /* skipped starCloakItem = currentItem */ }
+            sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
             { /* skipped starCloakItem_manaCloakOverrideItem = currentItem */ }
             break;
         case 4002:
@@ -1656,7 +1656,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             { /* skipped arrowDamageAdditiveStack += 0.1f */ }
             break;
         case 4007:
-            { /* skipped honeyCombItem = currentItem */ }
+            sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
             { /* skipped armorPenetration += 5 */ }
             break;
         case 4341:
@@ -1951,13 +1951,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 3251) {
         p->jump_boost = 1;
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
         p->no_fall_dmg = 1;
         p->has_luck_lucky_horseshoe = 1;
     }
     if (type == 1249) {
         p->jump_boost = 1;
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
     }
     if (type == 3241) {
         p->jump_boost = 1;
@@ -2011,8 +2011,8 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         sim->world.player_tile_range_y++;
     }
     if (type == 1247) {
-        { /* skipped starCloakItem = currentItem */ }
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
         { /* skipped starCloakItem_beeCloakOverrideItem = currentItem */ }
     }
     if (type == 1248) {
@@ -2090,9 +2090,9 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 1131)
         p->grav_control2 = 1;
     if (type == 1132)
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
     if (type == 1578) {
-        { /* skipped honeyCombItem = currentItem */ }
+        sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
         p->panic = 1;
     }
     if (type == 3224)
@@ -2136,7 +2136,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
     }
     if (type == 862) {
-        { /* skipped starCloakItem = currentItem */ }
+        sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
         p->long_invince = 1;
         { /* skipped starCloakItem_starVeilOverrideItem = currentItem */ }
     }
@@ -2504,7 +2504,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->melee_scale_glove = 1;
     }
     if (type == 532)
-        { /* skipped starCloakItem = currentItem */ }
+        sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
     if (type == 554)
         p->long_invince = 1;
     if (type == 555) {

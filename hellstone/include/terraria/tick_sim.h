@@ -99,6 +99,11 @@ typedef struct tr_tick_sim {
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
     float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.honeyCombItem / starCloakItem (unbound Item references): the
+     * equipped item type, 0 for null. ResetEffects clears both
+     * (Player.cs 15614, 15914). */
+    int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
+    int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
     /* Player.statDefense (DefenseStat, Player.TML.Hurt.cs 264) and
      * Player.DefenseEffectiveness (Player.cs 1292): schema-skipped value
      * types. All-zero is C# default(DefenseStat), which reads as 0 the way

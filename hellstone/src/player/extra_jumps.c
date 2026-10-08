@@ -7,7 +7,7 @@
  *
  * Isolated type-B phase player.JumpMovement. Full Player.Update still
  * returns at UpdateBiomes (Player.cs:14188). Mounted, merman, sliding
- * stool, Flipper, Fart, Tsunami, and mount extra jumps stay fail-closed.
+ * stool, Flipper and mount extra jumps stay fail-closed.
  * Dust.NewDust screen-culls before RNG (Dust.cs:161). Gore.NewGore runs
  * at netMode 0 (Gore.cs:1092). SoundEngine.PlaySound is a no-op on
  * dedicated server.
@@ -202,6 +202,130 @@ static int cloud_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return gore_patch_cloud(sim, slot, p->velocity.x, p->velocity.y);
 }
 
+static int fart_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* FartInAJarJump.OnStarted VanillaExtraJumps.cs:280-304. */
+    int32_t num7 = p->grav_dir == -1.0f ? 0 : p->height;
+    float gx[3];
+    int n;
+    int rc;
+    int32_t slot;
+
+    for (n = 0; n < 10; n++) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, p->position.x - 34.0f, p->position.y + (float)num7 - 16.0f,
+                             102, 32, 188, (0.0f - p->velocity.x) * 0.5f, p->velocity.y * 0.5f,
+                             100, 0, 0, 0, 0, 1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f),
+                                          -(p->velocity.y * 0.3f));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    gx[0] = p->position.x + (float)(p->width / 2) - 16.0f;
+    gx[1] = p->position.x - 36.0f;
+    gx[2] = p->position.x + (float)p->width + 4.0f;
+    for (n = 0; n < 3; n++) {
+        int32_t gt = tr_rng_next_range(&sim->main_rand, 435, 438, 296u);
+        rc = tr_npc_gore_new(sim, gx[n], p->position.y + (float)num7 - 16.0f, -p->velocity.x,
+                             -p->velocity.y, gt, 1.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = gore_patch_cloud(sim, slot, p->velocity.x, p->velocity.y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static void tsunami_vector_rng(tr_tick_sim_t *sim)
+{
+    /* new Vector2(Next(-100, 101), Next(-100, 101)), Normalize, then
+     * *= Next(81) * 0.1f: rng only, the vector is unused. */
+    (void)tr_rng_next_range(&sim->main_rand, -100, 101, 344u);
+    (void)tr_rng_next_range(&sim->main_rand, -100, 101, 344u);
+    (void)tr_rng_next_max(&sim->main_rand, 81, 346u);
+}
+
+static int tsunami_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* TsunamiInABottleJump.OnStarted VanillaExtraJumps.cs:329-349. */
+    int32_t num5 = p->grav_dir == -1.0f ? 0 : p->height;
+    int k;
+    int rc;
+
+    for (k = 0; k < 30; k++) {
+        int32_t ds = 6000;
+        float sc;
+        rc = tr_npc_dust_new(sim, p->position.x, p->position.y + (float)num5, p->width, 12, 253,
+                             p->velocity.x * 0.3f, p->velocity.y * 0.3f, 100, 0, 0, 0, 0, 1.5f,
+                             &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (k % 2 == 0)
+            (void)tr_npc_dust_add_velocity(
+                sim, ds, (float)tr_rng_next_range(&sim->main_rand, 30, 71, 336u) * 0.1f, 0.0f);
+        else
+            (void)tr_npc_dust_add_velocity(
+                sim, ds, -((float)tr_rng_next_range(&sim->main_rand, 30, 71, 338u) * 0.1f), 0.0f);
+        (void)tr_npc_dust_add_velocity(
+            sim, ds, 0.0f, (float)tr_rng_next_range(&sim->main_rand, -10, 31, 340u) * 0.1f);
+        (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        (void)tr_npc_dust_scale_plus(
+            sim, ds, (float)tr_rng_next_range(&sim->main_rand, -10, 41, 342u) * 0.01f);
+        sc = tr_npc_dust_get_scale(sim, ds) * 0.7f;
+        (void)tr_npc_dust_scale_velocity(sim, ds, sc, sc);
+        tsunami_vector_rng(sim);
+    }
+    return TR_TICK_OK;
+}
+
+static int fart_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* FartInAJarJump.ShowVisuals VanillaExtraJumps.cs:306-316. */
+    int32_t num7 = p->grav_dir == -1.0f ? -6 : p->height;
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, p->position.x - 4.0f, p->position.y + (float)num7,
+                             p->width + 8, 4, 188, (0.0f - p->velocity.x) * 0.5f,
+                             p->velocity.y * 0.5f, 100, 0, 0, 0, 0, 1.5f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+    (void)tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x * 0.1f), -(p->velocity.y * 0.3f));
+    (void)tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+    return TR_TICK_OK;
+}
+
+static int tsunami_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* TsunamiInABottleJump.ShowVisuals VanillaExtraJumps.cs:351-374. */
+    int num9 = p->jump > 0 ? 2 : 1;
+    int32_t num10 = p->grav_dir == -1.0f ? 6 : p->height - 6;
+    int j;
+    int rc;
+
+    for (j = 0; j < num9; j++) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, p->position.x, p->position.y + (float)num10, p->width, 12, 253,
+                             p->velocity.x * 0.3f, p->velocity.y * 0.3f, 100, 0, 0, 0, 0, 1.5f,
+                             &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_scale_plus(
+            sim, ds, (float)tr_rng_next_range(&sim->main_rand, -5, 3, 361u) * 0.1f);
+        if (p->jump <= 0)
+            (void)tr_npc_dust_set_f32(sim, ds, "scale", tr_npc_dust_get_scale(sim, ds) * 0.8f);
+        else
+            (void)tr_npc_dust_add_velocity(sim, ds, -(p->velocity.x / 5.0f),
+                                           -(p->velocity.y / 5.0f));
+        (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        tsunami_vector_rng(sim);
+    }
+    return TR_TICK_OK;
+}
+
 static int extra_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p, int idx)
 {
     /* ExtraJump.OnStarted ExtraJump.cs:118. Blizzard and Sandstorm are
@@ -209,6 +333,10 @@ static int extra_on_started(tr_tick_sim_t *sim, tr_tick_player_t *p, int idx)
      * empty without mods. SoundEngine.PlaySound is a no-op on dedServ. */
     if (idx == TR_EXTRA_JUMP_CLOUD)
         return cloud_on_started(sim, p);
+    if (idx == TR_EXTRA_JUMP_FART)
+        return fart_on_started(sim, p);
+    if (idx == TR_EXTRA_JUMP_TSUNAMI)
+        return tsunami_on_started(sim, p);
     if (idx == TR_EXTRA_JUMP_BLIZZARD || idx == TR_EXTRA_JUMP_SANDSTORM)
         return TR_TICK_OK;
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -225,6 +353,10 @@ static float extra_duration(int idx)
         return 1.5f;
     if (idx == TR_EXTRA_JUMP_SANDSTORM)
         return 3.0f;
+    if (idx == TR_EXTRA_JUMP_FART)
+        return 2.0f;
+    if (idx == TR_EXTRA_JUMP_TSUNAMI)
+        return 1.25f;
     return 0.0f;
 }
 
@@ -240,7 +372,8 @@ int tr_player_process_extra_jumps(tr_tick_sim_t *sim, tr_tick_player_t *p)
         if (!extra_available(&p->extra_jumps[i]) || !extra_can_start(p, i))
             continue;
         if (i != TR_EXTRA_JUMP_CLOUD && i != TR_EXTRA_JUMP_BLIZZARD
-            && i != TR_EXTRA_JUMP_SANDSTORM) {
+            && i != TR_EXTRA_JUMP_SANDSTORM && i != TR_EXTRA_JUMP_FART
+            && i != TR_EXTRA_JUMP_TSUNAMI) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ExtraJumpLoader.ProcessJumps type %d ExtraJumpLoader.cs:149",
                                     i);
@@ -283,6 +416,18 @@ int tr_player_extra_jump_horizontal_speeds(tr_tick_sim_t *sim, tr_tick_player_t 
             /* VanillaExtraJumps.cs:222. */
             p->run_acceleration *= 1.5f;
             p->max_run_speed *= 2.0f;
+            continue;
+        }
+        if (i == TR_EXTRA_JUMP_FART) {
+            /* VanillaExtraJumps.cs:318. */
+            p->run_acceleration *= 3.0f;
+            p->max_run_speed *= 1.75f;
+            continue;
+        }
+        if (i == TR_EXTRA_JUMP_TSUNAMI) {
+            /* VanillaExtraJumps.cs:376. */
+            p->run_acceleration *= 1.5f;
+            p->max_run_speed *= 1.25f;
             continue;
         }
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -412,6 +557,8 @@ int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p)
         case TR_EXTRA_JUMP_SANDSTORM: rc = sandstorm_visuals(sim, p); break;
         case TR_EXTRA_JUMP_BLIZZARD: rc = blizzard_visuals(sim, p); break;
         case TR_EXTRA_JUMP_CLOUD: rc = cloud_visuals(sim, p); break;
+        case TR_EXTRA_JUMP_FART: rc = fart_visuals(sim, p); break;
+        case TR_EXTRA_JUMP_TSUNAMI: rc = tsunami_visuals(sim, p); break;
         default:
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED ExtraJump %d ShowVisuals VanillaExtraJumps.cs", i);

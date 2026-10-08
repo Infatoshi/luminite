@@ -237,6 +237,11 @@ static int player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
     }
 
     p->life_regen_time = 0.0f;
+    {
+        int arc = tr_player_hurt_on_hurt_accessories(sim, p, cooldown_counter);
+        if (arc != TR_TICK_OK)
+            return arc;
+    }
 
     /* StopVanityActions Player.cs:27064. SitUp / StopSleeping no-op when
      * not sitting or sleeping. */

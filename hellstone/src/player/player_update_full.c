@@ -998,7 +998,70 @@ static int wallslide_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
         || ((!p->control_left || p->slide_dir != -1)
             && (!p->control_right || p->slide_dir != 1)))
         return TR_TICK_OK;
-    return fail_line(sim, "WallslideMovement spikedBoots Player.cs:18161");
+    {
+        int flag = 0;
+        float num = p->position.x;
+        float num2;
+        int32_t slot = 6000;
+        int rc;
+        int dust = 0;
+
+        if (p->slide_dir == 1)
+            num += (float)p->width;
+        num += (float)p->slide_dir;
+        num2 = p->position.y + (float)p->height + 1.0f;
+        if (p->grav_dir < 0.0f)
+            num2 = p->position.y - 1.0f;
+        num /= 16.0f;
+        num2 /= 16.0f;
+        if (tr_player_worldgen_solid_tile(sim, (int32_t)num, (int32_t)num2)
+            && tr_player_worldgen_solid_tile(sim, (int32_t)num, (int32_t)num2 - 1))
+            flag = 1;
+        if (p->spiked_boots >= 2) {
+            float num3;
+            if (!flag
+                || ((!(p->velocity.y > 0.0f) || p->grav_dir != 1.0f)
+                    && (!(p->velocity.y < p->gravity) || p->grav_dir != -1.0f)))
+                return TR_TICK_OK;
+            num3 = p->gravity;
+            if (p->slow_fall)
+                num3 = !trying_to_hover_up(p) ? p->gravity / 3.0f * p->grav_dir
+                                              : p->gravity / 10.0f * p->grav_dir;
+            p->fall_start = (int32_t)(p->position.y / 16.0f);
+            if ((p->control_down && p->grav_dir == 1.0f) || (p->control_up && p->grav_dir == -1.0f)) {
+                p->velocity.y = 4.0f * p->grav_dir;
+                dust = 1;
+            } else {
+                p->velocity.y = (0.0f - num3 + 1e-05f) * p->grav_dir;
+            }
+            p->sliding = 1;
+        } else if ((flag && (double)p->velocity.y > 0.5 && p->grav_dir == 1.0f)
+                   || ((double)p->velocity.y < -0.5 && p->grav_dir == -1.0f)) {
+            p->fall_start = (int32_t)(p->position.y / 16.0f);
+            p->velocity.y = p->control_down ? 4.0f * p->grav_dir : 0.5f * p->grav_dir;
+            p->sliding = 1;
+            dust = 1;
+        }
+        if (dust) {
+            /* Player.cs 18187-18196 / 18216-18225. */
+            rc = tr_npc_dust_new(sim,
+                                 p->position.x + (float)(p->width / 2)
+                                     + (float)((p->width / 2 - 4) * p->slide_dir),
+                                 p->position.y + (float)(p->height / 2)
+                                     + (float)(p->height / 2 - 4) * p->grav_dir,
+                                 8, 8, 31, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (p->slide_dir < 0)
+                (void)tr_npc_dust_add_position(sim, slot, -10.0f, 0.0f);
+            if (p->grav_dir < 0.0f)
+                (void)tr_npc_dust_add_position(sim, slot, 0.0f, -12.0f);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.1f, 0.1f);
+            (void)tr_npc_dust_set_f32(sim, slot, "scale", tr_npc_dust_get_scale(sim, slot) * 1.2f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        }
+    }
+    return TR_TICK_OK;
 }
 
 static int carpet_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
@@ -2317,6 +2380,69 @@ static int player_frame_armor_dust(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int always_animated_wings(const tr_tick_player_t *p)
+{
+    /* Player.ShouldDrawWingsThatAreAlwaysAnimated; ShouldFloatInWater
+     * Player.cs:2700. */
+    int floats = p->can_float_in_water && !p->control_down
+        && (!p->mount.active || p->mount.type == 37);
+    if ((p->velocity.y != 0.0f || p->grappling[0] != -1) && (!p->wet || !floats))
+        return !p->mount.active;
+    return 0;
+}
+
+static int wing_side_dust_one(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
+                              int32_t w, int32_t h, int32_t type, int32_t alpha, float scale)
+{
+    int32_t slot = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, w, h, type, 0.0f, 0.0f, alpha, 0, 0, 0, 0, scale, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+    (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+    (void)tr_npc_dust_scale_velocity(sim, slot, 0.25f, 0.25f); /* velocity /= 4f */
+    (void)tr_npc_dust_add_velocity(sim, slot, -p->velocity.x, -p->velocity.y);
+    return TR_TICK_OK;
+}
+
+static int wing_glide_side_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float cx)
+{
+    /* Wing glide dust for wings 26 (Player.cs 22641-22668) and 37
+     * (22670-22702). 37 draws its Color.Lerp NextFloat first and picks the
+     * dust type with Utils.SelectRandom (31, 31, 31); type 55 never comes
+     * up, so the color is unused. */
+    int is37 = p->wings == 37;
+    int32_t type = 217;
+    int32_t off;
+    float y2;
+    int rc;
+
+    if (is37)
+        (void)tr_rng_next_double(&sim->main_rand, 22671u);
+    off = p->direction == 1 ? -30 : 6;
+    if (is37) {
+        (void)tr_rng_next_max(&sim->main_rand, 3, 22676u);
+        type = 31;
+    }
+    rc = wing_side_dust_one(sim, p, cx + (float)off, p->position.y, is37 ? 24 : 18, p->height,
+                            type, 100, is37 ? 0.7f : 1.4f);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (tr_rng_next_max(&sim->main_rand, is37 ? 3 : 2, 22652u) == 0) {
+        off = p->direction == 1 ? 12 : -24;
+        y2 = p->position.y;
+        if (p->grav_dir == -1.0f)
+            y2 += (float)(p->height / 2);
+        if (is37)
+            (void)tr_rng_next_max(&sim->main_rand, 3, 22691u);
+        rc = wing_side_dust_one(sim, p, cx + (float)off, y2, 12, p->height / 2, type,
+                                is37 ? 140 : 100, is37 ? 0.7f : 1.4f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int wing_glide_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y,
                            int32_t w, int32_t h, int32_t type, int32_t alpha, float scale,
                            int32_t *slot)
@@ -2353,8 +2479,20 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
             (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
             (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
         }
-        if (p->wings == 34 || p->wings == 37)
-            return fail_line(sim, "wing glide dust wings 34/37 Player.cs:22500");
+        if (p->wings == 34 && always_animated_wings(p)
+            && tr_rng_next_max(&sim->main_rand, 3, 22500u) == 0) {
+            int32_t off = p->direction == 1 ? -40 : 4;
+            rc = wing_glide_dust(sim, p, cx + (float)off,
+                                 p->position.y + (float)(p->height / 2) - 15.0f, 30, 30, 261,
+                                 50, 0.6f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            (void)tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.1f);
+            (void)tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+            (void)tr_npc_dust_set_bool(sim, slot, "noLightEmittence", nle);
+            (void)tr_npc_dust_scale_velocity(sim, slot, 0.3f, 0.3f);
+        }
         if (p->wings == 9 && tr_rng_next_max(&sim->main_rand, 3, 22520u) == 0) {
             int32_t off = p->direction == 1 ? -40 : 8;
             rc = wing_glide_dust(sim, p, cx + (float)off,
@@ -2446,8 +2584,11 @@ static int wing_glide(tr_tick_sim_t *sim, tr_tick_player_t *p)
                     if (p->wing_frame_counter >= 72)
                         p->wing_frame_counter = 0;
                     p->wing_frame = p->wing_frame_counter / 12;
-                } else if (p->wings == 26) {
-                    return fail_line(sim, "wing glide dust wings 26 Player.cs:22641");
+                } else if (p->wings == 26 || p->wings == 37) {
+                    rc = wing_glide_side_dust(sim, p, cx);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    p->wing_frame = 2;
                 } else if (p->wings != 24) {
                     if (p->wings == 43)
                         p->wing_frame = 1;
