@@ -385,15 +385,17 @@ static int pick_ammo(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * ApplyTo is Flat (weapon GetWeaponDamage already 0 + sand/quiver). */
     /* A client-faithful run (0083) restores the modifiers: ApplyTo is
      * item.damage + Flat there (Player.cs 44033; critters lane). */
-    if (!sim->client.on && (item->ammo == TR_AMMO_ARROW || item->ammo == TR_AMMO_STAKE
-        || item->ammo == TR_AMMO_BULLET || item->ammo == TR_AMMO_ROCKET
-        || item->ammo == TR_AMMO_SOLUTION || item->ammo == 169
-        || item->ammo == 75 || item->ammo == 23 || item->ammo == 71
-        || item->ammo == 283 || item->ammo == 949 || item->ammo == 931
-        || item->ammo == 1261 || item->ammo == 1785 || item->ammo == 3108))
+    if (!sim->client.on && tr_player_ammo_kind(item->ammo) >= 0) {
         damage = flat;
-    else
-        damage = tr_f32_to_i32((float)item->damage + (float)flat + 5.0e-6f);
+    } else {
+        /* ammoDamage = GetTotalDamage(ammo class) CombineWith the ammo-kind
+         * modifier, Base 0, Flat = totalDamage + adds; ApplyTo(item.damage).
+         * Player.cs 43927-44037. */
+        int32_t adc = item->type > 0 ? tr_item_defaults_damage_class_type_id((uint32_t)item->type) : 0;
+        damage = tr_f32_to_i32(tr_player_total_damage_apply_ammo(
+                                   sim, p, adc, tr_player_ammo_kind(item->ammo),
+                                   (float)item->damage, 1, (float)flat) + 5.0e-6f);
+    }
     *total_damage = damage;
     if (!dont_consume && item->consumable) {
         rc = is_ammo_free(sim, p, sitem, item, *proj_to_shoot, &free);
