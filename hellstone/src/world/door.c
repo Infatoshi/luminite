@@ -793,6 +793,9 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->tile_interaction_happened = 1;
         return TR_TICK_OK;
     }
+    if (type == 466)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Eternia Crystal stand TileInteractionsUse Player.cs:26193");
     if (type == 411 && tile_frame_x(w, my_x, my_y) < 36)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED detonator TileInteractionsUse Player.cs:26138");

@@ -3943,3 +3943,22 @@ ticks), wire-actuator (the player places an actuator, the lever actuates
 the block and back). All four are clean, with the wiring functions they target
 executed. Whole cache 716 clean, 0 FAIL; accept 2673/2673.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: DD2 scenario start and tier (oracle strip 0094, installed)
+
+Strip 0094 adds the scenario key `dd2.difficulty=N` (DD2Event.OngoingDifficulty,
+0..3; the key list in LuminiteTickOracle.cs and the setter in
+LuminiteTickScenario.cs). It is sim-neutral: 5 of 5 recordings re-recorded
+byte-identical on the candidate build, so it is listed in
+scripts/sim-neutral-patches.txt. The tier lives in the checkpoint schema,
+so the port needs no loader change. A real start needs no new key: the
+Eternia Crystal Stand (466, 5x4, frames col*18,row*18) placed with `tile=`
+and right-clicked with an Eternia Crystal (3828) in the inventory runs
+Player.TileInteractionsUse -> DD2Event.SummonCrystal. It needs a flat arena
+at least 60 tiles each side (DD2Event.WouldFailSpawningHere). Fixtures:
+dd2-start (full mode; Ongoing true and tier 1 at tick 21) and dd2-t2
+(dd2-w1 with dd2.difficulty=2). The port now fails closed on the stand
+interaction (it had ignored it); dd2-t2 stops at PurgeDD2EnergyCrystals,
+as dd2-w1 does. scen/mk.sh and pf-mk.sh take ORACLE_BIN.
+<!-- /ai -->
