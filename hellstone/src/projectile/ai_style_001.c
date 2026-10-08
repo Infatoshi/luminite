@@ -21,7 +21,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 498, 508, 572, 594, 662, 675, 685, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 675, 685, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -233,6 +233,31 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 376) {
+        /* Imp fireball. Projectile.cs 39479-39502; sound skipped. */
+        proj->local_ai[0] += 1.0f;
+        if (proj->local_ai[0] > 3.0f) {
+            int32_t n = proj->local_ai[0] > 5.0f ? 2 : 1, k;
+
+            for (k = 0; k < n; k++) {
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y + 2.0f,
+                                         proj->width, proj->height, 6,
+                                         proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, 100,
+                                         0, 0, 0, 0, 2.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (proj->wet && !proj->lava_wet)
+                return tr_projectile_kill(sim, proj);
+        }
     } else if ((proj->type == 275 || proj->type == 276) && proj->ai[1] == 0.0f) {
         /* Plantera seeds. Projectile.cs 39297-39304 (critters lane). */
         proj->ai[1] = 1.0f;
@@ -307,12 +332,22 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
-    if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
-        || proj->type == 98 /* Projectile.cs 39830 */
-        || proj->type == 84 || proj->type == 100 || proj->type == 110
-        || proj->type == 180 || proj->type == 257 || proj->type == 374
-        || proj->type == 498)
-        flag3 = 0;
+    {
+        /* The flag3 = false case list, Projectile.cs 39817-39908. */
+        static const int16_t k_no_flag3[] = {
+            5, 14, 20, 36, 38, 55, 83, 84, 88, 89, 98, 100, 104, 110, 158, 159, 160, 161,
+            180, 184, 242, 248, 257, 259, 265, 270, 279, 283, 284, 285, 286, 287, 299, 302,
+            323, 325, 348, 349, 350, 355, 374, 376, 389, 435, 436, 438, 440, 442, 449, 459,
+            462, 467, 468, 469, 472, 483, 484, 485, 498, 576, 577, 585, 592, 593, 601, 606,
+            616, 634, 635, 638, 639, 660, 661, 682, 684, 706, 709, 710, 712, 876, 980, 981,
+            1006
+        };
+        size_t q;
+
+        for (q = 0; q < sizeof(k_no_flag3) / sizeof(k_no_flag3[0]); q++)
+            if (k_no_flag3[q] == proj->type)
+                flag3 = 0;
+    }
     if (flag3)
         proj->ai[0] += 1.0f;
 

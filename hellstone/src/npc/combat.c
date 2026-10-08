@@ -318,7 +318,12 @@ static int combat_supported_proj(int32_t type)
          * Damage's NPC branch (Projectile.cs 10185-11875). */
         || type == 662 || type == 675 || type == 681 || type == 685
         /* Whips 841 (Leather), 914 (Thorn), 952 (Bone): hv-whip-*. */
-        || type == 841 || type == 914 || type == 952;
+        || type == 841 || type == 914 || type == 952
+        /* Minions (player lane fixtures): Pirates 393-395 (hv-p67-2584),
+         * Hornet stinger 374 (hv-minion-2364), Terraprisma 755
+         * (hv-p156-4269), Empress Blade 946 (hv-p156-5005). Damage has no
+         * other type arm for them; 374's StatusNPC Poisoned is below. */
+        || (type >= 393 && type <= 395) || type == 374 || type == 376 || type == 755 || type == 946;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -1881,6 +1886,22 @@ static int reflect_projectile(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+/* Projectile.perIDStaticNPCImmunity lives in the world-globals binary
+ * section (statelog key wg:); look it up in every section. */
+static tr_ck_field_t *id_static_field(tr_tick_sim_t *sim)
+{
+    int32_t k;
+
+    for (k = 0; k < TR_TICK_BIN_SECTION_COUNT; k++) {
+        tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[k],
+                                         "Projectile.perIDStaticNPCImmunity");
+
+        if (f)
+            return f;
+    }
+    return NULL;
+}
+
 static int id_static_can_hit(tr_tick_sim_t *sim, int32_t proj_type,
                              int32_t npc_index)
 {
@@ -1894,8 +1915,7 @@ static int id_static_can_hit(tr_tick_sim_t *sim, int32_t proj_type,
      * Missing / zero cells compare as 0 <= GameUpdateCount. */
     if (!sim->ck || proj_type < 0 || npc_index < 0 || npc_index >= 200)
         return 1;
-    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_WORLD_GLOBALS],
-                      "Projectile.perIDStaticNPCImmunity");
+    f = id_static_field(sim);
     if (!f)
         return 1;
     outer = &f->value;
@@ -1925,8 +1945,7 @@ static int id_static_set(tr_tick_sim_t *sim, int32_t proj_type,
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "perIDStaticNPCImmunity missing Projectile.cs 11350");
-    f = ck_find_field(&sim->ck->bin_section[TR_TICK_SEC_WORLD_GLOBALS],
-                      "Projectile.perIDStaticNPCImmunity");
+    f = id_static_field(sim);
     if (!f)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented perIDStaticNPCImmunity write Projectile.cs 11350");
@@ -5696,6 +5715,20 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (rc != TR_TICK_OK)
             return rc;
     }
+    if (proj->type == 376) {
+        /* Projectile.cs 9629-9630 (after 374, exclusive types). */
+        roll = tr_rng_next_range(&sim->main_rand, 3, 7, 9630u);
+        rc = npc_add_buff(sim, npc, 24, 60 * roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (proj->type == 374) {
+        /* Projectile.cs 9625-9626. */
+        roll = tr_rng_next_range(&sim->main_rand, 4, 7, 9626u);
+        rc = npc_add_buff(sim, npc, 20, 60 * roll);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     /* Whip tags. Projectile.cs 9466-9499. */
     switch (proj->type) {
     case 841: rc = npc_add_buff(sim, npc, 307, 240); break;
@@ -5761,7 +5794,10 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
         || proj->type == 662 || proj->type == 675 || proj->type == 681 || proj->type == 685
         /* Whips: tag buffs above are their only StatusNPC arm. */
-        || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type)))
+        || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))
+        /* Minions: no StatusNPC arm except 374 above. */
+        || (proj->type >= 393 && proj->type <= 395) || proj->type == 374
+        || proj->type == 376 || proj->type == 755 || proj->type == 946)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

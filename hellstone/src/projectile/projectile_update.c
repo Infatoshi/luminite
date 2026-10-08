@@ -4025,6 +4025,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24 && proj->type != 594
+               && proj->type != 374 && proj->type != 376
                && proj->type != 662 && proj->type != 675 && proj->type != 681 && proj->type != 685
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                && proj->type != 50
@@ -4245,6 +4246,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 38 && proj->type != 594
+                   && proj->type != 374 && proj->type != 376
                    && proj->type != 662 && proj->type != 675 && proj->type != 681 && proj->type != 685
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                    /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */

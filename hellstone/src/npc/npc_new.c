@@ -36,6 +36,12 @@ static const char *const k_slime_names_blue[] = {
     "Sonic", "Sputnik", "Smoof", "Spetch", "Stevenson"
 };
 
+/* SkeletonMerchantNames. Localization/Content/en-US/Town.json. Insertion order. */
+static const char *const k_skeleton_merchant_names[] = {
+    "Skellington", "Bones McGee", "Gloomy Mays", "Jack Sellington", "Billy Marrows",
+    "Tom", "Rattles Magoo", "Mandible Calavera", "Mika", "No-Eyed Wiley", "Victor"
+};
+
 static const char *const k_travel_names[] = {
     "Abraham", "Bohemas", "Eladon", "Aphraim", "Gallius", "Llewellyn",
     "Riley", "Rawleigh", "Shipton", "Romeo", "Aedan", "Mercer", "Willy"
@@ -76,6 +82,10 @@ static int give_town_unique_data(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t
     } else if (type == 368) {
         names = k_travel_names;
         count = (int32_t)(sizeof(k_travel_names) / sizeof(k_travel_names[0]));
+    } else if (type == 453) {
+        /* Skeleton Merchant (hv-p156-4269). */
+        names = k_skeleton_merchant_names;
+        count = (int32_t)(sizeof(k_skeleton_merchant_names) / sizeof(k_skeleton_merchant_names[0]));
     } else if (type == 670) {
         names = k_slime_names_blue;
         count = (int32_t)(sizeof(k_slime_names_blue) / sizeof(k_slime_names_blue[0]));

@@ -754,6 +754,183 @@ int tr_npc_find_frame_style107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return rc;
 }
 
+static float slot_invalid(void)
+{
+    /* SlotId.Invalid.ToFloat(): bits 0x0000FFFF. SlotId.cs 5, 60. */
+    union {
+        uint32_t u;
+        float f;
+    } c;
+
+    c.u = 65535u;
+    return c.f;
+}
+
+static float nd(tr_tick_sim_t *sim, uint32_t site)
+{
+    return (float)tr_rng_next_double(&sim->main_rand, site);
+}
+
+/* spinningpoint.RotatedByRandom(pi) (Utils.cs 988): two NextDouble. */
+static void rot_random(tr_tick_sim_t *sim, float x, float y, float *ox, float *oy,
+                       uint32_t site)
+{
+    double a = tr_rng_next_double(&sim->main_rand, site) * 3.1415927410125732;
+    double b = tr_rng_next_double(&sim->main_rand, site) * 3.1415927410125732;
+    float c = (float)cos(a - b), sn = (float)sin(a - b);
+
+    *ox = 0.0f + (x * c - y * sn);
+    *oy = 0.0f + (x * sn + y * c);
+}
+
+/* Kobold / Kobold Glider blast visuals (NPC.cs 47586-47624 and
+ * 49743-49780): the NPC is already 192x192 and centred. */
+int tr_npc_dd2_kobold_blast_visuals(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    float w = (float)npc->width;
+    int32_t k;
+    int rc;
+
+#define DNEW(t, a, sc)                                                              \
+    do {                                                                            \
+        ds = 6000;                                                                  \
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,     \
+                             npc->height, (t), 0.0f, 0.0f, (a), 0, 0, 0, 0, (sc), &ds); \
+        if (rc != TR_TICK_OK)                                                       \
+            return rc;                                                              \
+    } while (0)
+    for (k = 0; k < 4; k++) {
+        int32_t ds;
+        float rx, ry, d;
+
+        DNEW(31, 100, 1.5f);
+        rot_random(sim, 0.0f, 1.0f, &rx, &ry, 47590u);
+        d = nd(sim, 47590u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + rx * d * w / 2.0f,
+                                  cy + ry * d * w / 2.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    for (k = 0; k < 20; k++) {
+        int32_t ds;
+        float rx, ry, d;
+
+        DNEW(6, 200, 3.7f);
+        rot_random(sim, 0.0f, 1.0f, &rx, &ry, 47595u);
+        d = nd(sim, 47595u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + rx * d * w / 2.0f,
+                                  cy + ry * d * w / 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        DNEW(6, 100, 1.5f);
+        rot_random(sim, 0.0f, 1.0f, &rx, &ry, 47599u);
+        d = nd(sim, 47599u);
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + rx * d * w / 4.0f,
+                                  cy + ry * d * w / 4.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    {
+        /* UnitX.RotatedByRandom(pi).RotatedBy(velocity.ToRotation()). */
+        double vr = (double)(float)atan2((double)npc->velocity.y, (double)npc->velocity.x);
+        float vc = (float)cos(vr), vs = (float)sin(vr);
+
+        for (k = 0; k < 18; k++) {
+            int32_t ds;
+            float rx, ry, qx, qy;
+            int first = k < 6;
+
+            if (first)
+                DNEW(6, 0, 2.7f);
+            else
+                DNEW(31, 0, 1.5f);
+            rot_random(sim, 1.0f, 0.0f, &rx, &ry, 47605u);
+            qx = 0.0f + (rx * vc - ry * vs);
+            qy = 0.0f + (rx * vs + ry * vc);
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + qx * w / 2.0f,
+                                      cy + qy * w / 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+#undef DNEW
+    for (k = 0; k < 5; k++) {
+        int32_t gs = 600, gt;
+        float gx, gy, rx, ry, d, vx, vy;
+
+        gx = npc->position.x
+            + (float)(npc->width * tr_rng_next_max(&sim->main_rand, 100, 47619u)) / 100.0f
+            - 10.0f;
+        gy = npc->position.y
+            + (float)(npc->height * tr_rng_next_max(&sim->main_rand, 100, 47619u)) / 100.0f
+            - 10.0f;
+        gt = tr_rng_next_range(&sim->main_rand, 61, 64, 47619u);
+        rc = tr_npc_gore_new_slot(sim, gx, gy, 0.0f, 0.0f, gt, 1.0f, &gs);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rot_random(sim, 0.0f, 1.0f, &rx, &ry, 47620u);
+        d = nd(sim, 47620u);
+        tr_npc_gore_set_vec2(sim, gs, "position", cx + rx * d * w / 2.0f,
+                             cy + ry * d * w / 2.0f);
+        tr_npc_gore_get_vec2(sim, gs, "velocity", &vx, &vy);
+        vx *= 0.3f;
+        vy *= 0.3f;
+        vx += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 47622u) * 0.05f;
+        vy += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 47623u) * 0.05f;
+        tr_npc_gore_set_vec2(sim, gs, "velocity", vx, vy);
+    }
+    return TR_TICK_OK;
+}
+
+/* Kobold 572/573 detonation (ai[1] == 2). NPC.cs 47580-47632. */
+static int kobold_blast(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    int rc;
+
+    npc->position.x = cx;
+    npc->position.y = cy;
+    npc->width = 192;
+    npc->height = 192;
+    npc->position.x = cx - (float)(npc->width / 2);
+    npc->position.y = cy - (float)(npc->height / 2);
+    npc->velocity.x = 0.0f;
+    npc->velocity.y = 0.0f;
+    if (expert_mode(sim))
+        return fail_line(sim, 47588);
+    npc->damage = tr_f32_to_i32(80.0f * 1.0f * npc->strength_multiplier);
+    npc->alpha = 255;
+    rc = tr_npc_dd2_kobold_blast_visuals(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->ai[0] += 1.0f;
+    if (npc->ai[0] >= 3.0f) {
+        npc->life = 0;
+        rc = tr_npc_combat_hit_effect(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int flag;
@@ -973,8 +1150,104 @@ int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 571:
         return fail_line(sim, 47537);
     case 572:
-    case 573:
-        return fail_line(sim, 47574);
+    case 573: {
+        /* Etherian Kobold. NPC.cs 47574-47705. Sounds are presentation;
+         * PlayTrackedSound yields SlotId.Invalid on the server. */
+        if (npc->local_ai[3] == 0.0f) {
+            npc->local_ai[0] = slot_invalid();
+            npc->local_ai[1] = slot_invalid();
+        }
+        flag21 = 1;
+        if (npc->ai[1] == 2.0f)
+            return kobold_blast(sim, npc);
+        if (npc->ai[0] > 0.0f && npc->ai[1] == 0.0f && npc->life > 0) {
+            npc->local_ai[0] = slot_invalid();
+            npc->local_ai[2] += 1.0f;
+            if (npc->local_ai[2] == 30.0f) {
+                npc->local_ai[0] = slot_invalid();
+                npc->local_ai[1] = slot_invalid();
+            }
+        }
+        if (npc->ai[0] > 0.0f && npc->ai[1] == 1.0f) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 2.0f;
+            npc->net_update = 1;
+            return TR_TICK_OK;
+        }
+        num23 = 0.88f;
+        if (npc->ai[0] == 1.0f)
+            npc->ai[1] = 1.0f;
+        if (npc->ai[0] == 0.0f && npc->ai[1] == 1.0f) {
+            npc->local_ai[0] = slot_invalid();
+            npc->local_ai[1] = slot_invalid();
+        }
+        if (npc->ai[1] > 0.0f && npc->ai[0] == 0.0f) {
+            float v3x = npc_center_x(npc) + (float)(npc->sprite_direction * 12);
+            float v3y = npc_center_y(npc) + 0.0f;
+
+            flag5 = 1;
+            num5 = 40;
+            num4 = 64.0f;
+            num24 = 0.3f;
+            num23 = 4.0f;
+            if (tr_rng_next_max(&sim->main_rand, 6, 47667u) == 0) {
+                int32_t ds = 6000;
+                float sx = (float)tr_rng_next_range(&sim->main_rand, -2, 3, 47668u);
+                float sy = (float)tr_rng_next_range(&sim->main_rand, -2, 3, 47668u);
+
+                rc = tr_npc_dust_new(sim, v3x, v3y, 1, 1, 213, sx, sy, 100, 255, 255, 255, 0,
+                                     1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(
+                        sim, ds, "fadeIn",
+                        tr_npc_dust_get_scale(sim, ds) + 1.0f
+                            + 0.01f * (float)tr_rng_next_range(&sim->main_rand, 0, 51, 47670u));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds,
+                                                  (float)(-npc->sprite_direction) * 1.2f, 0.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -3.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x, 0.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 12, 47677u) == 0) {
+                /* NewDustPerfect(v3, 6, velocity, 100); customData is a
+                 * presentation link to this NPC. */
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, v3x, v3y, 0, 0, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", v3x, v3y);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(
+                        sim, ds, "velocity", npc->velocity.x,
+                        npc->velocity.y
+                            - (1.0f + (float)tr_rng_next_double(&sim->main_rand, 47680u)));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
+            flag5 = 1;
+            num5 = 40;
+            num4 = 700.0f;
+        }
+        if (!(npc->local_ai[3] >= 60.0f))
+            num24 = 0.01f + npc->local_ai[3] / 60.0f * 0.05f;
+        break;
+    }
     case 576:
     case 577:
         return fail_line(sim, 47445);
