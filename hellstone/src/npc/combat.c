@@ -2981,6 +2981,76 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           npc->velocity.y, npc->type == 175 ? 228 : 72, 1.0f);
         return rc;
     }
+    if (npc->type == 519) {
+        /* Solar Fragment: dust along its trail. NPC.cs 67274-67288 (critters lane). */
+        int32_t j, k, n = tr_npc_sets_trail_cache_length(519);
+        int32_t slot = (int32_t)(npc - sim->npcs);
+        for (j = 0; j < n; j += 3) {
+            float ox, oy;
+            if (tr_npc_old_pos_at(sim, slot, j, &ox, &oy) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NPC.oldPos[%d] NPC.cs 67276",
+                                        (int)j);
+            for (k = 0; k < 5; k++) {
+                static const int32_t pick[3] = { 6, 259, 158 };
+                int32_t dt = pick[tr_rng_next_max(&sim->main_rand, 3, 67278u)];
+                int32_t ds = TR_DUST_DUMMY;
+                tr_tick_vec2_t p;
+                int rc;
+                p.x = (float)(int32_t)ox;
+                p.y = (float)(int32_t)oy;
+                rc = dust_new(sim, p, npc->width, npc->height, dt, 2.5f * (float)hit_direction,
+                              -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_i32(sim, ds, "alpha", 200);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 2.4f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                (float)tr_rng_next_double(&sim->main_rand, 67284u));
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 522) {
+        /* Ancient Light: a ring of light dust. NPC.cs 67290-67304 (critters lane). */
+        double a = tr_rng_next_double(&sim->main_rand, 67291u) * 3.1415927410125732;
+        double b = tr_rng_next_double(&sim->main_rand, 67291u) * 3.1415927410125732;
+        float c = (float)cos(a - b), sn = (float)sin(a - b);
+        float spx = 0.0f + (0.0f * c - -3.0f * sn), spy = 0.0f + (0.0f * sn + -3.0f * c);
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        float num130;
+        for (num130 = 0.0f; num130 < 24.0f; num130 += 1.0f) {
+            int32_t ds = TR_DUST_DUMMY;
+            tr_tick_vec2_t p;
+            float r = 3.1415927f * 2.0f * num130 / 24.0f, c2 = (float)cos((double)r),
+                  s2 = (float)sin((double)r), rx, ry, m;
+            int rc;
+            p.x = cx;
+            p.y = cy;
+            rc = dust_new(sim, p, 0, 0, 66, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rx = 0.0f + (spx * c2 - spy * s2);
+            ry = 0.0f + (spx * s2 + spy * c2);
+            m = 0.8f + (float)tr_rng_next_double(&sim->main_rand, 67298u) * 0.4f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", rx * 1.05f * m * 2.0f, ry * 1.0f * m * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, ds, "color", 135, 206, 235, 255);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_plus(sim, ds,
+                                            0.5f + (float)tr_rng_next_double(&sim->main_rand, 67302u));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 122) {
         /* Gastropod. NPC.cs 69372-69387 (critters lane). */
         int k, rc;

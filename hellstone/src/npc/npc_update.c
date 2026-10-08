@@ -1949,6 +1949,28 @@ static tr_ck_value_t *npc_ck_slot(tr_tick_sim_t *sim, int32_t slot)
     return &npcs->u.seq.items[slot];
 }
 
+int tr_npc_old_pos_at(tr_tick_sim_t *sim, int32_t slot, int32_t j, float *x, float *y)
+{
+    /* NPC.oldPos[j]; the tail past the bind cap of 10 lives in the
+     * checkpoint tree (critters lane). -1 past oldPos.Length. */
+    tr_ck_value_t *obj, *arr;
+    if (slot < 0 || slot >= TR_TICK_SIM_NPC_CAP || j < 0)
+        return -1;
+    if (j < 10) {
+        *x = sim->npcs[slot].old_pos[j].x;
+        *y = sim->npcs[slot].old_pos[j].y;
+        return 0;
+    }
+    obj = npc_ck_slot(sim, slot);
+    arr = obj ? ck_obj_field(obj, "oldPos") : NULL;
+    if (!arr || (arr->kind != TR_CK_KIND_ARRAY && arr->kind != TR_CK_KIND_LIST)
+        || !arr->u.seq.items || j >= arr->n || arr->u.seq.items[j].kind != TR_CK_KIND_VEC2)
+        return -1;
+    *x = arr->u.seq.items[j].u.vec2.x;
+    *y = arr->u.seq.items[j].u.vec2.y;
+    return 0;
+}
+
 void tr_npc_trail_reset_ck(tr_tick_sim_t *sim, int32_t slot)
 {
     tr_ck_value_t *obj = npc_ck_slot(sim, slot);

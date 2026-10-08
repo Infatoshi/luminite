@@ -448,9 +448,29 @@ static int spawn_solar(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     pcx = entity_center_x(pl->position.x, pl->width);
     pcy = entity_center_y(pl->position.y, pl->height);
     dist = vec2_distance(cx, cy, pcx, pcy);
-    if (dist < 1080.0f && pl->position.y - npc->position.y < 700.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewNPC 519 Solar Fragment NPC.cs 30571");
+    if (dist < 1080.0f && pl->position.y - npc->position.y < 700.0f) {
+        /* Solar Fragment. NPC.cs 30566-30574 (critters lane). */
+        float topx = entity_center_x(npc->position.x, npc->width), topy = npc->position.y;
+        float r1 = (float)tr_rng_next_double(&sim->main_rand, 30567u);
+        float r2 = (float)tr_rng_next_double(&sim->main_rand, 30567u);
+        float v5x = topx + (float)(-npc->width) * 0.33f + (float)npc->width * 0.66f * (1.0f * r1 + 0.0f);
+        float v5y = topy + -20.0f + 20.0f * (1.0f * r2 + 0.0f);
+        float rx, ry, m;
+        int32_t slot = -1;
+        int rc;
+        rot_by_random(sim, 0.0f, 1.0f, 0.7853981852531433, 30568u, &rx, &ry);
+        m = 7.0f + next_float(sim, 30568u) * 5.0f;
+        rc = tr_npc_new(sim, (int32_t)v5x, (int32_t)v5y, 519, npc->who_am_i, 0.0f, 0.0f, 0.0f,
+                        0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < 200) {
+            sim->npcs[slot].velocity.x = -rx * m;
+            sim->npcs[slot].velocity.y = -ry * m;
+            sim->npcs[slot].net_update = 1;
+        }
+        npc->ai[1] = 60.0f;
+    }
     return TR_TICK_OK;
 }
 

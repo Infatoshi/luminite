@@ -422,6 +422,8 @@ int tr_npc_style125_supported_type(int32_t type);
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target);
 
+/* NPC.oldPos[j] including the unbound tail; -1 past oldPos.Length. */
+int tr_npc_old_pos_at(tr_tick_sim_t *sim, int32_t slot, int32_t j, float *x, float *y);
 int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
                float ai0, float ai1, float ai2, float ai3, int32_t target,
                int32_t *out_slot);
