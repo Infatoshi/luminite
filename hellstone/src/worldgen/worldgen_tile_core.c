@@ -5541,7 +5541,7 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
 }
 
 /* Check4x2 bed (79) / bathtub (90) / picnic table (487) drops,
- * WorldGen.cs 32757-32847. Check3x4 101/102/463/617, 35369-35383. */
+ * WorldGen.cs 32626-32847. Check3x4 101/102/463/617, 35369-35383. */
 static int32_t check_4x2_item(int32_t type, int32_t num3)
 {
     static const int16_t k_bed[] = {
@@ -5739,7 +5739,7 @@ static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 32734-32853 Check4x2 destroy and drops. */
+    /* WorldGen.cs 32613-32853 Check4x2 destroy and drops. */
     sim->destroy_object = true;
     for (k = num; k < num + 4; k++) {
         for (l = num2; l < num2 + 3; l++) {
