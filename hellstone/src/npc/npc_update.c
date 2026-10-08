@@ -1207,6 +1207,37 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 379:
+    case 380:
+        /* Cultist Archers. NPC.cs 54389-54424 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * ((int32_t)npc->ai[2] - 1 + 2);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 7)
+                    npc->frame.y = num * 7;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 7;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 411:
         /* VanillaFindFrame Stardust Soldier. NPC.cs 53686-53718: the last
          * frame while aiming (ai[1] in [120, 240)), else walk frames 2..n-2. */
