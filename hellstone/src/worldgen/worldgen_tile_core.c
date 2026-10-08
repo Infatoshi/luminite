@@ -6560,6 +6560,33 @@ static int check_3x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
             }
         }
     }
+    if (!sim->gen) {
+        /* WorldGen.cs 38162-38243 drops. 231 (larva) spawns the Queen Bee. */
+        static const int16_t k_drop[][2] = {
+            {106, 363}, {243, 1430}, {212, 951}, {219, 997}, {642, 5296},
+            {220, 998}, {228, 1120}, {247, 1551}, {283, 2172}, {307, 2203},
+            {308, 2204}, {406, 3365}, {452, 3742}, {354, 2999}, {355, 3000},
+            {499, 4142}, {412, 3549}, {455, 3747}, {491, 4076}
+        };
+        int32_t item = 0;
+        size_t n;
+        if (type == 231) {
+            sim->destroy_object = false;
+            return TR_WG_ERR_UNIMPLEMENTED; /* larva gore + SpawnOnPlayer 222, 38214 */
+        }
+        if (type >= 300 && type <= 306)
+            item = 2192 + type - 300;
+        for (n = 0; n < sizeof(k_drop) / sizeof(k_drop[0]); n++)
+            if (k_drop[n][0] == type)
+                item = k_drop[n][1];
+        if (item > 0) {
+            rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (rc < 0) {
+                sim->destroy_object = false;
+                return rc;
+            }
+        }
+    }
     sim->destroy_object = false;
     for (k = num - 1; k < num + 4; k++) {
         for (l = num2 - 1; l < num2 + 4; l++) {
