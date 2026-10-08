@@ -349,9 +349,16 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     if (p->who_am_i == sim->world.my_player) {
         /* PurgeDD2EnergyCrystals / TryPortalJumping / doorHelper skipped
          * when those systems are inactive. Player.cs:20489. */
-        if (sim->world.dd2_event_ongoing) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:20490");
+        if (!sim->world.dd2_event_ongoing) {
+            /* PurgeDD2EnergyCrystals runs only while DD2 is NOT ongoing
+             * (Player.cs:20489-20490, 25343): a no-op unless an Etherian
+             * Mana (3822) is held. */
+            int32_t k;
+
+            for (k = 0; k < 59; k++)
+                if (p->inventory[k].type == 3822 && p->inventory[k].stack > 0)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:25343");
         }
         /* doorHelper.Update Player.cs:20494, in-world ticks only (the
          * isolated step fixtures carry no door state). */

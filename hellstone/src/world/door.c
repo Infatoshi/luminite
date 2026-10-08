@@ -828,6 +828,9 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = tr_player_altar_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
             return rc;
+        rc = tr_player_dd2_stand_tile_use(sim, p, my_x, my_y, &flag2);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
 
     if (flag2)

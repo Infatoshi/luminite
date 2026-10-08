@@ -506,7 +506,7 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed *= 1.1f;
         p->sunflower = 1;
         return TR_TICK_OK;
-    case 86: case 87: case 89: case 147: case 157: case 350:
+    case 86: case 87: case 89: case 147: case 157: case 199: case 350:
         /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner:
          * no UpdateBuffs arm (Player.cs:8140-9620); their effects read
          * SceneMetrics directly (regen, spawn zones, banner modifiers). */

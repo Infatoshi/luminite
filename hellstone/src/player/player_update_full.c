@@ -13,6 +13,7 @@
  * dedServ. Unported arms fail closed with the C# line.
  */
 
+#include "terraria/npc/npc_ai.h"
 #include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/npc/combat.h"
@@ -4074,8 +4075,22 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         if (p->velocity.y == 0.0f && fabsf(p->velocity.x) > 3.0f)
             p->velocity.x /= 2.0f;
     }
-    if (sim->world.dd2_event_ongoing)
-        return fail_line(sim, "DD2Event.FindArenaHitbox Player.cs:21660");
+    if (sim->world.dd2_event_ongoing) {
+        /* Player.cs 21665-21671. */
+        tr_tick_rect_t r;
+        int32_t px, py;
+
+        tr_dd2_find_arena_hitbox(sim);
+        r = sim->world.dd2_event_arena_hitbox;
+        px = tr_f32_to_i32(p->position.x + (float)(p->width / 2));
+        py = tr_f32_to_i32(p->position.y + (float)(p->height / 2));
+        if (r.x <= px && px < r.x + r.w && r.y <= py && py < r.y + r.h) {
+            p->no_building = 1;
+            rc = tr_player_add_buff(sim, p, 199, 3, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if ((double)p->pick_speed < 0.3)
         p->pick_speed = 0.3f;
     rc = tr_tick_player_update_life_regen(sim, i);

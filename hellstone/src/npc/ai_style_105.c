@@ -5,6 +5,8 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/item/item.h"
+#include "terraria/player/player.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -274,6 +276,26 @@ int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win)
     return TR_TICK_OK;
 }
 
+/* GetEnemiesForWave's side effect on DD2Event.LaneSpawnRate (the enemy
+ * list itself only feeds the broadcast text). DD2Event.cs 413-423, 779-822,
+ * 945-1018, 1235-1313. */
+static void dd2_set_lane_spawn_rate(tr_tick_sim_t *sim, int32_t wave)
+{
+    static const int32_t k1[6] = { 60, 90, 60, 55, 50, 40 };
+    static const int32_t k2[8] = { 60, 90, 70, 55, 55, 50, 45, 42 };
+    static const int32_t k3[8] = { 60, 85, 75, 60, 60, 55, 60, 90 };
+    int32_t d = sim->world.dd2_event_ongoing_difficulty;
+    int32_t r = 60;
+
+    if (d == 3)
+        r = (wave >= 1 && wave <= 7) ? k3[wave] : 60;
+    else if (d == 2)
+        r = (wave >= 1 && wave <= 7) ? k2[wave] : 60;
+    else
+        r = (wave >= 1 && wave <= 5) ? k1[wave] : 60;
+    sim->world.dd2_event_lane_spawn_rate = r;
+}
+
 /* DD2Event.UpdateTime spawn-timer tail, DD2Event.cs 159-181: the countdown
  * reaching zero reports progress (broadcast text is presentation). */
 int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim)
@@ -287,10 +309,12 @@ int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim)
     rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 0, NULL);
     if (rc != TR_TICK_OK)
         return rc;
-    if (!sim->world.dd2_event_lost_this_run && wave == 7
-        && sim->world.dd2_event_ongoing_difficulty == 3)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DD2Event.SummonBetsy DD2Event.cs 166");
+    if (!sim->world.dd2_event_lost_this_run) {
+        dd2_set_lane_spawn_rate(sim, wave);
+        if (wave == 7 && sim->world.dd2_event_ongoing_difficulty == 3)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DD2Event.SummonBetsy DD2Event.cs 166");
+    }
     if (sim->world.net_mode != 1)
         report_invasion_progress(sim, current, required, 3, wave);
     return TR_TICK_OK;
@@ -799,28 +823,190 @@ static void send_walker(const tr_tick_sim_t *sim, int32_t start_x, int32_t start
 }
 
 /* StrayMethods.CheckArenaScore. StrayMethods.cs 74-93. flag/debug is false. */
-static void check_arena_score(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
-                              int32_t *left_x, int32_t *left_y,
-                              int32_t *right_x, int32_t *right_y)
+static void check_arena_score_at(const tr_tick_sim_t *sim, float cx, float cy,
+                                 int32_t *left_x, int32_t *left_y,
+                                 int32_t *right_x, int32_t *right_y)
 {
-    int32_t point_x;
-    int32_t point_y;
+    int32_t point_x = to_tile(cx);
+    int32_t point_y = to_tile(cy);
     int32_t unused_top;
     int32_t bottom_y;
-    float bottom_cx;
-    float bottom_cy;
 
-    /* Entity.Bottom. Entity.cs 129-131. */
-    bottom_cx = npc->position.x + (float)(npc->width / 2);
-    bottom_cy = npc->position.y + (float)npc->height;
-    point_x = to_tile(bottom_cx);
-    point_y = to_tile(bottom_cy);
     expand_vertically(sim, point_x, point_y, &unused_top, &bottom_y, 0, 4);
     point_y = bottom_y;
     send_walker(sim, point_x, point_y, 10, -1, 120, left_x, left_y);
     send_walker(sim, point_x, point_y, 10, 1, 120, right_x, right_y);
     *left_x += 1;
     *right_x -= 1;
+}
+
+static void check_arena_score(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                              int32_t *left_x, int32_t *left_y,
+                              int32_t *right_x, int32_t *right_y)
+{
+    /* Entity.Bottom. Entity.cs 129-131. */
+    check_arena_score_at(sim, npc->position.x + (float)(npc->width / 2),
+                         npc->position.y + (float)npc->height, left_x, left_y, right_x,
+                         right_y);
+}
+
+/* DD2Event.StartInvasion DD2Event.cs 185-218. Text and net sends are
+ * presentation. */
+static int dd2_start_invasion(tr_tick_sim_t *sim)
+{
+    int32_t i;
+
+    if (sim->world.net_mode == 1)
+        return TR_TICK_OK;
+    sim->world.dd2_event_crystals_dropping_to_drop = 0;
+    sim->world.dd2_event_crystals_dropping_already_dropped = 0;
+    sim->world.dd2_event_crystals_dropping_last_wave = 0;
+    sim->world.dd2_event_time_left_until_spawning_begins = 0;
+    sim->world.dd2_event_ongoing = 1;
+    /* FindProperDifficulty DD2Event.cs 268-276, ReadyForTier2/3 71-87. */
+    sim->world.dd2_event_ongoing_difficulty = 1;
+    if (sim->world.hard_mode && sim->world.npc_downed_mech_boss_any)
+        sim->world.dd2_event_ongoing_difficulty = 2;
+    if (sim->world.hard_mode && sim->world.npc_downed_golem_boss)
+        sim->world.dd2_event_ongoing_difficulty = 3;
+    tr_dd2_clear_dead_goblin_spots(sim);
+    sim->world.dd2_event_downed_dark_mage_t1 = 0;
+    sim->world.dd2_event_downed_ogre_t2 = 0;
+    sim->world.dd2_event_spawned_betsy_t3 = 0;
+    sim->world.dd2_event_lost_this_run = 0;
+    sim->world.dd2_event_won_this_run = 0;
+    sim->world.npc_total_invasion_points = 0.0f;
+    sim->world.npc_wave_kills = 0.0f;
+    sim->world.npc_wave_number = 1;
+    /* ClearAllTowersInGame. */
+    for (i = 0; i < sim->projectile_count && i < 1000; i++) {
+        tr_tick_projectile_t *pr = &sim->projectiles[i];
+
+        if (pr->active && pr->type >= 0 && pr->type < TR_PROJ_SETS_COUNT
+            && tr_proj_sets_is_add2_turret(pr->type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented ClearAllTowersInGame Kill DD2Event.cs 511");
+    }
+    report_invasion_progress(sim, 0, 1, 3, 1);
+    sim->world.dd2_event_time_left_until_spawning_begins = 300;
+    return dd2_wipe_entities(sim);
+}
+
+/* Player.TileInteractionsUse type 466 (Eternia Crystal Stand), Player.cs
+ * 26190-26223, with DD2Event.SummonCrystalDirect DD2Event.cs 460-475 and
+ * DropStarterCrystals 759-770. Called from world/door.c. */
+int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                                 int32_t my_y, int *flag2)
+{
+    const tr_world_t *w = &sim->ck->world;
+    size_t id;
+    int32_t num22 = my_y, fy, i;
+    int ok, rc;
+
+    if (!tile_in(w, my_x, my_y))
+        return TR_TICK_OK;
+    id = tr_tile_id(w, my_x, my_y);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) == 0 || w->tile_type[id] != 466)
+        return TR_TICK_OK;
+    *flag2 = 1;
+    p->quick_grapple_cooldown = 3; /* GamepadEnableGrappleCooldown. */
+    fy = (int32_t)w->state[id].frame_y;
+    if (fy == 0)
+        num22 += 3;
+    if (fy == 18)
+        num22 += 2;
+    if (fy == 36)
+        num22++;
+    if (sim->world.dd2_event_ongoing)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DD2Event.RequestToSkipWaitTime DD2Event.cs 1553");
+    ok = !any_npc_type(sim, 548) && !sim->world.pumpkin_moon && !sim->world.snow_moon;
+    if (ok) {
+        ok = 0;
+        for (i = 0; i < 58; i++)
+            if (p->inventory[i].type == 3828 && p->inventory[i].stack > 0)
+                ok = 1;
+    }
+    if (ok) {
+        /* WouldFailSpawningHere DD2Event.cs 477-486. FailureMessage is text. */
+        int32_t lx, ly, rx, ry;
+
+        check_arena_score_at(sim, (float)(my_x * 16 + 8), (float)(num22 * 16 + 8), &lx, &ly,
+                             &rx, &ry);
+        if (rx - my_x < 60 || my_x - lx < 60)
+            ok = 0;
+    }
+    if (ok) {
+        /* ConsumeItem(3828, reverseOrder: true) Player.cs 7400-7421. */
+        ok = 0;
+        for (i = 57; i != -1; i--) {
+            tr_tick_item_t *it = &p->inventory[i];
+
+            if (it->stack > 0 && it->type == 3828) {
+                it->stack--;
+                if (it->stack <= 0) {
+                    /* Item.SetDefaults() on the slot (Item.cs 48324): the
+                     * Entity size is untouched, the reservation is
+                     * Main.myPlayer at netMode 0. */
+                    int32_t wd = it->width, ht = it->height;
+
+                    rc = tr_item_set_defaults_in_place(it, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    it->width = wd;
+                    it->height = ht;
+                    it->player_index_the_item_is_reserved_for =
+                        (sim->world.net_mode == 1 || sim->world.net_mode == 2)
+                            ? 255 : sim->world.my_player;
+                }
+                ok = 1;
+                break;
+            }
+        }
+    }
+    if (!ok)
+        return TR_TICK_OK;
+    if (sim->world.net_mode == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented SummonCrystal client DD2Event.cs 455");
+    if (any_npc_type(sim, 548) || !tile_in(w, my_x, num22))
+        return TR_TICK_OK;
+    id = tr_tile_id(w, my_x, num22);
+    if ((w->state[id].bits & TR_STATE_ACTIVE) == 0 || w->tile_type[id] != 466)
+        return TR_TICK_OK;
+    {
+        int32_t px = my_x * 16 - (int32_t)w->state[id].frame_x / 18 * 16 + 40;
+        int32_t py = num22 * 16 - (int32_t)w->state[id].frame_y / 18 * 16 + 64;
+        int32_t slot = 200, n;
+
+        rc = dd2_start_invasion(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_new(sim, px, py, 548, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* DropStarterCrystals: first active crystal, five stacks of 2. */
+        n = sim->npc_count;
+        if (n > 200)
+            n = 200;
+        for (i = 0; i < n; i++) {
+            tr_tick_npc_t *c = &sim->npcs[i];
+
+            if (c->active && c->type == 548) {
+                int32_t k, it = -1;
+
+                for (k = 0; k < 5; k++) {
+                    rc = tr_item_new_item(sim, tr_f32_to_i32(c->position.x),
+                                          tr_f32_to_i32(c->position.y), c->width, c->height,
+                                          3822, 2, 0, &it);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                break;
+            }
+        }
+    }
+    return TR_TICK_OK;
 }
 
 /* DD2Event.FindArenaHitbox. DD2Event.cs 606-643. */
