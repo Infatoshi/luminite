@@ -1722,8 +1722,51 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
     (void)tr_rng_next_double(&sim->main_rand, 1067u);
 
     if (zone_bit(p->zone2, 3) || zone_bit(p->zone2, 2) || zone_bit(p->zone2, 4)
-        || zone_bit(p->zone2, 1))
-        return UNIMP(sim, 62202, "celestial tower spawn table");
+        || zone_bit(p->zone2, 1)) {
+        /* Celestial tower tables. NPC.cs 62202-62262 (critters lane). Nebula
+         * zone2[3], Vortex zone2[2], Stardust zone2[4], Solar zone2[1]. */
+        int32_t t = 0;
+        if (zone_bit(p->zone2, 3)) {
+            static const int32_t neb[11] = { 424, 424, 424, 423, 423, 423, 421, 421, 421, 420, 420 };
+            for (;;) {
+                t = neb[tr_rng_next_max(&sim->main_rand, 11, 62205u)];
+                if ((t == 424 || t == 423 || t == 420) && count_npcs(sim, t) >= 3)
+                    continue;
+                break;
+            }
+        } else if (zone_bit(p->zone2, 2)) {
+            static const int32_t vor[9] = { 429, 429, 429, 429, 427, 427, 425, 425, 426 };
+            for (;;) {
+                t = vor[tr_rng_next_max(&sim->main_rand, 9, 62222u)];
+                if ((t == 425 || t == 426) && count_npcs(sim, t) >= 3)
+                    continue;
+                if (t == 429 && count_npcs(sim, t) >= 4)
+                    continue;
+                break;
+            }
+        } else if (zone_bit(p->zone2, 4)) {
+            static const int32_t sta[8] = { 411, 411, 411, 409, 409, 407, 402, 405 };
+            t = sta[tr_rng_next_max(&sim->main_rand, 8, 62239u)];
+        } else {
+            static const int32_t sol[7] = { 518, 419, 418, 412, 417, 416, 415 };
+            static const int32_t sol2[4] = { 415, 416, 419, 417 };
+            for (;;) {
+                t = sol[tr_rng_next_max(&sim->main_rand, 7, 62248u)];
+                if (t == 418 && tr_rng_next_max(&sim->main_rand, 2, 62250u) == 0)
+                    t = sol2[tr_rng_next_max(&sim->main_rand, 4, 62251u)];
+                if (t == 518 && count_npcs(sim, t) >= 2)
+                    continue;
+                if (t == 412 && count_npcs(sim, t) >= 1)
+                    continue;
+                break;
+            }
+        }
+        rc = spawn_new(sim, num, num2, t, 1, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
     if (flag3) {
         /* Sky table NPC.cs 62264-62290. NewNPC's result is not stored here,
          * so newNPC stays 200. */
