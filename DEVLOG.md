@@ -3934,3 +3934,30 @@ point at them, the tape confs with `abort_pins = all`. The originals stay.
 Sweep on lane harness2: 2,673 of 2,673 pass (tick_accept 2,662,
 tick_tape 11). make test passes.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 night: arena slim light map and pixel observation, antlion sand ball
+
+The slim tick can now carry Terraria's light map. A build with
+`-DTG_LIGHT_OBS` lifts light.c (scan, blur, present, per-frame lights),
+SetBackColor, the colour animation and Item.UpdateItem_VisualEffects, keeps
+`sim->light` as the last member of tg_sim_t (59,472 bytes per env becomes
+614,464), and computes a 64x36x3 observation around the player
+(`arena_obs_px.h`: luminance, tile id times light, wall times light). The
+training build keeps none of it. `out/arena/parity_light` (qbl.sh) compares
+the light map and the observation against the real tick every tick: 96 of 96
+episodes clean, 342,676 ticks (hunt fence+battle, mix, random battle, 32
+each). gpu_parity_light: 2,048 of 2,048 envs identical over 4,000 ticks,
+observations identical.
+
+GPU cost on gpu0 (bench_env_light, battle blob): 0.069M, 0.111M, 0.105M
+env steps/s at 8k, 32k, 65k envs (40 GB state at 65k), against 1.884M and
+1.817M at 32k and 65k for the normal build of the same commit (17x). With the observation kernels skipped it is still
+0.112M at 32k, so the cost is the per-tick light scan and blur running on
+one thread per env, not the observation itself.
+
+The 12 antlion stops are all site 16648: the sand ball (projectile 31,
+ai[0] 2) places a sand tile when it dies, a world edit the shared read-only
+GPU world cannot hold. The antlion hit path (10387) is ported. Full sweep
+c11: 1,524 of 1,536 episodes clean, 5,438,629 ticks, no divergence.
+<!-- /ai -->
