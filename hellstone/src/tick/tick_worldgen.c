@@ -836,34 +836,6 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
     return map_rc(sim, rc, 46207, "KillTile", x, y);
 }
 
-static int dust_on_screen(tr_tick_sim_t *sim, int32_t x, int32_t y, int *hit)
-{
-    int32_t pad;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t px;
-    int32_t py;
-
-    /* Dust.NewDust Dust.cs 144-165. Screen cull before any RNG. */
-    *hit = 0;
-    if (sim->world.game_menu || sim->world.game_paused
-        || sim->world.world_gen_gen || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    pad = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x) - pad;
-    ry = tr_f32_to_i32(sim->world.screen_position.y) - pad;
-    rw = sim->world.screen_width + pad * 2;
-    rh = sim->world.screen_height + pad * 2;
-    px = x * 16;
-    py = y * 16;
-    if (px + 10 <= rx || py + 10 <= ry || px >= rx + rw || py >= ry + rh)
-        return TR_TICK_OK;
-    *hit = 1;
-    return TR_TICK_OK;
-}
-
 /* WorldGen.TreeTypes for GetTreeType. WorldGen.cs 45791-45829. */
 enum {
     TT_NONE, TT_FOREST, TT_CORRUPT, TT_MUSHROOM, TT_CRIMSON, TT_JUNGLE,
@@ -2654,24 +2626,177 @@ static int wall_drop_item(int32_t wall)
 
 #define TR_KILL_WALL_COLOR_MASK UINT32_C(0x00001f00)
 
-/* KillWall_MakeWallDust for walls 1 and 2: dust 1 (WorldGen.cs 44653) and
- * 0 (wall 2 keeps num 0), no genRand. Dust.NewDust culls off screen before
- * its Main.rand draws, but on screen under the client frame it draws them,
- * so the n calls go through tr_npc_dust_new. */
-static int wall12_dust(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t wall, int32_t n)
+/* KillWall_MakeWallDust dust type, WorldGen.cs 44390-45015. Some walls
+ * roll genRand for the type; that happens on and off screen. */
+static int32_t wall_dust_type(tr_tick_sim_t *sim, int32_t wall)
+{
+    static const int16_t k_switch[][2] = {
+        {316, 36}, {317, 36},
+        {7, 275}, {17, 275}, {94, 275}, {95, 275}, {100, 275}, {101, 275}, {331, 275},
+        {8, 276}, {18, 276}, {98, 276}, {99, 276}, {104, 276}, {105, 276}, {332, 276},
+        {9, 277}, {19, 277}, {96, 277}, {97, 277}, {102, 277}, {103, 277}, {333, 277},
+        {232, 82}, {231, 8}, {233, 18}, {237, 6}, {238, 61}, {239, 242}, {240, 135},
+        {15, 38}, {247, 38}, {22, 51}, {28, 51}, {248, 51}, {40, 51}, {249, 51},
+        {48, 1}, {49, 1}, {50, 1}, {51, 1}, {52, 1}, {53, 1}, {54, 1}, {55, 1},
+        {56, 1}, {57, 1}, {58, 1}, {185, 1}, {250, 1}, {251, 1}, {252, 1},
+        {253, 1}, {254, 1}, {255, 1}, {256, 1}, {257, 1}, {258, 1}, {259, 1},
+        {260, 1}, {274, 1}, {314, 1},
+        {70, 47}, {265, 47}, {71, 80}, {266, 80}, {79, 37}, {267, 37},
+        {81, 123}, {268, 123},
+        {188, 37}, {189, 37}, {190, 37}, {191, 37}, {276, 37}, {277, 37}, {278, 37}, {279, 37},
+        {192, 117}, {193, 117}, {194, 117}, {195, 117}, {280, 117}, {281, 117}, {282, 117}, {283, 117},
+        {201, 17}, {289, 17}, {206, 1}, {294, 1},
+        {212, 1}, {213, 1}, {214, 1}, {215, 1}, {300, 1}, {301, 1}, {302, 1}, {303, 1},
+        {217, 37}, {305, 37}, {218, 155}, {306, 155}, {219, 17}, {307, 17},
+        {220, 37}, {308, 37}, {221, 155}, {309, 155}, {222, 37}, {310, 37},
+        {312, -1}, {313, -1}, {315, -1}
+    };
+    /* Later single-wall assignments, WorldGen.cs 44622-45000, in order. */
+    static const int16_t k_after[][2] = {
+        {148, -1}, {1, 1}, {5, 1}, {6, 1}, {107, 1}, {35, 37}, {4, 7}, {106, 7},
+        {12, 9}, {336, 9}, {10, 10}, {334, 10}, {11, 11}, {335, 11}, {21, 13},
+        {34, 32}, {225, 1}, {145, 8}, {23, 38}, {24, 36}, {25, 48}, {339, 48},
+        {179, 236}, {178, 236}, {183, 236}, {181, 240}, {180, 240}, {184, 240},
+        {113, 189}, {114, 190}, {115, 191}, {177, 25}, {13, 25}, {338, 25}
+    };
+    static const int16_t k_after2[][2] = {
+        {319, 171}, {321, 308}, {322, 308}, {318, 226}, {142, 210}, {143, 210},
+        {224, 265}, {323, 314}, {324, 315}, {325, 316}, {326, 317}, {327, 318},
+        {328, 319}, {329, 320}, {330, 321}, {320, 0}, {341, 258}, {342, 301},
+        {343, 299}, {344, 300}, {345, 305}, {173, 128}, {174, 117}, {175, 42},
+        {176, 226}
+    };
+    static const int16_t k_after3[][2] = {
+        {26, 49}, {30, 49}, {340, 49}, {29, 50}, {32, 50}, {31, 51}, {14, 109},
+        {20, 109}, {337, 109}, {241, 286}
+    };
+    static const int16_t k_after4[][2] = {
+        {33, 14}, {41, 77}, {42, 78}, {43, 78}, {36, 26}, {37, 32}, {38, 2},
+        {39, 1}, {45, 81}, {46, 83}, {47, 84}, {85, 126}, {63, 3}, {65, 3},
+        {66, 3}, {68, 3}, {64, 40}, {67, 40}, {84, 80}, {60, 3}, {167, 81},
+        {147, 51}, {146, 9}, {109, 144}, {110, 145}, {111, 146}, {86, 147},
+        {108, 147}, {87, 148}, {136, 13}, {137, 13}, {168, 13}, {169, 13},
+        {172, 13}, {226, 13}, {227, 13}, {242, 13}, {243, 13}, {72, 40},
+        {73, 16}, {74, 26}, {80, 26}
+    };
+    static const int16_t k_after5[][2] = {
+        {75, 26}, {76, 4}, {77, 5}, {81, 5}, {78, 7}, {244, 7}, {82, 36}
+    };
+    static const int16_t k_after6[][2] = {
+        {138, 77}, {139, 78}, {140, 79}, {141, 126}, {149, 214}, {150, 214},
+        {151, 215}, {152, 215}, {245, 195}
+    };
+    int32_t num = 0;
+    size_t n;
+    tr_rng_stream_t *g = &sim->gen_rand;
+
+    for (n = 0; n < sizeof(k_switch) / sizeof(k_switch[0]); n++)
+        if (k_switch[n][0] == wall)
+            num = k_switch[n][1];
+    switch (wall) {
+    case 3: case 246:
+        num = tr_rng_next_max(g, 2, 44438u) != 0 ? 1 : 14;
+        break;
+    case 69: case 264:
+        num = tr_rng_next_max(g, 2, 44475u) != 0 ? 17 : 14;
+        break;
+    case 83: case 234: case 269:
+        num = tr_rng_next_max(g, 2, 44494u) == 0 ? 1 : 117;
+        break;
+    case 200: case 202: case 288: case 290:
+        num = tr_rng_next_max(g, 2, 44528u) != 0 ? 70 : 69;
+        break;
+    case 203: case 291:
+        num = tr_rng_next_max(g, 2, 44535u) != 0 ? 68 : 69;
+        break;
+    case 208: case 209: case 210: case 211: case 296: case 297: case 298: case 299:
+        num = tr_rng_next_max(g, 2, 44554u) != 0 ? 125 : 155;
+        break;
+    default:
+        break;
+    }
+    for (n = 0; n < sizeof(k_after) / sizeof(k_after[0]); n++)
+        if (k_after[n][0] == wall)
+            num = k_after[n][1];
+    if (wall == 186)
+        num = tr_rng_next_range(g, 68, 71, 44690u);
+    for (n = 0; n < sizeof(k_after2) / sizeof(k_after2[0]); n++)
+        if (k_after2[n][0] == wall)
+            num = k_after2[n][1];
+    if (wall == 182)
+        num = tr_rng_next_max(g, 2, 44766u) != 0 ? 23 : 6;
+    if (wall >= 153 && wall <= 166) {
+        switch (wall) {
+        case 154: case 158: num = 86; break;
+        case 163: case 166: num = 87; break;
+        case 162: case 165: num = 88; break;
+        case 156: case 160: num = 89; break;
+        case 161: case 164: num = 90; break;
+        case 155: case 159: num = 91; break;
+        case 153: case 157: num = 138; break;
+        default: break;
+        }
+    }
+    for (n = 0; n < sizeof(k_after3) / sizeof(k_after3[0]); n++)
+        if (k_after3[n][0] == wall)
+            num = k_after3[n][1];
+    if (wall >= 88 && wall <= 93) {
+        num = 86 + wall - 88;
+        if (wall == 93)
+            num = tr_rng_next_range(g, 88, 94, 44825u);
+    }
+    for (n = 0; n < sizeof(k_after4) / sizeof(k_after4[0]); n++)
+        if (k_after4[n][0] == wall)
+            num = k_after4[n][1];
+    if (wall == 144)
+        num = tr_rng_next_max(g, 2, 44943u) != 0 ? 118 : 10;
+    for (n = 0; n < sizeof(k_after5) / sizeof(k_after5[0]); n++)
+        if (k_after5[n][0] == wall)
+            num = k_after5[n][1];
+    if (wall == 27)
+        num = tr_rng_next_max(g, 2, 44962u) != 0 ? 1 : 7;
+    for (n = 0; n < sizeof(k_after6) / sizeof(k_after6[0]); n++)
+        if (k_after6[n][0] == wall)
+            num = k_after6[n][1];
+    return num;
+}
+
+/* n calls of KillWall_MakeWallDust (WorldGen.cs 44390-45031) through
+ * Dust.NewDust, which culls off screen before its Main.rand draws. */
+static int make_wall_dust(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t wall, int32_t n)
 {
     int32_t k;
     int rc;
 
     for (k = 0; k < n; k++) {
         int32_t ds = 6000;
+        int32_t num = wall_dust_type(sim, wall);
 
-        rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16,
-                             wall == 1 ? 1 : 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (wall == 44 || wall == 346) {
+            rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, 66,
+                                 0.0f, 0.0f, 100, (uint8_t)sim->world.disco_r,
+                                 (uint8_t)sim->world.disco_g, (uint8_t)sim->world.disco_b,
+                                 255, 0.75f, &ds);
+            if (rc == TR_TICK_OK && ds >= 0 && ds < 6000)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        } else if ((wall < 133 || wall > 135) && (wall < 116 || wall > 125)
+                   && (wall < 126 || wall > 132)) {
+            if (wall == 76)
+                rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, num,
+                                     0.0f, 0.0f, 75, 0, 80, 255, 100, 0.75f, &ds);
+            else if (num >= 0)
+                rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, num,
+                                     0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            else
+                rc = TR_TICK_OK;
+        } else {
+            rc = TR_TICK_OK;
+        }
         if (rc != TR_TICK_OK)
             return rc;
     }
     s_wg.main_rand = sim->main_rand;
+    s_wg.gen_rand = sim->gen_rand;
     return TR_TICK_OK;
 }
 
@@ -2684,11 +2809,10 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
     int32_t wall;
     int32_t drop;
     int32_t t;
-    int on_screen = 0;
 
     /* WorldGen.KillWall WorldGen.cs 43656-43696.
-     * PlaySound skipped under Main.dedServ. Walls 1 and 2 make their dust
-     * (wall12_dust); other walls stay fail-closed when on-screen. */
+     * PlaySound skipped under Main.dedServ. make_wall_dust is the full
+     * KillWall_MakeWallDust. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -2713,28 +2837,12 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
         fail = 1;
     if (wall == 87 && !sim->world.npc_downed_golem_boss)
         fail = 1;
-    if (wall == 1 || wall == 2) {
-        /* WorldGen.cs 43675-43681: 10 calls, 3 on fail. */
-        rc = wall12_dust(sim, x, y, wall, fail ? 3 : 10);
-        if (rc != TR_TICK_OK) {
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
-    } else {
-        rc = dust_on_screen(sim, x, y, &on_screen);
-        if (rc != TR_TICK_OK) {
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
-        if (on_screen) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED KillWall Dust.NewDust WorldGen.cs:43681");
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
+    /* WorldGen.cs 43675-43681: 10 calls, 3 on fail. */
+    rc = make_wall_dust(sim, x, y, wall, fail ? 3 : 10);
+    if (rc != TR_TICK_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
     }
     if (fail) {
         mark_radius(sim, x, y, 2);
@@ -2798,7 +2906,6 @@ int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
     size_t id;
     int32_t wall;
     int32_t drop;
-    int on_screen = 0;
 
     /* WorldGen.ReplaceWall WorldGen.cs 45336-45359. */
     if (replaced)
@@ -2835,28 +2942,12 @@ int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
             tr_tick_wg_detach(sim);
         return TR_TICK_OK;
     }
-    if (wall == 1 || wall == 2) {
-        /* WorldGen.cs 45348-45351: 10 calls. */
-        rc = wall12_dust(sim, x, y, wall, 10);
-        if (rc != TR_TICK_OK) {
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
-    } else {
-        rc = dust_on_screen(sim, x, y, &on_screen);
-        if (rc != TR_TICK_OK) {
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
-        if (on_screen) {
-            rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                  "UNIMPLEMENTED ReplaceWall Dust.NewDust WorldGen.cs:45350");
-            if (attached_here)
-                tr_tick_wg_detach(sim);
-            return rc;
-        }
+    /* WorldGen.cs 45348-45351: 10 calls. */
+    rc = make_wall_dust(sim, x, y, wall, 10);
+    if (rc != TR_TICK_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
     }
     drop = wall_drop_item(wall);
     if (drop < 0) {
