@@ -3906,3 +3906,19 @@ match the oracle exactly. In the whole-cache sweep, every non-clean row
 is left on full-day: the light scan with surface light (about 20%), world
 tile updates and RNG.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: sim-neutral strip patches
+
+scripts/sim-neutral-patches.txt lists the strip patches that do not change
+simulation (0093 so far). run-sweep.sh and oracle-determinism.sh leave them
+out when dating a recording, so a run's level is the newest sim-changing
+patch at or before it. Every new strip patch has to be classified at
+install: listed only if sim-neutral, with an all-SAME
+`ORACLE_BIN=<candidate> scripts/oracle-determinism.sh` before the swap. A
+patch not in the list counts as changing simulation. On 7570a94 the nine
+recordings that had shown as stale since 0093 are FAILs again (wl-1x2,
+wl-2x1, wl-2x2, wl-3x2, wl-3x3, wl-3x4, wl-4x2, wl-movein, hv-p171-4952),
+plus the new wl-2xX: 672 clean, 10 FAIL, 0 stale, 76 unimpl, 1 incomplete
+of 759 in 419 s.
+<!-- /ai -->
