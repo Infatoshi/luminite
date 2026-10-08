@@ -1848,8 +1848,49 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         return UNIMP(sim, 63290, "Pumpkin Moon spawn table");
     if (((double)num2 <= sim->world.world_surface
          || (sim->world.remix_world && (double)num2 > sim->world.rock_layer))
-        && sim->world.day_time && sim->world.eclipse)
-        return UNIMP(sim, 63377, "Solar Eclipse spawn table");
+        && sim->world.day_time && sim->world.eclipse) {
+        /* Solar Eclipse. NPC.cs 63377-63383: one conditional chain on
+         * line 63382; each Main.rand.Next is drawn only when the terms
+         * before it in its arm hold. */
+        int plant = sim->world.npc_downed_plant_boss;
+        int flag35 = sim->world.npc_downed_mech_boss1 && sim->world.npc_downed_mech_boss2
+                     && sim->world.npc_downed_mech_boss3;
+        int32_t type;
+        enum { S = 63382 };
+        if (plant && tr_rng_next_max(&sim->main_rand, 80, S) == 0 && !any_npcs(sim, 477))
+            type = 477;
+        else if (tr_rng_next_max(&sim->main_rand, 50, S) == 0 && !any_npcs(sim, 251))
+            type = 251;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 5, S) == 0 && !any_npcs(sim, 466))
+            type = 466;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 20, S) == 0 && !any_npcs(sim, 463))
+            type = 463;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 20, S) == 0 && count_npcs(sim, 467) < 2)
+            type = 467;
+        else if (tr_rng_next_max(&sim->main_rand, 15, S) == 0)
+            type = 159;
+        else if (flag35 && tr_rng_next_max(&sim->main_rand, 13, S) == 0)
+            type = 253;
+        else if (tr_rng_next_max(&sim->main_rand, 8, S) == 0)
+            type = 469;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 7, S) == 0)
+            type = 468;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 5, S) == 0)
+            type = 460;
+        else if (tr_rng_next_max(&sim->main_rand, 4, S) == 0)
+            type = 162;
+        else if (tr_rng_next_max(&sim->main_rand, 3, S) == 0)
+            type = 461;
+        else if (tr_rng_next_max(&sim->main_rand, 2, S) != 0)
+            type = 166;
+        else
+            type = 462;
+        rc = spawn_new(sim, num, num2, type, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
     /* Underground fairy NPC.cs:63384; SpawnNPC_CheckToSpawnUndergroundFairy
      * NPC.cs 64575-64597. fairyLog false skips with no RNG. */
     if (sim->world.npc_fairy_log) {
@@ -2308,7 +2349,9 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
             && (double)p->position.y < sim->world.world_surface * 16.0)
             return UNIMP(sim, 61513, "pumpkin/snow moon spawnRate");
     } else if (sim->world.day_time && sim->world.eclipse) {
-        return UNIMP(sim, 61518, "eclipse spawnRate");
+        /* NPC.cs 61518-61521. */
+        spawn_rate = mul_f64(spawn_rate, 0.2);
+        max_spawns = mul_f32(max_spawns, 1.9f);
     }
 
     if (zone_bit(p->zone1, 5)
