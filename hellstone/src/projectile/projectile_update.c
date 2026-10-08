@@ -2978,6 +2978,25 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 3 || proj->type == 48) {
         /* Projectile.cs 54789-54793. Sound skipped under dedServ.
          * Dust.NewDust is culled off-screen before RNG. */
+    } else if (proj->type >= 724 && proj->type <= 726) {
+        /* Projectile.cs 54493-54516: star cloak stars (Sound is presentation). */
+        int32_t k;
+        for (k = 0; k < 10; k++) {
+            int32_t dslot = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 58, proj->velocity.x * 0.1f,
+                                 proj->velocity.y * 0.1f, 150, 0, 0, 0, 0, 1.2f, &dslot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 3; k++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 16, 18, 54508u);
+            rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                 proj->velocity.x * 0.05f, proj->velocity.y * 0.05f, gt, 1.0f,
+                                 NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 9 || proj->type == 12) {
         rc = kill_star_visuals(sim, proj);
         if (rc != TR_TICK_OK)

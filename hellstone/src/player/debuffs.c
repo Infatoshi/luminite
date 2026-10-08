@@ -3,6 +3,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/light.h"
 
 #include "terraria/tables/buff.h"
 
@@ -468,6 +469,28 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
     case 5:
         /* Ironskin Player.cs:8190. */
         tr_player_defense_add(sim, p, 8);
+        return TR_TICK_OK;
+    case 62:
+        /* Ice Barrier (Frozen Turtle Shell) Player.cs:8618-8634. */
+        if ((double)p->stat_life <= (double)p->stat_life_max2 * 0.5) {
+            int rc62 = tr_light_add(sim, (int32_t)((p->position.x + (float)(p->width / 2)) / 16.0f),
+                                    (int32_t)((p->position.y + (float)(p->height / 2)) / 16.0f),
+                                    0.1f, 0.2f, 0.45f);
+            if (rc62 != TR_TICK_OK)
+                return rc62;
+            p->ice_barrier = 1;
+            p->endurance += 0.25f;
+            p->ice_barrier_frame_counter++;
+            if (p->ice_barrier_frame_counter > 2) {
+                p->ice_barrier_frame_counter = 0;
+                p->ice_barrier_frame++;
+                if (p->ice_barrier_frame >= 12)
+                    p->ice_barrier_frame = 0;
+            }
+        } else {
+            tr_player_del_buff(p, idx);
+            (*j)--;
+        }
         return TR_TICK_OK;
     case 48:
         /* Honey Player.cs:8270. */
