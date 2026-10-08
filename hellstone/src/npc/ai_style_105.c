@@ -41,7 +41,7 @@ static void report_invasion_progress(tr_tick_sim_t *sim, int32_t progress,
 }
 
 /* DD2Event.GetInvasionStatus DD2Event.cs 395-411 with
- * Difficulty_1_GetRequiredWaveKills 824-851. in_check: StartVictoryScene
+ * Difficulty_1_GetRequiredWaveKills DD2Event.cs 824-851. in_check: StartVictoryScene
  * on wave 6 is the caller's job (it returns *victory). */
 int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *required,
                                int32_t *current, int in_check, int *victory)
