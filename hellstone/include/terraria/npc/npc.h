@@ -711,6 +711,8 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
 /* Item.NPCtoBanner / BannerToItem. Item.cs 1897 / 1850. */
 int32_t tr_item_npc_to_banner(int32_t npc_id);
 int32_t tr_item_banner_to_item(int32_t banner);
+/* StrikeNPCNoInteraction(9999, 0, 0): an InstantKill hit. */
+int tr_npc_strike_no_interaction_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,
                       int no_player_interaction);
