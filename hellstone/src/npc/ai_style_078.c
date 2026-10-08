@@ -305,6 +305,215 @@ static int ai_attack_eye(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static float ml_smoothstep(float a, float b, float amount)
+{
+    /* MathHelper.SmoothStep / Hermite. FNA MathHelper.cs 182-217, 269-278. */
+    const float eps = 5.96046448e-08f; /* MachineEpsilonFloat, 2^-24 */
+    float t = amount < 0.0f ? 0.0f : (amount > 1.0f ? 1.0f : amount);
+    double v1 = (double)a, v2 = (double)b, s = (double)t, r;
+    if (fabsf(t - 0.0f) < eps)
+        r = v1;
+    else if (fabsf(t - 1.0f) < eps)
+        r = v2;
+    else
+        r = ((2.0 * v1 - 2.0 * v2 + 0.0 + 0.0) * (s * s * s))
+            + ((3.0 * v2 - 3.0 * v1 - 2.0 * 0.0 - 0.0) * (s * s)) + (0.0 * s) + v1;
+    return (float)r;
+}
+
+static float ml_wrap(float angle)
+{
+    /* MathHelper.WrapAngle. FNA MathHelper.cs 314-329. */
+    const float pi = 3.1415927f, two_pi = (float)(3.14159265358979323846 * 2.0);
+    if (angle > -pi && angle <= pi)
+        return angle;
+    angle = fmodf(angle, two_pi);
+    if (angle <= -pi)
+        return angle + two_pi;
+    if (angle > pi)
+        return angle - two_pi;
+    return angle;
+}
+
+static float ml_angle_lerp(float cur, float target, float amount)
+{
+    /* Utils.AngleLerp. Utils.cs 1144-1159. */
+    float num, angle;
+    if (target < cur) {
+        num = target + 3.1415927f * 2.0f;
+        angle = num - cur > cur - target ? cur + (target - cur) * amount
+                                         : cur + (num - cur) * amount;
+    } else {
+        if (!(target > cur))
+            return cur;
+        num = target - 3.1415927f * 2.0f;
+        angle = target - cur > cur - num ? cur + (num - cur) * amount
+                                         : cur + (target - cur) * amount;
+    }
+    return ml_wrap(angle);
+}
+
+static int hand_sphere_volley(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const tr_tick_npc_t *parent,
+                              float num1219, float num1218, int *num1221)
+{
+    /* Phantasmal Spheres. NPC.cs 27154-27237 (critters lane). */
+    float cx = npc_center_x(npc), cy = npc_center_y(npc);
+    float v179x = 220.0f * num1218 + npc_center_x(parent) + num1218 * 100.0f;
+    float v179y = -60.0f + npc_center_y(parent) + -50.0f;
+    float v180x = 400.0f * num1218, v180y = -60.0f;
+    float dx, dy, len, m;
+    int rc;
+
+    npc->local_ai[1] -= 0.05f;
+    if (npc->local_ai[1] < 0.0f)
+        npc->local_ai[1] = 0.0f;
+    if (num1219 < 30.0f || num1219 >= 300.0f) {
+        if (num1219 >= 300.0f)
+            *num1221 = 3;
+        dx = v179x - cx;
+        dy = v179y - cy;
+        if (dx != 0.0f || dy != 0.0f) {
+            len = (float)sqrt((double)(dx * dx + dy * dy));
+            m = len < 8.0f ? len : 8.0f;
+            vec2_normalize(&dx, &dy);
+            npc->velocity.x = ml_smoothstep(npc->velocity.x, dx * m, 0.2f);
+            npc->velocity.y = ml_smoothstep(npc->velocity.y, dy * m, 0.2f);
+        }
+    } else if (num1219 < 210.0f) {
+        int32_t num1231 = (int32_t)num1219 - 30;
+        float t;
+        *num1221 = 1;
+        if (num1231 % 30 == 0 && sim->world.net_mode != 1) {
+            int32_t num1232 = num1231 / 30, slot = -1;
+            float vx = 5.0f * num1218, vy = -8.0f;
+            vx += ((float)num1232 - 3.5f) * num1218 * 3.0f;
+            vy += ((float)num1232 - 4.5f) * 1.0f;
+            vx *= 1.2f;
+            vy *= 1.2f;
+            rc = tr_projectile_new(sim, cx, cy, vx, vy, 454, 40, 1.0f, sim->world.my_player, 0.0f,
+                                   (float)npc->who_am_i, 0.0f, &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        t = (num1219 - 30.0f) / 180.0f;
+        dx = ml_smoothstep(v179x, v179x + v180x, t) - cx;
+        dy = ml_smoothstep(v179y, v179y + v180y, t) - cy;
+        if (dx != 0.0f || dy != 0.0f) {
+            len = (float)sqrt((double)(dx * dx + dy * dy));
+            m = len < 20.0f ? len : 20.0f;
+            vec2_normalize(&dx, &dy);
+            npc->velocity.x = npc->velocity.x + (dx * m - npc->velocity.x) * 0.5f;
+            npc->velocity.y = npc->velocity.y + (dy * m - npc->velocity.y) * 0.5f;
+        }
+    } else if (num1219 < 292.0f) {
+        *num1221 = num1219 < 282.0f ? 0 : (num1219 < 287.0f ? 1 : 2);
+        npc->velocity.x *= 0.9f;
+        npc->velocity.y *= 0.9f;
+    } else {
+        float t;
+        *num1221 = 3;
+        if (num1219 == 292.0f && sim->world.net_mode != 1) {
+            /* Player.FindClosest. Player.cs 3342-3363. */
+            int32_t best = 0, i, k;
+            float bd = -1.0f, sx, sy, inv;
+            for (i = 0; i < 255 && i < TR_TICK_SIM_PLAYER_CAP; i++)
+                if (sim->players[i].active) {
+                    best = i;
+                    break;
+                }
+            for (i = 0; i < 255 && i < TR_TICK_SIM_PLAYER_CAP; i++) {
+                const tr_tick_player_t *p = &sim->players[i];
+                float d;
+                if (!p->active || p->dead)
+                    continue;
+                d = fabsf(p->position.x + (float)(p->width / 2)
+                          - (npc->position.x + (float)(npc->width / 2)))
+                    + fabsf(p->position.y + (float)(p->height / 2)
+                            - (npc->position.y + (float)(npc->height / 2)));
+                if (bd == -1.0f || d < bd) {
+                    bd = d;
+                    best = i;
+                }
+            }
+            sx = sim->players[best].position.x + (float)(sim->players[best].width / 2)
+                - (cx + 0.0f * -350.0f);
+            sy = sim->players[best].position.y + (float)(sim->players[best].height / 2)
+                - (cy + 1.0f * -350.0f);
+            inv = 1.0f / (float)sqrt((double)(sx * sx + sy * sy));
+            sx *= inv;
+            sy *= inv;
+            if (sx != sx || sy != sy) {
+                sx = 0.0f;
+                sy = 1.0f;
+            }
+            sx *= 12.0f;
+            sy *= 12.0f;
+            for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+                tr_tick_projectile_t *pr = &sim->projectiles[k];
+                if (pr->active && pr->type == 454 && pr->ai[1] == (float)npc->who_am_i
+                    && pr->ai[0] != -1.0f) {
+                    pr->ai[0] = -1.0f;
+                    pr->velocity.x = sx;
+                    pr->velocity.y = sy;
+                    pr->net_update = 1;
+                }
+            }
+        }
+        t = 1.0f - (num1219 - 270.0f) / 30.0f;
+        dx = ml_smoothstep(v179x, v179x + v180x, t) - cx;
+        dy = ml_smoothstep(v179y, v179y + v180y, t) - cy;
+        if (dx != 0.0f || dy != 0.0f) {
+            len = (float)sqrt((double)(dx * dx + dy * dy));
+            m = len < 14.0f ? len : 14.0f;
+            vec2_normalize(&dx, &dy);
+            npc->velocity.x = npc->velocity.x + (dx * m - npc->velocity.x) * 0.1f;
+            npc->velocity.y = npc->velocity.y + (dy * m - npc->velocity.y) * 0.1f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int hand_bolts(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1219, float num1220)
+{
+    /* Phantasmal Bolts from the palm eye. NPC.cs 27239-27258 (critters lane). */
+    const tr_tick_player_t *pl;
+    float v4x, v4y;
+    int rc;
+    if (num1219 == 0.0f) {
+        rc = tr_npc_target_closest(sim, npc, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->net_update = 1;
+    }
+    if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_078 target NPC.cs 27245");
+    pl = &sim->players[npc->target];
+    v4x = pl->position.x + (float)(pl->width / 2) + pl->velocity.x * 20.0f - npc_center_x(npc);
+    v4y = pl->position.y + (float)(pl->height / 2) + pl->velocity.y * 20.0f - npc_center_y(npc);
+    npc->local_ai[0] = ml_angle_lerp(npc->local_ai[0], to_rotation(v4x, v4y), 0.5f);
+    npc->local_ai[1] += 0.05f;
+    if (npc->local_ai[1] > 1.0f)
+        npc->local_ai[1] = 1.0f;
+    if ((num1219 == num1220 - 14.0f || num1219 == num1220 - 7.0f || num1219 == num1220)
+        && sim->world.net_mode != 1) {
+        float ex, ey, nx = v4x, ny = v4y;
+        int32_t slot = -1;
+        elipse((float)cos((double)npc->local_ai[0]), (float)sin((double)npc->local_ai[0]),
+               30.0f * npc->local_ai[1], 66.0f * npc->local_ai[1], &ex, &ey);
+        vec2_normalize(&nx, &ny);
+        rc = tr_projectile_new(sim, npc_center_x(npc) + ex, npc_center_y(npc) + ey, nx * 8.0f,
+                               ny * 8.0f, 462, 30, 0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f,
+                               &slot);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     const tr_tick_npc_t *parent;
@@ -317,6 +526,7 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     float pcx;
     float pcy;
     int num1236;
+    float num1220 = 0.0f;
 
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_078 has no sim");
@@ -355,7 +565,6 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         int num1224;
         int num1225 = 0;
         int num1226 = 0;
-        float num1220;
 
         /* NPC.cs 27049-27074. */
         npc->ai[1] += 1.0f;
@@ -399,11 +608,13 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (npc->ai[0] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Moon Lord hand death-eye NPC.cs 27154");
+        rc = hand_sphere_volley(sim, npc, parent, num1219, num1218, &num1221);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Moon Lord hand phaser NPC.cs 27239");
+        rc = hand_bolts(sim, npc, num1219, num1220);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Moon Lord hand ai[0]=%g NPC.cs 27077",

@@ -505,6 +505,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_122(sim, proj);
     if (proj->ai_style == 82)
         return tr_projectile_ai_style_082(sim, proj);
+    if (proj->ai_style == 83)
+        return tr_projectile_ai_style_083(sim, proj);
     if (proj->ai_style == 135)
         return tr_projectile_ai_style_135(sim, proj);
     if (proj->ai_style == 137)
@@ -3298,6 +3300,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_ai_style_122_kill(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (tr_projectile_style083_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_083_kill(sim, proj);
+        if (rc == TR_TICK_OK)
+            rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style082_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_082_kill(sim, proj);
         if (rc == TR_TICK_OK)
@@ -4172,6 +4180,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style103_supported_type(proj->type)
                    && !tr_projectile_style122_supported_type(proj->type)
                    && !tr_projectile_style082_supported_type(proj->type)
+                   && !tr_projectile_style083_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
