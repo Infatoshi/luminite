@@ -393,6 +393,7 @@ typedef struct {
     int32_t cam_mod_count;
     int64_t frame_clock; /* strip 0090 hourly clock */
     int32_t instant_bg_counter;
+    int32_t disco_style; /* Main.DiscoStyle */
 } tg_client_t;
 
 /* Main.dust's first TG_DUST_CAP slots, the fields the arena's dust types
@@ -405,6 +406,47 @@ typedef struct {
     uint8_t no_gravity;
     int16_t alpha; /* the water types read it */
 } tg_dust_t;
+
+#ifdef TG_LIGHT_OBS
+/* terraria/light.h: the client's light map, kept only in pixel-observation
+ * builds (about 0.5 MB per env). */
+#include <stdio.h>
+#ifndef TERRARIA_LIGHT_H
+enum {
+    TR_LIGHT_CAP_W = 140,
+    TR_LIGHT_CAP_H = 128,
+    TR_LIGHT_CAP_CELLS = (TR_LIGHT_CAP_W + 1) * (TR_LIGHT_CAP_H + 1),
+    TR_LIGHT_CAP_PER_FRAME = 4096
+};
+enum { TR_LIGHT_MASK_NONE = 0, TR_LIGHT_MASK_SOLID = 1, TR_LIGHT_MASK_WATER = 2, TR_LIGHT_MASK_HONEY = 3 };
+typedef struct {
+    float x, y, z;
+} tr_light_vec3_t;
+typedef struct {
+    tr_light_vec3_t colors[TR_LIGHT_CAP_CELLS];
+    uint8_t mask[TR_LIGHT_CAP_CELLS];
+    int32_t width, height;
+    int32_t non_visible_padding;
+    float decay_air, decay_solid;
+    tr_light_vec3_t decay_water, decay_honey;
+    tr_fast_random_t random;
+} tr_light_map_t;
+typedef struct {
+    tr_light_map_t maps[2];
+    int32_t active;
+    tr_fast_random_t scanner_random;
+    struct {
+        int32_t x, y;
+        tr_light_vec3_t c;
+    } per_frame[TR_LIGHT_CAP_PER_FRAME];
+    int32_t per_frame_count;
+    float global_brightness;
+    int32_t log_level;
+    FILE *log;
+    int32_t log_tick;
+} tr_light_t;
+#endif
+#endif
 
 /* biomes.c tr_biome_scene_t without the per-type counts: the
  * schema-skipped SceneMetrics values UpdateBiomes and the environment
@@ -480,6 +522,11 @@ typedef struct tg_sim_s {
     int32_t gore_count; /* live Main.gore slots (arena_combat.h tg_gore_new) */
     int32_t dust_hi; /* 1 + the highest live dust slot */
     tg_dust_t dust[TG_DUST_CAP]; /* Main.dust (arena_dust.h) */
+#ifdef TG_LIGHT_OBS
+    /* Last: a blob from a build without the light map is this struct's
+     * prefix (the GPU env zeroes the rest). */
+    tr_light_t light;
+#endif
 } tg_sim_t;
 
 #endif""")
@@ -648,8 +695,13 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     }
     d->client.cam_mod_count = s->client.cam_mod_count;
     memcpy(d->client.cam_mod, s->client.cam_mod, sizeof(d->client.cam_mod));
+#ifdef TG_LIGHT_OBS
+    memcpy(&d->light, &s->light, sizeof(d->light));
+    d->light.log = NULL;
+#endif
     d->client.frame_clock = s->client.frame_clock;
     d->client.instant_bg_counter = s->client.instant_bg_counter;
+    d->client.disco_style = s->client.disco_style;
     return 0;
 }
 """)
@@ -682,6 +734,7 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     TG_CMP_CLIENT(cam_mod_count)
     TG_CMP_CLIENT(frame_clock)
     TG_CMP_CLIENT(instant_bg_counter)
+    TG_CMP_CLIENT(disco_style)
     if (memcmp(a->player_attack_speed, s->player_attack_speed, sizeof(a->player_attack_speed))) {
         snprintf(msg, len, "player_attack_speed");
         return 1;

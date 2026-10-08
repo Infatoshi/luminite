@@ -111,6 +111,7 @@ static struct {
     void* dev_blob;
     void* dev_sat;
     void* dev_pack;
+    void* dev_vis;
     tg_ck_t* dev_ck;
     cudaStream_t stream;
 } g_tg;
@@ -170,6 +171,21 @@ __global__ void tg_k_obs_grid(const Env* envs, int n, obs_t* out)
     int k = (int)(idx % cells);
     out[(size_t)w * TG_OBS + 11 + k] = (obs_t)tg_obs_cell(&envs[w].sim, k);
 }
+
+#ifdef TG_LIGHT_OBS
+/* The pixel observation (arena_obs_px.h), one thread per (env, cell):
+ * n x TG_PX_N floats. */
+__global__ void tg_k_obs_px(const Env* envs, int n, float* out)
+{
+    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
+    const int cells = TG_PX_W * TG_PX_H;
+    if (idx >= (size_t)n * cells)
+        return;
+    int w = (int)(idx / cells);
+    int k = (int)(idx % cells);
+    tg_obs_px_cell(&envs[w].sim, k % TG_PX_W, k / TG_PX_W, out + (size_t)w * TG_PX_N + (size_t)k * TG_PX_C);
+}
+#endif
 
 __global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg, float* rewards,
                            float* terminals, obs_t* obs)
@@ -345,6 +361,12 @@ static void tg_load_blob(const char* path)
         off += n * sizeof(tr_liquid_t);
         host_ck.world.state = (tr_tile_state_t*)(dev + off);
         off += n * sizeof(tr_tile_state_t);
+        /* Visibility (invisible / fullbright paint): all zero in an
+         * exported world (parity.c export_blob checks); the light map
+         * reads it. */
+        assert(cudaMalloc(&g_tg.dev_vis, n) == cudaSuccess);
+        assert(cudaMemset(g_tg.dev_vis, 0, n) == cudaSuccess);
+        host_ck.world.visibility = (uint8_t*)g_tg.dev_vis;
         off = tg_blob_item_section(hdr[1], buf, dev, off, &host_ck);
         if (off != (size_t)size) {
             fprintf(stderr, "terraria: blob size %ld, layout %zu\n", size, off);
@@ -513,6 +535,7 @@ void puf_close(Env*)
     cudaFree(g_tg.dev_blob);
     cudaFree(g_tg.dev_sat);
     cudaFree(g_tg.dev_pack);
+    cudaFree(g_tg.dev_vis);
 }
 
 void puf_render(Env*) {}

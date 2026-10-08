@@ -54,6 +54,9 @@ DEVICE_ROOTS = [
         "tr_tile_sets_ice_skate_slippery", "tr_tile_sets_conveyor_direction",
         "tr_tile_sets_conversion_sandstone", "tr_tile_sets_conversion_hardened_sand",
         "tr_tile_sets_basic_chest",
+        # the light map (light.c, TG_LIGHT_OBS builds)
+        "tr_tile_sets_main_tile_no_sun_light", "tr_tile_sets_main_tile_lighted",
+        "tr_tile_sets_main_tile_block_light", "tr_tile_sets_allow_light_in_water",
         # SpawnNPC water chain
         "tr_tile_sets_main_tile_sand",
     ], "tsets_"),
@@ -66,6 +69,8 @@ DEVICE_ROOTS = [
         "tr_item_sets_items_that_allow_repeated_right_click",
         # client use and hold styles (use_style.c)
         "tr_item_sets_is_food", "tr_item_sets_uses_better_melee_item_location",
+        # item visuals (item_visual.inc)
+        "tr_item_sets_water_torches", "tr_item_sets_boss_bag", "tr_item_sets_torches",
         # attack speed (attack_speed.c)
         "tr_item_sets_bonus_attack_speed_multiplier_bits",
         # banners (loot.c CountKillForBannersAndDropThem)
@@ -84,11 +89,14 @@ DEVICE_ROOTS = [
                                     "tr_item_defaults_attack_speed_only_affects_weapon_animation"],
      "idef_"),
     ("src/tables/texture_sizes.c", ["tr_npc_texture_size", "tr_item_texture_size"], "tex_"),
-    ("src/rng/fast_random.c", ["tr_fast_random_init_i32", "tr_fast_random_next_range"], "frnd_"),
+    ("src/rng/fast_random.c", ["tr_fast_random_init_i32", "tr_fast_random_next_range",
+                               "tr_fast_random_init_u64", "tr_fast_random_next_seed",
+                               "tr_fast_random_with_modifier_u64",
+                               "tr_fast_random_with_modifier_xy"], "frnd_"),
     ("src/tables/wall_sets.c", [
         "tr_wall_sets_main_wall_house", "tr_wall_sets_conversion_sandstone",
         "tr_wall_sets_conversion_hardened_sand",
-        "tr_wall_sets_allows_underground_desert_enemies_to_spawn",
+        "tr_wall_sets_allows_underground_desert_enemies_to_spawn", "tr_wall_sets_main_wall_light",
     ], "wsets_"),
 ]
 
@@ -341,7 +349,7 @@ SIM_LIFT = [
     ("src/tick/client_frame.c",
      ["tr_client_frame_before_tick", "tr_client_frame_after_action", "tr_client_light_tiles",
       "tr_client_reset_wind_counter", "tr_client_preferred_bg_style"],
-     ["animate_walls", "animate_tiles", "animate_weather_vane", "sky_colors", "animate_colors"],
+     ["animate_walls", "animate_tiles", "animate_weather_vane"],
      {"sim->str_n": "TG_STR_N_NONE", "sim->str_len": "tg_str_len_none"}),
     ("src/tick/client_frame_world.c", ["tr_client_frame_world_steps", "tr_client_frame_draw_bg"],
      []),
@@ -349,6 +357,17 @@ SIM_LIFT = [
      ["tr_tick_weather_on_thunder_zero", "tr_tick_weather_lightning_speed",
       "tr_tick_weather_lightning_decay", "tr_tick_weather_storming", "tr_tick_weather_graveyard",
       "tr_tick_weather_num_clouds_catchup"], []),
+    # Item.UpdateItem_VisualEffects (generated item_visual.inc): the
+    # light-flicker draws and the world lights of items on the ground.
+    ("src/item/item_update.c", ["item_visual_effects"], []),
+    # The light map (oracle strips 0088/0089, light.c) for the pixel
+    # observation; only in TG_LIGHT_OBS builds (sim->light is 0.5 MB per env).
+    ("src/tick/light.c",
+     ["tr_light_reset", "tr_light_clear", "tr_light_scan", "tr_light_blur_present",
+      "tr_light_add", "tr_light_add_pos", "tr_light_add_torch", "tr_light_torch_color",
+      "tr_light_update_global_brightness",
+      "tr_light_get_color", "tr_light_brightness"],
+     ["light_log_map", "light_log_lights"], {}, "TG_LIGHT_OBS"),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
@@ -407,8 +426,6 @@ def sim_lift(path, roots, skip, statics=None):
             if ident in macros and ident not in used_macros:
                 used_macros.append(ident)
     head = ["/* ---- %s (namespace %s) ---- */" % (path, ns)]
-    for mname in used_macros:
-        head.append("#ifndef %s\n%s\n#endif" % (mname, macros[mname]))
     protos = ["namespace %s {" % ns]
     protos += types
     for nm in order:
@@ -421,7 +438,10 @@ def sim_lift(path, roots, skip, statics=None):
     # files call each other like the hellstone objects link.
     protos += ["using %s::%s;" % (ns, nm) for nm in order
                if by_name[nm][0] == "fn" and not re.match(r"\s*static\b", by_name[nm][1])]
-    body = ["namespace %s {" % ns]
+    # The file's macros are defined around its bodies only, so a macro name
+    # (light.c's MW) cannot reach another file's text.
+    body = ["#ifndef %s\n%s\n#define TGL_UNDEF_%s\n#endif" % (m, macros[m], m) for m in used_macros]
+    body.append("namespace %s {" % ns)
     for nm in order:
         kind, text = by_name[nm]
         if kind == "data":
@@ -453,6 +473,8 @@ def sim_lift(path, roots, skip, statics=None):
         t = re.sub(r"^\s*static\s+", "", t)
         body.append("TG_HD static " + t)
     body.append("}")
+    for m in used_macros:
+        body.append("#ifdef TGL_UNDEF_%s\n#undef %s\n#undef TGL_UNDEF_%s\n#endif" % (m, m, m))
     return "\n\n".join(head), "\n".join(protos), "\n\n".join(body)
 
 
@@ -463,7 +485,10 @@ def main():
     open(os.path.join(HERE, "arena_dev_gen.inc"), "w").write("\n\n".join(parts) + "\n")
     heads, protos, bodies = [], [], []
     for entry in SIM_LIFT:
-        h, pr, b = sim_lift(*entry)
+        h, pr, b = sim_lift(*entry[:4])
+        guard = entry[4] if len(entry) > 4 else None
+        if guard:
+            h, pr, b = ["#ifdef %s\n%s\n#endif" % (guard, x) for x in (h, pr, b)]
         heads.append(h)
         protos.append(pr)
         bodies.append(b)

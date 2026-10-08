@@ -268,7 +268,12 @@ WORLD += ['ess_scale', 'ess_dir', 'bg_delay', 'bg_style', 'background_layer_tran
           'tree_x', 'world_gen_tree_bg1', 'world_gen_tree_bg2', 'world_gen_tree_bg3', 'world_gen_tree_bg4']
 PLAYER += ['face', 'face_head', 'c_body', 'waist', 'front', 'back', 'handoff', 'c_front', 'tail',
            'shield', 'handon', 'c_tail', 'c_back', 'c_backpack', 'backpack', 'skin_variant']
-# Sky colours come from SetBackColor, which the slim skips as presentation
-# (arena_player_full.h sky_colors keeps Main.atmo only).
-NOCOMPARE += ['world.color_of_the_skies', 'world.color_of_surface_backgrounds_modified',
-              'world.color_of_surface_backgrounds_base']
+# SetBackColor (client_frame.c sky_colors): the sky and tile colours.
+WORLD += ['eclipse_light', 'tile_color', 'smoothed_mushroom_light_influence', 'moon_phase']
+# DoUpdate's colour animation (client_frame.c animate_colors) and the light
+# map's tile reads.
+WORLD += ['cursor_alpha', 'cursor_color_direction', 'cursor_color', 'mouse_color', 'cursor_scale',
+          'mouse_text_color', 'mouse_text_color_change', 'master_color', 'master_color_dir',
+          'demon_torch', 'demon_torch_dir', 'martian_light', 'martian_light_dir',
+          'disco_r', 'disco_g', 'disco_b', 'sundial_cooldown', 'moondial_cooldown', 'shimmer_darken',
+          'cage_frames']

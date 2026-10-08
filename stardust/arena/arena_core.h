@@ -756,4 +756,6 @@ TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int d
     tg_obs_tail(sim, obs + 11 + TG_GRID_W * TG_GRID_H, info, dead, err, ticks);
 }
 
+#include "arena_obs_px.h"
+
 #endif

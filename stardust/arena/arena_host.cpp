@@ -87,3 +87,11 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
     }
     return TG_ERR_UNPORTED;
 }
+
+#ifdef TG_LIGHT_OBS
+/* The pixel observation (arena_obs_px.h) for parity.c's light check. */
+extern "C" void tg_host_obs_px(const tg_sim_t *sim, float *out)
+{
+    tg_obs_px(sim, out);
+}
+#endif

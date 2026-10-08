@@ -84,9 +84,26 @@ static void dust_stats_tick(const tr_tick_sim_t *sim)
     }
 }
 
+#ifdef TG_LIGHT_OBS
+static void real_obs_px(const tr_tick_sim_t *sim, float *out);
+#endif
+
 static void dust_stats_print(int ep, const tr_tick_sim_t *sim)
 {
     int which, t;
+#ifdef TG_LIGHT_OBS
+    {
+        /* Mean of each pixel-observation channel at the episode's end. */
+        static float px[64 * 36 * 3];
+        double m[3] = {0, 0, 0};
+        int k;
+        real_obs_px(sim, px);
+        for (k = 0; k < 64 * 36 * 3; k++)
+            m[k % 3] += px[k];
+        fprintf(stderr, "obs_px means %.4f %.4f %.4f time %.0f day %d\n", m[0] / 2304, m[1] / 2304,
+                m[2] / 2304, sim->world.time, sim->world.day_time);
+    }
+#endif
     fprintf(stderr, "dust-stats ep %d maxdust %d maxgore %d buffs", ep, g_ds_max[0], g_ds_max[1]);
     for (t = 0; t < (int)(sizeof(sim->players[0].buff_type) / sizeof(sim->players[0].buff_type[0])); t++)
         if (sim->players[0].buff_type[t] > 0 && sim->players[0].buff_time[t] > 0)
@@ -514,6 +531,66 @@ static int tg_compare_dust(const tg_sim_t *slim, const tr_tick_sim_t *sim, char 
     return 0;
 }
 
+#ifdef TG_LIGHT_OBS
+#include "terraria/light.h"
+/* arena_obs_px.h over the real tick's light map (light.c GetColor). */
+enum { PX_W = 64, PX_H = 36, PX_C = 3, PX_N = PX_W * PX_H * PX_C };
+void tg_host_obs_px(const tg_sim_t *sim, float *out);
+
+static void real_obs_px(const tr_tick_sim_t *sim, float *out)
+{
+    const tr_tick_player_t *p = &sim->players[0];
+    const tr_world_t *w = &sim->ck->world;
+    int32_t cx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    int32_t cy = tr_f32_to_i32((p->position.y + (float)p->height * 0.5f) / 16.0f);
+    int32_t x0 = cx - PX_W / 2, y0 = cy - PX_H / 2, i, j;
+    for (j = 0; j < PX_H; j++) {
+        for (i = 0; i < PX_W; i++) {
+            float *o = out + ((size_t)j * PX_W + (size_t)i) * PX_C;
+            int32_t x = x0 + i, y = y0 + j;
+            tr_light_vec3_t c = tr_light_get_color(sim, x, y);
+            float lum = (c.x + c.y + c.z) / 3.0f, tile = 0.0f, wall = 0.0f;
+            if (lum > 1.0f)
+                lum = 1.0f;
+            if (x >= 0 && y >= 0 && x < w->width && y < w->height) {
+                size_t id = tr_tile_id(w, x, y);
+                uint32_t bits = w->state[id].bits;
+                if ((bits & TR_STATE_ACTIVE) && !(bits & TR_STATE_ACTUATED))
+                    tile = (float)(w->tile_type[id] + 1) / 700.0f;
+                if (w->wall_type[id] != 0)
+                    wall = 1.0f;
+            }
+            o[0] = lum;
+            o[1] = tile * lum;
+            o[2] = wall * lum;
+        }
+    }
+}
+
+/* The slim light map and pixel observation against the real ones. */
+static int tg_compare_light(const tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
+{
+    static float a[PX_N], b[PX_N];
+    int k;
+    if (slim->light.active != sim->light.active
+        || memcmp(&slim->light.maps[sim->light.active].colors, &sim->light.maps[sim->light.active].colors,
+                  sizeof(sim->light.maps[0].colors))
+        || slim->light.per_frame_count != sim->light.per_frame_count) {
+        snprintf(msg, len, "light map (active %d/%d, per-frame %d/%d)", slim->light.active,
+                 sim->light.active, slim->light.per_frame_count, sim->light.per_frame_count);
+        return 1;
+    }
+    tg_host_obs_px(slim, a);
+    real_obs_px(sim, b);
+    for (k = 0; k < PX_N; k++)
+        if (memcmp(&a[k], &b[k], sizeof(float))) {
+            snprintf(msg, len, "obs_px[%d] slim %.9g real %.9g", k, (double)a[k], (double)b[k]);
+            return 1;
+        }
+    return 0;
+}
+#endif
+
 static int real_tick(tr_tick_sim_t *sim, const int32_t *a)
 {
     return te_tick(sim, a);
@@ -590,6 +667,18 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
     tg_export_shared(f, sim);
     shared_end = ftell(f);
     n = (size_t)w->width * (size_t)w->height;
+    if (w->visibility) {
+        /* The GPU world has no visibility array (terraria.cu zeroes one):
+         * no tile or wall may be painted invisible or fullbright. */
+        size_t k;
+        for (k = 0; k < n; k++)
+            if (w->visibility[k]) {
+                fprintf(stderr, "export: tile %zu has visibility bits %u\n", k, w->visibility[k]);
+                fclose(f);
+                free(slim);
+                return 1;
+            }
+    }
     fwrite(w->tile_type, sizeof(uint16_t), n, f);
     fwrite(w->wall_type, sizeof(uint16_t), n, f);
     fwrite(w->liquid, sizeof(tr_liquid_t), n, f);
@@ -954,7 +1043,11 @@ int main(int argc, char **argv)
                         goto out;
                     }
                     if (g_slim && (tg_compare(slim, sim, msg, sizeof(msg))
-                                   || tg_compare_dust(slim, sim, msg, sizeof(msg)))) {
+                                   || tg_compare_dust(slim, sim, msg, sizeof(msg))
+#ifdef TG_LIGHT_OBS
+                                   || tg_compare_light(slim, sim, msg, sizeof(msg))
+#endif
+                                   )) {
                         if (g_rngtrace && !strncmp(msg, "main_rand", 9)) {
                             static char tr[4000];
                             rt_dump(sim, tr, sizeof(tr));

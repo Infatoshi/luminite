@@ -214,27 +214,6 @@ TG_HD static int tg_item_apply_defaults(const tg_sim_t *sim, tg_item_t *it, int3
     return 1;
 }
 
-/* Item.UpdateItem_VisualEffects Next(90, 111) light flicker types
- * (item_update.c visual_light_site); 0 for the others. */
-TG_HD static inline uint32_t tg_c_visual_light_site(int32_t type)
-{
-    switch (type) {
-    case 5043: return 50052u;
-    case 3191: return 50057u;
-    case 520: case 3454: return 50062u;
-    case 521: case 3455: return 50067u;
-    case 547: case 3453: return 50072u;
-    case 548: return 50077u;
-    case 575: return 50082u;
-    case 549: return 50087u;
-    case 58: case 1734: case 1867: return 50092u;
-    case 184: case 1735: case 1868: case 4143: return 50097u;
-    case 522: return 50102u;
-    case 1332: return 50107u;
-    default: return 0u;
-    }
-}
-
 /* Item.CanCombineStackInWorld, item_pickup.c 31. */
 TG_HD static int tg_item_can_combine_stack_in_world(const tg_item_t *it)
 {
@@ -2252,6 +2231,11 @@ TG_HD static inline int tg_c_item_check_ported(int32_t type)
     return type == 0 || type == TG_ITEM_COPPER_SHORTSWORD;
 }
 
+/* item_update.c item_visual_effects (lifted, arena_player_gen.inc). */
+namespace tgl_item_update {
+TG_HD static int item_visual_effects(tg_sim_t *sim, tg_item_t *it);
+}
+
 /* attack_speed.c (lifted into arena_player_gen.inc, included after this
  * file): CombinedHooks use time and animation with the player's attack
  * speed. */
@@ -3052,10 +3036,13 @@ TG_HD static int tg_phase_item(tg_sim_t *sim, int32_t slot)
     } else {
         it->being_grabbed = 0;
     }
-    /* UpdateItem_VisualEffects: the light-flicker types draw Next(90, 111);
-     * no def-table type takes another drawing branch. */
-    if (tg_c_visual_light_site(it->type) != 0u)
-        (void)tr_rng_next_range(&sim->main_rand, 90, 111, tg_c_visual_light_site(it->type));
+    /* Item.UpdateItem_VisualEffects (item_update.c item_visual_effects,
+     * lifted): the light-flicker draws and the item's world light. */
+    {
+        int rc = tgl_item_update::item_visual_effects(sim, it);
+        if (rc != TG_OK)
+            return rc;
+    }
     if (it->time_since_item_spawned < 2147483547)
         it->time_since_item_spawned += def->decay;
     if (it->wet) {

@@ -99,6 +99,10 @@ int main(int argc, char** argv)
         ck_host.world.liquid = (tr_liquid_t*)(buf.data() + off);
         off += cells * sizeof(tr_liquid_t);
         ck_host.world.state = (tr_tile_state_t*)(buf.data() + off);
+        /* Zero visibility, as the GPU env's (terraria.cu). */
+        static std::vector<uint8_t> vis;
+        vis.assign((size_t)hdr[3] * (size_t)hdr[4], 0);
+        ck_host.world.visibility = vis.data();
         off += cells * sizeof(tr_tile_state_t);
         tg_blob_item_section(hdr[1], buf.data(), buf.data(), off, &ck_host);
         init_host.ck = &ck_host;

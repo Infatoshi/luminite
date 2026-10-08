@@ -44,6 +44,9 @@ TG_HD static inline int tg_sim_fail_at(const tg_sim_t *sim, uint32_t line)
     return tg_fail((tg_sim_t *)sim, TG_ERR_UNPORTED, line);
 }
 #define TG_SIM_FAIL(line, sim, code, ...) tg_sim_fail_at((sim), (line))
+/* A fail site inside a macro of the lifted file (set_back_color.inc's
+ * SB_DONT_STARVE) keeps the hellstone name. */
+#define tr_tick_sim_fail(sim, code, ...) tg_sim_fail_at((sim), 0)
 
 /* libc string helpers for the lifted text (device code has none). */
 TG_HD static inline int tg_strcmp(const char *a, const char *b)
@@ -926,11 +929,12 @@ TG_HD static inline int wu_set_work_i32(tg_sim_t *sim, int idx, int32_t x)
 }
 
 /* The light map (oracle strips 0088/0089, src/tick/light.c): the scan, blur
- * and present at the lighting counter's phases and the light sources. It
- * lives in sim->light, which nothing the arena's tick reads except the
- * dust types 43 and 213/260 colour arms (dust_update.c 576, 615), which
- * the slim pool does not port (they fail closed at NewDust). Presentation
- * here: no-ops. */
+ * and present at the lighting counter's phases and the light sources. Only
+ * the pixel observation (arena_obs_px.h) and dust colour arms the slim pool
+ * does not port read it, so a training build keeps none of it (no-ops
+ * below); a TG_LIGHT_OBS build lifts light.c and keeps sim->light (about
+ * 0.5 MB per env), checked against the real map by parity.c. */
+#ifndef TG_LIGHT_OBS
 TG_HD static inline void tr_light_reset(tg_sim_t *sim) { (void)sim; }
 TG_HD static inline int tr_light_scan(tg_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h)
 {
@@ -938,34 +942,39 @@ TG_HD static inline int tr_light_scan(tg_sim_t *sim, int32_t x, int32_t y, int32
     return TG_OK;
 }
 TG_HD static inline int tr_light_blur_present(tg_sim_t *sim) { (void)sim; return TG_OK; }
-TG_HD static inline int tr_light_log_scan(tg_sim_t *sim) { (void)sim; return TG_OK; }
-TG_HD static inline int tr_light_log_present(tg_sim_t *sim) { (void)sim; return TG_OK; }
 TG_HD static inline void tr_light_update_global_brightness(tg_sim_t *sim) { (void)sim; }
-
-namespace tgl_client_frame {
-/* client_frame.c sky_colors (strip 0089): SetBackColor and the tile colour
- * are presentation; Main.atmo (UpdateAtmosphereTransparencyToSkyColor,
- * Main.cs:54860-54873) gates UpdateWeather's lightning, so it is kept. */
-TG_HD static int sky_colors(tg_sim_t *sim)
+#else
+/* TG_LIGHT_OBS: light.c is lifted (arena_player_gen.inc). Its world
+ * accessors (world_update_priv.h) and the light_log statelog hooks: */
+TG_HD static inline const tr_world_t *wu_wc(const tg_sim_t *sim) { return &sim->ck->world; }
+TG_HD static inline int wu_in_world(const tr_world_t *w, int32_t x, int32_t y, int32_t fluff)
 {
-    tg_world_t *g = &sim->world;
-    float num = (float)g->max_tiles_x / 4200.f;
-    num *= num;
-    g->atmo = (float)((double)((g->screen_position.y + (float)(g->screen_height / 2)) / 16.f
-                               - (65.f + 10.f * num))
-                      / (g->world_surface / 5.0));
-    if (g->atmo < 0.f)
-        g->atmo = 0.f;
-    if (g->atmo > 1.f)
-        g->atmo = 1.f;
-    if (g->game_menu || g->net_mode == 2)
-        g->atmo = 1.f;
+    if (!w)
+        return 0;
+    if (x < fluff || y < fluff)
+        return 0;
+    return !(x >= w->width - fluff || y >= w->height - fluff);
+}
+TG_HD static inline uint8_t wu_liq(const tr_world_t *w, int32_t x, int32_t y)
+{
+    if (!w || x < 0 || y < 0 || x >= w->width || y >= w->height)
+        return 0;
+    return w->liquid[tr_tile_id(w, x, y)].amount;
+}
+namespace tgl_light {
+TG_HD static inline int light_log_map(tg_sim_t *sim, char stage, const tr_client_rect_t *a,
+                                      const tr_light_map_t *m, int with_mask)
+{
+    (void)sim; (void)stage; (void)a; (void)m; (void)with_mask;
     return TG_OK;
 }
+TG_HD static inline int light_log_lights(tg_sim_t *sim) { (void)sim; return TG_OK; }
+}
+#endif
+TG_HD static inline int tr_light_log_scan(tg_sim_t *sim) { (void)sim; return TG_OK; }
+TG_HD static inline int tr_light_log_present(tg_sim_t *sim) { (void)sim; return TG_OK; }
 
-/* client_frame.c animate_colors (Main.cs:14751-14753): cursor, tile glow
- * and disco colours, presentation. */
-TG_HD static inline void animate_colors(tg_sim_t *sim) { (void)sim; }
+namespace tgl_client_frame {
 
 /* Main.cs:14756-14758 tile and wall animation: Main.tileFrame /
  * wallFrame on the animation stream, presentation for the arena. */
@@ -1056,12 +1065,43 @@ TG_HD static int tr_npc_dust_add_velocity(tg_sim_t *sim, int32_t slot, float ax,
     return TG_OK;
 }
 
+#ifndef TG_LIGHT_OBS
 /* Lighting.AddLight (light.c): the light map is presentation here. */
 TG_HD static inline int tr_light_add(tg_sim_t *sim, int32_t i, int32_t j, float r, float g, float b)
 {
     (void)sim; (void)i; (void)j; (void)r; (void)g; (void)b;
     return TG_OK;
 }
+TG_HD static inline int tr_light_add_pos(tg_sim_t *sim, float px, float py, float r, float g, float b)
+{
+    (void)sim; (void)px; (void)py; (void)r; (void)g; (void)b;
+    return TG_OK;
+}
+TG_HD static inline int tr_light_add_torch(tg_sim_t *sim, int32_t i, int32_t j, int32_t t, float a)
+{
+    (void)sim; (void)i; (void)j; (void)t; (void)a;
+    return TG_OK;
+}
+TG_HD static inline void tr_light_torch_color(const tg_sim_t *sim, int32_t id, float *r, float *g,
+                                              float *b)
+{
+    (void)sim; (void)id;
+    *r = *g = *b = 0.0f;
+}
+#else
+namespace tgl_light {
+TG_HD static int tr_light_add(tg_sim_t *sim, int32_t i, int32_t j, float r, float g, float b);
+TG_HD static int tr_light_add_pos(tg_sim_t *sim, float px, float py, float r, float g, float b);
+TG_HD static int tr_light_add_torch(tg_sim_t *sim, int32_t i, int32_t j, int32_t torch_id,
+                                    float amount);
+TG_HD static void tr_light_torch_color(const tg_sim_t *sim, int32_t id, float *r, float *g,
+                                       float *b);
+}
+using tgl_light::tr_light_add;
+using tgl_light::tr_light_add_pos;
+using tgl_light::tr_light_add_torch;
+using tgl_light::tr_light_torch_color;
+#endif
 
 /* hurt.c tr_player_dust_new on the slim pool. */
 TG_HD static int tr_player_dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,

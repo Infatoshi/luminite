@@ -74,6 +74,10 @@ int main(int argc, char** argv)
         cudaMalloc(&rew, (size_t)n * sizeof(float));
         cudaMalloc(&term, (size_t)n * sizeof(float));
         cudaMalloc(&act, (size_t)n * NUM_ATNS * sizeof(float));
+#ifdef TG_LIGHT_OBS
+        float* px;
+        cudaMalloc(&px, (size_t)n * TG_PX_N * sizeof(float));
+#endif
         cudaEventCreate(&e0);
         cudaEventCreate(&e1);
         tg_k_reset<<<(n + TG_BLOCK - 1) / TG_BLOCK, TG_BLOCK>>>(envs, n, g_tg.init, g_tg.cfg, rew, term, (obs_t*)obs);
@@ -83,6 +87,10 @@ int main(int argc, char** argv)
                                                                    act, rew, term, (obs_t*)obs);
             if (!g_skip_obs)
                 tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
+#ifdef TG_LIGHT_OBS
+            if (!g_skip_obs)
+                tg_k_obs_px<<<(unsigned)(((size_t)n * TG_PX_W * TG_PX_H + 255) / 256), 256>>>(envs, n, px);
+#endif
         }
         cudaDeviceSynchronize();
         cudaEventRecord(e0);
@@ -92,6 +100,10 @@ int main(int argc, char** argv)
                                                                    act, rew, term, (obs_t*)obs);
             if (!g_skip_obs)
                 tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
+#ifdef TG_LIGHT_OBS
+            if (!g_skip_obs)
+                tg_k_obs_px<<<(unsigned)(((size_t)n * TG_PX_W * TG_PX_H + 255) / 256), 256>>>(envs, n, px);
+#endif
         }
         cudaEventRecord(e1);
         cudaEventSynchronize(e1);
@@ -123,6 +135,9 @@ int main(int argc, char** argv)
         cudaFree(rew);
         cudaFree(term);
         cudaFree(act);
+#ifdef TG_LIGHT_OBS
+        cudaFree(px);
+#endif
     }
     {
         static int hist[TG_ERR_HIST], site[TG_ERR_HIST];
