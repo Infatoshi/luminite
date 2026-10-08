@@ -461,9 +461,37 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 462 && proj->ai[1] == 0.0f) {
-        /* Projectile.cs 39248-39253: the sound pick still draws Next(2). */
+        /* Projectile.cs 39248-39263: the sound pick still draws Next(2). */
+        float nx, ny, inv;
+        int32_t n, k;
         proj->ai[1] = 1.0f;
         (void)tr_rng_next_max(&sim->main_rand, 2, 39250u);
+        inv = 1.0f / (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                          + proj->velocity.y * proj->velocity.y));
+        nx = proj->velocity.x * inv;
+        ny = proj->velocity.y * inv;
+        n = tr_rng_next_range(&sim->main_rand, 5, 10, 39256u);
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+            float vx, vy, px, py;
+            int rc = tr_npc_dust_new(sim, proj->position.x + (float)(proj->width / 2),
+                                     proj->position.y + (float)(proj->height / 2), 0, 0, 229,
+                                     0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx + nx * 2.0f,
+                                          vy - 1.0f + ny * 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 1.0f * 4.0f,
+                                          py - 1.0f * 4.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 576 && proj->ai[1] == 0.0f) {
         /* Nebula Eye bolt. Projectile.cs 39317-39320 (critters lane). */
         proj->ai[1] = 1.0f;

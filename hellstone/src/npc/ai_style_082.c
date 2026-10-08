@@ -8,6 +8,9 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/tick_checkpoint.h"
 
@@ -39,37 +42,9 @@ static float entity_center_y(float pos_y, int32_t height)
     return pos_y + (float)(height / 2);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
-}
 
 /* Dust.NewDust screen-cull. Dust.cs 144-165. Returns 1 if the call is a
  * no-op with no RNG. */
-static int dust_newdust_culled(const tr_tick_sim_t *sim, float px, float py)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen)
-        return 1;
-    if (sim->world.net_mode == 2)
-        return 1;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !rect_intersects(rx, ry, rw, rh, vx, vy, 10, 10);
-}
 
 static void rot_by(float x, float y, double radians, float *ox, float *oy)
 {
@@ -94,121 +69,65 @@ static int hit_effect_type401(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
 
 /* Dust.NewDust screen-cull returns 6000; callers still write Main.dust[6000]. */
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
 
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v ? 1u : 0u;
-}
 
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
 
 static int style82_dust_ring(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                              float spin_x, float spin_y, int32_t count,
                              int first_ring, uint32_t site)
 {
+    /* NPC.cs 28354-28369 (real dust, critters lane). */
     int32_t i;
-    float cx;
-    float cy;
-    float rx;
-    float ry;
-    float ang;
-    float px;
-    float py;
-    tr_ck_value_t *slot;
-    int rc;
-
-    cx = entity_center_x(npc->position.x, npc->width);
-    cy = entity_center_y(npc->position.y, npc->height);
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    (void)site;
     for (i = 0; i < count; i++) {
-        /* NPC.cs 28356 / 28365. (float)i * ((float)Math.PI * 2f) / 6f. */
-        ang = (float)i * ((float)3.14159265358979323846 * 2.0f) / 6.0f;
+        float rx, ry, ang = (float)i * ((float)3.14159265358979323846 * 2.0f) / 6.0f;
+        int32_t ds = 6000;
+        int rc;
         rot_by(spin_x, spin_y, (double)ang, &rx, &ry);
-        px = cx - 4.0f + rx;
-        py = cy - 4.0f + ry;
-        if (!dust_newdust_culled(sim, px, py))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Dust.NewDust AI_082 NPC.cs %u",
-                                    site);
-        rc = dust_slot6000(sim, &slot);
+        rc = tr_npc_dust_new(sim, cx - 1.0f * 4.0f + rx, cy - 1.0f * 4.0f + ry, 0, 0, 229, 0.0f,
+                             first_ring ? 0.0f : -2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
         if (rc != TR_TICK_OK)
             return rc;
         if (first_ring) {
-            /* NPC.cs 28357-28360. customData is schema-skipped. */
-            /* -Vector2.UnitY. Unary minus of +0 is -0. FNA Vector2.cs. */
-            dust_set_vec2(slot, "velocity", -0.0f, -1.0f);
-            dust_set_bool(slot, "noGravity", 1);
-            dust_set_f32(slot, "scale", 0.7f);
+            /* -Vector2.UnitY: unary minus of +0 is -0. */
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", -0.0f, -1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f);
         } else {
-            /* NPC.cs 28366-28368. */
-            dust_set_bool(slot, "noGravity", 1);
-            dust_set_f32(slot, "scale", 1.5f);
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.5f);
         }
+        if (rc != TR_TICK_OK)
+            return rc;
+        tr_world_dust_custom_set_npc(ds, npc->who_am_i);
     }
     return TR_TICK_OK;
+}
+
+static void heal_part(tr_tick_sim_t *sim, int32_t idx, int32_t lost, int32_t *budget)
+{
+    /* One heal step of NPC.cs 28296-28344; HealEffect is CombatText
+     * (CombatText.cs 42-88: two position draws, netMode 0). */
+    int32_t add;
+    if (!(lost > 0 && *budget > 0))
+        return;
+    add = lost - *budget;
+    if (add > 0)
+        add = 0;
+    add = *budget + add;
+    *budget -= add;
+    sim->npcs[idx].life += add;
+    (void)tr_rng_next_range(&sim->main_rand, -25, 26, 67u);
+    (void)tr_rng_next_range(&sim->main_rand, -25, 26, 68u);
 }
 
 int tr_npc_ai_style_082(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -259,8 +178,41 @@ int tr_npc_ai_style_082(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     /* NPC.cs 28273-28274. */
     npc->ai[2] += 1.0f;
     if (npc->ai[2] >= num1308) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_082 heal Moon Lord parts NPC.cs 28274");
+        /* Heal the core, hands and head. NPC.cs 28274-28349 (critters lane). */
+        if (sim->world.net_mode != 1) {
+            int32_t num1311 = tr_f32_to_i32(parent->ai[3]), num1312 = -1, num1313 = -1;
+            int32_t num1314 = num1309, k, budget = 1000;
+            for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                const tr_tick_npc_t *o = &sim->npcs[k];
+                if (o->active && o->ai[3] == (float)num1311) {
+                    if (num1312 == -1 && o->type == 397 && o->ai[2] == 0.0f)
+                        num1312 = k;
+                    if (num1313 == -1 && o->type == 397 && o->ai[2] == 1.0f)
+                        num1313 = k;
+                    if (num1312 != -1 && num1313 != -1 && num1314 != -1)
+                        break;
+                }
+            }
+            if (num1311 < 0 || num1311 >= 200 || num1312 < 0 || num1313 < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "AI_082 Moon Lord parts missing NPC.cs 28293");
+            {
+                int32_t l1317 = sim->npcs[num1311].life_max - sim->npcs[num1311].life;
+                int32_t l1318 = sim->npcs[num1312].life_max - sim->npcs[num1312].life;
+                int32_t l1319 = sim->npcs[num1313].life_max - sim->npcs[num1313].life;
+                int32_t l1320 = sim->npcs[num1314].life_max - sim->npcs[num1314].life;
+                heal_part(sim, num1314, l1320, &budget);
+                heal_part(sim, num1311, l1317, &budget);
+                heal_part(sim, num1312, l1318, &budget);
+                heal_part(sim, num1313, l1319, &budget);
+            }
+        }
+        npc->life = 0;
+        rc = hit_effect_type401(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->active = 0;
+        return TR_TICK_OK;
     }
 
     /* NPC.cs 28351-28353. velocity = Zero, then Center = Lerp. */

@@ -6,6 +6,7 @@
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/npc/combat.h"
+#include "terraria/player/player.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -355,6 +356,84 @@ int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
         ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52738u) * 0.05f;
         if (v && v->kind == TR_CK_KIND_VEC2)
             v->u.vec2.y += ay;
+    }
+    return TR_TICK_OK;
+}
+
+/* Projectile.VanillaAI aiStyle 85 (Moon Leech tongue). Oracle:
+ * Projectile.cs aiStyle 85 (critters lane). Type 456. No Kill visual arm. */
+int tr_projectile_style085_supported_type(int32_t type)
+{
+    return type == 456;
+}
+
+int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    int32_t num748, num749;
+    const tr_tick_npc_t *head;
+    tr_tick_player_t *pl;
+    float hx, hy, px, py, cx, cy, vx, vy, len;
+
+    if (!tr_projectile_style085_supported_type(proj->type))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_085 type=%d Projectile.cs aiStyle 85",
+                                (int)proj->type);
+    proj->alpha -= 15;
+    if (proj->alpha < 0)
+        proj->alpha = 0;
+    num748 = (int32_t)fabsf(proj->ai[0]) - 1;
+    num749 = (int32_t)proj->ai[1];
+    if (num748 < 0 || num748 >= 200 || !sim->npcs[num748].active || sim->npcs[num748].type != 396)
+        return tr_projectile_kill(sim, proj);
+    head = &sim->npcs[num748];
+    proj->local_ai[0] += 1.0f;
+    if (proj->local_ai[0] >= 330.0f && proj->ai[0] > 0.0f && sim->world.net_mode != 1) {
+        proj->ai[0] *= -1.0f;
+        proj->net_update = 1;
+    }
+    if (num749 < 0 || num749 >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_085 player index");
+    pl = &sim->players[num749];
+    if (sim->world.net_mode != 1 && proj->ai[0] > 0.0f && (!pl->active || pl->dead)) {
+        proj->ai[0] *= -1.0f;
+        proj->net_update = 1;
+    }
+    hx = head->position.x + (float)(head->width / 2);
+    hy = head->position.y + (float)(head->height / 2);
+    px = pl->position.x + (float)(pl->width / 2);
+    py = pl->position.y + (float)(pl->height / 2);
+    cx = proj->position.x + (float)(proj->width / 2);
+    cy = proj->position.y + (float)(proj->height / 2);
+    proj->rotation = (float)atan2((double)(hy - py + 216.0f), (double)(hx - px + 0.0f))
+        + 3.1415927f / 2.0f;
+    if (proj->ai[0] > 0.0f) {
+        vx = px - cx;
+        vy = py - cy;
+    } else {
+        vx = hx - cx + 0.0f;
+        vy = hy - cy + 216.0f;
+    }
+    len = (float)sqrt((double)(vx * vx + vy * vy));
+    if (vx != 0.0f || vy != 0.0f) {
+        float inv = 1.0f / len, m = len < 16.0f ? len : 16.0f;
+        proj->velocity.x = vx * inv * m;
+        proj->velocity.y = vy * inv * m;
+    } else {
+        proj->velocity.x = 0.0f;
+        proj->velocity.y = 0.0f;
+    }
+    if (proj->ai[0] > 0.0f) {
+        if (len < 20.0f && proj->local_ai[1] == 0.0f) {
+            int32_t t = sim->world.override_for_expert_mode ? 960 : 840;
+            proj->local_ai[1] = 1.0f;
+            if (!pl->creative_god_mode) {
+                int rc = tr_player_add_buff(sim, pl, 145, t, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    } else if (len < 20.0f) {
+        return tr_projectile_kill(sim, proj);
     }
     return TR_TICK_OK;
 }

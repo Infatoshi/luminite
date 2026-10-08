@@ -296,6 +296,72 @@ static int head_deathray(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1247, 
     return TR_TICK_OK;
 }
 
+static int has_buff(const tr_tick_player_t *p, int32_t type)
+{
+    /* Player.FindBuffIndex != -1. */
+    int32_t k;
+    for (k = 0; k < (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0])); k++)
+        if (p->buff_type[k] == type)
+            return 1;
+    return 0;
+}
+
+static int head_leech(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1247)
+{
+    /* Moon Leech. NPC.cs 27668-27697 (critters lane). Also ai[0] -2. */
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    float x217 = cx + 0.0f, y217 = cy + 216.0f;
+    int32_t k;
+    int rc;
+    if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_079 target NPC.cs 27677");
+    if (num1247 == 0.0f && sim->world.net_mode != 1) {
+        const tr_tick_player_t *tp = &sim->players[npc->target];
+        for (k = 0; k < 255 && k < TR_TICK_SIM_PLAYER_CAP; k++) {
+            const tr_tick_player_t *p = &sim->players[k];
+            float dx = p->position.x + (float)(p->width / 2) - x217;
+            float dy = p->position.y + (float)(p->height / 2) - y217;
+            if (p->active && !p->dead && (float)sqrt((double)(dx * dx + dy * dy)) <= 3000.0f) {
+                float vx = tp->position.x + (float)(tp->width / 2) - x217;
+                float vy = tp->position.y + (float)(tp->height / 2) - y217;
+                int32_t slot = -1;
+                if (vx != 0.0f || vy != 0.0f)
+                    vec2_normalize(vx, vy, &vx, &vy);
+                rc = tr_projectile_new(sim, x217, y217, vx, vy, 456, 0, 0.0f,
+                                       sim->world.my_player, (float)(npc->who_am_i + 1),
+                                       (float)k, 0.0f, &slot);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if ((num1247 == 120.0f || num1247 == 180.0f || num1247 == 240.0f) && sim->world.net_mode != 1) {
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            const tr_tick_projectile_t *pr = &sim->projectiles[k];
+            int32_t pi = (int32_t)pr->ai[1];
+            if (pr->active && pr->type == 456 && pi >= 0 && pi < TR_TICK_SIM_PLAYER_CAP
+                && has_buff(&sim->players[pi], 145)) {
+                const tr_tick_player_t *tp = &sim->players[npc->target];
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, (int32_t)(tp->position.x + (float)(tp->width / 2)),
+                                (int32_t)(tp->position.y + (float)(tp->height / 2)), 401, 0, 0.0f,
+                                0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < 200) {
+                    sim->npcs[slot].net_update = 1;
+                    sim->npcs[slot].ai[0] = (float)(npc->who_am_i + 1);
+                    sim->npcs[slot].ai[1] = (float)k;
+                }
+            }
+        }
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t parent_i;
@@ -438,8 +504,11 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
     } else if (npc->ai[0] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=2 moon leech NPC.cs 27668");
+        num1249 = 2;
+        num1250 = 3;
+        rc = head_leech(sim, npc, num1247);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 3.0f) {
         tr_tick_player_t *pl;
         int32_t ti;

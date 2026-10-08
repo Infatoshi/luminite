@@ -896,6 +896,9 @@ int tr_projectile_ai_style_082_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *pr
 int tr_projectile_style083_supported_type(int32_t type);
 int tr_projectile_ai_style_083(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 85 Moon Leech tongue 456 (critters lane). */
+int tr_projectile_style085_supported_type(int32_t type);
+int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* aiStyle 122 lunar shield drain 629 (critters lane). */
 int tr_projectile_style122_supported_type(int32_t type);
 int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
