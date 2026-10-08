@@ -32,9 +32,15 @@ endif
 
 .PHONY: tables-prefix-gen tables-prefix-check
 
-$(PREFIX_SRC) $(PREFIX_HDR): $(PREFIX_GEN) $(PREFIX_DUMP) $(PREFIX_MANIFEST)
+$(OUT)/stamps/tables-prefix.gen: $(PREFIX_GEN) $(PREFIX_DUMP) $(PREFIX_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
 	$(UV_PYTHON) -B $(PREFIX_GEN) --dump $(PREFIX_DUMP) --manifest $(PREFIX_MANIFEST) \
 		--out-c $(PREFIX_SRC) --out-h $(PREFIX_HDR)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp; the generator rewrites a file only when its
+# text changes, so an unchanged table does not rebuild its dependents.
+$(PREFIX_SRC) $(PREFIX_HDR): $(OUT)/stamps/tables-prefix.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-prefix.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 tables-prefix-gen: $(PREFIX_SRC) $(PREFIX_HDR)
 

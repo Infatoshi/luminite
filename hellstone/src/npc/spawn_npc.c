@@ -994,8 +994,16 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     /* Bound Goblin, Wizard, Old Man slime. NPC.cs 62721-62729: each
      * RollLuck draws as soon as its first flag holds. */
-    if (sim->world.npc_downed_goblins)
-        return UNIMP(sim, 62721, "bound Goblin RollLuck");
+    if (sim->world.npc_downed_goblins) {
+        /* Bound Goblin. NPC.cs 62721-62723. */
+        rl = roll_luck(sim, p, 20, 62721u);
+        if (rl < 0) return UNIMP(sim, 62721, "RollLuck range<=0");
+        if (rl == 0 && !flag7 && flag21 && num2 < sim->world.max_tiles_y - 210
+            && !sim->world.npc_saved_goblin && !any_npcs(sim, 105)) {
+            *matched = 1;
+            return spawn_at(sim, num, num2, 105);
+        }
+    }
     if (sim->world.hard_mode) {
         /* Bound Wizard. NPC.cs 62724-62726 (critters lane). */
         rl = roll_luck(sim, p, 20, 62724u);
@@ -1700,13 +1708,225 @@ static int near_spike_ball(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 0;
 }
 
+/* NewNPC from the moon tables; after a failure it spawns nothing. */
+static int32_t moon_nn(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32_t type, int *rc)
+{
+    int32_t slot = 200;
+
+    if (*rc != TR_TICK_OK)
+        return 200;
+    *rc = spawn_new(sim, num, num2, type, 0, &slot);
+    return slot;
+}
+
+/* Frost Moon (NPC.cs 63200-63289) and Pumpkin Moon (63290-63376) spawn
+ * tables, translated line for line from the C#; RNG sites are the C# lines.
+ * num4 is the active player count, num5 the npcSlots of the moon bosses
+ * (NPC.cs 61377-61398), num6 the boss cap (61402). */
+static int moon_spawn_table(tr_tick_sim_t *sim, int32_t num, int32_t num2, int snow,
+                            int32_t num4, float num5, int32_t *out_new)
+{
+    int rc = TR_TICK_OK;
+    int32_t new_npc = *out_new;
+    float num6 = (float)(int32_t)((float)sim->world.npc_default_max_spawns
+                                  * (2.0f + 0.3f * (float)num4));
+
+#define R(n, site) tr_rng_next_max(&sim->main_rand, (n), (site))
+#define R2(a, b, site) tr_rng_next_range(&sim->main_rand, (a), (b), (site))
+#define NN(t) moon_nn(sim, num, num2, (t), &rc)
+    if (snow) {
+        int32_t num95 = sim->world.npc_wave_number;
+        if (R(30, 63202u) == 0 && count_npcs(sim, 341) < 4) {  /* NPC.cs 63202 */
+            new_npc = NN(341);  /* NPC.cs 63203 */
+        }
+        else if (num95 >= 20) {
+            int32_t num96 = R(3, 63206u);  /* NPC.cs 63206 */
+            if (!(num5 >= (float)num4 * num6)) {
+                switch (num96) {
+                    case 0:
+                        new_npc = NN(345);  /* NPC.cs 63210 */
+                        break;
+                    case 1:
+                        new_npc = NN(346);  /* NPC.cs 63213 */
+                        break;
+                    default:
+                        new_npc = NN(344);  /* NPC.cs 63216 */
+                        break;
+                }
+            }
+        }
+        else if (num95 >= 19) {
+            new_npc = ((R(10, 63222u) == 0 && count_npcs(sim, 345) < 4) ? NN(345) : ((R(10, 63222u) == 0 && count_npcs(sim, 346) < 5) ? NN(346) : ((R(10, 63222u) != 0 || count_npcs(sim, 344) >= 7) ? NN(343) : NN(344))));
+        }
+        else if (num95 >= 18) {
+            new_npc = ((R(10, 63225u) == 0 && count_npcs(sim, 345) < 3) ? NN(345) : ((R(10, 63225u) == 0 && count_npcs(sim, 346) < 4) ? NN(346) : ((R(10, 63225u) == 0 && count_npcs(sim, 344) < 6) ? NN(344) : ((R(3, 63225u) == 0) ? NN(348) : ((R(3, 63225u) != 0) ? NN(343) : NN(351))))));
+        }
+        else if (num95 >= 17) {
+            new_npc = ((R(10, 63228u) == 0 && count_npcs(sim, 345) < 2) ? NN(345) : ((R(10, 63228u) == 0 && count_npcs(sim, 346) < 3) ? NN(346) : ((R(10, 63228u) == 0 && count_npcs(sim, 344) < 5) ? NN(344) : ((R(4, 63228u) == 0) ? NN(347) : ((R(2, 63228u) != 0) ? NN(343) : NN(351))))));
+        }
+        else if (num95 >= 16) {
+            new_npc = ((R(10, 63231u) == 0 && count_npcs(sim, 345) < 2) ? NN(345) : ((R(10, 63231u) == 0 && count_npcs(sim, 346) < 2) ? NN(346) : ((R(10, 63231u) == 0 && count_npcs(sim, 344) < 4) ? NN(344) : ((R(2, 63231u) != 0) ? NN(343) : NN(352)))));
+        }
+        else if (num95 >= 15) {
+            new_npc = ((R(10, 63234u) == 0 && !any_npcs(sim, 345)) ? NN(345) : ((R(10, 63234u) == 0 && count_npcs(sim, 346) < 2) ? NN(346) : ((R(10, 63234u) == 0 && count_npcs(sim, 344) < 3) ? NN(344) : ((R(3, 63234u) != 0) ? NN(343) : NN(347)))));
+        }
+        else {
+            switch (num95) {
+                case 14:
+                    if (R(10, 63239u) == 0 && !any_npcs(sim, 345))  /* NPC.cs 63239 */
+                        new_npc = NN(345);  /* NPC.cs 63240 */
+                    else if (R(10, 63241u) == 0 && !any_npcs(sim, 346))
+                        new_npc = NN(346);  /* NPC.cs 63242 */
+                    else if (R(10, 63243u) == 0 && !any_npcs(sim, 344))
+                        new_npc = NN(344);  /* NPC.cs 63244 */
+                    else if (R(3, 63245u) == 0)  /* NPC.cs 63245 */
+                        new_npc = NN(343);  /* NPC.cs 63246 */
+                    break;
+                case 13:
+                    new_npc = ((R(10, 63249u) == 0 && !any_npcs(sim, 345)) ? NN(345) : ((R(10, 63249u) == 0 && !any_npcs(sim, 346)) ? NN(346) : ((R(3, 63249u) != 0) ? ((R(6, 63249u) != 0) ? ((R(3, 63249u) != 0) ? NN(347) : NN(342)) : NN(343)) : NN(352))));
+                    break;
+                case 12:
+                    new_npc = ((R(10, 63252u) == 0 && !any_npcs(sim, 345)) ? NN(345) : ((R(10, 63252u) == 0 && !any_npcs(sim, 344)) ? NN(344) : ((R(8, 63252u) != 0) ? ((R(3, 63252u) != 0) ? NN(R2(338, 341, 63252u)) : NN(342)) : NN(343))));
+                    break;
+                case 11:
+                    new_npc = ((R(10, 63255u) == 0 && !any_npcs(sim, 345)) ? NN(345) : ((R(6, 63255u) != 0) ? ((R(2, 63255u) != 0) ? NN(R2(338, 341, 63255u)) : NN(342)) : NN(352)));
+                    break;
+                case 10:
+                    new_npc = ((R(10, 63258u) == 0 && !any_npcs(sim, 346)) ? NN(346) : ((R(10, 63258u) == 0 && count_npcs(sim, 344) < 2) ? NN(344) : ((R(6, 63258u) != 0) ? ((R(3, 63258u) != 0) ? ((R(3, 63258u) != 0) ? NN(R2(338, 341, 63258u)) : NN(347)) : NN(348)) : NN(351))));
+                    break;
+                case 9:
+                    new_npc = ((R(10, 63261u) == 0 && !any_npcs(sim, 346)) ? NN(346) : ((R(10, 63261u) == 0 && !any_npcs(sim, 344)) ? NN(344) : ((R(2, 63261u) != 0) ? ((R(3, 63261u) != 0) ? NN(342) : NN(347)) : NN(348))));
+                    break;
+                case 8:
+                    new_npc = ((R(10, 63264u) == 0 && !any_npcs(sim, 346)) ? NN(346) : ((R(8, 63264u) != 0) ? ((R(3, 63264u) != 0) ? ((R(3, 63264u) != 0) ? NN(350) : NN(347)) : NN(348)) : NN(351)));
+                    break;
+                case 7:
+                    new_npc = ((R(10, 63267u) == 0 && !any_npcs(sim, 346)) ? NN(346) : ((R(3, 63267u) != 0) ? ((R(4, 63267u) != 0) ? NN(R2(338, 341, 63267u)) : NN(350)) : NN(342)));
+                    break;
+                case 6:
+                    new_npc = ((R(10, 63270u) == 0 && count_npcs(sim, 344) < 2) ? NN(344) : ((R(4, 63270u) != 0) ? ((R(2, 63270u) != 0) ? NN(350) : NN(348)) : NN(347)));
+                    break;
+                case 5:
+                    new_npc = ((R(10, 63273u) == 0 && !any_npcs(sim, 344)) ? NN(344) : ((R(4, 63273u) != 0) ? ((R(8, 63273u) != 0) ? NN(R2(338, 341, 63273u)) : NN(348)) : NN(350)));
+                    break;
+                case 4:
+                    new_npc = ((R(10, 63276u) == 0 && !any_npcs(sim, 344)) ? NN(344) : ((R(4, 63276u) != 0) ? ((R(3, 63276u) != 0) ? NN(R2(338, 341, 63276u)) : NN(342)) : NN(350)));
+                    break;
+                case 3:
+                    new_npc = ((R(8, 63279u) != 0) ? ((R(4, 63279u) != 0) ? ((R(3, 63279u) != 0) ? NN(R2(338, 341, 63279u)) : NN(342)) : NN(350)) : NN(348));
+                    break;
+                case 2:
+                    new_npc = ((R(3, 63282u) != 0) ? NN(R2(338, 341, 63282u)) : NN(350));
+                    break;
+                default:
+                    new_npc = ((R(3, 63285u) != 0) ? NN(R2(338, 341, 63285u)) : NN(342));
+                    break;
+            }
+        }
+    } else {
+        int32_t num97 = sim->world.npc_wave_number;
+        if (sim->world.npc_wave_number >= 20) {
+            if (!(num5 >= (float)num4 * num6)) {
+                if (R(2, 63294u) == 0 && count_npcs(sim, 327) < 2)  /* NPC.cs 63294 */
+                    new_npc = NN(327);  /* NPC.cs 63295 */
+                else if (R(3, 63296u) != 0 && count_npcs(sim, 325) < 2)
+                    new_npc = NN(325);  /* NPC.cs 63297 */
+                else if (count_npcs(sim, 315) < 3)
+                    new_npc = NN(315);  /* NPC.cs 63299 */
+            }
+        }
+        else {
+            switch (num97) {
+                case 19:
+                    if (R(5, 63305u) == 0 && count_npcs(sim, 327) < 2)
+                        new_npc = NN(327);  /* NPC.cs 63306 */
+                    else if (R(5, 63307u) == 0 && count_npcs(sim, 325) < 2)
+                        new_npc = NN(325);  /* NPC.cs 63308 */
+                    else if (!(num5 >= (float)num4 * num6) && count_npcs(sim, 315) < 5)
+                        new_npc = NN(315);  /* NPC.cs 63310 */
+                    break;
+                case 18:
+                    if (R(7, 63313u) == 0 && count_npcs(sim, 327) < 2)
+                        new_npc = NN(327);  /* NPC.cs 63314 */
+                    new_npc = ((R(7, 63315u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(7, 63315u) != 0 || count_npcs(sim, 315) >= 3) ? NN(330) : NN(315)));
+                    break;
+                case 17:
+                    if (R(7, 63318u) == 0 && count_npcs(sim, 327) < 2)
+                        new_npc = NN(327);  /* NPC.cs 63319 */
+                    new_npc = ((R(7, 63320u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(7, 63320u) == 0 && count_npcs(sim, 315) < 2) ? NN(315) : ((R(3, 63320u) != 0) ? NN(329) : NN(330))));
+                    break;
+                case 16:
+                    new_npc = ((R(10, 63323u) == 0 && count_npcs(sim, 327) < 2) ? NN(327) : ((R(10, 63323u) == 0 && count_npcs(sim, 315) < 2) ? NN(315) : ((R(6, 63323u) != 0) ? ((R(3, 63323u) != 0) ? NN(326) : NN(329)) : NN(330))));
+                    break;
+                case 15:
+                    if (R(10, 63326u) == 0 && !any_npcs(sim, 327))  /* NPC.cs 63326 */
+                        new_npc = NN(327);  /* NPC.cs 63327 */
+                    new_npc = ((R(7, 63328u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(5, 63328u) != 0) ? ((R(3, 63328u) != 0) ? NN(R2(305, 315, 63328u)) : NN(326)) : NN(330)));
+                    break;
+                case 14:
+                    if (R(10, 63331u) == 0 && !any_npcs(sim, 327))  /* NPC.cs 63331 */
+                        new_npc = NN(327);  /* NPC.cs 63332 */
+                    new_npc = ((R(7, 63333u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(10, 63333u) == 0 && !any_npcs(sim, 315)) ? NN(315) : ((R(10, 63333u) != 0) ? ((R(7, 63333u) != 0) ? ((R(3, 63333u) != 0) ? NN(R2(305, 315, 63333u)) : NN(326)) : NN(329)) : NN(330))));
+                    break;
+                case 13:
+                    new_npc = ((R(7, 63336u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(10, 63336u) == 0 && count_npcs(sim, 315) < 2) ? NN(315) : ((R(6, 63336u) != 0) ? ((R(3, 63336u) != 0) ? NN(326) : NN(329)) : NN(330))));
+                    break;
+                case 12:
+                    new_npc = ((R(5, 63339u) != 0 || any_npcs(sim, 327)) ? NN(330) : NN(327));
+                    break;
+                case 11:
+                    new_npc = ((R(7, 63342u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(3, 63342u) != 0) ? NN(326) : NN(330)));
+                    break;
+                case 10:
+                    new_npc = ((R(10, 63345u) == 0 && !any_npcs(sim, 327)) ? NN(327) : ((R(3, 63345u) != 0) ? NN(R2(305, 315, 63345u)) : NN(329)));
+                    break;
+                case 9:
+                    new_npc = ((R(10, 63348u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(8, 63348u) != 0) ? ((R(5, 63348u) != 0) ? ((R(2, 63348u) != 0) ? NN(R2(305, 315, 63348u)) : NN(326)) : NN(329)) : NN(330)));
+                    break;
+                case 8:
+                    new_npc = ((R(8, 63351u) == 0 && count_npcs(sim, 315) < 2) ? NN(315) : ((R(4, 63351u) != 0) ? NN(329) : NN(330)));
+                    break;
+                case 7:
+                    new_npc = ((R(7, 63354u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(4, 63354u) != 0) ? NN(329) : NN(330)));
+                    break;
+                case 6:
+                    new_npc = ((R(7, 63357u) == 0 && count_npcs(sim, 325) < 2) ? NN(325) : ((R(2, 63357u) != 0) ? NN(R2(305, 315, 63357u)) : NN(326)));
+                    break;
+                case 5:
+                    new_npc = ((R(10, 63360u) != 0 || any_npcs(sim, 315)) ? NN(329) : NN(315));
+                    break;
+                case 4:
+                    new_npc = ((R(8, 63363u) == 0 && !any_npcs(sim, 325)) ? NN(330) : ((R(2, 63363u) != 0) ? NN(R2(305, 315, 63363u)) : NN(326)));
+                    break;
+                case 3:
+                    new_npc = ((R(3, 63366u) != 0) ? NN(326) : NN(329));
+                    break;
+                case 2:
+                    new_npc = ((R(3, 63369u) != 0) ? NN(R2(305, 315, 63369u)) : NN(326));
+                    break;
+                default:
+                    new_npc = NN(R2(305, 315, 63372u));  /* NPC.cs 63372 */
+                    break;
+            }
+        }
+    }
+#undef NN
+#undef R2
+#undef R
+    if (rc != TR_TICK_OK)
+        return rc;
+    *out_new = new_npc;
+    return TR_TICK_OK;
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
                             int flag3, int flag5, int flag6, int flag7,
                             int flag9, int flag10, int flag11, int flag12, int flag13,
                             int flag15, int too_windy, int flag17, int flag20, int flag21,
-                            int flag19, int happy_windy, int flag24)
+                            int flag19, int happy_windy, int flag24, int32_t num4,
+                            float num5)
 {
     int32_t new_npc = 200;
     int32_t slot;
@@ -2136,13 +2356,14 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         goto done;
     }
     if (sim->world.dd2_event_ongoing && zone_bit(p->zone4, 0))
-        return UNIMP(sim, 63197, "DD2Event.SpawnNPC");
+        goto done; /* DD2Event.SpawnNPC is empty. NPC.cs 63197, DD2Event.cs 131. */
     if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
-        && !sim->world.day_time && sim->world.snow_moon)
-        return UNIMP(sim, 63200, "Frost Moon spawn table");
-    if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
-        && !sim->world.day_time && sim->world.pumpkin_moon)
-        return UNIMP(sim, 63290, "Pumpkin Moon spawn table");
+        && !sim->world.day_time && (sim->world.snow_moon || sim->world.pumpkin_moon)) {
+        rc = moon_spawn_table(sim, num, num2, sim->world.snow_moon, num4, num5, &new_npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
     if (((double)num2 <= sim->world.world_surface
          || (sim->world.remix_world && (double)num2 > sim->world.rock_layer))
         && sim->world.day_time && sim->world.eclipse) {
@@ -2597,7 +2818,7 @@ static int slime_rain_spawns(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
+static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4, float num5)
 {
     tr_tick_player_t *p;
     int32_t spawn_rate;
@@ -2722,8 +2943,11 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
             max_spawns = mul_f32(max_spawns, 1.8f);
         }
         if ((sim->world.pumpkin_moon || sim->world.snow_moon)
-            && (double)p->position.y < sim->world.world_surface * 16.0)
-            return UNIMP(sim, 61513, "pumpkin/snow moon spawnRate");
+            && (double)p->position.y < sim->world.world_surface * 16.0) {
+            /* NPC.cs 61513-61516. */
+            spawn_rate = mul_f64(spawn_rate, 0.2);
+            max_spawns *= 2;
+        }
     } else if (sim->world.day_time && sim->world.eclipse) {
         /* NPC.cs 61518-61521. */
         spawn_rate = mul_f64(spawn_rate, 0.2);
@@ -2881,7 +3105,12 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
     if ((sim->world.pumpkin_moon || sim->world.snow_moon)
         && (sim->world.remix_world
             || (double)p->position.y < sim->world.world_surface * 16.0))
-        return UNIMP(sim, 61712, "pumpkin/snow moon maxSpawns override");
+    {
+        /* NPC.cs 61712-61715. */
+        max_spawns = tr_f64_to_i32((double)sim->world.npc_default_max_spawns
+                                   * (2.0 + 0.3 * (double)num4));
+        spawn_rate = 20;
+    }
 
     if (sim->world.dd2_event_ongoing && zone_bit(p->zone4, 0)) {
         max_spawns = sim->world.npc_default_max_spawns;
@@ -3327,7 +3556,7 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
                                 flag3, flag5, flag6, flag7, flag9, flag10,
                                 flag11, flag12, flag13, flag15, too_windy,
                                 flag17, flag20, flag21, flag19, happy_windy,
-                                flag24);
+                                flag24, num4, num5);
     }
     (void)flag5;
     (void)num4;
@@ -3392,15 +3621,13 @@ int tr_tick_phase_spawn_npc(tr_tick_sim_t *sim, int32_t slot)
             break;
         }
     }
-    (void)num5;
-
     n = sim->player_count;
     if (n > TR_TICK_SIM_PLAYER_CAP)
         n = TR_TICK_SIM_PLAYER_CAP;
     if (n > 255)
         n = 255;
     for (i = 0; i < n; i++) {
-        rc = spawn_one_player(sim, i, num4);
+        rc = spawn_one_player(sim, i, num4, num5);
         if (rc != TR_TICK_OK)
             return rc;
     }

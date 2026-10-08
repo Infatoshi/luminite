@@ -2,8 +2,9 @@
  * Oracle: Projectile.cs 18420-18853 inline body, OnTileCollide 15022-15089.
  * Census ai_styles.json projectile style=14.
  *
- * Supported types: 24 (Spiky Ball), 50 (Glowstick). Other GroundProjectile
- * types fail closed. Dust, lighting, and sound are presentation; dedServ
+ * Supported types: 24 (Spiky Ball), 50 (Glowstick), 326-328 (Pumpking's
+ * flaming jack-o'-lanterns) and 352 (Frost Moon ornament). Other
+ * GroundProjectile types fail closed. Dust, lighting, and sound are presentation; dedServ
  * plus the Dust.NewDust screen cull skip them before RNG.
  */
 
@@ -13,8 +14,10 @@
 #include "terraria/rng_stream.h"
 
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
 
-static const int32_t k_style14_types[] = { 24, 50, 538 };
+static const int32_t k_style14_types[] = { 24, 50, 326, 327, 328, 352, 538 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -36,8 +39,21 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
 
-    /* Projectile.cs 18421-18550: type 870/473/352/346/196/53/277. Types 24
-     * and 50 take none of those arms. */
+    /* Projectile.cs 18421-18550: type 870/473/352/346/196/53/277. */
+    if (proj->type == 352) {
+        /* Projectile.cs 18434-18449. */
+        if (proj->local_ai[1] == 0.0f)
+            proj->local_ai[1] = 1.0f;
+        proj->alpha += (int32_t)(25.0f * proj->local_ai[1]);
+        if (proj->alpha <= 0) {
+            proj->alpha = 0;
+            proj->local_ai[1] = 1.0f;
+        } else if (proj->alpha >= 255) {
+            proj->alpha = 255;
+            proj->local_ai[1] = -1.0f;
+        }
+        proj->scale += proj->local_ai[1] * 0.01f;
+    }
 
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
@@ -122,8 +138,40 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     proj->rotation += proj->velocity.x * 0.1f;
 
-    /* Projectile.cs 18705-18849: type 538/450/480/326-328/400-402 dust and
-     * extra motion. Types 24 and 50 skip them. */
+    /* Projectile.cs 18705-18849: type 538/450/480/326-328/400-402. */
+    if (proj->type >= 326 && proj->type <= 328) {
+        /* Projectile.cs 18793-18814. The sound is presentation. */
+        if (proj->wet) {
+            int krc = tr_projectile_kill(sim, proj);
+
+            if (krc != TR_TICK_OK)
+                return krc;
+        }
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+        if (tr_rng_next_max(&sim->main_rand, 3, 18802u) != 0) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_plus(sim, ds,
+                                            (float)tr_rng_next_double(&sim->main_rand, 18806u)
+                                                * 0.8f + 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 1.0f,
+                                              proj->velocity.y * 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if ((double)proj->velocity.y < 0.25 && (double)proj->velocity.y > 0.15)
+            proj->velocity.x *= 0.8f;
+        proj->rotation = (0.0f - proj->velocity.x) * 0.05f;
+    }
 
     /* Projectile.cs 18851-18852. */
     if (proj->velocity.y > 16.0f)
@@ -152,7 +200,15 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
             proj->velocity.x = last.x * -0.2f;
         if (proj->velocity.y != last.y && (double)last.y > 1.5)
             proj->velocity.y = last.y * -0.2f;
-    } else if (proj->type == 24 || proj->type == 538) {
+    } else if (proj->type >= 326 && proj->type <= 328) {
+        /* Projectile.cs 15043-15044, then the default bounce 15082-15088. */
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.1f;
+        if (proj->velocity.x != last.x)
+            proj->velocity.x = last.x * -0.5f;
+        if (proj->velocity.y != last.y && last.y > 1.0f)
+            proj->velocity.y = last.y * -0.5f;
+    } else if (proj->type == 24 || proj->type == 352 || proj->type == 538) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

@@ -1,6 +1,7 @@
 #ifndef TERRARIA_NPC_NPC_AI_H
 #define TERRARIA_NPC_NPC_AI_H
 
+#include "terraria/collision_tile.h"
 #include "terraria/tick_sim.h"
 
 /*
@@ -690,6 +691,26 @@ int tr_npc_find_frame_style106(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 
 int tr_npc_style107_supported_type(int32_t type);
+/* DD2Event (ai_style_105.c). DD2Event.cs. */
+int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *required,
+                               int32_t *current, int in_check, int *victory);
+void tr_dd2_report_loss(tr_tick_sim_t *sim);
+int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win);
+int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim);
+int tr_dd2_update_time(tr_tick_sim_t *sim);
+void tr_dd2_find_arena_hitbox(tr_tick_sim_t *sim);
+void tr_dd2_clear_dead_goblin_spots(tr_tick_sim_t *sim);
+int tr_dd2_announce_goblin_death(tr_tick_sim_t *sim, const tr_tick_npc_t *n);
+int tr_dd2_should_drop_crystals(tr_tick_sim_t *sim, int *out);
+int tr_dd2_can_raise_goblins_here(tr_tick_sim_t *sim, float x, float y);
+int tr_dd2_raise_goblins(tr_tick_sim_t *sim, float sx, float sy);
+int tr_dd2_drop_medals(tr_tick_sim_t *sim, int32_t n);
+/* DD2Event.CheckProgress (loot.c). */
+int tr_npc_dd2_check_progress(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-232 (ai_style_107.c). */
+int tr_npc_target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face);
+/* Kobold blast dust and gores (ai_style_107.c). NPC.cs 47590-47624. */
+int tr_npc_dd2_kobold_blast_visuals(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
 int tr_npc_ai_style_107(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 
@@ -772,5 +793,8 @@ int tr_npc_ai_style_125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 int tr_npc_find_frame_style125(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
 /* NPC.SpawnStardustMark_StardustTower / _StardustWorm (critters lane). */
 int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm);
+/* NPC.GetTileCollisionParameters. NPC.cs 75682-75746 (npc_collision.c). */
+void tr_npc_tile_collision_params(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
+                                  tr_vec2_t *cpos, int32_t *cwidth, int32_t *cheight);
 
 #endif

@@ -64,8 +64,8 @@ static tr_tick_vec2_t vec_rotated_by(tr_tick_vec2_t p, double radians,
     s = (float)sin(radians);
     vx = p.x - cx;
     vy = p.y - cy;
-    r.x = cx + vx * c - vy * s;
-    r.y = cy + vx * s + vy * c;
+    r.x = cx + (vx * c - vy * s);
+    r.y = cy + (vx * s + vy * c);
     return r;
 }
 

@@ -25,12 +25,12 @@ int main(void)
         check(tr_projectile_style67_supported_type(supported[i]), "census pirate");
     check(!tr_projectile_style67_supported_type(0), "type 0 closed");
     check(!tr_projectile_style67_supported_type(1), "type 1 closed");
-    check(!tr_projectile_style67_supported_type(500), "crimson heart closed");
-    check(!tr_projectile_style67_supported_type(653), "companion cube closed");
+    check(tr_projectile_style67_supported_type(500), "crimson heart open");
+    check(tr_projectile_style67_supported_type(653), "companion cube open");
     check(!tr_projectile_style67_supported_type(758), "vampire frog closed");
     check(!tr_projectile_style67_supported_type(833), "storm tiger closed");
     check(!tr_projectile_style67_supported_type(951), "flinx closed");
-    check(!tr_projectile_style67_supported_type(1018), "dirtiest block closed");
+    check(tr_projectile_style67_supported_type(1018), "dirtiest block open");
     check(!tr_projectile_style67_supported_type(-1), "type -1 closed");
 
     rc = tr_tick_phase_resolve("projectile[0]", TR_TICK_SLOT_NONE, &info, &slot);

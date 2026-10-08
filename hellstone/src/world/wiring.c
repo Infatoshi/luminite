@@ -3,8 +3,10 @@
 
 #include "world_update_priv.h"
 
+#include "terraria/projectile/projectile.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
+#include "terraria/world/door.h"
 #include "terraria/world/wiring.h"
 
 #include <math.h>
@@ -203,6 +205,14 @@ static int wr_skip_wire(int32_t x, int32_t y)
     return map_add(&s_wire_skip, (int16_t)x, (int16_t)y, 1);
 }
 
+int tr_wiring_skip_wire(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* Wiring.SkipWire for WorldGen.OpenDoor/CloseDoor while Wiring.running. */
+    if (wr_skip_wire(x, y) != 0)
+        return WR_UNIMP(sim, 89, "SkipWire overflow at %d,%d", x, y);
+    return TR_TICK_OK;
+}
+
 static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
                         int32_t width, int32_t height);
 
@@ -255,7 +265,43 @@ static int wr_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return WR_UNIMP(sim, 272, "HitSwitch 467");
     if (type != 132 && type != 411)
         return TR_TICK_OK;
-    return WR_UNIMP(sim, 287, "HitSwitch lever/detonator %u", (unsigned)type);
+    {
+        /* Lever 132 (2x2). Wiring.cs:287-314. The detonator 411 also arms
+         * a CheckMech whose UpdateMech arm is not ported. */
+        int16_t num5 = 36;
+        int32_t num6 = wu_frame_x(w, i, j) / 18 * -1;
+        int32_t num7 = wu_frame_y(w, i, j) / 18 * -1;
+        int32_t k;
+        int32_t l;
+        int rc;
+
+        if (type == 411)
+            return WR_UNIMP(sim, 300, "HitSwitch detonator 411");
+        num6 %= 4;
+        if (num6 < -1) {
+            num6 += 2;
+            num5 = -36;
+        }
+        num6 += i;
+        num7 += j;
+        if (!wu_in_array(w, num6, num7) || !wu_in_array(w, num6 + 1, num7 + 1))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "HitSwitch lever outside the world Wiring.cs:303");
+        if (wu_type(w, num6, num7) == 411)
+            return WR_UNIMP(sim, 300, "HitSwitch lever onto detonator 411");
+        for (k = num6; k < num6 + 2; k++) {
+            for (l = num7; l < num7 + 2; l++) {
+                uint16_t t = wu_type(w, k, l);
+                if (t == 132 || t == 411)
+                    wu_set_frame_x(w, k, l, (int16_t)(wu_frame_x(w, k, l) + num5));
+            }
+        }
+        rc = tr_tick_tile_frame(sim, num6, num7);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* SoundEngine.PlaySound(28) skipped: dedServ. Wiring.cs:312. */
+        return wr_trip_wire(sim, num6, num7, 2, 2);
+    }
 }
 
 int tr_wiring_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j)
@@ -414,6 +460,102 @@ static int wr_open_door(tr_tick_sim_t *sim, int32_t i, int32_t j,
     return 1;
 }
 
+/* WorldGen.CanKillTile(i, j) WorldGen.cs:45093, for Wiring.DeActive. Only
+ * the clauses a plain block takes are ported; the rest fail closed. */
+static int wr_can_kill_tile(tr_tick_sim_t *sim, int32_t i, int32_t j, int *ok)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t type;
+
+    *ok = 0;
+    if (!wu_in_array(w, i, j) || !wu_active(w, i, j))
+        return TR_TICK_OK;
+    type = (int32_t)wu_type(w, i, j);
+    if (j >= 1 && wu_active(w, i, j - 1)) {
+        int32_t t2 = (int32_t)wu_type(w, i, j - 1);
+        if (tr_tile_sets_is_atree_trunk(t2) || t2 == 323 || t2 == 80)
+            return WR_UNIMP(sim, 45111, "CanKillTile under tree/cactus %d", (int)t2);
+        if ((t2 == 21 || t2 == 26 || t2 == 72 || t2 == 77 || t2 == 88 || t2 == 467
+             || t2 == 488 || tr_tile_sets_basic_dresser(t2) || tr_tile_sets_basic_chest(t2))
+            && type != t2)
+            return TR_TICK_OK;
+    }
+    if (tr_tile_sets_boulders(type) || type == 10 || type == 235
+        || tr_tile_sets_basic_chest(type) || tr_tile_sets_basic_dresser(type))
+        return WR_UNIMP(sim, 45150, "CanKillTile type %d", (int)type);
+    *ok = 1;
+    return TR_TICK_OK;
+}
+
+static int wr_actuate_forced(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    /* Wiring.ActuateForced Wiring.cs:339, DeActive 2611, ReActive 2629. */
+    tr_world_t *w = wu_w(sim);
+    uint32_t *bits = &w->state[wu_id(w, i, j)].bits;
+    uint16_t type;
+    int flag;
+    int rc;
+
+    if ((*bits & TR_STATE_ACTUATED) != 0) {
+        *bits &= ~TR_STATE_ACTUATED;
+        tr_tick_dirty_xy(i, j);
+        return tr_tick_square_tile_frame_reset(sim, i, j, 0);
+    }
+    if (!wu_active(w, i, j))
+        return TR_TICK_OK;
+    type = wu_type(w, i, j);
+    if (type == 226 && (double)j > sim->world.world_surface && !sim->world.npc_downed_plant_boss)
+        return TR_TICK_OK;
+    flag = wu_solid(sim, type) && !tr_tile_sets_not_really_solid((int32_t)type);
+    if (type == 314 || (type >= 386 && type <= 389) || type == 476)
+        flag = 0;
+    if (!flag)
+        return TR_TICK_OK;
+    if (wu_active(w, i, j - 1)) {
+        uint16_t t2 = wu_type(w, i, j - 1);
+        int ok = 0;
+        if (tr_tile_sets_basic_chest((int32_t)t2) || t2 == 26 || t2 == 77 || t2 == 88
+            || t2 == 470 || t2 == 475 || t2 == 237 || t2 == 597)
+            return TR_TICK_OK;
+        rc = wr_can_kill_tile(sim, i, j, &ok);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (!ok)
+            return TR_TICK_OK;
+    }
+    *bits |= TR_STATE_ACTUATED;
+    tr_tick_dirty_xy(i, j);
+    return tr_tick_square_tile_frame_reset(sim, i, j, 0);
+}
+
+static int wr_dart_trap(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    /* Wiring.HitWireSingle type 137, Wiring.cs:1497-1700. The dart trap
+     * (frameY 0) fires PoisonDartTrap 98; the other traps fail closed. */
+    const tr_world_t *w = wu_wc(sim);
+    int32_t num138 = wu_frame_y(w, i, j) / 18;
+    int32_t fx = wu_frame_x(w, i, j);
+    int32_t num147;
+    int32_t num148;
+    float vx;
+    float vy;
+    int32_t slot = -1;
+
+    if (num138 != 0)
+        return WR_UNIMP(sim, 1505, "HitWireSingle trap style %d", (int)num138);
+    if (!wr_check_mech(sim, i, j, 200))
+        return TR_TICK_OK;
+    num147 = fx == 0 ? -1 : (fx == 18 ? 1 : 0);
+    num148 = fx >= 36 ? (fx >= 72 ? 1 : -1) : 0;
+    vx = (float)(i * 16 + 8 + 10 * num147);
+    vy = (float)(j * 16 + 8 + 10 * num148);
+    /* Projectile.NewProjectile(source, (int)vector3.X, (int)vector3.Y,
+     * speed, 98, 20, 2f, Main.myPlayer). Wiring.cs:1697. */
+    return tr_projectile_new(sim, (float)(int32_t)vx, (float)(int32_t)vy,
+                             (float)num147 * 12.0f, (float)num148 * 12.0f, 98, 20, 2.0f,
+                             sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+}
+
 static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     /* Wiring.HitWireSingle Wiring.cs:859. */
@@ -426,8 +568,11 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
 
     if (!wu_in_array(w, i, j))
         return TR_TICK_OK;
-    if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) != 0)
-        return WR_UNIMP(sim, 865, "ActuateForced at %d,%d", i, j);
+    if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) != 0) {
+        rc = wr_actuate_forced(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (!wu_active(w, i, j))
         return TR_TICK_OK;
     type = wu_type(w, i, j);
@@ -468,8 +613,11 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     if (type == 387 || type == 386 || type == 389 || type == 388)
         return WR_UNIMP(sim, 1220, "HitWireSingle trapdoor/gate %u",
                         (unsigned)type);
-    if (wr_close_door_id(w, i, j) >= 0)
-        return WR_UNIMP(sim, 1239, "CloseDoor at %d,%d", i, j);
+    if (wr_close_door_id(w, i, j) >= 0) {
+        /* WorldGen.CloseDoor(i, j, forced: true). Wiring.cs:1239. */
+        int closed = 0;
+        return tr_world_close_door(sim, i, j, 1, &closed);
+    }
     if (wr_open_door_id(w, i, j) >= 0) {
         dir = 1;
         if (wu_main(sim, 2, 1248u) == 0)
@@ -488,6 +636,8 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         wr_toggle_torch(w, i, j);
         return TR_TICK_OK;
     }
+    if (type == 137)
+        return wr_dart_trap(sim, i, j);
     switch (type) {
     case 15:
     case 33:

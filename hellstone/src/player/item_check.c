@@ -1709,6 +1709,24 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    if (it->type == 849) {
+        /* Actuator. Player.cs 39169-39177, WorldGen.PlaceActuator. */
+        uint32_t *bits;
+        if (it->stack <= 0 || !wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        bits = &w->state[wu_id(w, tx, ty)].bits;
+        if ((*bits & TR_STATE_ACTUATOR) != 0)
+            return TR_TICK_OK;
+        *bits |= TR_STATE_ACTUATOR;
+        tr_tick_dirty_xy(tx, ty);
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack--;
+        if (it->stack <= 0)
+            tr_item_construct_new(it);
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseWiringTools type %d Player.cs:39046",
                             (int)it->type);
@@ -2569,16 +2587,73 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (tr_proj_sets_minion_sacrificable(it->shoot)) {
         bits = tr_item_sets_staff_minion_slots_required_bits(it->type);
         memcpy(&needed, &bits, sizeof(needed));
+        int32_t list[1002];
+        int32_t cnt = 0;
+        int32_t j;
+        int32_t k;
+        int32_t num4 = 388;
+        int32_t num5 = -1;
+        float num3 = 0.0f;
+
+        /* Player.cs 42458-42476: minions sorted by minionSlots (stable). */
         for (i = 0; i < n; i++) {
-            if (sim->projectiles[i].active
-                && sim->projectiles[i].owner == p->who_am_i
-                && sim->projectiles[i].minion)
-                num += sim->projectiles[i].minion_slots;
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (!q->active || q->owner != p->who_am_i || !q->minion)
+                continue;
+            for (j = 0; j < cnt; j++) {
+                if (sim->projectiles[list[j]].minion_slots > q->minion_slots) {
+                    memmove(&list[j + 1], &list[j], (size_t)(cnt - j) * sizeof(list[0]));
+                    list[j] = i;
+                    cnt++;
+                    break;
+                }
+            }
+            if (j == cnt)
+                list[cnt++] = i;
+            num += q->minion_slots;
         }
-        if (num > 0.0f)
+        /* Player.cs 42482-42500: drop Stardust Dragon segments. */
+        for (k = 0; k < cnt; k++) {
+            int32_t type = sim->projectiles[list[k]].type;
+            if (type == 626 || type == 627) {
+                if (type == 627) {
+                    int32_t nx = tr_f32_to_i32(sim->projectiles[list[k]].local_ai[1]);
+                    if (nx < 0 || nx >= TR_TICK_SIM_PROJECTILE_CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "FreeUpPetsAndMinions localAI[1] Player.cs:42490");
+                    if (sim->projectiles[nx].type == 628)
+                        num5 = list[k];
+                }
+                memmove(&list[k], &list[k + 1], (size_t)(cnt - k - 1) * sizeof(list[0]));
+                cnt--;
+                k--;
+            }
+        }
+        if (num5 != -1)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED FreeUpPetsAndMinions sacrifice Player.cs:42474");
-        (void)needed;
+                                    "UNIMPLEMENTED FreeUpPetsAndMinions dragon GetByUUID Player.cs:42502");
+        for (k = 0; k < cnt; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[list[k]];
+            int32_t type2;
+            /* Player.cs 42506-42510 (with the TML epsilon). */
+            if (!(num - num3 > (float)p->max_minions - needed + 0.00001f))
+                break;
+            type2 = q->type;
+            if (type2 == num4 || tr_proj_sets_minion_cannot_be_freed(type2))
+                continue;
+            if (type2 == 388 && num4 == 387)
+                num4 = 388;
+            if (type2 == 387 && num4 == 388)
+                num4 = 387;
+            num3 += q->minion_slots;
+            if (type2 == 626 || type2 == 627)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED FreeUpPetsAndMinions dragon relink Player.cs:42526");
+            rc = tr_projectile_kill(sim, q);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        /* AchievementsHelper.HandleSpecialEvent is client-side. */
         return TR_TICK_OK;
     }
     for (i = 0; i < n; i++) {

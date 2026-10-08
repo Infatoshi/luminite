@@ -33,8 +33,14 @@ tables-npc_sets-gen: $(NPC_SETS_GEN) tools/tables/gen_common.py
 	@mkdir -p src/tables include/terraria/tables
 	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(NPC_SETS_GEN) --dump $(NPC_SETS_DUMP)
 
-$(NPC_SETS_C) $(NPC_SETS_H) $(NPC_SETS_DUMP_SRC): tables-npc_sets-gen
-	@test -f $@
+# Outputs follow a stamp so a no-op make does not rerun the generator.
+$(OUT)/stamps/tables-npc_sets.gen: $(NPC_SETS_GEN) tools/tables/gen_common.py $(NPC_SETS_DUMP) tools/tables/tablegen.py
+	@mkdir -p src/tables include/terraria/tables
+	PYTHONDONTWRITEBYTECODE=1 $(UV_PYTHON) $(NPC_SETS_GEN) --dump $(NPC_SETS_DUMP)
+	@mkdir -p $(@D) && touch $@
+
+$(NPC_SETS_C) $(NPC_SETS_H) $(NPC_SETS_DUMP_SRC): $(OUT)/stamps/tables-npc_sets.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-npc_sets.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(NPC_SETS_DUMP_BIN): $(NPC_SETS_DUMP_SRC) $(NPC_SETS_C) $(NPC_SETS_H) $(LIB)
 	@mkdir -p $(OUT)

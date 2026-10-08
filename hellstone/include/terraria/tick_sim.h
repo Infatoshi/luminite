@@ -99,6 +99,24 @@ typedef struct tr_tick_sim {
      * schema-skipped): cleared before the projectile loop (Main.cs 15374),
      * set by Chester / money trough / void lens AI. */
     int had_active_interactible_projectile;
+    /* Player.piggyBankProjTracker.ProjectileLocalIndex per player (struct,
+     * schema "empty object layout"). The checkpoint restore leaves the
+     * struct at default(TrackedProjectileReference), index 0, so a restored
+     * player tracks projectile slot 0 (IsTracking compares whoAmI only,
+     * TrackedProjectileReference.cs). Clear (index -1) runs in
+     * HandleBeingInChestRange, which a film-controlled player skips
+     * (Player.cs:20543), and in the dresser arm of TileInteractionsUse;
+     * Set only in Main.TryInteractingWithMoneyTrough (a right-click on the
+     * pet while drawing). Zero-initialised with the sim. */
+    int32_t piggy_tracker_index[TR_TICK_SIM_PLAYER_CAP];
+    /* Projectile.DamageType (TML class, schema-skipped) as the vanilla
+     * DamageClass type id, and OriginalCritChance / OriginalArmorPenetration
+     * (Projectile.TML.cs 93, 119-137). A restored projectile reads 0, the
+     * Default class the step harness assigns; SetDefaults and
+     * ApplyStatsFromSource fill them for projectiles spawned in the run. */
+    int8_t proj_damage_class[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t proj_original_crit[TR_TICK_SIM_PROJECTILE_CAP];
+    int32_t proj_original_armor_pen[TR_TICK_SIM_PROJECTILE_CAP];
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
@@ -143,6 +161,8 @@ typedef struct tr_tick_sim {
      * steps emulate the DamageType NRE wipe at Projectile.cs 13552;
      * in-world tape RepairMinionRuntimeState so Update continues. */
     int in_world_tick;
+    /* Bumped by each tr_tick_sim_store (debug: tick_tape ck_poison). */
+    uint32_t store_epoch;
     /* 1 when PinTickIdentity nulls _projectilesToInteractWith so
      * Player.Update aborts at 21230. Skip ResetEffects writes that
      * only run after that site. */
@@ -207,6 +227,22 @@ void tr_tick_sim_init(tr_tick_sim_t *sim);
 
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
+/* Debug: overwrite every typed-backed checkpoint value of the world and the
+ * active players, NPCs, projectiles and items with sentinels (ints
+ * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
+ * checkpoint objects instead of the typed fields then sees garbage; the
+ * next tr_tick_sim_store rewrites them all. */
+enum {
+    TR_CK_POISON_WORLD = 1,
+    TR_CK_POISON_PLAYERS = 2,       /* player fields other than item layouts */
+    TR_CK_POISON_PLAYER_ITEMS = 4,  /* inventory, armor, dye, misc ... */
+    TR_CK_POISON_NPCS = 8,
+    TR_CK_POISON_PROJECTILES = 16,
+    TR_CK_POISON_ITEMS = 32,
+    TR_CK_POISON_ALL = 63
+};
+int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int mask);
+int32_t tr_tick_sim_poison_residue(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 

@@ -115,6 +115,45 @@ static tr_ck_value_t *item_at(tr_ck_value_t *player, const char *arr, int32_t i)
     return &a->u.seq.items[i];
 }
 
+static void ck_set_i32(tr_ck_value_t *item, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(item, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static tr_ck_value_t *armor_at(const tr_tick_player_t *p, tr_ck_value_t *player, int32_t k)
+{
+    /* Player.armor[k]. The typed armor columns (tick_sim_layout armor_*) are
+     * the live state; the checkpoint item object is refreshed from them
+     * first, so reads of it and item references copied from it are not
+     * stale. Untyped fields (prefix, defense, accessory, ...) come from the
+     * object as stored. */
+    tr_ck_value_t *item = item_at(player, "armor", k);
+    if (!item || item->kind != TR_CK_KIND_OBJECT || k < 0 || k >= 20)
+        return item;
+    ck_set_i32(item, "type", p->armor_type[k]);
+    ck_set_i32(item, "stack", p->armor_stack[k]);
+    ck_set_i32(item, "dye", p->armor_dye[k]);
+    ck_set_i32(item, "headSlot", p->armor_head_slot[k]);
+    ck_set_i32(item, "bodySlot", p->armor_body_slot[k]);
+    ck_set_i32(item, "legSlot", p->armor_leg_slot[k]);
+    ck_set_i32(item, "handOnSlot", p->armor_hand_on_slot[k]);
+    ck_set_i32(item, "handOffSlot", p->armor_hand_off_slot[k]);
+    ck_set_i32(item, "backSlot", p->armor_back_slot[k]);
+    ck_set_i32(item, "frontSlot", p->armor_front_slot[k]);
+    ck_set_i32(item, "shoeSlot", p->armor_shoe_slot[k]);
+    ck_set_i32(item, "waistSlot", p->armor_waist_slot[k]);
+    ck_set_i32(item, "shieldSlot", p->armor_shield_slot[k]);
+    ck_set_i32(item, "neckSlot", p->armor_neck_slot[k]);
+    ck_set_i32(item, "faceSlot", p->armor_face_slot[k]);
+    ck_set_i32(item, "beardSlot", p->armor_beard_slot[k]);
+    ck_set_i32(item, "balloonSlot", p->armor_balloon_slot[k]);
+    ck_set_i32(item, "wingSlot", p->armor_wing_slot[k]);
+    ck_set_i32(item, "stringColor", p->armor_string_color[k]);
+    return item;
+}
+
 static int item_i32(tr_ck_value_t *item, const char *name, int32_t *out)
 {
     tr_ck_value_t *f;
@@ -1522,8 +1561,6 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t wing = 0;
     int32_t string_color = 0;
     int32_t held_use_ammo = 0;
-    tr_ck_value_t *player;
-    tr_ck_value_t *held;
     int rc;
 
     /* Player.ApplyEquipFunctional Player.cs:11878. */
@@ -1557,10 +1594,9 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (item_i32(item, "wingSlot", &wing) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "wingSlot Player.cs:12859");
-    player = player_object(sim, slot);
-    held = item_at(player, "inventory", p->selected_item);
-    if (item_i32(held, "useAmmo", &held_use_ammo) != 0)
-        held_use_ammo = 0;
+    /* Typed inventory: the checkpoint objects are only repacked for the state log. */
+    held_use_ammo = (p->selected_item >= 0 && p->selected_item < 59)
+        ? p->inventory[p->selected_item].use_ammo : 0;
     switch (type) {
         case 4056:
             p->chisel_speed = 1;
@@ -2657,12 +2693,12 @@ static int apply_armor_sound_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t v = 0;
 
     /* Player.ApplyArmorSoundAndDustChanges Player.cs:31379. */
-    a0 = item_at(player, "armor", 0);
-    a1 = item_at(player, "armor", 1);
-    a2 = item_at(player, "armor", 2);
-    a10 = item_at(player, "armor", 10);
-    a11 = item_at(player, "armor", 11);
-    a12 = item_at(player, "armor", 12);
+    a0 = armor_at(p, player, 0);
+    a1 = armor_at(p, player, 1);
+    a2 = armor_at(p, player, 2);
+    a10 = armor_at(p, player, 10);
+    a11 = armor_at(p, player, 11);
+    a12 = armor_at(p, player, 12);
     if (item_i32(a0, "headSlot", &num) != 0
         || item_i32(a1, "bodySlot", &num2) != 0
         || item_i32(a2, "legSlot", &num3) != 0)
@@ -2815,19 +2851,13 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "player object missing UpdateEquips Player.cs:10500");
 
-    item = item_at(player, "inventory", p->selected_item);
-    if (item_i32(item, "type", &type) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "HeldItem type Player.cs:10502");
+    type = (p->selected_item >= 0 && p->selected_item < 59) ? p->inventory[p->selected_item].type : 0;
     if (type == 277 && (!p->mount.active || !tr_mount_is_cart(p->mount.type)))
         p->trident = 1;
 
     flag = 0;
     for (k = 0; k < 58; k++) {
-        item = item_at(player, "inventory", k);
-        if (item_i32(item, "type", &type) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "inventory[%d].type Player.cs:10507", (int)k);
+        type = p->inventory[k].type;
         /* ItemLoader.UpdateInventory: no ModItem. */
         refresh_info_accs(p, type);
         refresh_mech_accs(p, type);
@@ -2836,15 +2866,12 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         if (type == 4131)
             flag = 1;
     }
-    item = item_at(player, "inventory", 58);
-    if (item_i32(item, "type", &type) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "inventory[58].type Player.cs:10520");
+    type = p->inventory[58].type;
     if (type == 4743)
         p->has_football = 1;
 
     for (k = 0; k < 10; k++) {
-        item = item_at(player, "armor", k);
+        item = armor_at(p, player, k);
         if (item_is_air(item))
             continue;
         if (!slot_unlocked(sim, p, k))
@@ -2873,21 +2900,12 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (flag) {
-        tr_ck_value_t *bank4;
         int32_t l;
         int32_t type2 = 0;
 
         /* Player.UpdateEquips void vault Player.cs:10533. */
-        bank4 = ck_obj_field(player, "bank4");
-        if (!bank4 || bank4->kind != TR_CK_KIND_OBJECT)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "bank4 missing WorksInVoidBag Player.cs:10533");
         for (l = 0; l < 40; l++) {
-            item = item_at(bank4, "item", l);
-            if (item_i32(item, "type", &type2) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "bank4.item[%d].type Player.cs:10535",
-                                        (int)l);
+            type2 = p->bank4_item[l].type;
             if (!tr_item_sets_works_in_void_bag(type2))
                 continue;
             /* ItemLoader.UpdateInventory: no ModItem. */
@@ -2905,7 +2923,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     for (m = 3; m < 10; m++) {
         if (!slot_unlocked(sim, p, m))
             continue;
-        item = item_at(player, "armor", m);
+        item = armor_at(p, player, m);
         hide = 0;
         if (m >= 0 && m < 10)
             hide = p->hide_visible_accessory[m] ? 1 : 0;
@@ -2935,7 +2953,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     for (num = 13; num < 20; num++) {
         if (!slot_unlocked(sim, p, num))
             continue;
-        item = item_at(player, "armor", num);
+        item = armor_at(p, player, num);
         rc = apply_equip_vanity(sim, p, item, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -2965,10 +2983,8 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     {
         int32_t create_tile = 0;
 
-        item = item_at(player, "inventory", p->selected_item);
-        if (item_i32(item, "createTile", &create_tile) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "HeldItem createTile Player.cs:10614");
+        create_tile = (p->selected_item >= 0 && p->selected_item < 59)
+            ? p->inventory[p->selected_item].create_tile : -1;
         if (p->equipped_any_tile_speed_acc && create_tile != 4)
             p->tile_speed += 0.5f;
     }
@@ -2992,21 +3008,18 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         p->dps_end.ticks = k_calendar_ticks;
         p->dps_end.kind = TR_DATETIME_KIND_LOCAL;
     }
-    item = item_at(player, "inventory", p->selected_item);
-    if (item_i32(item, "type", &type) != 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "HeldItem type Player.cs:10643");
+    type = (p->selected_item >= 0 && p->selected_item < 59) ? p->inventory[p->selected_item].type : 0;
     if (type == 4760 && p->owned_projectile_counts[866] < 1)
         p->has_raisable_shield = 1;
 
     {
         int32_t t0 = 0;
         int32_t t10 = 0;
-        item = item_at(player, "armor", 0);
+        item = armor_at(p, player, 0);
         if (item_i32(item, "type", &t0) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "armor[0].type Player.cs:10648");
-        item = item_at(player, "armor", 10);
+        item = armor_at(p, player, 10);
         if (item_i32(item, "type", &t10) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "armor[10].type Player.cs:10648");

@@ -15,6 +15,7 @@
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/collision_query.h"
+#include "terraria/npc/npc_ai.h"
 #include "terraria/player/defense.h"
 #include "terraria/world/hardmode_start.h"
 
@@ -1466,6 +1467,33 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         break;
+    case 552:
+    case 553:
+    case 554:
+    case 555: case 556: case 557: case 558: case 559: case 560: case 561:
+    case 562: case 563: case 564: case 565: case 568: case 569: case 570:
+    case 571: case 572: case 573: case 574: case 575: case 576: case 577:
+    case 578: {
+        /* Old One's Army deaths. NPC.cs 60445-60478. */
+        int drop = 0;
+
+        if (npc->type <= 554) {
+            if (!sim->world.dd2_event_ongoing)
+                break;
+            rc = tr_dd2_announce_goblin_death(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = tr_dd2_should_drop_crystals(sim, &drop);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (drop) {
+            rc = drop_item_npc_rect(sim, npc, 3822, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        break;
+    }
     case 216: {
         /* Pirate Captain leaves the Pirate's Curse. NPC.SpawnBoss
          * NPC.cs 65168-65200 (no chat text for 662). */

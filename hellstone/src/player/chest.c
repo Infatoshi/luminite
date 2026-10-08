@@ -661,6 +661,10 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
      * piggyBankProjTracker / voidLensChest are empty object layouts.
      * Clear() is a no-op on the checkpoint; after Clear the oracle index
      * is -1 so the projectile branches are not taken for world chests. */
+    /* piggyBankProjTracker.Clear (Player.cs:24947, 25019); every arm that
+     * keeps chest == -2 fails closed below. */
+    if (p->chest != -2)
+        sim->piggy_tracker_index[slot] = -1;
     if (p->chest != -1) {
         if (p->chest == -2 || p->chest == -3 || p->chest == -4
             || p->chest == -5)

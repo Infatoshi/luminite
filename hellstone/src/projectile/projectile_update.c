@@ -207,6 +207,13 @@ static uint32_t tile_slope_at(const tr_world_t *w, int32_t x, int32_t y)
 
 /* Match C# `new Projectile()` field initializers. Projectile.cs 67-418,
  * Entity.cs 21-68. LuminiteTickPhases.cs 289-290 ignoreErrors catch. */
+static void construct_new(tr_tick_projectile_t *p);
+
+void tr_projectile_construct_new(tr_tick_projectile_t *p)
+{
+    construct_new(p);
+}
+
 static void construct_new(tr_tick_projectile_t *p)
 {
     memset(p, 0, sizeof(*p));
@@ -335,6 +342,12 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_015(sim, proj);
     if (proj->ai_style == 16)
         return tr_projectile_ai_style_016(sim, proj);
+    if (proj->ai_style == 132)
+        return tr_projectile_ai_style_132(sim, proj);
+    if (proj->ai_style == 133)
+        return tr_projectile_ai_style_133(sim, proj);
+    if (proj->ai_style == 146)
+        return tr_projectile_ai_style_146(sim, proj);
     if (proj->ai_style == 17)
         return tr_projectile_ai_style_017(sim, proj);
     if (proj->ai_style == 18)
@@ -511,6 +524,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_085(sim, proj);
     if (proj->ai_style == 135)
         return tr_projectile_ai_style_135(sim, proj);
+    if (proj->ai_style == 136)
+        return tr_projectile_ai_style_136(sim, proj);
     if (proj->ai_style == 137)
         return tr_projectile_ai_style_137(sim, proj);
     if (proj->ai_style == 139)
@@ -1350,6 +1365,76 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
 }
 
 static int s_trail_pos_only;
+/* One trail point of the 686 Kill burst. Projectile.cs 52481-52540.
+ * kind 0: three of SelectRandom(6, 55, 158), alpha 200, Red-Gold; kind 1:
+ * two of SelectRandom(55), alpha 120; kind 2: one, alpha 80, velocity
+ * *0.3 + projectile velocity * 0.5. Kinds 1 and 2 colour Purple-Black. */
+static int kill_686_trail(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t idx,
+                          int32_t count, int kind)
+{
+    static const int32_t k_t0[3] = { 6, 55, 158 };
+    tr_tick_vec2_t op;
+    int32_t m;
+    int rc;
+
+    if (tr_projectile_old_pos_at(sim, proj, idx, &op) != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "686 Kill oldPos[%d] Projectile.cs 52482",
+                                (int)idx);
+    for (m = 0; m < count; m++) {
+        int32_t dt, ds = 6000;
+        float x = (float)tr_f32_to_i32(op.x), y = (float)tr_f32_to_i32(op.y), t;
+
+        if (kind == 0)
+            dt = k_t0[tr_rng_next_max(&sim->main_rand, 3, 52485u)];
+        else {
+            (void)tr_rng_next_max(&sim->main_rand, 1, 52505u); /* SelectRandom(55). */
+            dt = 55;
+        }
+        rc = tr_npc_dust_new(sim, x, y, proj->width, proj->height, dt, (float)proj->direction,
+                             -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_i32(sim, ds, "alpha", kind == 0 ? 200 : kind == 1 ? 120 : 80);
+        if (rc == TR_TICK_OK && kind != 2)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 2.4f, 2.4f);
+        if (rc == TR_TICK_OK && kind == 2) {
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.5f,
+                                              proj->velocity.y * 0.5f);
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+        t = (float)tr_rng_next_double(&sim->main_rand, 52490u);
+        rc = tr_npc_dust_scale_plus(sim, ds, kind == 0 ? t : t * 0.7f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_plus(sim, ds, -0.5f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_npc_dust_get_type(sim, ds) == 55) {
+            /* Color.Lerp: (int)MathHelper.Lerp per channel. FNA Color.cs 1716. */
+            float a = (float)tr_rng_next_double(&sim->main_rand, 52496u);
+
+            if (a < 0.0f)
+                a = 0.0f;
+            if (a > 1.0f)
+                a = 1.0f;
+            if (kind == 0)
+                rc = tr_npc_dust_set_color(sim, ds, "color", 255,
+                                           (uint8_t)(int32_t)(0.0f + (215.0f - 0.0f) * a), 0, 255);
+            else {
+                uint8_t v = (uint8_t)(int32_t)(128.0f + (0.0f - 128.0f) * a);
+
+                rc = tr_npc_dust_set_color(sim, ds, "color", v, 0, v, 255);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
 
 static int shift_extra_trail(tr_tick_sim_t *sim, int32_t slot,
                              tr_tick_vec2_t pos9, float rot9, int32_t dir9)
@@ -2920,6 +3005,300 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = projectile_damage(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 662 || proj->type == 685) {
+        /* Etherian javelin. Projectile.cs 51497-51515. Sound skipped. */
+        float ovx = proj->old_velocity.x, ovy = proj->old_velocity.y;
+        float nx = 0.0f, ny = 0.0f, px, py;
+        int32_t k;
+
+        if (!((ovx == 0.0f && ovy == 0.0f) || isnan(ovx) || isnan(ovy))) {
+            float inv = 1.0f / (float)sqrt((double)(ovx * ovx + ovy * ovy));
+
+            nx = ovx * inv;
+            ny = ovy * inv;
+        }
+        px = proj->position.x + nx * 16.0f;
+        py = proj->position.y + ny * 16.0f;
+        for (k = 0; k < 16; k++) {
+            if (tr_rng_next_max(&sim->main_rand, 2, 51501u) == 0) {
+                px -= nx * 8.0f;
+                py -= ny * 8.0f;
+                continue;
+            }
+            {
+                int32_t ds = 6000;
+                float dx = 0.0f, dy = 0.0f;
+
+                rc = tr_npc_dust_new(sim, px, py, proj->width, proj->height, 11, 0.0f, 0.0f,
+                                     0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "position", &dx, &dy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(
+                        sim, ds, "position",
+                        (dx + (proj->position.x + (float)(proj->width / 2))) / 2.0f,
+                        (dy + (proj->position.y + (float)(proj->height / 2))) / 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, ovx * 0.4f, ovy * 0.4f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            px -= nx * 8.0f;
+            py -= ny * 8.0f;
+        }
+    } else if (proj->type == 682) {
+        /* Lightning bug zap. Projectile.cs 53200-53209. */
+        int32_t k;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        for (k = 0; k < 22; k++) {
+            int32_t ds = 6000;
+            float px, py;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 272, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.6f, 1.6f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 675) {
+        /* Dark Mage bolt. Projectile.cs 52427-52438. */
+        static const int32_t k_dt[8] = { 27, 242, 73, 72, 71, 255, 255, 255 };
+        int32_t k;
+
+        for (k = 0; k < 40; k++) {
+            int32_t dt = k_dt[tr_rng_next_max(&sim->main_rand, 8, 52429u)];
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.25f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                           52432u));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 686) {
+        /* Betsy's fireball. Projectile.cs 52479-52551; the impact sound at
+         * 51350 is presentation. oldPos has 20 entries (TrailCacheLength). */
+        int32_t k, q;
+
+        for (k = 0; k < 20 / 2; k += 2) {
+            rc = kill_686_trail(sim, proj, k, 3, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 10; k < 20; k += 2) {
+            rc = kill_686_trail(sim, proj, k, 2, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 5; k < 20; k++) {
+            rc = kill_686_trail(sim, proj, k, 1, 2);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (q = 0; q < 30; q++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 228, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.25f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                           52546u));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 6.0f, 6.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 671) {
+        /* Drakin shot. Projectile.cs 52398-52409. */
+        int32_t k;
+
+        for (k = 0; k < 30; k++) {
+            int32_t dt = tr_rng_next_max(&sim->main_rand, 3, 52400u) == 2 ? 62 : 27;
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.25f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                           52403u));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 676) {
+        /* Ogre spit. Projectile.cs 52439-52477. */
+        static const int32_t k_gt[4] = { 1024, 1025, 1026, 1026 };
+        static const int32_t k_gn[4] = { 10, 10, 10, 20 };
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t k, g;
+
+        for (k = 0; k < 120; k++) {
+            int32_t dt = tr_rng_next_max(&sim->main_rand, 2, 52441u) == 0 ? 4 : 256;
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.8f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                          52443u) * 0.6f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 4.5f, 4.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK && vy > 0.0f)
+                rc = tr_npc_dust_scale_velocity(sim, ds, -0.5f, -0.5f);
+            if (rc == TR_TICK_OK && tr_npc_dust_get_type(sim, ds) == 4)
+                rc = tr_npc_dust_set_color(sim, ds, "color", 80, 170, 40, 120);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (g = 0; g < 4; g++) {
+            /* MathHelper.Lerp(-s, s, NextFloat()), -NextFloat() * vy. */
+            float span = g == 3 ? 0.5f : 5.0f;
+            float up = g == 3 ? 2.0f : 5.0f;
+
+            for (k = 0; k < k_gn[g]; k++) {
+                int32_t gs = 600;
+                float a = (float)tr_rng_next_double(&sim->main_rand, 52459u);
+                float b = (float)tr_rng_next_double(&sim->main_rand, 52459u);
+
+                rc = tr_npc_gore_new_slot(sim, cx, cy, -span + (span - -span) * a,
+                                          (0.0f - b) * up, k_gt[g], 1.0f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (sim->world.net_mode != 2) {
+            int32_t mp = sim->world.my_player;
+
+            if (mp >= 0 && mp < TR_TICK_SIM_PLAYER_CAP) {
+                tr_tick_player_t *pl = &sim->players[mp];
+                float dx = pl->position.x + (float)(pl->width / 2) - cx;
+                float dy = pl->position.y + (float)(pl->height / 2) - cy;
+
+                if (!pl->dead && pl->active && (float)sqrt((double)(dx * dx + dy * dy)) < 300.0f
+                    && !pl->creative_god_mode) {
+                    rc = tr_player_add_buff(sim, pl, 197, 900, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+    } else if (proj->type == 681) {
+        /* Etherian goblin bomb. Projectile.cs 51624-51679. Sound skipped. */
+        int32_t k;
+        static const float gd[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
+                                        { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 22;
+        proj->height = 22;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 4; k++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 51663u);
+
+            rc = tr_npc_gore_new_muladd(sim, proj->position.x, proj->position.y, gt,
+                                        0.4f, gd[k][0], gd[k][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 80;
+        proj->height = 80;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 501) {
         /* Dr. Man Fly's flask bursts. Projectile.cs 52576-52621: grow the
          * hitbox by 20, dust, five gas gores, grow by 40 more, Damage. */
@@ -3317,6 +3696,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style135_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-922 Kill visual body. */
+    } else if (tr_projectile_style136_supported_type(proj->type)) {
+        /* Projectile.cs 51350-51352 is a sound; no 687 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-161 Kill visual body. */
     } else if (tr_projectile_style165_supported_type(proj->type)) {
@@ -4041,14 +4422,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
-               || proj->type == 176 || proj->type == 498) {
+               || proj->type == 176 || proj->type == 498 || proj->type == 98) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
          * critters lane); types 174 and 176 have no Kill visual arm. Sound
          * is presentation. */
         int k;
         for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
             int32_t ds = 6000;
-            if (proj->type == 81)
+            if (proj->type == 81 || proj->type == 98) /* 98: Projectile.cs 53660 */
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             else
@@ -4057,7 +4438,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
+    } else if (proj->type != 1 && proj->type != 2 && proj->type != 24 && proj->type != 594
+               && proj->type != 374 && proj->type != 376 && proj->type != 682
+               && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 352
+                   && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                && proj->type != 50
                && proj->type != 538 /* no Kill visual arm (critters lane) */
                && !tr_projectile_style3_supported_type(proj->type)
@@ -4080,7 +4464,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style100_supported_type(proj->type)
-                   && !tr_projectile_style61_supported_type(proj->type)) {
+                   && !tr_projectile_style61_supported_type(proj->type)
+                   /* 755 / 946: no Kill visual (Projectile.cs 50708-57404). */
+                   && !tr_projectile_style156_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -4116,7 +4502,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
-                   && proj->type != 240
+                   && proj->type != 240 && proj->type != 681 && proj->type != 662
+                   && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 352 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 672
+                   && proj->type != 673 && proj->type != 674 && proj->type != 713
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
                    && proj->type != 275 && proj->type != 276
                    && proj->type != 110 && proj->type != 180
@@ -4211,6 +4599,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style082_supported_type(proj->type)
                    && !tr_projectile_style083_supported_type(proj->type)
                    && !tr_projectile_style085_supported_type(proj->type)
+                   && !tr_projectile_style136_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
@@ -4283,6 +4672,12 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
                    && proj->type != 581 && proj->type != 538 && proj->type != 462
                    && proj->type != 38
+                   && proj->type != 38 && proj->type != 594
+                   && proj->type != 374 && proj->type != 376 && proj->type != 682
+                   && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685 && proj->type != 686 && proj->type != 687 && proj->type != 326 && proj->type != 327 && proj->type != 328 && proj->type != 352
+                   && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
+                   /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
+                   && proj->type != 98
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
                    && !(proj->type >= 724 && proj->type <= 726)) {
@@ -5626,10 +6021,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if ((proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))
-                       || proj->type == 820 || proj->ai_style == 160) {
-                /* Projectile.cs 14427: pets, type 820 (Chum), and kites
-                 * (aiStyle 160) skip default OnTileCollide Kill. Velocity
-                 * is already clipped. */
+                       || proj->type == 500 || proj->type == 820 || proj->ai_style == 160
+                       || proj->type == 650 || proj->type == 882 || proj->type == 888
+                       || proj->type == 894 || proj->type == 895 || proj->type == 898
+                       || proj->type == 901 || proj->type == 957) {
+                /* Projectile.cs 14427: pets, the listed light pets, type 820
+                 * (Chum), and kites (aiStyle 160) skip default OnTileCollide
+                 * Kill. Velocity is already clipped. */
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {
@@ -5751,6 +6149,9 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                                                 last_velocity);
                 if (rc != TR_TICK_OK)
                     return rc;
+            } else if (proj->type == 681) {
+                /* Projectile.cs 14500-14502. */
+                proj->time_left = 4;
             } else if (proj->ai_style == 16
                        || (proj_type_ok(proj->type)
                            && tr_proj_sets_explosive(proj->type))) {
@@ -6582,10 +6983,12 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
 
     if (proj->type == 2 || proj->type == 82) {
         /* Projectile.cs 13319. Dust.NewDust is screen-culled before RNG. */
-        if (dust_on_screen(sim, proj->position))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Update dust type=%d on-screen Projectile.cs 13319",
-                                    (int)proj->type);
+        int32_t ds = 6000;
+        int rcd = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                  proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rcd != TR_TICK_OK)
+            return rcd;
     } else if (proj->type == 172) {
         if (dust_on_screen(sim, proj->position))
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6918,19 +7321,24 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
             int32_t owner;
             /* Projectile.cs 13016-13026. DamageType is a TML class and is
              * null after GetUninitializedObject restore; the step harness
-             * assigns DamageClass.Default. A copper-loadout player has no
-             * class bonuses, so GetTotalDamage.ApplyTo(x) == x and
-             * GetTotalCritChance / GetTotalArmorPenetration are 0. */
+             * assigns DamageClass.Default (sim->proj_damage_class 0).
+             * GetTotalDamage.ApplyTo and GetTotalArmorPenetration are taken
+             * as identity / 0 (no class damage or armor-penetration bonus
+             * is ported yet). */
+            size_t k = (size_t)(proj - sim->projectiles);
             owner = proj->owner;
             if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                         "minion damage owner=%d Projectile.cs 13018",
                                         (int)owner);
             owner_pl = &sim->players[owner];
-            (void)owner_pl;
             proj->damage = tr_f32_to_i32((float)proj->original_damage);
-            proj->crit = tr_f32_to_i32(5.0e-6f);
-            proj->armor_penetration = tr_f32_to_i32(5.0e-6f);
+            proj->crit = tr_f32_to_i32((float)sim->proj_original_crit[k]
+                                       + tr_player_total_crit_chance(
+                                           sim, owner_pl, sim->proj_damage_class[k])
+                                       + 5.0e-6f);
+            proj->armor_penetration = tr_f32_to_i32((float)sim->proj_original_armor_pen[k]
+                                                    + 5.0e-6f);
         }
 
         if (proj->minion && proj->num_updates == -1 && proj->type != 625
@@ -7015,6 +7423,10 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
         rc = projectile_ai(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+        /* An AI that threw under Main.ignoreErrors left the slot as
+         * new Projectile(); the rest of Update never ran (Main.cs 15381). */
+        if (!proj->active && proj->type == 0)
+            return TR_TICK_OK;
 
         {
             int stop_update = 0;

@@ -12,6 +12,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -888,11 +889,17 @@ int tr_projectile_ai_style_062(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->ai[1] > 0.0f && proj->ai[1] < 16.0f)
             proj->frame += 4;
         if (tr_rng_next_max(&sim->main_rand, 6, 47231u) == 0) {
-            if (dust_on_screen(sim, proj->position)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Dust.NewDust on-screen Projectile.cs 47232");
-            }
-            rc = dust_dummy_post_minion(sim, 0.3f);
+            /* Imp fire dust. Projectile.cs 47232-47235. */
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
             if (rc != TR_TICK_OK)
                 return rc;
         }

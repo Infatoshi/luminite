@@ -13,4 +13,5 @@
 #
 # number  reason
 0093  tape harness only: npc aim and @T npc[N].life directives (LuminiteTickTape.cs)
+0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
 0095  scenario builder only: spawned NPCs get the client SetDefaults frame size; tapes replay stored scenarios (8 NPC-restoring runs SAME, out/oracle-determinism/0095-cand)
