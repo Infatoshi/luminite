@@ -68,6 +68,16 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
 static uint8_t s_dust_custom_player[TR_DUST_POOL + 1];
 static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
+static float s_dust_custom_vec[TR_DUST_POOL + 1][2];
+
+void tr_world_dust_custom_set_vec2(int32_t slot, float x, float y)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_VEC2;
+        s_dust_custom_vec[slot][0] = x;
+        s_dust_custom_vec[slot][1] = y;
+    }
+}
 
 int tr_world_dust_custom_get(int32_t slot)
 {
@@ -479,8 +489,22 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
                    || type == 302 || type == 307 || type == 310) {
             if (!NG)
                 *VY += 0.05f;
-            if (type == 229 || type == 228 || type == 279)
+            if (type == 229 || type == 228 || type == 279) {
                 CUSTOM(815);
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
+                    /* Dust.cs 823-829 (critters lane). FNA Vector2 / float
+                     * multiplies by 1 / divider. */
+                    float dx = s_dust_custom_vec[i][0] - *PX, dy = s_dust_custom_vec[i][1] - *PY;
+                    float len = (float)sqrt((double)(*VX * *VX + *VY * *VY));
+                    if (dx != 0.0f || dy != 0.0f) {
+                        float inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+                        dx *= inv;
+                        dy *= inv;
+                    }
+                    *VX = (*VX * 4.0f + dx * len) * (1.0f / 5.0f);
+                    *VY = (*VY * 4.0f + dy * len) * (1.0f / 5.0f);
+                }
+            }
             {
                 int rcl = dust_torch_light(sim, type, *PX, *PY, *SC, NL, NLE, s_dust_custom[i]);
                 if (rcl != TR_TICK_OK)
@@ -496,6 +520,11 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
         } else if (type == 269) {
             CUSTOM(981);
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_VEC2) {
+                /* Dust.cs 981-984 (critters lane). */
+                float dx = s_dust_custom_vec[i][0] - *PX;
+                *VX += 1.0f * (float)(dx > 0.0f ? 1 : (dx < 0.0f ? -1 : 0)) * *SC;
+            }
         } else if (type == 159 || type == 164) {
             if (NG) {
                 if (*SC < 0.7f)
