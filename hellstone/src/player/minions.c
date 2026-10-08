@@ -287,6 +287,24 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
             return 1;
         }
     }
+    if (type == 135) {
+        /* Pirate Staff. Player.cs 8722-8732. */
+        int32_t c393 = owned_count(p, 393);
+        int32_t c394 = owned_count(p, 394);
+        int32_t c395 = owned_count(p, 395);
+        if (c393 < 0 || c394 < 0 || c395 < 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UpdateBuffs ownedProjectileCounts Player.cs:8723");
+        if (c393 > 0 || c394 > 0 || c395 > 0)
+            p->pirate_minion = 1;
+        if (!p->pirate_minion) {
+            tr_player_del_buff(p, *j);
+            (*j)--;
+        } else {
+            p->buff_time[*j] = 18000;
+        }
+        return 1;
+    }
     if (type == TR_BUFF_BABY_SLIME) {
         /* Player.cs:8662. */
         count = owned_count(p, TR_PROJ_BABY_SLIME);

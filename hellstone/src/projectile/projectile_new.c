@@ -462,6 +462,14 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 "SetDefaults miscText intern Projectile.cs 9159");
     /* SetDefaults leaves nameOverride at the constructor null. Projectile.cs 630-670. */
     proj->name_override = -1;
+    if (proj >= sim->projectiles && proj < sim->projectiles + TR_TICK_SIM_PROJECTILE_CAP) {
+        /* DamageType from SetDefaults; ApplyStatsFromSource starts the
+         * Original stats from the defaults (Projectile.TML.cs 121-123). */
+        size_t k = (size_t)(proj - sim->projectiles);
+        sim->proj_damage_class[k] = (int8_t)tr_projectile_defaults__damageClass_type_id(type);
+        sim->proj_original_crit[k] = proj->crit;
+        sim->proj_original_armor_pen[k] = proj->armor_penetration;
+    }
     return TR_TICK_OK;
 }
 

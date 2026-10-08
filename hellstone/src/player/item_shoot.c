@@ -627,6 +627,12 @@ static int apply_stats_from_item(tr_tick_sim_t *sim, const tr_tick_player_t *p, 
     proj->armor_penetration += sitem->armor_penetration;
     if (sitem->damage >= 0)
         proj->original_damage = sitem->damage;
+    if (proj >= sim->projectiles && proj < sim->projectiles + TR_TICK_SIM_PROJECTILE_CAP) {
+        /* Projectile.TML.cs 136-137. */
+        size_t k = (size_t)(proj - sim->projectiles);
+        sim->proj_original_crit[k] += sitem->crit;
+        sim->proj_original_armor_pen[k] += sitem->armor_penetration;
+    }
     return TR_TICK_OK;
 }
 
@@ -767,24 +773,7 @@ static int shoot_special_unported(int32_t t)
     case 4682:
     case 2623:
     case 3210:
-    case 1157:
-    case 1802:
-    case 2364:
-    case 2365:
-    case 2535:
-    case 2551:
-    case 2584:
-    case 2621:
-    case 2749:
-    case 3249:
-    case 3474:
-    case 4273:
-    case 4281:
     case 3531:
-    case 1309:
-    case 4758:
-    case 4269:
-    case 5005:
     case 3006:
     case 3014:
     case 3384:
@@ -866,6 +855,47 @@ static void limit_point(const tr_tick_player_t *p, float *px, float *py)
     }
     *px = cx + dx * num3;
     *py = cy + dy * num3;
+}
+
+static int spawn_minion_on_cursor(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                  const tr_tick_item_t *sitem, int32_t type,
+                                  float knock_back, float off_x, float off_y,
+                                  float vx, float vy, int32_t *slot_out)
+{
+    /* Player.SpawnMinionOnCursor Player.cs 40942-40967; damage and
+     * originalDamage are sItem.damage (ItemCheck_Shoot's lowercase damage). */
+    float x = (float)sim->world.mouse_x + sim->world.screen_position.x;
+    float y = (float)sim->world.mouse_y + sim->world.screen_position.y;
+    float ai = 0.0f;
+    int32_t slot = 0;
+    int rc;
+
+    /* Main.MouseWorld Main.cs 2703-2710. */
+    if (sim->world.my_player >= 0 && sim->world.my_player < TR_TICK_SIM_PLAYER_CAP
+        && sim->players[sim->world.my_player].grav_dir == -1.0f)
+        y = sim->world.screen_position.y + (float)sim->world.screen_height
+            - (float)sim->world.mouse_y;
+    x += off_x;
+    y += off_y;
+    limit_point(p, &x, &y);
+    switch (sitem->type) {
+    case 1157:
+        ai = 60.0f;
+        break;
+    case 2364: case 2365: case 2535: case 2621: case 2749: case 3474:
+        ai = 1.0f;
+        break;
+    default:
+        break;
+    }
+    rc = spawn_one(sim, p, sitem, x, y, vx, vy, type, sitem->damage, knock_back,
+                   0.0f, ai, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    sim->projectiles[slot].original_damage = sitem->damage;
+    if (slot_out)
+        *slot_out = slot;
+    return TR_TICK_OK;
 }
 
 static int post_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p,
@@ -1512,6 +1542,49 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (tr_proj_sets_is_agolf_ball(proj_to_shoot))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_Shoot golf Player.cs:39654");
+    switch (sitem->type) {
+    case 1157:
+        /* Player.cs 40393-40397. */
+        proj_to_shoot = tr_rng_next_range(&sim->main_rand, 191, 195, 40394u);
+        rc = spawn_minion_on_cursor(sim, p, sitem, proj_to_shoot, knock_back,
+                                    0.0f, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        sim->projectiles[slot].local_ai[0] = 30.0f;
+        return TR_TICK_OK;
+    case 2535:
+        /* Player.cs 40404-40411: num2 = num3 = 0, so both offsets and
+         * velocities are the rotated zero vector. */
+        rc = spawn_minion_on_cursor(sim, p, sitem, proj_to_shoot, knock_back,
+                                    0.0f, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return spawn_minion_on_cursor(sim, p, sitem, proj_to_shoot + 1, knock_back,
+                                      0.0f, 0.0f, 0.0f, 0.0f, &slot);
+    case 2551:
+        /* Player.cs 40412-40416. */
+        rc = spawn_minion_on_cursor(sim, p, sitem,
+                                    proj_to_shoot + p->next_cycled_spider_minion_type,
+                                    knock_back, 0.0f, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->next_cycled_spider_minion_type++;
+        p->next_cycled_spider_minion_type %= 3;
+        return TR_TICK_OK;
+    case 2584:
+        /* Player.cs 40418-40420. */
+        proj_to_shoot += tr_rng_next_max(&sim->main_rand, 3, 40419u);
+        return spawn_minion_on_cursor(sim, p, sitem, proj_to_shoot, knock_back,
+                                      0.0f, 0.0f, 0.0f, 0.0f, &slot);
+    case 1802: case 2364: case 2365: case 2621:
+    case 2749: case 3249: case 3474: case 4273: case 4281:
+    case 1309: case 4758: case 4269: case 5005:
+        /* Player.cs 40398-40427, 40472-40474. */
+        return spawn_minion_on_cursor(sim, p, sitem, proj_to_shoot, knock_back,
+                                      0.0f, 0.0f, 0.0f, 0.0f, &slot);
+    default:
+        break;
+    }
     if (sitem->shoot > 0
         && (tr_proj_sets_main_proj_pet(sitem->shoot) || sitem->shoot == 72
             || sitem->shoot == 18 || sitem->shoot == 500 || sitem->shoot == 650)
