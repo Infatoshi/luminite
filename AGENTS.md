@@ -165,7 +165,11 @@ observation on demand (`arena_light.h`, `arena_obs_px.h`); on Tetra
 `out/arena/qbl.sh` builds `parity_light`, which checks the map and the
 observation every tick. `bench_env --px-every N` times the observation;
 `-DTG_PX_OBS` trainer builds feed it to the policy (keep total_agents near
-2,000).
+2,000). GPU builds: `stardust/arena/build_rdc.sh MAIN.cu OUT FLAGS` on Tetra
+(after qb.sh regenerates) compiles one -rdc unit per lift plus the kernel
+unit with make and ccache: `-O3` for benches and training binaries, `-O3
+-DTG_FN=__noinline__ -DTG_LIFT_ATTR=__noinline__` for a dev build (about
+40 s after a header edit, 15 s after a lifted-file edit).
 Arena v2 (since 2026-10-06 night, lane/arena): tick_env, parity and
 real_eval default to the base-v2 scenario (`TE_DEFAULT_SCENARIO`, NPCs with
 real stats; `--input` overrides) and to `--player-full 1`, the composed

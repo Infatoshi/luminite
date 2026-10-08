@@ -376,20 +376,7 @@ TG_HD static TG_FN void tg_fence(tg_sim_t *sim)
 
 /* One tick_env tick (one of frame_skip). Returns the tick rc; sim->err
  * holds the unported site when rc != 0. */
-TG_HD static TG_FN int tg_tick_body(tg_sim_t *sim, const int32_t *a);
-
-/* One tick, with the env's edit count mirrored in shared memory on the
- * device for the tick's tile reads (arena_dev.h tg_ov_count). */
 TG_HD static TG_FN int tg_tick(tg_sim_t *sim, const int32_t *a)
-{
-    int rc;
-    tg_ov_mirror(&sim->tiles.world, 1);
-    rc = tg_tick_body(sim, a);
-    tg_ov_mirror(&sim->tiles.world, 0);
-    return rc;
-}
-
-TG_HD static TG_FN int tg_tick_body(tg_sim_t *sim, const int32_t *a)
 {
     tg_action_t act;
     int rc;

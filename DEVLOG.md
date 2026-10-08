@@ -4119,3 +4119,33 @@ divided by 700 / 350 for the MLP) 8.75; 187K vs 111K steps/s. The trainer
 caps pixel runs near 2,000 agents: PufferLib's rollout transpose sizes
 T x B x obs in an int.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 afternoon: arena GPU build in separate units
+
+Where the 50 minutes went (nvcc --time on bench_env, one unit, Tetra at
+load 350-430): cicc 507 s and ptxas 967 s at -O3; -Xptxas -O1 823 s, -O0
+about 530 s. Everything was inlined into one kernel. With __noinline__ on
+the lifted functions (`-DTG_LIFT_ATTR=__noinline__`) cicc drops to 95 s,
+ptxas stays at 600 s.
+
+`stardust/arena/build_rdc.sh MAIN.cu OUT FLAGS` now builds the GPU arena
+as one -rdc unit per lifted hellstone file (gen_device.py writes
+gen_lift/NS.inc; public functions are external under TG_RDC) plus the
+kernel unit, with make -j and ccache, then device-links. Generated files
+are rewritten only when their text changes, so make rebuilds only what
+changed. Measured at load about 370:
+
+| build (bench_env) | cold | lifted-file edit | hand-written header edit |
+|---|---|---|---|
+| single unit -O3 (before) | about 50 min | about 50 min | about 50 min |
+| -rdc -O3 (training) | 98 s | 13 s | 94 s (kernel unit 84 s) |
+| -rdc -O3 + TG_FN / TG_LIFT_ATTR __noinline__ (dev) | 47 s | 13 s | 36 s |
+
+Steps/s at 32k / 65k envs (battle blob, same session): pre-overlay
+a7c28f4 1.876M / 1.803M; -rdc -O3 1.624M / 1.573M; dev build 1.522M /
+1.455M. gpu_parity on the -rdc build: 2,048 of 2,048 identical on both
+blobs. A shared-memory copy of the overlay count during tg_tick (ncu
+attributes most excess global sectors to that read) measured 2-6% slower
+in both builds and is reverted.
+<!-- /ai -->

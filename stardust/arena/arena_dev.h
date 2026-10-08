@@ -116,51 +116,11 @@ TG_HD static inline const tg_tiles_t *tg_tiles_of(const tr_world_t *w)
     return (const tg_tiles_t *)w;
 }
 
-/* The env's edit count, read on every tile access. Envs sit in global
- * memory one after another, so a warp reading its 32 counts touches 32
- * lines; during tg_tick the device keeps a copy in shared memory, keyed by
- * the env's world (tg_ov_mirror), and reads that instead. */
-#if defined(__CUDA_ARCH__) && !defined(TG_RDC)
-#define TG_OV_MIRROR 1
-enum { TG_OVM_THREADS = 256 };
-__shared__ const void *g_tg_ovw_s[TG_OVM_THREADS];
-__shared__ int32_t g_tg_ovn_s[TG_OVM_THREADS];
-#endif
-
+/* The env's edit count, read on every tile access. (A shared-memory copy
+ * kept during tg_tick measured 2-6% slower on the GPU, 2026-10-08.) */
 TG_HD static inline int32_t tg_ov_count(const tr_world_t *w)
 {
-#ifdef TG_OV_MIRROR
-    unsigned t = threadIdx.x;
-    if (t < TG_OVM_THREADS && g_tg_ovw_s[t] == (const void *)w)
-        return g_tg_ovn_s[t];
-#endif
     return tg_tiles_of(w)->n;
-}
-
-/* Start (on) or end the shared copy for the env of w (device only). */
-TG_HD static inline void tg_ov_mirror(const tr_world_t *w, int on)
-{
-#ifdef TG_OV_MIRROR
-    unsigned t = threadIdx.x;
-    if (t < TG_OVM_THREADS) {
-        g_tg_ovw_s[t] = on ? (const void *)w : NULL;
-        g_tg_ovn_s[t] = on ? tg_tiles_of(w)->n : 0;
-    }
-#else
-    (void)w; (void)on;
-#endif
-}
-
-/* After the env's count changes. */
-TG_HD static inline void tg_ov_mirror_update(const tr_world_t *w)
-{
-#ifdef TG_OV_MIRROR
-    unsigned t = threadIdx.x;
-    if (t < TG_OVM_THREADS && g_tg_ovw_s[t] == (const void *)w)
-        g_tg_ovn_s[t] = tg_tiles_of(w)->n;
-#else
-    (void)w;
-#endif
 }
 
 TG_HD static inline const tg_tile_ov_t *tg_ov_find(const tr_world_t *w, size_t id)
@@ -196,7 +156,6 @@ TG_HD static inline void tg_ov_compact(tr_world_t *w)
     for (k = n; k < t->n; k++)
         memset(&t->e[k], 0, sizeof(t->e[k]));
     t->n = n;
-    tg_ov_mirror_update(w);
 }
 
 TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
@@ -214,7 +173,6 @@ TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
         return &t->spill;
     }
     o = &t->e[t->n++];
-    tg_ov_mirror_update(w);
     o->id = (uint32_t)id;
     o->tile_type = w->tile_type[id];
     o->wall_type = w->wall_type[id];
