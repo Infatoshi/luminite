@@ -11,6 +11,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 static int square_tile_frame(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
@@ -556,6 +557,43 @@ static int place_jungle_plant(tr_tick_sim_t *sim, int32_t x2, int32_t y2,
 }
 
 
+/* Main.expertMode: _overrideForExpertMode or GameModeData expert/master
+ * (identity.game_mode 1 or 2, as npc_new.c reads it). */
+static int main_expert_mode(const tr_tick_sim_t *sim)
+{
+    const tr_ck_json_t *id;
+    int32_t k;
+
+    if (sim->world.override_for_expert_mode)
+        return 1;
+    if (!sim->ck || !sim->ck->identity.json)
+        return 0;
+    id = sim->ck->identity.json;
+    if (id->kind != TR_CK_JSON_OBJECT)
+        return 0;
+    for (k = 0; k < id->count; k++)
+        if (id->keys[k] && strcmp(id->keys[k], "game_mode") == 0
+            && id->items[k].kind == TR_CK_JSON_I64)
+            return id->items[k].i64 == 1 || id->items[k].i64 == 2;
+    return 0;
+}
+
+/* WorldGen.cs 54957-54964 / 54983-54990: no active `type` on the even
+ * grid within r of (i, j). The C# break leaves only the inner loop. */
+static int no_plant_near(const tr_tick_sim_t *sim, int32_t i, int32_t j,
+                         int32_t r, uint16_t type)
+{
+    const tr_world_t *w = wu_wc(sim);
+    int32_t m, n;
+    for (m = i - r; m < i + r; m += 2)
+        for (n = j - r; n < j + r; n += 2)
+            if (m > 1 && m < sim->world.max_tiles_x - 2 && n > 1
+                && n < sim->world.max_tiles_y - 2 && wu_active(w, m, n)
+                && wu_type(w, m, n) == type)
+                return 0;
+    return 1;
+}
+
 static int grow_more_vines(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = wu_wc(sim);
@@ -1053,15 +1091,38 @@ int tr_world_update_grass_growth(tr_tick_sim_t *sim, int32_t i, int32_t j,
                 if (sim->world.hard_mode && sim->world.npc_downed_mech_boss1
                     && sim->world.npc_downed_mech_boss2
                     && sim->world.npc_downed_mech_boss3
-                    && wu_gen(sim, 60, 54955u) == 0)
-                    return WU_UNIMP(sim, 54955, "PlaceJunglePlant 238");
+                    && wu_gen(sim, 60, 54955u) == 0) {
+                    /* Plantera's Bulb. WorldGen.cs 54955-54974. */
+                    if (no_plant_near(sim, i, j, 150, 238)) {
+                        rcj = place_jungle_plant(sim, i, min_j, 238, 0, 0);
+                        if (rcj == TR_TICK_OK)
+                            rcj = tr_tick_square_tile_frame(sim, i, min_j);
+                        if (rcj == TR_TICK_OK)
+                            rcj = tr_tick_square_tile_frame(sim, i + 2, min_j);
+                        if (rcj == TR_TICK_OK)
+                            rcj = tr_tick_square_tile_frame(sim, i - 1, min_j);
+                        if (rcj != TR_TICK_OK)
+                            return rcj;
+                    }
+                }
                 {
-                    int32_t max_value2 = 40;
-                    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
-                        max_value2 = 30;
+                    /* Life Fruit. WorldGen.cs 54977-55001. Main.expertMode. */
+                    int expert = main_expert_mode(sim);
+                    int32_t max_value2 = expert ? 30 : 40;
                     if (sim->world.hard_mode && sim->world.npc_downed_mech_boss_any
-                        && wu_gen(sim, max_value2, 54978u) == 0)
-                        return WU_UNIMP(sim, 54978, "PlaceJunglePlant 236");
+                        && wu_gen(sim, max_value2, 54978u) == 0) {
+                        if (no_plant_near(sim, i, j, expert ? 50 : 60, 236)) {
+                            style = wu_gen(sim, 3, 54994u);
+                            rcj = place_jungle_plant(sim, i, min_j, 236, style, 0);
+                            if (rcj == TR_TICK_OK)
+                                rcj = tr_tick_square_tile_frame(sim, i, min_j);
+                            if (rcj == TR_TICK_OK)
+                                rcj = tr_tick_square_tile_frame(sim, i + 1, min_j + 1);
+                            if (rcj != TR_TICK_OK)
+                                return rcj;
+                        }
+                        return TR_TICK_OK;
+                    }
                 }
                 style = wu_gen(sim, 8, 55004u);
                 rcj = place_jungle_plant(sim, i, min_j, 233, style, 0);
