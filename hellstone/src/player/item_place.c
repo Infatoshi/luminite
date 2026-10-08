@@ -309,6 +309,7 @@ static int custom_place(int32_t type)
     case 374:
     case 375:
     case 461:
+    case 314: /* Minecart track: no TileObjectData */
         return 0;
     default:
         return -1;
@@ -1064,8 +1065,13 @@ static int block_placement_assorted(tr_tick_sim_t *sim, tr_tick_player_t *p,
             || tile_active(sim, tx, ty - 1) || tile_wall(sim, tx, ty - 1) > 0)
             can_place = 1;
     } else if (create == 314) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacement createTile 314 Player.cs:34001");
+        /* Player.cs 34005-34014: any active tile or wall in the 3x3 around the target. */
+        int32_t ii;
+        int32_t jj;
+        for (ii = tx - 1; ii <= tx + 1; ii++)
+            for (jj = ty - 1; jj <= ty + 1; jj++)
+                if (tile_active(sim, ii, jj) || tile_wall(sim, ii, jj) > 0)
+                    can_place = 1;
     } else {
         if (neighbor_can_place(sim, tx + 1, ty)
             || neighbor_can_place(sim, tx - 1, ty)
@@ -1169,10 +1175,12 @@ static int place_it(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (it->create_tile == 36 || it->create_tile == 212
         || it->create_tile == 141 || it->create_tile == 128
         || it->create_tile == 269 || it->create_tile == 334
-        || it->create_tile == 241 || it->create_tile == 35
-        || it->create_tile == 314 || it->create_tile == 129)
+        || it->create_tile == 241 || it->create_tile == 35 || it->create_tile == 129)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED GetLegacyTileStyle Player.cs:33385");
+    /* GetLegacyTileStyle Player.cs:33410. */
+    if (it->create_tile == 314 && style == 2 && p->direction == 1)
+        style++;
     cache = -1;
     if (p->auto_paint || p->auto_actuator)
         cache = tile_active(sim, tx, ty) ? (int32_t)tile_type(sim, tx, ty) : -1;

@@ -3657,3 +3657,88 @@ differs in 368 of 375 maps, about 346 extra lights per map. So the gap is
 underworld runs (and the rare special falls). Tick logic does not read these
 lights; porting `DrawWaterfall` waits until pixel observations need it.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: client-faithful oracle through 0092, week run clean, whole-cache gate
+
+Oracle strips 0091 (per-frame client clocks: timeForVisualEffects,
+mouseInterface clear, HasInteractibleObjectThatIsNotATile, gFade) and 0092
+(tML damage class rebuilt on every equipped and banked item after restore) are
+installed on Tetra, and every full-mode run was re-recorded on them. With 0091
+the real tModLoader client matches the oracle over all 86,400 ticks of
+v3-cycle (world RNG identical, no state difference outside presentation).
+
+statelog 37949e3 merges every lane. scripts/run-sweep.sh replays every cached
+oracle run: 621 of 623 clean, 0 FAIL, 0 stale, in 383 s at 20 jobs. That
+includes v3-week-604800, v3-2day-172800, v3-cycle-86400 and v3-full-day-54000.
+The two stops are known unported code (buff 48 Honey, beach liquid light). The
+accept sweep passes 2,673 of 2,673.
+
+Found and fixed on the way:
+- incremental digest dropped collections touches made before the first store
+  (tr_tick_collections_touch); tick_tape digest_check=1 now cross-checks it;
+- the port skipped the Dungeon, Meteor and event spawn tables (dg-bones);
+- bamboo that loses support now drops its item (week tick 227501);
+- NPC transform no longer resets stepSpeed and directionY;
+- player defense, melee speed and per-class crit were never stored.
+
+Content added today: mechanical bosses (Twins, Destroyer, Prime) with kills,
+Solar Eclipse, Pirate and Frost Legion invasions, hardmode spawns and
+enemies, chlorophyte and Life Fruit growth, armor sets, wings, potion buffs
+and common accessories.
+
+Tetra: nsmbw-rl's trainer leaked thousands of boot_plat processes and made
+Tetra unreachable on 2026-10-07; it was power-cycled through the BMC from
+Anvil (ForceOff then On; the BMC offers no PowerCycle). slot.sh now allows 20
+jobs with a 16 GB MemAvailable guard.
+
+Next: Plantera, Golem, Fishron, Queen Slime and Empress; a 30-day hardmode
+idle run; the arena tile overlay and on-demand window light.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08 early: run-sweep --changed, oracle determinism check
+
+`scripts/run-sweep.sh` now replays with a `--coverage` build of tick_tape
+(about 12% slower) and caches every row in out/cs/statelog-dev/runsweep-cache
+with the SHA-256 of the port files the run executed (objects with nonzero
+gcda counters, plus the headers their .d files name), the build files,
+tests/tick_tape.c and its headers, the compiler version and the run's
+recording stamp (`scripts/run_sweep_cache.py`, `scripts/gcda_touched.py`).
+`--changed` replays only runs whose cached closure, build or recording
+differs and reuses the other rows (secs shown as cN): a run whose executed
+code is unchanged takes the same path, so it cannot reach the changed code.
+Replays are ordered by their last wall time, longest first. Measured on lane
+harness2 (statelog 5308ed7), with other jobs on Tetra: full sweep 593 s
+(coverage build) against 784 s (plain build); on the 632 runs both saw,
+results and first failures are identical. `--changed` with 26 new or
+re-recorded runs took 33 s. A probe edit to src/npc/ai_style_003.c replayed
+exactly the runs that execute it.
+
+`scripts/oracle-determinism.sh [N] [RUN...]` re-records the N (default 5)
+smallest runs recorded on the current strip level and checks them against
+the cached recordings (tape.json records, final section digests without the
+identity, state.zst and events.zst byte for byte, rng.zst values). First run:
+5 of 5 identical (pf2-potion-91, dd491, dd491-inv, pf2-lava-128,
+pf2-eye-160). Meant to run weekly.
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: coverage map of the port against the C#
+
+`scripts/coverage-map.py` (about 5 s on Tetra) joins out/csharp/methods.tsv,
+the port's `File.cs:N` / `File.cs N-M` / `File.cs Method` citations, and
+the C functions fixtures execute. run-sweep now also writes
+runsweep-cache/RUN.fns (functions with nonzero gcda counters, named from the
+gcno), so the union stays current under `--changed`. Methods over 200 lines
+(per-type dispatchers such as NPC.VanillaAI_Inner) are split into
+statement and case pieces. Classes: table (replaced by a generated table
+from an oracle dump), exercised, unexercised, fail-closed (only
+UNIMPLEMENTED messages cite it), not-ported. Tick scope is a name-based
+call graph from Main.Update/DoUpdate that skips UI, drawing, audio, net and
+tML infrastructure. First map (656 runs, statelog 5308ed7 plus lane): tick
+scope 260,798 lines, of which table 25.2%, exercised 50.2%, unexercised
+11.0%, fail-closed 1.3%, not ported 12.4%. 21.5% of the lines are in
+ported units that also have an UNIMPLEMENTED site. "Exercised" is
+function-level, and citation line numbers drift by up to about 20 lines.
+<!-- /ai -->

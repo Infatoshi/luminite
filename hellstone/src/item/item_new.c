@@ -73,6 +73,39 @@ void tr_item_construct_new(tr_tick_item_t *it)
     it->eclipse_mothron_price = 625000;
 }
 
+int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id)
+{
+    /* Item.SetDefaults on an existing Item (Item.cs): ResetStats and the
+     * per-type tables rewrite the stats, while the Entity motion fields and
+     * the world-item timers it never assigns keep their values. */
+    tr_tick_item_t keep = *it;
+    int rc = tr_item_apply_defaults(it, id);
+    if (rc != TR_TICK_OK)
+        return rc;
+    it->direction = keep.direction;
+    it->entity_id = keep.entity_id;
+    it->honey_wet = keep.honey_wet;
+    it->old_direction = keep.old_direction;
+    it->old_position = keep.old_position;
+    it->old_velocity = keep.old_velocity;
+    it->position = keep.position;
+    it->shimmer_wet = keep.shimmer_wet;
+    it->velocity = keep.velocity;
+    it->who_am_i = keep.who_am_i;
+    it->being_grabbed = keep.being_grabbed;
+    it->keep_time = keep.keep_time;
+    it->new_and_shiny = keep.new_and_shiny;
+    it->no_grab_delay = keep.no_grab_delay;
+    it->own_ignore = keep.own_ignore;
+    it->own_time = keep.own_time;
+    it->shimmer_time = keep.shimmer_time;
+    it->shimmered = keep.shimmered;
+    it->time_left_in_which_the_item_cannot_be_taken_by_enemies
+        = keep.time_left_in_which_the_item_cannot_be_taken_by_enemies;
+    it->time_since_item_spawned = keep.time_since_item_spawned;
+    return TR_TICK_OK;
+}
+
 int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id)
 {
     /* Item.SetDefaults dump. Item.cs 48324. Prefix(0) is a no-op. */

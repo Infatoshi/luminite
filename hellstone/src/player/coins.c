@@ -61,8 +61,8 @@ int tr_player_do_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int i)
             && p->inventory[i].type != TR_COIN_GOLD))
         return TR_TICK_OK;
 
-    rc = tr_item_apply_defaults(&p->inventory[i],
-                                (uint32_t)(p->inventory[i].type + 1));
+    rc = tr_item_set_defaults_in_place(&p->inventory[i],
+                                       (uint32_t)(p->inventory[i].type + 1));
     if (rc != TR_TICK_OK)
         return rc;
     item_setdefaults_netmode(sim, &p->inventory[i]);
@@ -72,7 +72,7 @@ int tr_player_do_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int i)
             && p->inventory[j].type == p->inventory[i].type
             && p->inventory[j].stack < p->inventory[j].max_stack) {
             p->inventory[j].stack++;
-            rc = tr_item_apply_defaults(&p->inventory[i], 0);
+            rc = tr_item_set_defaults_in_place(&p->inventory[i], 0);
             if (rc != TR_TICK_OK)
                 return rc;
             item_setdefaults_netmode(sim, &p->inventory[i]);
