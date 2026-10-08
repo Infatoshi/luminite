@@ -719,6 +719,8 @@ static int drop_kill_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     return TR_TICK_OK;
 }
 
+static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j);
+
 int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     int rc;
@@ -761,6 +763,12 @@ int tr_tick_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y)
                 return TR_TICK_OK;
             return tr_tick_kill_tile_fail(sim, x, y);
         }
+    }
+    rc = kill_tile_weapon_rack(sim, x, y);
+    if (rc != TR_TICK_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
     }
     if (wu_in_array(w, x, y) && wu_active(w, x, y) && !sim->world.world_gen_gen) {
         /* KillTile dust (WorldGen.cs 46377-46380) comes before DropBait and
@@ -1235,6 +1243,91 @@ static int shake_tree_or_unimp(tr_tick_sim_t *sim, int32_t i, int32_t j)
 
 static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effect_only);
 
+/* KillTile's legacy weapon rack branch (tile 334). WorldGen.cs 46287-46323.
+ * It runs on every KillTile of a 334 tile, fail and effectOnly included.
+ * A rack row holding an item stores netID + 5100 (+ 20000 when flipped) in
+ * its left frameX and prefix + 10000 (+ 25000) in its middle one; the kill
+ * drops a new Item() with netDefaults and Prefix in place of the NewItem
+ * entity and clears the encoding. */
+static int kill_tile_weapon_rack(tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num7 = i;
+    int32_t frame_x;
+    int32_t num8;
+    int32_t num9 = 0;
+
+    if (!wu_in_array(w, i, j) || !wu_active(w, i, j) || wu_type(w, i, j) != 334)
+        return TR_TICK_OK;
+    frame_x = num8 = wu_frame_x(w, i, j);
+    while (num8 >= 5000) {
+        num8 -= 5000;
+        num9++;
+    }
+    if (num9 != 0)
+        num8 = (num9 - 1) * 18;
+    num8 %= 54;
+    if (num8 == 18 || num8 == 36) {
+        num7 -= num8 / 18;
+        if (!wu_in_array(w, num7, j))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "KillTile 334 left column outside the world WorldGen.cs:46303");
+        frame_x = wu_frame_x(w, num7, j);
+    }
+    if (frame_x >= 5000) {
+        int32_t num10 = frame_x % 5000 - 100;
+        int32_t frame_x2;
+        int32_t num12 = 0;
+        int rc;
+
+        if (!wu_in_array(w, num7 + 1, j))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "KillTile 334 middle column outside the world WorldGen.cs:46310");
+        frame_x2 = wu_frame_x(w, num7 + 1, j);
+        frame_x2 = frame_x2 < 25000 ? frame_x2 - 10000 : frame_x2 - 25000;
+        if (sim->world.net_mode != 1) {
+            tr_tick_item_t item;
+            int32_t slot = -1;
+
+            /* Item item = new Item(); netDefaults(num10); Prefix(frameX2). */
+            if (num10 <= 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented KillTile 334 rack netID %d WorldGen.cs:46313",
+                                        (int)num10);
+            tr_item_construct_new(&item);
+            rc = tr_item_net_defaults(&item, num10);
+            if (rc != TR_TICK_OK)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "KillTile 334 rack netDefaults %d Item.cs:1686", (int)num10);
+            rc = tr_item_prefix(sim, &item, frame_x2);
+            if (rc != TR_TICK_OK)
+                return rc;
+            /* Item.NewItem(..., i * 16, j * 16, 16, 16, num10, 1, noBroadcast)
+             * then Main.item[num11] = item at the spawned position. */
+            rc = tr_item_new_item(sim, i * 16, j * 16, 16, 16, num10, 1, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot < 0 || slot >= TR_TICK_SIM_ITEM_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "KillTile 334 rack NewItem slot %d WorldGen.cs:46316",
+                                        (int)slot);
+            item.position = sim->items[slot].position;
+            sim->items[slot] = item;
+            s_wg.main_rand = sim->main_rand;
+        }
+        frame_x = wu_frame_x(w, num7, j);
+        while (frame_x >= 5000) {
+            frame_x -= 5000;
+            num12++;
+        }
+        if (num12 != 0)
+            frame_x = (num12 - 1) * 18;
+        wu_set_frame_x(w, num7, j, (int16_t)frame_x);
+        wu_set_frame_x(w, num7 + 1, j, (int16_t)(frame_x + 18));
+    }
+    return TR_TICK_OK;
+}
+
 int tr_tick_kill_tile_fail(tr_tick_sim_t *sim, int32_t x, int32_t y)
 {
     return kill_tile_fail_ex(sim, x, y, 0);
@@ -1292,6 +1385,12 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
                 tr_tick_wg_detach(sim);
             return TR_TICK_OK;
         }
+    }
+    rc = kill_tile_weapon_rack(sim, x, y);
+    if (rc != TR_TICK_OK) {
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return rc;
     }
     type = (int32_t)wu_type(w, x, y);
     if (effect_only && (type == 128 || type == 269 || type == 470 || type == 475)) {
@@ -2073,6 +2172,46 @@ static tr_ck_value_t *ck_section3(const char *a, const char *b)
             && (strcmp(sec->fields[q].name, a) == 0 || strcmp(sec->fields[q].name, b) == 0))
             return &sec->fields[q].value;
     return NULL;
+}
+
+/* CheckWeaponsRack's TEWeaponsRack.Find(x, y) (WorldGen.cs 31549,
+ * TEWeaponsRack.cs). A legacy 334 rack has none; one that has fails closed
+ * (DropItem and Kill belong to the 471 rack port). */
+int tr_worldgen_weapons_rack_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_ck_value_t *bypos;
+    int32_t k;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    if (!bypos || bypos->kind == TR_CK_KIND_NULL)
+        return TR_WG_OK;
+    if (bypos->kind != TR_CK_KIND_DICT) {
+        if (bypos->n == 0)
+            return TR_WG_OK;
+        tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TileEntity.ByPosition kind");
+        return TR_WG_ERR_INVAL;
+    }
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *tv = ck_obj_get(&bypos->u.dict.vals[k], "type");
+        int32_t t = -1;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        if (tv && tv->kind == TR_CK_KIND_U8)
+            t = tv->u8v;
+        else if (tv && tv->kind == TR_CK_KIND_I32)
+            t = tv->u.i32;
+        if (t != (int32_t)s_tick->world.tile_entities_te_weapons_rack_my_entity_id)
+            return TR_WG_OK;
+        tr_tick_sim_fail(s_tick, TR_TICK_ERR_UNIMPLEMENTED,
+                         "unimplemented CheckWeaponsRack TEWeaponsRack at a 334 rack WorldGen.cs:31549");
+        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    return TR_WG_OK;
 }
 
 /* Item frame break (CheckSign type 395): TEItemFrame.Find + DropItem

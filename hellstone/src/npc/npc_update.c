@@ -1207,6 +1207,37 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 411:
+        /* VanillaFindFrame Stardust Soldier. NPC.cs 53686-53718: the last
+         * frame while aiming (ai[1] in [120, 240)), else walk frames 2..n-2. */
+        if (npc->ai[1] >= 120.0f && npc->ai[1] < 240.0f) {
+            npc->sprite_direction = -npc->direction;
+            npc->frame.y = num * (sim->world.npc_frame_count[type] - 1);
+            npc->frame_counter = 0.0;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = -npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)fabsf(npc->velocity.x) * 1.0;
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 1)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 67:
     case 217:
     case 218:

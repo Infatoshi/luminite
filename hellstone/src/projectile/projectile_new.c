@@ -143,7 +143,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * AI_134 Ballista fires bolt 680. Projectile.cs 49399.
      * AI_138 explosive trap explosions 694, 695, 696. Projectile.cs 49760.
      * AI_148 star spawner fires Falling Star (type 12). Projectile.cs 37443.
-     * Player.UpdateBuffs bunny pet re-summon is type 111. Player.cs 9275. */
+     * Player.UpdateBuffs bunny pet re-summon is type 111. Player.cs 9275.
+     * NPC AI_003 Stardust Soldier fires StardustSoldierLaser (type 537),
+     * ai1 = whoAmI. NPC.cs 45237. */
     /* Type 0 is SetDefaults(0) for an unset Xenopopper localAI[0] burst.
      * Type 1 is Wooden Arrow from Player.ItemCheck_Shoot (bow) and the
      * Guide wooden arrow. NPC.cs 41295 / 41440.
@@ -176,7 +178,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 102
         || type == 378
         || type == 384 || type == 400 || type == 401 || type == 402
-        || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 539 || type == 574
+        || type == 408 || type == 433 || type == 435 || type == 438 || type == 447 || type == 448 || type == 449 || type == 459 || type == 461 || type == 537 || type == 539 || type == 574
         || type == 601
         || type == 462
         || type == 593
