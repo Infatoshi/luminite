@@ -1727,8 +1727,36 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
     if (type == 391 || type == 427 || type == 415 || type == 419
-        || type == 518 || type == 532)
-        return fail_line(sim, 44188);
+        || type == 518 || type == 532) {
+        /* NPC.cs 44188-44229 (critters lane). */
+        float num99 = 5.0f, num100 = 0.25f, num101 = 0.7f;
+        if (type == 427) {
+            num99 = 6.0f; num100 = 0.2f; num101 = 0.8f;
+        } else if (type == 415) {
+            num99 = 4.0f; num100 = 0.1f; num101 = 0.95f;
+        } else if (type == 419) {
+            num99 = 6.0f; num100 = 0.15f; num101 = 0.85f;
+        } else if (type == 518) {
+            num99 = 5.0f; num100 = 0.1f; num101 = 0.95f;
+        } else if (type == 532) {
+            num99 = 5.0f; num100 = 0.15f; num101 = 0.98f;
+        }
+        if (npc->velocity.x < 0.0f - num99 || npc->velocity.x > num99) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= num101;
+                npc->velocity.y *= num101;
+            }
+        } else if (npc->velocity.x < num99 && npc->direction == 1) {
+            npc->velocity.x += num100;
+            if (npc->velocity.x > num99)
+                npc->velocity.x = num99;
+        } else if (npc->velocity.x > 0.0f - num99 && npc->direction == -1) {
+            npc->velocity.x -= num100;
+            if (npc->velocity.x < 0.0f - num99)
+                npc->velocity.x = 0.0f - num99;
+        }
+        return TR_TICK_OK;
+    }
     if ((type >= 430 && type <= 436) || type == 494 || type == 495
         || type == 591)
         return fail_line(sim, 44233);
