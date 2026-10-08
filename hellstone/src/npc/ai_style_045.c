@@ -412,8 +412,7 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             + fabsf(entity_center_y(npc->position.y, npc->height)
                     - entity_center_y(pl->position.y, pl->height));
         if (dist > (float)num8)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_045 despawn NPC.cs 12918");
+            npc->active = 0; /* NPC.cs 12918 (critters lane). */
     }
     return TR_TICK_OK;
 }
