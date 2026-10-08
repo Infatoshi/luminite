@@ -7309,6 +7309,33 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
     return TR_TICK_OK;
 }
 
+int tr_npc_combat_hit_effect_dmg(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction,
+                                 double dmg)
+{
+    /* NPC.HitEffect(int, double): instantKill = dmg == 9999, which passes
+     * Damage 1 on to VanillaHitEffect. NPC.cs 66043-66055 (critters lane). */
+    int instant = dmg == 9999.0;
+    if (npc->active && npc->type == 437) {
+        /* Mysterious Tablet: only the instant-kill shards. NPC.cs 66978-66983. */
+        int k, rc;
+        if (!instant)
+            return TR_TICK_OK;
+        for (k = 0; k < 6; k++) {
+            double a = tr_rng_next_double(&sim->main_rand, 66980u) * 6.2831854820251465;
+            double b = tr_rng_next_double(&sim->main_rand, 66980u) * 6.2831854820251465;
+            float c = (float)cos(a - b), sn = (float)sin(a - b);
+            float ux = 0.0f + (0.0f * c - 1.0f * sn), uy = 0.0f + (0.0f * sn + 1.0f * c);
+            rc = gore_new(sim, npc->position.x + (float)(npc->width / 2) - 10.0f,
+                          npc->position.y + (float)(npc->height / 2) - 10.0f, ux * 5.0f,
+                          uy * 5.0f, 728 + k, 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    return hit_effect(sim, npc, hit_direction, instant ? 1.0 : (double)(int32_t)dmg);
+}
+
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* NPC.HitEffect() defaults: hitDirection 0, dmg 10.0. NPC.cs 66043. */
