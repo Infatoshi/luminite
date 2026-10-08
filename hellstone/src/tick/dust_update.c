@@ -53,6 +53,13 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
 static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
 
+int tr_world_dust_custom_get(int32_t slot)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL)
+        return s_dust_custom[slot];
+    return TR_DUST_CUSTOM_NULL;
+}
+
 void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL) {

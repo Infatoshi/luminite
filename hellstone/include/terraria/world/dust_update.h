@@ -20,6 +20,7 @@ enum {
 };
 void tr_world_dust_custom_set(int32_t slot, int kind);
 void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index);
+int tr_world_dust_custom_get(int32_t slot);
 void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, int kind);
 
 #endif

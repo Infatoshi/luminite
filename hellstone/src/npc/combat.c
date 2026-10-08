@@ -7,6 +7,7 @@
  */
 
 #include "terraria/npc/combat.h"
+#include "terraria/world/dust_update.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/item/item.h"
@@ -6029,6 +6030,51 @@ float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
 tr_ck_value_t *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot)
 {
     return dust_array_item(sim, slot);
+}
+
+int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out)
+{
+    /* Dust.CloneDust. Dust.cs 280-302 (critters lane). */
+    static const char *const k_fields[] = {
+        "position", "velocity", "fadeIn", "noGravity", "scale", "rotation",
+        "noLight", "active", "type", "color", "alpha", "frame"
+    };
+    tr_ck_value_t *rf, *obj, *pv, *tv;
+    int32_t num = 6000;
+    size_t k;
+    int rc;
+
+    *out = src;
+    if (src == 6000)
+        return TR_TICK_OK;
+    rf = dust_array_item(sim, src);
+    pv = rf ? ck_obj_field(rf, "position") : NULL;
+    tv = rf ? ck_obj_field(rf, "type") : NULL;
+    if (!pv || pv->kind != TR_CK_KIND_VEC2 || !tv || tv->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d] CloneDust Dust.cs 285",
+                                (int)src);
+    if (tr_world_dust_custom_get(src) != TR_DUST_CUSTOM_NULL)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented CloneDust customData Dust.cs 300");
+    rc = tr_npc_dust_new(sim, pv->u.vec2.x, pv->u.vec2.y, 0, 0, tv->u.i32, 0.0f, 0.0f, 0, 0, 0,
+                         0, 0, 1.0f, &num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *out = num;
+    obj = dust_array_item(sim, num);
+    rf = dust_array_item(sim, src);
+    if (!obj || !rf)
+        return TR_TICK_OK;
+    for (k = 0; k < sizeof(k_fields) / sizeof(k_fields[0]); k++) {
+        tr_ck_value_t *a = ck_obj_field(rf, k_fields[k]);
+        tr_ck_value_t *b = ck_obj_field(obj, k_fields[k]);
+        if (!a || !b || a->kind != b->kind)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[%d].%s CloneDust",
+                                    (int)num, k_fields[k]);
+        *b = *a;
+    }
+    /* shader is presentation; customData is null on both (NewDust nulls it). */
+    return TR_TICK_OK;
 }
 
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)
