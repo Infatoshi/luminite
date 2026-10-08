@@ -1207,6 +1207,32 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 518:
+        /* Solar Spearman. NPC.cs 53361-53389 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 415:
         /* Drakomire. NPC.cs 53275-53317 (critters lane). */
         if (npc->ai[2] < 0.0f) {
