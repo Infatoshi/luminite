@@ -1613,6 +1613,21 @@ static int spawn_underworld(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32
     return spawn_new(sim, num, num2, 60, 0, new_npc);
 }
 
+/* NPC.NearSpikeBall NPC.cs:73352: an aiStyle 20 Spike Ball's anchor
+ * (ai[1], ai[2], 20x20) inside 300 px of the tile. */
+static int near_spike_ball(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t i;
+    for (i = 0; i < 200 && i < sim->npc_count && i < TR_TICK_SIM_NPC_CAP; i++) {
+        const tr_tick_npc_t *o = &sim->npcs[i];
+        if (o->active && o->ai_style == 20
+            && rect_intersects(x * 16 - 300, y * 16 - 300, 600, 600,
+                               (int32_t)o->ai[1], (int32_t)o->ai[2], 20, 20))
+            return 1;
+    }
+    return 0;
+}
+
 static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
                             int32_t num, int32_t num2, int32_t num3, int32_t num49,
                             int32_t num50, int32_t num8, int32_t num9,
@@ -1813,6 +1828,190 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             return rc;
         if (brk)
             return TR_TICK_OK; /* C# `break` out of the player loop, NPC.cs 62891 */
+        goto done;
+    }
+    if (zone_bit(p->zone1, 0)) {
+        /* ZoneDungeon spawn table. NPC.cs 63095-63191. num92 picks the
+         * brick colour from the dungeon wall here or above (blue 94/96/98,
+         * green 95/97/99), unless a luck roll draws it at random. */
+        int32_t num92 = 0;
+        int flag14 = sim->world.npc_downed_plant_boss && sim->world.hard_mode; /* NPC.cs 61425 */
+        uint16_t wall = w ? tile_wall_at(w, num, num2) : 0;
+        uint16_t wall2 = w ? tile_wall_at(w, num, num2 - 1) : 0;
+        int flag34;
+
+        if (wall == 94 || wall == 96 || wall == 98 || wall2 == 94 || wall2 == 96 || wall2 == 98)
+            num92 = 1;
+        if (wall == 95 || wall == 97 || wall == 99 || wall2 == 95 || wall2 == 97 || wall2 == 99)
+            num92 = 2;
+        rl = roll_luck(sim, p, 7, 63105u);
+        if (rl < 0)
+            return UNIMP(sim, 63105, "RollLuck range<=0");
+        if (rl == 0)
+            num92 = tr_rng_next_max(&sim->main_rand, 3, 63106u);
+        flag34 = !sim->world.npc_downed_boss3;
+        if (sim->world.drunk_world
+            && p->position.y / 16.0f < (float)(sim->world.dungeon_y + 40))
+            flag34 = 0;
+        slot = 200;
+        if (flag34) {
+            rc = spawn_new(sim, num, num2, 68, 0, &slot);
+            new_npc = slot;
+        } else if (sim->world.npc_downed_boss3 && !sim->world.npc_saved_mech
+                   && tr_rng_next_max(&sim->main_rand, 5, 63115u) == 0 && !flag7
+                   && !any_npcs(sim, 123)
+                   && (double)num2 > (sim->world.world_surface * 4.0 + sim->world.rock_layer) / 5.0) {
+            /* NPC.cs 63116: the result is not kept in newNPC. */
+            rc = spawn_new(sim, num, num2, 123, 0, &slot);
+        } else if (flag14 && tr_rng_next_max(&sim->main_rand, 30, 63118u) == 0) {
+            rc = spawn_new(sim, num, num2, 287, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && num92 == 0 && tr_rng_next_max(&sim->main_rand, 15, 63121u) == 0) {
+            rc = spawn_new(sim, num, num2, 293, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && num92 == 1 && tr_rng_next_max(&sim->main_rand, 15, 63124u) == 0) {
+            rc = spawn_new(sim, num, num2, 291, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && num92 == 2 && tr_rng_next_max(&sim->main_rand, 15, 63127u) == 0) {
+            rc = spawn_new(sim, num, num2, 292, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && !any_npcs(sim, 290) && num92 == 0
+                   && tr_rng_next_max(&sim->main_rand, 35, 63130u) == 0) {
+            rc = spawn_new(sim, num, num2, 290, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && (num92 == 1 || num92 == 2)
+                   && tr_rng_next_max(&sim->main_rand, 30, 63133u) == 0) {
+            rc = spawn_new(sim, num, num2, 289, 0, &slot);
+            new_npc = slot;
+        } else if (flag14 && tr_rng_next_max(&sim->main_rand, 20, 63136u) == 0) {
+            int32_t num93 = 281;
+            if (num92 == 0)
+                num93 += 2;
+            if (num92 == 2)
+                num93 += 4;
+            num93 += tr_rng_next_max(&sim->main_rand, 2, 63144u);
+            rc = TR_TICK_OK;
+            if (!any_npcs(sim, num93)) {
+                rc = spawn_new(sim, num, num2, num93, 0, &slot);
+                new_npc = slot;
+            }
+        } else if (flag14 && tr_rng_next_max(&sim->main_rand, 3, 63148u) != 0) {
+            int32_t num94 = 269;
+            if (num92 == 0)
+                num94 += 4;
+            if (num92 == 2)
+                num94 += 8;
+            rc = spawn_new(sim, num, num2, num94 + tr_rng_next_max(&sim->main_rand, 4, 63156u), 0,
+                           &slot);
+            new_npc = slot;
+        } else {
+            rl = roll_luck(sim, p, 35, 63158u);
+            if (rl < 0)
+                return UNIMP(sim, 63158, "RollLuck range<=0");
+            if (rl == 0) {
+                rc = spawn_new(sim, num, num2, 71, 0, &slot);
+                new_npc = slot;
+            } else if (num92 == 1 && tr_rng_next_max(&sim->main_rand, 3, 63161u) == 0
+                       && !near_spike_ball(sim, num, num2)) {
+                rc = spawn_new(sim, num, num2, 70, 0, &slot);
+                new_npc = slot;
+            } else if (num92 == 2 && tr_rng_next_max(&sim->main_rand, 5, 63164u) == 0) {
+                rc = spawn_new(sim, num, num2, 72, 0, &slot);
+                new_npc = slot;
+            } else if (num92 == 0 && tr_rng_next_max(&sim->main_rand, 7, 63167u) == 0) {
+                rc = spawn_new(sim, num, num2, 34, 0, &slot);
+                new_npc = slot;
+            } else if (tr_rng_next_max(&sim->main_rand, 7, 63170u) == 0) {
+                rc = spawn_new(sim, num, num2, 32, 0, &slot);
+                new_npc = slot;
+            } else {
+                switch (tr_rng_next_max(&sim->main_rand, 5, 63174u)) {
+                case 0:
+                    rc = spawn_new(sim, num, num2, 294, 0, &slot);
+                    break;
+                case 1:
+                    rc = spawn_new(sim, num, num2, 295, 0, &slot);
+                    break;
+                case 2:
+                    rc = spawn_new(sim, num, num2, 296, 0, &slot);
+                    break;
+                default:
+                    rc = spawn_new(sim, num, num2, 31, 0, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    /* NPC.cs 63186-63189: Angry Bones variants. */
+                    if (tr_rng_next_max(&sim->main_rand, 4, 63186u) == 0)
+                        rc = apply_variant(sim, slot, -14);
+                    else if (tr_rng_next_max(&sim->main_rand, 5, 63188u) == 0)
+                        rc = apply_variant(sim, slot, -13);
+                    break;
+                }
+                new_npc = slot;
+            }
+        }
+        if (rc != TR_TICK_OK)
+            return rc;
+        goto done;
+    }
+    if (zone_bit(p->zone1, 3)) {
+        /* ZoneMeteor. NPC.cs 63194-63196. */
+        rc = spawn_new(sim, num, num2, 23, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
+        goto done;
+    }
+    if (sim->world.dd2_event_ongoing && zone_bit(p->zone4, 0))
+        return UNIMP(sim, 63197, "DD2Event.SpawnNPC");
+    if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
+        && !sim->world.day_time && sim->world.snow_moon)
+        return UNIMP(sim, 63200, "Frost Moon spawn table");
+    if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
+        && !sim->world.day_time && sim->world.pumpkin_moon)
+        return UNIMP(sim, 63290, "Pumpkin Moon spawn table");
+    if (((double)num2 <= sim->world.world_surface
+         || (sim->world.remix_world && (double)num2 > sim->world.rock_layer))
+        && sim->world.day_time && sim->world.eclipse) {
+        /* Solar Eclipse. NPC.cs 63377-63383: one conditional chain on
+         * line 63382; each Main.rand.Next is drawn only when the terms
+         * before it in its arm hold. */
+        int plant = sim->world.npc_downed_plant_boss;
+        int flag35 = sim->world.npc_downed_mech_boss1 && sim->world.npc_downed_mech_boss2
+                     && sim->world.npc_downed_mech_boss3;
+        int32_t type;
+        enum { S = 63382 };
+        if (plant && tr_rng_next_max(&sim->main_rand, 80, S) == 0 && !any_npcs(sim, 477))
+            type = 477;
+        else if (tr_rng_next_max(&sim->main_rand, 50, S) == 0 && !any_npcs(sim, 251))
+            type = 251;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 5, S) == 0 && !any_npcs(sim, 466))
+            type = 466;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 20, S) == 0 && !any_npcs(sim, 463))
+            type = 463;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 20, S) == 0 && count_npcs(sim, 467) < 2)
+            type = 467;
+        else if (tr_rng_next_max(&sim->main_rand, 15, S) == 0)
+            type = 159;
+        else if (flag35 && tr_rng_next_max(&sim->main_rand, 13, S) == 0)
+            type = 253;
+        else if (tr_rng_next_max(&sim->main_rand, 8, S) == 0)
+            type = 469;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 7, S) == 0)
+            type = 468;
+        else if (plant && tr_rng_next_max(&sim->main_rand, 5, S) == 0)
+            type = 460;
+        else if (tr_rng_next_max(&sim->main_rand, 4, S) == 0)
+            type = 162;
+        else if (tr_rng_next_max(&sim->main_rand, 3, S) == 0)
+            type = 461;
+        else if (tr_rng_next_max(&sim->main_rand, 2, S) != 0)
+            type = 166;
+        else
+            type = 462;
+        rc = spawn_new(sim, num, num2, type, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        new_npc = slot;
         goto done;
     }
     /* Underground fairy NPC.cs:63384; SpawnNPC_CheckToSpawnUndergroundFairy
@@ -2352,7 +2551,9 @@ static int spawn_one_player(tr_tick_sim_t *sim, int32_t k, int32_t num4)
             && (double)p->position.y < sim->world.world_surface * 16.0)
             return UNIMP(sim, 61513, "pumpkin/snow moon spawnRate");
     } else if (sim->world.day_time && sim->world.eclipse) {
-        return UNIMP(sim, 61518, "eclipse spawnRate");
+        /* NPC.cs 61518-61521. */
+        spawn_rate = mul_f64(spawn_rate, 0.2);
+        max_spawns = mul_f32(max_spawns, 1.9f);
     }
 
     if (zone_bit(p->zone1, 5)
