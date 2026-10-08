@@ -14,6 +14,8 @@
 
 #include "terraria/npc/npc.h"
 #include "terraria/tables/item_sets.h"
+#include "terraria/tables/item_defaults.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/tables/buff.h"
 #include "terraria/tables/npc_sets.h"
@@ -1353,6 +1355,85 @@ static int beetle_on_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
+static int honey_comb_bees(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t item_type)
+{
+    /* Player.Hurt honeyCombItem Player.cs:31865-31892: bees, then Honey. */
+    int32_t num20 = 1;
+    float num21;
+    int32_t i;
+    int rc;
+
+    if (tr_rng_next_max(&sim->main_rand, 3, 31867u) == 0)
+        num20++;
+    if (tr_rng_next_max(&sim->main_rand, 3, 31870u) == 0)
+        num20++;
+    if (p->strong_bees && tr_rng_next_max(&sim->main_rand, 3, 31873u) == 0)
+        num20++;
+    num21 = p->strong_bees ? 18.0f : 13.0f;
+    if (sim->world.override_for_master_mode)
+        num21 *= 2.0f;
+    else if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        num21 *= 1.5f;
+    for (i = 0; i < num20; i++) {
+        float sx = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 31887u) * 0.02f;
+        float sy = (float)tr_rng_next_range(&sim->main_rand, -35, 36, 31888u) * 0.02f;
+        int32_t type;
+        int32_t dmg;
+        float kb;
+        int32_t slot = -1;
+
+        /* beeType / beeDamage / beeKB Player.cs 10131-10155. */
+        if (p->strong_bees && tr_rng_next_max(&sim->main_rand, 2, 10133u) == 0) {
+            p->make_strong_bee = 1;
+            type = 566;
+        } else {
+            p->make_strong_bee = 0;
+            type = 181;
+        }
+        if (p->make_strong_bee)
+            dmg = (int32_t)num21 + tr_rng_next_range(&sim->main_rand, 1, 4, 10145u);
+        else
+            dmg = (int32_t)num21 + tr_rng_next_max(&sim->main_rand, 2, 10147u);
+        kb = p->make_strong_bee ? 0.5f + 0.0f * 1.1f : 0.0f;
+        rc = tr_projectile_new(sim, p->position.x, p->position.y, sx, sy, type, dmg, kb,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        /* EntitySource_ItemUse_OnHurt: ApplyStatsFromSource item branch
+         * (Projectile.TML.cs 126-137). */
+        if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+            tr_tick_item_t it;
+            memset(&it, 0, sizeof(it));
+            it.type = item_type;
+            it.crit = tr_item_defaults_crit((uint32_t)item_type);
+            sim->projectiles[slot].crit += tr_player_weapon_crit(sim, p, &it);
+            sim->projectiles[slot].armor_penetration
+                += tr_item_defaults_armor_penetration((uint32_t)item_type);
+            if (tr_item_defaults_damage((uint32_t)item_type) >= 0)
+                sim->projectiles[slot].original_damage
+                    = tr_item_defaults_damage((uint32_t)item_type);
+        }
+    }
+    return add_buff(sim, p, 48, 300);
+}
+
+int tr_player_hurt_on_hurt_accessories(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       int32_t cooldown_counter)
+{
+    /* starCloakItem / honeyCombItem Player.cs:31825-31893 (equipped item
+     * types in sim, src/player/equips.c). */
+    int32_t w = p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1);
+
+    if (p->who_am_i != sim->world.my_player)
+        return TR_TICK_OK;
+    if (sim->player_star_cloak_item[w] > 0 && (cooldown_counter == -1 || cooldown_counter == 1))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Hurt starCloakItem stars Player.cs:31826");
+    if (sim->player_honey_comb_item[w] > 0)
+        return honey_comb_bees(sim, p, sim->player_honey_comb_item[w]);
+    return TR_TICK_OK;
+}
+
 int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
                    int32_t hit_direction, int32_t cooldown_counter, int dodgeable,
                    double *damage_out)
@@ -1560,8 +1641,9 @@ int tr_player_hurt(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t damage,
             return rc;
     }
 
-    /* starCloakItem / honeyCombItem are unbound entity references and
-     * restore null. Player.cs:31822-31889. */
+    rc = tr_player_hurt_on_hurt_accessories(sim, p, cooldown_counter);
+    if (rc != TR_TICK_OK)
+        return rc;
 
     /* StopVanityActions Player.cs:27064. */
     stop_vanity_actions(p);
