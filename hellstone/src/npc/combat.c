@@ -2974,14 +2974,11 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         if (!dead)
             return TR_TICK_OK;
-        if (npc->type == 175)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented HitEffect type=175 gores NPC.cs 73236");
-        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y, 72,
-                      1.0f);
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                      npc->type == 175 ? 227 : 72, 1.0f);
         if (rc == TR_TICK_OK)
             rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
-                          npc->velocity.y, 72, 1.0f);
+                          npc->velocity.y, npc->type == 175 ? 228 : 72, 1.0f);
         return rc;
     }
     if (npc->type == 122) {
