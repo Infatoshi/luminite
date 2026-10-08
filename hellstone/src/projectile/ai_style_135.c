@@ -125,6 +125,7 @@ int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         for (j = p1y; j <= p2y; j++) {
             float dx = cx - (float)(i * 16), dy = cy - (float)(j * 16);
             int32_t t = 0, num5, k;
+            uint8_t cr2, cg2, cb2;
             size_t id;
             float num7;
             if ((float)sqrt((double)(dx * dx + dy * dy)) > (float)num3)
@@ -155,12 +156,12 @@ int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     return rc;
             }
             if (num4 >= 2) {
-                /* Type 922. Projectile.cs 49475-49488. */
+                /* Type 922. Projectile.cs 49475-49488: one color per tile. */
+                uint8_t cr, cg, cb;
+                tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
                 for (k = 0; k < num5 - 1; k++) {
-                    uint8_t cr, cg, cb;
                     int32_t ds = 6000;
                     int32_t ox, oy;
-                    tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
                     rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, 12, 12, 4,
                                          0.0f, 0.0f, 50, cr, cg, cb, 150, 1.5f, &ds);
                     if (rc == TR_TICK_OK)
@@ -180,13 +181,12 @@ int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (num5 <= 0 || tr_rng_next_max(&sim->main_rand, 3, 49501u) == 0)
                 continue;
             num7 = (float)abs(num2 - i) / (num / 2.0f);
-            /* Type 922. Projectile.cs 49504-49517. */
+            /* Type 922. Projectile.cs 49504-49517: one color per tile. */
+            tr_npc_queen_slime_dust_color(sim, &cr2, &cg2, &cb2);
             for (k = 0; k < 3; k++) {
-                uint8_t cr, cg, cb;
                 int32_t ds = 6000;
-                tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
-                                     proj->height, 31, 0.0f, 0.0f, 50, cr, cg, cb, 150,
+                                     proj->height, 31, 0.0f, 0.0f, 50, cr2, cg2, cb2, 150,
                                      2.0f - (float)num4 * 0.15f + num7 * 0.5f, &ds);
                 if (rc == TR_TICK_OK)
                     rc = kick(sim, ds,
