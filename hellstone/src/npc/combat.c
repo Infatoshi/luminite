@@ -457,7 +457,7 @@ static int combat_listed_npc(int32_t type)
         || type == 636 || type == 676
         /* Pixie 75, Gastropod 122 (fk-eol-kill) and Golem head and fists
          * 246/247 (fk-golem-kill), critters lane on gate-probe evidence. */
-        || type == 75 || type == 122 || type == 246 || type == 247
+        || type == 75 || type == 122 || type == 245 || type == 246 || type == 247
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)
@@ -2953,6 +2953,21 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
             return TR_TICK_OK;
         }
+    }
+    if (npc->type == 122) {
+        /* Gastropod. NPC.cs 69372-69387 (critters lane). */
+        int k, rc;
+        int dead = npc->life <= 0;
+        for (k = 0; dead ? k < 50 : (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 72,
+                          dead ? (float)hit_direction : 0.0f, 0.0f, 200, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 1.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     if (npc->type == 75) {
         /* Pixie. NPC.cs 69389-69401 (critters lane). */
