@@ -461,6 +461,9 @@ static int combat_listed_npc(int32_t type)
         || type == 153 || type == 177 || type == 43 || type == 439
         /* Solar pillar enemies (critters lane). */
         || (type >= 412 && type <= 419) || (type >= 516 && type <= 519)
+        /* Pillars and their vortex/nebula/stardust enemies (critters lane). */
+        || type == 422 || type == 493 || type == 507 || (type >= 402 && type <= 411)
+        || (type >= 420 && type <= 429)
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)

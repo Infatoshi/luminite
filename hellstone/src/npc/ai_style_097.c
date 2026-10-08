@@ -404,10 +404,11 @@ int tr_npc_ai_style_097(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 30675-30679. Hit sets localAI[1] = 1 at NPC.cs 65809. */
-    if (npc->local_ai[1] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_097 localAI[1] hit teleport NPC.cs 30675");
-    (void)max_value6;
+    if (npc->local_ai[1] == 1.0f) {
+        npc->local_ai[1] = 0.0f;
+        if (tr_rng_next_max(&sim->main_rand, max_value6, 30677u) == 0)
+            npc->ai[0] = (float)num1498;
+    }
 
     rc = tr_npc_target_closest(sim, npc, 1);
     if (rc != TR_TICK_OK)
