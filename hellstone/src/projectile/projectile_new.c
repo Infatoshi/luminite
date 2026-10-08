@@ -177,6 +177,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 275 || type == 276 || type == 277
         || type == 258 || type == 259
         || type == 920 || type == 921 || type == 922 || type == 926
+        || type == 872 || type == 873 || type == 919 || type == 923
         || type == 100
         || type == 102
         || type == 378
