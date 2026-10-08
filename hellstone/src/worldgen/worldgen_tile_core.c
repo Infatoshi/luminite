@@ -7763,6 +7763,207 @@ static int check_oasis_plant(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckMB WorldGen.cs 36192-36378 (music boxes 35, 139). The
+ * neighbourhood is reframed before destroyObject clears. */
+int32_t tr_music_box_item(int32_t type, int32_t num3)
+{
+    static const int16_t k_mb[][2] = {
+        {28, 1963}, {29, 1964}, {30, 1965}, {31, 2742}, {32, 3044},
+        {33, 3235}, {34, 3236}, {35, 3237}, {36, 3370}, {37, 3371},
+        {38, 3796}, {39, 3869}, {40, 4082}, {41, 4078}, {42, 4079},
+        {43, 4077}, {44, 4080}, {45, 4081}, {46, 4237}, {47, 4356},
+        {48, 4357}, {49, 4358}, {50, 4421}, {51, 4606}, {52, 4979},
+        {53, 4985}, {54, 4990}, {55, 4991}, {56, 4992}, {57, 5006},
+        {85, 5044}, {86, 5112}, {87, 5362}
+    };
+    size_t k;
+    if (type == 35)
+        return 1813;
+    for (k = 0; k < sizeof(k_mb) / sizeof(k_mb[0]); k++)
+        if (k_mb[k][0] == num3)
+            return k_mb[k][1];
+    if (num3 >= 58 && num3 <= 84)
+        return 5014 + (num3 - 58);
+    if (num3 >= 13)
+        return 1596 + num3 - 13;
+    return 562 + num3;
+}
+
+static int check_mb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2, num3 = 0, num4, num5, num6 = 0, k, l;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    for (num4 = w->state[id].frame_y / 18; num4 >= 2; num4 -= 2)
+        num3++;
+    num5 = w->state[id].frame_x / 18;
+    if (num5 >= 2) {
+        num5 -= 2;
+        num6++;
+    }
+    num = i - num5;
+    num2 = j - num4;
+    for (k = num; k < num + 2; k++) {
+        size_t bid;
+        for (l = num2; l < num2 + 2; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                return TR_WG_CS_EXCEPTION;
+            cid = tr_tile_id(w, k, l);
+            if (!active_at(w, cid) || (int32_t)w->tile_type[cid] != type
+                || w->state[cid].frame_x != (k - num) * 18 + num6 * 36
+                || w->state[cid].frame_y != (l - num2) * 18 + num3 * 36)
+                flag = 1;
+        }
+        if (!in_array(w, k, num2 + 2))
+            return TR_WG_CS_EXCEPTION;
+        bid = tr_tile_id(w, k, num2 + 2);
+        if (!nactive_at(w, bid))
+            flag = 1;
+        else if (!tr_worldgen_tbl_solid((int32_t)w->tile_type[bid])
+                 && !tr_tile_sets_main_tile_table((int32_t)w->tile_type[bid]))
+            flag = 1;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (k = num; k < num + 2; k++) {
+        for (l = num2; l < num2 + 3; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                continue;
+            cid = tr_tile_id(w, k, l);
+            if ((int32_t)w->tile_type[cid] == type && active_at(w, cid)) {
+                rc = tr_worldgen_kill_tile(sim, k, l);
+                if (rc < 0) {
+                    sim->destroy_object = false;
+                    return rc;
+                }
+            }
+        }
+    }
+    rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, tr_music_box_item(type, num3));
+    if (rc < 0) {
+        sim->destroy_object = false;
+        return rc;
+    }
+    for (k = num - 1; k < num + 3; k++) {
+        for (l = num2 - 1; l < num2 + 3; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0) {
+                sim->destroy_object = false;
+                return rc;
+            }
+        }
+    }
+    sim->destroy_object = false;
+    return TR_WG_OK;
+}
+
+/* WorldGen.Check6x3 WorldGen.cs 35451-35618 (critter cages). */
+static int32_t cage_item(int32_t type)
+{
+    static const int16_t k_cage[][2] = {
+        {275, 2162}, {413, 3565}, {414, 3566}, {276, 2163}, {277, 2164},
+        {278, 2165}, {279, 2166}, {280, 2167}, {281, 2168}, {296, 2186},
+        {297, 2187}, {309, 2206}, {358, 3070}, {359, 3071}, {542, 4396},
+        {550, 4461}, {551, 4462}, {553, 4473}, {554, 4474}, {558, 4481},
+        {559, 4483}, {599, 4882}, {600, 4883}, {601, 4884}, {602, 4885},
+        {603, 4886}, {604, 4887}, {605, 4888}, {606, 4889}, {607, 4890},
+        {608, 4891}, {609, 4892}, {610, 4893}, {611, 4894}, {612, 4895},
+        {632, 5213}, {640, 5301}, {643, 5314}, {644, 5315}, {645, 5316}
+    };
+    size_t k;
+    for (k = 0; k < sizeof(k_cage) / sizeof(k_cage[0]); k++)
+        if (k_cage[k][0] == type)
+            return k_cage[k][1];
+    return 0;
+}
+
+static int check_6x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2, k, l, item;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    num = i + w->state[id].frame_x / 18 * -1;
+    num2 = j + w->state[id].frame_y / 18 * -1;
+    for (k = num; k < num + 6; k++) {
+        size_t bid;
+        int allow;
+        for (l = num2; l < num2 + 3; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                return TR_WG_CS_EXCEPTION;
+            cid = tr_tile_id(w, k, l);
+            if (!active_at(w, cid) || (int32_t)w->tile_type[cid] != type
+                || w->state[cid].frame_x != (k - num) * 18
+                || w->state[cid].frame_y != (l - num2) * 18)
+                flag = 1;
+        }
+        if (!in_array(w, k, num2 + 3))
+            return TR_WG_CS_EXCEPTION;
+        bid = tr_tile_id(w, k, num2 + 3);
+        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 3);
+        if (allow < 0)
+            return allow;
+        if (!allow && (!nactive_at(w, bid)
+                       || !tr_worldgen_tbl_solid_top((int32_t)w->tile_type[bid])
+                       || w->state[bid].frame_y != 0))
+            flag = 1;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (k = num; k < num + 6; k++) {
+        for (l = num2; l < num2 + 3; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                continue;
+            cid = tr_tile_id(w, k, l);
+            if ((int32_t)w->tile_type[cid] == type && active_at(w, cid)) {
+                rc = tr_worldgen_kill_tile(sim, k, l);
+                if (rc < 0) {
+                    sim->destroy_object = false;
+                    return rc;
+                }
+            }
+        }
+    }
+    item = cage_item(type);
+    if (item > 0) {
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
+        }
+    }
+    sim->destroy_object = false;
+    for (k = num - 1; k < num + 7; k++) {
+        for (l = num2 - 1; l < num2 + 4; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0)
+                return rc;
+        }
+    }
+    return TR_WG_OK;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -8098,6 +8299,17 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 485:
             return check_super_485(sim, i, j);
+        case 35:
+        case 139:
+            return check_mb(sim, i, j, num);
+        case 275: case 276: case 277: case 278: case 279: case 280: case 281:
+        case 296: case 297: case 309: case 358: case 359: case 413: case 414:
+        case 542: case 550: case 551: case 553: case 554: case 558: case 559:
+        case 599: case 600: case 601: case 602: case 603: case 604: case 605:
+        case 606: case 607: case 608: case 609: case 610: case 611: case 612:
+        case 632: case 640: case 643: case 644: case 645:
+            /* Critter cages. Check6x3's drop list names every 6x3 type. */
+            return check_6x3(sim, i, j, num);
         case 36:
         case 135:
         case 141:

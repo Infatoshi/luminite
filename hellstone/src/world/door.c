@@ -3,6 +3,7 @@
  * Unreached arms stay fail-closed. Dedicated-server: SoundEngine is a no-op.
  */
 
+#include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
 
 #include "terraria/player/player.h"
@@ -678,6 +679,16 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return mouse_over_door(p, w, my_x, my_y);
     if (type == 4) {
         mouse_over_torch(p, w, my_x, my_y);
+        return TR_TICK_OK;
+    }
+    if (type == 139) {
+        /* Music box. Player.cs 28220-28407. */
+        int32_t num18 = 0, num19;
+        p->no_throw = 2;
+        for (num19 = (int32_t)tile_frame_y(w, my_x, my_y) / 18; num19 >= 2; num19 -= 2)
+            num18++;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = tr_music_box_item(139, num18);
         return TR_TICK_OK;
     }
     rc = tr_player_chest_mouse_over(sim, p, my_x, my_y);
