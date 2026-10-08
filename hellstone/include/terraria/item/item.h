@@ -33,6 +33,7 @@ void tr_item_construct_new(tr_tick_item_t *it);
 
 /* Item.SetDefaults from the generated table. Item.cs 48324. */
 int tr_item_apply_defaults(tr_tick_item_t *it, uint32_t id);
+int tr_item_set_defaults_in_place(tr_tick_item_t *it, uint32_t id);
 
 /* Item.NewItem for coin types 71-74. DropMoney (NPC.cs 60760) splits
  * platinum stacks above 999 before calling NewItem; NewItem itself

@@ -39,6 +39,25 @@ static int vec_has_nans(float x, float y)
     return 1;
 }
 
+static void vec_normalize(float *x, float *y)
+{
+    /* FNA Vector2.Normalize: multiply by 1 / sqrt(x*x + y*y). */
+    float inv = 1.0f / (float)sqrt((double)(*x * *x + *y * *y));
+    *x *= inv;
+    *y *= inv;
+}
+
+static void safe_normalize(float *x, float *y, float dx, float dy)
+{
+    /* Utils.SafeNormalize Utils.cs 1046. */
+    if ((*x == 0.0f && *y == 0.0f) || vec_has_nans(*x, *y)) {
+        *x = dx;
+        *y = dy;
+        return;
+    }
+    vec_normalize(x, y);
+}
+
 static int stop_vanity_actions(tr_tick_sim_t *sim, tr_tick_player_t *p)
 {
     /* Player.StopVanityActions. Player.cs 27064-27068. */
@@ -115,21 +134,67 @@ static int get_grappling_forces(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (proj->ai[0] != 2.0f || vec_has_nans(proj->position.x, proj->position.y))
             continue;
         type = proj->type;
-        if (type == 446) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented GetGrapplingForces type=446 Player.cs:18913");
-        }
-        if (type == 652) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented GetGrapplingForces type=652 Player.cs:18927");
-        }
-        if (type == 865) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented GetGrapplingForces type=865 Player.cs:18942");
-        }
         num += proj->position.x + (float)(proj->width / 2);
         num2 += proj->position.y + (float)(proj->height / 2);
         num3++;
+        if (type == 446 || type == 652) {
+            /* Player.cs 18913-18941: Anti-Gravity / Static hook steering. */
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            float px = proj->position.x + (float)(proj->width / 2);
+            float py = proj->position.y + (float)(proj->height / 2);
+            float ix = (float)((p->control_right ? 1 : 0) - (p->control_left ? 1 : 0));
+            float iy = (float)((p->control_down ? 1 : 0) - (p->control_up ? 1 : 0)) * p->grav_dir;
+            if (type == 446) {
+                float vx;
+                float vy;
+                if (ix != 0.0f || iy != 0.0f)
+                    vec_normalize(&ix, &iy);
+                ix *= 100.0f;
+                iy *= 100.0f;
+                vx = cx - px + ix;
+                vy = cy - py + iy;
+                vec_normalize(&vx, &vy);
+                if (vec_has_nans(vx, vy)) {
+                    vx = -0.0f;
+                    vy = -1.0f;
+                }
+                num += vx * 200.0f;
+                num2 += vy * 200.0f;
+            } else {
+                float v3x = px - cx;
+                float v3y = py - cy;
+                float v4x = v3x;
+                float v4y = v3y;
+                float valx = 0.0f;
+                float valy = 0.0f;
+                float num5 = 6.0f;
+                safe_normalize(&ix, &iy, 0.0f, 0.0f);
+                safe_normalize(&v4x, &v4y, 0.0f, 0.0f);
+                if (ix != 0.0f || iy != 0.0f) {
+                    float d = v4x * ix + v4y * iy;
+                    valx = v4x * d;
+                    valy = v4y * d;
+                }
+                if (valx * v3x + valy * v3y < 0.0f
+                    && (float)sqrt((double)(v3x * v3x + v3y * v3y)) >= 600.0f)
+                    num5 = 0.0f;
+                num += 0.0f - v3x + valx * num5;
+                num2 += 0.0f - v3y + valy * num5;
+            }
+        } else if (type == 865) {
+            /* Player.cs 18942-18949: squirrel hook pulls along its facing. */
+            float r = proj->rotation - 1.5707963705062866f;
+            float v5x = (float)cos((double)r);
+            float v5y = (float)sin((double)r);
+            safe_normalize(&v5x, &v5y, 0.0f, 1.0f);
+            num += -v5x * 28.0f;
+            num2 += -v5y * 28.0f;
+            if (v5x != 0.0f) {
+                *has_dir = 1;
+                *dir_out = v5x > 0.0f ? 1 : -1;
+            }
+        }
         /* ProjectileLoader.GrappleTargetPoint is a no-op without mods. */
     }
 

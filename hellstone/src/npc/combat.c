@@ -304,6 +304,11 @@ static int combat_supported_proj(int32_t type)
      * StatusNPC; Kill visuals live in projectile_update.c. */
     if (type >= 121 && type <= 126)
         return 1;
+    /* Star cloak stars 724-726 (player lane): only the TML-replaced armor
+     * penetration arm at Projectile.cs 10529 (ArmorPenetration 25 from
+     * SetDefaults) and no StatusNPC arm. */
+    if (type >= 724 && type <= 726)
+        return 1;
     return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
@@ -4902,8 +4907,8 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690
-        /* Gem staff bolts: no StatusNPC arm. */
-        || (proj->type >= 121 && proj->type <= 126))
+        /* Gem staff bolts and star cloak stars: no StatusNPC arm. */
+        || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 724 && proj->type <= 726))
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
