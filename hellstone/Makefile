@@ -236,7 +236,17 @@ $(SAN_LIB): $(SAN_OBJS) Makefile
 
 -include $(OBJS:.o=.d) $(SAN_OBJS:.o=.d)
 
-all: schema-wg-check $(BINS)
+# all runs the schema-wg check only when one of its inputs changed: the
+# check is a pure function of the generator, the map, the hardened schema,
+# the packed sections and the committed .inc files. `make schema-wg-check`
+# still forces it.
+SCHEMA_WG_STAMP := $(OUT)/stamps/schema-wg-check.ok
+$(SCHEMA_WG_STAMP): $(wildcard src/worldgen/*.py) $(WG_SCHEMA_MAP) $(HARDENED_SCHEMA) \
+		$(wildcard $(HARDENED_PACKED)/*) $(WG_SCHEMA)
+	@$(MAKE) --no-print-directory schema-wg-check
+	@mkdir -p $(@D) && touch $@
+
+all: $(SCHEMA_WG_STAMP) $(BINS)
 
 $(OUT)/%: tests/%.c $(LIB) $(WG_SCHEMA)
 	@mkdir -p $(OUT)

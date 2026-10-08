@@ -279,6 +279,9 @@ int tr_player_bed_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot
                            int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y);
+/* Eternia Crystal Stand (tile 466) use. Player.cs 26190 (npc/ai_style_105.c). */
+int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                                 int32_t my_y, int *flag2);
 int tr_player_altar_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);

@@ -1604,7 +1604,9 @@ static int col_hash_submit(tr_tick_checkpoint_t *ck, int32_t tick, const char *w
     pid_t pid;
     col_hash_job *j = NULL;
 
-    if (!COL_HASH_FORK) {
+    /* No retained pack (prepare_digest fell back to hashing the section
+     * from the tree): the forked hasher would hash stale bytes. */
+    if (!COL_HASH_FORK || !ck->pack_retain_ready) {
         uint8_t col[TR_CK_DIGEST_LEN];
         char got[65];
         if (tr_tick_checkpoint_hash_collections(ck, col) != TR_CK_OK)

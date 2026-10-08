@@ -495,12 +495,113 @@ cases=(
     "proj_style170|hellstone|proj_style170_test"
 )
 
+# TEST_CACHE=DIR (lanes; the integrator gate leaves it unset) skips a case
+# whose last PASS ran the byte-identical binary, from the same directory,
+# over the same input files. Inputs are every file the passing run opened
+# or exec'd, recorded with strace, keyed on size and nanosecond mtime. A
+# case is a pure function of its binary and those files, so a skipped case
+# would have passed again. The binary is keyed on its SHA-256, not its
+# mtime, so a relink to identical bytes still hits. Files the case wrote and paths under /tmp,
+# /proc, /sys and /dev are not inputs.
+cache=${TEST_CACHE:-}
+if [[ -n $cache ]] && ! command -v strace >/dev/null 2>&1; then
+    echo "NOTE TEST_CACHE needs strace; running every case"
+    cache=
+fi
+[[ -n $cache ]] && mkdir -p "$cache"
+
+bin_sha() {
+    local bin=$1 memo=$2 st line
+    st=$(stat -c '%s %.9Y %i' "$bin") || return 1
+    if [[ -f $memo ]]; then
+        line=$(<"$memo")
+        if [[ ${line% *} == "$st" ]]; then
+            printf '%s\n' "${line##* }"
+            return 0
+        fi
+    fi
+    line=$(sha256sum "$bin") || return 1
+    printf '%s %s\n' "$st" "${line%% *}" > "$memo"
+    printf '%s\n' "${line%% *}"
+}
+
+# "SIZE MTIME PATH" per path of file $1, "- - PATH" for a missing one (a
+# case that probed an absent file must rerun when it appears).
+fingerprint() {
+    awk 'NR == FNR { p = $0; sub(/^[^ ]+ [^ ]+ /, "", p); st[p] = $0; next }
+         { print (($0 in st) ? st[$0] : "- - " $0) }' \
+        <(xargs -r -d '\n' stat -c '%s %.9Y %n' -- < "$1" 2>/dev/null) "$1"
+}
+
+cache_hit() {
+    local label=$1 cwd=$2 sha=$3 entry=$cache/$1.pass
+    [[ -f $entry ]] || return 1
+    [[ $(head -n 1 "$entry") == "bin $sha $cwd" ]] || return 1
+    tail -n +2 "$entry" | cut -d' ' -f3- > "$run_dir/$label.paths"
+    fingerprint "$run_dir/$label.paths" | cmp -s - <(tail -n +2 "$entry")
+}
+
+cache_record() {
+    local label=$1 cwd=$2 sha=$3 trace=$4 entry=$cache/$1.pass
+    rm -f "$entry"
+    # openat(AT_FDCWD</dir>, "p", FLAGS) and openat(N</dir>, "p", FLAGS)
+    # (strace -y names the directory) / open("p", FLAGS) / execve("p", ...),
+    # failed calls included. An unnamed dirfd with a relative path, or a
+    # trace with no inputs at all, is not cached.
+    awk -v cwd="$cwd" -v self="$5" '
+        function abs(p) { return substr(p, 1, 1) == "/" ? p : cwd "/" p }
+        match($0, /openat2?\((AT_FDCWD|[0-9]+)<[^>]*>, "[^"]*"/) {
+            s = substr($0, RSTART, RLENGTH); sub(/^[^<]*</, "", s)
+            d = s; sub(/>.*$/, "", d); sub(/^[^"]*"/, "", s); sub(/"$/, "", s)
+            p = substr(s, 1, 1) == "/" ? s : d "/" s
+            rest = substr($0, RSTART + RLENGTH)
+            if (rest ~ /O_WRONLY|O_RDWR|O_CREAT|O_TRUNC/) w[p] = 1; else r[p] = 1
+            next
+        }
+        /openat2?\([0-9]/ && !/openat2?\([0-9]+, "\// { bad = 1; next }
+        match($0, /(open|openat|openat2)\((AT_FDCWD, )?"[^"]*"/) {
+            s = substr($0, RSTART, RLENGTH); sub(/^[^"]*"/, "", s); sub(/"$/, "", s)
+            rest = substr($0, RSTART + RLENGTH)
+            if (rest ~ /O_WRONLY|O_RDWR|O_CREAT|O_TRUNC/) w[abs(s)] = 1; else r[abs(s)] = 1
+            next
+        }
+        match($0, /execve\("[^"]*"/) {
+            s = substr($0, RSTART + 8, RLENGTH - 9); r[abs(s)] = 1
+        }
+        END {
+            if (bad) exit 3
+            for (p in r) if (!(p in w) && p != self && p !~ /^\/(tmp|proc|sys|dev)\//) print p
+        }' "$trace" > "$trace.raw" || return 0
+    LC_ALL=C sort "$trace.raw" > "$trace.paths"
+    [[ -s $trace.paths ]] || return 0
+    { printf 'bin %s %s\n' "$sha" "$cwd"; fingerprint "$trace.paths"; } > "$entry.tmp" \
+        && mv "$entry.tmp" "$entry"
+}
+
 run_case() {
     local spec=$1
-    local label where binary cwd log
+    local label where binary cwd log sha=
     IFS='|' read -r label where binary <<< "$spec"
     if [[ $where == root ]]; then cwd=$root; else cwd=$hellstone; fi
     log="$run_dir/$label.log"
+    if [[ -n $cache ]]; then
+        sha=$(bin_sha "$out/$binary" "$cache/$label.binsha") || sha=
+        if [[ -n $sha ]] && cache_hit "$label" "$cwd" "$sha"; then
+            printf 'cached\n' > "$log"
+            printf '0\n' > "$run_dir/$label.rc"
+            return
+        fi
+        if (cd "$cwd" && strace -f -qq -y --seccomp-bpf -e trace=open,openat,openat2,execve \
+                -o "$run_dir/$label.trace" "$out/$binary") >"$log" 2>&1; then
+            printf '0\n' > "$run_dir/$label.rc"
+            [[ -n $sha ]] && cache_record "$label" "$cwd" "$sha" "$run_dir/$label.trace" "$out/$binary"
+        else
+            printf '%s\n' "$?" > "$run_dir/$label.rc"
+            rm -f "$cache/$label.pass"
+        fi
+        rm -f "$run_dir/$label.trace" "$run_dir/$label.trace.raw" "$run_dir/$label.trace.paths"
+        return
+    fi
     if (cd "$cwd" && "$out/$binary") >"$log" 2>&1; then
         printf '0\n' > "$run_dir/$label.rc"
     else
@@ -508,6 +609,7 @@ run_case() {
     fi
 }
 
+cached=0
 active=0
 for spec in "${cases[@]}"; do
     run_case "$spec" &
@@ -523,7 +625,12 @@ for spec in "${cases[@]}"; do
     IFS='|' read -r label _ _ <<< "$spec"
     rc=$(<"$run_dir/$label.rc")
     if [[ $rc == 0 ]]; then
-        echo "PASS $label"
+        if [[ -n $cache && $(<"$run_dir/$label.log") == cached ]]; then
+            echo "PASS $label (cached)"
+            cached=$((cached + 1))
+        else
+            echo "PASS $label"
+        fi
     else
         echo "FAIL $label rc=$rc log=$run_dir/$label.log"
         sed -n '1,240p' "$run_dir/$label.log"
@@ -539,6 +646,7 @@ else
 fi
 
 if (( fail == 0 )); then
-    echo "PASS parallel test suite jobs=$jobs"
+    rm -rf "$run_dir"
+    echo "PASS parallel test suite jobs=$jobs${cache:+ cached=$cached/${#cases[@]}}"
 fi
 exit "$fail"

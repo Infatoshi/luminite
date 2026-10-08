@@ -62,6 +62,8 @@ int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
 int tr_npc_gore_new_flask(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dvx, float dvy);
 float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot);
+/* Main.dust[slot].type (6000 is the shared dummy slot). */
+int32_t tr_npc_dust_get_type(tr_tick_sim_t *sim, int32_t slot);
 /* Dust.CloneDust(int). Dust.cs 278-302. Returns the clone slot in *out
  * (the source itself when it is the 6000 dummy). */
 int tr_npc_dust_clone(tr_tick_sim_t *sim, int32_t src, int32_t *out);

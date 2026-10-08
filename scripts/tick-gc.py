@@ -14,7 +14,9 @@ Layout it understands (all under <root>/out):
   agents/autopilot/promotions/<tree>/out/hellstone      per-tree build dir
 
 A fixture is "referenced" when any conf, .mk, test or verify source names
-a path inside it (regex out/cs/tick/...). Referenced step captures are
+a path inside it (regex out/cs/tick/...): in this checkout, on the branches
+--ref-branch names (default main and statelog, via git grep), or in any
+worktree under --lanes-dir (default ../luminite-lanes). Referenced step captures are
 never touched. Lanes with a live tmux session or recent writes are idle
 only after --idle-hours.
 
@@ -246,25 +248,25 @@ class GC:
                         roots.append((os.path.join(e.path, "hellstone", "tick", "confs"), True))
         refs = set()
         for r, recursive in roots:
-            if not os.path.isdir(r):
-                continue
-            for dirpath, dirnames, filenames in os.walk(r):
-                if not recursive:
-                    dirnames[:] = []
-                dirnames[:] = [d for d in dirnames if d not in (".git", "bin", "obj")]
-                for fn in filenames:
-                    if os.path.splitext(fn)[1] not in TEXT_EXT:
+            self.scan_refs(r, recursive, refs)
+        # The checkout cron runs from is one branch (main). Confs on the
+        # integration branch and in lane worktrees name fixtures main does
+        # not yet (2026-10-08: statelog's tape-e3 play-1024 confs), so the
+        # reference set is the union over those too.
+        for branch in self.args.ref_branch or []:
+            n0 = len(refs)
+            self.branch_refs(branch, refs)
+            self.log(f"references: branch {branch} adds {len(refs) - n0}")
+        lanes_dir = self.args.lanes_dir
+        if lanes_dir and os.path.isdir(lanes_dir):
+            n0 = len(refs)
+            with os.scandir(lanes_dir) as it:
+                for e in it:
+                    if not e.is_dir(follow_symlinks=False):
                         continue
-                    p = os.path.join(dirpath, fn)
-                    try:
-                        if os.path.getsize(p) > 4 << 20:
-                            continue
-                        with open(p, "r", errors="ignore") as f:
-                            data = f.read()
-                    except OSError:
-                        continue
-                    for m in REF_RE.finditer(data):
-                        refs.add(m.group(1).rstrip("/"))
+                    for sub in ("hellstone", "verify", "scripts"):
+                        self.scan_refs(os.path.join(e.path, sub), True, refs)
+            self.log(f"references: lane worktrees under {lanes_dir} add {len(refs) - n0}")
         # lane-local scenario confs name their own capture dirs
         for lane in self.lanes():
             lp = os.path.join(self.tick, lane)
@@ -280,6 +282,43 @@ class GC:
         self._refs = refs
         self.log(f"references: {len(refs)} paths from confs/tests/mk")
         return refs
+
+    @staticmethod
+    def scan_refs(r, recursive, refs):
+        """Add the tick paths named by text files under r (out/ and .git skipped)."""
+        if not os.path.isdir(r):
+            return
+        for dirpath, dirnames, filenames in os.walk(r):
+            if not recursive:
+                dirnames[:] = []
+            dirnames[:] = [d for d in dirnames if d not in (".git", "bin", "obj", "out")]
+            for fn in filenames:
+                if os.path.splitext(fn)[1] not in TEXT_EXT:
+                    continue
+                p = os.path.join(dirpath, fn)
+                try:
+                    if os.path.getsize(p) > 4 << 20:
+                        continue
+                    with open(p, "r", errors="ignore") as f:
+                        data = f.read()
+                except OSError:
+                    continue
+                for m in REF_RE.finditer(data):
+                    refs.add(m.group(1).rstrip("/"))
+
+    def branch_refs(self, branch, refs):
+        """Add the tick paths named in BRANCH's hellstone/, verify/, scripts/.
+        A missing branch is fatal: a silently smaller reference set is what
+        archived fixtures in use."""
+        r = subprocess.run(["git", "-C", self.root, "grep", "-I", "-h", "-o", "-E",
+                            r"out/cs/tick/[][A-Za-z0-9_.+@:~()/-]+", branch, "--",
+                            "hellstone", "verify", "scripts"],
+                           capture_output=True, text=True)
+        if r.returncode not in (0, 1):
+            sys.exit(f"tick-gc: git grep {branch} failed: {r.stderr.strip()}")
+        for line in r.stdout.splitlines():
+            for m in REF_RE.finditer(line):
+                refs.add(m.group(1).rstrip("/"))
 
     def referenced(self, rel):
         """rel is tick-relative. True if a ref is inside it or names an ancestor."""
@@ -712,8 +751,14 @@ def main():
     ap.add_argument("--tree", action="append", help="retire: this promotion tree, even if dirty or unpromoted (repeatable)")
     ap.add_argument("--tree-idle-days", type=float, default=3.0, help="retire/auto: idle days before a promoted tree goes")
     ap.add_argument("--archive", action="append", help="restore: archive path (repeatable)")
+    ap.add_argument("--ref-branch", action="append", default=None,
+                    help="also count fixtures named on this git branch (repeatable; default main and statelog)")
+    ap.add_argument("--lanes-dir", default=os.path.join(os.path.dirname(DEFAULT_ROOT), "luminite-lanes"),
+                    help="also count fixtures named in every worktree here (hellstone/, verify/, scripts/); '' to skip")
     ap.add_argument("--top", type=int, default=25, help="rows to print in status/trees")
     args = ap.parse_args()
+    if args.ref_branch is None:
+        args.ref_branch = ["main", "statelog"]
     if "auto" in args.actions and args.target_free is None:
         args.target_free = parse_size("70G")
     gc = GC(args)
