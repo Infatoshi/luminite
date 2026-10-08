@@ -366,29 +366,37 @@ typedef struct {
     int32_t n, dir;
 } sd_node_t;
 
-static int stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm)
 {
-    /* NPC.SpawnStardustMark_StardustTower. NPC.cs 32159-32231 (critters lane). */
+    /* NPC.SpawnStardustMark_StardustTower NPC.cs 32159-32231 and
+     * _StardustWorm 32233-32298 (worm: 402 cap 3, from Center, no ai[1])
+     * (critters lane). */
     int32_t list[3], cnt = 0, num, num2, num3, num4 = -1, num5 = 0, num6, head = 0, tail = 0;
     sd_node_t q[256];
     const float qpi = 3.1415927f / 4.0f;
 
     if (count_npcs(sim, 405) + count_npcs(sim, 406) < 2)
         list[cnt++] = 405;
-    if (count_npcs(sim, 402) < 2)
+    if (count_npcs(sim, 402) < (worm ? 3 : 2))
         list[cnt++] = 402;
     if (count_npcs(sim, 407) < 1)
         list[cnt++] = 407;
     if (cnt == 0) {
-        npc->ai[1] = 30.0f;
+        if (!worm)
+            npc->ai[1] = 30.0f;
         return TR_TICK_OK;
     }
     num = list[tr_rng_next_max(&sim->main_rand, cnt, 32172u)];
-    npc->ai[1] = (float)(30 * tr_rng_next_range(&sim->main_rand, 5, 16, 32173u));
+    if (!worm)
+        npc->ai[1] = (float)(30 * tr_rng_next_range(&sim->main_rand, 5, 16, 32173u));
     num2 = tr_rng_next_range(&sim->main_rand, 3, 6, 32174u);
     num3 = tr_rng_next_range(&sim->main_rand, 0, 4, 32175u);
     q[tail].x = npc->position.x + (float)(npc->width / 2) - 0.0f * 120.0f;
     q[tail].y = npc->position.y - 1.0f * 120.0f;
+    if (worm) {
+        q[tail].x = npc->position.x + (float)(npc->width / 2);
+        q[tail].y = npc->position.y + (float)(npc->height / 2);
+    }
     q[tail].n = num2;
     q[tail].dir = 0;
     tail++;
@@ -482,7 +490,7 @@ static int spawn_stardust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     pcy = entity_center_y(pl->position.y, pl->height);
     dist = vec2_distance(cx, cy, pcx, pcy);
     if (dist < 1080.0f && pl->position.y - npc->position.y < 400.0f)
-        return stardust_mark(sim, npc);
+        return tr_npc_stardust_mark(sim, npc, 0);
     return TR_TICK_OK;
 }
 

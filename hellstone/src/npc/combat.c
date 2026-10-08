@@ -3218,10 +3218,56 @@ static int hit_effect_lunar2(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit
         /* Celestial pillars have no VanillaHitEffect arm (NPC.cs
          * 66064-73289); their death runs from AI_094. */
         return TR_TICK_OK;
-    case 402:
-        /* Milkyway Weaver head trail. NPC.cs 67724-67770. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented HitEffect 402 oldPos trail NPC.cs 67724");
+    case 402: {
+        /* Milkyway Weaver and its oldPos trail. NPC.cs 67724-67770. */
+        int32_t slot = (int32_t)(npc - sim->npcs), n = tr_npc_sets_trail_cache_length(402), j, m;
+        if (!dead) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 3.0 && rc == TR_TICK_OK; k++) {
+                if (tr_rng_next_max(&sim->main_rand, 3, 67728u) == 0)
+                    rc = hfx_base(sim, npc, pos, 17, hd, -1.0f, 0.75f);
+                if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 67731u) == 0)
+                    rc = hfx_glow(sim, npc, pos, 229, 0.0f, 0.0f, 1.0f, 0);
+                for (j = 0; j < n && rc == TR_TICK_OK; j++) {
+                    tr_tick_vec2_t op;
+                    if (tr_rng_next_max(&sim->main_rand, 4, 67737u) != 0)
+                        continue;
+                    if (tr_npc_old_pos_at(sim, slot, j, &op.x, &op.y) != 0)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NPC.oldPos[%d] NPC.cs 67738",
+                                                (int)j);
+                    if (op.x == 0.0f && op.y == 0.0f)
+                        break;
+                    if (tr_rng_next_max(&sim->main_rand, 3, 67741u) == 0)
+                        rc = hfx_base(sim, npc, op, 17, hd, -1.0f, 0.75f);
+                    if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 2, 67744u) == 0)
+                        rc = hfx_glow(sim, npc, op, 229, 0.0f, 0.0f, 1.0f, 0);
+                }
+            }
+            return rc;
+        }
+        for (k = 0; k < 5 && rc == TR_TICK_OK; k++) {
+            if (tr_rng_next_max(&sim->main_rand, 3, 67753u) == 0)
+                rc = hfx_base(sim, npc, pos, 17, hd, -1.0f, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = hfx_glow(sim, npc, pos, 229, 0.0f, 0.0f, 3.0f, 0);
+        }
+        for (j = 0; j < n && rc == TR_TICK_OK; j++) {
+            tr_tick_vec2_t op;
+            if (tr_rng_next_max(&sim->main_rand, 4, 67762u) != 0)
+                continue;
+            if (tr_npc_old_pos_at(sim, slot, j, &op.x, &op.y) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NPC.oldPos[%d] NPC.cs 67765",
+                                        (int)j);
+            if (op.x == 0.0f && op.y == 0.0f)
+                break;
+            for (m = 0; m < 2 && rc == TR_TICK_OK; m++) {
+                if (tr_rng_next_max(&sim->main_rand, 3, 67769u) == 0)
+                    rc = hfx_base(sim, npc, op, 17, hd, -1.0f, 1.0f);
+                if (rc == TR_TICK_OK)
+                    rc = hfx_glow(sim, npc, op, 229, 0.0f, 0.0f, 3.0f, 0);
+            }
+        }
+        return rc;
+    }
     default:
         break;
     }

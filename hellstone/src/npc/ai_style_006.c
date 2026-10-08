@@ -363,6 +363,95 @@ static int worm_412_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int weaver_head(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Milkyway Weaver. NPC.cs 38367-38404 (critters lane). */
+    const float num3 = 600.0f, num4 = num3 - 30.0f;
+    float len;
+    int k, rc;
+    npc->ai[2] += 1.0f;
+    len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                               + npc->velocity.y * npc->velocity.y));
+    if (len >= 1.0f && npc->ai[2] <= num4) {
+        /* Utils.Remap(ai[2], num4 * 0.5, num4, 1, 0.5): Lerp of the clamped
+         * GetLerpValue. Utils.cs 198-224. */
+        float from = num4 * 0.5f, to = num4, t = npc->ai[2], lv, m;
+        lv = t < from ? 0.0f : (t > to ? 1.0f : (t - from) / (to - from));
+        m = 1.0f + (0.5f - 1.0f) * lv;
+        npc->velocity.x *= m;
+        npc->velocity.y *= m;
+    }
+    if (npc->ai[2] == num4) {
+        for (k = 0; k < 50; k++) {
+            float rot = 0.0f + 3.1415927f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 38375u);
+            float f, vx, vy;
+            int32_t ds;
+            vx = (float)cos((double)rot) * 8.0f;
+            vy = (float)sin((double)rot) * 8.0f;
+            f = (float)tr_rng_next_double(&sim->main_rand, 38375u);
+            vx *= f;
+            vy *= f;
+            if (tr_rng_next_max(&sim->main_rand, 2, 38376u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 180, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                (float)tr_rng_next_max(&sim->main_rand, 50, 38378u) * 0.04f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                             (float)tr_rng_next_double(&sim->main_rand, 38381u) * 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 2, 38384u) == 0) {
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 176, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                0.3f + (float)tr_rng_next_max(&sim->main_rand, 50, 38386u) * 0.01f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                             (float)tr_rng_next_double(&sim->main_rand, 38389u) * 1.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (sim->world.net_mode != 1) {
+            float l2;
+            rc = tr_npc_stardust_mark(sim, npc, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            l2 = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                      + npc->velocity.y * npc->velocity.y));
+            /* SafeNormalize(Vector2.Zero) * 6. Utils.cs 1046-1052. */
+            if ((npc->velocity.x == 0.0f && npc->velocity.y == 0.0f) || l2 != l2) {
+                npc->velocity.x = 0.0f;
+                npc->velocity.y = 0.0f;
+            } else {
+                float inv = 1.0f / l2;
+                npc->velocity.x = npc->velocity.x * inv * 6.0f;
+                npc->velocity.y = npc->velocity.y * inv * 6.0f;
+            }
+            npc->net_update = 1;
+        }
+    }
+    if (npc->ai[2] >= num3 && sim->world.net_mode != 1) {
+        npc->ai[2] = 0.0f;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
+}
+
 static int spawn_segment(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t spawn_type)
 {
     int32_t nx;
@@ -490,8 +579,11 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return fail_line(sim, 38330);
     if (type >= 621 && type <= 623)
         return fail_line(sim, 38347);
-    if (type == 402)
-        return fail_line(sim, 38367);
+    if (type == 402) {
+        rc = weaver_head(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     if (sim->world.net_mode != 1
         && (sim->world.get_good_world || sim->world.override_for_expert_mode)
