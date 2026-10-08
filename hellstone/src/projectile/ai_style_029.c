@@ -9,13 +9,13 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/tick_checkpoint.h"
 
-#include <string.h>
 
 static const int32_t k_style29_types[] = { 121, 122, 123, 124, 125, 126 };
 
