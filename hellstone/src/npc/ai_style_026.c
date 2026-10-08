@@ -742,10 +742,13 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return fail_line(sim, 47127);
         } else if (type == 315) {
             return fail_line(sim, 47140);
-        } else if (type == 410) {
-            return fail_line(sim, 47162);
-        } else if (type == 423) {
-            return fail_line(sim, 47169);
+        } else if (type == 410 || type == 423) {
+            /* NPC.cs 47162-47175 (critters lane). */
+            int32_t sg = npc->velocity.x > 0.0f ? 1 : (npc->velocity.x < 0.0f ? -1 : 0);
+            if (sg != npc->direction)
+                npc->velocity.x *= type == 410 ? 0.9f : 0.85f;
+            num11 = type == 410 ? 6.0f : 10.0f;
+            num12 = 0.2f;
         } else if (type == 546) {
             /* NPC.cs 47176-47185. */
             float wind = sim->world.wind_speed_target;
@@ -783,8 +786,29 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = jump_walls(sim, npc);
     if (rc != TR_TICK_OK) return rc;
 
-    if (type == 423 && fabsf(npc->velocity.x) >= num11 * 0.95f)
-        return fail_line(sim, 47328);
+    if (type == 423 && fabsf(npc->velocity.x) >= num11 * 0.95f) {
+        /* Flow Invader run dust. NPC.cs 47328-47339 (critters lane). */
+        int k;
+        for (k = 0; k < 2; k++) {
+            int32_t ds = 6000;
+            if (tr_rng_next_max(&sim->main_rand, 3, 47331u) != 0)
+                continue;
+            rc = tr_npc_dust_new(sim, (float)tr_f32_to_i32(npc->position.x),
+                                 (float)tr_f32_to_i32(npc->position.y), npc->width, npc->height,
+                                 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.5f + (float)tr_rng_next_double(&sim->main_rand, 47336u));
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
     if (type == 546) {
         /* NPC.cs 47341-47344. */
         npc->rotation += npc->velocity.x * 0.05f;
