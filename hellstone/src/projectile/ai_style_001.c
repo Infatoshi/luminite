@@ -22,7 +22,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 719, 920, 921, 926, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 98, 100, 110, 174, 176, 180, 257, 275, 276, 374, 376, 498, 508, 572, 594, 662, 671, 675, 676, 682, 685, 686, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -498,6 +498,55 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     }
+    if (proj->type == 686) {
+        /* Betsy's fireball. Projectile.cs 40309-40333. Sound skipped. */
+        int rc;
+
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        if (proj->ai[0] >= 2.0f) {
+            proj->alpha -= 25;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 40321u) == 0) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 55, 0.0f, 0.0f, 200, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_mul(sim, ds, 0.7f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 1.0f,
+                                              proj->velocity.y * 1.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            tr_tick_vec2_t op9;
+
+            if (tr_projectile_old_pos_at(sim, proj, 9, &op9) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "686 oldPos[9] Projectile.cs 40327");
+            if (tr_rng_next_max(&sim->main_rand, 3, 40327u) == 0
+                && !(op9.x == 0.0f && op9.y == 0.0f)) {
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, op9.x, op9.y, proj->width, proj->height, 55, 0.0f,
+                                     0.0f, 50, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_mul(sim, ds, 0.85f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.85f,
+                                                  proj->velocity.y * 0.85f);
+                /* Color.Purple. */
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_color(sim, ds, "color", 128, 0, 128, 255);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
     if (proj->type == 676) {
         /* Ogre spit. Projectile.cs 40285-40307. Sound skipped. */
         int32_t k;
@@ -681,6 +730,17 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 675) {
         /* Projectile.cs 41069: 675 takes no gravity arm. */
+    } else if (proj->type == 686) {
+        /* Betsy's fireball. Projectile.cs 41070-41081. */
+        if (proj->ai[0] >= 10.0f)
+            proj->velocity.y += 0.1f;
+        if (proj->ai[0] >= 20.0f)
+            proj->velocity.y += 0.1f;
+        if (proj->ai[0] > 20.0f)
+            proj->ai[0] = 20.0f;
+        proj->velocity.x *= 0.99f;
+        if (proj->velocity.y > 32.0f)
+            proj->velocity.y = 32.0f;
     } else if (proj->type == 508 || proj->type == 662 || proj->type == 685) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
@@ -709,6 +769,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     else if (proj->type == 676) {
         /* Projectile.cs 41139: no rotation change. */
     }
+    else if (proj->type == 686)
+        /* Projectile.cs 41156-41157. */
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+            + 3.14159265358979323846f / 2.0f;
     else if (proj->type == 662 || proj->type == 685)
         /* Projectile.cs 41152-41153. */
         proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)

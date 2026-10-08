@@ -317,7 +317,7 @@ static int combat_supported_proj(int32_t type)
         || type == 434 || type == 688 || type == 689 || type == 690
         /* DD2 hostile shots that hit the Eternia Crystal: no type arm in
          * Damage's NPC branch (Projectile.cs 10185-11875). */
-        || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685
+        || type == 662 || type == 671 || type == 675 || type == 676 || type == 681 || type == 683 || type == 682 || type == 685 || type == 686 || type == 687
         /* Whips 841 (Leather), 914 (Thorn), 952 (Bone): hv-whip-*. */
         || type == 841 || type == 914 || type == 952
         /* Minions (player lane fixtures): Pirates 393-395 (hv-p67-2584),
@@ -415,9 +415,11 @@ static int combat_lane_verified_npc(int32_t type)
          * goblins 553/554, bombers 556/557, wyverns 559/560, javelin
          * throwers 562/563, Dark Mage 565, skeletons 566/567, Withered
          * Beasts 568/569, Drakins 570/571, kobolds 572-575, Ogres 576/577,
-         * Lightning Bug 578. Betsy 551 waits on SpawnOnPlayer. */
+         * Lightning Bug 578; Betsy 551 (fdd2-betsy, fdd2-betsy-direct: every
+         * attack state, breath 687, fireball 686, wyvern calls). */
         || type == 553 || type == 554 || type == 556 || type == 557 || type == 559
         || type == 560 || type == 562 || type == 563 || (type >= 565 && type <= 578)
+        || type == 551
         || (type >= 143 && type <= 145)
         /* Worm fights without a kill: iv7 (Devourer), iv39 (Bone Serpent). */
         || (type >= 7 && type <= 9) || (type >= 39 && type <= 41);
@@ -5892,7 +5894,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         /* Gem staff bolts and star cloak stars: no StatusNPC arm. */
         || (proj->type >= 121 && proj->type <= 126) || (proj->type >= 724 && proj->type <= 726)
         /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
-        || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685
+        || proj->type == 662 || proj->type == 671 || proj->type == 675 || proj->type == 676 || proj->type == 681 || proj->type == 683 || proj->type == 682 || proj->type == 685 || proj->type == 686 || proj->type == 687
         /* Whips: tag buffs above are their only StatusNPC arm. */
         || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))
         /* Minions: no StatusNPC arm except 374 above. */
@@ -6505,6 +6507,45 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
 
                 hit = rect_intersects(px - hw / 2, py - hh / 2, hw, hh, nx, ny, npc->width,
                                       npc->height);
+            }
+            if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->type == 687 || proj->type == 686) {
+            /* Betsy's breath line and fireball trail. Projectile.cs 12517-12544. */
+            int hit = 0;
+
+            if (proj->type == 687) {
+                float num22 = proj->ai[0] / 25.0f, num23 = (proj->ai[0] - 38.0f) / 40.0f;
+                float ux = (float)cos((double)proj->rotation);
+                float uy = (float)sin((double)proj->rotation);
+                float pcx = proj->position.x + (float)(proj->width / 2);
+                float pcy = proj->position.y + (float)(proj->height / 2);
+
+                if (num22 > 1.0f)
+                    num22 = 1.0f;
+                if (num23 < 0.0f)
+                    num23 = 0.0f;
+                hit = aabb_v_line_width((float)nx, (float)ny, (float)npc->width,
+                                        (float)npc->height, pcx + ux * 400.0f * num23,
+                                        pcy + uy * 400.0f * num23, pcx + ux * 400.0f * num22,
+                                        pcy + uy * 400.0f * num22, 40.0f * proj->scale);
+            } else {
+                int32_t j;
+
+                for (j = 0; j < 20 && !hit; j++) {
+                    tr_tick_vec2_t v;
+
+                    if (tr_projectile_old_pos_at(sim, proj, j, &v) != 0)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "Colliding 686 oldPos Projectile.cs 12536");
+                    if (v.x == 0.0f && v.y == 0.0f)
+                        break;
+                    hit = rect_intersects(tr_f32_to_i32(v.x), tr_f32_to_i32(v.y), hw, hh, nx, ny,
+                                          npc->width, npc->height);
+                }
             }
             if (!hit) {
                 npc->position.x -= npc->net_offset.x;
