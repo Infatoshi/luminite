@@ -623,7 +623,7 @@ static int can_tile_hurt(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
         || tr_tile_sets_suffocate((int32_t)type)
         || tr_tile_sets_touch_damage_immediate((int32_t)type) > 0)
         return 1;
-    if (tr_tile_sets_touch_damage_hot((int32_t)type) && !p->fire_walk)
+    if (tr_tile_sets_touch_damage_hot((int32_t)type) && (!p || !p->fire_walk))
         return 1;
     return 0;
 }
@@ -711,6 +711,17 @@ static int hurt_tiles(tr_tick_sim_t *sim, const tr_tick_player_t *p,
         }
     }
     return 0;
+}
+
+int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
+                                   int32_t height)
+{
+    /* Collision.AnyHurtingTiles Collision.cs:2138 (player null). */
+    tr_player_hurt_tile_t ht;
+    tr_vec2_t pos;
+    pos.x = x;
+    pos.y = y;
+    return hurt_tiles(sim, NULL, pos, width, height, &ht);
 }
 
 static int get_hurt_tile(tr_tick_sim_t *sim, tr_tick_player_t *p,

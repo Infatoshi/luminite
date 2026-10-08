@@ -235,6 +235,11 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
+/* Collision.AnyHurtingTiles Collision.cs:2138. */
+int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
+                                   int32_t height);
+/* Player.Teleport Player.cs (style 0-3, 8, 10). */
+int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
