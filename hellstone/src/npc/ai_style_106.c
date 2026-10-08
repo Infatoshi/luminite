@@ -9,6 +9,8 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/numeric.h"
+#include "terraria/rng_stream.h"
 
 #include <stdint.h>
 
@@ -78,6 +80,100 @@ static float mathhelper_lerp(float a, float b, float t)
     return a + (b - a) * t;
 }
 
+static int32_t count_npcs(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i, n = sim->npc_count, c = 0;
+
+    /* NPC.CountNPCS. */
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            c++;
+    return c;
+}
+
+static int gate_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    int32_t slot = 200;
+
+    return tr_npc_new(sim, x, y, type, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+}
+
+/* DD2Event.Difficulty_1_SpawnMonsterFromGate. DD2Event.cs 853-919. One
+ * active player, so the per-player scaling loop never runs. Tier 2 and 3
+ * stay fail-closed until a fixture reaches them. */
+static int spawn_monster_from_gate(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    int32_t wave = sim->world.npc_wave_number;
+    int32_t num = 50, num2 = 6, num3 = 6;
+    int32_t goblins;
+
+    if (sim->world.dd2_event_ongoing_difficulty == 2
+        || sim->world.dd2_event_ongoing_difficulty == 3)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DD2 tier %d SpawnMonsterFromGate DD2Event.cs 437",
+                                (int)sim->world.dd2_event_ongoing_difficulty);
+    if (wave > 4)
+        num2 = 12;
+    else if (wave > 3)
+        num2 = 8;
+    if (wave > 4)
+        num3 = 8;
+    goblins = count_npcs(sim, 552) + count_npcs(sim, 555);
+    switch (wave) {
+    case 1:
+        if (goblins < num)
+            return gate_new(sim, x, y, 552);
+        return TR_TICK_OK;
+    case 2:
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 7, 878u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    case 3:
+        if (tr_rng_next_max(&sim->main_rand, 6, 881u) == 0 && count_npcs(sim, 561) < num2)
+            return gate_new(sim, x, y, 561);
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 5, 884u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    case 4:
+        if (tr_rng_next_max(&sim->main_rand, 12, 887u) == 0 && count_npcs(sim, 558) < num3)
+            return gate_new(sim, x, y, 558);
+        if (tr_rng_next_max(&sim->main_rand, 5, 889u) == 0 && count_npcs(sim, 561) < num2)
+            return gate_new(sim, x, y, 561);
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 5, 892u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    case 5: {
+        /* GetInvasionStatus: Difficulty_1_GetRequiredWaveKills wave 5. */
+        int32_t required = 140;
+        int32_t current = (int32_t)sim->world.npc_wave_kills;
+
+        if (!sim->world.dd2_event_downed_dark_mage_t1 && current > 139)
+            current = 139;
+        if ((float)current > (float)required * 0.5f && count_npcs(sim, 564) == 0) {
+            int rc = gate_new(sim, x, y, 564);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 10, 901u) == 0 && count_npcs(sim, 558) < num3)
+            return gate_new(sim, x, y, 558);
+        if (tr_rng_next_max(&sim->main_rand, 4, 903u) == 0 && count_npcs(sim, 561) < num2)
+            return gate_new(sim, x, y, 561);
+        if (goblins < num)
+            return gate_new(sim, x, y,
+                            tr_rng_next_max(&sim->main_rand, 4, 906u) != 0 ? 552 : 555);
+        return TR_TICK_OK;
+    }
+    default:
+        return gate_new(sim, x, y, 552);
+    }
+}
+
 int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t rate;
@@ -118,9 +214,13 @@ int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                             "unimplemented LaneSpawnRate 0 NPC.cs 31947");
                 if ((int32_t)npc->ai[0] % rate == 0) {
-                    /* DD2Event.SpawnMonsterFromGate. DD2Event.cs 437. */
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented SpawnMonsterFromGate DD2Event.cs 437");
+                    /* DD2Event.SpawnMonsterFromGate(base.Bottom). NPC.cs 31948. */
+                    int rc = spawn_monster_from_gate(
+                        sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                        tr_f32_to_i32(npc->position.y + (float)npc->height));
+
+                    if (rc != TR_TICK_OK)
+                        return rc;
                 }
             }
         }
@@ -147,8 +247,13 @@ int tr_npc_ai_style_106(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->dont_take_damage = 0;
             npc->life = 0;
             /* NPC.checkDead. NPC.cs 31982 / 59362. */
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented checkDead type 549 NPC.cs 59362");
+            {
+                int rc = tr_npc_check_dead(sim, npc);
+
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            npc->net_update = 1;
         }
     }
     return TR_TICK_OK;
