@@ -8,6 +8,7 @@
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/tables/npc_sets.h"
 #include "terraria/tables/tile_sets.h"
 
@@ -946,6 +947,42 @@ static int spawn_allowed_merchant(const tr_tick_sim_t *sim)
     return 0;
 }
 
+/* NPC.SpawnAllowed_Demolitionist / ArmsDealer / DyeTrader NPC.cs 1208-1278:
+ * an inventory scan of the first 58 slots of every active player. */
+static int spawn_allowed_by_inventory(const tr_tick_sim_t *sim, int which)
+{
+    int32_t i, j, n;
+    n = sim->player_count;
+    if (n > TR_TICK_SIM_PLAYER_CAP) n = TR_TICK_SIM_PLAYER_CAP;
+    for (i = 0; i < n && i < 255; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        if (!pl->active)
+            continue;
+        for (j = 0; j < 58; j++) {
+            const tr_tick_item_t *it = &pl->inventory[j];
+            if (it->stack <= 0)
+                continue;
+            if (which == 0 && it->type >= 0
+                && tr_item_sets_items_that_count_as_bombs_for_demolitionist_to_spawn(it->type))
+                return 1;
+            if (which == 1 && (it->ammo == 97 || it->use_ammo == 97))
+                return 1;
+            if (which == 2 && (it->dye > 0 || (it->type >= 1107 && it->type <= 1120)
+                               || (it->type >= 3385 && it->type <= 3388)))
+                return 1;
+        }
+        if (which == 2) {
+            for (j = 0; j < 10; j++)
+                if (pl->dye_stack[j] > 0 && pl->dye_dye[j] > 0)
+                    return 1;
+            for (j = 0; j < 5; j++)
+                if (pl->misc_dyes_stack[j] > 0 && pl->misc_dyes_dye[j] > 0)
+                    return 1;
+        }
+    }
+    return 0;
+}
+
 static int spawn_allowed_nurse(const tr_tick_sim_t *sim)
 {
     int32_t i, n;
@@ -1045,10 +1082,10 @@ int tr_world_update_time_spawn_town_npcs(tr_tick_sim_t *sim)
     }
     if (sim->world.world_gen_prioritized_town_npc_type == 0) {
         flag = spawn_allowed_merchant(sim);
-        flag2 = sim->world.npc_unlocked_arms_dealer_spawn ? 1 : 0;
+        flag2 = sim->world.npc_unlocked_arms_dealer_spawn ? 1 : spawn_allowed_by_inventory(sim, 1);
         flag3 = spawn_allowed_nurse(sim);
-        flag4 = sim->world.npc_unlocked_dye_trader_spawn ? 1 : 0;
-        flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : 0;
+        flag4 = sim->world.npc_unlocked_dye_trader_spawn ? 1 : spawn_allowed_by_inventory(sim, 2);
+        flag5 = sim->world.npc_unlocked_demolitionist_spawn ? 1 : spawn_allowed_by_inventory(sim, 0);
         /* GetBestiaryProgressReport: fresh world completion is 0. Zoologist
          * needs >= 0.1; leave townNPCCanSpawn[633] false. */
         /* Main.cs 57054-57058: Old Man at the dungeon entrance. */
