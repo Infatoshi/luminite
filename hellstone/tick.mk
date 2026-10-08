@@ -866,7 +866,16 @@ $(TICK_TAPE_ASAN): tests/tick_tape.c $(TICK_DRIVER_SAN_STAMP) \
 
 test-build: $(TICK_CHECKPOINT_TEST) $(TICK_DRIVER_TEST) $(TICK_SIM_TEST) $(TICK_TAPE)
 
-all: tick-schema-check tick-sim-inc-check
+# all runs the two tick schema checks only when an input changed (the
+# generators, the schema dir, the packed sections, the committed .inc
+# files). `make tick-schema-check tick-sim-inc-check` still forces them.
+TICK_CHECK_STAMP := $(OUT)/stamps/tick-schema-checks.ok
+$(TICK_CHECK_STAMP): $(TICK_GEN) $(TICK_SIM_GEN) $(wildcard $(dir $(TICK_SCHEMA_JSON))*) \
+		$(wildcard $(TICK_PACKED)/*) $(TICK_SCHEMA_INC) $(TICK_SIM_INC)
+	@$(MAKE) --no-print-directory tick-schema-check tick-sim-inc-check
+	@mkdir -p $(@D) && touch $@
+
+all: $(TICK_CHECK_STAMP)
 
 tick-rewrite-check: tick-schema-check tick-sim-inc-check $(TICK_CHECKPOINT_TEST) $(TICK_CHECKPOINT_REWRITE) \
 		$(TICK_CHECKPOINT_REWRITE_ASAN) $(TICK_DRIVER_TEST_ASAN) $(TICK_ACCEPT_ASAN) $(TICK_SIM_TEST_ASAN)
