@@ -1051,6 +1051,10 @@ static int gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float v
     return TR_TICK_OK;
 }
 
+static int gore_mul_add(tr_tick_sim_t *sim, int32_t slot, float mul, float dvx, float dvy);
+static int dust_mul_vel(tr_tick_sim_t *sim, int32_t slot, float mul);
+static int dust_set_no_gravity(tr_tick_sim_t *sim, int32_t slot);
+
 static int hit_effect_eoc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           int32_t hit_direction, double dmg)
 {
@@ -1094,9 +1098,54 @@ static int hit_effect_eoc(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
         vx = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70881u) * 0.2f;
         vy = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 70881u) * 0.2f;
-        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy, 10, 1.0f);
+        /* 10 for the Eye, 146 Retinazer, 145 Spazmatism (critters lane). */
+        rc = gore_new(sim, npc->position.x, npc->position.y, vx, vy,
+                      npc->type == 125 ? 146 : (npc->type == 126 ? 145 : 10), 1.0f);
         if (rc != TR_TICK_OK)
             return rc;
+    }
+    if (npc->type == 125 || npc->type == 126) {
+        /* NPC.cs 70892-70921 (critters lane). */
+        static const float k_dv[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
+                                          { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+        for (i = 0; i < 10; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 31, 0.0f, 0.0f, 100,
+                          0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 5; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f, 100,
+                          0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f, 100,
+                          0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 4; i++) {
+            int32_t g = tr_rng_next_range(&sim->main_rand, 61, 64, 70906u);
+            int32_t slot = 600;
+            rc = gore_new_slot(sim, npc->position.x, npc->position.y, 0.0f, 0.0f, g, 1.0f,
+                               &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = gore_mul_add(sim, slot, 0.4f, k_dv[i][0], k_dv[i][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
@@ -2290,6 +2339,26 @@ static int gore_tweak(tr_tick_sim_t *sim, int32_t slot, float dvx, float dvy)
     return TR_TICK_OK;
 }
 
+/* Main.gore[slot].velocity = velocity * mul + (dvx, dvy): the explosion
+ * gores of NPC.cs 72776-72796 (critters lane). */
+static int gore_mul_add(tr_tick_sim_t *sim, int32_t slot, float mul, float dvx, float dvy)
+{
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    tr_ck_value_t *obj;
+    float vx;
+    float vy;
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore missing NPC.cs 72777");
+    if (slot < 0 || slot >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore slot NPC.cs 72777");
+    obj = &f->value.u.seq.items[slot];
+    ck_get_vec2(obj, "velocity", &vx, &vy);
+    vx *= mul;
+    vy *= mul;
+    ck_set_vec2(obj, "velocity", vx + dvx, vy + dvy);
+    return TR_TICK_OK;
+}
+
 static void hfx_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site,
                          float *ox, float *oy)
 {
@@ -2669,6 +2738,71 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
+    if (npc->type >= 134 && npc->type <= 136) {
+        /* The Destroyer. NPC.cs 72740-72798 (critters lane). */
+        static const float k_dv[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
+                                          { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+        int k, rc;
+        if (npc->type == 135 && npc->life > 0 && sim->world.net_mode != 1) {
+            if (npc->ai[2] == 0.0f && tr_rng_next_max(&sim->main_rand, 25, 72745u) == 0) {
+                int32_t pslot = -1;
+                npc->ai[2] = 1.0f;
+                rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)),
+                                tr_f32_to_i32(npc->position.y + (float)npc->height), 139, 0,
+                                0.0f, 0.0f, 0.0f, 0.0f, 255, &pslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->net_update = 1;
+            }
+        }
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                      156, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (tr_rng_next_max(&sim->main_rand, 2, 72757u) == 0) {
+            for (k = 0; k < 10; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 31, 0.0f, 0.0f,
+                              100, 0, 0, 0, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 1.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 5; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f,
+                              100, 0, 0, 0, 0, 2.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 5.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f,
+                              100, 0, 0, 0, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 3.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 4; k++) {
+                int32_t g = tr_rng_next_range(&sim->main_rand, 61, 64, 72775u);
+                int32_t slot = 600;
+                rc = gore_new_slot(sim, npc->position.x, npc->position.y, 0.0f, 0.0f, g, 1.0f,
+                                   &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                rc = gore_mul_add(sim, slot, 0.4f, k_dv[k][0], k_dv[k][1]);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 170 || npc->type == 171 || npc->type == 180) {
         /* Pigrons. NPC.cs 72316-72368 (critters lane): dust 54 (16 for
          * 171), scale 1.5, noGravity; on death four gores at
@@ -2842,7 +2976,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
-    if (npc->type == 4)
+    if (npc->type == 4 || npc->type == 125 || npc->type == 126)
         return hit_effect_eoc(sim, npc, hit_direction, dmg);
     if (npc->type == 50)
         return hit_effect_king_slime(sim, npc, hit_direction, dmg);
@@ -5318,6 +5452,17 @@ float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
     if (v && v->kind == TR_CK_KIND_F32)
         return v->u.f32;
     return 0.0f;
+}
+
+int tr_npc_dust_get_no_gravity(tr_tick_sim_t *sim, int32_t slot)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return 0;
+    v = ck_obj_field(obj, "noGravity");
+    return v && v->kind == TR_CK_KIND_BOOL && v->b;
 }
 
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)

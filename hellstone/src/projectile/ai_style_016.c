@@ -24,7 +24,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style16_types[] = { 28, 29, 30, 37, 108 };
+static const int32_t k_style16_types[] = { 28, 29, 30, 37, 102, 108 };
 
 int tr_projectile_style16_supported_type(int32_t type)
 {
@@ -173,8 +173,8 @@ int tr_projectile_prepare_bomb_to_blow(tr_tick_sim_t *sim, tr_tick_projectile_t 
                || proj->type == 588) {
         tr_projectile_resize(proj, 128, 128);
         proj->knock_back = 8.0f;
-    } else if (proj->type == 108) {
-        /* Projectile.cs 33513-33570. Type 108 Explosives keeps size/damage. */
+    } else if (proj->type == 108 || proj->type == 102) {
+        /* Projectile.cs 33513-33570. Types 108 and 102 match no resize arm. */
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented PrepareBombToBlow type=%d Projectile.cs 33519",
@@ -319,10 +319,52 @@ int tr_projectile_ai_style_016(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 102) {
+        /* Prime's bomb dies on platforms and planter boxes. Projectile.cs
+         * 33583-33592 (critters lane). Center uses (float)(width / 2). */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t tx = tr_f32_to_i32((proj->position.x + (float)(proj->width / 2)) / 16.0f);
+        int32_t ty = tr_f32_to_i32((proj->position.y + (float)(proj->height / 2)) / 16.0f);
+        if (tx >= 0 && ty >= 0 && tx < sim->world.max_tiles_x && ty < sim->world.max_tiles_y
+            && (w->state[tr_tile_id(w, tx, ty)].bits & TR_STATE_ACTIVE) != 0) {
+            /* tile.active(), actuated or not. */
+            uint16_t t = tile_type_at(w, tx, ty);
+            if (tr_tile_sets_platforms((int32_t)t) || t == 380)
+                return tr_projectile_kill(sim, proj);
+        }
+    }
+
     rc = sticky_branch(sim, proj, &flag);
     if (rc != TR_TICK_OK)
         return rc;
     (void)flag;
+
+    if (proj->type == 102) {
+        /* Projectile.cs 33751-33781 (critters lane). Sound is presentation. */
+        if (proj->velocity.y > 10.0f)
+            proj->velocity.y = 10.0f;
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        proj->frame_counter++;
+        if (proj->frame_counter > 3) {
+            proj->frame++;
+            proj->frame_counter = 0;
+        }
+        if (proj->frame > 1)
+            proj->frame = 0;
+        if (proj->velocity.y == 0.0f) {
+            proj->position.x += (float)(proj->width / 2);
+            proj->position.y += (float)(proj->height / 2);
+            proj->width = 128;
+            proj->height = 128;
+            proj->position.x -= (float)(proj->width / 2);
+            proj->position.y -= (float)(proj->height / 2);
+            proj->damage = 40;
+            proj->knock_back = 8.0f;
+            proj->time_left = 3;
+            proj->net_update = 1;
+        }
+    }
 
     /* Projectile.cs 33792-33793. */
     if (proj->owner == sim->world.my_player && proj->time_left <= 3) {

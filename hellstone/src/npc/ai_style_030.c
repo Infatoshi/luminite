@@ -423,8 +423,15 @@ static int hover_phase(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     num427 = 600;
     num428 = 60;
     npc->ai[2] += 1.0f;
-    if (npc->ai[2] >= (float)num427)
-        return fail_line(sim, 18344);
+    if (npc->ai[2] >= (float)num427) {
+        /* NPC.cs 18344-18350 (critters lane). */
+        npc->ai[1] = 1.0f;
+        npc->ai[2] = 0.0f;
+        npc->ai[3] = 0.0f;
+        npc->target = 255;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
 
     if (npc->position.y + (float)npc->height < pl->position.y
         && num425 < 400.0f) {
