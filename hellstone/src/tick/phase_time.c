@@ -2,6 +2,7 @@
  * Census: out/cs/tick/census-v1/phases.json name=time, Main.cs 15448,
  * body Main.UpdateTime at Main.cs 56272-56512. */
 
+#include "terraria/tables/npc_sets.h"
 #include "terraria/tick_sim.h"
 #include "terraria/player/defense.h"
 #include "terraria/tick_weather.h"
@@ -59,7 +60,12 @@ static int any_danger(const tr_tick_sim_t *sim)
     n = sim->npc_count;
     if (n > TR_TICK_SIM_NPC_CAP) n = TR_TICK_SIM_NPC_CAP;
     for (i = 0; i < n; i++) {
-        if (sim->npcs[i].active && sim->npcs[i].boss)
+        /* Pillars and Martian Probe count as danger. NPC.cs 64722
+         * (critters lane). */
+        if (sim->npcs[i].active
+            && (sim->npcs[i].boss
+                || (sim->npcs[i].type >= 0
+                    && tr_npc_sets_danger_that_prevents_other_dangers(sim->npcs[i].type))))
             return 1;
     }
     return 0;
