@@ -19,14 +19,7 @@ enum { TR_DUST_POOL = 6000 };
 
 static tr_ck_value_t *obj_get(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)

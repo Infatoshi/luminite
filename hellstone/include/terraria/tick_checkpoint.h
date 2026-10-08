@@ -347,6 +347,18 @@ tr_tick_statelog_t *tr_tick_statelog_open(const char *dir, const tr_tick_checkpo
 /* Encode on n threads (default 1) from the second capture on; the
  * stream is the same for any n. Call before the first capture. */
 void tr_tick_statelog_set_threads(tr_tick_statelog_t *log, int nthreads);
+/* Field of a checkpoint object by name: the first field whose name equals
+ * name, or NULL (also for a non-object). Same result as a linear strcmp scan;
+ * a per-thread cache keyed by (object type, name) remembers the index, valid
+ * because objects of one wire type share the schema layout's interned field
+ * names in layout order. name should be a string literal (keyed by pointer;
+ * any other pointer only costs a cache slot). */
+tr_ck_value_t *tr_ck_obj_field_fast(tr_ck_value_t *obj, const char *name);
+/* Section field by name: the first field named name, or NULL. Same result as
+ * a linear strcmp scan; cached per (section, name) and verified by the name
+ * pointer at the cached index. */
+tr_ck_field_t *tr_ck_section_field_fast(tr_ck_section_t *sec, const char *name);
+
 /* fn(arg, i) for i in [0, n) on the log's threads (log is ud); in order
  * on the caller before the threads start. Fits tr_tick_sim_t.par_for. */
 void tr_tick_statelog_par_for(void *ud, int32_t n, void (*fn)(void *arg, int32_t i), void *arg);
