@@ -3780,103 +3780,8 @@ static int anchor_valid_solid(const tr_world_t *w, int32_t x, int32_t y)
         && !tr_tile_sets_main_tile_no_attach(t) && !half_at(w, id) && slope_at(w, id) == 0;
 }
 
-/* WorldGen.CheckTileFrames WorldGen.cs (GetTileSafely: off the map is an
- * inactive tile, so it fails). */
-static int check_tile_frames(const tr_world_t *w, int32_t type, int32_t sx, int32_t sy,
-                             int32_t bw, int32_t bh, int32_t style_x, int32_t style_y)
-{
-    int32_t i;
-    int32_t j;
-    for (i = 0; i < bw; i++) {
-        for (j = 0; j < bh; j++) {
-            size_t id;
-            if (!in_array(w, sx + i, sy + j))
-                return 0;
-            id = tr_tile_id(w, sx + i, sy + j);
-            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
-                || w->state[id].frame_x != style_x * bw * 18 + i * 18
-                || w->state[id].frame_y != style_y * bh * 18 + j * 18)
-                return 0;
-        }
-    }
-    return 1;
-}
-
-/* CheckTileAnchors(sx, sy, w, h, mode 1, SolidTile): left and right. */
-static int anchors_sides_solid(const tr_world_t *w, int32_t sx, int32_t sy, int32_t bw,
-                               int32_t bh)
-{
-    int32_t i;
-    for (i = sy; i < sy + bh; i++) {
-        if (!anchor_valid_solid(w, sx - 1, i) || !anchor_valid_solid(w, sx + bw, i))
-            return 0;
-    }
-    return 1;
-}
-
 /* WorldGen.CheckTrapDoor WorldGen.cs 36637-36688 (386 closed 2x2, 387
  * open 2x1; drop Trap Door item 3239). */
-static int check_trap_door(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
-{
-    tr_world_t *w = sim->world;
-    int32_t num = 0;
-    int32_t num2 = 0;
-    int32_t px = 0;
-    int32_t py = 0;
-    int32_t k;
-    int32_t l;
-    int flag = 0;
-    int rc;
-    size_t id;
-
-    if (sim->destroy_object)
-        return TR_WG_OK;
-    if (!in_array(w, x, y))
-        return TR_WG_OK;
-    id = tr_tile_id(w, x, y);
-    if (type == 387 || type == 386) {
-        int32_t fx = w->state[id].frame_x;
-        int32_t fy = w->state[id].frame_y;
-        num = 2;
-        num2 = type == 387 ? 1 : 2;
-        px = fx / (num * 18);
-        py = fy / (num2 * 18);
-        x -= fx / 18 % num;
-        y -= fy / 18 % num2;
-        flag = !check_tile_frames(w, type, x, y, num, num2, px, py);
-        if (type == 387)
-            flag = flag || !anchors_sides_solid(w, x, y, num, num2);
-        else if (px == 0)
-            flag = flag || !anchors_sides_solid(w, x, y + 1, num, 1);
-        else if (px == 1)
-            flag = flag || !anchors_sides_solid(w, x, y, num, 1);
-    }
-    if (!flag)
-        return TR_WG_OK;
-    sim->destroy_object = true;
-    for (k = x; k < x + num; k++) {
-        for (l = y; l < y + num2; l++) {
-            if (!in_array(w, k, l))
-                continue;
-            rc = tr_worldgen_kill_tile(sim, k, l);
-            if (rc < 0)
-                return restore_destroy_object(sim, rc);
-        }
-    }
-    if (!sim->gen) {
-        rc = tr_worldgen_new_item_stack(sim, x * 16, y * 16, num * 16, num2 * 16, 3239, 1);
-        if (rc < 0)
-            return restore_destroy_object(sim, rc);
-    }
-    for (k = x - 1; k < x + num + 1; k++) {
-        for (l = y - 1; l < y + num2 + 1; l++) {
-            rc = tr_worldgen_tile_frame(sim, k, l, 0);
-            if (rc < 0)
-                return restore_destroy_object(sim, rc);
-        }
-    }
-    return restore_destroy_object(sim, TR_WG_OK);
-}
 
 /* WorldGen.CheckTallGate WorldGen.cs 36690-36744 (tiles 388/389: 1x5,
  * CoordinateHeights {18,16,16,16,18}, padding 2, TileObjectData.cs
@@ -10125,9 +10030,6 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 388:
         case 389:
             return check_tall_gate(sim, i, j, num);
-        case 386:
-        case 387:
-            return check_trap_door(sim, i, j, num);
         case 518:
             return tr_worldgen_check_lily_pad(sim, i, j);
         case 519:
