@@ -33,7 +33,16 @@ typedef float obs_t;
 
 #include "arena_core.h"
 
+#ifdef TG_PX_OBS
+/* Pixel-observation trainer build (TG_LIGHT_OBS too): the head (11 player
+ * scalars), the 64x36x7 pixel observation (arena_obs_px.h; tile and wall
+ * ids divided by 700 and 350 for the network) and the tail's last 11
+ * scalars (time and inventory), in place of the 21x15 grid and the NPC /
+ * item lists. */
+#define OBS_SIZE (11 + TG_PX_N + 11)
+#else
 #define OBS_SIZE TG_OBS
+#endif
 #define NUM_ATNS 4
 #define ACT_SIZES {3, 2, 2, 9}
 
@@ -113,6 +122,11 @@ static struct {
     void* dev_pack;
     void* dev_vis;
     tg_ck_t* dev_ck;
+#ifdef TG_PX_OBS
+    tr_light_vec3_t* px_colors;
+    uint8_t* px_mask;
+    int px_blocks;
+#endif
     cudaStream_t stream;
 } g_tg;
 
@@ -155,8 +169,13 @@ __device__ static void tg_write_head_tail(const tg_sim_t* s, obs_t* o)
     tg_obs_tail(s, tail, 0, 0, 0, 0);
     for (int k = 0; k < 11; k++)
         o[k] = (obs_t)head[k];
+#ifdef TG_PX_OBS
+    for (int k = 0; k < 11; k++)
+        o[11 + TG_PX_N + k] = (obs_t)tail[TG_OBS_TAIL - 11 + k];
+#else
     for (int k = 0; k < TG_OBS_TAIL; k++)
         o[11 + TG_GRID_W * TG_GRID_H + k] = (obs_t)tail[k];
+#endif
 }
 
 /* The 21x15 tile grid, one thread per (env, cell). Values are tg_observe's
@@ -180,9 +199,11 @@ __global__ void tg_k_obs_grid(const Env* envs, int n, obs_t* out)
  * scratch per block. An unported tile light fails the env (tg_fail; its
  * next tick ends the episode). Output n x TG_PX_N floats. */
 enum { TG_PX_THREADS = 256 };
-__global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, float* out,
+template <typename T>
+__global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, T* out,
                                                              tr_light_vec3_t* colors_all,
-                                                             uint8_t* mask_all)
+                                                             uint8_t* mask_all, int stride, int off,
+                                                             int scale_ids)
 {
     tr_light_vec3_t* colors = colors_all + (size_t)blockIdx.x * TR_LIGHT_CAP_CELLS;
     uint8_t* mask = mask_all + (size_t)blockIdx.x * TR_LIGHT_CAP_CELLS;
@@ -190,7 +211,7 @@ __global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, f
     for (int e = blockIdx.x; e < n; e += gridDim.x) {
         tg_sim_t* sim = &envs[e].sim;
         const tg_light_t* L = &sim->light;
-        float* o = out + (size_t)e * TG_PX_N;
+        T* o = out + (size_t)e * stride + off;
         int k;
         if (L->presented) {
             tr_light_map_t m;
@@ -227,8 +248,17 @@ __global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, f
             if (bad && threadIdx.x == 0)
                 tg_fail(sim, TG_ERR_UNPORTED, 990012u); /* unported tile light */
         }
-        for (k = threadIdx.x; k < TG_PX_W * TG_PX_H; k += blockDim.x)
-            tg_obs_px_cell(sim, colors, k % TG_PX_W, k / TG_PX_W, o + (size_t)k * TG_PX_C);
+        for (k = threadIdx.x; k < TG_PX_W * TG_PX_H; k += blockDim.x) {
+            float c[TG_PX_C];
+            int q;
+            tg_obs_px_cell(sim, colors, k % TG_PX_W, k / TG_PX_W, c);
+            if (scale_ids) {
+                c[1] *= 1.0f / 700.0f;
+                c[2] *= 1.0f / 350.0f;
+            }
+            for (q = 0; q < TG_PX_C; q++)
+                o[(size_t)k * TG_PX_C + q] = (T)c[q];
+        }
         __syncthreads();
     }
 }
@@ -245,7 +275,7 @@ __global__ void tg_k_reset(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
     e->episode = 0;
     memset(&e->log, 0, sizeof(e->log));
     tg_begin_episode(e, init, &cfg, i);
-    tg_write_head_tail(&e->sim, obs + (size_t)i * TG_OBS);
+    tg_write_head_tail(&e->sim, obs + (size_t)i * OBS_SIZE);
     rewards[i] = 0.0f;
     terminals[i] = 0.0f;
 }
@@ -326,7 +356,7 @@ __global__ void tg_k_step(Env* envs, int n, const tg_sim_t* init, tg_cfg_t cfg,
     } else {
         terminals[i] = 0.0f;
     }
-    tg_write_head_tail(&e->sim, obs + (size_t)i * TG_OBS);
+    tg_write_head_tail(&e->sim, obs + (size_t)i * OBS_SIZE);
 }
 
 static float tg_kw(Dict* kwargs, const char* key, float dflt)
@@ -475,6 +505,8 @@ static void tg_load_blob(const char* path)
     assert(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice) == cudaSuccess);
     host_init.ck = g_tg.dev_ck;
     tg_bind_tiles(&host_init, &host_ck); /* device tile pointers, empty overlay */
+    assert(cudaMemcpyToSymbol(g_tg_world_c, &host_ck.world, sizeof(tr_world_t)) == cudaSuccess);
+    assert(cudaMemcpyToSymbol(g_tg_pack_c, &host_ck.tile_pack, sizeof(host_ck.tile_pack)) == cudaSuccess);
     host_init.fence_tiles = g_tg_fence;
     assert(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice) == cudaSuccess);
@@ -508,6 +540,12 @@ Env* puf_vec_create(int n, Dict* env_kwargs, obs_t* observations, float* actions
     g_tg.rewards = rewards;
     g_tg.terminals = terminals;
     g_tg.stream = 0;
+#ifdef TG_PX_OBS
+    g_tg.px_blocks = n < 2048 ? n : 2048;
+    assert(cudaMalloc(&g_tg.px_colors, (size_t)g_tg.px_blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t))
+           == cudaSuccess);
+    assert(cudaMalloc(&g_tg.px_mask, (size_t)g_tg.px_blocks * TR_LIGHT_CAP_CELLS) == cudaSuccess);
+#endif
     fprintf(stderr, "terraria: %d envs, %.2f GB env state\n", n, (double)n * sizeof(Env) / 1e9);
     return g_tg.envs;
 }
@@ -552,9 +590,25 @@ void puf_init(Env* env, Dict*) { env->num_agents = 1; }
 static void tg_launch_observe(void)
 {
     int n = g_tg.n;
+#ifdef TG_PX_OBS
+    tg_k_obs_px<<<g_tg.px_blocks, TG_PX_THREADS, 0, g_tg.stream>>>(g_tg.envs, n, g_tg.observations,
+                                                                  g_tg.px_colors, g_tg.px_mask, OBS_SIZE,
+                                                                  11, 1);
+    return;
+#endif
     size_t cnt = (size_t)n * TG_GRID_W * TG_GRID_H;
     tg_k_obs_grid<<<(unsigned)((cnt + 255) / 256), 256, 0, g_tg.stream>>>(g_tg.envs, n,
                                                                        g_tg.observations);
+}
+
+/* A kernel error names itself before the trainer aborts. */
+static void tg_check(const char* where)
+{
+    cudaError_t e = cudaGetLastError();
+    if (e != cudaSuccess) {
+        fprintf(stderr, "terraria: CUDA error after %s: %s\n", where, cudaGetErrorString(e));
+        abort();
+    }
 }
 
 void puf_reset(Env*)
@@ -573,7 +627,7 @@ void puf_step(Env*)
         g_tg.envs, n, g_tg.init, g_tg.cfg, g_tg.actions, g_tg.rewards, g_tg.terminals,
         g_tg.observations);
     tg_launch_observe();
-    assert(cudaGetLastError() == cudaSuccess);
+    tg_check("step");
 }
 
 void puf_close(Env*)

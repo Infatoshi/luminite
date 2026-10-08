@@ -94,14 +94,15 @@ static void dust_stats_print(int ep, const tr_tick_sim_t *sim)
 #ifdef TG_LIGHT_OBS
     {
         /* Mean of each pixel-observation channel at the episode's end. */
-        static float px[64 * 36 * 3];
-        double m[3] = {0, 0, 0};
+        static float px[64 * 36 * 7];
+        double m[7] = {0, 0, 0, 0, 0, 0, 0};
         int k;
         real_obs_px(sim, px);
-        for (k = 0; k < 64 * 36 * 3; k++)
-            m[k % 3] += px[k];
-        fprintf(stderr, "obs_px means %.4f %.4f %.4f time %.0f day %d\n", m[0] / 2304, m[1] / 2304,
-                m[2] / 2304, sim->world.time, sim->world.day_time);
+        for (k = 0; k < 64 * 36 * 7; k++)
+            m[k % 7] += px[k];
+        fprintf(stderr, "obs_px means %.4f %.1f %.1f %.4f %.4f %.4f %.4f time %.0f day %d\n", m[0] / 2304,
+                m[1] / 2304, m[2] / 2304, m[3] / 2304, m[4] / 2304, m[5] / 2304, m[6] / 2304,
+                sim->world.time, sim->world.day_time);
     }
 #endif
     fprintf(stderr, "dust-stats ep %d maxdust %d maxgore %d buffs", ep, g_ds_max[0], g_ds_max[1]);
@@ -535,9 +536,15 @@ static int tg_compare_dust(const tg_sim_t *slim, const tr_tick_sim_t *sim, char 
 #ifdef TG_LIGHT_OBS
 #include "terraria/light.h"
 /* arena_obs_px.h over the real tick's light map (light.c GetColor). */
-enum { PX_W = 64, PX_H = 36, PX_C = 3, PX_N = PX_W * PX_H * PX_C };
+enum { PX_W = 64, PX_H = 36, PX_C = 7, PX_N = PX_W * PX_H * PX_C };
 int tg_host_obs_px(const tg_sim_t *sim, float *out);
 void tg_host_light_at(const tg_sim_t *sim, int32_t x, int32_t y, float *rgb);
+
+static int px_covers(float px, float py, int32_t w, int32_t h, int32_t x, int32_t y)
+{
+    float tx = (float)(x * 16), ty = (float)(y * 16);
+    return px < tx + 16.0f && px + (float)w > tx && py < ty + 16.0f && py + (float)h > ty;
+}
 
 static void real_obs_px(const tr_tick_sim_t *sim, float *out)
 {
@@ -545,26 +552,50 @@ static void real_obs_px(const tr_tick_sim_t *sim, float *out)
     const tr_world_t *w = &sim->ck->world;
     int32_t cx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
     int32_t cy = tr_f32_to_i32((p->position.y + (float)p->height * 0.5f) / 16.0f);
-    int32_t x0 = cx - PX_W / 2, y0 = cy - PX_H / 2, i, j;
+    int32_t x0 = cx - PX_W / 2, y0 = cy - PX_H / 2, i, j, k;
     for (j = 0; j < PX_H; j++) {
         for (i = 0; i < PX_W; i++) {
             float *o = out + ((size_t)j * PX_W + (size_t)i) * PX_C;
             int32_t x = x0 + i, y = y0 + j;
             tr_light_vec3_t c = tr_light_get_color(sim, x, y);
             float lum = (c.x + c.y + c.z) / 3.0f, tile = 0.0f, wall = 0.0f;
+            float npc = 0.0f, fproj = 0.0f, hproj = 0.0f, plr = 0.0f;
             if (lum > 1.0f)
                 lum = 1.0f;
             if (x >= 0 && y >= 0 && x < w->width && y < w->height) {
                 size_t id = tr_tile_id(w, x, y);
                 uint32_t bits = w->state[id].bits;
                 if ((bits & TR_STATE_ACTIVE) && !(bits & TR_STATE_ACTUATED))
-                    tile = (float)(w->tile_type[id] + 1) / 700.0f;
-                if (w->wall_type[id] != 0)
-                    wall = 1.0f;
+                    tile = (float)(w->tile_type[id] + 1);
+                wall = (float)w->wall_type[id];
             }
-            o[0] = lum;
-            o[1] = tile * lum;
-            o[2] = wall * lum;
+            for (k = 0; k < sim->npc_count; k++) {
+                const tr_tick_npc_t *n = &sim->npcs[k];
+                if (n->active && !n->friendly && n->life_max > 0
+                    && px_covers(n->position.x, n->position.y, n->width, n->height, x, y)) {
+                    float f = (float)n->life / (float)n->life_max;
+                    if (f > npc)
+                        npc = f;
+                }
+            }
+            for (k = 0; k < sim->projectile_count; k++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[k];
+                if (q->active && px_covers(q->position.x, q->position.y, q->width, q->height, x, y)) {
+                    if (q->friendly)
+                        fproj = 1.0f;
+                    if (q->hostile)
+                        hproj = 1.0f;
+                }
+            }
+            if (px_covers(p->position.x, p->position.y, p->width, p->height, x, y))
+                plr = 1.0f;
+            o[0] = 0.44f * lum;
+            o[1] = tile;
+            o[2] = wall;
+            o[3] = npc;
+            o[4] = fproj;
+            o[5] = hproj;
+            o[6] = plr;
         }
     }
 }

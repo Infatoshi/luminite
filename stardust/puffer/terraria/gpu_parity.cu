@@ -233,7 +233,7 @@ int main(int argc, char** argv)
         cudaMalloc(&d_colors, (size_t)blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t));
         cudaMalloc(&d_mask, (size_t)blocks * TR_LIGHT_CAP_CELLS);
         cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice);
-        tg_k_obs_px<<<blocks, TG_PX_THREADS>>>(d_env, n, d_px, d_colors, d_mask);
+        tg_k_obs_px<<<blocks, TG_PX_THREADS>>>(d_env, n, d_px, d_colors, d_mask, TG_PX_N, 0, 0);
         if (cudaDeviceSynchronize() != cudaSuccess)
             printf("obs_px kernel failed %s\n", cudaGetErrorString(cudaGetLastError()));
         cudaMemcpy(gpx.data(), d_px, gpx.size() * sizeof(float), cudaMemcpyDeviceToHost);

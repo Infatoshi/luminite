@@ -155,6 +155,19 @@ real_eval and the GPU env alike): `--fence N` clamps the player within N
 tiles of the world spawn; `--battle 1` holds Player.enemySpawns on
 (`arena_init_battle.bin` for the GPU env). `parity --weights CKPT`
 drives the real side with a trained policy.
+<!-- ai: Claude -->
+Tiles in the slim go through `sim->tiles` (shared world plus a per-env
+overlay of edited tiles, `tg_rd_*` / `tg_wr_*`); a lifted write that is not
+rewritten does not compile. Projectile.Update / Kill / NewProjectile and
+WorldGen.PlaceTile are lifted (`arena_proj.h`, `arena_wg.h`); unlisted
+projectile AI styles are generated fail-closed stubs. `-DTG_LIGHT_OBS`
+builds keep the light map's inputs and compute the 64x36x7 pixel
+observation on demand (`arena_light.h`, `arena_obs_px.h`); on Tetra
+`out/arena/qbl.sh` builds `parity_light`, which checks the map and the
+observation every tick. `bench_env --px-every N` times the observation;
+`-DTG_PX_OBS` trainer builds feed it to the policy (keep total_agents near
+2,000).
+<!-- /ai -->
 Arena v2 (since 2026-10-06 night, lane/arena): tick_env, parity and
 real_eval default to the base-v2 scenario (`TE_DEFAULT_SCENARIO`, NPCs with
 real stats; `--input` overrides) and to `--player-full 1`, the composed

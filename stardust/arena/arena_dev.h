@@ -158,15 +158,37 @@ TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
     return o;
 }
 
+/* The shared world's arrays. Device code reads them from one __constant__
+ * copy (terraria.cu tg_load_blob sets it), a uniform load for every env,
+ * instead of each env's copy of the pointers in sim->tiles. */
+#ifdef __CUDACC__
+__constant__ tr_world_t g_tg_world_c;
+__constant__ const uint32_t *g_tg_pack_c; /* packed records, NULL without a pack */
+#endif
+#ifdef __CUDA_ARCH__
+#define TG_SHARED_W(w) (&g_tg_world_c)
+#else
+#define TG_SHARED_W(w) (w)
+#endif
+
+#ifdef __CUDA_ARCH__
+#define TG_NOINLINE __noinline__
+#else
+#define TG_NOINLINE __attribute__((noinline))
+#endif
+/* The edited-tile lookup is out of line: the hot path (no edits) stays one
+ * load of tiles.n and the shared array read. */
 #define TG_TILE_ACCESS(arr, T)                                                  \
+    TG_HD static TG_NOINLINE const T *tg_ov_rd_##arr(const tr_world_t *w, size_t id) \
+    {                                                                           \
+        const tg_tile_ov_t *o = tg_ov_find(w, id);                              \
+        return o ? &o->arr : &TG_SHARED_W(w)->arr[id];                          \
+    }                                                                           \
     TG_HD static inline const T &tg_rd_##arr(const tr_world_t *w, size_t id)    \
     {                                                                           \
-        if (tg_tiles_of(w)->n) {                                                \
-            const tg_tile_ov_t *o = tg_ov_find(w, id);                          \
-            if (o)                                                              \
-                return o->arr;                                                  \
-        }                                                                       \
-        return w->arr[id];                                                      \
+        if (tg_tiles_of(w)->n)                                                  \
+            return *tg_ov_rd_##arr(w, id);                                      \
+        return TG_SHARED_W(w)->arr[id];                                         \
     }                                                                           \
     TG_HD static inline T &tg_wr_##arr(tr_world_t *w, size_t id)                \
     {                                                                           \
@@ -249,6 +271,18 @@ TG_HD static inline uint32_t tg_tile_pack_one(const tr_world_t *w, size_t id)
 TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t x, int32_t y,
                                          uint32_t *p)
 {
+#ifdef __CUDA_ARCH__
+    /* The world's size and the pack are uniform (__constant__); only the
+     * env's edit count is per env. */
+    if (!g_tg_pack_c || tg_tiles_of(ctx->world)->n) /* edited tiles: the overlay-aware accessors */
+        return 0;
+    if (x < 0 || y < 0 || x >= g_tg_world_c.width || y >= g_tg_world_c.height) {
+        *p = 0;
+        return 1;
+    }
+    *p = g_tg_pack_c[(size_t)y + (size_t)x * (size_t)g_tg_world_c.height];
+    return 1;
+#else
     const tg_tiles_t *t = tg_tiles_of(ctx->world); /* ctx->world is &sim->tiles.world */
     const tr_world_t *w = ctx->world;
     if (!t->tile_pack || t->n) /* edited tiles: the overlay-aware accessors */
@@ -259,6 +293,19 @@ TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t 
     }
     *p = t->tile_pack[(size_t)y + (size_t)x * (size_t)w->height];
     return 1;
+#endif
+}
+
+/* collision_tile.c tile_in on the device: the shared world's size from
+ * __constant__ (its arrays are never NULL on the device). */
+TG_HD static inline int tg_tile_in_dev(int32_t x, int32_t y)
+{
+#ifdef __CUDA_ARCH__
+    return !(x < 0 || y < 0 || x >= g_tg_world_c.width || y >= g_tg_world_c.height);
+#else
+    (void)x; (void)y;
+    return 0;
+#endif
 }
 
 #ifndef TERRARIA_COLLISION_QUERY_H

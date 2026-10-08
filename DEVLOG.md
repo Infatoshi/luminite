@@ -4055,3 +4055,67 @@ ai[0] 2) places a sand tile when it dies, a world edit the shared read-only
 GPU world cannot hold. The antlion hit path (10387) is ported. Full sweep
 c11: 1,524 of 1,536 episodes clean, 5,438,629 ticks, no divergence.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: arena tile overlay, sand balls, light on demand, pixel observation
+
+Tiles. Each env carries `sim->tiles`: the shared world plus a 64-record
+overlay of the tiles this episode changed. Every slim tile read and write
+goes through `tg_rd_*` / `tg_wr_*` (gen_device.py rewrites lifted array
+accesses; a write the rewrite misses lands on a const reference and does
+not compile). A full overlay drops records equal to the shared tile, then
+fails closed (site 990002). The biome scan corrects its summed-area tables
+for edited tiles. parity compares every overlay record and a 128x80 window
+around the player each tick, and the whole world (without liquid) at a
+clean end; liquid compares amount and type only, and an edited tile's frame
+variant is not compared (TileFrame's genRand, which the real tick's
+Liquid.UpdateLiquid also draws; gen_rand is imported but not compared).
+
+Sand balls. Projectile.Update, Kill and NewProjectile are now lifted from
+hellstone (projectile_update.c, projectile_new.c, ai_style_010/161.c and
+helpers) instead of the hand-written 938 path; other AI styles are
+generated fail-closed stubs (`STUB_RULES`), `arena_proj.h` holds the slim
+side (dust-dummy and gore no-ops, the splash dust, the dispatcher). The
+antlion fires its ball; the ball's Kill places sand through lifted
+WorldGen.PlaceTile / SquareTileFrame / SpawnFallingBlockProjectile on a
+per-call worldgen binding (`arena_wg.h`) that writes the overlay. Full
+sweep after the statelog 5308ed7 merge (c13): 1,529 of 1,536 episodes
+clean, 5,439,725 ticks, no divergence, no slim stop; the 7 stops are the
+real tick's own AI_010 SlopeTile fail-closed site (Projectile.cs 41408,
+`ai_style_010.c`), which needs a hellstone port. gpu_parity 2,048 of 2,048
+identical on both blobs. The device stack limit is 16 KB (TileFrame's
+reframing recurses). GPU compile time roughly doubled (about 50 min per
+binary under Tetra's load).
+
+Overlay cost (bench_env, battle blob, gpu0, steps/s at 32k / 65k envs, two
+runs each, same session): a7c28f4 (before) 1.885M / 1.817M; 165ff59
+(overlay only) 1.318M / 1.289M; current lane 1.556M / 1.488M (overlay,
+lifted projectiles, world size and tile pack read from `__constant__`).
+ncu on the step kernel: the remaining cost is the per-env overlay count
+read in the collision fast path (`tg_tile_pack_get`), an uncoalesced load
+per tile; the world's pointers and size were the rest.
+
+Light on demand (TG_LIGHT_OBS builds). The tick records each Scan (area,
+scanner seed, the world values TileLightScanner reads, the env's edits)
+and Blur (decays, map seed, per-frame lights, at most 256) instead of
+keeping two 0.5 MB maps; `arena_light.h` rebuilds the active map with the
+lifted scan and blur (light.c lifted twice, the second with the sim type
+remapped to the recorded Scan), one CUDA block per env (`tg_k_obs_px`).
+Margin: a blur value decays by at most 0.9373 per tile and stops below
+0.0185, so it travels 62 tiles from 1.0 and 73 from 2.0; the 64x36 window
+plus that margin covers the whole 131x113 lit area, so the observation
+computes the whole map. parity_light compares the map over the window and
+the observation every tick: 96 of 96 episodes clean, 342,676 ticks.
+gpu_parity_light: 2,048 of 2,048 identical, observation identical.
+
+Pixel observation (`arena_obs_px.h`), 64x36x7: 0.44 x luminance (the
+client lane's fit of drawn frames; sky about 0.45), tile id + 1, wall id,
+hostile NPC life fraction, friendly projectiles, hostile projectiles,
+player, entity hitboxes rasterized onto the tiles they cover. Comparison
+run, same budget and hyperparameters (v3b's, 2,048 agents, 200M steps,
+one seed each, PufferLib final eval score): vector observation 8.64,
+pixels + entities (plus the 11 head and 11 time / inventory scalars, ids
+divided by 700 / 350 for the MLP) 8.75; 187K vs 111K steps/s. The trainer
+caps pixel runs near 2,000 agents: PufferLib's rollout transpose sizes
+T x B x obs in an int.
+<!-- /ai -->

@@ -102,7 +102,7 @@ int main(int argc, char** argv)
                 tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
 #ifdef TG_LIGHT_OBS
             if (!g_skip_obs && s % g_px_every == 0)
-                tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask);
+                tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask, TG_PX_N, 0, 0);
 #endif
         }
         cudaDeviceSynchronize();
@@ -115,7 +115,7 @@ int main(int argc, char** argv)
                 tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
 #ifdef TG_LIGHT_OBS
             if (!g_skip_obs && s % g_px_every == 0)
-                tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask);
+                tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask, TG_PX_N, 0, 0);
 #endif
         }
         cudaEventRecord(e1);

@@ -338,6 +338,10 @@ def lift(path, roots, prefix=""):
                 body = re.sub(r"\b%s\b" % t, "TG_T(%s)" % t, body)
             body = re.sub(r"^\s*static\s+", "", body)
             base_nm = nm[len(prefix):] if prefix and nm.startswith(prefix) else nm
+            if path.endswith("collision_tile.c") and base_nm == "tile_in":
+                brace = body.index("{") + 1
+                body = (body[:brace] + "\n#ifdef __CUDA_ARCH__\n    if (ctx != NULL && ctx->world != NULL)\n"
+                        "        return tg_tile_in_dev(x, y);\n#endif" + body[brace:])
             if path.endswith("collision_tile.c") and base_nm in FAST:
                 brace = body.index("{") + 1
                 body = (body[:brace] + "\n#ifdef __CUDA_ARCH__\n    {\n"
