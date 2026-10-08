@@ -238,6 +238,17 @@ int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 86:
         rc = find_frame_unicorn(npc, num);
         break;
+    case 410:
+        /* Twinkle. NPC.cs 53735-53743 (critters lane). */
+        npc->frame_counter += (double)fabsf(npc->velocity.x);
+        if (npc->frame_counter >= 10.0) {
+            npc->frame_counter -= 10.0;
+            npc->frame.y += num;
+            if (npc->frame.y / num >= sim->world.npc_frame_count[npc->type])
+                npc->frame.y = 0;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 423: {
         /* Flow Invader. NPC.cs 53605-53633 (critters lane). */
         rc = TR_TICK_OK;
