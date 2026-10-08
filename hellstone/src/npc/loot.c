@@ -2078,12 +2078,24 @@ static int32_t dd2_monster_points(const tr_tick_sim_t *sim, int32_t type)
     int32_t wave = sim->world.npc_wave_number;
     float kills = sim->world.npc_wave_kills;
 
-    if (diff == 2 || diff == 3) {
-        /* Difficulty 2/3 tables stay fail-closed at the caller if a
-         * fixture would read them with a scoring type. Type 1 scores 0. */
-        if (!((type >= 551 && type <= 565) || (type >= 568 && type <= 578)))
-            return 0;
-        return -1;
+    if (diff == 2) {
+        /* Difficulty_2_GetMonsterPointsWorth DD2Event.cs 1052-1074. */
+        if (wave == 7 && kills >= 219.0f)
+            return (type == 576 || type == 577) ? 1 : 0;
+        if ((type >= 551 && type <= 565) || (type >= 568 && type <= 578)) {
+            if (wave == 7 && kills == 218.0f)
+                return 1;
+            return expert_mode(sim) ? 2 : 1;
+        }
+        return 0;
+    }
+    if (diff == 3) {
+        /* Difficulty_3_GetMonsterPointsWorth DD2Event.cs 1351-1368. */
+        if (wave == 7)
+            return type == 551 ? 1 : 0;
+        if ((type >= 551 && type <= 565) || (type >= 568 && type <= 578))
+            return expert_mode(sim) ? 2 : 1;
+        return 0;
     }
     if (wave == 5 && kills >= 139.0f) {
         if (type == 564 || type == 565)
@@ -2102,11 +2114,35 @@ static int32_t dd2_monster_points(const tr_tick_sim_t *sim, int32_t type)
 
 static int dd2_drop_medals(tr_tick_sim_t *sim, int32_t n)
 {
-    /* DD2Event.DropMedals DD2Event.cs 647-653: DropItemInstanced per
-     * crystal. Not reached by a fixture yet. */
-    (void)n;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented DD2Event.DropMedals DD2Event.cs 650");
+    /* DD2Event.DropMedals DD2Event.cs 647-653: Defender Medals (3817) from
+     * every crystal via NPC.DropItemInstanced (NPC.cs 61007-61027; netMode
+     * 0 is a plain Item.NewItem, then value = 0). */
+    int32_t i, cnt = sim->npc_count;
+    int rc;
+
+    if (sim->world.net_mode != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DropItemInstanced netMode NPC.cs 61012");
+    if (cnt > 200)
+        cnt = 200;
+    for (i = 0; i < cnt; i++) {
+        tr_tick_npc_t *c = &sim->npcs[i];
+        int32_t slot = -1;
+
+        if (!c->active || c->type != 548)
+            continue;
+        rc = tr_item_new_item(sim, tr_f32_to_i32(c->position.x), tr_f32_to_i32(c->position.y),
+                              c->width, c->height, 3817, n, 0, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        c->value = 0.0f;
+    }
+    return TR_TICK_OK;
+}
+
+int tr_dd2_drop_medals(tr_tick_sim_t *sim, int32_t n)
+{
+    return dd2_drop_medals(sim, n);
 }
 
 static void dd2_start_victory_scene(tr_tick_sim_t *sim)
@@ -2163,6 +2199,10 @@ static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         && sim->world.dd2_event_ongoing_difficulty != 2
         && sim->world.dd2_event_ongoing_difficulty != 3)
         sim->world.dd2_event_downed_dark_mage_t1 = 1;
+    /* Difficulty_2_GetMonsterPointsWorth DD2Event.cs 1055-1057. */
+    if (sim->world.dd2_event_ongoing_difficulty == 2 && sim->world.npc_wave_number == 7
+        && sim->world.npc_wave_kills >= 219.0f && (npc->type == 576 || npc->type == 577))
+        sim->world.dd2_event_downed_ogre_t2 = 1;
     before = sim->world.npc_wave_kills;
     sim->world.npc_wave_kills += (float)pts;
     sim->world.npc_total_invasion_points += (float)pts;
@@ -2192,10 +2232,16 @@ static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        if (sim->world.dd2_event_ongoing_difficulty == 2
-            || sim->world.dd2_event_ongoing_difficulty == 3)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2 tier medals DD2Event.cs 322");
+        if (sim->world.dd2_event_ongoing_difficulty == 2 && num3 >= 5 && num3 <= 7) {
+            rc = dd2_drop_medals(sim, num3 == 7 ? 6 : num3 == 6 ? 3 : 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.dd2_event_ongoing_difficulty == 3 && num3 >= 4 && num3 <= 7) {
+            rc = dd2_drop_medals(sim, num3 == 7 ? 25 : num3 == 6 ? 11 : num3 == 5 ? 3 : 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if ((float)current == before)
         return TR_TICK_OK;

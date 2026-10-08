@@ -50,12 +50,55 @@ int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *requi
 
     if (victory)
         *victory = 0;
-    if (d == 2 || d == 3)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented DD2 tier %d GetInvasionStatus DD2Event.cs 395",
-                                (int)d);
     *wave = sim->world.npc_wave_number;
     *current = (int32_t)sim->world.npc_wave_kills;
+    if (d == 2 || d == 3) {
+        /* Difficulty_2/3_GetRequiredWaveKills DD2Event.cs 1020-1050 /
+         * 1315-1349. */
+        switch (*wave) {
+        case -1: *required = 0; return TR_TICK_OK;
+        case 1: *required = 60; return TR_TICK_OK;
+        case 2: *required = 80; return TR_TICK_OK;
+        case 3: *required = 100; return TR_TICK_OK;
+        case 4: *required = 120; return TR_TICK_OK;
+        case 5: *required = 140; return TR_TICK_OK;
+        case 6: *required = 180; return TR_TICK_OK;
+        case 7:
+            if (d == 2) {
+                if (!sim->world.dd2_event_downed_ogre_t2 && *current > 219)
+                    *current = 219;
+                *required = 220;
+            } else {
+                int32_t i, n = sim->npc_count, b = -1;
+
+                if (n > 200)
+                    n = 200;
+                for (i = 0; i < n; i++)
+                    if (sim->npcs[i].active && sim->npcs[i].type == 551) {
+                        b = i;
+                        break;
+                    }
+                if (b == -1) {
+                    *required = 1;
+                } else {
+                    *current = 100 - (int32_t)((float)sim->npcs[b].life
+                                               / (float)sim->npcs[b].life_max * 100.0f);
+                    *required = 100;
+                }
+            }
+            return TR_TICK_OK;
+        case 8:
+            *wave = 7;
+            *current = 1;
+            if (in_check && victory)
+                *victory = 1;
+            *required = 1;
+            return TR_TICK_OK;
+        default:
+            *required = 10;
+            return TR_TICK_OK;
+        }
+    }
     switch (*wave) {
     case -1:
         *required = 0;
@@ -189,9 +232,16 @@ int tr_dd2_should_drop_crystals(tr_tick_sim_t *sim, int *out)
                 sim->world.dd2_event_crystals_dropping_to_drop = 30;
             else if (wave == 5)
                 sim->world.dd2_event_crystals_dropping_to_drop = 40;
-        } else if (d == 2 || d == 3) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2 tier crystals DD2Event.cs 686");
+        } else if (d == 2) {
+            if (wave >= 1 && wave <= 5)
+                sim->world.dd2_event_crystals_dropping_to_drop = 20;
+            else if (wave == 6 || wave == 7)
+                sim->world.dd2_event_crystals_dropping_to_drop = 30;
+        } else if (d == 3) {
+            if (wave >= 1 && wave <= 4)
+                sim->world.dd2_event_crystals_dropping_to_drop = 20;
+            else if (wave >= 5 && wave <= 7)
+                sim->world.dd2_event_crystals_dropping_to_drop = 30;
         }
     }
     if (sim->world.net_mode != 0)
@@ -261,9 +311,12 @@ int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win)
             sim->world.dd2_event_downed_invasion_t2 = 1;
         if (d >= 3)
             sim->world.dd2_event_downed_invasion_t3 = 1;
-        if (d >= 1 && d <= 3)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.DropMedals DD2Event.cs 248");
+        if (d >= 1 && d <= 3) {
+            int rc = tr_dd2_drop_medals(sim, d == 1 ? 3 : d == 2 ? 15 : 60);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     sim->world.dd2_event_ongoing = 0;
     tr_dd2_clear_dead_goblin_spots(sim);
