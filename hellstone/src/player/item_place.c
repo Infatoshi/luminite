@@ -9,6 +9,8 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/npc/combat.h"
+
 #include "terraria/item/item.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -389,91 +391,54 @@ static int biome_torch_place_style(const tr_tick_sim_t *sim,
     return TR_TICK_OK;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
 
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
 
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing WorldGen.cs:29792");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
+
+static void paint_color(int32_t c, uint8_t *r, uint8_t *g, uint8_t *b, uint8_t *a)
+{
+    /* WorldGen.paintColor WorldGen.cs 29650-29757. */
+    static const uint8_t k[13][3] = {
+        { 255, 255, 255 }, { 255, 0, 0 }, { 255, 127, 0 }, { 255, 255, 0 }, { 127, 255, 0 },
+        { 0, 255, 0 }, { 0, 255, 127 }, { 0, 255, 255 }, { 0, 127, 255 }, { 0, 0, 255 },
+        { 127, 0, 255 }, { 255, 0, 255 }, { 255, 0, 127 }
+    };
+    *a = 255;
+    if (c >= 1 && c <= 24) {
+        int32_t m = c > 12 ? c - 12 : c;
+        *r = k[m][0];
+        *g = k[m][1];
+        *b = k[m][2];
+        return;
     }
-    if (!arr || arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing WorldGen.cs:29792");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust[6000] not an object WorldGen.cs:29792");
-    *out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
+    switch (c) {
+    case 25: *r = 75; *g = 75; *b = 75; return;
+    case 27: *r = 175; *g = 175; *b = 175; return;
+    case 28: *r = 255; *g = 178; *b = 125; return;
+    case 29: *r = 25; *g = 25; *b = 25; return;
+    case 30: *r = 200; *g = 200; *b = 200; *a = 150; return;
+    default: *r = 255; *g = 255; *b = 255; return;
+    }
 }
 
-static int dust_on_screen_xy(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+static int paint_effect(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color, uint8_t old)
 {
-    int32_t pad;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t px;
-    int32_t py;
-
-    /* Dust.NewDust Dust.cs 144-165. */
-    if (sim->world.game_menu || sim->world.game_paused
-        || sim->world.world_gen_gen || sim->world.net_mode == 2)
-        return 0;
-    pad = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x) - pad;
-    ry = tr_f32_to_i32(sim->world.screen_position.y) - pad;
-    rw = sim->world.screen_width + pad * 2;
-    rh = sim->world.screen_height + pad * 2;
-    px = x * 16;
-    py = y * 16;
-    if (px + 10 <= rx || py + 10 <= ry || px >= rx + rw || py >= ry + rh)
-        return 0;
-    return 1;
-}
-
-static int paint_effect(tr_tick_sim_t *sim, int32_t x, int32_t y)
-{
+    /* WorldGen.paintEffect WorldGen.cs 29792-29807 (genRand). */
     int i;
     int rc;
-    tr_ck_value_t *slot = NULL;
-    tr_ck_value_t *g;
-    tr_ck_value_t *sc;
+    uint8_t r, g, b, a;
 
-    /* WorldGen.paintEffect WorldGen.cs 29792. NewDust screen-culls first. */
-    if (dust_on_screen_xy(sim, x, y))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED paintEffect Dust.NewDust WorldGen.cs:29799");
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
+    paint_color(color == 0 ? old : color, &r, &g, &b, &a);
     for (i = 0; i < 10; i++) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16, 143, 0.0f, 0.0f, 50,
+                             r, g, b, a, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (tr_rng_next_max(&sim->gen_rand, 2, TR_PLACE_PAINT_EFFECT) == 0) {
-            g = ck_obj_field(slot, "noGravity");
-            if (g && g->kind == TR_CK_KIND_BOOL)
-                g->b = 1;
-            sc = ck_obj_field(slot, "scale");
-            if (sc && sc->kind == TR_CK_KIND_F32)
-                sc->u.f32 *= 1.2f;
+            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            (void)tr_npc_dust_scale_mul(sim, ds, 1.2f);
         } else {
-            sc = ck_obj_field(slot, "scale");
-            if (sc && sc->kind == TR_CK_KIND_F32)
-                sc->u.f32 *= 0.5f;
+            (void)tr_npc_dust_scale_mul(sim, ds, 0.5f);
         }
     }
     return TR_TICK_OK;
@@ -492,7 +457,7 @@ static int paint_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color,
     old = tile_color(sim, x, y);
     if (old == color)
         return TR_TICK_OK;
-    rc = paint_effect(sim, x, y);
+    rc = paint_effect(sim, x, y, color, old);
     if (rc != TR_TICK_OK)
         return rc;
     set_tile_color(sim, x, y, color);
@@ -514,7 +479,7 @@ static int paint_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, uint8_t color,
     if (old == color)
         return TR_TICK_OK;
     set_wall_color(sim, x, y, color);
-    rc = paint_effect(sim, x, y);
+    rc = paint_effect(sim, x, y, color, old);
     if (rc != TR_TICK_OK)
         return rc;
     *ok = 1;
