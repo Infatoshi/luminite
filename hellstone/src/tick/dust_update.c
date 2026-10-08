@@ -66,6 +66,7 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
  * Int 0/1 drive the 259/6/158/135 arm; other kinds fail closed in the arms
  * that read customData. */
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
+static uint8_t s_dust_custom_player[TR_DUST_POOL + 1];
 static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
 
 int tr_world_dust_custom_get(int32_t slot)
@@ -87,6 +88,14 @@ void tr_world_dust_custom_set(int32_t slot, int kind)
 {
     if (slot >= 0 && slot <= TR_DUST_POOL)
         s_dust_custom[slot] = (uint8_t)kind;
+}
+
+void tr_world_dust_custom_set_player(int32_t slot, int32_t who)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL && who >= 0 && who < 256) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_PLAYER;
+        s_dust_custom_player[slot] = (uint8_t)who;
+    }
 }
 
 void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, int kind)
@@ -159,7 +168,8 @@ static int sandstorm_dust_persist(const tr_tick_sim_t *sim)
                             (int)type, what, (int)(line))
 #define CUSTOM(line)                                                             \
     do {                                                                         \
-        if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)                            \
+        if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER                             \
+            || s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER)                        \
             DFAIL(line, "customData");                                           \
     } while (0)
 
@@ -698,6 +708,12 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             }
             if (s_dust_custom[i] == TR_DUST_CUSTOM_OTHER)
                 DFAIL(1291, "customData Player");
+            if (s_dust_custom[i] == TR_DUST_CUSTOM_PLAYER) {
+                /* Dust.cs 1288-1291: follow the player. */
+                const tr_tick_player_t *cp = &sim->players[s_dust_custom_player[i]];
+                *PX += cp->position.x - cp->old_position.x;
+                *PY += cp->position.y - cp->old_position.y;
+            }
         } else if (type == 15 || type == 57 || type == 58 || type == 274 || type == 292) {
             *VY *= 0.98f;
             *VX *= 0.98f;

@@ -16,10 +16,12 @@ enum {
     TR_DUST_CUSTOM_OTHER = 3,
     /* customData = an NPC (Main.npc slots are fixed objects): Dust.cs
      * 1158-1170 for type 31 (critters lane). */
-    TR_DUST_CUSTOM_NPC = 4
+    TR_DUST_CUSTOM_NPC = 4,
+    TR_DUST_CUSTOM_PLAYER = 5 /* customData = Main.player[n]; n via _set_player */
 };
 void tr_world_dust_custom_set(int32_t slot, int kind);
 void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index);
+void tr_world_dust_custom_set_player(int32_t slot, int32_t who);
 int tr_world_dust_custom_get(int32_t slot);
 void tr_world_dust_custom_set_obj(tr_tick_sim_t *sim, const tr_ck_value_t *obj, int kind);
 
