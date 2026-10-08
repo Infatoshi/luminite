@@ -21,6 +21,12 @@
 # Pass 1 (every run): the replay without the state log. It checks RNG draws
 # and state every tick and the recorded digests, and stops at the first
 # mismatch.
+# Pass 1 runs with digest_check (DIGEST_CHECK, default 1: at each digest
+# tick, re-encode the live state and compare it with the incremental digest's
+# cached inputs, so a write that skipped its dirty mark fails by name).
+# About 2.5% slower than without. DIGEST_CHECK=K (K > 1) also stores and
+# checks every K ticks: it catches a missed mark that a later write hides
+# before the digest tick, at many times the cost (an audit, not the gate).
 # Pass 2 (runs that failed, up to KEY_MAX_TICKS ticks, default 20000): the
 # same replay to the failing tick with the state log on and keep_going, then
 # scripts/statelog.py diff against the oracle log for the first divergent
@@ -122,7 +128,8 @@ one() {
 	if [ ! -f "$R/c.conf" ] || [ ! -f "$R/tape/tape.json" ]; then
 		printf 'incomplete\t%s\t%s\t%s\t%s\t%s\tno c.conf or tape.json\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
 	fi
-	TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" > "$O/runs/$r.log" 2>&1
+	TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" \
+		--set digest_check="${DIGEST_CHECK:-1}" > "$O/runs/$r.log" 2>&1
 	rc=$?
 	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
 	if [ "$rc" -eq 0 ] && [ "${line%% *}" = PASS ]; then

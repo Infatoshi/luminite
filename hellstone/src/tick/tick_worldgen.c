@@ -42,14 +42,30 @@ static tr_tick_sim_t *s_tick;
 static int s_attached;
 static tr_tick_checkpoint_t *s_dirty_ck;
 
+/* Bindings nest: tr_tick_run_in_world binds for the whole tick, and the
+ * world updaters that bind around their own writes (meteor, hardmode,
+ * UpdateWorld, AI 155) restore the outer binding when they unbind instead
+ * of dropping it. An unbound tick lost the dirty marks of every tile write
+ * outside those updaters (wiring from a player's lever, for one), so the
+ * cached chunk digests and the state log went stale. */
+enum { TR_DIRTY_STACK = 16 };
+static tr_tick_checkpoint_t *s_dirty_stack[TR_DIRTY_STACK];
+static int s_dirty_depth;
+
 void tr_tick_dirty_bind(tr_tick_sim_t *sim)
 {
+    if (s_dirty_depth < TR_DIRTY_STACK)
+        s_dirty_stack[s_dirty_depth] = s_dirty_ck;
+    s_dirty_depth++;
     s_dirty_ck = (sim && sim->ck) ? sim->ck : NULL;
 }
 
 void tr_tick_dirty_unbind(void)
 {
-    s_dirty_ck = NULL;
+    if (s_dirty_depth > 0)
+        s_dirty_depth--;
+    s_dirty_ck = (s_dirty_depth > 0 && s_dirty_depth <= TR_DIRTY_STACK)
+                     ? s_dirty_stack[s_dirty_depth] : NULL;
 }
 
 void tr_tick_dirty_xy(int32_t x, int32_t y)
