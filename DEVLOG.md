@@ -3779,3 +3779,35 @@ diverges at the hit (tick 74, one Main.rand draw short), so 411's hit
 effects are not ported yet. No type could be admitted in bulk from existing
 runs. coverage-map.py marks the expert ScaleStats helpers deferred.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: verifying unexercised ported code
+
+coverage-map.py: header comments count for their file (any function of it
+ran), a `.h` comment outside an inline function no longer claims a port, and
+`File.cs Method` names only claim whole methods, not pieces of a split one.
+That moved tick-scope "unexercised" from 10.3% to 8.7% (they were claims,
+not code). `--unexercised N` groups the rest by citing C function.
+run-sweep's cache is now per tree (runsweep-cache/<tree>): trees at other
+commits had been overwriting each other's rows and function lists.
+`scripts/accept-coverage.sh` adds the 2,673 accept confs (all PASS) to the
+executed set as accept--<conf>.fns.
+
+Before/after (tick scope): tape runs only, exercised 49.6% -> 50.3% and
+unexercised 8.7% -> 8.1%; with the accept fixtures, exercised 56.9% and
+unexercised 1.4%. What is left unexercised is mostly worldgen helpers that
+cite tick-reached placement methods, town NPC housing and tree growth.
+
+New fixtures (scen/hv-batch.sh, full mode, 400 ticks): 47 item runs
+(pets, minion staffs, yoyos, spears, flails, whips, kites, light pets,
+walls), hv-butterfly-356 (abort). Clean: butterfly, spears 277/280, yoyo
+3278, kites 4367/4368 (admitted at the ItemCheck_Shoot default arm and in
+NewProjectile, evidence from a -DTR_SHOOT_GATE_PROBE build), wall 1.
+Fixed: KillWall/ReplaceWall dust for walls 1 and 2 assumed Dust.NewDust is
+culled; on screen under the client frame it draws Main.rand (hv-wall-1).
+Found, routed: Player.ItemCheck_EmitHeldItemLight handles only torches and
+silently skips candles, glowsticks, Nebula Arcanum and Nightglow
+(hv-p171-4952, tick 1); Leather Whip WhipPointsForCollision differs in the
+last float bit from tick 3 (hv-whip-4672, gate-probe build); pet items stop
+at the ItemCheck_Shoot pet arm (Player.cs 40476).
+<!-- /ai -->

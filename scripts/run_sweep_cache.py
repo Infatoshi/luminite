@@ -19,6 +19,7 @@ harness main, or the run's recording forces a replay.
   record RUN COVROOT OBJDIR HASHES CACHEDIR STAMP ROW
                                      write CACHEDIR/RUN.map and RUN.fns
                                      (executed functions: source, name)
+  fns COVROOT OBJDIR OUT             write just the executed-function list
   select HASHES CACHEDIR STAMPS      for each "RUN STAMP" line of STAMPS:
                                      "reuse RUN<TAB>ROW" or "replay RUN SECS"
 """
@@ -133,6 +134,32 @@ def cmd_record(run, covroot, objdir, hashes_path, cachedir, stamp, row):
     os.replace(tmp, os.path.join(cachedir, run + ".map"))
 
 
+def executed_functions(covroot, objdir):
+    objdir = os.path.abspath(objdir)
+    base = covroot + objdir
+    funcs = set()
+    for dp, _, fs in os.walk(base):
+        for fn in fs:
+            if not fn.endswith(".gcda"):
+                continue
+            ids = touched_idents(os.path.join(dp, fn))
+            if not ids:
+                continue
+            rel = os.path.relpath(os.path.join(dp, fn[:-5]), base)
+            names = gcno_functions(os.path.join(objdir, rel + ".gcno"))
+            for i in ids:
+                if i in names:
+                    funcs.add("%s\t%s" % (names[i][1], names[i][0]))
+    return funcs
+
+
+def cmd_fns(covroot, objdir, out):
+    funcs = executed_functions(covroot, objdir)
+    with open(out + ".tmp", "w") as f:
+        f.writelines(x + "\n" for x in sorted(funcs))
+    os.replace(out + ".tmp", out)
+
+
 def cmd_select(hashes_path, cachedir, stamps_path):
     h = load_hashes(hashes_path)
     for line in open(stamps_path):
@@ -174,6 +201,8 @@ def main():
         cmd_hashes(*sys.argv[2:5])
     elif cmd == "record":
         cmd_record(*sys.argv[2:9])
+    elif cmd == "fns":
+        cmd_fns(*sys.argv[2:5])
     elif cmd == "select":
         cmd_select(*sys.argv[2:5])
     else:

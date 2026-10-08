@@ -5,7 +5,7 @@
 #
 # Replays use a --coverage build of tick_tape, so each one also records
 # which port objects it executed. Every row is cached (CACHE, default
-# statelog-dev/runsweep-cache, shared by all trees) with the SHA-256 of the
+# statelog-dev/runsweep-cache/<tree>, one per tree) with the SHA-256 of the
 # files it executed and their headers, the build files, tests/tick_tape.c
 # and the run's recording stamp (scripts/run_sweep_cache.py). --changed
 # replays only runs whose cached files, build, harness or recording differ
@@ -84,7 +84,9 @@ COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unuse
 	|| { echo "coverage tick_tape build failed: $O/build.log" >&2; exit 3; }
 COVTT=$W/out/hellstone-cov/tick_tape
 COVOBJ=$W/out/hellstone-cov/obj-tick
-CACHE=${CACHE:-$D/runsweep-cache}
+# Per tree: a row and its executed-function list describe one tree's code,
+# and trees at different commits would otherwise overwrite each other.
+CACHE=${CACHE:-$D/runsweep-cache/$(basename "$W")}
 mkdir -p "$CACHE"
 python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$COVOBJ" "$O/hashes.txt" \
 	|| { echo "source hashing failed" >&2; exit 3; }
