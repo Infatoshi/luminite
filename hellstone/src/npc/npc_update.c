@@ -1207,6 +1207,181 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 424:
+        /* Nebula Soldier. NPC.cs 53644-53677 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = -npc->direction;
+            if (npc->ai[2] > 0.0f) {
+                npc->frame.y = num * (npc->ai[1] > 90.0f ? sim->world.npc_frame_count[type] - 2
+                                                         : sim->world.npc_frame_count[type] - 1);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)(npc->velocity.x * 1.3f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 2)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 425:
+        /* Storm Diver. NPC.cs 53443-53474 (critters lane). */
+        if (npc->direction != 0)
+            npc->sprite_direction = -npc->direction;
+        if (npc->ai[2] == 1.0f) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= 3.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 12 || npc->frame.y < num * 10)
+                npc->frame.y = num * 10;
+        } else if (npc->velocity.y != 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 9 || npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 427:
+        /* Vortexian. NPC.cs 53475-53502 (critters lane). */
+        if (npc->direction != 0)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.y != 0.0f) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= 2.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y >= num * 9 || npc->frame.y < num * 6)
+                npc->frame.y = num * 6;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 5 || npc->frame.y < num)
+                npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 426:
+        /* Vortex Rifleman. NPC.cs 53503-53545 (critters lane). */
+        if (npc->direction != 0)
+            npc->sprite_direction = npc->direction;
+        if (npc->ai[1] >= 45.0f) {
+            if (npc->velocity.y == 0.0f) {
+                npc->frame.y = num * 8;
+            } else {
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter >= 2.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y >= num * 15 || npc->frame.y < num * 12)
+                    npc->frame.y = num * 12;
+            }
+        } else if (npc->velocity.y != 0.0f) {
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter >= 2.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y >= num * 12 || npc->frame.y < num * 9)
+                npc->frame.y = num * 9;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 10.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 7 || npc->frame.y < num)
+                npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 429:
+        /* Type 429 walk frames. NPC.cs 53546-53574 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 428:
+        /* NPC.cs 53575-53604 (critters lane). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+            } else {
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                if ((npc->frame_counter += 1.0) > 10.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 1)
+                    npc->frame.y = 0;
+            }
+        } else if (npc->frame.y / num != 4) {
+            if (npc->frame_counter > 0.0)
+                npc->frame_counter = 0.0;
+            if ((npc->frame_counter -= 1.0) < -10.0 || npc->velocity.y > 0.6f) {
+                npc->frame.y = num * 4;
+                npc->frame_counter = 0.0;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
     case 518:
         /* Solar Spearman. NPC.cs 53361-53389 (critters lane). */
         if (npc->velocity.y == 0.0f) {
