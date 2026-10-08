@@ -444,6 +444,40 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     }
 
     *hit = rect_intersects(hx, hy, hw, hh, px, py, pw, ph);
+    if (*hit)
+        return TR_TICK_OK;
+    if (proj->type == 464 && proj->ai[1] != 1.0f) {
+        /* Ice Mist burst ring. Projectile.cs 12556-12565 (critters lane). */
+        float rot = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+        float c = (float)cos((double)rot), sn = (float)sin((double)rot);
+        float v12x = 0.0f * c - -720.0f * sn, v12y = 0.0f * sn + -720.0f * c;
+        float num25 = fmodf(proj->ai[0], 45.0f) / 45.0f;
+        float spx = v12x * num25, spy = v12y * num25;
+        int k;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        for (k = 0; k < 6; k++) {
+            float a27 = (float)k * (3.1415927f * 2.0f) / 6.0f;
+            float c2 = (float)cos((double)a27), s2 = (float)sin((double)a27);
+            float qx = cx + (spx * c2 - spy * s2), qy = cy + (spx * s2 + spy * c2);
+            if (rect_intersects((int32_t)(qx - 15.0f), (int32_t)(qy - 15.0f), 30, 30, px, py, pw,
+                                ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    if (proj->type == 461 || proj->type == 699 || proj->type == 642 || proj->type == 802
+        || (proj->type >= 938 && proj->type <= 945) || proj->type == 842 || proj->type == 632
+        || proj->type == 455 || proj->type == 611 || proj->type == 684 || proj->type == 537
+        || proj->type == 756 || proj->type == 961 || proj->type == 687 || proj->type == 466
+        || proj->type == 580 || proj->type == 686 || proj->type == 711 || proj->type == 697
+        || proj->type == 707)
+        /* Post-Intersects special hitboxes. Projectile.cs 12420-12566. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Colliding type=%d Projectile.cs 12420",
+                                (int)proj->type);
     return TR_TICK_OK;
 }
 

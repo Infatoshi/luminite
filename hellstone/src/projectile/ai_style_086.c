@@ -172,6 +172,11 @@ int tr_projectile_ai_style_086(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                    0.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* ApplyStatsFromSource and the parent's banner. */
+                sim->projectiles[slot].original_damage = sim->projectiles[slot].damage;
+                sim->projectiles[slot].banner_id_to_respond_to = proj->banner_id_to_respond_to;
+            }
         }
         proj->rotation += pi_f() / 30.0f;
         return tr_light_add_pos(sim, center_x(proj), center_y(proj), 0.3f, 0.75f, 0.9f);
