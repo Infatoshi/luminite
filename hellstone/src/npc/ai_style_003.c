@@ -2863,8 +2863,12 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         return vx_storm_diver(sim, npc, flag);
     if (t == 427)
         return vx_hornet(sim, npc, flag);
-    if (t == 426)
-        return vx_queen(sim, npc, flag);
+    if (t == 426) {
+        /* Falls through to the ranged block at NPC.cs 44852. */
+        int qrc = vx_queen(sim, npc, flag);
+        if (qrc != TR_TICK_OK)
+            return qrc;
+    }
     if (t == 185) {
         /* Snow Flinx roll. NPC.cs 44646-44653. */
         if (npc->velocity.y == 0.0f) {
