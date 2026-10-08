@@ -1963,3 +1963,16 @@ int tr_wiring_update_mech(tr_tick_sim_t *sim)
     }
     return TR_TICK_OK;
 }
+
+/* libhellstone packs src/world without src/player; the strong definition in
+ * player/recall.c wins when the tick driver is linked. */
+__attribute__((weak)) int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x,
+                                             float y, int32_t style)
+{
+    (void)p;
+    (void)x;
+    (void)y;
+    (void)style;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED Player.Teleport outside the tick driver");
+}
