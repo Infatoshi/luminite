@@ -54,11 +54,9 @@ static int convert_kill_tile(tr_worldgen_sim_t *sim, int32_t k, int32_t l)
 {
     int rc;
 
-    /* Runtime KillTile drops items. WorldGen.cs 46207. Worldgen gen=true
-     * uses the basic noItem path. */
-    if (!sim->gen)
-        return TR_WG_ERR_UNIMPLEMENTED;
-    rc = tr_worldgen_kill_tile_basic(sim, k, l);
+    /* Convert's KillTile(k, l) (WorldGen.cs 46207): full KillTile with drops
+     * outside worldgen, the basic path while gen. */
+    rc = tr_worldgen_kill_tile(sim, k, l);
     if (rc < 0)
         return rc;
     return TR_WG_OK;
