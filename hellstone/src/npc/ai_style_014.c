@@ -182,8 +182,42 @@ int tr_npc_ai_style_014(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (type == 158) {
         style14_steer_158(sim, npc);
     } else if (type == 660) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_014 type 660 NPC.cs 15336");
+        /* Heavenly Slime. NPC.cs 15336-15389 (critters lane). */
+        const float a = 0.35f, ay = 0.3f, cap = 6.0f, capy = 5.0f;
+        if (npc->direction == -1 && npc->velocity.x > 0.0f - cap) {
+            npc->velocity.x -= a;
+            if (npc->velocity.x > cap)
+                npc->velocity.x -= a;
+            else if (npc->velocity.x > 0.0f)
+                npc->velocity.x += a * 0.5f;
+            if (npc->velocity.x < 0.0f - cap)
+                npc->velocity.x = 0.0f - cap;
+        } else if (npc->direction == 1 && npc->velocity.x < cap) {
+            npc->velocity.x += a;
+            if (npc->velocity.x < 0.0f - cap)
+                npc->velocity.x += a;
+            else if (npc->velocity.x < 0.0f)
+                npc->velocity.x -= a * 0.5f;
+            if (npc->velocity.x > cap)
+                npc->velocity.x = cap;
+        }
+        if (npc->direction_y == -1 && npc->velocity.y > 0.0f - capy) {
+            npc->velocity.y -= ay;
+            if (npc->velocity.y > capy)
+                npc->velocity.y -= ay;
+            else if (npc->velocity.y > 0.0f)
+                npc->velocity.y += ay * 0.75f;
+            if (npc->velocity.y < 0.0f - capy)
+                npc->velocity.y = 0.0f - capy;
+        } else if (npc->direction_y == 1 && npc->velocity.y < capy) {
+            npc->velocity.y += ay;
+            if (npc->velocity.y < 0.0f - capy)
+                npc->velocity.y += ay;
+            else if (npc->velocity.y < 0.0f)
+                npc->velocity.y -= ay * 0.75f;
+            if (npc->velocity.y > capy)
+                npc->velocity.y = capy;
+        }
     } else {
         style14_steer_default(npc);
     }
