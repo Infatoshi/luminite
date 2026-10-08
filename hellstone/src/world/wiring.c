@@ -57,6 +57,8 @@ static int wr_unimp(tr_tick_sim_t *sim, int line, const char *fmt, ...)
 
 #define WR_UNIMP wr_unimp
 
+static int wr_enqueue_lamp(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
 static int wr_trip_wire(tr_tick_sim_t *sim, int32_t left, int32_t top,
                         int32_t width, int32_t height);
 
@@ -1071,7 +1073,23 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         }
         return TR_TICK_OK;
     }
-    if (type == 419 || type == 356 || type == 663 || type == 209 || type == 212)
+    if (type == 419) {
+        /* Logic gate lamp Wiring.cs:910: toggle on/off (faulty 36 stays),
+         * then queue the lamp for LogicGatePass. */
+        int32_t fx419 = wu_frame_x(w, i, j);
+        int32_t d419 = fx419 >= 18 ? -18 : 18;
+        if (fx419 == 36)
+            d419 = 0;
+        rc = wr_skip(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        wu_set_frame_x(w, i, j, (int16_t)(fx419 + d419));
+        rc = tr_tick_square_tile_frame(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return wr_enqueue_lamp(sim, i, j);
+    }
+    if (type == 356 || type == 663 || type == 209 || type == 212)
         return WR_UNIMP(sim, 910, "HitWireSingle type %u", (unsigned)type);
     rc = wr_toggle(sim, i, j, type);
     if (rc != 1)
@@ -1267,18 +1285,170 @@ static int wr_hit_wire(tr_tick_sim_t *sim, int wire_type)
     return TR_TICK_OK;
 }
 
+/* Logic gate queues (Wiring._LampsToCheck, _GatesNext, _GatesCurrent,
+ * _GatesDone). They drain inside one LogicGatePass, so they are empty at
+ * every tick boundary; the sim keeps their counts for the checkpoint. */
+static wr_deq_t s_lamps;
+static wr_deq_t s_gates_a;
+static wr_deq_t s_gates_b;
+static wr_deq_t *s_gates_next = &s_gates_a;
+static wr_deq_t *s_gates_cur = &s_gates_b;
+static wr_map_t s_gates_done;
+
+static void wr_sync_gate_counts(tr_tick_sim_t *sim)
+{
+    sim->world.wiring_lamps_to_check = s_lamps.n;
+    sim->world.wiring_gates_next = s_gates_next->n;
+    sim->world.wiring_gates_current = s_gates_cur->n;
+}
+
+static int wr_enqueue_lamp(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (deq_push_back(&s_lamps, (int16_t)x, (int16_t)y) != 0)
+        return WR_UNIMP(sim, 920, "_LampsToCheck overflow");
+    wr_sync_gate_counts(sim);
+    return TR_TICK_OK;
+}
+
+static int wr_front(const wr_deq_t *d, wr_pt_t *out)
+{
+    if (d->n <= 0)
+        return -1;
+    *out = d->pts[d->head];
+    return 0;
+}
+
+/* Wiring.CheckLogicGate Wiring.cs:618. */
+static int wr_check_logic_gate(tr_tick_sim_t *sim, int32_t lx, int32_t ly)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t i;
+
+    if (!wr_in_world(sim, lx, ly, 1))
+        return TR_TICK_OK;
+    for (i = ly; i < sim->world.max_tiles_y; i++) {
+        uint16_t t;
+        if (!wu_in_array(w, lx, i) || !wu_active(w, lx, i))
+            break;
+        t = wu_type(w, lx, i);
+        if (t == 420) {
+            int32_t di = map_find(&s_gates_done, (int16_t)lx, (int16_t)i);
+            int value = di >= 0 && s_gates_done.val[di] != 0;
+            int32_t num = wu_frame_y(w, lx, i) / 18;
+            int flag = wu_frame_x(w, lx, i) == 18;
+            int flag2 = wu_frame_x(w, lx, i) == 36;
+            int32_t num2 = 0;
+            int32_t num3 = 0;
+            int flag3 = 0;
+            int flag4;
+            int flag5;
+            int flag6 = 0;
+            int flag7;
+            int32_t k;
+            int rc;
+            if (num < 0)
+                break;
+            for (k = i - 1; k > 0; k--) {
+                if (!wu_in_array(w, lx, k) || !wu_active(w, lx, k) || wu_type(w, lx, k) != 419)
+                    break;
+                if (wu_frame_x(w, lx, k) == 36) {
+                    flag3 = 1;
+                    break;
+                }
+                num2++;
+                num3 += wu_frame_x(w, lx, k) == 18;
+            }
+            switch (num) {
+            case 0: flag4 = num2 == num3; break;
+            case 2: flag4 = num2 != num3; break;
+            case 1: flag4 = num3 > 0; break;
+            case 3: flag4 = num3 == 0; break;
+            case 4: flag4 = num3 == 1; break;
+            case 5: flag4 = num3 != 1; break;
+            default: return TR_TICK_OK;
+            }
+            flag5 = !flag3 && flag2;
+            /* Framing.GetTileSafely(lampX, lampY).frameX == 36. */
+            if (flag3 && wu_in_array(w, lx, ly) && wu_frame_x(w, lx, ly) == 36)
+                flag6 = 1;
+            if (!(flag4 != flag || flag5 || flag6))
+                break;
+            wu_set_frame_x(w, lx, i, (int16_t)(18 * flag4));
+            if (flag3)
+                wu_set_frame_x(w, lx, i, 36);
+            rc = wr_skip(sim, lx, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_tick_square_tile_frame(sim, lx, i);
+            if (rc != TR_TICK_OK)
+                return rc;
+            flag7 = !flag3 || flag6;
+            if (flag6)
+                flag7 = (float)tr_rng_next_double(&sim->main_rand, 682u)
+                        < (float)num3 / (float)num2;
+            if (flag5)
+                flag7 = 0;
+            if (flag7) {
+                if (!value) {
+                    if (deq_push_back(s_gates_next, (int16_t)lx, (int16_t)i) != 0)
+                        return WR_UNIMP(sim, 692, "_GatesNext overflow");
+                    wr_sync_gate_counts(sim);
+                    break;
+                }
+                return WR_UNIMP(sim, 697, "logic gate loop Utils.PoofOfSmoke");
+            }
+            break;
+        }
+        if (t != 419)
+            break;
+    }
+    return TR_TICK_OK;
+}
+
 static int wr_logic_gate_pass(tr_tick_sim_t *sim)
 {
     /* Wiring.LogicGatePass Wiring.cs:585. */
-    if (sim->world.wiring_gates_current != 0)
-        return WR_UNIMP(sim, 587, "LogicGatePass GatesCurrent n=%d",
-                        sim->world.wiring_gates_current);
-    if (sim->world.wiring_lamps_to_check != 0)
-        return WR_UNIMP(sim, 591, "LogicGatePass LampsToCheck n=%d",
-                        sim->world.wiring_lamps_to_check);
-    if (sim->world.wiring_gates_next != 0)
-        return WR_UNIMP(sim, 597, "LogicGatePass GatesNext n=%d",
-                        sim->world.wiring_gates_next);
+    wr_pt_t pt;
+    int rc;
+
+    if (s_gates_cur->n != 0)
+        return TR_TICK_OK;
+    map_clear(&s_gates_done);
+    while (s_lamps.n > 0) {
+        while (s_lamps.n > 0) {
+            if (deq_pop_front(&s_lamps, &pt) != 0)
+                return WR_UNIMP(sim, 594, "_LampsToCheck Dequeue");
+            wr_sync_gate_counts(sim);
+            rc = wr_check_logic_gate(sim, pt.x, pt.y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        while (s_gates_next->n > 0) {
+            wr_deq_t *tmp = s_gates_cur;
+            s_gates_cur = s_gates_next;
+            s_gates_next = tmp;
+            wr_sync_gate_counts(sim);
+            while (s_gates_cur->n > 0) {
+                int32_t di;
+                if (wr_front(s_gates_cur, &pt) != 0)
+                    return WR_UNIMP(sim, 602, "_GatesCurrent Peek");
+                di = map_find(&s_gates_done, pt.x, pt.y);
+                if (di >= 0 && s_gates_done.val[di]) {
+                    (void)deq_pop_front(s_gates_cur, &pt);
+                    wr_sync_gate_counts(sim);
+                    continue;
+                }
+                if (map_add(&s_gates_done, pt.x, pt.y, 1) != 0)
+                    return WR_UNIMP(sim, 608, "_GatesDone overflow");
+                rc = wr_trip_wire(sim, pt.x, pt.y, 1, 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                (void)deq_pop_front(s_gates_cur, &pt);
+                wr_sync_gate_counts(sim);
+            }
+        }
+    }
+    map_clear(&s_gates_done);
     if (sim->world.wiring_block_player_teleportation_for_one_iteration)
         sim->world.wiring_block_player_teleportation_for_one_iteration = 0;
     return TR_TICK_OK;
