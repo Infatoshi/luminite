@@ -564,7 +564,6 @@ static int is_kill_special_unimp(int32_t type)
     case 471:
     case 475:
     case 520:
-    case 235:
         return 1;
     default:
         return is_blocks_water_draw(type) || is_basic_chest_or_dresser(type);
@@ -2155,7 +2154,7 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
         fy = w->state[above].frame_y;
         if ((is_prevents_removal(above_type) && above_type != type)
             || is_locked_door_tile(w, above)
-            || (above_type == 77 && type != 77)
+            || (above_type == 77 && type != 77 && !sim->main_hard_mode)
             || (is_container(above_type) && !is_container(type))) {
             if (is_tree_trunk(above_type)) {
                 if ((fx == 66 && fy >= 0 && fy <= 44)
@@ -2211,8 +2210,21 @@ static int check_breakability(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
             return TR_WG15_OK;
         }
     }
-    if (type == 235)
-        return TR_WG_ERR_UNIMPLEMENTED;
+    if (type == 235) {
+        /* WorldGen.cs 45281-45290: a container on the teleporter keeps it. */
+        int32_t num2 = x - w->state[id].frame_x % 54 / 18;
+        int32_t k;
+        for (k = 0; k < 3; k++) {
+            size_t a;
+            if (!in_world(w, num2 + k, y - 1))
+                return TR_WG_CS_EXCEPTION;
+            a = tr_tile_id(w, num2 + k, y - 1);
+            if (active_at(w, a) && is_container((int32_t)w->tile_type[a])) {
+                *src = 2;
+                return TR_WG15_OK;
+            }
+        }
+    }
     *src = 0;
     return TR_WG15_OK;
 }

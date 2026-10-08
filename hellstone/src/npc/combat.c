@@ -3070,6 +3070,36 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 (float)hit_direction, 0.0f, mush ? 377 : 99, npc->scale, 0.3f);
         return rc;
     }
+    if (npc->type == 583 || npc->type == 584 || npc->type == 585) {
+        /* Fairy critters. NPC.cs 66998-67024 (world lane). Color.Lerp's
+         * NextFloat is an argument, drawn before NewDust's screen cull. */
+        static const uint8_t k_col[3][6] = {
+            {255, 105, 180, 255, 182, 193}, /* HotPink, LightPink */
+            {50, 205, 50, 32, 178, 170},    /* LimeGreen, LightSeaGreen */
+            {65, 105, 225, 173, 216, 230}   /* RoyalBlue, LightBlue */
+        };
+        const uint8_t *c = k_col[npc->type - 583];
+        float px = npc->position.x + (float)(npc->width / 2) - 2.0f;
+        float py = npc->position.y + (float)(npc->height / 2) - 2.0f;
+        int dead = npc->life <= 0;
+        int32_t k;
+        int rc;
+
+        for (k = 0; dead ? k < 20 : (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            float t = (float)tr_rng_next_double(&sim->main_rand, dead ? 67019u : 67013u);
+            rc = tr_npc_dust_new(sim, px, py, 8, 8, 278, 0.0f, 0.0f, 200,
+                                 color_lerp_ch(c[0], c[3], t), color_lerp_ch(c[1], c[4], t),
+                                 color_lerp_ch(c[2], c[5], t), 255, 0.65f, &ds);
+            if (rc == TR_TICK_OK && dead)
+                rc = dust_mul_vel(sim, ds, 1.5f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 594) {
         /* Windy Balloon. NPC.cs 66197-66222; no other branch matches 594
          * (daybreak 66142 stays fail-closed). */

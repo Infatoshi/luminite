@@ -331,9 +331,24 @@ static int can_kill_tile(tr_tick_sim_t *sim, int32_t x, int32_t y, int *ok)
     case 10:
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED CanKillTile door WorldGen.cs:45151");
-    case 235:
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED CanKillTile 235 WorldGen.cs:45157");
+    case 235: {
+        /* Teleporter under a container. WorldGen.cs 45157-45167 (world lane). */
+        int32_t n2 = x - tile_frame_x(sim, x, y) % 54 / 18;
+        int32_t k3;
+        for (k3 = 0; k3 < 3; k3++) {
+            int32_t ct;
+            if (!tile_in(sim, n2 + k3, y - 1))
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "CanKillTile 235 out of world WorldGen.cs:45160");
+            if (!tile_active(sim, n2 + k3, y - 1))
+                continue;
+            ct = (int32_t)tile_type(sim, n2 + k3, y - 1);
+            if (tr_tile_sets_basic_dresser(ct) || ct == 470 || ct == 475
+                || tr_tile_sets_basic_chest(ct) || tr_tile_sets_basic_chest_fake(ct))
+                return TR_TICK_OK;
+        }
+        break;
+    }
     default:
         if (tr_tile_sets_basic_chest((int32_t)type)
             || tr_tile_sets_basic_dresser((int32_t)type))
