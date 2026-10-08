@@ -1285,9 +1285,14 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     if (rc != TR_TICK_OK) return rc;
     rc = water_collision(sim, npc, &ctx, lava);
     if (rc != TR_TICK_OK) return rc;
-    /* WetCollision writes Collision.honey / Collision.shimmer. Collision.cs 1139. */
-    sim->world.collision_honey = ctx.honey ? 1u : 0u;
-    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
+    /* WetCollision writes Collision.honey / Collision.shimmer. Collision.cs 1139.
+     * The never-wet types skip the call (NPC.cs 75898-75902), leaving the
+     * statics as they were (critters lane). */
+    if (!(npc->type == 72 || npc->ai_style == 21 || npc->ai_style == 67 || npc->type == 376
+          || npc->type == 579 || npc->type == 541 || (npc->ai_style == 7 && npc->ai[0] == 25.0f))) {
+        sim->world.collision_honey = ctx.honey ? 1u : 0u;
+        sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
+    }
     if (!npc->wet) {
         npc->lava_wet = 0;
         npc->honey_wet = 0;
