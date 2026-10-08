@@ -3874,4 +3874,35 @@ oracle, fk-eol-kill kills the Empress at tick 523 (loot drops) and
 fk-golem-kill kills the head at tick 57 and the body at tick 239; two
 fk-eol-kill recordings had identical tape.json records.
 oracle-determinism.sh takes ORACLE_BIN.
+## 2026-10-08: full-mode tick speed, same results
+
+I profiled `tick_tape` in full mode with `bench=1`, no state log and no light
+log, single thread, under perf on Tetra. Before the change, about 30% of the
+time went to `strcmp` in checkpoint field lookups by name (the 156 static
+copies of the linear `ck_obj_field` / `obj_get` / `ck_find_field` helpers,
+mostly from equips and the 6000-dust loop), and 10 to 20% went to the light
+map blur. There are two fixes, and neither changes a result:
+- Field lookups go through `tr_ck_obj_field_fast` / `tr_ck_section_field_fast`
+  (src/checkpoint/checkpoint.c). A per-thread cache keyed by (object type,
+  name) holds the first-match index, and a hit also needs the same interned
+  name pointer at that index. Objects of one wire type carry the layout's
+  names in layout order, so the index is the same in each; anything else
+  rescans. The dust loop keeps its own per-field hints the same way.
+- `LightMap.Blur` runs on the first read of the map (`tr_light_get_color`,
+  the B light log), not at Present. Present still takes the blur's `NextSeed`,
+  and a scan or clear of the map drops the pending blur. Most frames have no
+  read, so the blur is skipped. The scan itself still runs every frame,
+  because it draws from the cosmetic stream and fails closed on unported
+  tiles.
+
+Interleaved A/B on one pinned core (Tetra was at load 350, so wall times are
+noisy; user instructions are exact):
+fk-eow-gren went from 1,212 to 2,340 simulated ticks/s, with instructions
+from 38.4 G to 26.2 G (both counts include a 1 to 1.6 s load).
+v3-full-day-54000 went from 2,067 to 3,679 to 4,217 ticks/s, with
+instructions from 284.7 G to 134.0 G. Beach and jungle light maps still
+match the oracle exactly. In the whole-cache sweep, every non-clean row
+(new fixtures from other lanes) is identical to the pre-change binary. What
+is left on full-day: the light scan with surface light (about 20%), world
+tile updates and RNG.
 <!-- /ai -->
