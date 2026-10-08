@@ -4,6 +4,7 @@
 
 #include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
@@ -648,9 +649,6 @@ int tr_npc_ai_style_108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         npc->velocity.x *= 0.95f;
         npc->velocity.y *= 0.95f;
-    } else if (npc->ai[0] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 explode ai[0]==3 NPC.cs 49740");
     }
 
     /* GetActiveSound is null on dedServ. NPC.cs 49718-49729. */
@@ -667,9 +665,38 @@ int tr_npc_ai_style_108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->net_update = 1;
     }
 
-    if (npc->ai[0] == 3.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 explode body NPC.cs 49743");
+    if (npc->ai[0] == 3.0f) {
+        /* Detonation. NPC.cs 49743-49788. */
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+
+        npc->position.x = cx;
+        npc->position.y = cy;
+        npc->width = 192;
+        npc->height = 192;
+        npc->position.x -= (float)(npc->width / 2);
+        npc->position.y -= (float)(npc->height / 2);
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = 0.0f;
+        if (expert_mode(sim))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_108 expert blast damage NPC.cs 49750");
+        npc->damage = tr_f32_to_i32(80.0f * 1.0f * npc->strength_multiplier);
+        npc->alpha = 255;
+        if (npc->ai[1] == 0.0f && (type == 574 || type == 575)) {
+            rc = tr_npc_dd2_kobold_blast_visuals(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 3.0f) {
+            npc->life = 0;
+            rc = tr_npc_combat_hit_effect(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->active = 0;
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -727,10 +754,87 @@ int tr_npc_find_frame_style108(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num230 += k_pi;
         npc->rotation = angle_towards(npc->rotation, num230, 0.02f);
         if (npc->ai[0] != 0.0f) {
+            /* Dive frames and the ignition dust. NPC.cs 51527-51578. */
+            int32_t n231 = 4, k;
+            double rr = (double)npc->rotation;
+            float c = (float)cos(rr), sn = (float)sin(rr);
+            float ox = (float)(56 * npc->sprite_direction), oy = -30.0f;
+            float v3x = npc->position.x + (float)(npc->width / 2) + (0.0f + (ox * c - oy * sn));
+            float v3y = npc->position.y + (float)(npc->height / 2) + (0.0f + (ox * sn + oy * c));
+            int rc;
+
+            if (npc->frame.y < num * 2) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y >= num * 5)
+                n231 = 8;
+            if ((npc->frame_counter += 1.0) >= (double)n231 && npc->frame.y < num * 9) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y == num * 9) {
+                    for (k = 0; k < 8; k++) {
+                        int32_t ds = 6000;
+
+                        rc = tr_npc_dust_new(sim, v3x, v3y, 0, 0, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0,
+                                             1.0f, &ds);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.6f);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.2f);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                        if (rc != TR_TICK_OK) {
+                            npc->position.x -= npc->net_offset.x;
+                            npc->position.y -= npc->net_offset.y;
+                            return rc;
+                        }
+                    }
+                }
+            }
+            if (npc->frame.y >= num * 9 && npc->ai[0] < 3.0f) {
+                float v2x = v3x + (npc->old_pos[3].x - npc->position.x);
+                float v2y = v3y + (npc->old_pos[3].y - npc->position.y);
+                int32_t mv = 5;
+
+                if (npc->frame_counter > 60.0)
+                    mv = 4;
+                if (npc->frame_counter > 180.0)
+                    mv = 3;
+                if (npc->frame_counter > 300.0)
+                    mv = 2;
+                if (npc->frame_counter > 600.0)
+                    mv = 1;
+                for (k = 0; k < 2; k++) {
+                    if (tr_rng_next_max(&sim->main_rand, mv, 51565u) == 0) {
+                        float t = (float)k / 10.0f + 0.1f;
+                        int32_t ds = 6000;
+
+                        rc = tr_npc_dust_new(sim, v2x + (v3x - v2x) * t, v2y + (v3y - v2y) * t,
+                                             0, 0, 6, 0.0f, 0.0f, 50, 0, 0, 0, 0, 1.0f, &ds);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.3f);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.5f);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                        if (rc == TR_TICK_OK)
+                            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                        if (rc != TR_TICK_OK) {
+                            npc->position.x -= npc->net_offset.x;
+                            npc->position.y -= npc->net_offset.y;
+                            return rc;
+                        }
+                    }
+                }
+            }
             npc->position.x -= npc->net_offset.x;
             npc->position.y -= npc->net_offset.y;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented FindFrame style-108 dive frame NPC.cs 51527");
+            return TR_TICK_OK;
         }
         if ((npc->frame_counter += 1.0) >= 6.0) {
             npc->frame.y += num;

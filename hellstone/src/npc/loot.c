@@ -2174,6 +2174,13 @@ static void dd2_start_victory_scene(tr_tick_sim_t *sim)
     }
 }
 
+static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+
+int tr_npc_dd2_check_progress(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    return check_progress_dd2(sim, npc);
+}
+
 static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* DD2Event.CheckProgress DD2Event.cs 278-367. */

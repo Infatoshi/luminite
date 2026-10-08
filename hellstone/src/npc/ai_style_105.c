@@ -801,6 +801,75 @@ static int solid_tile3(const tr_tick_sim_t *sim, int32_t x, int32_t y)
     return 1;
 }
 
+/* WorldUtils.Find(origin, Searches.Down(50) + Conditions.IsSolid).
+ * Searches.cs 56-64, Conditions.cs 45-53. */
+static int find_solid_down(const tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out_y)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t i;
+
+    for (i = 0; i < 50 && y + i < sim->world.max_tiles_y; i++) {
+        int32_t ty = y + i, t;
+
+        if (!tr_worldgen_in_world(x, ty, 10, sim->world.max_tiles_x, sim->world.max_tiles_y)
+            || !tile_in(w, x, ty))
+            continue;
+        if ((w->state[tr_tile_id(w, x, ty)].bits & TR_STATE_ACTIVE) == 0)
+            continue;
+        t = (int32_t)w->tile_type[tr_tile_id(w, x, ty)];
+        if (t >= 0 && t < 699 && sim->world.tile_solid[t]) {
+            *out_y = ty;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* DD2Event.RaiseGoblins. DD2Event.cs 578-604. */
+int tr_dd2_raise_goblins(tr_tick_sim_t *sim, float sx, float sy)
+{
+    tr_ck_value_t *l = world_list(sim, DEAD_GOBLINS);
+    tr_tick_vec2_t near[4096];
+    int32_t i, n = 0, keep = 0, num = 0;
+
+    if (!l)
+        return TR_TICK_OK;
+    /* The near spots go to a list, then each is removed by value: every
+     * element within range leaves _deadGoblinSpots, the rest keep order. */
+    for (i = 0; i < l->n; i++) {
+        float dx = l->u.seq.items[i].u.vec2.x - sx, dy = l->u.seq.items[i].u.vec2.y - sy;
+
+        if (dx * dx + dy * dy <= 722500.0f) {
+            if (n < 4096) {
+                near[n].x = l->u.seq.items[i].u.vec2.x;
+                near[n].y = l->u.seq.items[i].u.vec2.y;
+                n++;
+            }
+        } else {
+            l->u.seq.items[keep++] = l->u.seq.items[i];
+        }
+    }
+    l->n = keep;
+    sim->world.dd2_event_dead_goblin_spots = keep;
+    for (i = 0; i < n; i++) {
+        int32_t ox = to_tile(near[i].x), oy = to_tile(near[i].y), ry = 0;
+
+        ox += tr_rng_next_range(&sim->main_rand, -15, 16, 593u);
+        if (find_solid_down(sim, ox, oy, &ry)) {
+            int32_t slot = 200;
+            int rc = tr_npc_new(sim, ox * 16 + 8, ry * 16,
+                                sim->world.dd2_event_ongoing_difficulty == 3 ? 567 : 566, 0,
+                                0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (++num >= 8)
+                break;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* Collision.ExpandVertically. Collision.cs 2946-2984. */
 static void expand_vertically(const tr_tick_sim_t *sim, int32_t start_x,
                               int32_t start_y, int32_t *top_y, int32_t *bottom_y,

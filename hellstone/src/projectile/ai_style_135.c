@@ -1,8 +1,8 @@
 /* Exact port of Projectile.VanillaAI aiStyle 135 (AI_135_OgreStomp).
  * Oracle: Projectile.cs 28638-28640 dispatch, body 49428-49526.
  *
- * Supported type: 922 (Queen Slime stomp, critters lane). The Ogre stomp
- * (type 683) gore arm is not ported; other types fail closed.
+ * Supported types: 922 (Queen Slime stomp, critters lane) and 683 (Etherian
+ * Ogre stomp); other types fail closed.
  */
 
 #include "terraria/projectile/projectile_ai.h"
@@ -20,7 +20,7 @@
 
 int tr_projectile_style135_supported_type(int32_t type)
 {
-    return type == 922;
+    return type == 922 || type == 683;
 }
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
@@ -155,7 +155,26 @@ int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
-            if (num4 >= 2) {
+            if (num4 >= 2 && proj->type != 922) {
+                /* Projectile.cs 49490-49497. */
+                for (k = 0; k < num5 - 1; k++) {
+                    int32_t ds = 6000;
+                    float vx, vy;
+                    rc = tr_world_make_tile_dust_slot(sim, i, j, t, w->state[id].frame_x,
+                                                      w->state[id].frame_y,
+                                                      (int32_t)w->liquid[id].amount, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    vy -= 1.0f + (float)num4;
+                    vy *= rnd_f(sim, 49494u);
+                    vy *= 0.75f;
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else if (num4 >= 2) {
                 /* Type 922. Projectile.cs 49475-49488: one color per tile. */
                 uint8_t cr, cg, cb;
                 tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
@@ -181,6 +200,28 @@ int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (num5 <= 0 || tr_rng_next_max(&sim->main_rand, 3, 49501u) == 0)
                 continue;
             num7 = (float)abs(num2 - i) / (num / 2.0f);
+            if (proj->type != 922) {
+                /* Projectile.cs 49519-49524. Gore.NewGoreDirect writes the
+                 * 600 dummy when the pool is full. */
+                int32_t gs = 600;
+                int32_t gt = 61 + tr_rng_next_max(&sim->main_rand, 3, 49520u);
+                float gvx, gvy;
+                rc = tr_npc_gore_new_slot(sim, proj->position.x, proj->position.y, 0.0f, 0.0f,
+                                          gt, 1.0f - (float)num4 * 0.15f + num7 * 0.5f, &gs);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_gore_get_vec2(sim, gs, "velocity", &gvx, &gvy);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                gvy -= 0.1f + (float)num4 * 0.5f + num7 * (float)num4 * 1.0f;
+                gvy *= rnd_f(sim, 49522u);
+                rc = tr_npc_gore_set_vec2(sim, gs, "velocity", gvx, gvy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_gore_set_vec2(sim, gs, "position", (float)(i * 16 + 20),
+                                              (float)(j * 16 + 20));
+                if (rc != TR_TICK_OK)
+                    return rc;
+                continue;
+            }
             /* Type 922. Projectile.cs 49504-49517: one color per tile. */
             tr_npc_queen_slime_dust_color(sim, &cr2, &cg2, &cb2);
             for (k = 0; k < 3; k++) {

@@ -2961,6 +2961,29 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             px -= nx * 8.0f;
             py -= ny * 8.0f;
         }
+    } else if (proj->type == 682) {
+        /* Lightning bug zap. Projectile.cs 53200-53209. */
+        int32_t k;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        for (k = 0; k < 22; k++) {
+            int32_t ds = 6000;
+            float px, py;
+
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 272, 0.0f, 0.0f, 0, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.6f, 1.6f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 675) {
         /* Dark Mage bolt. Projectile.cs 52427-52438. */
         static const int32_t k_dt[8] = { 27, 242, 73, 72, 71, 255, 255, 255 };
@@ -2986,6 +3009,97 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
             if (rc != TR_TICK_OK)
                 return rc;
+        }
+    } else if (proj->type == 671) {
+        /* Drakin shot. Projectile.cs 52398-52409. */
+        int32_t k;
+
+        for (k = 0; k < 30; k++) {
+            int32_t dt = tr_rng_next_max(&sim->main_rand, 3, 52400u) == 2 ? 62 : 27;
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.25f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                           52403u));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 676) {
+        /* Ogre spit. Projectile.cs 52439-52477. */
+        static const int32_t k_gt[4] = { 1024, 1025, 1026, 1026 };
+        static const int32_t k_gn[4] = { 10, 10, 10, 20 };
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        int32_t k, g;
+
+        for (k = 0; k < 120; k++) {
+            int32_t dt = tr_rng_next_max(&sim->main_rand, 2, 52441u) == 0 ? 4 : 256;
+            int32_t ds = 6000;
+            float vx = 0.0f, vy = 0.0f;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, dt, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         0.8f + (float)tr_rng_next_double(&sim->main_rand,
+                                                                          52443u) * 0.6f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 4.5f, 4.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK && vy > 0.0f)
+                rc = tr_npc_dust_scale_velocity(sim, ds, -0.5f, -0.5f);
+            if (rc == TR_TICK_OK && tr_npc_dust_get_type(sim, ds) == 4)
+                rc = tr_npc_dust_set_color(sim, ds, "color", 80, 170, 40, 120);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (g = 0; g < 4; g++) {
+            /* MathHelper.Lerp(-s, s, NextFloat()), -NextFloat() * vy. */
+            float span = g == 3 ? 0.5f : 5.0f;
+            float up = g == 3 ? 2.0f : 5.0f;
+
+            for (k = 0; k < k_gn[g]; k++) {
+                int32_t gs = 600;
+                float a = (float)tr_rng_next_double(&sim->main_rand, 52459u);
+                float b = (float)tr_rng_next_double(&sim->main_rand, 52459u);
+
+                rc = tr_npc_gore_new_slot(sim, cx, cy, -span + (span - -span) * a,
+                                          (0.0f - b) * up, k_gt[g], 1.0f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (sim->world.net_mode != 2) {
+            int32_t mp = sim->world.my_player;
+
+            if (mp >= 0 && mp < TR_TICK_SIM_PLAYER_CAP) {
+                tr_tick_player_t *pl = &sim->players[mp];
+                float dx = pl->position.x + (float)(pl->width / 2) - cx;
+                float dy = pl->position.y + (float)(pl->height / 2) - cy;
+
+                if (!pl->dead && pl->active && (float)sqrt((double)(dx * dx + dy * dy)) < 300.0f
+                    && !pl->creative_god_mode) {
+                    rc = tr_player_add_buff(sim, pl, 197, 900, 0);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
         }
     } else if (proj->type == 681) {
         /* Etherian goblin bomb. Projectile.cs 51624-51679. Sound skipped. */
@@ -4025,8 +4139,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24 && proj->type != 594
-               && proj->type != 374 && proj->type != 376
-               && proj->type != 662 && proj->type != 675 && proj->type != 681 && proj->type != 685
+               && proj->type != 374 && proj->type != 376 && proj->type != 682
+               && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
@@ -4088,7 +4202,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
                    && proj->type != 240 && proj->type != 681 && proj->type != 662
-                   && proj->type != 685 && proj->type != 675 && proj->type != 672
+                   && proj->type != 685 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 672
                    && proj->type != 673 && proj->type != 674 && proj->type != 713
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
                    && proj->type != 275 && proj->type != 276
@@ -4246,8 +4360,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 38 && proj->type != 594
-                   && proj->type != 374 && proj->type != 376
-                   && proj->type != 662 && proj->type != 675 && proj->type != 681 && proj->type != 685
+                   && proj->type != 374 && proj->type != 376 && proj->type != 682
+                   && proj->type != 662 && proj->type != 671 && proj->type != 675 && proj->type != 676 && proj->type != 681 && proj->type != 685
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
                    /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
                    && proj->type != 98
