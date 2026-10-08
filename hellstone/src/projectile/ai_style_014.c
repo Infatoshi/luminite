@@ -9,9 +9,12 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
+
 #include "terraria/projectile/projectile.h"
 
-static const int32_t k_style14_types[] = { 24, 50 };
+static const int32_t k_style14_types[] = { 24, 50, 538 };
 
 int tr_projectile_style14_supported_type(int32_t type)
 {
@@ -38,6 +41,70 @@ int tr_projectile_ai_style_014(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 18552-18686: type 261/277/378/483/538. Types 24 and 50
      * fall through to the default gravity/friction arm. */
+
+    if (proj->type == 538) {
+        /* Twinkle sparkle. Projectile.cs 18667-18686, 18705-18730 (critters lane). */
+        int rc;
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] > 60.0f || proj->velocity.y >= 0.0f) {
+            proj->alpha += 6;
+            proj->velocity.x *= 0.5f;
+            proj->velocity.y *= 0.5f;
+        } else if (proj->ai[0] > 5.0f) {
+            proj->velocity.y += 0.1f;
+            proj->velocity.x *= 1.025f;
+            proj->alpha -= 23;
+            proj->scale = 0.8f * (255.0f - (float)proj->alpha) / 255.0f;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
+        if (proj->alpha >= 255 && proj->ai[0] > 5.0f)
+            return tr_projectile_kill(sim, proj);
+        if (proj->local_ai[1] == 0.0f)
+            proj->local_ai[1] = 1.0f;
+        if (proj->velocity.y < 0.0f && proj->ai[0] < 60.0f) {
+            float cx = proj->position.x + (float)(proj->width / 2);
+            float cy = proj->position.y + (float)(proj->height / 2);
+            if (tr_rng_next_max(&sim->main_rand, 4, 18715u) == 0) {
+                int32_t ds = 6000;
+                float vx, vy;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 180, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                (float)tr_rng_next_max(&sim->main_rand, 50, 18719u) * 0.01f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy - 2.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 6, 18723u) == 0) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 176, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", cx, cy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_plus(sim, ds,
+                                                0.3f + (float)tr_rng_next_max(&sim->main_rand, 50, 18727u) * 0.01f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
 
     /* Projectile.cs 18687-18703. Default ground-projectile gravity. */
     proj->ai[0] += 1.0f;
@@ -85,7 +152,7 @@ int tr_projectile_ai_style_014_on_tile_collide(tr_tick_sim_t *sim,
             proj->velocity.x = last.x * -0.2f;
         if (proj->velocity.y != last.y && (double)last.y > 1.5)
             proj->velocity.y = last.y * -0.2f;
-    } else if (proj->type == 24) {
+    } else if (proj->type == 24 || proj->type == 538) {
         /* Default bounce at Projectile.cs 15082-15088 (not 50/185/277/480/450). */
         if (proj->velocity.x != last.x)
             proj->velocity.x = last.x * -0.5f;

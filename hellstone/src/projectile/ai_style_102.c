@@ -424,6 +424,15 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                            sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
                     if (rc != TR_TICK_OK)
                         return rc;
+                    if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                        /* Parent projectile source: ApplyStatsFromSource
+                         * (Projectile.TML.cs 119-150) and FindBannerToAssociateTo
+                         * (Projectile.cs 9381-9388). */
+                        tr_tick_projectile_t *child = &sim->projectiles[slot];
+                        child->crit += proj->crit;
+                        child->armor_penetration += proj->armor_penetration;
+                        child->banner_id_to_respond_to = proj->banner_id_to_respond_to;
+                    }
                 }
                 proj->ai[0] = 0.0f;
             }

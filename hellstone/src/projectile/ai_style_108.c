@@ -279,6 +279,14 @@ static int phase_spawn(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                    1.0f, sim->world.my_player, proj->ai[1], ai2, 0.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* Parent projectile source. Projectile.TML.cs 119-150,
+                 * Projectile.cs 9381-9388. */
+                tr_tick_projectile_t *child = &sim->projectiles[slot];
+                child->crit += proj->crit;
+                child->armor_penetration += proj->armor_penetration;
+                child->banner_id_to_respond_to = proj->banner_id_to_respond_to;
+            }
         }
     } else if (proj->type == 579) {
         if (proj->ai[0] == 90.0f && sim->world.net_mode != 1) {

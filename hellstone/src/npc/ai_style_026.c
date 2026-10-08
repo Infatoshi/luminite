@@ -653,8 +653,49 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (num9 < 200.0f && !flag3)
         npc->ai[3] = 0.0f;
 
-    if (type == 410)
-        return fail_line(sim, 46997);
+    if (type == 410) {
+        /* Twinkle bursts under a player. NPC.cs 46997-47017 (critters lane). */
+        int flag5;
+        npc->ai[1] += 1.0f;
+        flag5 = npc->ai[1] >= 240.0f;
+        if (!flag5 && npc->velocity.y == 0.0f) {
+            int32_t j, np = sim->player_count < 255 ? sim->player_count : 255;
+            float cx = npc->position.x + (float)(npc->width / 2);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            for (j = 0; j < np; j++) {
+                const tr_tick_player_t *p = &sim->players[j];
+                float px = p->position.x + (float)(p->width / 2);
+                float py = p->position.y + (float)(p->height / 2);
+                float dx = px - cx, dy = py - cy;
+                if (p->active && !p->dead && (float)sqrt((double)(dx * dx + dy * dy)) < 800.0f
+                    && py < cy && fabsf(px - cx) < 20.0f) {
+                    flag5 = 1;
+                    break;
+                }
+            }
+        }
+        if (flag5 && sim->world.net_mode != 1) {
+            int k;
+            for (k = 0; k < 3; k++) {
+                float vx = ((float)tr_rng_next_double(&sim->main_rand, 47009u) - 0.5f) * 2.0f;
+                float vy = -4.0f - 10.0f * (float)tr_rng_next_double(&sim->main_rand, 47009u);
+                int32_t slot = -1;
+                rc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                       npc->position.y + (float)(npc->height / 2), vx, vy, 538, 50,
+                                       0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            /* HitEffect(9999): hitDirection 9999, dmg 10. NPC.cs 66043. */
+            rc = tr_npc_combat_hit_effect_dmg(sim, npc, 9999, 10.0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->active = 0;
+            return TR_TICK_OK;
+        }
+    }
     if (type == 423) {
         rc = ai_423(sim, npc, num9, &flag);
         if (rc != TR_TICK_OK)
