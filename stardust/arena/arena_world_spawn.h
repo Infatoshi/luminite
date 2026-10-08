@@ -112,7 +112,7 @@ TG_HD static inline int32_t tg_mul_f64(int32_t a, double d)
     return tr_f64_to_i32((double)a * d);
 }
 
-TG_HD static int tg_count_npcs(const tg_sim_t *sim, int32_t type)
+TG_HD static TG_FN int tg_count_npcs(const tg_sim_t *sim, int32_t type)
 {
     int32_t i;
     int32_t c = 0;
@@ -130,7 +130,7 @@ TG_HD static inline int tg_party_is_up(const tg_sim_t *sim)
 
 /* Player.RollLuck Player.cs:15501. luck == 0 is Next(range); the caller
  * fails closed on a negative result like the C port. */
-TG_HD static int tg_roll_luck(tg_sim_t *sim, const tg_player_t *p, int32_t range, uint32_t site)
+TG_HD static TG_FN int tg_roll_luck(tg_sim_t *sim, const tg_player_t *p, int32_t range, uint32_t site)
 {
     if (p->luck != 0.0f)
         return -1;
@@ -142,7 +142,7 @@ TG_HD static int tg_roll_luck(tg_sim_t *sim, const tg_player_t *p, int32_t range
 /* ---- NPC.NewNPC / SetDefaults (src/npc/npc_new.c) ---- */
 
 /* apply_set_defaults: memset, generated row, field initializers. */
-TG_HD static int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t *flags)
+TG_HD static TG_FN int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t *flags)
 {
     memset(npc, 0, sizeof(*npc));
     *flags = 0;
@@ -175,7 +175,7 @@ TG_HD static int tg_apply_set_defaults(tg_sim_t *sim, tg_npc_t *npc, int32_t typ
  * multiplier 1, GameModeData.cs 9-37); expert and getGoodWorld fail
  * closed. Net-id variants -65..-11 (but -14, -15) rescale the base row by
  * `scale` (SetDefaultsFromNetId, NPC.cs 1903-2584). */
-TG_HD static int tg_apply_live_scale(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_apply_live_scale(tg_sim_t *sim, tg_npc_t *npc)
 {
     int t = npc->type;
     int flags_t = (t >= 0 && t < 688) ? TG_T(tg_npcdump_flags)[t] : 0;
@@ -218,7 +218,7 @@ TG_HD static int tg_apply_live_scale(tg_sim_t *sim, tg_npc_t *npc)
 
 /* tr_npc_new (NPC.NewNPC NPC.cs 65240). Slots past TG_NPC_CAP fail with
  * TG_ERR_CAP: the real GetAvailableNPCSlot would return the first one. */
-TG_HD static int tg_npc_new(tg_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
+TG_HD static TG_FN int tg_npc_new(tg_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t start,
                             float ai0, float ai1, float ai2, float ai3, int32_t target,
                             int32_t *out_slot)
 {
@@ -283,7 +283,7 @@ TG_HD static int tg_npc_new(tg_sim_t *sim, int32_t x, int32_t y, int32_t type, i
 }
 
 /* tr_npc_set_defaults_keep_place (net-id variants). */
-TG_HD static int tg_npc_set_defaults_keep_place(tg_sim_t *sim, tg_npc_t *npc, int32_t type)
+TG_HD static TG_FN int tg_npc_set_defaults_keep_place(tg_sim_t *sim, tg_npc_t *npc, int32_t type)
 {
     float px = npc->position.x;
     float py = npc->position.y;
@@ -320,14 +320,14 @@ TG_HD static int tg_npc_set_defaults_keep_place(tg_sim_t *sim, tg_npc_t *npc, in
     return TG_OK;
 }
 
-TG_HD static int tg_spawn_new(tg_sim_t *sim, int32_t tile_x, int32_t tile_y, int32_t type,
+TG_HD static TG_FN int tg_spawn_new(tg_sim_t *sim, int32_t tile_x, int32_t tile_y, int32_t type,
                               int32_t start, int32_t *out_slot)
 {
     return tg_npc_new(sim, tile_x * 16 + 8, tile_y * 16, type, start, 0.0f, 0.0f, 0.0f, 0.0f,
                       255, out_slot);
 }
 
-TG_HD static int tg_apply_variant(tg_sim_t *sim, int32_t slot, int32_t net_id)
+TG_HD static TG_FN int tg_apply_variant(tg_sim_t *sim, int32_t slot, int32_t net_id)
 {
     if (slot < 0 || slot >= 200 || slot >= sim->npc_count)
         return TG_OK;
@@ -338,7 +338,7 @@ TG_HD static int tg_apply_variant(tg_sim_t *sim, int32_t slot, int32_t net_id)
 
 /* ---- spawn_npc.c helpers ---- */
 
-TG_HD static int tg_valid_ground_tile(const tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_valid_ground_tile(const tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
 {
     int32_t type;
     /* NPC.IsValidSpawningGroundTile NPC.cs:64635. */
@@ -352,7 +352,7 @@ TG_HD static int tg_valid_ground_tile(const tg_sim_t *sim, const tr_world_t *w, 
     return 1;
 }
 
-TG_HD static int32_t tg_proper_ground_type(const tg_sim_t *sim, const tr_world_t *w,
+TG_HD static TG_FN int32_t tg_proper_ground_type(const tg_sim_t *sim, const tr_world_t *w,
                                            int32_t spawn_tile_type, int32_t x, int32_t y)
 {
     int32_t i;
@@ -371,7 +371,7 @@ TG_HD static inline int tg_rect_intersects(int32_t ax, int32_t ay, int32_t aw, i
     return bx < ax + aw && ax < bx + bw && by < ay + ah && ay < by + bh;
 }
 
-TG_HD static int tg_lucky_slime(tg_sim_t *sim, tg_player_t *p, int32_t slot)
+TG_HD static TG_FN int tg_lucky_slime(tg_sim_t *sim, tg_player_t *p, int32_t slot)
 {
     int rl;
     /* NPC.cs:64490. type==1 after NewNPC/SetDefaults. */
@@ -394,7 +394,7 @@ TG_HD static int tg_lucky_slime(tg_sim_t *sim, tg_player_t *p, int32_t slot)
     return TG_OK;
 }
 
-TG_HD static int tg_find_cattail_top(tg_sim_t *sim, const tr_world_t *w, int32_t land_x,
+TG_HD static TG_FN int tg_find_cattail_top(tg_sim_t *sim, const tr_world_t *w, int32_t land_x,
                                      int32_t land_y, int32_t *cattail_x, int32_t *cattail_y)
 {
     int32_t i;
@@ -418,7 +418,7 @@ TG_HD static int tg_find_cattail_top(tg_sim_t *sim, const tr_world_t *w, int32_t
     return (*cattail_x != land_x || *cattail_y != land_y);
 }
 
-TG_HD static int32_t tg_roll_dragonfly(tg_sim_t *sim, int32_t tile_type)
+TG_HD static TG_FN int32_t tg_roll_dragonfly(tg_sim_t *sim, int32_t tile_type)
 {
     /* NPC.RollDragonflyType NPC.cs:61309. */
     int32_t i = tr_rng_next_max(&sim->main_rand, 3, 61312u);
@@ -431,7 +431,7 @@ TG_HD static int32_t tg_roll_dragonfly(tg_sim_t *sim, int32_t tile_type)
     return i == 0 ? 596 : (i == 1 ? 597 : 599);
 }
 
-TG_HD static int tg_sandstone_check(tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_sandstone_check(tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
 {
     int32_t num = 0;
     int32_t i;
@@ -463,7 +463,7 @@ TG_HD static int tg_sandstone_check(tg_sim_t *sim, const tr_world_t *w, int32_t 
 }
 
 /* spawn_npc.c spawn_day_surface (NPC.cs:63862 day surface table). */
-TG_HD static int tg_spawn_day_surface(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
+TG_HD static TG_FN int tg_spawn_day_surface(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
                                       int32_t num3, int32_t num49, int32_t num50, int flag7,
                                       int flag15, int flag19, int flag20, int too_windy,
                                       int happy_windy, int32_t *new_npc)
@@ -743,7 +743,7 @@ TG_HD static int tg_spawn_day_surface(tg_sim_t *sim, tg_player_t *p, int32_t num
 }
 
 /* spawn_npc.c wg_solid_tile: WorldGen.SolidTile. */
-TG_HD static int tg_sp_wg_solid_tile(const tg_sim_t *sim, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_sp_wg_solid_tile(const tg_sim_t *sim, int32_t x, int32_t y)
 {
     const tr_world_t *w = tg_sp_tiles(sim);
     int32_t type;
@@ -758,7 +758,7 @@ TG_HD static int tg_sp_wg_solid_tile(const tg_sim_t *sim, int32_t x, int32_t y)
 }
 
 /* spawn_npc.c water_surface_above (NPC.cs 62529-62538). */
-TG_HD static int32_t tg_sp_water_surface_above(const tg_sim_t *sim, int32_t num, int32_t num2)
+TG_HD static TG_FN int32_t tg_sp_water_surface_above(const tg_sim_t *sim, int32_t num, int32_t num2)
 {
     const tr_world_t *w = tg_sp_tiles(sim);
     int32_t n;
@@ -776,7 +776,7 @@ TG_HD static int32_t tg_sp_water_surface_above(const tg_sim_t *sim, int32_t num,
  * after the spawn) and the bound town NPCs. The ocean, the beach Angler,
  * jungle-water frogs and ducks and every bound-NPC roll fail closed.
  * *matched is 1 when a branch condition held. */
-TG_HD static int tg_water_chain(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
+TG_HD static TG_FN int tg_water_chain(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
                                 int32_t num3, int32_t num49, int flag7, int flag15, int flag20,
                                 int too_windy, int *matched)
 {
@@ -866,7 +866,7 @@ TG_HD static int tg_water_chain(tg_sim_t *sim, tg_player_t *p, int32_t num, int3
 
 /* spawn_npc.c select_and_spawn: ChooseSpawn and the table order of NPC.cs
  * 62194-64333 up to the day-surface table; other tables fail closed. */
-TG_HD static int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
+TG_HD static TG_FN int tg_select_and_spawn(tg_sim_t *sim, tg_player_t *p, int32_t num, int32_t num2,
                                      int32_t num3, int32_t num49, int32_t num50, int32_t num8,
                                      int32_t num9, int flag3, int flag6, int flag7, int flag11,
                                      int flag13, int flag15, int too_windy, int flag17, int flag20,
@@ -1029,7 +1029,7 @@ done:
 }
 
 /* spawn_npc.c spawn_one_player. */
-TG_HD static int tg_spawn_one_player(tg_sim_t *sim, int32_t k, int32_t num4)
+TG_HD static TG_FN int tg_spawn_one_player(tg_sim_t *sim, int32_t k, int32_t num4)
 {
     tg_player_t *p = &sim->players[k];
     int32_t spawn_rate;
@@ -1529,7 +1529,7 @@ TG_HD static int tg_spawn_one_player(tg_sim_t *sim, int32_t k, int32_t num4)
 }
 
 /* tr_tick_phase_spawn_npc (NPC.SpawnNPC NPC.cs:61360). */
-TG_HD static int tg_world_phase_spawn(tg_sim_t *sim)
+TG_HD static TG_FN int tg_world_phase_spawn(tg_sim_t *sim)
 {
     int32_t i;
     int32_t num4 = 0;

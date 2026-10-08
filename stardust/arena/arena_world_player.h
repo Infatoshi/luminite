@@ -195,7 +195,7 @@ static inline void tg_scene_sat_build(const tg_sim_t *sim, int32_t *sat)
     }
 }
 
-TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biome_scene_t *sc)
+TG_HD static TG_FN int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biome_scene_t *sc)
 {
     const tr_world_t *w = &sim->tiles.world;
     float center_x = p->position.x + (float)(p->width / 2);
@@ -318,7 +318,7 @@ TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biom
 /* biomes.c tr_scene_metrics_lighting_step: LightingEngine's ExportMetrics
  * state (LightingEngine.cs:79-87), called by the client frame's lighting
  * counter (arena_client.h). */
-TG_HD static int tg_scene_lighting_step(tg_sim_t *sim)
+TG_HD static TG_FN int tg_scene_lighting_step(tg_sim_t *sim)
 {
     tg_biome_scene_t sc;
     int rc;
@@ -338,7 +338,7 @@ TG_HD static int tg_scene_lighting_step(tg_sim_t *sim)
     return TG_OK;
 }
 
-TG_HD static float tg_get_lerp_value(float from, float to, float t, int clamped)
+TG_HD static TG_FN float tg_get_lerp_value(float from, float to, float t, int clamped)
 {
     /* Utils.GetLerpValue Utils.cs:198. */
     if (clamped) {
@@ -355,7 +355,7 @@ TG_HD static float tg_get_lerp_value(float from, float to, float t, int clamped)
 
 /* tr_player_update_biomes_ex, persist_scene 0 (Player.UpdateBiomes
  * Player.cs:13973). */
-TG_HD static int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
 {
     tg_biome_scene_t sc;
     float center_x = p->position.x + (float)(p->width / 2);
@@ -542,7 +542,7 @@ TG_HD static int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
  * and _timeWeCanOpenDoorsUsingVelocityAlone 0, and both stay so until a
  * door opens, which fails closed here (a closed door, tile 10, or a tall
  * gate, 388, in the swept hitbox). */
-TG_HD static int tg_door_helper_update(tg_sim_t *sim, const tg_player_t *p)
+TG_HD static TG_FN int tg_door_helper_update(tg_sim_t *sim, const tg_player_t *p)
 {
     const tr_world_t *w = &sim->tiles.world;
     int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
@@ -586,7 +586,7 @@ TG_HD static int tg_door_helper_update(tg_sim_t *sim, const tg_player_t *p)
 }
 
 /* player_update.c player_update for the local player (slot 0). */
-TG_HD static int tg_player_update(tg_sim_t *sim, int32_t i)
+TG_HD static TG_FN int tg_player_update(tg_sim_t *sim, int32_t i)
 {
     tg_player_t *p = &sim->players[i];
     float num4;
@@ -770,7 +770,7 @@ TG_HD static int tg_player_update(tg_sim_t *sim, int32_t i)
 }
 
 /* tr_tick_phase_run(sim, "player"): Player.Update for each active player. */
-TG_HD static int tg_world_phase_player(tg_sim_t *sim)
+TG_HD static TG_FN int tg_world_phase_player(tg_sim_t *sim)
 {
     int32_t i;
     int rc;
@@ -788,7 +788,7 @@ TG_HD static int tg_world_phase_player(tg_sim_t *sim)
  * shaderObstruction / stormShaderObstruction, lastChest, extraAccessory
  * and the potion/restoration/mushroom delay copies are not read on the
  * arena path. RevengeManager._gameTime lives in the checkpoint only. */
-TG_HD static int tg_world_phase_after_player(tg_sim_t *sim)
+TG_HD static TG_FN int tg_world_phase_after_player(tg_sim_t *sim)
 {
     int32_t s = sim->world.my_player;
     if (s >= 0 && s < sim->player_count) {

@@ -27,7 +27,7 @@
 /* Dust.NewDust's screen cull, Dust.cs 161-165 (combat.c dust_on_screen):
  * a 10x10 box at the position against the screen grown by
  * 400 * (1 - dCount). */
-TG_HD static int tg_dust_on_screen(const tg_sim_t *sim, float px, float py)
+TG_HD static TG_FN int tg_dust_on_screen(const tg_sim_t *sim, float px, float py)
 {
     int32_t num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
     int32_t rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
@@ -48,8 +48,8 @@ TG_HD static inline int tg_dust_is_water(int32_t type)
 
 /* Dust collision tests (dust_update.c solid_coll, wet_coll), defined after
  * the lifted tile collision (arena_player_full.h). */
-TG_HD static int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
-TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
+TG_HD static TG_FN int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
+TG_HD static TG_FN int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h);
 
 /* The dust types the slim ports (see the header comment). */
 TG_HD static inline int tg_dust_type_ported(int32_t type)
@@ -63,7 +63,7 @@ enum { TG_DUST_DUMMY = 6000 };
 /* Dust.NewDust Dust.cs 144-273 (combat.c dust_new + dust_fill_slot). The
  * returned slot is TG_DUST_DUMMY when the dust was culled; color and alpha
  * are presentation. */
-TG_HD static int tg_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+TG_HD static TG_FN int tg_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
                              int32_t type, float speed_x, float speed_y, int32_t alpha,
                              float scale, int32_t *out_slot)
 {
@@ -141,7 +141,7 @@ TG_HD static inline tg_dust_t *tg_dust_at(tg_sim_t *sim, int32_t slot)
 /* Dust.UpdateDust Dust.cs 406-2016 for the ported types: the main and
  * second chains fall through to their default arms (gravity, drag, the
  * 0.01 fade, the noGravity damping), then the off-screen and fade kills. */
-TG_HD static int tg_dust_update(tg_sim_t *sim)
+TG_HD static TG_FN int tg_dust_update(tg_sim_t *sim)
 {
     int32_t i;
     int32_t hi = 0;

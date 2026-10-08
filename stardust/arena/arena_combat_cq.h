@@ -64,7 +64,7 @@ TG_HD static inline int tg_cq_tbl_solid_top(const tg_sim_t *sim, int32_t type, i
 }
 
 /* active, not actuated, solid, not solidTop. */
-TG_HD static int tg_cq_blocks_core(const tg_sim_t *sim, size_t id, int *threw)
+TG_HD static TG_FN int tg_cq_blocks_core(const tg_sim_t *sim, size_t id, int *threw)
 {
     const tr_world_t *w = &sim->tiles.world;
     uint32_t bits = tg_rd_state(w, id).bits;
@@ -84,7 +84,7 @@ TG_HD static int tg_cq_blocks_core(const tg_sim_t *sim, size_t id, int *threw)
     return 1;
 }
 
-TG_HD static int tg_cq_blocks_flat(const tg_sim_t *sim, size_t id, int *threw)
+TG_HD static TG_FN int tg_cq_blocks_flat(const tg_sim_t *sim, size_t id, int *threw)
 {
     uint32_t bits;
     int core;
@@ -110,7 +110,7 @@ TG_HD static inline int32_t tg_cq_clamp_canhit(int32_t v, int32_t max_tiles)
 }
 
 /* tr_collision_can_hit, collision_query.c 196. */
-TG_HD static int tg_collision_can_hit(const tg_sim_t *sim, float x1, float y1, int32_t w1,
+TG_HD static TG_FN int tg_collision_can_hit(const tg_sim_t *sim, float x1, float y1, int32_t w1,
                                       int32_t h1, float x2, float y2, int32_t w2, int32_t h2)
 {
     int32_t p1x = tr_f32_to_i32(x1);
@@ -185,7 +185,7 @@ TG_HD static int tg_collision_can_hit(const tg_sim_t *sim, float x1, float y1, i
 }
 
 /* tr_collision_can_hit_line, collision_query.c 276. */
-TG_HD static int tg_collision_can_hit_line(const tg_sim_t *sim, float x1, float y1, int32_t w1,
+TG_HD static TG_FN int tg_collision_can_hit_line(const tg_sim_t *sim, float x1, float y1, int32_t w1,
                                            int32_t h1, float x2, float y2, int32_t w2,
                                            int32_t h2)
 {

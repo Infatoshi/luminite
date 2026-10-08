@@ -32,7 +32,7 @@ TG_HD static inline int tg_px_covers(float px, float py, int32_t w, int32_t h, i
 }
 
 /* One observation cell (column i, row j of the window), TG_PX_C floats. */
-TG_HD static void tg_obs_px_cell(const tg_sim_t *sim, const tr_light_vec3_t *colors, int32_t i,
+TG_HD static TG_FN void tg_obs_px_cell(const tg_sim_t *sim, const tr_light_vec3_t *colors, int32_t i,
                                  int32_t j, float *o)
 {
     const tg_player_t *p = &sim->players[0];
@@ -85,7 +85,7 @@ TG_HD static void tg_obs_px_cell(const tg_sim_t *sim, const tr_light_vec3_t *col
 
 /* The observation, one thread; colors and mask are TR_LIGHT_CAP_CELLS
  * scratch. Returns 0, or 1 for an unported tile light. */
-TG_HD static int tg_obs_px(const tg_sim_t *sim, tr_light_vec3_t *colors, uint8_t *mask, float *out)
+TG_HD static TG_FN int tg_obs_px(const tg_sim_t *sim, tr_light_vec3_t *colors, uint8_t *mask, float *out)
 {
     int32_t i, j;
     if (tg_light_compute(sim, colors, mask))

@@ -103,7 +103,7 @@ TG_HD static inline int tr_mount_is_cart(int32_t type)
 }
 
 /* tr_mount_try_apply_jump_height, mount.c 2239 (Player.cs:16543). */
-TG_HD static int tr_mount_try_apply_jump_height(tg_sim_t *sim, tg_player_t *p, int *applied)
+TG_HD static TG_FN int tr_mount_try_apply_jump_height(tg_sim_t *sim, tg_player_t *p, int *applied)
 {
     *applied = 0;
     if (!p->mount.active)
@@ -133,27 +133,27 @@ TG_HD static inline int32_t tr_mount_height_boost(const tg_player_t *p) { (void)
 /* Mount.CheckMountBuff (ResetEffects, only with a mount type set),
  * UpdateFrame, UpdateEffects and the run-speed block (only with a mount
  * active), QuickMount (the mount key, never pressed by the arena). */
-TG_HD static int tr_mount_check_buff(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_mount_check_buff(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 4010);
 }
-TG_HD static int tr_mount_update_frame(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_mount_update_frame(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 29886);
 }
-TG_HD static int tr_mount_update_effects(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_mount_update_effects(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 21420);
 }
-TG_HD static int tr_mount_run_speeds(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_mount_run_speeds(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 22209);
 }
-TG_HD static int tr_tick_player_quick_mount(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_quick_mount(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 20633);
@@ -162,7 +162,7 @@ TG_HD static int tr_tick_player_quick_mount(tg_sim_t *sim, int32_t slot)
 /* ExtraJumpLoader.JumpVisuals (extra_jumps.c tr_player_extra_jump_visuals):
  * only an active extra jump has visuals, and the arena loadout enables
  * none. */
-TG_HD static int tr_player_extra_jump_visuals(tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN int tr_player_extra_jump_visuals(tg_sim_t *sim, tg_player_t *p)
 {
     int i;
     for (i = 0; i < (int)(sizeof(p->extra_jumps) / sizeof(p->extra_jumps[0])); i++) {
@@ -176,7 +176,7 @@ TG_HD static int tr_player_extra_jump_visuals(tg_sim_t *sim, tg_player_t *p)
 /* Extra jumps (extra_jumps.c ProcessExtraJumps): no extra jump is ever
  * enabled on the arena loadout (refresh_or_consume_jumps fails closed when
  * one is). */
-TG_HD static int tr_player_process_extra_jumps(tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN int tr_player_process_extra_jumps(tg_sim_t *sim, tg_player_t *p)
 {
     (void)p;
     return TG_UNPORTED(sim, 17544);
@@ -188,7 +188,7 @@ typedef tg_ck_section_t tr_ck_section_t;
 /* ---- buffs (debuffs.c / buffs.c) ------------------------------------------ */
 
 /* Player.DelBuff Player.cs:3850 (debuffs.c tr_player_del_buff, verbatim). */
-TG_HD static void tr_player_del_buff(tg_player_t *p, int32_t b)
+TG_HD static TG_FN void tr_player_del_buff(tg_player_t *p, int32_t b)
 {
     int32_t i;
     int32_t num;
@@ -234,7 +234,7 @@ TG_HD static inline int tg_buff_debuff(int32_t t)
 /* Player.AddBuff Player.cs:3711 (debuffs.c tr_player_add_buff) for the
  * arena's buffs: no fed-state, expert-time (LongerExpertDebuff is false
  * for them), pet or melee arm applies. */
-TG_HD static int tr_player_add_buff(tg_sim_t *sim, tg_player_t *p, int32_t type,
+TG_HD static TG_FN int tr_player_add_buff(tg_sim_t *sim, tg_player_t *p, int32_t type,
                                     int32_t time_to_add, int quiet)
 {
     int32_t i;
@@ -294,7 +294,7 @@ TG_HD static int tr_player_add_buff(tg_sim_t *sim, tg_player_t *p, int32_t type,
  * phases add nothing) and its buffs are tg_buff_arena's: the slim runs
  * their timers and effects (UpdateBuffs, Player.cs:8117) and fails closed
  * on any other buff. */
-TG_HD static int tg_full_guard_buffs(tg_sim_t *sim, const tg_player_t *p)
+TG_HD static TG_FN int tg_full_guard_buffs(tg_sim_t *sim, const tg_player_t *p)
 {
     int32_t b;
     const int32_t cap = (int32_t)(sizeof(p->buff_type) / sizeof(p->buff_type[0]));
@@ -305,7 +305,7 @@ TG_HD static int tg_full_guard_buffs(tg_sim_t *sim, const tg_player_t *p)
     return TG_OK;
 }
 
-TG_HD static int tr_tick_player_update_dyes(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_update_dyes(tg_sim_t *sim, int32_t slot)
 {
     /* Presentation (dye shaders); the arena keeps no dye state. */
     (void)sim;
@@ -315,7 +315,7 @@ TG_HD static int tr_tick_player_update_dyes(tg_sim_t *sim, int32_t slot)
 
 /* Player.UpdateBuffs Player.cs:8117 (buffs.c tr_tick_player_update_buffs
  * and the debuffs.c arms) for the arena's buffs. */
-TG_HD static int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
 {
     tg_player_t *p = &sim->players[slot];
     int32_t j;
@@ -359,35 +359,35 @@ TG_HD static int tr_tick_player_update_buffs(tg_sim_t *sim, int32_t slot)
     return TG_OK;
 }
 
-TG_HD static int tr_tick_player_reset_visible_accessories(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_reset_visible_accessories(tg_sim_t *sim, int32_t slot)
 {
     (void)sim;
     (void)slot;
     return TG_OK; /* presentation */
 }
 
-TG_HD static int tr_tick_player_update_visible_accessories(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_update_visible_accessories(tg_sim_t *sim, int32_t slot)
 {
     (void)sim;
     (void)slot;
     return TG_OK; /* presentation */
 }
 
-TG_HD static int tr_tick_player_update_equips(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_update_equips(tg_sim_t *sim, int32_t slot)
 {
     (void)sim;
     (void)slot;
     return TG_OK; /* constant on the arena loadout, see above */
 }
 
-TG_HD static int tr_tick_player_update_armor_sets(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_update_armor_sets(tg_sim_t *sim, int32_t slot)
 {
     (void)sim;
     (void)slot;
     return TG_OK; /* no armor on the arena loadout */
 }
 
-TG_HD static int tr_tick_player_update_dead(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_update_dead(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 20524); /* the episode ends on death */
@@ -398,7 +398,7 @@ TG_HD static int tr_tick_player_update_dead(tg_sim_t *sim, int32_t slot)
  * GPU thread cannot share, so the one query the arena path runs,
  * DrownCollision, is ported here with the query passed down. The others
  * are only reached on paths the arena does not take. */
-TG_HD static void tr_collision_query_init(tr_collision_query_t *cq, const tr_world_t *world)
+TG_HD static TG_FN void tr_collision_query_init(tr_collision_query_t *cq, const tr_world_t *world)
 {
     /* collision_query.c 179, verbatim. */
     cq->world = world;
@@ -419,7 +419,7 @@ TG_HD static void tr_collision_query_init(tr_collision_query_t *cq, const tr_wor
 /* Collision.DrownCollision, collision_query.c 765 (s_cq = cq inlined into
  * the table reads; the arena caller, water.c init_drown_query, always
  * passes the live tileSolid tables). */
-TG_HD static int tr_collision_drown_collision(const tr_collision_query_t *cq, float x, float y,
+TG_HD static TG_FN int tr_collision_drown_collision(const tr_collision_query_t *cq, float x, float y,
                                               int32_t width, int32_t height, float grav_dir,
                                               int include_slopes, int *out)
 {
@@ -509,21 +509,21 @@ TG_HD static int tr_collision_drown_collision(const tr_collision_query_t *cq, fl
     return TR_CQ_OK;
 }
 
-TG_HD static int tr_collision_can_hit(const tr_collision_query_t *cq, float x1, float y1,
+TG_HD static TG_FN int tr_collision_can_hit(const tr_collision_query_t *cq, float x1, float y1,
                                       int32_t w1, int32_t h1, float x2, float y2, int32_t w2,
                                       int32_t h2)
 {
     (void)cq; (void)x1; (void)y1; (void)w1; (void)h1; (void)x2; (void)y2; (void)w2; (void)h2;
     return -1; /* not on the arena path; callers treat it as a throw */
 }
-TG_HD static int tr_collision_can_hit_line(const tr_collision_query_t *cq, float x1, float y1,
+TG_HD static TG_FN int tr_collision_can_hit_line(const tr_collision_query_t *cq, float x1, float y1,
                                            int32_t w1, int32_t h1, float x2, float y2,
                                            int32_t w2, int32_t h2)
 {
     (void)cq; (void)x1; (void)y1; (void)w1; (void)h1; (void)x2; (void)y2; (void)w2; (void)h2;
     return -1;
 }
-TG_HD static int tr_collision_empty_tile(const tr_collision_query_t *cq, int32_t i, int32_t j,
+TG_HD static TG_FN int tr_collision_empty_tile(const tr_collision_query_t *cq, int32_t i, int32_t j,
                                          int ignore_tiles, int *out)
 {
     (void)cq; (void)i; (void)j; (void)ignore_tiles; (void)out;
@@ -551,22 +551,22 @@ TG_HD static inline int tr_recipe_find_recipes(tg_sim_t *sim, tg_player_t *p)
 
 /* Quick heal / mana / buff and the drop-item key come from tape keys
  * (film_quick_keys) the arena never sets. */
-TG_HD static int tr_tick_player_quick_heal(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_quick_heal(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 20564);
 }
-TG_HD static int tr_tick_player_quick_mana(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_quick_mana(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 20565);
 }
-TG_HD static int tr_tick_player_quick_buff(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_quick_buff(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 20566);
 }
-TG_HD static int tr_tick_player_drop_item_check(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tr_tick_player_drop_item_check(tg_sim_t *sim, int32_t slot)
 {
     (void)slot;
     return TG_UNPORTED(sim, 20600);
@@ -602,7 +602,7 @@ typedef struct {
     int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles, holy_tiles;
 } tr_scene_env_t;
 
-TG_HD static int tr_scene_env_get(const tg_sim_t *sim, tr_scene_env_t *out)
+TG_HD static TG_FN int tr_scene_env_get(const tg_sim_t *sim, tr_scene_env_t *out)
 {
     memset(out, 0, sizeof(*out));
     if (!sim->tgs_scene_valid)
@@ -629,26 +629,26 @@ TG_HD static inline void tr_tick_mark_tile_dirty(void *ck, int32_t x, int32_t y)
     (void)x;
     (void)y;
 }
-TG_HD static int tr_tick_tile_frame_ex(tg_sim_t *sim, int32_t i, int32_t j, int reset)
+TG_HD static TG_FN int tr_tick_tile_frame_ex(tg_sim_t *sim, int32_t i, int32_t j, int reset)
 {
     (void)i;
     (void)j;
     (void)reset;
     return TG_UNPORTED(sim, 1);
 }
-TG_HD static int tr_tick_kill_tile(tg_sim_t *sim, int32_t i, int32_t j)
+TG_HD static TG_FN int tr_tick_kill_tile(tg_sim_t *sim, int32_t i, int32_t j)
 {
     (void)i;
     (void)j;
     return TG_UNPORTED(sim, 2);
 }
-TG_HD static int tr_wiring_hit_switch(tg_sim_t *sim, int32_t i, int32_t j)
+TG_HD static TG_FN int tr_wiring_hit_switch(tg_sim_t *sim, int32_t i, int32_t j)
 {
     (void)i;
     (void)j;
     return TG_UNPORTED(sim, 3);
 }
-TG_HD static int tr_mount_dismount(tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN int tr_mount_dismount(tg_sim_t *sim, tg_player_t *p)
 {
     (void)p;
     return TG_UNPORTED(sim, 6);
@@ -657,7 +657,7 @@ TG_HD static int tr_mount_dismount(tg_sim_t *sim, tg_player_t *p)
 /* combat.c dust and gore helpers on the slim pool (statelog 0091/0092
  * callers). A culled dust's writes land on the dummy (presentation); its
  * scale reads 0. Gore velocity is presentation (arena_combat.h tg_gore_new). */
-TG_HD static int tr_npc_dust_add_position(tg_sim_t *sim, int32_t slot, float ax, float ay)
+TG_HD static TG_FN int tr_npc_dust_add_position(tg_sim_t *sim, int32_t slot, float ax, float ay)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     if (d) {
@@ -666,29 +666,29 @@ TG_HD static int tr_npc_dust_add_position(tg_sim_t *sim, int32_t slot, float ax,
     }
     return TG_OK;
 }
-TG_HD static float tr_npc_dust_get_scale(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN float tr_npc_dust_get_scale(tg_sim_t *sim, int32_t slot)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     return d ? d->scale : 0.0f;
 }
-TG_HD static int tr_npc_gore_new_flask(tg_sim_t *sim, float x, float y, int32_t type, float dvx, float dvy)
+TG_HD static TG_FN int tr_npc_gore_new_flask(tg_sim_t *sim, float x, float y, int32_t type, float dvx, float dvy)
 {
     (void)dvx; (void)dvy;
     return tg_gore_new(sim, x, y, type);
 }
-TG_HD static int tr_npc_gore_new_muladd(tg_sim_t *sim, float x, float y, int32_t type, float mul, float dvx,
+TG_HD static TG_FN int tr_npc_gore_new_muladd(tg_sim_t *sim, float x, float y, int32_t type, float mul, float dvx,
                                         float dvy)
 {
     (void)mul; (void)dvx; (void)dvy;
     return tg_gore_new(sim, x, y, type);
 }
 /* chest.c: Main.chest lookups; the arena has no chests in reach. */
-TG_HD static int tr_player_chest_xy(tg_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
+TG_HD static TG_FN int tr_player_chest_xy(tg_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
 {
     (void)index; (void)x; (void)y;
     return TG_UNPORTED(sim, 990300u);
 }
-TG_HD static int tr_player_big_mimic_check(tg_sim_t *sim, int32_t x, int32_t y, int *summon)
+TG_HD static TG_FN int tr_player_big_mimic_check(tg_sim_t *sim, int32_t x, int32_t y, int *summon)
 {
     (void)x; (void)y; (void)summon;
     return TG_UNPORTED(sim, 990301u);
@@ -701,7 +701,7 @@ TG_HD static inline void tr_tick_dirty_xy(int32_t x, int32_t y) { (void)x; (void
 /* Tile interactions under the cursor (door.c callees): containers, beds
  * and the Lihzahrd altar set cursor icons on hover and open on use; the
  * arena fails closed when the cursor tile is one of them. */
-TG_HD static int tg_cursor_tile_is(const tg_sim_t *sim, int32_t x, int32_t y, int a, int b, int c)
+TG_HD static TG_FN int tg_cursor_tile_is(const tg_sim_t *sim, int32_t x, int32_t y, int a, int b, int c)
 {
     const tr_world_t *w = &sim->tiles.world;
     size_t id;
@@ -714,39 +714,39 @@ TG_HD static int tg_cursor_tile_is(const tg_sim_t *sim, int32_t x, int32_t y, in
     t = tg_rd_tile_type(w, id);
     return t == a || t == b || t == c;
 }
-TG_HD static int tr_player_chest_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
+TG_HD static TG_FN int tr_player_chest_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
 {
     (void)p;
     return tg_cursor_tile_is(sim, x, y, 21, 467, 21) ? TG_UNPORTED(sim, 27460) : TG_OK;
 }
-TG_HD static int tr_player_bed_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
+TG_HD static TG_FN int tr_player_bed_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
 {
     (void)p;
     return tg_cursor_tile_is(sim, x, y, 79, 79, 79) ? TG_UNPORTED(sim, 27480) : TG_OK;
 }
-TG_HD static int tr_player_altar_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
+TG_HD static TG_FN int tr_player_altar_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
 {
     (void)p;
     return tg_cursor_tile_is(sim, x, y, 237, 237, 237) ? TG_UNPORTED(sim, 28417) : TG_OK;
 }
-TG_HD static int tr_player_chest_check_long(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
+TG_HD static TG_FN int tr_player_chest_check_long(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
 {
     (void)p; (void)x; (void)y;
     return TG_UNPORTED(sim, 25920);
 }
-TG_HD static int tr_player_chest_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y,
+TG_HD static TG_FN int tr_player_chest_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y,
                                           int *flag2)
 {
     (void)p; (void)x; (void)y; (void)flag2;
     return TG_UNPORTED(sim, 26600);
 }
-TG_HD static int tr_player_bed_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t slot, int32_t x,
+TG_HD static TG_FN int tr_player_bed_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t slot, int32_t x,
                                         int32_t y, int *flag2)
 {
     (void)p; (void)slot; (void)x; (void)y; (void)flag2;
     return TG_UNPORTED(sim, 26601);
 }
-TG_HD static int tr_player_altar_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y,
+TG_HD static TG_FN int tr_player_altar_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y,
                                           int *flag2)
 {
     (void)p; (void)x; (void)y; (void)flag2;
@@ -755,7 +755,7 @@ TG_HD static int tr_player_altar_tile_use(tg_sim_t *sim, tg_player_t *p, int32_t
 
 /* Thorns / cactus damage back to the NPC (hurt.c apply_damage_to_npc):
  * the arena player has neither. */
-TG_HD static int apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, tg_npc_t *npc,
+TG_HD static TG_FN int apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, tg_npc_t *npc,
                                      int32_t npc_slot, int32_t damage, float knockback,
                                      int32_t direction)
 {
@@ -764,7 +764,7 @@ TG_HD static int apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, tg_npc_t *np
 }
 
 /* Dash hits on NPCs (dash.c apply_damage_to_npc): no dash on the loadout. */
-TG_HD static int apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, tg_npc_t *npc,
+TG_HD static TG_FN int apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, tg_npc_t *npc,
                                      int32_t npc_slot, int32_t raw_damage, float knockback,
                                      int32_t hit_dir, int crit)
 {
@@ -774,7 +774,7 @@ TG_HD static int apply_damage_to_npc(tg_sim_t *sim, tg_player_t *p, tg_npc_t *np
 }
 
 /* dash.c collections_array: a checkpoint collections lookup (empty tree). */
-TG_HD static tr_ck_value_t *collections_array(tg_sim_t *sim, const char *name)
+TG_HD static TG_FN tr_ck_value_t *collections_array(tg_sim_t *sim, const char *name)
 {
     (void)sim;
     (void)name;
@@ -783,7 +783,7 @@ TG_HD static tr_ck_value_t *collections_array(tg_sim_t *sim, const char *name)
 
 /* Player.TileInteractionsUse Player.cs:25984 (door.c tile_interactions_use):
  * only reached with controlUseTile, which the arena never presses. */
-TG_HD static int tile_interactions_use(tg_sim_t *sim, tg_player_t *p, int32_t slot, int32_t my_x,
+TG_HD static TG_FN int tile_interactions_use(tg_sim_t *sim, tg_player_t *p, int32_t slot, int32_t my_x,
                                        int32_t my_y)
 {
     (void)slot;
@@ -799,7 +799,7 @@ TG_HD static int tile_interactions_use(tg_sim_t *sim, tg_player_t *p, int32_t sl
 /* Collision.SwitchTiles Collision.cs:2250 (pressure_plate.c
  * tr_world_switch_tiles) for the player: the same tile rectangle; a
  * pressure plate or switch in it fails closed (wiring is not ported). */
-TG_HD static int tr_world_switch_tiles(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
+TG_HD static TG_FN int tr_world_switch_tiles(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
                                        int32_t height, tr_tick_vec2_t old_pos, int32_t obj_type)
 {
     const tr_world_t *w = &sim->tiles.world;
@@ -842,7 +842,7 @@ TG_HD static int tr_world_switch_tiles(tg_sim_t *sim, tr_tick_vec2_t pos, int32_
  * checkpoint tree; the only arena reader is TryBouncingBlocks
  * (update_touching_and_bounce below), so the slim keeps whether any
  * touched tile is bouncy. pts is touch.c's {x, y} int32 pair list. */
-TG_HD static int store_touched_tiles(tg_sim_t *sim, int32_t slot, const void *pts, int32_t n)
+TG_HD static TG_FN int store_touched_tiles(tg_sim_t *sim, int32_t slot, const void *pts, int32_t n)
 {
     const int32_t *xy = (const int32_t *)pts;
     const tr_world_t *w = &sim->tiles.world;
@@ -869,7 +869,7 @@ TG_HD static int store_touched_tiles(tg_sim_t *sim, int32_t slot, const void *pt
  * player dies, and nothing after KillMe reaches the policy, so the slim
  * records the death (dead, statLife 0) and stops; parity compares that
  * tick's player life and death flag only (parity.c). */
-TG_HD static int tr_player_kill_me(tg_sim_t *sim, int32_t slot, int hit_direction)
+TG_HD static TG_FN int tr_player_kill_me(tg_sim_t *sim, int32_t slot, int hit_direction)
 {
     tg_player_t *p = &sim->players[slot];
     (void)hit_direction;
@@ -882,7 +882,7 @@ TG_HD static int tr_player_kill_me(tg_sim_t *sim, int32_t slot, int hit_directio
 
 /* Defined after the lift (they call lifted helpers). */
 namespace tgl_lava_honey {
-TG_HD static int splash_particles(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+TG_HD static TG_FN int splash_particles(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
                                   int32_t type, int loops, float dy, int scale_assign,
                                   float scale_value, int set_alpha, int shimmer,
                                   uint32_t shimmer_site);
@@ -1039,7 +1039,7 @@ TG_HD static inline void animate_tiles(tg_world_t *w, uint8_t *anim)
 
 /* combat.c tr_npc_dust_new / tr_npc_dust_scale_velocity on the slim pool
  * (color and alpha are presentation). */
-TG_HD static int tr_npc_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
+TG_HD static TG_FN int tr_npc_dust_new(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
                                  int32_t type, float speed_x, float speed_y, int32_t alpha,
                                  uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca, float scale,
                                  int32_t *out_slot)
@@ -1048,7 +1048,7 @@ TG_HD static int tr_npc_dust_new(tg_sim_t *sim, float x, float y, int32_t width,
     return tg_dust_new(sim, x, y, width, height, type, speed_x, speed_y, alpha, scale, out_slot);
 }
 
-TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float mx, float my)
+TG_HD static TG_FN int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float mx, float my)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     (void)sim;
@@ -1063,7 +1063,7 @@ TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float m
  * presentation). The slim pool keeps position, velocity, scale and
  * noGravity; noLight / noLightEmittence are lighting presentation; a
  * nonzero fadeIn or another field fails closed on a live slot. */
-TG_HD static int tr_npc_dust_set_bool(tg_sim_t *sim, int32_t slot, const char *name, int v)
+TG_HD static TG_FN int tr_npc_dust_set_bool(tg_sim_t *sim, int32_t slot, const char *name, int v)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     if (!d)
@@ -1075,7 +1075,7 @@ TG_HD static int tr_npc_dust_set_bool(tg_sim_t *sim, int32_t slot, const char *n
     return TG_OK;
 }
 
-TG_HD static int tr_npc_dust_set_f32(tg_sim_t *sim, int32_t slot, const char *name, float v)
+TG_HD static TG_FN int tr_npc_dust_set_f32(tg_sim_t *sim, int32_t slot, const char *name, float v)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     if (!d)
@@ -1089,7 +1089,7 @@ TG_HD static int tr_npc_dust_set_f32(tg_sim_t *sim, int32_t slot, const char *na
     return TG_OK;
 }
 
-TG_HD static int tr_npc_dust_set_vec2(tg_sim_t *sim, int32_t slot, const char *name, float x, float y)
+TG_HD static TG_FN int tr_npc_dust_set_vec2(tg_sim_t *sim, int32_t slot, const char *name, float x, float y)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     if (!d)
@@ -1106,7 +1106,7 @@ TG_HD static int tr_npc_dust_set_vec2(tg_sim_t *sim, int32_t slot, const char *n
     return TG_OK;
 }
 
-TG_HD static int tr_npc_dust_add_velocity(tg_sim_t *sim, int32_t slot, float ax, float ay)
+TG_HD static TG_FN int tr_npc_dust_add_velocity(tg_sim_t *sim, int32_t slot, float ax, float ay)
 {
     tg_dust_t *d = tg_dust_at(sim, slot);
     if (d) {
@@ -1141,11 +1141,11 @@ TG_HD static inline void tr_light_torch_color(const tg_sim_t *sim, int32_t id, f
 }
 #else
 namespace tgl_light {
-TG_HD static int tr_light_add(tg_sim_t *sim, int32_t i, int32_t j, float r, float g, float b);
-TG_HD static int tr_light_add_pos(tg_sim_t *sim, float px, float py, float r, float g, float b);
-TG_HD static int tr_light_add_torch(tg_sim_t *sim, int32_t i, int32_t j, int32_t torch_id,
+TG_HD TG_LIFT_PUB int tr_light_add(tg_sim_t *sim, int32_t i, int32_t j, float r, float g, float b);
+TG_HD TG_LIFT_PUB int tr_light_add_pos(tg_sim_t *sim, float px, float py, float r, float g, float b);
+TG_HD TG_LIFT_PUB int tr_light_add_torch(tg_sim_t *sim, int32_t i, int32_t j, int32_t torch_id,
                                     float amount);
-TG_HD static void tr_light_torch_color(const tg_sim_t *sim, int32_t id, float *r, float *g,
+TG_HD TG_LIFT_PUB void tr_light_torch_color(const tg_sim_t *sim, int32_t id, float *r, float *g,
                                        float *b);
 }
 using tgl_light::tr_light_add;
@@ -1155,7 +1155,7 @@ using tgl_light::tr_light_torch_color;
 #endif
 
 /* hurt.c tr_player_dust_new on the slim pool. */
-TG_HD static int tr_player_dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
+TG_HD static TG_FN int tr_player_dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
                                     int32_t type, float speed_x, float speed_y, int32_t alpha,
                                     float scale, int32_t *out_slot)
 {
@@ -1184,7 +1184,7 @@ TG_HD static inline float tr_player_defense_effectiveness(const tg_sim_t *sim, c
 /* hurt.c dust_new (Dust.NewDust, Player.Hurt's blood and the dodge
  * puffs) on the slim pool; alpha is presentation. */
 namespace tgl_hurt {
-TG_HD static int dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
+TG_HD static TG_FN int dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int32_t height,
                           int32_t type, float speed_x, float speed_y, int32_t alpha, float scale,
                           int32_t *out_slot)
 {
@@ -1194,15 +1194,15 @@ TG_HD static int dust_new(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width, int3
 }
 
 namespace tgl_player_update_full {
-TG_HD static int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
+TG_HD static TG_FN int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
                                             int falling);
-TG_HD static int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p);
-TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type);
-TG_HD static int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
-TG_HD static int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
+TG_HD static TG_FN int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p);
+TG_HD static TG_FN int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type);
+TG_HD static TG_FN int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p);
+TG_HD static TG_FN int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p);
 /* Player.QuickGrapple Player.cs:4398 (player_update_full.c quick_grapple):
  * the hook key, which the arena never presses. */
-TG_HD static int quick_grapple(tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN int quick_grapple(tg_sim_t *sim, tg_player_t *p)
 {
     (void)p;
     return TG_UNPORTED(sim, 4398);
@@ -1212,7 +1212,7 @@ TG_HD static int quick_grapple(tg_sim_t *sim, tg_player_t *p)
 /* Player.ClearGrapplingBlacklist Player.cs:4342 (player_update_full.c):
  * the HashSet lives in the checkpoint tree (empty here); its count field is
  * kept. */
-TG_HD static void tr_player_grapple_blacklist_clear(tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN void tr_player_grapple_blacklist_clear(tg_sim_t *sim, tg_player_t *p)
 {
     (void)sim;
     p->black_listed_tile_coords_for_grappling = 0;
@@ -1224,7 +1224,7 @@ TG_HD static void tr_player_grapple_blacklist_clear(tg_sim_t *sim, tg_player_t *
 /* ---- dust collision tests (arena_dust.h) ----------------------------------- */
 
 /* dust_update.c solid_coll: Collision.SolidCollision on a fresh context. */
-TG_HD static int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h)
+TG_HD static TG_FN int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h)
 {
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
@@ -1239,7 +1239,7 @@ TG_HD static int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, 
 
 /* dust_update.c wet_coll: tile_collision.c tr_tick_wet_collision (lifted;
  * it also stores the Collision wet statics). */
-TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h)
+TG_HD static TG_FN int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, int32_t h)
 {
     tr_vec2_t pos;
     pos.x = x;
@@ -1247,375 +1247,11 @@ TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, in
     return tr_tick_wet_collision(sim, pos, w, h);
 }
 
-/* ---- lava_honey.c splashes ------------------------------------------------ */
-
-namespace tgl_lava_honey {
-
-/* Player.cs:23116 splash loops (lava_honey.c splash_particles): NewDust on
- * the slim pool, then splash_write_slot's writes to the returned slot (the
- * culled dummy's are presentation). Shimmer colors fail closed. */
-TG_HD static int splash_particles(tg_sim_t *sim, float x, float y, int32_t width, int32_t height,
-                                  int32_t type, int loops, float dy, int scale_assign,
-                                  float scale_value, int set_alpha, int shimmer,
-                                  uint32_t shimmer_site)
-{
-    int i;
-    (void)shimmer_site;
-    if (shimmer)
-        return TG_UNPORTED(sim, 23097);
-    for (i = 0; i < loops; i++) {
-        int32_t ds = TG_DUST_DUMMY;
-        tg_dust_t *d;
-        int rc = tg_dust_new(sim, x, y, width, height, type, 0.0f, 0.0f, 0, 1.0f, &ds);
-        if (rc != TR_TICK_OK)
-            return rc;
-        d = tg_dust_at(sim, ds);
-        if (!d)
-            continue;
-        d->vy -= dy;
-        d->vx *= 2.5f;
-        if (scale_assign)
-            d->scale = scale_value;
-        else
-            d->scale *= scale_value;
-        if (set_alpha)
-            d->alpha = 100;
-        d->no_gravity = 1;
-    }
-    return TR_TICK_OK;
-}
-
-}
-
-/* ---- player_update_full.c pieces that write the checkpoint tree --------- */
-
-namespace tgl_player_update_full {
-
-/* Player.TryBouncingBlocks Player.cs:28661 and TryLandingOnDetonator 28649
- * after UpdateTouchingTiles (player_update_full.c update_touching_and_bounce;
- * TouchedTiles is kept as store_touched_tiles' bouncy flag). */
-TG_HD static int update_touching_and_bounce(tg_sim_t *sim, tg_player_t *p, int32_t i,
-                                            int falling)
-{
-    int rc;
-    rc = tr_tick_player_update_touching_tiles(sim, i);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!p->wet && !p->shimmering && (p->velocity.y >= 5.0f || p->velocity.y <= -5.0f)
-        && sim->tgs_touched_bouncy)
-        return TG_UNPORTED(sim, 28679); /* TryBouncingBlocks bounce */
-    (void)falling;
-    if (p->who_am_i == sim->world.my_player && p->velocity.y >= 3.0f) {
-        int32_t tx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
-        int32_t ty = tr_f32_to_i32((p->position.y + (float)p->height + 0.01f) / 16.0f);
-        if (t_active(sim, tx, ty) && t_type(sim, tx, ty) == 411
-            && t_frame_y(sim, tx, ty) == 0 && t_frame_x(sim, tx, ty) < 36)
-            return TG_UNPORTED(sim, 28654); /* Wiring.HitSwitch */
-    }
-    return TR_TICK_OK;
-}
-
-/* Player.MakeFloorDust Player.cs:19864, walk-dust arm (player_update_full.c
- * make_floor_dust): Dust.NewDust (Player.cs:20006) through arena_dust.h,
- * then the writes to the returned slot. A culled call returns the dummy
- * slot 6000, whose writes are presentation; the draws happen either way. */
-TG_HD static int make_floor_dust(tg_sim_t *sim, tg_player_t *p, int falling, int32_t type)
-{
-    int32_t num2 = falling ? 20 : 1;
-    int32_t k;
-    if (falling && type == 666)
-        return fail_line(sim, "MakeFloorDust 666 falling Player.cs:19896");
-    for (k = 0; k < num2; k++) {
-        int flag2 = 1;
-        int32_t num3 = 76;
-        float num5;
-        int32_t ds = TG_DUST_DUMMY;
-        tg_dust_t dummy;
-        tg_dust_t *d;
-        int drc;
-        if (type == 666)
-            return fail_line(sim, "MakeFloorDust 666 paint Player.cs:19903");
-        if (type == 53) num3 = 32;
-        if (type == 189) num3 = 16;
-        if (type == 0) num3 = 0;
-        if (type == 123) num3 = 53;
-        if (type == 57) num3 = 36;
-        if (type == 112) num3 = 14;
-        if (type == 234) num3 = 122;
-        if (type == 116) num3 = 51;
-        if (type == 196) num3 = 108;
-        if (type == 193) num3 = 4;
-        if (type == 195 || type == 199) num3 = 5;
-        if (type == 197) num3 = 4;
-        if (type == 229) num3 = 153;
-        if (type == 371) num3 = 243;
-        if (type == 460) num3 = 108;
-        if (type == 25) num3 = 37;
-        if (num3 == 32 && tr_rng_next_max(&sim->main_rand, 2, 19957u) == 0)
-            flag2 = 0;
-        if (num3 == 14 && tr_rng_next_max(&sim->main_rand, 2, 19960u) == 0)
-            flag2 = 0;
-        if (num3 == 51 && tr_rng_next_max(&sim->main_rand, 2, 19963u) == 0)
-            flag2 = 0;
-        if (num3 == 36 && tr_rng_next_max(&sim->main_rand, 2, 19966u) == 0)
-            flag2 = 0;
-        if (num3 == 0 && tr_rng_next_max(&sim->main_rand, 3, 19969u) != 0)
-            flag2 = 0;
-        if (num3 == 53 && tr_rng_next_max(&sim->main_rand, 3, 19973u) != 0)
-            flag2 = 0;
-        if (!falling) {
-            float num4 = fabsf(p->velocity.x) / 3.0f;
-            if ((float)tr_rng_next_max(&sim->main_rand, 100, 19990u) > num4 * 100.0f)
-                flag2 = 0;
-        }
-        if (!flag2)
-            continue;
-        num5 = p->velocity.x;
-        if (num5 > 6.0f)
-            num5 = 6.0f;
-        if (num5 < -6.0f)
-            num5 = -6.0f;
-        if (!(p->velocity.x != 0.0f || falling))
-            continue;
-        drc = tg_dust_new(sim, p->position.x, p->position.y + (float)p->height - 2.0f, p->width, 6,
-                          num3, 0.0f, 0.0f, 50, 1.0f, &ds);
-        if (drc != TR_TICK_OK)
-            return drc;
-        d = tg_dust_at(sim, ds);
-        if (!d) {
-            memset(&dummy, 0, sizeof(dummy));
-            d = &dummy;
-        }
-        if (p->grav_dir == -1.0f)
-            d->py -= (float)(p->height + 4);
-        if (num3 == 76)
-            d->scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20012u) * 0.1f;
-        if (num3 == 16 || num3 == 108 || num3 == 153)
-            d->scale += (float)tr_rng_next_max(&sim->main_rand, 6, 20017u) * 0.1f;
-        if (num3 == 37)
-            d->scale += 0.25f;
-        if (num3 == 5)
-            d->scale += (float)tr_rng_next_range(&sim->main_rand, 2, 8, 20025u) * 0.1f;
-        d->no_gravity = 1;
-        if (num3 == 322)
-            return fail_line(sim, "MakeFloorDust 322 Player.cs:20028");
-        if (num2 > 1) {
-            d->vx *= 1.2f;
-            d->vy *= 0.8f;
-            d->vy -= 1.0f;
-            d->vx *= 0.8f;
-            d->vy *= 0.8f;
-            d->scale += (float)tr_rng_next_max(&sim->main_rand, 3, 20043u) * 0.1f;
-            d->vx = (d->px - (p->position.x + (float)(p->width / 2))) * 0.2f;
-            if (d->vy > 0.0f)
-                d->vy *= -1.0f;
-            d->vx += num5 * 0.3f;
-        } else {
-            d->vx *= 0.2f;
-            d->vy *= 0.2f;
-        }
-        d->px -= num5 * 1.0f;
-        if (p->grav_dir == -1.0f)
-            d->vy *= -1.0f;
-    }
-    return TR_TICK_OK;
-}
-
-/* PlayerMovementAccsCache.CopyFrom / PasteInto PlayerMovementAccsCache.cs:24
- * and 48 (player_update_full.c movement_cache_copy_from / paste_into).
- * canJumpAgain lives in the checkpoint tree (empty here); it is only read
- * back when a mount blocks extra jumps, and no mount is ever active. */
-TG_HD static int movement_cache_copy_from(tg_sim_t *sim, tg_player_t *p)
-{
-    tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
-    (void)sim;
-    if (c->ready_to_paste)
-        return TR_TICK_OK;
-    c->ready_to_paste = 1;
-    c->mount_prevented_flight = 1;
-    c->mount_prevented_extra_jumps = tr_mount_block_extra_jumps(p) ? 1 : 0;
-    c->rocket_time = p->rocket_time;
-    c->rocket_delay = p->rocket_delay;
-    c->rocket_delay2 = p->rocket_delay2;
-    c->wing_time = p->wing_time;
-    return TR_TICK_OK;
-}
-
-TG_HD static int movement_cache_paste_into(tg_sim_t *sim, tg_player_t *p)
-{
-    tr_tick_player_movement_accs_cache_t *c = &p->movement_abilities_cache;
-    if (!c->ready_to_paste)
-        return TR_TICK_OK;
-    c->ready_to_paste = 0;
-    if (c->mount_prevented_flight) {
-        p->rocket_time = c->rocket_time;
-        p->rocket_delay = c->rocket_delay;
-        p->rocket_delay2 = c->rocket_delay2;
-        p->wing_time = c->wing_time;
-    }
-    if (c->mount_prevented_extra_jumps)
-        return TG_UNPORTED(sim, 48);
-    return TR_TICK_OK;
-}
-
-/* Collision.CheckAABBvLineCollision2 (player_update_full.c aabb_line2,
- * verbatim). */
-TG_HD static int aabb_line2(float px, float py, float w, float h, tr_vec2_t a, tr_vec2_t b)
-{
-    float minx = px;
-    float miny = py;
-    float maxx = px + w;
-    float maxy = py + h;
-    float dx = b.x - a.x;
-    float dy = b.y - a.y;
-    float t0 = 0.0f;
-    float t1 = 1.0f;
-    float pp[4];
-    float qq[4];
-    int k;
-    pp[0] = -dx; qq[0] = a.x - minx;
-    pp[1] = dx;  qq[1] = maxx - a.x;
-    pp[2] = -dy; qq[2] = a.y - miny;
-    pp[3] = dy;  qq[3] = maxy - a.y;
-    for (k = 0; k < 4; k++) {
-        if (pp[k] == 0.0f) {
-            if (qq[k] < 0.0f)
-                return 0;
-        } else {
-            float r = qq[k] / pp[k];
-            if (pp[k] < 0.0f) {
-                if (r > t1)
-                    return 0;
-                if (r > t0)
-                    t0 = r;
-            } else {
-                if (r < t0)
-                    return 0;
-                if (r < t1)
-                    t1 = r;
-            }
-        }
-    }
-    return 1;
-}
-
-TG_HD static int left_slope(int s) { return s == 2 || s == 4; }
-TG_HD static int right_slope(int s) { return s == 1 || s == 3; }
-
-/* Collision.StepConveyorBelt Collision.cs:2823 for a Player
- * (player_update_full.c step_conveyor_belt). The edge-tile list goes to
- * Collision._cacheForConveyorBelts in the checkpoint tree; the slim keeps
- * its count (world.collision_cache_for_conveyor_belts) and walks the same
- * points. A conveyor push fails closed, as in the port. */
-TG_HD static int step_conveyor_belt(tg_sim_t *sim, tg_player_t *p)
-{
-    int32_t num, num2, num3, num4, num5, num6, i, k;
-    int32_t n = 0;
-    int32_t acc = 0;
-    int32_t acc2 = 0;
-    int flag = 0;
-    int32_t bottom;
-    float gd = p->grav_dir;
-
-    if (fabsf(p->gfx_off_y) > 2.0f || p->grap_count > 0 || p->pulley)
-        return TR_TICK_OK;
-    p->height -= 5;
-    p->position.y += 5.0f;
-    bottom = tr_f32_to_i32(p->position.y) + p->height;
-    num = tr_f32_to_i32(p->position.x);
-    num2 = tr_f32_to_i32(p->position.y);
-    num3 = tr_f32_to_i32(p->position.x + (float)p->width);
-    num4 = tr_f32_to_i32(p->position.y + (float)p->height);
-    if (num % 16 == 0)
-        num--;
-    if (num2 % 16 == 0)
-        num2--;
-    if (num3 % 16 == 0)
-        num3++;
-    if (num4 % 16 == 0)
-        num4++;
-    num5 = num3 / 16 - num / 16;
-    num6 = num4 / 16 - num2 / 16;
-    num /= 16;
-    num2 /= 16;
-    for (i = num; i <= num + num5; i++) {
-        if (n + 2 > TR_PUF_EDGE_CAP)
-            return TG_UNPORTED(sim, 2782);
-        n += 2;
-    }
-    sim->world.collision_cache_for_conveyor_belts = n;
-    for (k = 0; k < n; k++) {
-        int32_t tx = num + k / 2;
-        int32_t ty = (k & 1) ? num2 + num6 : num2;
-        int32_t type;
-        int32_t dir;
-        int32_t num5d;
-        int s;
-        tr_vec2_t ls, ls2, le, le2;
-        float px, py, w, h;
-        if (!tr_worldgen_in_world(tx, ty, 0, sim->world.max_tiles_x, sim->world.max_tiles_y)
-            || (p->on_track && ty < bottom))
-            continue;
-        if (!t_active(sim, tx, ty) || !t_nactive(sim, tx, ty))
-            continue;
-        type = t_type(sim, tx, ty);
-        dir = tr_tile_sets_conveyor_direction(type);
-        if (dir == 0)
-            continue;
-        ls.x = ls2.x = (float)(tx * 16);
-        le.x = le2.x = (float)(tx * 16 + 16);
-        s = t_slope(sim, tx, ty);
-        switch (s) {
-        case 1:
-            ls2.y = (float)(ty * 16);
-            le2.y = le.y = ls.y = (float)(ty * 16 + 16);
-            break;
-        case 2:
-            le2.y = (float)(ty * 16);
-            ls2.y = le.y = ls.y = (float)(ty * 16 + 16);
-            break;
-        case 3:
-            le.y = ls2.y = le2.y = (float)(ty * 16);
-            ls.y = (float)(ty * 16 + 16);
-            break;
-        case 4:
-            ls.y = ls2.y = le2.y = (float)(ty * 16);
-            le.y = (float)(ty * 16 + 16);
-            break;
-        default:
-            if (t_half(sim, tx, ty))
-                ls2.y = le2.y = (float)(ty * 16 + 8);
-            else
-                ls2.y = le2.y = (float)(ty * 16);
-            ls.y = le.y = (float)(ty * 16 + 16);
-            break;
-        }
-        px = p->position.x - 0.0001f;
-        py = p->position.y - 0.0001f;
-        w = (float)p->width + 0.0001f * 2.0f;
-        h = (float)p->height + 0.0001f * 2.0f;
-        num5d = 0;
-        if (!tr_tile_sets_platforms(type) && aabb_line2(px, py, w, h, ls, le))
-            num5d--;
-        if (aabb_line2(px, py, w, h, ls2, le2))
-            num5d++;
-        if (num5d != 0) {
-            flag = 1;
-            acc += dir * num5d * (int32_t)gd;
-            if (left_slope(s))
-                acc2 += (int32_t)gd * -dir;
-            if (right_slope(s))
-                acc2 -= (int32_t)gd * -dir;
-        }
-    }
-    p->height += 5;
-    p->position.y -= 5.0f;
-    if (flag && acc != 0)
-        return TG_UNPORTED(sim, 2914); /* StepConveyorBelt push */
-    (void)acc2;
-    return TR_TICK_OK;
-}
-
-}
+/* Replacements for skipped helpers that call a lift's private functions
+ * (arena_player_post.h): after the bodies; in -rdc builds, in the lift's
+ * own unit (build_rdc.sh). */
+#ifndef TG_RDC
+#include "arena_player_post.h"
+#endif
 
 #endif

@@ -236,7 +236,7 @@ TG_HD static inline void tg_light_apply_lights(const tg_light_t *L, tr_light_map
 
 /* The whole active map, one thread. Returns 0, or 1 for an unported tile
  * light. With nothing presented the map is all 0 and nothing is written. */
-TG_HD static int tg_light_compute(const tg_sim_t *sim, tr_light_vec3_t *colors, uint8_t *mask)
+TG_HD static TG_FN int tg_light_compute(const tg_sim_t *sim, tr_light_vec3_t *colors, uint8_t *mask)
 {
     const tg_light_t *L = &sim->light;
     tr_light_map_t m;

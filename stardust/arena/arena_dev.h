@@ -80,6 +80,24 @@ TG_HD static inline size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y)
 }
 #endif
 
+/* Extra attribute on every SIM_LIFT function body (gen_device.py); a
+ * build can pass -DTG_LIFT_ATTR=__noinline__ to keep them out of line. */
+#ifndef TG_LIFT_ATTR
+#define TG_LIFT_ATTR
+#endif
+/* Attribute on every non-inline hand-written slim function; dev builds
+ * pass -DTG_FN=__noinline__ (much faster ptxas, see build_rdc.sh). */
+#ifndef TG_FN
+#define TG_FN
+#endif
+/* Linkage of a lifted public function: static in single-unit builds,
+ * external in -rdc builds (TG_RDC: one unit per lift, see build_rdc.sh). */
+#ifdef TG_RDC
+#define TG_LIFT_PUB
+#else
+#define TG_LIFT_PUB static
+#endif
+
 /* abort() in lifted table code (unreachable: callers check the id first). */
 TG_HD static inline void tg_abort(void)
 {
@@ -96,6 +114,53 @@ TG_HD static inline void tg_abort(void)
 TG_HD static inline const tg_tiles_t *tg_tiles_of(const tr_world_t *w)
 {
     return (const tg_tiles_t *)w;
+}
+
+/* The env's edit count, read on every tile access. Envs sit in global
+ * memory one after another, so a warp reading its 32 counts touches 32
+ * lines; during tg_tick the device keeps a copy in shared memory, keyed by
+ * the env's world (tg_ov_mirror), and reads that instead. */
+#if defined(__CUDA_ARCH__) && !defined(TG_RDC)
+#define TG_OV_MIRROR 1
+enum { TG_OVM_THREADS = 256 };
+__shared__ const void *g_tg_ovw_s[TG_OVM_THREADS];
+__shared__ int32_t g_tg_ovn_s[TG_OVM_THREADS];
+#endif
+
+TG_HD static inline int32_t tg_ov_count(const tr_world_t *w)
+{
+#ifdef TG_OV_MIRROR
+    unsigned t = threadIdx.x;
+    if (t < TG_OVM_THREADS && g_tg_ovw_s[t] == (const void *)w)
+        return g_tg_ovn_s[t];
+#endif
+    return tg_tiles_of(w)->n;
+}
+
+/* Start (on) or end the shared copy for the env of w (device only). */
+TG_HD static inline void tg_ov_mirror(const tr_world_t *w, int on)
+{
+#ifdef TG_OV_MIRROR
+    unsigned t = threadIdx.x;
+    if (t < TG_OVM_THREADS) {
+        g_tg_ovw_s[t] = on ? (const void *)w : NULL;
+        g_tg_ovn_s[t] = on ? tg_tiles_of(w)->n : 0;
+    }
+#else
+    (void)w; (void)on;
+#endif
+}
+
+/* After the env's count changes. */
+TG_HD static inline void tg_ov_mirror_update(const tr_world_t *w)
+{
+#ifdef TG_OV_MIRROR
+    unsigned t = threadIdx.x;
+    if (t < TG_OVM_THREADS && g_tg_ovw_s[t] == (const void *)w)
+        g_tg_ovn_s[t] = tg_tiles_of(w)->n;
+#else
+    (void)w;
+#endif
 }
 
 TG_HD static inline const tg_tile_ov_t *tg_ov_find(const tr_world_t *w, size_t id)
@@ -131,6 +196,7 @@ TG_HD static inline void tg_ov_compact(tr_world_t *w)
     for (k = n; k < t->n; k++)
         memset(&t->e[k], 0, sizeof(t->e[k]));
     t->n = n;
+    tg_ov_mirror_update(w);
 }
 
 TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
@@ -148,6 +214,7 @@ TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
         return &t->spill;
     }
     o = &t->e[t->n++];
+    tg_ov_mirror_update(w);
     o->id = (uint32_t)id;
     o->tile_type = w->tile_type[id];
     o->wall_type = w->wall_type[id];
@@ -162,8 +229,13 @@ TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
  * copy (terraria.cu tg_load_blob sets it), a uniform load for every env,
  * instead of each env's copy of the pointers in sim->tiles. */
 #ifdef __CUDACC__
+#if defined(TG_RDC) && !defined(TG_RDC_MAIN)
+extern __constant__ tr_world_t g_tg_world_c;
+extern __constant__ const uint32_t *g_tg_pack_c;
+#else
 __constant__ tr_world_t g_tg_world_c;
 __constant__ const uint32_t *g_tg_pack_c; /* packed records, NULL without a pack */
+#endif
 #endif
 #ifdef __CUDA_ARCH__
 #define TG_SHARED_W(w) (&g_tg_world_c)
@@ -186,7 +258,7 @@ __constant__ const uint32_t *g_tg_pack_c; /* packed records, NULL without a pack
     }                                                                           \
     TG_HD static inline const T &tg_rd_##arr(const tr_world_t *w, size_t id)    \
     {                                                                           \
-        if (tg_tiles_of(w)->n)                                                  \
+        if (tg_ov_count(w))                                                     \
             return *tg_ov_rd_##arr(w, id);                                      \
         return TG_SHARED_W(w)->arr[id];                                         \
     }                                                                           \
@@ -274,7 +346,7 @@ TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t 
 #ifdef __CUDA_ARCH__
     /* The world's size and the pack are uniform (__constant__); only the
      * env's edit count is per env. */
-    if (!g_tg_pack_c || tg_tiles_of(ctx->world)->n) /* edited tiles: the overlay-aware accessors */
+    if (!g_tg_pack_c || tg_ov_count(ctx->world)) /* edited tiles: the overlay-aware accessors */
         return 0;
     if (x < 0 || y < 0 || x >= g_tg_world_c.width || y >= g_tg_world_c.height) {
         *p = 0;

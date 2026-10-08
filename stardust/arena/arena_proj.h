@@ -137,7 +137,7 @@ TG_HD static inline void tg_wg_unbind(tg_sim_t *sim, const tg_wg_t *wg)
     g->world_gen_merge_right = wg->merge_right ? 1u : 0u;
 }
 
-TG_HD static int tr_tick_place_tile_result(tg_sim_t *sim, int32_t i, int32_t j, int32_t type, int mute,
+TG_HD static TG_FN int tr_tick_place_tile_result(tg_sim_t *sim, int32_t i, int32_t j, int32_t type, int mute,
                                            int forced, int32_t plr, int32_t style, int *placed)
 {
     tg_wg_t wg;
@@ -214,7 +214,7 @@ TG_HD static inline int dust_dummy_scale_velocity(tg_sim_t *sim, float scale)
 /* projectile_update.c splash_dummy_writes (Projectile.cs 13149-13211 /
  * 13221-13285): ten Dust.NewDust on the slim pool and their field writes
  * (the culled ones land on the dummy and are dropped). */
-TG_HD static int splash_dummy_writes(tg_sim_t *sim, tg_projectile_t *proj, int lava, int honey,
+TG_HD static TG_FN int splash_dummy_writes(tg_sim_t *sim, tg_projectile_t *proj, int lava, int honey,
                                      uint32_t site)
 {
     float px = proj->position.x - 6.0f;
@@ -314,7 +314,7 @@ TG_HD static inline int add_extra_proj_trail_pos(tg_sim_t *sim, int32_t slot, fl
 
 /* Projectile.VanillaAI (projectile_update.c vanilla_ai) for the lifted
  * styles; any other aiStyle fails closed at the real dispatch's site. */
-TG_HD static int vanilla_ai(tg_sim_t *sim, tg_projectile_t *proj)
+TG_HD static TG_FN int vanilla_ai(tg_sim_t *sim, tg_projectile_t *proj)
 {
     if (proj->ai_style == 10)
         return tr_projectile_ai_style_010(sim, proj);

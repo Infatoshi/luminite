@@ -45,7 +45,7 @@ TG_HD static inline float tg_clampf(float v, float lo, float hi)
 }
 
 /* tick_env make_action. */
-TG_HD static void tg_make_action(const tg_sim_t *sim, const int32_t *a, tg_action_t *act)
+TG_HD static TG_FN void tg_make_action(const tg_sim_t *sim, const int32_t *a, tg_action_t *act)
 {
     const float dirs[8][2] = {
         {1, 0}, {0.7071f, 0.7071f}, {0, 1}, {-0.7071f, 0.7071f},
@@ -93,7 +93,7 @@ TG_HD static void tg_make_action(const tg_sim_t *sim, const int32_t *a, tg_actio
 /* tr_tick_apply_action (LuminiteTickTape.ApplyAction, tick_in_world.c 24):
  * the arena's actions never press up, down, interact, grapple or the mouse
  * buttons. */
-TG_HD static void tg_apply_action(tg_sim_t *sim, const tg_action_t *a)
+TG_HD static TG_FN void tg_apply_action(tg_sim_t *sim, const tg_action_t *a)
 {
     tg_player_t *p = &sim->players[0];
     p->control_left = a->left;
@@ -117,7 +117,7 @@ TG_HD static void tg_apply_action(tg_sim_t *sim, const tg_action_t *a)
 /* tick_in_world.c: with player_update_full, the composed Player.Update
  * tail runs right after the player phase (ItemCheck and GrabItems inside
  * it), then Main.gameUpdateCount++ (the abort-mode block is skipped). */
-TG_HD static int tg_phase_full_tail(tg_sim_t *sim)
+TG_HD static TG_FN int tg_phase_full_tail(tg_sim_t *sim)
 {
     int rc;
     if (sim->players[0].active) {
@@ -131,7 +131,7 @@ TG_HD static int tg_phase_full_tail(tg_sim_t *sim)
 
 /* tick_in_world.c sim->arena_despawn_critters (tick_env --arena 1): right
  * after NPC.SpawnNPC every NPC with a catchItem is deactivated. */
-TG_HD static void tg_despawn_critters(tg_sim_t *sim)
+TG_HD static TG_FN void tg_despawn_critters(tg_sim_t *sim)
 {
     int32_t q;
     if (!sim->despawn_critters)
@@ -143,7 +143,7 @@ TG_HD static void tg_despawn_critters(tg_sim_t *sim)
 
 /* tr_tick_run_in_world, src/tick/tick_in_world.c. Steps that only write
  * fields the arena does not keep are omitted. */
-TG_HD static int tg_run_in_world(tg_sim_t *sim)
+TG_HD static TG_FN int tg_run_in_world(tg_sim_t *sim)
 {
     int32_t i;
     int rc;
@@ -222,7 +222,7 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
 
 /* tick_env rl_step_up / rl_locomotion (RL locomotion, not oracle-verified;
  * see the comment there). */
-TG_HD static void tg_step_up(const tg_sim_t *sim, tg_player_t *p)
+TG_HD static TG_FN void tg_step_up(const tg_sim_t *sim, tg_player_t *p)
 {
     const tr_world_t *w = &sim->tiles.world;
     int32_t dir = p->velocity.x < 0.0f ? -1 : (p->velocity.x > 0.0f ? 1 : 0);
@@ -261,7 +261,7 @@ TG_HD static void tg_step_up(const tg_sim_t *sim, tg_player_t *p)
     }
 }
 
-TG_HD static void tg_locomotion(tg_sim_t *sim)
+TG_HD static TG_FN void tg_locomotion(tg_sim_t *sim)
 {
     tg_player_t *p = &sim->players[0];
     tr_collision_ctx_t ctx;
@@ -361,7 +361,7 @@ TG_HD static void tg_locomotion(tg_sim_t *sim)
 }
 
 /* tick_env te_fence: the --fence clamp after the full Player.Update. */
-TG_HD static void tg_fence(tg_sim_t *sim)
+TG_HD static TG_FN void tg_fence(tg_sim_t *sim)
 {
     tg_player_t *p = &sim->players[0];
     if (sim->fence_tiles > 0) {
@@ -376,7 +376,20 @@ TG_HD static void tg_fence(tg_sim_t *sim)
 
 /* One tick_env tick (one of frame_skip). Returns the tick rc; sim->err
  * holds the unported site when rc != 0. */
-TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
+TG_HD static TG_FN int tg_tick_body(tg_sim_t *sim, const int32_t *a);
+
+/* One tick, with the env's edit count mirrored in shared memory on the
+ * device for the tick's tile reads (arena_dev.h tg_ov_count). */
+TG_HD static TG_FN int tg_tick(tg_sim_t *sim, const int32_t *a)
+{
+    int rc;
+    tg_ov_mirror(&sim->tiles.world, 1);
+    rc = tg_tick_body(sim, a);
+    tg_ov_mirror(&sim->tiles.world, 0);
+    return rc;
+}
+
+TG_HD static TG_FN int tg_tick_body(tg_sim_t *sim, const int32_t *a)
 {
     tg_action_t act;
     int rc;
@@ -426,7 +439,7 @@ typedef struct {
     int32_t spawns; /* monsters that became active this episode */
 } tg_track_t;
 
-TG_HD static void tg_track_init(const tg_sim_t *sim, tg_track_t *t)
+TG_HD static TG_FN void tg_track_init(const tg_sim_t *sim, tg_track_t *t)
 {
     int32_t i;
     memset(t, 0, sizeof(*t));
@@ -439,7 +452,7 @@ TG_HD static void tg_track_init(const tg_sim_t *sim, tg_track_t *t)
     t->life = sim->players[0].stat_life;
 }
 
-TG_HD static void tg_track_step(const tg_sim_t *sim, tg_track_t *t, float *dealt, float *kills,
+TG_HD static TG_FN void tg_track_step(const tg_sim_t *sim, tg_track_t *t, float *dealt, float *kills,
                                 float *hits, float *taken)
 {
     int32_t i;
@@ -468,7 +481,7 @@ TG_HD static void tg_track_step(const tg_sim_t *sim, tg_track_t *t, float *dealt
     t->life = p->stat_life;
 }
 
-TG_HD static void tg_inv_counts(const tg_player_t *p, float *coins, float *gel, float *dirt,
+TG_HD static TG_FN void tg_inv_counts(const tg_player_t *p, float *coins, float *gel, float *dirt,
                                 float *stone, float *wood, float *total)
 {
     int k;
@@ -504,7 +517,7 @@ TG_HD static inline void tg_obs_center(const tg_sim_t *sim, float *cx, float *cy
     *cy = p->position.y + (float)p->height * 0.5f;
 }
 
-TG_HD static void tg_obs_head(const tg_sim_t *sim, float *obs)
+TG_HD static TG_FN void tg_obs_head(const tg_sim_t *sim, float *obs)
 {
     const tg_player_t *p = &sim->players[0];
     float cx, cy;
@@ -543,7 +556,7 @@ TG_HD static void tg_obs_head(const tg_sim_t *sim, float *obs)
 }
 
 /* Grid cell k (row-major, TG_GRID_W wide) around the player's tile. */
-TG_HD static float tg_obs_cell(const tg_sim_t *sim, int k)
+TG_HD static TG_FN float tg_obs_cell(const tg_sim_t *sim, int k)
 {
     const tr_world_t *w = &sim->tiles.world;
     float cx, cy;
@@ -574,7 +587,7 @@ TG_HD static float tg_obs_cell(const tg_sim_t *sim, int k)
 
 /* Nearest monster distance in tiles (-1 if none) and gel count: the two
  * info values the reward reads, without building the observation. */
-TG_HD static void tg_reward_inputs(const tg_sim_t *sim, float *nearest_tiles, float *gel_out)
+TG_HD static TG_FN void tg_reward_inputs(const tg_sim_t *sim, float *nearest_tiles, float *gel_out)
 {
     float cx, cy;
     float nearest_hostile = 1e9f;
@@ -602,7 +615,7 @@ TG_HD static void tg_reward_inputs(const tg_sim_t *sim, float *nearest_tiles, fl
 /* obs[TG_OBS - tail .. TG_OBS) = NPCs, items, time, inventory; plus info. */
 enum { TG_OBS_TAIL = TG_NPCS * 5 + TG_ITEMS * 3 + 3 + 5 + 3 };
 
-TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
+TG_HD static TG_FN void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
                               int32_t ticks)
 {
     const tg_player_t *p = &sim->players[0];
@@ -750,7 +763,7 @@ TG_HD static void tg_obs_tail(const tg_sim_t *sim, float *obs, float *info, int 
 
 /* tick_env observe: TG_OBS floats, TG_INFO info floats (7..9 and 21 are
  * the caller's per-step dealt, kills, taken, hits). */
-TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
+TG_HD static TG_FN void tg_observe(const tg_sim_t *sim, float *obs, float *info, int dead, int err,
                              int32_t ticks)
 {
     int k;

@@ -361,7 +361,7 @@ template <class T, class V> TG_HD static inline void tg_nda_stream_player(T *, i
  * supported net ids. Returns 0 for an unsupported id. flags: 1 town /
  * custom name (GiveTownUniqueData), 2 SpawnFromLastEmptySlot. */
 template <class N>
-TG_HD static int tg_npcdef_apply(N *npc, int32_t type, int32_t *flags)
+TG_HD static TG_FN int tg_npcdef_apply(N *npc, int32_t type, int32_t *flags)
 {
     switch (type) {
     case 1:

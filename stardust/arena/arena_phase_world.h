@@ -25,18 +25,18 @@
 #include "arena_world_spawn.h"
 
 /* tr_tick_phase_run(sim, "player"): Player.Update for the local player. */
-TG_HD static int tg_phase_player(tg_sim_t *sim) { return tg_world_phase_player(sim); }
+TG_HD static TG_FN int tg_phase_player(tg_sim_t *sim) { return tg_world_phase_player(sim); }
 
 /* tick_in_world.c between the player phase and spawn_npc (tile target,
  * immunity, game_update_count). */
-TG_HD static int tg_phase_after_player(tg_sim_t *sim) { return tg_world_phase_after_player(sim); }
+TG_HD static TG_FN int tg_phase_after_player(tg_sim_t *sim) { return tg_world_phase_after_player(sim); }
 
 /* tr_tick_phase_run(sim, "spawn_npc"): NPC.SpawnNPC. */
-TG_HD static int tg_phase_spawn(tg_sim_t *sim) { return tg_world_phase_spawn(sim); }
+TG_HD static TG_FN int tg_phase_spawn(tg_sim_t *sim) { return tg_world_phase_spawn(sim); }
 
 /* tick_in_world.c between spawn_npc and the NPC slots (nearby counts,
  * boss indexes, found-active NPC flags, offset delay). */
-TG_HD static int tg_phase_before_npcs(tg_sim_t *sim)
+TG_HD static TG_FN int tg_phase_before_npcs(tg_sim_t *sim)
 {
     int32_t i;
     for (i = 0; i < sim->player_count; i++) {
@@ -76,7 +76,7 @@ TG_HD static inline int tg_lanterns_up(const tg_sim_t *sim)
     return (sim->world.lantern_night_genuine_lanterns || sim->world.lantern_night_manual_lanterns) ? 1 : 0;
 }
 
-TG_HD static int tg_any_npcs_type(const tg_sim_t *sim, int32_t type)
+TG_HD static TG_FN int tg_any_npcs_type(const tg_sim_t *sim, int32_t type)
 {
     int32_t i;
     for (i = 0; i < sim->npc_count; i++)
@@ -85,7 +85,7 @@ TG_HD static int tg_any_npcs_type(const tg_sim_t *sim, int32_t type)
     return 0;
 }
 
-TG_HD static int tg_any_danger(const tg_sim_t *sim)
+TG_HD static TG_FN int tg_any_danger(const tg_sim_t *sim)
 {
     int32_t i;
     if (sim->world.npc_moon_lord_countdown > 0 || sim->world.invasion_type > 0
@@ -97,7 +97,7 @@ TG_HD static int tg_any_danger(const tg_sim_t *sim)
     return 0;
 }
 
-TG_HD static int tg_busy_invasion(const tg_sim_t *sim)
+TG_HD static TG_FN int tg_busy_invasion(const tg_sim_t *sim)
 {
     if (sim->world.slime_rain_time == 0.0 && !sim->world.blood_moon && !sim->world.eclipse
         && !sim->world.snow_moon && !sim->world.pumpkin_moon && sim->world.invasion_type == 0)
@@ -105,7 +105,7 @@ TG_HD static int tg_busy_invasion(const tg_sim_t *sim)
     return 1;
 }
 
-TG_HD static int tg_town_npc_count(const tg_sim_t *sim, int skip_37_453)
+TG_HD static TG_FN int tg_town_npc_count(const tg_sim_t *sim, int skip_37_453)
 {
     int32_t i;
     int c = 0;
@@ -121,7 +121,7 @@ TG_HD static int tg_town_npc_count(const tg_sim_t *sim, int skip_37_453)
     return c;
 }
 
-TG_HD static int tg_lanterns_can_start(const tg_sim_t *sim)
+TG_HD static TG_FN int tg_lanterns_can_start(const tg_sim_t *sim)
 {
     int32_t i;
     if (sim->world.blood_moon || sim->world.pumpkin_moon || sim->world.snow_moon)
@@ -140,7 +140,7 @@ TG_HD static int tg_lanterns_can_start(const tg_sim_t *sim)
 }
 
 /* Main.StopRain Main.cs:56153. */
-TG_HD static void tg_stop_rain(tg_sim_t *sim)
+TG_HD static TG_FN void tg_stop_rain(tg_sim_t *sim)
 {
     sim->world.rain_time = 0.0;
     sim->world.raining = 0;
@@ -149,7 +149,7 @@ TG_HD static void tg_stop_rain(tg_sim_t *sim)
 
 /* Main.ChangeRain Main.cs:56205 (phase_time.c change_rain): cloudBGActive
  * is the client frame's (sim->client, 0 on a dedicated server). */
-TG_HD static void tg_change_rain(tg_sim_t *sim)
+TG_HD static TG_FN void tg_change_rain(tg_sim_t *sim)
 {
     float num;
     if (sim->client.cloud_bg_active >= 1.f || (double)sim->world.num_clouds > 150.0) {
@@ -172,7 +172,7 @@ TG_HD static void tg_change_rain(tg_sim_t *sim)
 }
 
 /* Main.StartRain Main.cs:56164. */
-TG_HD static void tg_start_rain(tg_sim_t *sim)
+TG_HD static TG_FN void tg_start_rain(tg_sim_t *sim)
 {
     int32_t num = 86400;
     int32_t num2 = num / 24;
@@ -206,7 +206,7 @@ TG_HD static void tg_start_rain(tg_sim_t *sim)
 }
 
 /* src/world/sandstorm.c (Sandstorm.cs 25-107). */
-TG_HD static void tg_sandstorm_change_severity_intentions(tg_sim_t *sim)
+TG_HD static TG_FN void tg_sandstorm_change_severity_intentions(tg_sim_t *sim)
 {
     /* Sandstorm.ChangeSeverityIntentions Sandstorm.cs:61-72; netMode 0. */
     if (sim->world.sandstorm_happening)
@@ -217,7 +217,7 @@ TG_HD static void tg_sandstorm_change_severity_intentions(tg_sim_t *sim)
         sim->world.sandstorm_intended_severity = (float)tr_rng_next_double(&sim->main_rand, 68u) * 0.3f;
 }
 
-TG_HD static void tg_sandstorm_update_time(tg_sim_t *sim)
+TG_HD static TG_FN void tg_sandstorm_update_time(tg_sim_t *sim)
 {
     float sev;
     float intended;
@@ -273,7 +273,7 @@ TG_HD static void tg_sandstorm_update_time(tg_sim_t *sim)
 }
 
 /* tr_tick_phase_time (Main.UpdateTime). */
-TG_HD static int tg_phase_time(tg_sim_t *sim)
+TG_HD static TG_FN int tg_phase_time(tg_sim_t *sim)
 {
     int lantern;
     double lady;
@@ -474,7 +474,7 @@ TG_HD static int tg_phase_time(tg_sim_t *sim)
  * on the CPU (with WorldGen.genRand, not Main.rand) and needs the global
  * liquid list; the GPU world is read-only, so the arena treats liquid as
  * frozen. CountTiles state is not kept (no arena reader). */
-TG_HD static int tg_phase_world(tg_sim_t *sim)
+TG_HD static TG_FN int tg_phase_world(tg_sim_t *sim)
 {
     if (sim->world.net_mode == 1 || sim->world.world_gen_gen)
         return TG_OK;
@@ -486,7 +486,7 @@ TG_HD static int tg_phase_world(tg_sim_t *sim)
 }
 
 /* tr_tick_phase_invasion (Main.UpdateInvasion Main.cs:55853). */
-TG_HD static int tg_phase_invasion(tg_sim_t *sim)
+TG_HD static TG_FN int tg_phase_invasion(tg_sim_t *sim)
 {
     double num;
     if (sim->world.net_mode == 1 || sim->world.invasion_type <= 0)

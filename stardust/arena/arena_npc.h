@@ -33,7 +33,7 @@ TG_HD static inline int tg_npc_rect_intersects(int32_t ax, int32_t ay, int32_t a
 
 /* tr_npc_target_closest. NPC.TargetClosest. NPC.cs 59018-59116. The arena
  * has one player (slot 0); a target past it fails closed. */
-TG_HD static int tg_npc_target_closest(tg_sim_t *sim, tg_npc_t *npc, int face_target)
+TG_HD static TG_FN int tg_npc_target_closest(tg_sim_t *sim, tg_npc_t *npc, int face_target)
 {
     float distance = 0.0f;
     int t = 0;
@@ -111,7 +111,7 @@ TG_HD static int tg_npc_target_closest(tg_sim_t *sim, tg_npc_t *npc, int face_ta
 
 /* update_gravity. UpdateNPC_UpdateGravity. NPC.cs 74121-74195. The
  * type-specific gravity overrides (541, 258, 425, ...) are not type 1. */
-TG_HD static void tg_npc_update_gravity(tg_sim_t *sim, tg_npc_t *npc, float *gravity,
+TG_HD static TG_FN void tg_npc_update_gravity(tg_sim_t *sim, tg_npc_t *npc, float *gravity,
                                         float *max_fall)
 {
     float num;
@@ -150,7 +150,7 @@ TG_HD static void tg_npc_update_gravity(tg_sim_t *sim, tg_npc_t *npc, float *gra
     }
 }
 
-TG_HD static void tg_npc_gfx_off(tg_npc_t *npc)
+TG_HD static TG_FN void tg_npc_gfx_off(tg_npc_t *npc)
 {
     float num6 = 1.0f + fabsf(npc->velocity.x) / 3.0f;
     if (npc->gfx_off_y > 0.0f) {
@@ -173,7 +173,7 @@ TG_HD static void tg_npc_gfx_off(tg_npc_t *npc)
 /* tr_npc_buff_flags_reset. UpdateNPC_BuffFlagsReset NPC.cs 75119-75151.
  * Only the flags the slim NPC keeps; tg_npc_buff_set_flags fails closed
  * on any live buff, so every flag is clear on this path. */
-TG_HD static void tg_npc_buff_flags_reset(tg_npc_t *npc)
+TG_HD static TG_FN void tg_npc_buff_flags_reset(tg_npc_t *npc)
 {
     npc->life_regen = 0;
     npc->soul_drain = 0;
@@ -185,7 +185,7 @@ TG_HD static void tg_npc_buff_flags_reset(tg_npc_t *npc)
 }
 
 /* tr_npc_buff_set_flags. UpdateNPC_BuffSetFlags NPC.cs 75016-75116. */
-TG_HD static int tg_npc_buff_set_flags(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_buff_set_flags(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t i;
     for (i = 0; i < 20; i++) {
@@ -197,7 +197,7 @@ TG_HD static int tg_npc_buff_set_flags(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* tr_npc_buff_clear_expired. UpdateNPC_BuffClearExpiredBuffs NPC.cs 74967-74978. */
-TG_HD static int tg_npc_buff_clear_expired(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_buff_clear_expired(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t i;
     if (sim->world.net_mode == 1)
@@ -212,7 +212,7 @@ TG_HD static int tg_npc_buff_clear_expired(tg_sim_t *sim, tg_npc_t *npc)
 /* tr_npc_buff_apply_dots. UpdateNPC_BuffApplyDOTs NPC.cs 74680-74965.
  * Every DOT flag is clear (set flags fails closed), so only the regen
  * bookkeeping runs. */
-TG_HD static int tg_npc_buff_apply_dots(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_buff_apply_dots(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num;
     if (npc->dont_take_damage)
@@ -244,7 +244,7 @@ TG_HD static int tg_npc_buff_apply_dots(tg_sim_t *sim, tg_npc_t *npc)
 
 /* tr_npc_buff_apply_vfx. UpdateNPC_BuffApplyVFX NPC.cs 74322-74618. No
  * buff flag is set, so no dust RNG runs. */
-TG_HD static int tg_npc_buff_apply_vfx(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_buff_apply_vfx(tg_sim_t *sim, tg_npc_t *npc)
 {
     if (!npc->can_display_buffs)
         return TG_OK;
@@ -263,14 +263,14 @@ TG_HD static int tg_npc_buff_apply_vfx(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- npc_collision.c ---- */
 
-TG_HD static int tg_npc_tile_in(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_npc_tile_in(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!w || !w->tile_type || !w->state) return 0;
     if (x < 0 || y < 0 || x >= w->width || y >= w->height) return 0;
     return 1;
 }
 
-TG_HD static int tg_npc_tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_npc_tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
 {
     uint32_t bits;
     if (!tg_npc_tile_in(w, x, y)) return 0;
@@ -278,7 +278,7 @@ TG_HD static int tg_npc_tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
     return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
 }
 
-TG_HD static uint8_t tg_npc_tile_slope(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN uint8_t tg_npc_tile_slope(const tr_world_t *w, int32_t x, int32_t y)
 {
     uint32_t bits;
     if (!tg_npc_tile_in(w, x, y)) return 0;
@@ -286,26 +286,26 @@ TG_HD static uint8_t tg_npc_tile_slope(const tr_world_t *w, int32_t x, int32_t y
     return (uint8_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
 }
 
-TG_HD static int tg_npc_tile_half(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_npc_tile_half(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_npc_tile_in(w, x, y)) return 0;
     return (tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_HALF_BLOCK) != 0;
 }
 
-TG_HD static uint16_t tg_npc_tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN uint16_t tg_npc_tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_npc_tile_in(w, x, y)) return 0;
     return tg_rd_tile_type(w, tr_tile_id(w, x, y));
 }
 
-TG_HD static int32_t tg_npc_clamp_i32(int32_t v, int32_t lo, int32_t hi)
+TG_HD static TG_FN int32_t tg_npc_clamp_i32(int32_t v, int32_t lo, int32_t hi)
 {
     if (v < lo) return lo;
     if (v > hi) return hi;
     return v;
 }
 
-TG_HD static void tg_npc_fill_ctx(tg_sim_t *sim, tr_collision_ctx_t *ctx)
+TG_HD static TG_FN void tg_npc_fill_ctx(tg_sim_t *sim, tr_collision_ctx_t *ctx)
 {
     memset(ctx, 0, sizeof(*ctx));
     ctx->world = (tr_world_t *)&sim->tiles.world;
@@ -314,7 +314,7 @@ TG_HD static void tg_npc_fill_ctx(tg_sim_t *sim, tr_collision_ctx_t *ctx)
 }
 
 /* dust_on_screen (npc_collision.c). Dust.NewDust screen cull. */
-TG_HD static int tg_npc_dust_on_screen(const tg_sim_t *sim, float pos_x, float pos_y)
+TG_HD static TG_FN int tg_npc_dust_on_screen(const tg_sim_t *sim, float pos_x, float pos_y)
 {
     int32_t num;
     int32_t rx, ry, rw, rh;
@@ -337,7 +337,7 @@ TG_HD static int tg_npc_dust_on_screen(const tg_sim_t *sim, float pos_x, float p
  * splashes, NPC.cs 75926-75996 / 76007-76077. NewDust on the slim pool
  * (arena_dust.h; lava, honey and shimmer dust fail closed on screen),
  * then the slot writes; the culled dummy's writes are presentation. */
-TG_HD static int tg_npc_splash(tg_sim_t *sim, const tg_npc_t *npc, int lava, int leaving)
+TG_HD static TG_FN int tg_npc_splash(tg_sim_t *sim, const tg_npc_t *npc, int lava, int leaving)
 {
     int32_t i, n, dtype;
     int shimmer = npc->shimmer_wet ? 1 : 0;
@@ -398,7 +398,7 @@ TG_HD static int tg_npc_splash(tg_sim_t *sim, const tg_npc_t *npc, int lava, int
 }
 
 /* walk_down_slope. Collision.WalkDownSlope. Collision.cs 1235-1320. */
-TG_HD static void tg_npc_walk_down_slope(tg_sim_t *sim, tg_npc_t *npc, float gravity)
+TG_HD static TG_FN void tg_npc_walk_down_slope(tg_sim_t *sim, tg_npc_t *npc, float gravity)
 {
     const tr_world_t *w;
     int32_t value;
@@ -493,7 +493,7 @@ TG_HD static void tg_npc_walk_down_slope(tg_sim_t *sim, tg_npc_t *npc, float gra
 
 /* water_collision. Collision_WaterCollision. NPC.cs 75896-76082. Type 1
  * is not in the early-out type list. */
-TG_HD static int tg_npc_water_collision(tg_sim_t *sim, tg_npc_t *npc, tr_collision_ctx_t *ctx,
+TG_HD static TG_FN int tg_npc_water_collision(tg_sim_t *sim, tg_npc_t *npc, tr_collision_ctx_t *ctx,
                                         int lava)
 {
     int flag;
@@ -538,7 +538,7 @@ TG_HD static int tg_npc_water_collision(tg_sim_t *sim, tg_npc_t *npc, tr_collisi
 }
 
 /* lava_collision. Collision_LavaCollision. NPC.cs 76084-76102. */
-TG_HD static int tg_npc_lava_collision(tg_sim_t *sim, tg_npc_t *npc, tr_collision_ctx_t *ctx,
+TG_HD static TG_FN int tg_npc_lava_collision(tg_sim_t *sim, tg_npc_t *npc, tr_collision_ctx_t *ctx,
                                        int *lava_out)
 {
     tr_vec2_t pos;
@@ -559,7 +559,7 @@ TG_HD static int tg_npc_lava_collision(tg_sim_t *sim, tg_npc_t *npc, tr_collisio
 }
 
 /* move_while_dry. Collision_MoveWhileDry. NPC.cs 75506-75520. */
-TG_HD static void tg_npc_move_while_dry(tg_npc_t *npc, const tr_collision_ctx_t *ctx)
+TG_HD static TG_FN void tg_npc_move_while_dry(tg_npc_t *npc, const tr_collision_ctx_t *ctx)
 {
     if (ctx->up)
         npc->velocity.y = 0.01f;
@@ -574,7 +574,7 @@ TG_HD static void tg_npc_move_while_dry(tg_npc_t *npc, const tr_collision_ctx_t 
 }
 
 /* move_while_wet. Collision_MoveWhileWet. NPC.cs 75661-75680. */
-TG_HD static void tg_npc_move_while_wet(tg_npc_t *npc, const tr_collision_ctx_t *ctx,
+TG_HD static TG_FN void tg_npc_move_while_wet(tg_npc_t *npc, const tr_collision_ctx_t *ctx,
                                         tr_vec2_t old_dry, float slowdown)
 {
     tr_vec2_t vector;
@@ -598,7 +598,7 @@ TG_HD static void tg_npc_move_while_wet(tg_npc_t *npc, const tr_collision_ctx_t 
 
 /* move_slopes_and_stair. Collision_MoveSlopesAndStairFall. NPC.cs
  * 75536-75589 (the aiStyle 7 stair block is not style 1). */
-TG_HD static void tg_npc_move_slopes_and_stair(tg_npc_t *npc, tr_collision_ctx_t *ctx, int fall,
+TG_HD static TG_FN void tg_npc_move_slopes_and_stair(tg_npc_t *npc, tr_collision_ctx_t *ctx, int fall,
                                                float gravity)
 {
     tr_vec2_t cpos;
@@ -637,7 +637,7 @@ TG_HD static void tg_npc_move_slopes_and_stair(tg_npc_t *npc, tr_collision_ctx_t
 
 /* tr_npc_update_collision. NPC.UpdateCollision. NPC.cs 75460-75612 for
  * type 1: Collision_MoveNormal, no fall-through, no type transforms. */
-TG_HD static int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, float gravity)
+TG_HD static TG_FN int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, float gravity)
 {
     tr_collision_ctx_t ctx;
     int lava = 0;
@@ -705,7 +705,7 @@ TG_HD static int tg_npc_update_collision(tg_sim_t *sim, tg_npc_t *npc, float gra
 
 /* tr_npc_switch_tiles. Collision.SwitchTiles objType 2. NPC.cs 73868 /
  * Collision.cs 2250. Any switch hit fails closed (HitSwitch). */
-TG_HD static int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
 {
     tr_vec2_t pos;
     tr_vec2_t oldp;
@@ -795,7 +795,7 @@ TG_HD static int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
 
 /* NPC.AI_001_Slimes_GenerateItemInsideBody NPC.cs 46435-46508
  * (ai_style_001.c slime_item_inside), netMode 0. */
-TG_HD static int32_t tg_slime_item_inside(tg_sim_t *sim, int ballooned)
+TG_HD static TG_FN int32_t tg_slime_item_inside(tg_sim_t *sim, int ballooned)
 {
     const int32_t ores[8] = {12, 699, 11, 700, 14, 701, 13, 702};
     int32_t num = tr_rng_next_max(&sim->main_rand, 4, 46437u);
@@ -839,7 +839,7 @@ TG_HD static int32_t tg_slime_item_inside(tg_sim_t *sim, int ballooned)
     }
 }
 
-TG_HD static int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
 {
     int flag;
     tr_collision_ctx_t ctx;
@@ -992,7 +992,7 @@ TG_HD static int tg_npc_ai_style_001(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- find_frame.c: FindFrame for type 1. NPC.cs 50535-50555, 53805-53841. ---- */
 
-TG_HD static int tg_npc_find_frame(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_find_frame(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num = 1;
     int num2 = 0;
@@ -1037,7 +1037,7 @@ TG_HD static int tg_npc_find_frame(tg_sim_t *sim, tg_npc_t *npc)
 /* Type 1: not DoesntDespawnToInactivity, not
  * DoesntDespawnToInactivityAndCountsNPCSlots, no worm or boss segment
  * case, not SavesAndLoads, not aiStyle 6. */
-TG_HD static int tg_npc_check_active(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_check_active(tg_sim_t *sim, tg_npc_t *npc)
 {
     int flag2 = 0;
     int32_t i;
@@ -1119,13 +1119,13 @@ TG_HD static int tg_npc_check_active(tg_sim_t *sim, tg_npc_t *npc)
  * in (tick_env critter despawn), but the real tick still runs one
  * UpdateNPC for them, so their AI, sounds and despawn RNG are ported. */
 
-TG_HD static int tg_npc_is_bird(int32_t type)
+TG_HD static TG_FN int tg_npc_is_bird(int32_t type)
 {
     return type == 74 || type == 297 || type == 298 || type == 442;
 }
 
 /* Types and AI styles this port covers. */
-TG_HD static int tg_npc_supported(int32_t type, int32_t ai_style)
+TG_HD static TG_FN int tg_npc_supported(int32_t type, int32_t ai_style)
 {
     if ((type == 1 || type == 225) && ai_style == 1)
         return 1; /* green slime and its net ids, umbrella slime */
@@ -1142,14 +1142,14 @@ TG_HD static int tg_npc_supported(int32_t type, int32_t ai_style)
     return 0;
 }
 
-TG_HD static int tg_npc_tile_in_liq(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_npc_tile_in_liq(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!w || !w->tile_type || !w->state || !w->liquid) return 0;
     if (x < 0 || y < 0 || x >= w->width || y >= w->height) return 0;
     return 1;
 }
 
-TG_HD static int tg_npc_tile_nactive_liq(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_npc_tile_nactive_liq(const tr_world_t *w, int32_t x, int32_t y)
 {
     uint32_t bits;
     if (!tg_npc_tile_in_liq(w, x, y)) return 0;
@@ -1157,13 +1157,13 @@ TG_HD static int tg_npc_tile_nactive_liq(const tr_world_t *w, int32_t x, int32_t
     return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
 }
 
-TG_HD static uint8_t tg_npc_tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN uint8_t tg_npc_tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_npc_tile_in_liq(w, x, y)) return 0;
     return tg_rd_liquid(w, tr_tile_id(w, x, y)).amount;
 }
 
-TG_HD static int tg_npc_main_tile_solid(const tg_sim_t *sim, int32_t type)
+TG_HD static TG_FN int tg_npc_main_tile_solid(const tg_sim_t *sim, int32_t type)
 {
     if (type < 0 || type >= 699)
         return -1;
@@ -1171,7 +1171,7 @@ TG_HD static int tg_npc_main_tile_solid(const tg_sim_t *sim, int32_t type)
 }
 
 /* tr_worldgen_in_world (worldgen/tile_query.c). */
-TG_HD static int tg_npc_in_world(int32_t x, int32_t y, int32_t fluff, int32_t max_tiles_x,
+TG_HD static TG_FN int tg_npc_in_world(int32_t x, int32_t y, int32_t fluff, int32_t max_tiles_x,
                                  int32_t max_tiles_y)
 {
     int32_t x_hi = (int32_t)((uint32_t)max_tiles_x - (uint32_t)fluff);
@@ -1183,7 +1183,7 @@ TG_HD static int tg_npc_in_world(int32_t x, int32_t y, int32_t fluff, int32_t ma
 
 /* AI player lookup (player_at in ai_style_024.c / ai_style_115.c). The
  * arena keeps player 0 only. */
-TG_HD static tg_player_t *tg_npc_player_at(tg_sim_t *sim, int32_t i)
+TG_HD static TG_FN tg_player_t *tg_npc_player_at(tg_sim_t *sim, int32_t i)
 {
     if (i < 0 || i >= sim->player_count || i >= 1)
         return NULL;
@@ -1192,7 +1192,7 @@ TG_HD static tg_player_t *tg_npc_player_at(tg_sim_t *sim, int32_t i)
 
 /* update_critter_sounds. UpdateNPC_CritterSounds. NPC.cs 75195-75271.
  * Only the bird arm can fire for the covered types. */
-TG_HD static int tg_npc_critter_sounds(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_critter_sounds(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t type = npc->type;
     if (sim->world.net_mode == 2)
@@ -1213,7 +1213,7 @@ TG_HD static int tg_npc_critter_sounds(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* check_life_regen. CheckLifeRegen. NPC.cs 75433-75446. */
-TG_HD static void tg_npc_check_life_regen(tg_npc_t *npc)
+TG_HD static TG_FN void tg_npc_check_life_regen(tg_npc_t *npc)
 {
     if (npc->life < npc->life_max) {
         npc->friendly_regen++;
@@ -1231,7 +1231,7 @@ TG_HD static void tg_npc_check_life_regen(tg_npc_t *npc)
  * NPC.cs 75350-75375. Every covered type is in NPCID.Sets.AllNPCs and
  * keeps its Hitbox in GetMeleeCollisionData; a hit (BeHurtByOtherNPC,
  * StrikeNPC) fails closed. */
-TG_HD static int tg_npc_get_hurt_by_other_npcs(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_get_hurt_by_other_npcs(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t i;
     int32_t n;
@@ -1272,7 +1272,7 @@ TG_HD static int tg_npc_get_hurt_by_other_npcs(tg_sim_t *sim, tg_npc_t *npc)
 /* tr_npc_ai_style_024 (ai_style_024.c). Inline aiStyle 24 birds.
  * NPC.cs 17322-17477 (types 74, 297, 298, 442; owl 611 and seagulls are
  * not covered). */
-TG_HD static int tg_npc_ai_style_024(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai_style_024(tg_sim_t *sim, tg_npc_t *npc)
 {
     int rc;
     tg_player_t *pl;
@@ -1435,25 +1435,25 @@ TG_HD static int tg_npc_ai_style_024(tg_sim_t *sim, tg_npc_t *npc)
 
 #define TG_NPC_PI_F ((float)3.14159265358979323846)
 
-TG_HD static float tg_npc_rng_next_float(tg_sim_t *sim, uint32_t site)
+TG_HD static TG_FN float tg_npc_rng_next_float(tg_sim_t *sim, uint32_t site)
 {
     /* Utils.NextFloat: (float)NextDouble. Utils.cs 754. */
     return (float)tr_rng_next_double(&sim->main_rand, site);
 }
 
-TG_HD static float tg_npc_rng_next_float_direction(tg_sim_t *sim, uint32_t site)
+TG_HD static TG_FN float tg_npc_rng_next_float_direction(tg_sim_t *sim, uint32_t site)
 {
     /* Utils.NextFloatDirection. Utils.cs 755. */
     return (float)tr_rng_next_double(&sim->main_rand, site) * 2.0f - 1.0f;
 }
 
-TG_HD static float tg_npc_lerp_f32(float a, float b, float t)
+TG_HD static TG_FN float tg_npc_lerp_f32(float a, float b, float t)
 {
     /* MathHelper.Lerp. FNA MathHelper.cs 237. */
     return a + (b - a) * t;
 }
 
-TG_HD static int tg_npc_ai115_heading(tg_sim_t *sim, tg_npc_t *npc, float ang_scale,
+TG_HD static TG_FN int tg_npc_ai115_heading(tg_sim_t *sim, tg_npc_t *npc, float ang_scale,
                                       float ang_bias, uint32_t ang_site, uint32_t dir_site)
 {
     /* apply_heading. NPC.cs 35508-35510 / 35517-35519 / 35576-35577. */
@@ -1490,7 +1490,7 @@ TG_HD static int tg_npc_ai115_heading(tg_sim_t *sim, tg_npc_t *npc, float ang_sc
     return TG_OK;
 }
 
-TG_HD static int tg_npc_ai115_solid_or_liquid(tg_sim_t *sim, int32_t x, int32_t y, uint32_t site)
+TG_HD static TG_FN int tg_npc_ai115_solid_or_liquid(tg_sim_t *sim, int32_t x, int32_t y, uint32_t site)
 {
     const tr_world_t *w = &sim->tiles.world;
     int sol;
@@ -1507,7 +1507,7 @@ TG_HD static int tg_npc_ai115_solid_or_liquid(tg_sim_t *sim, int32_t x, int32_t 
     return 0;
 }
 
-TG_HD static int tg_npc_ai115_flight(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai115_flight(tg_sim_t *sim, tg_npc_t *npc)
 {
     /* flight_state. NPC.cs 35526-35564. */
     float value_x;
@@ -1564,7 +1564,7 @@ TG_HD static int tg_npc_ai115_flight(tg_sim_t *sim, tg_npc_t *npc)
     return TG_OK;
 }
 
-TG_HD static int tg_npc_ai115_walk(tg_sim_t *sim, tg_npc_t *npc, int *early_return)
+TG_HD static TG_FN int tg_npc_ai115_walk(tg_sim_t *sim, tg_npc_t *npc, int *early_return)
 {
     /* walk_state. NPC.cs 35565-35597. */
     const tr_world_t *w;
@@ -1615,7 +1615,7 @@ TG_HD static int tg_npc_ai115_walk(tg_sim_t *sim, tg_npc_t *npc, int *early_retu
     return TG_OK;
 }
 
-TG_HD static int tg_npc_ai_style_115(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai_style_115(tg_sim_t *sim, tg_npc_t *npc)
 {
     int rc;
     int early;
@@ -1673,7 +1673,7 @@ TG_HD static int tg_npc_ai_style_115(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* tr_npc_find_frame_style24, birds 74/297/298/442. NPC.cs 55908-55930. */
-TG_HD static int tg_npc_find_frame_style24(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_find_frame_style24(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num = 1;
     int32_t count;
@@ -1710,7 +1710,7 @@ TG_HD static int tg_npc_find_frame_style24(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* tr_npc_find_frame_style115, type 669. NPC.cs 50765-50777. */
-TG_HD static int tg_npc_find_frame_style115(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_find_frame_style115(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num = 1;
     int32_t num155 = 2;
@@ -1740,7 +1740,7 @@ TG_HD static int tg_npc_find_frame_style115(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- ai_style_017.c: inline aiStyle 17, type 61 Vulture. NPC.cs 16309-16404. ---- */
 
-TG_HD static int tg_npc_ai_style_017(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai_style_017(tg_sim_t *sim, tg_npc_t *npc)
 {
     int rc;
     tg_player_t *pl;
@@ -1863,7 +1863,7 @@ TG_HD static int tg_npc_ai_style_017(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* tr_npc_find_frame_style17, type 61. NPC.cs 55837-55854. */
-TG_HD static int tg_npc_find_frame_style17(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_find_frame_style17(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num = 1;
     int32_t num167 = 5;
@@ -1903,7 +1903,7 @@ TG_HD static int tg_npc_find_frame_style17(tg_sim_t *sim, tg_npc_t *npc)
 /* collision_query.c blocks_core / blocks_flat with the live Main.tileSolid
  * and tileSolidTop tables (699 entries), as style19_can_hit_player binds
  * them. Returns -1 where the C# indexer would throw. */
-TG_HD static int tg_npc_cq_blocks_core(const tg_sim_t *sim, const tr_world_t *w, size_t id)
+TG_HD static TG_FN int tg_npc_cq_blocks_core(const tg_sim_t *sim, const tr_world_t *w, size_t id)
 {
     uint32_t bits = tg_rd_state(w, id).bits;
     int32_t type;
@@ -1921,7 +1921,7 @@ TG_HD static int tg_npc_cq_blocks_core(const tg_sim_t *sim, const tr_world_t *w,
     return 1;
 }
 
-TG_HD static int tg_npc_cq_blocks_flat(const tg_sim_t *sim, const tr_world_t *w, size_t id)
+TG_HD static TG_FN int tg_npc_cq_blocks_flat(const tg_sim_t *sim, const tr_world_t *w, size_t id)
 {
     uint32_t bits;
     int core = tg_npc_cq_blocks_core(sim, w, id);
@@ -1935,7 +1935,7 @@ TG_HD static int tg_npc_cq_blocks_flat(const tg_sim_t *sim, const tr_world_t *w,
     return 1;
 }
 
-TG_HD static int tg_npc_cq_index(const tg_sim_t *sim, int32_t x, int32_t y, size_t *id)
+TG_HD static TG_FN int tg_npc_cq_index(const tg_sim_t *sim, int32_t x, int32_t y, size_t *id)
 {
     if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
         return 0;
@@ -1943,7 +1943,7 @@ TG_HD static int tg_npc_cq_index(const tg_sim_t *sim, int32_t x, int32_t y, size
     return 1;
 }
 
-TG_HD static int32_t tg_npc_cq_clamp(int32_t v, int32_t max_tiles)
+TG_HD static TG_FN int32_t tg_npc_cq_clamp(int32_t v, int32_t max_tiles)
 {
     if (v <= 1)
         v = 1;
@@ -1953,7 +1953,7 @@ TG_HD static int32_t tg_npc_cq_clamp(int32_t v, int32_t max_tiles)
 }
 
 /* tr_collision_can_hit (collision_query.c). Collision.CanHit. */
-TG_HD static int tg_npc_can_hit(const tg_sim_t *sim, float x1, float y1, int32_t w1, int32_t h1,
+TG_HD static TG_FN int tg_npc_can_hit(const tg_sim_t *sim, float x1, float y1, int32_t w1, int32_t h1,
                                 float x2, float y2, int32_t w2, int32_t h2)
 {
     const tr_world_t *w = &sim->tiles.world;
@@ -2029,7 +2029,7 @@ TG_HD static int tg_npc_can_hit(const tg_sim_t *sim, float x1, float y1, int32_t
 
 /* feet_solid (ai_style_019.c): nactive && Main.tileSolid[type]; -1 where
  * the C# indexer would throw. */
-TG_HD static int tg_npc_feet_solid(const tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
+TG_HD static TG_FN int tg_npc_feet_solid(const tg_sim_t *sim, const tr_world_t *w, int32_t x, int32_t y)
 {
     int sol;
     if (!tg_npc_tile_in(w, x, y))
@@ -2042,12 +2042,12 @@ TG_HD static int tg_npc_feet_solid(const tg_sim_t *sim, const tr_world_t *w, int
 
 /* projectile_new.c tr_projectile_new (lifted, arena_player_gen.inc). */
 namespace tgl_projectile_new {
-TG_HD static int tr_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
+TG_HD TG_LIFT_PUB int tr_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
                                    int32_t damage, float knock_back, int32_t owner, float ai0,
                                    float ai1, float ai2, int32_t *out_slot);
 }
 
-TG_HD static int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
 {
     int rc;
     float num281;
@@ -2190,7 +2190,7 @@ TG_HD static int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* tr_npc_find_frame_style19, type 69. NPC.cs 56392-56406. */
-TG_HD static int tg_npc_find_frame_style19(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_find_frame_style19(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num = 1;
     int32_t count;
@@ -2225,7 +2225,7 @@ TG_HD static int tg_npc_find_frame_style19(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- ai_style_044.c: the flying fish (224). NPC.cs 21861-22070. ---- */
 
-TG_HD static int tg_npc_ai_style_044(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_ai_style_044(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num694;
     int32_t num695;
@@ -2342,7 +2342,7 @@ TG_HD static int tg_npc_ai_style_044(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ai_style_044.c tr_npc_find_frame_style44 for 224 (VanillaFindFrame
  * NPC.cs 56686-56703). */
-TG_HD static int tg_npc_find_frame_style44(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_npc_find_frame_style44(tg_sim_t *sim, tg_npc_t *npc)
 {
     int32_t num = 1;
     npc->position.x += npc->net_offset.x;
@@ -2377,7 +2377,7 @@ TG_HD static int tg_npc_find_frame_style44(tg_sim_t *sim, tg_npc_t *npc)
 
 /* ---- npc_update.c update_inner. UpdateNPC_Inner NPC.cs 73645-73879. ---- */
 
-TG_HD static int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
+TG_HD static TG_FN int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
 {
     float gravity;
     float max_fall;
@@ -2549,7 +2549,7 @@ TG_HD static int tg_npc_update_inner(tg_sim_t *sim, tg_npc_t *npc, int32_t slot)
 }
 
 /* tr_tick_phase_npc (npc_update.c). */
-TG_HD static int tg_phase_npc(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tg_phase_npc(tg_sim_t *sim, int32_t slot)
 {
     tg_npc_t *npc;
     if (slot < 0 || slot >= TG_NPC_CAP)

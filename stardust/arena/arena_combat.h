@@ -34,7 +34,7 @@ enum {
 /* ------------------------------------------------------------------ */
 
 /* System.Math.Round MidpointRounding.ToEven (item_check.c 43). */
-TG_HD static int32_t tg_c_math_round(double x)
+TG_HD static TG_FN int32_t tg_c_math_round(double x)
 {
     double floor_v;
     double diff;
@@ -76,7 +76,7 @@ TG_HD static inline int tg_c_is_coin(int32_t type)
 
 /* tr_item_construct_new, item_new.c 34: `new Item()` field initializers
  * (slim fields only). */
-TG_HD static void tg_item_construct_new(tg_item_t *it)
+TG_HD static TG_FN void tg_item_construct_new(tg_item_t *it)
 {
     memset(it, 0, sizeof(*it));
     it->direction = 1;
@@ -92,7 +92,7 @@ TG_HD static void tg_item_construct_new(tg_item_t *it)
 }
 
 /* set_defaults_zero, item_update.c 84: Item.SetDefaults(0) (slim fields). */
-TG_HD static void tg_item_set_defaults_zero(const tg_sim_t *sim, tg_item_t *it)
+TG_HD static TG_FN void tg_item_set_defaults_zero(const tg_sim_t *sim, tg_item_t *it)
 {
     if (sim->world.net_mode == 1 || sim->world.net_mode == 2)
         it->player_index_the_item_is_reserved_for = 255;
@@ -186,7 +186,7 @@ TG_HD static inline int tg_c_world_item_ported(const tg_sim_t *sim, int32_t type
 
 /* tr_item_apply_defaults, item_new.c 76: Item.SetDefaults from the dump
  * rows. Returns 0 when the type has no row (not ported). */
-TG_HD static int tg_item_apply_defaults(const tg_sim_t *sim, tg_item_t *it, int32_t type)
+TG_HD static TG_FN int tg_item_apply_defaults(const tg_sim_t *sim, tg_item_t *it, int32_t type)
 {
     const tg_item_def_t *d = tg_item_def(sim, type);
     if (!d)
@@ -196,7 +196,7 @@ TG_HD static int tg_item_apply_defaults(const tg_sim_t *sim, tg_item_t *it, int3
 }
 
 /* Item.CanCombineStackInWorld, item_pickup.c 31. */
-TG_HD static int tg_item_can_combine_stack_in_world(const tg_item_t *it)
+TG_HD static TG_FN int tg_item_can_combine_stack_in_world(const tg_item_t *it)
 {
     int32_t t = it->type;
     if (t == 75)
@@ -217,7 +217,7 @@ TG_HD static int tg_item_can_combine_stack_in_world(const tg_item_t *it)
  * pfix 0, for items that cannot take prefixes, and for pfix -1 with
  * maxStack > 1; the def row records whether a -1 roll could draw, and
  * that case fails closed. */
-TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t width,
+TG_HD static TG_FN int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t width,
                                   int32_t height, int32_t type, int32_t stack, int32_t pfix,
                                   int32_t *out_slot)
 {
@@ -291,16 +291,16 @@ TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t w
 /* The lifted Projectile.Update / Kill / NewProjectile (gen_device.py,
  * arena_player_gen.inc; arena_proj.h is the slim side). */
 namespace tgl_projectile_update {
-TG_HD static int tr_tick_phase_projectile(tg_sim_t *sim, int32_t slot);
+TG_HD TG_LIFT_PUB int tr_tick_phase_projectile(tg_sim_t *sim, int32_t slot);
 }
 namespace tgl_projectile_new {
-TG_HD static int tr_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
+TG_HD TG_LIFT_PUB int tr_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
                                    int32_t damage, float knock_back, int32_t owner, float ai0,
                                    float ai1, float ai2, int32_t *out_slot);
 }
 
 /* Projectile.NewProjectile (projectile_new.c tr_projectile_new, lifted). */
-TG_HD static int tg_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy,
+TG_HD static TG_FN int tg_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy,
                                    int32_t type, int32_t damage, float knock_back,
                                    int32_t owner, float ai0, float ai1, float ai2,
                                    int32_t *out_slot)
@@ -314,7 +314,7 @@ TG_HD static int tg_projectile_new(tg_sim_t *sim, float x, float y, float vx, fl
 /* ------------------------------------------------------------------ */
 
 /* Main.DamageVar with luck, combat.c 279 / Main.cs 57325. */
-TG_HD static int32_t tg_c_damage_var(tg_sim_t *sim, float dmg, int32_t percent, float luck)
+TG_HD static TG_FN int32_t tg_c_damage_var(tg_sim_t *sim, float dmg, int32_t percent, float luck)
 {
     int32_t roll;
     float num;
@@ -340,7 +340,7 @@ TG_HD static int32_t tg_c_damage_var(tg_sim_t *sim, float dmg, int32_t percent, 
 }
 
 /* Player.RollLuck, loot.c 285 / Player.cs 15501. */
-TG_HD static int32_t tg_c_roll_luck(tg_sim_t *sim, const tg_player_t *pl, int32_t range,
+TG_HD static TG_FN int32_t tg_c_roll_luck(tg_sim_t *sim, const tg_player_t *pl, int32_t range,
                                     uint32_t site)
 {
     int32_t inner;
@@ -390,7 +390,7 @@ TG_HD static inline int tg_c_combat_npc(int32_t type)
  * happen while one is free, and a gore spawned outside the world is
  * deactivated at once. The slim keeps the live count (parity.c checks it
  * against Main.gore). */
-TG_HD static int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type)
+TG_HD static TG_FN int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type)
 {
     int32_t tx;
     int32_t ty;
@@ -420,7 +420,7 @@ TG_HD static int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type)
  * the green slime's splatter (type 1, NPC.cs 68741), the umbrella slime's
  * (hfx row 225, NPC.cs 68977) and the vulture's blood and gores (hfx row
  * 61, NPC.cs 70277). Color, alpha and the gore scale are presentation. */
-TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direction, double dmg)
+TG_HD static TG_FN int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direction, double dmg)
 {
     int32_t i;
     int32_t dust;
@@ -500,11 +500,11 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
 }
 
 /* NPCLoot_DropMoney, loot.c drop_money / NPC.cs 60712-60814. */
-TG_HD static int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t *pl);
+TG_HD static TG_FN int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t *pl);
 
 /* loot.c drop_item_box: Item.NewItem plus CommonCode.ModifyItemDropFromNPC
  * (gel takes the slime's color, CommonCode.cs 112). */
-TG_HD static int tg_c_drop_item_box(tg_sim_t *sim, tg_npc_t *npc, int32_t x, int32_t y, int32_t w,
+TG_HD static TG_FN int tg_c_drop_item_box(tg_sim_t *sim, tg_npc_t *npc, int32_t x, int32_t y, int32_t w,
                                     int32_t h, int32_t type, int32_t stack, int32_t pfix)
 {
     int32_t slot = -1;
@@ -522,7 +522,7 @@ TG_HD static int tg_c_drop_item_box(tg_sim_t *sim, tg_npc_t *npc, int32_t x, int
 /* CommonCode.DropItem from the NPC hitbox center, pfix -1, loot.c 339
  * drop_item_from_npc: npc.Hitbox is the int rectangle, so the center is
  * (int)X + w / 2f. */
-TG_HD static int tg_c_drop_item_from_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
+TG_HD static TG_FN int tg_c_drop_item_from_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
 {
     int32_t x = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.x) + (float)npc->width / 2.0f);
     int32_t y = tr_f32_to_i32((float)tr_f32_to_i32(npc->position.y) + (float)npc->height / 2.0f);
@@ -531,7 +531,7 @@ TG_HD static int tg_c_drop_item_from_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t t
 
 /* Item.NewItem((int)position.X, (int)position.Y, width, height, type,
  * stack), pfix 0: loot.c drop_item_npc_rect (money, hearts, stars). */
-TG_HD static int tg_c_drop_item_npc_rect(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
+TG_HD static TG_FN int tg_c_drop_item_npc_rect(tg_sim_t *sim, tg_npc_t *npc, int32_t type, int32_t stack)
 {
     return tg_c_drop_item_box(sim, npc, tr_f32_to_i32(npc->position.x),
                               tr_f32_to_i32(npc->position.y), npc->width, npc->height, type,
@@ -539,7 +539,7 @@ TG_HD static int tg_c_drop_item_npc_rect(tg_sim_t *sim, tg_npc_t *npc, int32_t t
 }
 
 /* NPCLoot_DropMoney, loot.c drop_money / NPC.cs 60712-60814. */
-TG_HD static int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t *pl)
+TG_HD static TG_FN int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t *pl)
 {
     float num = 0.0f;
     float luck;
@@ -636,7 +636,7 @@ TG_HD static int tg_c_drop_money(tg_sim_t *sim, tg_npc_t *npc, const tg_player_t
 }
 
 /* Player.FindClosest, loot.c 244. */
-TG_HD static int32_t tg_c_find_closest(const tg_sim_t *sim, float px, float py, int32_t width,
+TG_HD static TG_FN int32_t tg_c_find_closest(const tg_sim_t *sim, float px, float py, int32_t width,
                                        int32_t height)
 {
     int32_t result = 0;
@@ -675,7 +675,7 @@ TG_HD static int32_t tg_c_find_closest(const tg_sim_t *sim, float px, float py, 
 /* NPCLoot, loot.c 1642 / NPC.cs 60119, for the slime (drop row 1:
  * MechBossSpawners, SlimeBody, 19 ItemDropWithCondition rules, Gel 1-2,
  * DropBasedOnExpertMode Slime Staff). */
-TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
 {
     const tg_player_t *pl;
     int32_t closest;
@@ -897,7 +897,7 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* NPC.checkDead, loot.c 2128 / NPC.cs 59362. */
-TG_HD static int tg_c_check_dead(tg_sim_t *sim, tg_npc_t *npc)
+TG_HD static TG_FN int tg_c_check_dead(tg_sim_t *sim, tg_npc_t *npc)
 {
     int rc;
 
@@ -926,7 +926,7 @@ TG_HD static int tg_c_check_dead(tg_sim_t *sim, tg_npc_t *npc)
 }
 
 /* NPC.PlayerInteraction / ApplyInteraction, combat.c 967 / 333. */
-TG_HD static int tg_c_player_interaction(tg_sim_t *sim, tg_npc_t *npc, int32_t player)
+TG_HD static TG_FN int tg_c_player_interaction(tg_sim_t *sim, tg_npc_t *npc, int32_t player)
 {
     if (npc->real_life >= 0)
         return TG_UNPORTED(sim, 61097);
@@ -941,7 +941,7 @@ TG_HD static int tg_c_player_interaction(tg_sim_t *sim, tg_npc_t *npc, int32_t p
 }
 
 /* NPC.StrikeNPC(HitInfo), combat.c 2316 / NPC.cs 65709. */
-TG_HD static int tg_c_strike_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t damage, int crit,
+TG_HD static TG_FN int tg_c_strike_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t damage, int crit,
                                  int32_t hit_direction, float knockback,
                                  int no_player_interaction, int32_t *out_dealt)
 {
@@ -1056,7 +1056,7 @@ TG_HD static int tg_c_strike_npc(tg_sim_t *sim, tg_npc_t *npc, int32_t damage, i
 }
 
 /* Projectile.CanHitWithMeleeWeapon, combat.c 66 / Projectile.cs 10146. */
-TG_HD static int tg_c_can_hit_with_melee_weapon(const tg_sim_t *sim, const tg_projectile_t *proj,
+TG_HD static TG_FN int tg_c_can_hit_with_melee_weapon(const tg_sim_t *sim, const tg_projectile_t *proj,
                                                 const tg_npc_t *npc)
 {
     const tg_player_t *p;
@@ -1097,7 +1097,7 @@ TG_HD static inline void tg_c_rotate_by(float x, float y, float radians, float *
 
 /* Collision.CheckAABBvLineCollision width overload, Collision.cs 224-310
  * (combat.c aabb_v_line_width). */
-TG_HD static int tg_c_aabb_v_line_width(float ox, float oy, float ow, float oh, float lsx, float lsy,
+TG_HD static TG_FN int tg_c_aabb_v_line_width(float ox, float oy, float ow, float oh, float lsx, float lsy,
                                         float lex, float ley, float line_width)
 {
     float num = line_width * 0.5f;
@@ -1189,7 +1189,7 @@ TG_HD static int tg_c_aabb_v_line_width(float ox, float oy, float ow, float oh, 
  * CheckAABBvLineCollision(Center, Center + velocity * 6, 10 * scale)
  * against the int NPC rectangle. The projectile hitbox is
  * Damage_GetHitbox, no inflate for 938. */
-TG_HD static int tg_c_colliding_rapier(const tg_projectile_t *proj, const tg_npc_t *npc)
+TG_HD static TG_FN int tg_c_colliding_rapier(const tg_projectile_t *proj, const tg_npc_t *npc)
 {
     int32_t nx = tr_f32_to_i32(npc->position.x);
     int32_t ny = tr_f32_to_i32(npc->position.y);
@@ -1207,7 +1207,7 @@ TG_HD static int tg_c_colliding_rapier(const tg_projectile_t *proj, const tg_npc
 
 /* apply_hit, combat.c 2743 / Projectile.cs 10385-11479, for the stab
  * (938: melee, friendly, penetrate -1, no local / static immunity). */
-TG_HD static int tg_c_apply_hit(tg_sim_t *sim, tg_projectile_t *proj, tg_npc_t *npc, int32_t i,
+TG_HD static TG_FN int tg_c_apply_hit(tg_sim_t *sim, tg_projectile_t *proj, tg_npc_t *npc, int32_t i,
                                 int *flag4)
 {
     tg_player_t *pl;
@@ -1378,7 +1378,7 @@ TG_HD static int tg_c_apply_hit(tg_sim_t *sim, tg_projectile_t *proj, tg_npc_t *
 
 /* tr_npc_combat_projectile_damage_npcs, combat.c 3075 / Projectile.cs
  * 10209-10324 (caller gated owner == myPlayer && damage > 0). */
-TG_HD static int tg_c_projectile_damage_npcs(tg_sim_t *sim, tg_projectile_t *proj)
+TG_HD static TG_FN int tg_c_projectile_damage_npcs(tg_sim_t *sim, tg_projectile_t *proj)
 {
     int32_t i;
     int32_t owner;
@@ -1505,7 +1505,7 @@ TG_HD static inline int32_t tg_c_to_tile_coord_d(double v)
  * update_one, projectile_update.c 6101-6273 (Projectile.Update
  * Projectile.cs 12986-13500). */
 /* Projectile.Update (projectile_update.c tr_tick_phase_projectile, lifted). */
-TG_HD static int tg_phase_projectile(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tg_phase_projectile(tg_sim_t *sim, int32_t slot)
 {
     return tgl_projectile_update::tr_tick_phase_projectile(sim, slot);
 }
@@ -1534,18 +1534,18 @@ TG_HD static inline int tg_c_item_check_ported(int32_t type)
 
 /* item_update.c item_visual_effects (lifted, arena_player_gen.inc). */
 namespace tgl_item_update {
-TG_HD static int item_visual_effects(tg_sim_t *sim, tg_item_t *it);
+TG_HD TG_LIFT_PUB int item_visual_effects(tg_sim_t *sim, tg_item_t *it);
 }
 
 /* attack_speed.c (lifted into arena_player_gen.inc, included after this
  * file): CombinedHooks use time and animation with the player's attack
  * speed. */
 namespace tgl_attack_speed {
-TG_HD static float tr_player_total_use_speed_multiplier(tg_sim_t *sim, const tg_player_t *p,
+TG_HD TG_LIFT_PUB float tr_player_total_use_speed_multiplier(tg_sim_t *sim, const tg_player_t *p,
                                                         const tg_item_t *it);
-TG_HD static int32_t tr_player_total_use_time(tg_sim_t *sim, const tg_player_t *p, float use_time,
+TG_HD TG_LIFT_PUB int32_t tr_player_total_use_time(tg_sim_t *sim, const tg_player_t *p, float use_time,
                                               const tg_item_t *it);
-TG_HD static int32_t tr_player_total_animation_time(tg_sim_t *sim, const tg_player_t *p,
+TG_HD TG_LIFT_PUB int32_t tr_player_total_animation_time(tg_sim_t *sim, const tg_player_t *p,
                                                     float use_animation, const tg_item_t *it);
 }
 using tgl_attack_speed::tr_player_total_use_speed_multiplier;
@@ -1568,7 +1568,7 @@ TG_HD static inline float tg_c_vec_len_fna(float x, float y)
 
 /* Player.ItemCheck_Shoot, item_shoot.c 955 / Player.cs 39260, for the
  * shortsword (useAmmo 0, shoot 938, useStyle 13). */
-TG_HD static int tg_c_item_check_shoot(tg_sim_t *sim, tg_player_t *p, tg_item_t *sitem,
+TG_HD static TG_FN int tg_c_item_check_shoot(tg_sim_t *sim, tg_player_t *p, tg_item_t *sitem,
                                        int32_t weapon_damage)
 {
     int32_t proj_to_shoot;
@@ -1691,7 +1691,7 @@ TG_HD static int tg_c_item_check_shoot(tg_sim_t *sim, tg_player_t *p, tg_item_t 
 }
 
 /* ItemCheck_OwnerOnlyCode, item_check.c 1991 / Player.cs 36234. */
-TG_HD static int tg_c_owner_only_code(tg_sim_t *sim, tg_player_t *p, tg_item_t *it,
+TG_HD static TG_FN int tg_c_owner_only_code(tg_sim_t *sim, tg_player_t *p, tg_item_t *it,
                                       int32_t weapon_damage)
 {
     int flag = 1;
@@ -1759,10 +1759,10 @@ TG_HD static int tg_c_owner_only_code(tg_sim_t *sim, tg_player_t *p, tg_item_t *
 /* use_style.c (lifted into arena_player_gen.inc, included after this file
  * by arena_player_full.h). */
 namespace tgl_use_style {
-TG_HD static int tr_item_get_draw_hitbox(tg_sim_t *sim, int32_t type, int32_t *w, int32_t *h);
-TG_HD static int tr_player_apply_use_style(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it,
+TG_HD TG_LIFT_PUB int tr_item_get_draw_hitbox(tg_sim_t *sim, int32_t type, int32_t *w, int32_t *h);
+TG_HD TG_LIFT_PUB int tr_player_apply_use_style(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it,
                                            int32_t fw, int32_t fh, float mount_offset);
-TG_HD static int tr_player_apply_hold_style(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it,
+TG_HD TG_LIFT_PUB int tr_player_apply_hold_style(tg_sim_t *sim, tg_player_t *p, const tg_item_t *it,
                                             int32_t fw, int32_t fh, float mount_offset);
 }
 using tgl_use_style::tr_item_get_draw_hitbox;
@@ -1771,7 +1771,7 @@ using tgl_use_style::tr_player_apply_hold_style;
 
 /* tr_tick_player_item_check / item_check_inner, item_check.c 2420-2937
  * (Player.ItemCheck Player.cs 35545). */
-TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tg_item_check(tg_sim_t *sim, int32_t slot)
 {
     tg_player_t *p;
     tg_item_t *item;
@@ -2026,14 +2026,14 @@ TG_HD static int tg_item_check(tg_sim_t *sim, int32_t slot)
 /* ------------------------------------------------------------------ */
 
 /* tick_in_world.c 386: Item.numberOfNewItems = 0 before the item slots. */
-TG_HD static int tg_phase_before_items(tg_sim_t *sim)
+TG_HD static TG_FN int tg_phase_before_items(tg_sim_t *sim)
 {
     sim->world.item_number_of_new_items = 0;
     return TG_OK;
 }
 
 /* Item.CombineWithNearbyItems, item_update.c 209 / Item.cs 49973. */
-TG_HD static void tg_c_combine_with_nearby(tg_sim_t *sim, int32_t my)
+TG_HD static TG_FN void tg_c_combine_with_nearby(tg_sim_t *sim, int32_t my)
 {
     tg_item_t *it = &sim->items[my];
     int32_t i;
@@ -2103,7 +2103,7 @@ TG_HD static inline void tg_c_item_ctx(const tg_sim_t *sim, tr_collision_ctx_t *
 
 /* Liquid splash, item_liquids.c 131: dummy dust writes only; the shimmer
  * splash draws Next(6) ten times. */
-TG_HD static void tg_c_item_splash(tg_sim_t *sim, const tg_item_t *it, int lava_flag, int leaving)
+TG_HD static TG_FN void tg_c_item_splash(tg_sim_t *sim, const tg_item_t *it, int lava_flag, int leaving)
 {
     int use_lava = leaving ? (it->lava_wet ? 1 : 0) : lava_flag;
     int k;
@@ -2116,7 +2116,7 @@ TG_HD static void tg_c_item_splash(tg_sim_t *sim, const tg_item_t *it, int lava_
 }
 
 /* Item.MoveInWorld, item_update.c 1313 / Item.cs 49616-49868. */
-TG_HD static int tg_c_item_move_in_world(tg_sim_t *sim, float gravity, float max_fall,
+TG_HD static TG_FN int tg_c_item_move_in_world(tg_sim_t *sim, float gravity, float max_fall,
                                          tr_tick_vec2_t *wet_velocity, int32_t i)
 {
     tg_item_t *it = &sim->items[i];
@@ -2248,7 +2248,7 @@ TG_HD static int tg_c_item_move_in_world(tg_sim_t *sim, float gravity, float max
 
 /* tr_tick_phase_run(sim, "item", slot): Item.UpdateItem, item_update.c
  * 1417 / Item.cs 49300-49473, for Gel. */
-TG_HD static int tg_phase_item(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tg_phase_item(tg_sim_t *sim, int32_t slot)
 {
     const tg_item_def_t *def;
     tg_item_t *it;
@@ -2370,7 +2370,7 @@ TG_HD static inline int tg_c_item_same(const tg_item_t *a, const tg_item_t *b)
 }
 
 /* ItemLoader.TryStackItems, item_pickup.c 143. */
-TG_HD static int tg_c_try_stack(tg_item_t *dest, tg_item_t *src)
+TG_HD static TG_FN int tg_c_try_stack(tg_item_t *dest, tg_item_t *src)
 {
     int32_t num;
     if (dest->prefix != src->prefix)
@@ -2392,7 +2392,7 @@ TG_HD static int tg_c_try_stack(tg_item_t *dest, tg_item_t *src)
 /* Player.DoCoins, coins.c 51 / Player.cs 32376: a stack of 100 copper,
  * silver or gold turns into one coin of the next kind, merged into a
  * matching stack in slots 0-53 when one has room. */
-TG_HD static int tg_c_do_coins(tg_sim_t *sim, tg_player_t *p, int32_t i)
+TG_HD static TG_FN int tg_c_do_coins(tg_sim_t *sim, tg_player_t *p, int32_t i)
 {
     int32_t j;
     for (;;) {
@@ -2438,7 +2438,7 @@ TG_HD static inline int tg_c_can_slot_accept(const tg_item_t *slot, const tg_ite
 }
 
 /* Item.FitsAmmoSlot / CanFillEmptyAmmoSlot, item_pickup.c 116 / 125. */
-TG_HD static int tg_c_fits_ammo_slot(const tg_item_t *it)
+TG_HD static TG_FN int tg_c_fits_ammo_slot(const tg_item_t *it)
 {
     int paint = it->paint > 0 || it->paint_coating > 0;
     if ((it->type != 0 && it->ammo <= 0 && it->bait <= 0 && it->type != 530 && it->type != 849
@@ -2447,7 +2447,7 @@ TG_HD static int tg_c_fits_ammo_slot(const tg_item_t *it)
     return 1;
 }
 
-TG_HD static int tg_c_can_fill_empty_ammo_slot(const tg_item_t *it)
+TG_HD static TG_FN int tg_c_can_fill_empty_ammo_slot(const tg_item_t *it)
 {
     int paint = it->paint > 0 || it->paint_coating > 0;
     if (it->bait <= 0 && !paint && it->type != 353 && it->type != 849 && it->type != 169
@@ -2458,7 +2458,7 @@ TG_HD static int tg_c_can_fill_empty_ammo_slot(const tg_item_t *it)
 }
 
 /* GetItem_FillEmptyInventorySlot, item_pickup.c 398. 1 when placed. */
-TG_HD static int tg_c_fill_empty(tg_sim_t *sim, tg_player_t *p, tg_item_t *it, int32_t i, int *rc)
+TG_HD static TG_FN int tg_c_fill_empty(tg_sim_t *sim, tg_player_t *p, tg_item_t *it, int32_t i, int *rc)
 {
     *rc = TG_OK;
     if (p->inventory[i].type != 0)
@@ -2471,7 +2471,7 @@ TG_HD static int tg_c_fill_empty(tg_sim_t *sim, tg_player_t *p, tg_item_t *it, i
 
 /* CombatText.NewText, item_pickup.c 217 / CombatText.cs 42-68: two Next
  * draws on netMode 0; the text is presentation. */
-TG_HD static void tg_c_combat_text(tg_sim_t *sim, const tg_player_t *p)
+TG_HD static TG_FN void tg_c_combat_text(tg_sim_t *sim, const tg_player_t *p)
 {
     int32_t xmin, xmax, ymin, ymax;
     if (sim->world.net_mode == 2)
@@ -2490,7 +2490,7 @@ TG_HD static void tg_c_combat_text(tg_sim_t *sim, const tg_player_t *p)
  * fill the coin slots 50-53 first, everything else stacks or takes an
  * empty slot. Recipe.FindRecipes after a fill writes only the UI recipe
  * list. */
-TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
+TG_HD static TG_FN int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
 {
     const tg_item_def_t *def = tg_item_def(sim, it->type);
     int32_t i;
@@ -2615,7 +2615,7 @@ TG_HD static int tg_c_pickup_item(tg_sim_t *sim, tg_player_t *p, tg_item_t *it)
 }
 
 /* Player.ItemSpace, item_pickup.c 298 / Player.cs 32298. */
-TG_HD static int tg_c_item_space(tg_sim_t *sim, const tg_player_t *p, const tg_item_t *item,
+TG_HD static TG_FN int tg_c_item_space(tg_sim_t *sim, const tg_player_t *p, const tg_item_t *item,
                                  int *can_take)
 {
     const tg_item_def_t *def = tg_item_def(sim, item->type);
@@ -2666,7 +2666,7 @@ TG_HD static int tg_c_item_space(tg_sim_t *sim, const tg_player_t *p, const tg_i
 }
 
 /* Player.cs 28821 (item_pickup.c pull_item_pickup): magnet pull. */
-TG_HD static void tg_c_pull_item_pickup(const tg_player_t *p, tg_item_t *it, float speed, int acc)
+TG_HD static TG_FN void tg_c_pull_item_pickup(const tg_player_t *p, tg_item_t *it, float speed, int acc)
 {
     float vx = it->position.x + (float)(it->width / 2);
     float vy = it->position.y + (float)(it->height / 2);
@@ -2682,7 +2682,7 @@ TG_HD static void tg_c_pull_item_pickup(const tg_player_t *p, tg_item_t *it, flo
 
 /* tr_tick_player_grab_items, item_pickup.c 787 / Player.GrabItems
  * Player.cs 28725. */
-TG_HD static int tg_grab_items(tg_sim_t *sim, int32_t slot)
+TG_HD static TG_FN int tg_grab_items(tg_sim_t *sim, int32_t slot)
 {
     tg_player_t *p;
     int32_t j;
