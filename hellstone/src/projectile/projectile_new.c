@@ -82,6 +82,29 @@ static int apply_trail_cache_length(tr_tick_sim_t *sim, int32_t slot, int32_t ty
                            want, slot, 2) != 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "oldSpriteDirection TrailCacheLength Projectile.cs 544");
+    {
+        /* SetDefaults zeroes every entry, the tail past the bind cap of 10
+         * included. Projectile.cs 600-605 (critters lane). */
+        static const char *const names[3] = { "oldPos", "oldRot", "oldSpriteDirection" };
+        int a;
+        for (a = 0; a < 3; a++) {
+            tr_ck_value_t *arr = ck_obj_field(obj, names[a]);
+            int32_t i;
+            if (!arr || arr->kind != TR_CK_KIND_ARRAY || !arr->u.seq.items)
+                continue;
+            for (i = 10; i < arr->n; i++) {
+                tr_ck_value_t *v = &arr->u.seq.items[i];
+                if (v->kind == TR_CK_KIND_VEC2) {
+                    v->u.vec2.x = 0.0f;
+                    v->u.vec2.y = 0.0f;
+                } else if (v->kind == TR_CK_KIND_F32) {
+                    v->u.f32 = 0.0f;
+                } else if (v->kind == TR_CK_KIND_I32) {
+                    v->u.i32 = 0;
+                }
+            }
+        }
+    }
     return TR_TICK_OK;
 }
 
