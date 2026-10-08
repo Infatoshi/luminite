@@ -240,6 +240,7 @@ int tr_tick_wg_attach(tr_tick_sim_t *sim)
     s_wg.identity.zenith = sim->world.zenith_world ? true : false;
     s_wg.gen = sim->world.world_gen_gen ? true : false;
     s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
+    s_wg.main_hard_mode = sim->world.hard_mode ? true : false;
     s_wg.generating_world = sim->world.world_gen_generating_world ? true : false;
     s_wg.skip_framing_during_gen = sim->world.world_gen_skip_framing_during_gen ? true : false;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
@@ -294,6 +295,7 @@ static void sync_rng_in(tr_tick_sim_t *sim)
     s_wg.main_rand = sim->main_rand;
     s_wg.destroy_object = sim->world.world_gen_destroy_object ? true : false;
     s_wg.no_tile_actions = sim->world.world_gen_no_tile_actions ? true : false;
+    s_wg.main_hard_mode = sim->world.hard_mode ? true : false;
     s_wg.merge_up = sim->world.world_gen_merge_up ? true : false;
     s_wg.merge_down = sim->world.world_gen_merge_down ? true : false;
     s_wg.merge_left = sim->world.world_gen_merge_left ? true : false;

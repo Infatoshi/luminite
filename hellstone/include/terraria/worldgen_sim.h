@@ -248,6 +248,8 @@ typedef struct tr_worldgen_sim {
     bool gen;
     bool generating_world;
     bool no_tile_actions;
+    /* Main.hardMode; the tick copies it in (tick_worldgen.c sync_rng_in). */
+    bool main_hard_mode;
     bool skip_framing_during_gen;
     bool destroy_object;
     bool merge_up;
