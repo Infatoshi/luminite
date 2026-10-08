@@ -387,6 +387,48 @@ static int medusa_dust(tr_tick_sim_t *sim, float ox, float oy, float radius,
     return rc;
 }
 
+static int cultist_archer(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
+{
+    /* Cultist Archers 379/380 in the ritual. NPC.cs 42690-42724 (critters lane). */
+    if (npc->ai[3] < 0.0f) {
+        int32_t num11 = (int32_t)(0.0f - npc->ai[3] - 1.0f);
+        tr_tick_npc_t *p;
+        int32_t num12;
+        npc->direction_y = -1;
+        npc->damage = 0;
+        npc->velocity.x *= 0.93f;
+        if ((double)npc->velocity.x > -0.1 && (double)npc->velocity.x < 0.1)
+            npc->velocity.x = 0.0f;
+        if (num11 < 0 || num11 >= sim->npc_count || num11 >= TR_TICK_SIM_NPC_CAP)
+            return fail_line(sim, 42700);
+        p = &sim->npcs[num11];
+        {
+            float pcx = p->position.x + (float)(p->width / 2);
+            float cx = npc->position.x + (float)(npc->width / 2);
+            num12 = pcx - cx < 0.0f ? -1 : (pcx - cx > 0.0f ? 1 : 0);
+        }
+        if (num12 != npc->direction) {
+            npc->velocity.x = 0.0f;
+            npc->direction = num12;
+            npc->net_update = 1;
+        }
+        if (npc->just_hit && sim->world.net_mode != 1 && p->local_ai[0] == 0.0f)
+            p->local_ai[0] = 1.0f;
+        if (npc->ai[0] < 1000.0f)
+            npc->ai[0] = 1000.0f;
+        if ((npc->ai[0] += 1.0f) >= 1300.0f) {
+            npc->ai[0] = 1000.0f;
+            npc->net_update = 1;
+        }
+        *ai_done = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->ai[0] >= 1000.0f)
+        npc->ai[0] = 0.0f;
+    npc->damage = npc->def_damage;
+    return TR_TICK_OK;
+}
+
 static int granite_golem(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 {
     /* Granite Golem curl-up. NPC.cs 42752-42784. */
@@ -1239,7 +1281,12 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
             return grc;
     }
     if (t == 586) return fail_line(sim, 42578);
-    if (t == 379 || t == 380) return fail_line(sim, 42690);
+    if (t == 379 || t == 380) {
+        int grc = cultist_archer(sim, npc, ai_done);
+
+        if (grc != TR_TICK_OK || *ai_done)
+            return grc;
+    }
     if (t == 383) return fail_line(sim, 42727);
     if (t == 482) {
         int grc = granite_golem(sim, npc, ai_done);
