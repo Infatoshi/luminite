@@ -816,8 +816,7 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
     if (proj->type == 436)
         proj->penetrate--;
     if (proj->type == 681)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Damage type 681 timeLeft Projectile.cs 11869");
+        proj->time_left = 0; /* Projectile.cs 11869. */
     if (proj->type == 437)
         proj->penetrate--;
     return TR_TICK_OK;

@@ -994,8 +994,16 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     /* Bound Goblin, Wizard, Old Man slime. NPC.cs 62721-62729: each
      * RollLuck draws as soon as its first flag holds. */
-    if (sim->world.npc_downed_goblins)
-        return UNIMP(sim, 62721, "bound Goblin RollLuck");
+    if (sim->world.npc_downed_goblins) {
+        /* Bound Goblin. NPC.cs 62721-62723. */
+        rl = roll_luck(sim, p, 20, 62721u);
+        if (rl < 0) return UNIMP(sim, 62721, "RollLuck range<=0");
+        if (rl == 0 && !flag7 && flag21 && num2 < sim->world.max_tiles_y - 210
+            && !sim->world.npc_saved_goblin && !any_npcs(sim, 105)) {
+            *matched = 1;
+            return spawn_at(sim, num, num2, 105);
+        }
+    }
     if (sim->world.hard_mode) {
         /* Bound Wizard. NPC.cs 62724-62726 (critters lane). */
         rl = roll_luck(sim, p, 20, 62724u);
@@ -2093,7 +2101,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         goto done;
     }
     if (sim->world.dd2_event_ongoing && zone_bit(p->zone4, 0))
-        return UNIMP(sim, 63197, "DD2Event.SpawnNPC");
+        goto done; /* DD2Event.SpawnNPC is empty. NPC.cs 63197, DD2Event.cs 131. */
     if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
         && !sim->world.day_time && sim->world.snow_moon)
         return UNIMP(sim, 63200, "Frost Moon spawn table");

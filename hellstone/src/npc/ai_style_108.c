@@ -8,6 +8,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc.h"
+#include "terraria/tables/npc_sets.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -256,123 +257,7 @@ static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)
 /* NPCUtils.TargetClosestOldOnesInvasion. NPCUtils.cs 224-232. */
 static int target_closest_old_ones(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t i;
-    int32_t n;
-    int32_t pcount;
-    float npc_cx;
-    float npc_cy;
-    float nearest_npc_d2 = 3.402823466e+38f;
-    int32_t nearest_npc = -1;
-    float nearest_adj = 3.402823466e+38f;
-    float nearest_tank_d = 3.402823466e+38f;
-    int32_t nearest_tank = -1;
-    tr_tick_player_t *tank_pl = NULL;
-
-    npc_cx = entity_center_x(npc->position.x, npc->width);
-    npc_cy = entity_center_y(npc->position.y, npc->height);
-
-    /* SearchForTarget NPCs with OnlyCrystal. NPCUtils.cs 175-185 / 14-19. */
-    n = sim->npc_count;
-    if (n > 200)
-        n = 200;
-    if (n > TR_TICK_SIM_NPC_CAP)
-        n = TR_TICK_SIM_NPC_CAP;
-    for (i = 0; i < 200 && i < n; i++) {
-        tr_tick_npc_t *other = &sim->npcs[i];
-        float d2;
-        float ocx;
-        float ocy;
-        if (!other->active || other->who_am_i == npc->who_am_i)
-            continue;
-        if (other->type != 548 || other->dont_take_damage_from_hostiles)
-            continue;
-        ocx = entity_center_x(other->position.x, other->width);
-        ocy = entity_center_y(other->position.y, other->height);
-        d2 = (npc_cx - ocx) * (npc_cx - ocx) + (npc_cy - ocy) * (npc_cy - ocy);
-        if (d2 < nearest_npc_d2) {
-            nearest_npc = i;
-            nearest_npc_d2 = d2;
-        }
-    }
-    if (nearest_npc >= 0)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_108 Eternia crystal target NPCUtils.cs 226");
-
-    pcount = sim->player_count;
-    if (pcount > TR_TICK_SIM_PLAYER_CAP)
-        pcount = TR_TICK_SIM_PLAYER_CAP;
-    for (i = 0; i < pcount && i < 255; i++) {
-        tr_tick_player_t *pl = &sim->players[i];
-        float pcx;
-        float pcy;
-        float num4;
-        float num5;
-        int no_aggro;
-        if (!pl->active || pl->dead || pl->ghost)
-            continue;
-        pcx = entity_center_x(pl->position.x, pl->width);
-        pcy = entity_center_y(pl->position.y, pl->height);
-        /* OnlyPlayersInCertainDistance(searcher.Center, 200). NPCUtils.cs 22. */
-        if (vec2_dist(pcx, pcy, npc_cx, npc_cy) > 200.0f)
-            continue;
-        if (pl->tank_pet >= 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_108 tankPet NPCUtils.cs 207");
-        num4 = vec2_dist(npc_cx, npc_cy, pcx, pcy);
-        num5 = num4 - (float)pl->aggro;
-        no_aggro = 0;
-        if (npc->type >= 0 && npc->type < 688)
-            no_aggro = pl->npc_type_no_aggro[npc->type] ? 1 : 0;
-        if (no_aggro && npc->direction == 0)
-            num5 += 1000.0f;
-        if (num5 < nearest_adj) {
-            nearest_tank = i;
-            nearest_adj = num5;
-            nearest_tank_d = num4;
-            tank_pl = pl;
-        }
-    }
-    (void)nearest_tank_d;
-    if (nearest_tank < 0)
-        return TR_TICK_OK;
-    if (!tank_pl)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "AI_108 missing tank owner NPCUtils.cs 226");
-    /* ShouldFaceTarget player. NPC.cs 58894-58911. */
-    {
-        int face = 1;
-        int no_aggro = 0;
-        if (tank_pl->dead)
-            face = 0;
-        if (npc->type >= 0 && npc->type < 688)
-            no_aggro = tank_pl->npc_type_no_aggro[npc->type] ? 1 : 0;
-        if (no_aggro && npc->direction != 0)
-            face = 0;
-        npc->target = nearest_tank;
-        npc->target_rect.x = tr_f32_to_i32(tank_pl->position.x);
-        npc->target_rect.y = tr_f32_to_i32(tank_pl->position.y);
-        npc->target_rect.w = tank_pl->width;
-        npc->target_rect.h = tank_pl->height;
-        if (face) {
-            float num;
-            if (tank_pl->item_animation == 0 && tank_pl->aggro < 0) {
-                num = (float)(tank_pl->width + tank_pl->height + npc->width
-                              + npc->height) / 4.0f + 800.0f;
-                if (nearest_tank_d > num) {
-                    if (npc->old_target >= 0)
-                        face = npc->old_target >= 255 ? 1 : 0;
-                }
-            }
-        }
-        if (face) {
-            int32_t cx = npc->target_rect.x + npc->target_rect.w / 2;
-            int32_t cy = npc->target_rect.y + npc->target_rect.h / 2;
-            /* FaceTarget. NPC.cs 58918-58921. */
-            npc->direction = ((float)cx < npc_cx) ? -1 : 1;
-            npc->direction_y = ((float)cy < npc_cy) ? -1 : 1;
-        }
-    }
-    return TR_TICK_OK;
+    return tr_npc_target_closest_old_ones(sim, npc, 1);
 }
 
 static int get_target_center(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
@@ -381,6 +266,19 @@ static int get_target_center(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     /* GetTargetData. NPC.cs 983-991. */
     tr_tick_player_t *pl;
     int32_t ti = npc->target;
+    if (ti >= 300 && ti < 500 && tr_npc_sets_uses_new_targetting(npc->type)) {
+        /* NPC target (the Eternia Crystal). NPC.cs 988-989. */
+        const tr_tick_npc_t *o;
+
+        ti -= 300;
+        if (ti >= sim->npc_count || ti >= TR_TICK_SIM_NPC_CAP || !sim->npcs[ti].active)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_108 invalid NPC target NPC.cs 985");
+        o = &sim->npcs[ti];
+        *out_x = entity_center_x(o->position.x, o->width);
+        *out_y = entity_center_y(o->position.y, o->height);
+        return TR_TICK_OK;
+    }
     if (ti >= 300 && ti < 500)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_108 NPC target GetTargetData NPC.cs 988");

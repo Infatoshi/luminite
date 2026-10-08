@@ -5,17 +5,663 @@
 
 #include "terraria/npc/npc_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
+#include "terraria/tables/npc_sets.h"
+#include "terraria/tables/proj_sets.h"
+#include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
 
 #include <float.h>
+#include <math.h>
+#include <string.h>
 #include <stdint.h>
 
 static const int32_t k_style105_types[] = {
     548
 };
+
+/* ---- DD2Event (DD2Event.cs). Tier 1 only; tiers 2-3 fail closed. ---- */
+
+static void report_invasion_progress(tr_tick_sim_t *sim, int32_t progress,
+                                     int32_t progress_max, int32_t icon, int32_t wave)
+{
+    /* Main.ReportInvasionProgress Main.cs 41046-41053. */
+    sim->world.invasion_progress = progress;
+    sim->world.invasion_progress_max = progress_max;
+    sim->world.invasion_progress_icon = icon;
+    sim->world.invasion_progress_wave = wave;
+    sim->world.invasion_progress_display_left = 160;
+}
+
+/* DD2Event.GetInvasionStatus DD2Event.cs 395-411 with
+ * Difficulty_1_GetRequiredWaveKills 824-851. in_check: StartVictoryScene
+ * on wave 6 is the caller's job (it returns *victory). */
+int tr_dd2_get_invasion_status(tr_tick_sim_t *sim, int32_t *wave, int32_t *required,
+                               int32_t *current, int in_check, int *victory)
+{
+    int32_t d = sim->world.dd2_event_ongoing_difficulty;
+
+    if (victory)
+        *victory = 0;
+    if (d == 2 || d == 3)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DD2 tier %d GetInvasionStatus DD2Event.cs 395",
+                                (int)d);
+    *wave = sim->world.npc_wave_number;
+    *current = (int32_t)sim->world.npc_wave_kills;
+    switch (*wave) {
+    case -1:
+        *required = 0;
+        break;
+    case 1:
+        *required = 60;
+        break;
+    case 2:
+        *required = 80;
+        break;
+    case 3:
+        *required = 100;
+        break;
+    case 4:
+        tr_dd2_clear_dead_goblin_spots(sim);
+        *required = 120;
+        break;
+    case 5:
+        if (!sim->world.dd2_event_downed_dark_mage_t1 && *current > 139)
+            *current = 139;
+        *required = 140;
+        break;
+    case 6:
+        *wave = 5;
+        *current = 1;
+        if (in_check && victory)
+            *victory = 1;
+        *required = 1;
+        break;
+    default:
+        *required = 10;
+        break;
+    }
+    return TR_TICK_OK;
+}
+
+static tr_ck_value_t *world_list(tr_tick_sim_t *sim, const char *name)
+{
+    tr_ck_section_t *sec = &sim->ck->bin_section[0];
+    int32_t i;
+
+    for (i = 0; i < sec->field_count; i++)
+        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0) {
+            tr_ck_value_t *v = &sec->fields[i].value;
+
+            if (v->kind == TR_CK_KIND_NULL) {
+                memset(v, 0, sizeof(*v));
+                v->kind = TR_CK_KIND_LIST;
+            }
+            return v->kind == TR_CK_KIND_LIST ? v : NULL;
+        }
+    return NULL;
+}
+
+#define DEAD_GOBLINS "Terraria.GameContent.Events.DD2Event._deadGoblinSpots"
+
+/* _deadGoblinSpots.Clear(). The count is bound; the elements live in the
+ * checkpoint tree. */
+void tr_dd2_clear_dead_goblin_spots(tr_tick_sim_t *sim)
+{
+    tr_ck_value_t *l = world_list(sim, DEAD_GOBLINS);
+
+    if (l)
+        l->n = 0;
+    sim->world.dd2_event_dead_goblin_spots = 0;
+}
+
+/* DD2Event.AnnounceGoblinDeath DD2Event.cs 559-562: add n.Bottom. */
+int tr_dd2_announce_goblin_death(tr_tick_sim_t *sim, const tr_tick_npc_t *n)
+{
+    enum { CAP = 4096 };
+    static tr_ck_value_t pool[CAP];
+    tr_ck_value_t *l = world_list(sim, DEAD_GOBLINS);
+    int32_t i;
+
+    if (!l || l->n >= CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "DD2Event._deadGoblinSpots DD2Event.cs 561");
+    if (l->u.seq.items != pool) {
+        for (i = 0; i < l->n; i++)
+            pool[i] = l->u.seq.items[i];
+        l->u.seq.items = pool;
+    }
+    memset(&pool[l->n], 0, sizeof(pool[0]));
+    pool[l->n].kind = TR_CK_KIND_VEC2;
+    pool[l->n].u.vec2.x = n->position.x + (float)(n->width / 2);
+    pool[l->n].u.vec2.y = n->position.y + (float)n->height;
+    l->n++;
+    sim->world.dd2_event_dead_goblin_spots = l->n;
+    return TR_TICK_OK;
+}
+
+/* DD2Event.CanRaiseGoblinsHere DD2Event.cs 564-576. */
+int tr_dd2_can_raise_goblins_here(tr_tick_sim_t *sim, float x, float y)
+{
+    tr_ck_value_t *l = world_list(sim, DEAD_GOBLINS);
+    int32_t i, num = 0;
+
+    if (!l)
+        return 0;
+    for (i = 0; i < l->n; i++) {
+        float dx = l->u.seq.items[i].u.vec2.x - x, dy = l->u.seq.items[i].u.vec2.y - y;
+
+        if (dx * dx + dy * dy <= 640000.0f && ++num >= 3)
+            return 1;
+    }
+    return 0;
+}
+
+/* DD2Event.ShouldDropCrystals DD2Event.cs 655-744 (tier 1 and the
+ * difficulty-0 fixture case). */
+int tr_dd2_should_drop_crystals(tr_tick_sim_t *sim, int *out)
+{
+    int32_t wave = 0, required = 0, current = 0, d = sim->world.dd2_event_ongoing_difficulty;
+    float num;
+    int rc;
+
+    *out = 0;
+    rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 0, NULL);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (sim->world.dd2_event_crystals_dropping_last_wave < wave) {
+        sim->world.dd2_event_crystals_dropping_last_wave++;
+        if (sim->world.dd2_event_crystals_dropping_already_dropped > 0)
+            sim->world.dd2_event_crystals_dropping_already_dropped
+                -= sim->world.dd2_event_crystals_dropping_to_drop;
+        if (d == 1) {
+            if (wave == 1 || wave == 2)
+                sim->world.dd2_event_crystals_dropping_to_drop = 20;
+            else if (wave == 3 || wave == 4)
+                sim->world.dd2_event_crystals_dropping_to_drop = 30;
+            else if (wave == 5)
+                sim->world.dd2_event_crystals_dropping_to_drop = 40;
+        } else if (d == 2 || d == 3) {
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DD2 tier crystals DD2Event.cs 686");
+        }
+    }
+    if (sim->world.net_mode != 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented ShouldDropCrystals netMode DD2Event.cs 735");
+    num = (float)current / (float)required;
+    if ((float)sim->world.dd2_event_crystals_dropping_already_dropped
+        < (float)sim->world.dd2_event_crystals_dropping_to_drop * num) {
+        sim->world.dd2_event_crystals_dropping_already_dropped++;
+        *out = 1;
+    }
+    return TR_TICK_OK;
+}
+
+/* DD2Event.ReportLoss DD2Event.cs 389-393. */
+void tr_dd2_report_loss(tr_tick_sim_t *sim)
+{
+    sim->world.dd2_event_lost_this_run = 1;
+    sim->world.dd2_event_time_left_until_spawning_begins = 30;
+}
+
+/* DD2Event.WipeEntities DD2Event.cs 498-505. */
+static int dd2_wipe_entities(tr_tick_sim_t *sim)
+{
+    int32_t i, n;
+
+    /* ClearAllTowersInGame 507-513. */
+    for (i = 0; i < sim->projectile_count && i < 1000; i++) {
+        tr_tick_projectile_t *pr = &sim->projectiles[i];
+
+        if (pr->active && pr->type >= 0 && pr->type < TR_PROJ_SETS_COUNT
+            && tr_proj_sets_is_add2_turret(pr->type))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented ClearAllTowersInGame Kill DD2Event.cs 511");
+    }
+    /* ClearAllDD2HostilesInGame 515-524. */
+    n = sim->npc_count;
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++) {
+        tr_tick_npc_t *o = &sim->npcs[i];
+
+        if (o->active && o->type >= 0 && o->type < 688
+            && tr_npc_sets_belongs_to_invasion_old_ones_army(o->type))
+            o->active = 0;
+    }
+    /* ClearAllDD2EnergyCrystalsInChests 538-557: only open chests. */
+    for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++)
+        if (sim->players[i].active && sim->players[i].chest != -1)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented ClearAllDD2EnergyCrystalsInChests DD2Event.cs 542");
+    return TR_TICK_OK;
+}
+
+/* DD2Event.StopInvasion DD2Event.cs 220-236. */
+int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win)
+{
+    if (!sim->world.dd2_event_ongoing)
+        return TR_TICK_OK;
+    if (win) {
+        /* WinInvasionInternal DD2Event.cs 238-261. Text is presentation. */
+        int32_t d = sim->world.dd2_event_ongoing_difficulty;
+
+        if (d >= 1)
+            sim->world.dd2_event_downed_invasion_t1 = 1;
+        if (d >= 2)
+            sim->world.dd2_event_downed_invasion_t2 = 1;
+        if (d >= 3)
+            sim->world.dd2_event_downed_invasion_t3 = 1;
+        if (d >= 1 && d <= 3)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DD2Event.DropMedals DD2Event.cs 248");
+    }
+    sim->world.dd2_event_ongoing = 0;
+    tr_dd2_clear_dead_goblin_spots(sim);
+    if (sim->world.net_mode != 1) {
+        sim->world.npc_total_invasion_points = 0.0f;
+        sim->world.npc_wave_kills = 0.0f;
+        sim->world.npc_wave_number = 0;
+        return dd2_wipe_entities(sim);
+    }
+    return TR_TICK_OK;
+}
+
+/* DD2Event.UpdateTime spawn-timer tail, DD2Event.cs 159-181: the countdown
+ * reaching zero reports progress (broadcast text is presentation). */
+int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim)
+{
+    int32_t wave = 0, required = 0, current = 0;
+    int rc;
+
+    sim->world.dd2_event_time_left_until_spawning_begins--;
+    if (sim->world.dd2_event_time_left_until_spawning_begins != 0)
+        return TR_TICK_OK;
+    rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 0, NULL);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (!sim->world.dd2_event_lost_this_run && wave == 7
+        && sim->world.dd2_event_ongoing_difficulty == 3)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DD2Event.SummonBetsy DD2Event.cs 166");
+    if (sim->world.net_mode != 1)
+        report_invasion_progress(sim, current, required, 3, wave);
+    return TR_TICK_OK;
+}
+
+static int any_npc_type(const tr_tick_sim_t *sim, int32_t type)
+{
+    int32_t i, n = sim->npc_count;
+
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == type)
+            return 1;
+    return 0;
+}
+
+/* DD2Event.UpdateTime DD2Event.cs 135-183 (dedicated server branch). */
+int tr_dd2_update_time(tr_tick_sim_t *sim)
+{
+    int rc;
+
+    if (sim->world.net_mode != 1 && !any_npc_type(sim, 548)) {
+        rc = tr_dd2_stop_invasion(sim, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (sim->world.net_mode == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented DD2Event.UpdateTime client DD2Event.cs 150");
+    if (sim->world.dd2_event_time_left_until_spawning_begins > 0) {
+        rc = tr_dd2_spawn_timer_tick(sim);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (sim->world.dd2_event_time_left_until_spawning_begins < 0)
+        sim->world.dd2_event_time_left_until_spawning_begins = 0;
+    return TR_TICK_OK;
+}
+
+static float lerp_value_clamped(float from, float to, float t)
+{
+    /* Utils.GetLerpValue clamped. Utils.cs 198-218. */
+    if (from < to) {
+        if (t < from)
+            return 0.0f;
+        if (t > to)
+            return 1.0f;
+    } else {
+        if (t < to)
+            return 1.0f;
+        if (t > from)
+            return 0.0f;
+    }
+    return (t - from) / (to - from);
+}
+
+/* MoonlordDeathDrama.RequestLight. MoonlordDeathDrama.cs 211-218. The
+ * dedicated server never runs the drama Update that clears the list, so
+ * the spots accumulate. */
+static int request_light(tr_tick_sim_t *sim, float light, float sx, float sy)
+{
+    enum { CAP = 4096 };
+    static tr_ck_value_t pool[CAP];
+    tr_ck_section_t *sec = &sim->ck->bin_section[0];
+    tr_ck_value_t *list = NULL;
+    int32_t i;
+
+    for (i = 0; i < sec->field_count; i++)
+        if (sec->fields[i].name
+            && strcmp(sec->fields[i].name,
+                      "Terraria.GameContent.Events.MoonlordDeathDrama._lightSources") == 0)
+            list = &sec->fields[i].value;
+    if (!list)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "missing MoonlordDeathDrama._lightSources NPC.cs 31770");
+    if (list->kind == TR_CK_KIND_NULL) {
+        memset(list, 0, sizeof(*list));
+        list->kind = TR_CK_KIND_LIST;
+    }
+    if (list->kind != TR_CK_KIND_LIST || list->n >= CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                "MoonlordDeathDrama._lightSources NPC.cs 31770");
+    if (list->u.seq.items != pool) {
+        for (i = 0; i < list->n; i++)
+            pool[i] = list->u.seq.items[i];
+        list->u.seq.items = pool;
+    }
+    memset(&pool[list->n], 0, sizeof(pool[0]));
+    pool[list->n].kind = TR_CK_KIND_VEC2;
+    pool[list->n].u.vec2.x = sx;
+    pool[list->n].u.vec2.y = sy;
+    list->n++;
+    sim->world.moonlord_death_drama_light_sources = list->n;
+    if (light > 1.0f)
+        light = 1.0f;
+    if (sim->world.moonlord_death_drama_requested_light < light)
+        sim->world.moonlord_death_drama_requested_light = light;
+    return TR_TICK_OK;
+}
+
+static uint8_t color_byte(float v)
+{
+    /* FNA Color(float) / Color * float: clamp then truncate. */
+    if (v < 0.0f)
+        v = 0.0f;
+    if (v > 255.0f)
+        v = 255.0f;
+    return (uint8_t)(int32_t)v;
+}
+
+static int win_dust(tr_tick_sim_t *sim, float px, float py, float va, float vlen, float b,
+                    uint8_t cr, uint8_t cg, uint8_t cb, uint8_t ca)
+{
+    /* Dust.NewDustPerfect(pos, 264, vel) then scale/fadeIn/color/noGravity/noLight. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, px, py, 0, 0, 264, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", (float)cos((double)va) * vlen,
+                                  (float)sin((double)va) * vlen);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.9f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.15f + b * 0.3f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_color(sim, ds, "color", cr, cg, cb, ca);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+    return rc;
+}
+
+/* Crystal win scene. NPC.cs 31739-31832. Sound and light are
+ * presentation. */
+static int win_scene(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    float num1591, a0 = npc->ai[0];
+    int32_t i;
+    int rc;
+
+    npc->dont_take_damage_from_hostiles = 1;
+    npc->life = npc->life_max;
+    if (npc->ai[0] == 3.0f) {
+        int32_t n = sim->npc_count;
+
+        if (n > 200)
+            n = 200;
+        for (i = 0; i < n; i++) {
+            tr_tick_npc_t *o = &sim->npcs[i];
+
+            if (o->active && o->type == 549) {
+                o->ai[1] = 1.0f;
+                o->ai[0] = 0.0f;
+                o->net_update = 1;
+            }
+        }
+        if (sim->world.net_mode != 1) {
+            int32_t ps = 1000;
+
+            rc = tr_projectile_new(sim, cx, cy - 40.0f, 0.0f, 0.0f, 713, 0, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    npc->ai[0] += 1.0f;
+    npc->no_gravity = 1;
+    if (npc->ai[0] <= 120.0f) {
+        float t = npc->ai[0] / 120.0f;
+
+        npc->velocity.y = (float)cos((double)(t * (3.14159265358979323846f * 2.0f))) * 0.25f
+            - 0.25f;
+    } else {
+        npc->velocity.y = 0.0f;
+    }
+    {
+        float lv = lerp_value_clamped(480.0f, 570.0f, npc->ai[0]);
+
+        if (lv != 0.0f) {
+            rc = request_light(sim, lv, cx, cy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->ai[0] >= 600.0f) {
+        rc = tr_dd2_stop_invasion(sim, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->dont_take_damage = 0;
+        npc->life = 0;
+        rc = tr_npc_check_dead(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->net_update = 1;
+    }
+    (void)a0;
+    num1591 = 0.99f;
+    if (npc->ai[0] >= 60.0f)
+        num1591 = 0.79f;
+    if (npc->ai[0] >= 120.0f)
+        num1591 = 0.58f;
+    if (npc->ai[0] >= 180.0f)
+        num1591 = 0.43f;
+    if (npc->ai[0] >= 240.0f)
+        num1591 = 0.33f;
+    if (npc->ai[0] >= 540.0f)
+        num1591 = 1.0f;
+    for (i = 0; i < 9; i++) {
+        float a, b, len, va, vlen, s1 = 1.0f - num1591;
+
+        if ((float)tr_rng_next_double(&sim->main_rand, 31791u) < num1591)
+            continue;
+        a = (float)tr_rng_next_double(&sim->main_rand, 31792u) * (3.14159265358979323846f * 2.0f);
+        b = (float)tr_rng_next_double(&sim->main_rand, 31793u);
+        len = 110.0f + 600.0f * b;
+        va = a - 3.14159265358979323846f;
+        vlen = 14.0f + 0.0f * (float)tr_rng_next_double(&sim->main_rand, 31795u) + 8.0f * b;
+        rc = win_dust(sim, cx + 0.0f + (float)cos((double)a) * len,
+                      cy + -20.0f + (float)sin((double)a) * len, va, vlen, b,
+                      color_byte((float)color_byte(255.0f) * s1),
+                      color_byte((float)color_byte(255.0f) * s1),
+                      color_byte((float)color_byte(255.0f) * s1),
+                      color_byte((float)color_byte(num1591 * 255.0f) * s1));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->ai[0] == 100.0f || npc->ai[0] == 160.0f || npc->ai[0] == 220.0f
+        || npc->ai[0] == 280.0f || npc->ai[0] == 340.0f || npc->ai[0] == 370.0f
+        || npc->ai[0] == 400.0f || npc->ai[0] == 430.0f || npc->ai[0] == 460.0f
+        || npc->ai[0] == 500.0f || npc->ai[0] == 520.0f || npc->ai[0] == 540.0f) {
+        float num1596 = 120.0f;
+
+        (void)tr_rng_next_double(&sim->main_rand, 31807u);
+        for (i = 0; (float)i < num1596; i++) {
+            float ang = (float)i / num1596 * (3.14159265358979323846f * 2.0f);
+            float b = (float)tr_rng_next_double(&sim->main_rand, 31811u);
+            float len = 810.0f - npc->ai[0];
+            float vlen = 14.0f + 5.0f * (npc->ai[0] / 600.0f) + 8.0f * b;
+
+            rc = win_dust(sim, cx + 0.0f + (float)cos((double)ang) * len,
+                          cy + -20.0f + (float)sin((double)ang) * len,
+                          ang - 3.14159265358979323846f, vlen, b, 255, 255, 255, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Crystal loss scene. NPC.cs 31830-31917. Lighting, filters and sound are
+ * presentation. */
+static int loss_scene(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    float cx = npc->position.x + (float)(npc->width / 2);
+    float cy = npc->position.y + (float)(npc->height / 2);
+    float num1601 = 96.0f, num1602, oy;
+    int32_t i;
+    int rc;
+
+    npc->dont_take_damage_from_hostiles = 1;
+    npc->life = npc->life_max;
+    if (npc->ai[0] == 0.0f) {
+        int32_t n = sim->npc_count;
+
+        if (n > 200)
+            n = 200;
+        for (i = 0; i < n; i++) {
+            tr_tick_npc_t *o = &sim->npcs[i];
+
+            if (o->active && o->type == 549) {
+                o->ai[1] = 1.0f;
+                o->ai[0] = 0.0f;
+                o->net_update = 1;
+            }
+        }
+        if (sim->world.net_mode != 1) {
+            int32_t ps = 1000;
+
+            tr_dd2_report_loss(sim);
+            rc = tr_projectile_new(sim, cx, cy - 40.0f, 0.0f, 0.0f, 672, 0, 0.0f,
+                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &ps);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, ps);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    npc->ai[0] += 1.0f;
+    {
+        float lv = lerp_value_clamped(480.0f, 600.0f, npc->ai[0]);
+
+        if (lv != 0.0f) {
+            rc = request_light(sim, lv, cx, cy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->ai[0] < num1601)
+        npc->velocity.y = 0.0f + (-1.0f - 0.0f) * (npc->ai[0] / num1601);
+    if (npc->ai[0] >= num1601) {
+        npc->alpha += 50;
+        if (npc->alpha > 255)
+            npc->alpha = 255;
+    }
+    oy = 0.0f + (-70.0f - 0.0f) * lerp_value_clamped(0.0f, 300.0f, npc->ai[0]);
+    num1602 = 0.99f;
+    if (npc->ai[0] >= 60.0f)
+        num1602 = 0.79f;
+    if (npc->ai[0] >= 120.0f)
+        num1602 = 0.58f;
+    if (npc->ai[0] >= 180.0f)
+        num1602 = 0.23f;
+    if (npc->ai[0] >= 240.0f)
+        num1602 = 0.35f;
+    if (npc->ai[0] >= 300.0f)
+        num1602 = 0.6f;
+    if (npc->ai[0] >= 360.0f)
+        num1602 = 0.98f;
+    if (npc->ai[0] >= 420.0f)
+        num1602 = 0.995f;
+    if (npc->ai[0] >= 450.0f)
+        num1602 = 1.0f;
+    for (i = 0; i < 12; i++) {
+        float a, b, len, va, vlen, px, py;
+        int32_t ds = 6000;
+
+        if ((float)tr_rng_next_double(&sim->main_rand, 31889u) < num1602)
+            continue;
+        a = (float)tr_rng_next_double(&sim->main_rand, 31890u) * (3.14159265358979323846f * 2.0f);
+        b = (float)tr_rng_next_double(&sim->main_rand, 31891u);
+        len = 70.0f + 600.0f * b;
+        px = cx + 0.0f + (float)cos((double)a) * len;
+        py = cy + oy + (float)sin((double)a) * len;
+        va = a - 3.14159265358979323846f / 2.0f - 3.14159265358979323846f / 8.0f;
+        vlen = 12.0f + 9.0f * (float)tr_rng_next_double(&sim->main_rand, 31893u) + 4.0f * b;
+        rc = tr_npc_dust_new(sim, px, py, 0, 0, 240, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", (float)cos((double)va) * vlen,
+                                      (float)sin((double)va) * vlen);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.95f + b * 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->ai[0] >= 600.0f) {
+        rc = tr_dd2_stop_invasion(sim, 0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->dont_take_damage = 0;
+        npc->life = 0;
+        rc = tr_npc_check_dead(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
+}
 
 int tr_npc_style105_supported_type(int32_t type)
 {
@@ -178,6 +824,13 @@ static void check_arena_score(const tr_tick_sim_t *sim, const tr_tick_npc_t *npc
 }
 
 /* DD2Event.FindArenaHitbox. DD2Event.cs 606-643. */
+static void find_arena_hitbox(tr_tick_sim_t *sim);
+
+void tr_dd2_find_arena_hitbox(tr_tick_sim_t *sim)
+{
+    find_arena_hitbox(sim);
+}
+
 static void find_arena_hitbox(tr_tick_sim_t *sim)
 {
     int32_t i;
@@ -320,12 +973,10 @@ int tr_npc_ai_style_105(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
     if (npc->ai[1] == 2.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 105 win scene NPC.cs 31739");
+        return win_scene(sim, npc);
     if (npc->ai[1] != 1.0f)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented aiStyle 105 loss scene NPC.cs 31834");
+    return loss_scene(sim, npc);
 }
 
 int tr_npc_find_frame_style105(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

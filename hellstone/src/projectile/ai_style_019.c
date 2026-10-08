@@ -11,6 +11,7 @@
 
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -318,22 +319,94 @@ static int style19_late_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         return style19_dust_46(sim, proj);
 
     if (proj->type == 730) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=730 dust Projectile.cs 32964");
-    }
-    if (proj->type == 105) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=105 dust Projectile.cs 32974");
-    }
-    if (proj->type == 153) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 19 type=153 dust Projectile.cs 32987");
+        /* Projectile.cs 32963-32971. */
+        int32_t ds;
+        int rc = TR_TICK_OK;
+
+        if (tr_rng_next_max(&sim->main_rand, 5, 32964u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 226, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.7f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 5, 32970u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 226, 0.0f, 0.0f, 150, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 105) {
+        /* Projectile.cs 32973-32985. */
+        int32_t ds;
+        int rc;
+
+        if (tr_rng_next_max(&sim->main_rand, 3, 32974u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 57, proj->velocity.x * 0.2f,
+                                 proj->velocity.y * 0.2f, 200, 0, 0, 0, 0, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                              proj->velocity.y * 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 4, 32980u) == 0) {
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 43, 0.0f, 0.0f, 254, 0, 0, 0, 0, 0.3f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.5f,
+                                              proj->velocity.y * 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (proj->type == 153) {
+        /* Projectile.cs 32987-32992. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 3.0f,
+                                 proj->position.y - proj->velocity.y * 3.0f, proj->width,
+                                 proj->height, 115, proj->velocity.x * 0.4f,
+                                 proj->velocity.y * 0.4f, 140, 0, 0, 0, 0, 1.0f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.25f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.25f, 0.25f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     if (proj->type == 342) {
         /* Lighting.AddLight is presentation. Dust on even timeLeft. */
         if ((proj->time_left % 2) == 0) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 19 type=342 dust Projectile.cs 32996");
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x - proj->velocity.x * 3.0f - 10.0f,
+                                     proj->position.y - proj->velocity.y * 3.0f - 10.0f,
+                                     proj->width + 20, proj->height + 20, 135,
+                                     proj->velocity.x * 0.4f, proj->velocity.y * 0.4f, 50, 0,
+                                     0, 0, 0, 1.2f, &ds);
+
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.25f,
+                                              proj->velocity.y * 0.25f);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     return TR_TICK_OK;
