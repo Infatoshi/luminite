@@ -587,9 +587,32 @@ int tr_npc_find_frame_style77(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
     }
-    (void)num;
+    if (npc->frame.y == 0) {
+        /* The core opens. NPC.cs 54669-54679 (critters lane). */
+        static const float off[4][2] = { { -10.0f, -15.0f }, { 10.0f, -15.0f },
+                                         { -10.0f, 15.0f }, { 10.0f, 15.0f } };
+        int k, rc;
+        for (k = 0; k < 4; k++) {
+            int32_t gs = 600;
+            rc = tr_npc_gore_new(sim, npc->position.x + off[k][0], npc->position.y + off[k][1],
+                                 npc->velocity.x, npc->velocity.y, 619 + k, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 50; k++) {
+            int32_t ds = 6000;
+            npc->frame.y = num;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 209, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    npc->frame_counter += 1.0;
+    if (npc->frame_counter >= 30.0)
+        npc->frame_counter = 6.0;
+    npc->frame.y = num * (((int32_t)npc->frame_counter % 30) / 6);
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented FindFrame type 398 ai[0]>0 NPC.cs 54669");
+    return TR_TICK_OK;
 }
