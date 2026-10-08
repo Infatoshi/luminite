@@ -124,6 +124,10 @@ int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
 int tr_mount_can_fly(const tr_tick_player_t *p);
 int tr_mount_can_hover(const tr_tick_player_t *p);
+int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_mount_allow_direction_change(const tr_tick_player_t *p);
+/* Player.FloorVisuals Player.cs:19792. */
+int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling);
 float tr_mount_fall_damage(const tr_tick_player_t *p);
 int tr_mount_block_extra_jumps(const tr_tick_player_t *p);
 int32_t tr_mount_body_frame(const tr_tick_player_t *p);
@@ -231,6 +235,11 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
+/* Collision.AnyHurtingTiles Collision.cs:2138. */
+int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
+                                   int32_t height);
+/* Player.Teleport Player.cs (style 0-3, 8, 10). */
+int tr_player_teleport(tr_tick_sim_t *sim, tr_tick_player_t *p, float x, float y, int32_t style);
 int tr_player_update_sitting(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_jump_height(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_jump_movement(tr_tick_sim_t *sim, int32_t slot);
@@ -253,6 +262,9 @@ int tr_player_bed_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot
                            int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_altar_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                int32_t my_x, int32_t my_y);
+/* Eternia Crystal Stand (tile 466) use. Player.cs 26190 (npc/ai_style_105.c). */
+int tr_player_dd2_stand_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t my_x,
+                                 int32_t my_y, int *flag2);
 int tr_player_altar_tile_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                              int32_t my_x, int32_t my_y, int *flag2);
 int tr_player_update_rope(tr_tick_sim_t *sim, int32_t slot);

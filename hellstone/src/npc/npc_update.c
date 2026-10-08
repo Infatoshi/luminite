@@ -1254,6 +1254,147 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 305:
+    case 306:
+    case 307:
+    case 308:
+    case 309:
+        /* Hopping scarecrows. NPC.cs 55154-55170. */
+        if (npc->velocity.y == 0.0f)
+            npc->sprite_direction = npc->direction;
+        if (npc->velocity.y < -3.0f)
+            npc->frame.y = num * 5;
+        else if (npc->velocity.y <= 0.0f)
+            npc->frame.y = 0;
+        else if (npc->velocity.y < 2.0f)
+            npc->frame.y = num * 3;
+        else
+            npc->frame.y = num;
+        npc->rotation = npc->velocity.x * 0.1f;
+        rc = TR_TICK_OK;
+        break;
+    case 315:
+        /* Headless Horseman. NPC.cs 56525-56545. */
+        if (npc->velocity.y == 0.0f || npc->wet) {
+            if (npc->velocity.x < -1.0f)
+                npc->sprite_direction = -1;
+            else if (npc->velocity.x > 1.0f)
+                npc->sprite_direction = 1;
+            else
+                npc->sprite_direction = npc->direction;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y / num > 10)
+                    npc->frame.y = num;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 343:
+    case 351:
+        /* Yeti 343 (NPC.cs 57470-57501) and Krampus 351 (57437-57468). */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = type == 343 ? num * 2 : 0;
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.0f);
+                npc->frame_counter += 1.0;
+                if (npc->frame_counter > (type == 343 ? 6.0 : 8.0)) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            if (npc->velocity.y < 0.0f)
+                npc->frame.y = type == 343 ? 0 : num;
+            else
+                npc->frame.y = num;
+            npc->frame_counter = 0.0;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 348:
+        /* Nutcracker. NPC.cs 57867-57892. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 8;
+        } else if (npc->velocity.x == 0.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = 0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y > num * 7)
+                npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 349:
+        /* Nutcracker (spinning). NPC.cs 57894-57901. */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter > 3.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        if (npc->frame.y > num * 7)
+            npc->frame.y = 0;
+        rc = TR_TICK_OK;
+        break;
+    case 350:
+        /* Elf Archer. NPC.cs 57735-57767. */
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                npc->sprite_direction = npc->direction;
+                npc->frame.y = num * (tr_f32_to_i32(npc->ai[2]) - 1);
+                npc->frame_counter = 0.0;
+            } else {
+                if (npc->frame.y < num * 7)
+                    npc->frame.y = num * 7;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                npc->frame_counter += (double)(npc->velocity.x * 1.3f);
+                if (npc->frame_counter > 4.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= sim->world.npc_frame_count[type])
+                    npc->frame.y = num * 7;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 5;
+        }
+        rc = TR_TICK_OK;
+        break;
     default:
         if (tr_npc_find_frame_is_town_like_type(type)) {
             rc = tr_npc_find_frame_town_like(sim, npc, num);

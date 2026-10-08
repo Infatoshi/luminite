@@ -702,6 +702,24 @@ int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
+    case 330:
+        /* VanillaFindFrame Poltergeist. NPC.cs 56791-56803. */
+        if (npc->velocity.x > 0.0f)
+            npc->sprite_direction = 1;
+        if (npc->velocity.x < 0.0f)
+            npc->sprite_direction = -1;
+        npc->rotation = npc->velocity.x * 0.15f;
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 8.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     case 490:
         /* VanillaFindFrame Drippler. NPC.cs 55110-55118. */
         npc->rotation = npc->velocity.x * 0.15f;
