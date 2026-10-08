@@ -238,10 +238,18 @@ static int sticky_branch(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int *fl
 
 static void rot_by(float x, float y, float rot, float *ox, float *oy)
 {
-    double c = cos((double)rot);
-    double s = sin((double)rot);
-    *ox = (float)((double)x * c - (double)y * s);
-    *oy = (float)((double)x * s + (double)y * c);
+    /* Utils.RotatedBy (Utils.cs 966-975) about the origin: cos and sin are
+     * cast to float and the rotation runs in float. */
+    float c = (float)cos((double)rot);
+    float s = (float)sin((double)rot);
+    float vx = x - 0.0f;
+    float vy = y - 0.0f;
+    float rx = 0.0f;
+    float ry = 0.0f;
+    rx += vx * c - vy * s;
+    ry += vx * s + vy * c;
+    *ox = rx;
+    *oy = ry;
 }
 
 
