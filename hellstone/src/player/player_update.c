@@ -347,18 +347,17 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
         return rc;
     p->who_am_i = i;
     if (p->who_am_i == sim->world.my_player) {
-        /* PurgeDD2EnergyCrystals / TryPortalJumping / doorHelper skipped
-         * when those systems are inactive. Player.cs:20489. */
+        /* Player.cs:20489: PurgeDD2EnergyCrystals runs when no Old One's
+         * Army is going. It only turns Etherian Mana (3822) into air; the
+         * inventory check below fails closed when there is any to purge
+         * (trash, mouse item and bank slots are not checked). */
         if (!sim->world.dd2_event_ongoing) {
-            /* PurgeDD2EnergyCrystals runs only while DD2 is NOT ongoing
-             * (Player.cs:20489-20490, 25343): a no-op unless an Etherian
-             * Mana (3822) is held. */
             int32_t k;
-
-            for (k = 0; k < 59; k++)
-                if (p->inventory[k].type == 3822 && p->inventory[k].stack > 0)
+            for (k = 0; k < 59; k++) {
+                if (p->inventory[k].stack > 0 && p->inventory[k].type == 3822)
                     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:25343");
+                                            "UNIMPLEMENTED PurgeDD2EnergyCrystals Player.cs:25347");
+            }
         }
         /* doorHelper.Update Player.cs:20494, in-world ticks only (the
          * isolated step fixtures carry no door state). */

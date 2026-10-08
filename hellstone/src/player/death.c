@@ -241,26 +241,6 @@ static tr_ck_value_t *player_inventory(tr_tick_sim_t *sim, int32_t slot)
     return obj_field(&sim->ck->players.objects[slot], "inventory");
 }
 
-static int inv_type_stack(tr_ck_value_t *inv, int32_t i, int32_t *type, int32_t *stack)
-{
-    tr_ck_value_t *item;
-    tr_ck_value_t *t;
-    tr_ck_value_t *s;
-
-    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
-        return -1;
-    if (i < 0 || i >= inv->n)
-        return -1;
-    item = &inv->u.seq.items[i];
-    t = obj_field(item, "type");
-    s = obj_field(item, "stack");
-    if (!t || t->kind != TR_CK_KIND_I32 || !s || s->kind != TR_CK_KIND_I32)
-        return -1;
-    *type = t->u.i32;
-    *stack = s->u.i32;
-    return 0;
-}
-
 static int inv_set_stack(tr_ck_value_t *inv, int32_t i, int32_t stack)
 {
     tr_ck_value_t *item;
@@ -649,25 +629,16 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
     int rc;
 
     /* Player.DropCoins Player.cs:44643. */
+    /* The typed inventory is the live copy (the checkpoint objects are only
+     * repacked for the state log); keep the checkpoint stack in step. */
     inv = player_inventory(sim, slot);
-    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED DropCoins inventory unbound Player.cs:44645");
-    for (i = 0; i < 59 && i < inv->n; i++) {
-        int32_t type = 0;
-        int32_t stack = 0;
+    for (i = 0; i < 59; i++) {
+        int32_t type = p->inventory[i].type;
+        int32_t stack = p->inventory[i].stack;
         int32_t num3;
         int32_t item_slot = -1;
         tr_tick_item_t *it;
 
-        if (inv_type_stack(inv, i, &type, &stack) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "DropCoins inventory[%d] Player.cs:44645", (int)i);
-        if (i < TR_PLAYER_INV) {
-            /* Sim mirror, as in coins_count (critters lane). */
-            type = p->inventory[i].type;
-            stack = p->inventory[i].stack;
-        }
         if (!(((uint32_t)type - 71u) <= 3u))
             continue;
         rc = tr_item_new_item(sim, (int32_t)p->position.x, (int32_t)p->position.y,
@@ -681,11 +652,9 @@ static int drop_coins(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot)
             num3 = 0;
         num3 = stack - num3;
         stack -= num3;
-        if (inv_set_stack(inv, i, stack) != 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "DropCoins set stack Player.cs:44659");
-        if (i >= 0 && i < TR_PLAYER_INV)
-            p->inventory[i].stack = stack;
+        if (inv)
+            (void)inv_set_stack(inv, i, stack);
+        p->inventory[i].stack = stack;
         if (type == 71)
             num += num3;
         if (type == 72)
@@ -772,25 +741,16 @@ static int drop_tombstone(tr_tick_sim_t *sim, tr_tick_player_t *p,
 
 static int64_t coins_count(tr_tick_sim_t *sim, int32_t slot)
 {
-    tr_ck_value_t *inv;
+    /* Utils.CoinsCount Utils.cs:585 over Player.inventory. The typed
+     * inventory is the live copy; the checkpoint objects are only repacked
+     * when the state log encodes them. */
+    const tr_tick_player_t *p = &sim->players[slot];
     int32_t i;
     int64_t num = 0;
 
-    /* Utils.CoinsCount Utils.cs:585. */
-    inv = player_inventory(sim, slot);
-    if (!inv || inv->kind != TR_CK_KIND_ARRAY)
-        return 0;
-    /* The sim mirror (Player.inventory) is current; the checkpoint copy is
-     * refreshed only when the state log stores a tick (critters lane). */
-    for (i = 0; i < inv->n; i++) {
-        int32_t type = 0;
-        int32_t stack = 0;
-        if (inv_type_stack(inv, i, &type, &stack) != 0)
-            continue;
-        if (i < TR_PLAYER_INV && slot >= 0 && slot < sim->player_count) {
-            type = sim->players[slot].inventory[i].type;
-            stack = sim->players[slot].inventory[i].stack;
-        }
+    for (i = 0; i < TR_PLAYER_INV; i++) {
+        int32_t type = p->inventory[i].type;
+        int32_t stack = p->inventory[i].stack;
         if (type == 71)
             num += stack;
         else if (type == 72)

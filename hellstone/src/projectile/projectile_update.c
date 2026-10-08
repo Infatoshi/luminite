@@ -4008,14 +4008,14 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
-               || proj->type == 176 || proj->type == 498) {
+               || proj->type == 176 || proj->type == 498 || proj->type == 98) {
         /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
          * critters lane); types 174 and 176 have no Kill visual arm. Sound
          * is presentation. */
         int k;
         for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
             int32_t ds = 6000;
-            if (proj->type == 81)
+            if (proj->type == 81 || proj->type == 98) /* 98: Projectile.cs 53660 */
                 rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
                                      proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
             else
@@ -4048,7 +4048,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style100_supported_type(proj->type)
-                   && !tr_projectile_style61_supported_type(proj->type)) {
+                   && !tr_projectile_style61_supported_type(proj->type)
+                   /* 755 / 946: no Kill visual (Projectile.cs 50708-57404). */
+                   && !tr_projectile_style156_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
@@ -4245,6 +4247,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 38 && proj->type != 594
                    && proj->type != 662 && proj->type != 675 && proj->type != 681 && proj->type != 685
                    && proj->type != 672 && proj->type != 673 && proj->type != 674 && proj->type != 713
+                   /* Dart trap dart: no owner-only Kill arm (wire-plate-dart). */
+                   && proj->type != 98
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
                    && !(proj->type >= 724 && proj->type <= 726)) {
@@ -5585,10 +5589,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if ((proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))
-                       || proj->type == 820 || proj->ai_style == 160) {
-                /* Projectile.cs 14427: pets, type 820 (Chum), and kites
-                 * (aiStyle 160) skip default OnTileCollide Kill. Velocity
-                 * is already clipped. */
+                       || proj->type == 500 || proj->type == 820 || proj->ai_style == 160
+                       || proj->type == 650 || proj->type == 882 || proj->type == 888
+                       || proj->type == 894 || proj->type == 895 || proj->type == 898
+                       || proj->type == 901 || proj->type == 957) {
+                /* Projectile.cs 14427: pets, the listed light pets, type 820
+                 * (Chum), and kites (aiStyle 160) skip default OnTileCollide
+                 * Kill. Velocity is already clipped. */
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {
@@ -6874,19 +6881,24 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
             int32_t owner;
             /* Projectile.cs 13016-13026. DamageType is a TML class and is
              * null after GetUninitializedObject restore; the step harness
-             * assigns DamageClass.Default. A copper-loadout player has no
-             * class bonuses, so GetTotalDamage.ApplyTo(x) == x and
-             * GetTotalCritChance / GetTotalArmorPenetration are 0. */
+             * assigns DamageClass.Default (sim->proj_damage_class 0).
+             * GetTotalDamage.ApplyTo and GetTotalArmorPenetration are taken
+             * as identity / 0 (no class damage or armor-penetration bonus
+             * is ported yet). */
+            size_t k = (size_t)(proj - sim->projectiles);
             owner = proj->owner;
             if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                         "minion damage owner=%d Projectile.cs 13018",
                                         (int)owner);
             owner_pl = &sim->players[owner];
-            (void)owner_pl;
             proj->damage = tr_f32_to_i32((float)proj->original_damage);
-            proj->crit = tr_f32_to_i32(5.0e-6f);
-            proj->armor_penetration = tr_f32_to_i32(5.0e-6f);
+            proj->crit = tr_f32_to_i32((float)sim->proj_original_crit[k]
+                                       + tr_player_total_crit_chance(
+                                           sim, owner_pl, sim->proj_damage_class[k])
+                                       + 5.0e-6f);
+            proj->armor_penetration = tr_f32_to_i32((float)sim->proj_original_armor_pen[k]
+                                                    + 5.0e-6f);
         }
 
         if (proj->minion && proj->num_updates == -1 && proj->type != 625

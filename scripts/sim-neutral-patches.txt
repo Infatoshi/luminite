@@ -13,3 +13,4 @@
 #
 # number  reason
 0093  tape harness only: npc aim and @T npc[N].life directives (LuminiteTickTape.cs)
+0094  scenario key dd2.difficulty only (LuminiteTickScenario.cs, LuminiteTickOracle.cs key list)
