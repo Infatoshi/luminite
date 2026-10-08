@@ -3815,11 +3815,33 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 110
                || proj->type == 180 || proj->type == 257 || proj->type == 259
-               || proj->type == 576) {
+               || proj->type == 576 || proj->type == 577) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 581) {
+        /* Alien Queen spit burst. Projectile.cs 52386-52396 (critters lane). */
+        static const int32_t pick581[3] = { 229, 229, 161 };
+        int k;
+        for (k = 0; k < 30; k++) {
+            int32_t ds = 6000, t = pick581[tr_rng_next_max(&sim->main_rand, 3, 52388u)];
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.25f + (float)tr_rng_next_double(&sim->main_rand, 52391u));
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.25f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 275 || proj->type == 276) {
         /* Plantera seeds. Projectile.cs 53896-53901 (critters lane). */
         int k;
@@ -4208,7 +4230,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
-                   && proj->type != 526 && proj->type != 576
+                   && proj->type != 526 && proj->type != 576 && proj->type != 577
+                   && proj->type != 581
                    && proj->type != 38
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
