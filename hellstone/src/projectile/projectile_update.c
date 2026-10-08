@@ -34,6 +34,79 @@
 #define PL_ADD(r, g, b) do { rc = tr_light_add(sim, (int32_t)((pr->position.x + (float)(pr->width / 2)) / 16.0f), \
         (int32_t)((pr->position.y + (float)(pr->height / 2)) / 16.0f), (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
 #define PL_UNIMP(m) return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED, "UNIMPLEMENTED " m)
+/* Projectile.cs:12972-12977 (type 870): Utils.PlotTileArea (Utils.cs:1376)
+ * from the centre tile with DelegateMethods.SpreadLightOpen_StopForSolids
+ * (DelegateMethods.cs:587, radius 4.5), then the centre light. The flood keeps
+ * the C# list order, duplicates included (a point queued twice is plotted
+ * twice). */
+static int proj_spread_light(tr_tick_sim_t *sim, const tr_tick_projectile_t *pr, float r, float g, float b)
+{
+    enum { CAP = 4096 };
+    static int32_t cur_x[CAP], cur_y[CAP], nxt_x[CAP], nxt_y[CAP];
+    static uint8_t seen[64][64];
+    const tr_world_t *w = &sim->ck->world;
+    float cx = pr->position.x + (float)(pr->width / 2);
+    float cy = pr->position.y + (float)(pr->height / 2);
+    int32_t px = (int32_t)cx >> 4, py = (int32_t)cy >> 4;
+    int32_t ncur, nnxt = 0, k;
+    int rc;
+    memset(seen, 0, sizeof(seen));
+    if (px >= 0 && py >= 0 && px < sim->world.max_tiles_x && py < sim->world.max_tiles_y) {
+        nxt_x[0] = px;
+        nxt_y[0] = py;
+        nnxt = 1;
+    }
+    while (nnxt > 0) {
+        ncur = nnxt;
+        memcpy(cur_x, nxt_x, sizeof(int32_t) * (size_t)ncur);
+        memcpy(cur_y, nxt_y, sizeof(int32_t) * (size_t)ncur);
+        nnxt = 0;
+        for (k = 0; k < ncur; k++) {
+            int32_t x = cur_x[k], y = cur_y[k];
+            int32_t dx = x - px + 32, dy = y - py + 32;
+            int plotted = 0;
+            float ddx, ddy;
+            if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1 || y >= sim->world.max_tiles_y - 1)
+                continue;
+            if (dx < 0 || dy < 0 || dx >= 64 || dy >= 64)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "spread light outside its window");
+            seen[dx][dy] = 1;
+            /* SpreadLightOpen_StopForSolids: Vector2.Distance(v2_1, (x, y)) > 4.5. */
+            ddx = (float)px - (float)x;
+            ddy = (float)py - (float)y;
+            if (!(sqrtf(ddx * ddx + ddy * ddy) > 4.5f)) {
+                size_t id = tr_tile_id(w, x, y);
+                uint32_t bits = w->state[id].bits;
+                int32_t t = (int32_t)w->tile_type[id];
+                if ((bits & TR_STATE_ACTIVE) == 0 || (bits & TR_STATE_ACTUATED) != 0
+                    || (t < 699 && sim->world.tile_solid_top[t]) || !(t < 699 && sim->world.tile_solid[t])) {
+                    rc = tr_light_add(sim, x, y, r, g, b);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    plotted = 1;
+                }
+            }
+            if (plotted) {
+                static const int32_t ox[4] = { -1, 1, 0, 0 }, oy[4] = { 0, 0, -1, 1 };
+                int q;
+                for (q = 0; q < 4; q++) {
+                    int32_t nx = x + ox[q], ny = y + oy[q];
+                    int32_t ex = nx - px + 32, ey = ny - py + 32;
+                    if (ex >= 0 && ey >= 0 && ex < 64 && ey < 64 && seen[ex][ey])
+                        continue;
+                    if (nnxt >= CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "spread light queue overflow");
+                    nxt_x[nnxt] = nx;
+                    nxt_y[nnxt] = ny;
+                    nnxt++;
+                }
+            }
+        }
+    }
+    /* Lighting.AddLight(base.Center, rgb). */
+    return tr_light_add_pos(sim, cx, cy, r, g, b);
+}
+#define PL_SPREAD(r, g, b) do { rc = proj_spread_light(sim, pr, (r), (g), (b)); if (rc != TR_TICK_OK) return rc; } while (0)
 #include "proj_light.inc"
 
 enum { TR_PROJ_MAX = 1000 };

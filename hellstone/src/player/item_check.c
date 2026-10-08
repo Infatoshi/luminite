@@ -591,7 +591,10 @@ static int emit_held_item_light(tr_tick_sim_t *sim, tr_tick_player_t *p,
             (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
         }
     }
-    /* Player.cs 41239 / 41256: the held torch light. */
+    /* Player.cs 41239 / 41256: the held torch light (only the client frame
+     * keeps a light map). */
+    if (!sim->client.on)
+        return TR_TICK_OK;
     if (p->direction == -1) {
         lx = p->item_location.x - 12.0f + p->velocity.x;
         ly = p->item_location.y - 14.0f + p->velocity.y;

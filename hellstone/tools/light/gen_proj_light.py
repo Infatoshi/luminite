@@ -1,7 +1,7 @@
 """Translate Projectile.ProjLight (tModLoader 1.4.4.9 Projectile.cs) into C for
 src/projectile/proj_light.inc: the per-frame light of a projectile with
 light > 0, and the Main.rand draws two types make for it. The type 870
-spread light (Utils.PlotTileArea) fails closed.
+spread light (Utils.PlotTileArea) is PL_SPREAD (projectile_update.c).
 
   python3 tools/light/gen_proj_light.py projlight.cs FIRST_LINE > src/projectile/proj_light.inc"""
 import re, sys, os
@@ -16,8 +16,10 @@ for m in re.finditer(r"\b(\w+);\s*/\* Main\.(\w+) \*/", layout):
 
 def tr(l, ln):
     s = l
-    if re.search(r"PlotTileArea|DelegateMethods|ToTileCoordinates|Vector3 rgb", s):
-        return re.match(r"\s*", s).group(0) + 'PL_UNIMP("type 870 spread light Projectile.cs:%d");' % ln
+    if re.search(r"Vector3 rgb = ", s):
+        return re.match(r"\s*", s).group(0) + "PL_SPREAD(num, num2, num3); /* Projectile.cs:%d-%d */" % (ln, ln + 5)
+    if re.search(r"PlotTileArea|DelegateMethods|ToTileCoordinates|AddLight\(base\.Center, rgb\)", s):
+        return None
     s = re.sub(r"Lighting\.AddLight\(\(int\)\(\(position\.X \+ \(float\)\(width / 2\)\) / 16f\), \(int\)\(\(position\.Y \+ \(float\)\(height / 2\)\) / 16f\), ",
                "PL_ADD(", s)
     s = re.sub(r"Main\.rand\.Next\((\d+), (\d+)\)", r"tr_rng_next_range(&sim->main_rand, \1, \2, %du)" % ln, s)
@@ -37,7 +39,10 @@ skip = None
 for i, l in enumerate(lines[2:]):
     if l.startswith("\t}"):
         break
-    t = tr(l, first + 2 + i).replace("\t", "    ")
+    t = tr(l, first + 2 + i)
+    if t is None:
+        continue
+    t = t.replace("\t", "    ")
     ind = len(t) - len(t.lstrip())
     if skip is not None:
         if t.strip() == "" or ind >= skip:

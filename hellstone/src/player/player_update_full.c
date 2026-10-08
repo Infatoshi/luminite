@@ -3765,7 +3765,7 @@ static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
     float num4 = 0.f, num5 = 0.f, num6 = 0.f;
     float num7 = 0.f, num8 = 0.f, num9 = 0.f;
     int rc;
-    if (p->vortex_stealth_active)
+    if (p->vortex_stealth_active || !sim->client.on)
         return TR_TICK_OK;
     switch (p->head) {
     case 11: num = 0.92f; num2 = 0.8f; num3 = 0.65f; break;

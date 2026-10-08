@@ -403,7 +403,7 @@ static int proj_light(tr_tick_sim_t *sim, tr_tick_projectile_t *pr)
         }
 
         if (pr->type == 870) {
-            PL_UNIMP("type 870 spread light Projectile.cs:12972");
+            PL_SPREAD(num, num2, num3); /* Projectile.cs:12972-12977 */
         }
         else {
             PL_ADD(num, num2, num3);
