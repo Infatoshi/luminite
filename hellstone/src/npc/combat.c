@@ -2967,6 +2967,123 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         }
         return TR_TICK_OK;
     }
+    if (npc->type == 379 || npc->type == 438 || npc->type == 439 || npc->type == 440
+        || (npc->type >= 454 && npc->type <= 459)) {
+        /* Cultist family. NPC.cs 68227-68301 (critters lane). */
+        int k, rc;
+        int32_t t = npc->type;
+        if (t == 379 || t == 438) {
+            if (npc->life > 0) {
+                for (k = 0; (double)k < dmg / (double)(npc->life_max * 50); k++) {
+                    int32_t ds = TR_DUST_DUMMY;
+                    rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                                  (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                return TR_TICK_OK;
+            }
+            for (k = 0; k < 30; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                              2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                          900, npc->scale);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f, npc->velocity.x,
+                              npc->velocity.y, 901, npc->scale);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f, npc->velocity.x,
+                              npc->velocity.y, 901, npc->scale);
+            return rc;
+        }
+        if (t >= 454) {
+            /* Phantasm Dragon. NPC.cs 68289-68301. */
+            if (npc->life <= 0)
+                return TR_TICK_OK;
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 50.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 16, 0.0f, 0.0f, 0, 0,
+                              0, 0, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 1.5f);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc == TR_TICK_OK) {
+                    ds = TR_DUST_DUMMY;
+                    rc = dust_new(sim, npc->position, npc->width, npc->height, 7, 0.0f, 0.0f, 0,
+                                  0, 0, 0, 0, 1.0f, &ds);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        if (t == 439 && npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 100.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 5, 0.0f, 0.0f, 0, 0,
+                              0, 0, 0, 1.5f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 1.5f);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        if (t == 440 && npc->life > 0)
+            return TR_TICK_OK;
+        if (t == 439) {
+            for (k = 0; k < 30; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                              2.5f * (float)hit_direction, -2.5f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (k = 0; k < 10; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 16, 0.0f, 0.0f, 0, 0, 0,
+                          0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            int32_t n = tr_rng_next_range(&sim->main_rand, 1, 4, 68262u);
+            for (k = 0; k < n; k++) {
+                int32_t gt = tr_rng_next_range(&sim->main_rand, 11, 14, 68264u);
+                rc = tr_npc_gore_new_scaled_vel(sim, npc->position.x,
+                                                npc->position.y + (float)(npc->height / 2) - 10.0f,
+                                                (float)hit_direction, 0.0f, gt, npc->scale, 0.8f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (t == 440)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y, 902,
+                      npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, npc->position.x, npc->position.y + 10.0f, npc->velocity.x,
+                          npc->velocity.y, 903, npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f, npc->velocity.x,
+                          npc->velocity.y, 901, npc->scale);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, npc->position.x, npc->position.y + 20.0f, npc->velocity.x,
+                          npc->velocity.y, 901, npc->scale);
+        return rc;
+    }
     if (npc->type == 372 || npc->type == 373) {
         /* Sharkron. NPC.cs 68320-68338 (critters lane). */
         int k, rc;
@@ -7149,5 +7266,6 @@ int tr_npc_gore_update(tr_tick_sim_t *sim, int32_t slot)
 
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    return hit_effect(sim, npc, 0, 0.0);
+    /* NPC.HitEffect() defaults: hitDirection 0, dmg 10.0. NPC.cs 66043. */
+    return hit_effect(sim, npc, 0, 10.0);
 }
