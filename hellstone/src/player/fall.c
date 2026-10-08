@@ -366,9 +366,9 @@ int tr_player_fall(tr_tick_sim_t *sim, int32_t slot)
          * unbound Mount._data (flightTimeMax / Minecart). */
         if (tr_mount_can_fly(p))
             num18 = 0;
-        if (p->mount.active && tr_mount_is_cart(p->mount.type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED mount.Cart Minecart.OnTrack fall Player.cs:21115");
+        if (p->mount.active && tr_mount_is_cart(p->mount.type)
+            && tr_minecart_on_track(sim, p->position.x, p->position.y, p->width, p->height))
+            num18 = 0; /* Player.cs:21119 */
 
         if (p->mount.type == 1)
             num18 = 0;

@@ -7114,9 +7114,8 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
             /* Projectile.cs 13016-13026. DamageType is a TML class and is
              * null after GetUninitializedObject restore; the step harness
              * assigns DamageClass.Default (sim->proj_damage_class 0).
-             * GetTotalDamage.ApplyTo and GetTotalArmorPenetration are taken
-             * as identity / 0 (no class damage or armor-penetration bonus
-             * is ported yet). */
+             * GetTotalArmorPenetration is taken as 0 (no armor-penetration
+             * bonus is ported yet). */
             size_t k = (size_t)(proj - sim->projectiles);
             owner = proj->owner;
             if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -7124,7 +7123,8 @@ static int update_one(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t sl
                                         "minion damage owner=%d Projectile.cs 13018",
                                         (int)owner);
             owner_pl = &sim->players[owner];
-            proj->damage = tr_f32_to_i32((float)proj->original_damage);
+            proj->damage = tr_f32_to_i32(tr_player_total_damage_apply(
+                sim, owner_pl, sim->proj_damage_class[k], (float)proj->original_damage));
             proj->crit = tr_f32_to_i32((float)sim->proj_original_crit[k]
                                        + tr_player_total_crit_chance(
                                            sim, owner_pl, sim->proj_damage_class[k])
