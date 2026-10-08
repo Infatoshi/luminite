@@ -119,6 +119,7 @@ int tr_mount_update_frame(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_mount_is_cart(int32_t type);
 int32_t tr_mount_height_boost(const tr_tick_player_t *p);
+int32_t tr_mount_type_height_boost(int32_t type);
 int32_t tr_mount_player_offset(const tr_tick_player_t *p);
 int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
@@ -238,6 +239,19 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 /* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
 int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+/* Minecart.cs (src/player/minecart.c). */
+int tr_minecart_on_track(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h);
+int tr_minecart_get_on_track(tr_tick_sim_t *sim, int32_t tx, int32_t ty, float *px, float *py,
+                             int32_t w, int32_t h);
+int tr_minecart_wheel_sparks(tr_tick_sim_t *sim, const tr_tick_player_t *p, float rotation,
+                             float px, float py, int32_t w, int32_t h, int32_t count);
+int tr_minecart_track_collision(tr_tick_sim_t *sim, tr_tick_player_t *p, float *pos_x,
+                                float *pos_y, float *vel_x, float *vel_y, tr_tick_vec2_t *last_boost,
+                                int32_t width, int32_t height, int follow_down, int follow_up,
+                                int32_t fall_start, int track_only, uint8_t *result_out);
+int tr_minecart_track_rotation(tr_tick_sim_t *sim, tr_tick_player_t *p, float *rotation,
+                               float px, float py, int32_t w, int32_t h, int follow_down,
+                               int follow_up, float *out);
 /* Collision.AnyHurtingTiles Collision.cs:2138. */
 int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
                                    int32_t height);

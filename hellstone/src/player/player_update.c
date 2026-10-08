@@ -131,11 +131,8 @@ static int player_update(tr_tick_sim_t *sim, int32_t i)
     p->run_slowdown = 0.2f;
     p->acc_run_speed = p->max_run_speed;
     /* Player.cs:20270. Cart mounts skip clearing onWrongGround. */
-    if (p->mount.active && tr_mount_is_cart(p->mount.type)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED mount.Cart onWrongGround Player.cs:20270");
-    }
-    p->on_wrong_ground = 0;
+    if (!p->mount.active || !tr_mount_is_cart(p->mount.type))
+        p->on_wrong_ground = 0;
 
     p->held_proj = -1;
     p->instant_movement_accumulated_this_frame.x = 0.0f;

@@ -177,6 +177,13 @@ int32_t tr_mount_height_boost(const tr_tick_player_t *p)
     return d->height_boost;
 }
 
+int32_t tr_mount_type_height_boost(int32_t type)
+{
+    /* Mount.GetHeightBoost Mount.cs. */
+    const tr_mount_data_t *d = mount_data(type);
+    return d ? d->height_boost : 0;
+}
+
 int32_t tr_mount_player_offset(const tr_tick_player_t *p)
 {
     /* Mount.PlayerOffset Mount.cs:253. playerYOffsets from Initialize. */
