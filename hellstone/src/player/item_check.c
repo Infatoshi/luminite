@@ -1231,6 +1231,9 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         damage = 1.0f;
     if (flag3)
         damage *= 2.0f;
+    /* GetIncomingStrikeModifiers: FinalDamage *= takenDamageMultiplier.
+     * NPC.cs 65618 (critters lane; the Selenian takes 3x while rolling). */
+    damage *= n->taken_damage_multiplier;
     varied = tr_f32_to_i32(damage);
     if (varied < 1)
         varied = 1;
