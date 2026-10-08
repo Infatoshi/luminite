@@ -3217,6 +3217,18 @@ static int hit_effect_lunar2(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit
                 rc = hfx_gore_at(sim, npc, 1, 0.9f, 781);
         }
         return rc;
+    case 396:
+    case 397:
+    case 400:
+    case 401:
+        /* Moon Lord head, hands, True Eye and Leech Clot: no arm. */
+        return TR_TICK_OK;
+    case 398:
+        /* Moon Lord core: only the death drama pieces. NPC.cs 66984-66985. */
+        if (dmg == 1337.0 && sim->world.net_mode != 2)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented MoonlordDeathDrama.ThrowPieces NPC.cs 66985");
+        return TR_TICK_OK;
     case 422:
     case 493:
     case 507:
@@ -3562,7 +3574,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           npc->velocity.y, npc->type == 175 ? 228 : 72, 1.0f);
         return rc;
     }
-    if ((npc->type >= 402 && npc->type <= 411) || (npc->type >= 420 && npc->type <= 429)
+    if ((npc->type >= 396 && npc->type <= 411) || (npc->type >= 420 && npc->type <= 429)
         || npc->type == 493 || npc->type == 507 || npc->type == 517) {
         int handled = 0, hrc = hit_effect_lunar2(sim, npc, hit_direction, dmg, &handled);
         if (hrc != TR_TICK_OK || handled)
