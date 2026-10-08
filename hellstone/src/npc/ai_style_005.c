@@ -268,8 +268,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 205 NPC.cs 37799");
     } else if (type == 176) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 176 NPC.cs 37803");
+        /* Moss Hornet. NPC.cs 37803-37806. */
+        num = 4.0f;
+        num2 = 0.017f;
     } else if (type == 23) {
         num = 1.0f;
         num2 = 0.03f;

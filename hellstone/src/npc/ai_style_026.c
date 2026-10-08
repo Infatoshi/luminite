@@ -235,6 +235,10 @@ int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 86:
         rc = find_frame_unicorn(npc, num);
         break;
+    case 546:
+        /* Tumbleweed has no VanillaFindFrame case; frame is untouched. */
+        rc = TR_TICK_OK;
+        break;
     default:
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
@@ -460,8 +464,31 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->ai[3] += 1.0f;
     }
 
-    if (type == 546)
-        return fail_line(sim, 46922);
+    if (type == 546) {
+        /* Tumbleweeds push apart. NPC.cs 46922-46940. */
+        int flag4 = npc->velocity.y == 0.0f;
+        int32_t i;
+
+        num2 = 4;
+        for (i = 0; i < 200 && i < sim->npc_count; i++) {
+            const tr_tick_npc_t *o = &sim->npcs[i];
+
+            if (i != npc->who_am_i && o->active && o->type == type
+                && fabsf(npc->position.x - o->position.x)
+                       + fabsf(npc->position.y - o->position.y) < (float)npc->width) {
+                if (npc->position.x < o->position.x)
+                    npc->velocity.x -= 0.05f;
+                else
+                    npc->velocity.x += 0.05f;
+                if (npc->position.y < o->position.y)
+                    npc->velocity.y -= 0.05f;
+                else
+                    npc->velocity.y += 0.05f;
+            }
+        }
+        if (flag4)
+            npc->velocity.y = 0.0f;
+    }
     if (type == 315)
         return fail_line(sim, 46943);
 
@@ -509,6 +536,35 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->velocity.y -= 4.0f;
     }
 
+    if (type == 546) {
+        /* Tumbleweed hop toward the target. NPC.cs 47076-47079; the sound
+         * is presentation. */
+        float ncx = npc->position.x + (float)(npc->width / 2);
+        float pcx = pl->position.x + (float)(pl->width / 2);
+
+        if (npc->velocity.y == 0.0f && fabsf(npc->velocity.x) > 3.0f
+            && ((ncx < pcx && npc->velocity.x > 0.0f)
+                || (ncx > pcx && npc->velocity.x < 0.0f)))
+            npc->velocity.y -= 4.0f;
+        /* Outside the desert it lingers then despawns. NPC.cs 47081-47089. */
+        if (!((pl->zone2.value >> 5) & 1u)) {
+            int32_t num10 = npc->direction;
+
+            rc = tr_npc_target_closest(sim, npc, 1);
+            if (rc != TR_TICK_OK) return rc;
+            pl = player_at(sim, npc->target);
+            if (!pl)
+                return fail_line(sim, 47083);
+            if (!((pl->zone2.value >> 5) & 1u)) {
+                if (npc->time_left > 10)
+                    npc->time_left = 10;
+                npc->despawn_encouraged = 1;
+                npc->ai[3] = (float)num;
+                npc->direction = num10;
+            }
+        }
+    }
+
     /* NPC.cs 47091-47115. */
     if (npc->ai[3] < (float)num) {
         if ((type == 329 || type == 315) && !sim->world.pumpkin_moon)
@@ -553,7 +609,19 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         } else if (type == 423) {
             return fail_line(sim, 47169);
         } else if (type == 546) {
-            return fail_line(sim, 47176);
+            /* NPC.cs 47176-47185. */
+            float wind = sim->world.wind_speed_target;
+            float aw = fabsf(wind);
+            float num13 = (0.6f + (1.0f - 0.6f) * aw)
+                * (float)(wind > 0.0f ? 1 : wind < 0.0f ? -1 : 0);
+
+            if ((npc->velocity.x > 0.0f ? 1 : npc->velocity.x < 0.0f ? -1 : 0)
+                != npc->direction)
+                npc->velocity.x *= 0.92f;
+            if (!((pl->zone3.value >> 7) & 1u))
+                num13 = 0.0f;
+            num11 = 4.0f + num13 * (float)npc->direction * 3.0f;
+            num12 = 0.05f;
         }
 
         if (npc->velocity.x < 0.0f - num11 || npc->velocity.x > num11) {
@@ -579,8 +647,11 @@ int tr_npc_ai_style_026(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     if (type == 423 && fabsf(npc->velocity.x) >= num11 * 0.95f)
         return fail_line(sim, 47328);
-    if (type == 546)
-        return fail_line(sim, 47341);
+    if (type == 546) {
+        /* NPC.cs 47341-47344. */
+        npc->rotation += npc->velocity.x * 0.05f;
+        npc->sprite_direction = -npc->direction;
+    }
     (void)flag;
     return TR_TICK_OK;
 }
