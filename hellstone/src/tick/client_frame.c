@@ -1795,6 +1795,10 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     /* Main.cs:14756-14758 on the animation stream. */
     animate_walls(g);
     animate_tiles(g, &sim->client.anim);
+    /* Strip 0091: the visual-effects clock, Main.cs:14769-14770. */
+    g->time_for_visual_effects += 1.0;
+    if (g->time_for_visual_effects >= 216000.0)
+        g->time_for_visual_effects = 0.0;
     rc = tr_client_frame_world_steps(sim);
     if (rc != TR_TICK_OK)
         return rc;
