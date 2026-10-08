@@ -8942,6 +8942,96 @@ static int check_tall(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckRockGolemHead WorldGen.cs 38727-38731 (579). */
+static int check_rock_golem_head(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    int allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1);
+    if (allow < 0)
+        return allow;
+    if (!allow)
+        return tr_worldgen_kill_tile(sim, x, y);
+    return TR_WG_OK;
+}
+
+/* WorldGen.CheckGolf1x1 WorldGen.cs 30724-30738 (476, 494). */
+static int check_golf_1x1(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int flag = 0;
+    int allow;
+
+    if (!in_array(w, x, y))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, x, y);
+    if (w->state[id].frame_x % 18 != 0)
+        flag = 1;
+    if (w->state[id].frame_y % 18 != 0)
+        flag = 1;
+    allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x, y + 1);
+    if (allow < 0)
+        return allow;
+    if (!allow)
+        flag = 1;
+    if (flag)
+        return tr_worldgen_kill_tile(sim, x, y);
+    return TR_WG_OK;
+}
+
+/* WorldGen.CheckGnome WorldGen.cs 38768-38807 (567). Framing.GetTileSafely
+ * reads an empty tile outside the array. */
+static int check_gnome(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    int32_t num2 = j;
+    int32_t t0 = 0, t1 = 0, fy0 = 0, fy1 = 0, bt;
+    int flag = 1;
+    int allow;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (in_array(w, x, num2) && w->state[tr_tile_id(w, x, num2)].frame_y > 0)
+        num2--;
+    if (in_array(w, x, num2)) {
+        t0 = (int32_t)w->tile_type[tr_tile_id(w, x, num2)];
+        fy0 = w->state[tr_tile_id(w, x, num2)].frame_y;
+    }
+    if (in_array(w, x, num2 + 1)) {
+        t1 = (int32_t)w->tile_type[tr_tile_id(w, x, num2 + 1)];
+        fy1 = w->state[tr_tile_id(w, x, num2 + 1)].frame_y;
+    }
+    if (fy0 == 0 && fy1 == 20 && t0 == 567 && t1 == 567)
+        flag = 0;
+    if (!in_array(w, x, num2 + 2))
+        return TR_WG_CS_EXCEPTION;
+    bt = (int32_t)w->tile_type[tr_tile_id(w, x, num2 + 2)];
+    allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x, num2 + 2);
+    if (allow < 0)
+        return allow;
+    if (!allow && !is_platform(bt))
+        flag = 1;
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    if (t0 == 567) {
+        rc = tr_worldgen_kill_tile(sim, x, num2);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    if (t1 == 567) {
+        rc = tr_worldgen_kill_tile(sim, x, num2 + 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    if (!sim->gen) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, num2 * 16, 16, 32, 4609);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9296,6 +9386,13 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_mb(sim, i, j, num);
         case 235:
             return check_3x1(sim, i, j, num);
+        case 579:
+            return check_rock_golem_head(sim, i, j);
+        case 476:
+        case 494:
+            return check_golf_1x1(sim, i, j);
+        case 567:
+            return check_gnome(sim, i, j);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
