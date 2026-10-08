@@ -971,12 +971,11 @@ int tr_npc_ai_style_075(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
 
+    /* NPC.cs 26287-26292 (critters lane). */
     if (npc->type == 390)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_075 Transform 382 NPC.cs 26288");
+        return tr_npc_transform(sim, npc, 382);
     if (npc->type == 416)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_075 Transform 518 NPC.cs 26291");
+        return tr_npc_transform(sim, npc, 518);
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "unimplemented AI_075 HitEffect death NPC.cs 26295");
 }
