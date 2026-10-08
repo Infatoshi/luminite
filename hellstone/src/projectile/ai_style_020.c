@@ -117,10 +117,6 @@ static int dummy_dust_style20(tr_tick_sim_t *sim, float vel_y)
 static int held_shoot_speed(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
                             float *out)
 {
-    tr_ck_value_t *pl;
-    tr_ck_value_t *inv;
-    tr_ck_value_t *item;
-    tr_ck_value_t *ss;
 
     /* Player.inventory is captured but not flattened into the typed sim. */
     if (!out)
@@ -129,17 +125,10 @@ static int held_shoot_speed(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
         return -1;
     if (owner < 0 || owner >= sim->player_count)
         return -1;
-    pl = &sim->ck->players.objects[owner];
-    inv = ck_obj_field(pl, "inventory");
-    if (!inv || (inv->kind != TR_CK_KIND_ARRAY && inv->kind != TR_CK_KIND_LIST))
+    /* Player.inventory is typed (the checkpoint copy is only repacked for the state log). */
+    if (selected < 0 || selected >= 59)
         return -1;
-    if (selected < 0 || selected >= inv->n)
-        return -1;
-    item = &inv->u.seq.items[selected];
-    ss = ck_obj_field(item, "shootSpeed");
-    if (!ss || ss->kind != TR_CK_KIND_F32)
-        return -1;
-    *out = ss->u.f32;
+    *out = sim->players[owner].inventory[selected].shoot_speed;
     return 0;
 }
 

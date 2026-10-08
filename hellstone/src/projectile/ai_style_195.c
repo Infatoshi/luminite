@@ -112,25 +112,9 @@ static float slot_id_invalid_float(void)
     return v;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
 static int held_item_type(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
                           int32_t *out)
 {
-    tr_ck_value_t *pl;
-    tr_ck_value_t *inv;
-    tr_ck_value_t *item;
-    tr_ck_value_t *typ;
 
     /* Player.HeldItem -> inventory[selectedItem].type. Player.cs 1154
      * inventory is captured but not flattened into the typed sim. */
@@ -140,17 +124,10 @@ static int held_item_type(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
         return -1;
     if (owner < 0 || owner >= sim->player_count)
         return -1;
-    pl = &sim->ck->players.objects[owner];
-    inv = ck_obj_field(pl, "inventory");
-    if (!inv || (inv->kind != TR_CK_KIND_ARRAY && inv->kind != TR_CK_KIND_LIST))
+    /* Player.inventory is typed (the checkpoint copy is only repacked for the state log). */
+    if (selected < 0 || selected >= 59)
         return -1;
-    if (selected < 0 || selected >= inv->n)
-        return -1;
-    item = &inv->u.seq.items[selected];
-    typ = ck_obj_field(item, "type");
-    if (!typ || typ->kind != TR_CK_KIND_I32)
-        return -1;
-    *out = typ->u.i32;
+    *out = sim->players[owner].inventory[selected].type;
     return 0;
 }
 
