@@ -297,3 +297,6 @@ WORLD += ["world_gen_no_tile_actions", "world_gen_merge_up", "world_gen_merge_do
           "world_gen_merge_left", "world_gen_merge_right", "world_gen_destroy_object",
           "world_gen_skip_framing_during_gen", "world_gen_generating_world", "world_gen_crimson",
           "zenith_world", "not_the_bees_world"]
+# statelog 0091/0092: the per-frame client clocks and new Player.Update reads.
+WORLD += ["g_fade", "g_fade_dir", "g_fader", "time_for_visual_effects"]
+PLAYER += ["make_strong_bee"]

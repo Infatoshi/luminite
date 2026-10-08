@@ -358,8 +358,15 @@ static size_t tg_blob_item_section(int32_t version, const unsigned char* host, u
  * sizeof(tg_sim_t), width, height), tg_sim_t, shared tables, then the tile
  * arrays tile_type, wall_type, liquid, state, then (version 2) the item
  * def rows. */
+/* Per-thread device stack. TileFrame's reframing recurses
+ * (worldgen_tile_core.c maybe_reframe_cardinals, at most 25 deep), so the
+ * compiler cannot size the stack and the 1 KB default overflows in the
+ * lifted NewProjectile / PlaceTile paths. */
+enum { TG_STACK_BYTES = 16384 };
+
 static void tg_load_blob(const char* path)
 {
+    assert(cudaDeviceSetLimit(cudaLimitStackSize, TG_STACK_BYTES) == cudaSuccess);
     FILE* f = fopen(path, "rb");
     int32_t hdr[8];
     long size;

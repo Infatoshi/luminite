@@ -580,6 +580,14 @@ typedef struct tg_sim_s {
     int32_t player_update_full; /* the composed Player.Update */
     int32_t death_other_reason_plus1; /* set by a Hurt caller */
     int32_t death_npc_plus1; /* PlayerDeathReason.ByNPC slot + 1 */
+    int32_t death_proj_plus1; /* PlayerDeathReason.ByProjectile type + 1 */
+    int32_t death_proj_player_plus1; /* its owner + 1 */
+    int32_t tgs_hurt_death_player; /* hurt.c s_hurt_death_player, per env */
+    /* sim->player_honey_comb_item / star_cloak_item / equipped_wings
+     * (tick_sim.h): unbound Item references as item types. */
+    int32_t player_honey_comb_item[1];
+    int32_t player_star_cloak_item[1];
+    int32_t player_equipped_wings[1];
     int32_t player_talk_npc[1];
     int32_t film_quick_keys;
     int32_t film_quick_buff_held;
@@ -753,6 +761,12 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->tgs_hurt_pvp = 0;
     d->player_talk_npc[0] = s->player_talk_npc[0];
     d->film_quick_keys = s->film_quick_keys;
+    d->death_proj_plus1 = s->death_proj_plus1;
+    d->death_proj_player_plus1 = s->death_proj_player_plus1;
+    d->tgs_hurt_death_player = -1;
+    d->player_honey_comb_item[0] = s->player_honey_comb_item[0];
+    d->player_star_cloak_item[0] = s->player_star_cloak_item[0];
+    d->player_equipped_wings[0] = s->player_equipped_wings[0];
     d->film_quick_buff_held = s->film_quick_buff_held;
     d->despawn_critters = s->arena_despawn_critters ? 1 : 0;
     /* biomes.c g_tape_sc: no scan has persisted at an episode start (the
@@ -863,6 +877,12 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     TG_CMP_CLIENT(frame_clock)
     TG_CMP_CLIENT(instant_bg_counter)
     TG_CMP_CLIENT(disco_style)
+    if (a->player_honey_comb_item[0] != s->player_honey_comb_item[0]
+        || a->player_star_cloak_item[0] != s->player_star_cloak_item[0]
+        || a->player_equipped_wings[0] != s->player_equipped_wings[0]) {
+        snprintf(msg, len, "player honey comb / star cloak / equipped wings");
+        return 1;
+    }
     if (memcmp(a->player_attack_speed, s->player_attack_speed, sizeof(a->player_attack_speed))) {
         snprintf(msg, len, "player_attack_speed");
         return 1;

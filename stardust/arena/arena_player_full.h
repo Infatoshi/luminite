@@ -654,6 +654,46 @@ TG_HD static int tr_mount_dismount(tg_sim_t *sim, tg_player_t *p)
     return TG_UNPORTED(sim, 6);
 }
 
+/* combat.c dust and gore helpers on the slim pool (statelog 0091/0092
+ * callers). A culled dust's writes land on the dummy (presentation); its
+ * scale reads 0. Gore velocity is presentation (arena_combat.h tg_gore_new). */
+TG_HD static int tr_npc_dust_add_position(tg_sim_t *sim, int32_t slot, float ax, float ay)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (d) {
+        d->px += ax;
+        d->py += ay;
+    }
+    return TG_OK;
+}
+TG_HD static float tr_npc_dust_get_scale(tg_sim_t *sim, int32_t slot)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    return d ? d->scale : 0.0f;
+}
+TG_HD static int tr_npc_gore_new_flask(tg_sim_t *sim, float x, float y, int32_t type, float dvx, float dvy)
+{
+    (void)dvx; (void)dvy;
+    return tg_gore_new(sim, x, y, type);
+}
+TG_HD static int tr_npc_gore_new_muladd(tg_sim_t *sim, float x, float y, int32_t type, float mul, float dvx,
+                                        float dvy)
+{
+    (void)mul; (void)dvx; (void)dvy;
+    return tg_gore_new(sim, x, y, type);
+}
+/* chest.c: Main.chest lookups; the arena has no chests in reach. */
+TG_HD static int tr_player_chest_xy(tg_sim_t *sim, int32_t index, int32_t *x, int32_t *y)
+{
+    (void)index; (void)x; (void)y;
+    return TG_UNPORTED(sim, 990300u);
+}
+TG_HD static int tr_player_big_mimic_check(tg_sim_t *sim, int32_t x, int32_t y, int *summon)
+{
+    (void)x; (void)y; (void)summon;
+    return TG_UNPORTED(sim, 990301u);
+}
+
 /* tick_worldgen.c tile digest marks (the slim keeps no tile digests). */
 TG_HD static inline void tr_tick_dirty_bind(tg_sim_t *sim) { (void)sim; }
 TG_HD static inline void tr_tick_dirty_unbind(void) {}
