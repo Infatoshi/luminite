@@ -9259,6 +9259,36 @@ static int check_2x2_style(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckStinkbugBlocker / AttemptReorientingStinkbugBlocker
+ * WorldGen.cs 38733-38766 (630, 631). Framing.GetTileSafely. */
+static int check_stinkbug_blocker(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    tr_world_t *w = sim->world;
+    static const int8_t k_off[4][2] = { {0, 1}, {0, -1}, {1, 0}, {-1, 0} };
+    int32_t style = -1, num, k;
+    size_t id;
+
+    if (!in_array(w, x, y))
+        return TR_WG_OK;
+    id = tr_tile_id(w, x, y);
+    num = w->state[id].frame_x / 18;
+    for (k = 0; k < 4 && style == -1; k++) {
+        int allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, x + k_off[k][0], y + k_off[k][1]);
+        if (allow < 0)
+            return allow;
+        if (allow)
+            style = k;
+    }
+    if (style == -1 && w->wall_type[id] > 0)
+        style = 4;
+    if (style > -1) {
+        if (style != num)
+            w->state[id].frame_x = (int16_t)(style * 18);
+        return TR_WG_OK;
+    }
+    return tr_worldgen_kill_tile(sim, x, y);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9627,6 +9657,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 96:
         case 254:
             return check_2x2_style(sim, i, j, num);
+        case 630:
+        case 631:
+            return check_stinkbug_blocker(sim, i, j);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
