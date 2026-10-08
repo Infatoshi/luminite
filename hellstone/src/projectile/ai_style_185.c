@@ -40,10 +40,6 @@ static int selected_item_fields(tr_tick_sim_t *sim, int32_t owner, int32_t selec
                                 int32_t *item_type, int32_t *item_mana)
 {
 
-    /* Player.inventory is captured but not flattened into the typed sim. */
-    if (!sim->ck || !sim->ck->players.objects)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "AI_185 inventory missing Player.TML.cs 559");
     if (owner < 0 || owner >= sim->player_count)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_185 owner=%d Projectile.cs 30029",

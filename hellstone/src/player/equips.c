@@ -115,6 +115,45 @@ static tr_ck_value_t *item_at(tr_ck_value_t *player, const char *arr, int32_t i)
     return &a->u.seq.items[i];
 }
 
+static void ck_set_i32(tr_ck_value_t *item, const char *name, int32_t v)
+{
+    tr_ck_value_t *f = ck_obj_field(item, name);
+    if (f && f->kind == TR_CK_KIND_I32)
+        f->u.i32 = v;
+}
+
+static tr_ck_value_t *armor_at(const tr_tick_player_t *p, tr_ck_value_t *player, int32_t k)
+{
+    /* Player.armor[k]. The typed armor columns (tick_sim_layout armor_*) are
+     * the live state; the checkpoint item object is refreshed from them
+     * first, so reads of it and item references copied from it are not
+     * stale. Untyped fields (prefix, defense, accessory, ...) come from the
+     * object as stored. */
+    tr_ck_value_t *item = item_at(player, "armor", k);
+    if (!item || item->kind != TR_CK_KIND_OBJECT || k < 0 || k >= 20)
+        return item;
+    ck_set_i32(item, "type", p->armor_type[k]);
+    ck_set_i32(item, "stack", p->armor_stack[k]);
+    ck_set_i32(item, "dye", p->armor_dye[k]);
+    ck_set_i32(item, "headSlot", p->armor_head_slot[k]);
+    ck_set_i32(item, "bodySlot", p->armor_body_slot[k]);
+    ck_set_i32(item, "legSlot", p->armor_leg_slot[k]);
+    ck_set_i32(item, "handOnSlot", p->armor_hand_on_slot[k]);
+    ck_set_i32(item, "handOffSlot", p->armor_hand_off_slot[k]);
+    ck_set_i32(item, "backSlot", p->armor_back_slot[k]);
+    ck_set_i32(item, "frontSlot", p->armor_front_slot[k]);
+    ck_set_i32(item, "shoeSlot", p->armor_shoe_slot[k]);
+    ck_set_i32(item, "waistSlot", p->armor_waist_slot[k]);
+    ck_set_i32(item, "shieldSlot", p->armor_shield_slot[k]);
+    ck_set_i32(item, "neckSlot", p->armor_neck_slot[k]);
+    ck_set_i32(item, "faceSlot", p->armor_face_slot[k]);
+    ck_set_i32(item, "beardSlot", p->armor_beard_slot[k]);
+    ck_set_i32(item, "balloonSlot", p->armor_balloon_slot[k]);
+    ck_set_i32(item, "wingSlot", p->armor_wing_slot[k]);
+    ck_set_i32(item, "stringColor", p->armor_string_color[k]);
+    return item;
+}
+
 static int item_i32(tr_ck_value_t *item, const char *name, int32_t *out)
 {
     tr_ck_value_t *f;
@@ -2654,12 +2693,12 @@ static int apply_armor_sound_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int32_t v = 0;
 
     /* Player.ApplyArmorSoundAndDustChanges Player.cs:31379. */
-    a0 = item_at(player, "armor", 0);
-    a1 = item_at(player, "armor", 1);
-    a2 = item_at(player, "armor", 2);
-    a10 = item_at(player, "armor", 10);
-    a11 = item_at(player, "armor", 11);
-    a12 = item_at(player, "armor", 12);
+    a0 = armor_at(p, player, 0);
+    a1 = armor_at(p, player, 1);
+    a2 = armor_at(p, player, 2);
+    a10 = armor_at(p, player, 10);
+    a11 = armor_at(p, player, 11);
+    a12 = armor_at(p, player, 12);
     if (item_i32(a0, "headSlot", &num) != 0
         || item_i32(a1, "bodySlot", &num2) != 0
         || item_i32(a2, "legSlot", &num3) != 0)
@@ -2832,7 +2871,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
         p->has_football = 1;
 
     for (k = 0; k < 10; k++) {
-        item = item_at(player, "armor", k);
+        item = armor_at(p, player, k);
         if (item_is_air(item))
             continue;
         if (!slot_unlocked(sim, p, k))
@@ -2861,21 +2900,12 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     }
 
     if (flag) {
-        tr_ck_value_t *bank4;
         int32_t l;
         int32_t type2 = 0;
 
         /* Player.UpdateEquips void vault Player.cs:10533. */
-        bank4 = ck_obj_field(player, "bank4");
-        if (!bank4 || bank4->kind != TR_CK_KIND_OBJECT)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "bank4 missing WorksInVoidBag Player.cs:10533");
         for (l = 0; l < 40; l++) {
-            item = item_at(bank4, "item", l);
-            if (item_i32(item, "type", &type2) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "bank4.item[%d].type Player.cs:10535",
-                                        (int)l);
+            type2 = p->bank4_item[l].type;
             if (!tr_item_sets_works_in_void_bag(type2))
                 continue;
             /* ItemLoader.UpdateInventory: no ModItem. */
@@ -2893,7 +2923,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     for (m = 3; m < 10; m++) {
         if (!slot_unlocked(sim, p, m))
             continue;
-        item = item_at(player, "armor", m);
+        item = armor_at(p, player, m);
         hide = 0;
         if (m >= 0 && m < 10)
             hide = p->hide_visible_accessory[m] ? 1 : 0;
@@ -2923,7 +2953,7 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     for (num = 13; num < 20; num++) {
         if (!slot_unlocked(sim, p, num))
             continue;
-        item = item_at(player, "armor", num);
+        item = armor_at(p, player, num);
         rc = apply_equip_vanity(sim, p, item, 0);
         if (rc != TR_TICK_OK)
             return rc;
@@ -2985,11 +3015,11 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
     {
         int32_t t0 = 0;
         int32_t t10 = 0;
-        item = item_at(player, "armor", 0);
+        item = armor_at(p, player, 0);
         if (item_i32(item, "type", &t0) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "armor[0].type Player.cs:10648");
-        item = item_at(player, "armor", 10);
+        item = armor_at(p, player, 10);
         if (item_i32(item, "type", &t10) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                     "armor[10].type Player.cs:10648");

@@ -110,11 +110,7 @@ static int dummy_dust_style20(tr_tick_sim_t *sim, float vel_y)
 static int held_shoot_speed(tr_tick_sim_t *sim, int32_t owner, int32_t selected,
                             float *out)
 {
-
-    /* Player.inventory is captured but not flattened into the typed sim. */
     if (!out)
-        return -1;
-    if (!sim->ck || !sim->ck->players.objects)
         return -1;
     if (owner < 0 || owner >= sim->player_count)
         return -1;
