@@ -4020,7 +4020,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
                    && proj->type != 38
-                   && proj->type != 518) {
+                   && proj->type != 518
+                   /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
+                   && !(proj->type >= 724 && proj->type <= 726)) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
                                     (int)proj->type);
