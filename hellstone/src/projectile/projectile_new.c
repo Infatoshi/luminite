@@ -206,7 +206,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 920 || type == 921 || type == 922 || type == 926
         || type == 872 || type == 873 || type == 919 || type == 923
         || type == 464 || type == 465 || type == 467 || type == 468 || type == 490
-        || type == 466 || type == 580 || type == 526 || type == 573 || type == 575 || type == 576 || type == 578 || type == 579 || type == 577 || type == 581 || type == 540 || type == 629 || type == 538
+        || type == 466 || type == 580 || type == 526 || type == 573 || type == 575 || type == 576 || type == 578 || type == 579 || type == 577 || type == 581 || type == 540 || type == 629 || type == 538 || type == 452
         || type == 100
         || type == 102
         || type == 378

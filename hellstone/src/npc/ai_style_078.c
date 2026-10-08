@@ -9,6 +9,9 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
+#include "terraria/rng_stream.h"
 #include "terraria/numeric.h"
 
 #include <math.h>
@@ -211,6 +214,28 @@ static int pop_attached_projectiles(tr_tick_sim_t *sim, const tr_tick_npc_t *npc
     return TR_TICK_OK;
 }
 
+static void elipse(float ang_x, float ang_y, float sz_x, float sz_y, float *ox, float *oy)
+{
+    /* Utils.Vector2FromElipse. Utils.cs 561-575. */
+    float inv, vx, vy;
+    if ((sz_x == 0.0f && sz_y == 0.0f) || (ang_x == 0.0f && ang_y == 0.0f)) {
+        *ox = 0.0f;
+        *oy = 0.0f;
+        return;
+    }
+    inv = 1.0f / (float)sqrt((double)(ang_x * ang_x + ang_y * ang_y));
+    ang_x *= inv;
+    ang_y *= inv;
+    inv = 1.0f / (float)sqrt((double)(sz_x * sz_x + sz_y * sz_y));
+    vx = 1.0f / (sz_x * inv);
+    vy = 1.0f / (sz_y * inv);
+    ang_x *= vx;
+    ang_y *= vy;
+    inv = 1.0f / (float)sqrt((double)(ang_x * ang_x + ang_y * ang_y));
+    *ox = ang_x * inv * sz_x / 2.0f;
+    *oy = ang_y * inv * sz_y / 2.0f;
+}
+
 static int ai_attack_eye(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                          float num1219, float num1218, int *num1221)
 {
@@ -239,9 +264,27 @@ static int ai_attack_eye(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                              (float)sin((double)ang) * 66.0f);
         npc->local_ai[0] = local0;
         if (fmod((double)num1219, (double)num1228) == 0.0) {
-            (void)num1218;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile 452 NPC.cs 27142");
+            /* Phantasmal Eye. NPC.cs 27134-27142 (critters lane). */
+            float ax = (float)cos((double)local0), ay = (float)sin((double)local0);
+            float ex, ey, nx, ny, inv, len170, ai1, cx, cy;
+            int32_t slot = -1;
+            int rc;
+            elipse(ax, ay, 30.0f * npc->local_ai[1], 66.0f * npc->local_ai[1], &ex, &ey);
+            inv = 1.0f / (float)sqrt((double)(ex * ex + ey * ey));
+            nx = ex * inv;
+            ny = ey * inv;
+            len170 = (float)sqrt((double)(30.0f * 30.0f + 66.0f * 66.0f));
+            cx = npc_center_x(npc) + nx * len170 * 0.4f + 1.0f * (0.0f - num1218);
+            cy = npc_center_y(npc) + ny * len170 * 0.4f + 3.0f;
+            ai1 = (3.1415927f * 2.0f * (float)tr_rng_next_double(&sim->main_rand, 27140u)
+                   - 3.1415927f) / 30.0f
+                + 3.1415927f / 180.0f * num1218;
+            rc = tr_projectile_new(sim, cx, cy, nx * 8.0f, ny * 8.0f, 452, 30, 0.0f,
+                                   sim->world.my_player, 0.0f, ai1, 0.0f, &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_TICK_OK;
     }
