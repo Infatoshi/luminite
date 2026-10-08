@@ -631,6 +631,16 @@ static int tile_differs(const tg_sim_t *slim, const tr_world_t *rw, size_t id, i
     vis = o ? o->visibility : (sw->visibility ? sw->visibility[id] : 0);
     st = o ? o->state : sw->state[id];
     rvis = rw->visibility ? rw->visibility[id] : 0;
+    if (o) {
+        /* An edited tile's frame variant (TileFrame's genRand.Next(0, 3):
+         * frameX and the frame number bits) comes from WorldGen._genRand,
+         * which the real tick's Liquid.UpdateLiquid also draws and the
+         * arena does not run; the variant is drawing only. */
+        const uint32_t fn = UINT32_C(0x00006000);
+        if (tt == rw->tile_type[id] && (st.bits & ~fn) == (rw->state[id].bits & ~fn)
+            && st.frame_y == rw->state[id].frame_y)
+            st = rw->state[id];
+    }
     if (tt != rw->tile_type[id] || wt != rw->wall_type[id]
         || (liquid && (lq.amount != rw->liquid[id].amount
                        || (lq.flags & TR_LIQUID_TYPE_MASK) != (rw->liquid[id].flags & TR_LIQUID_TYPE_MASK)))
@@ -1140,6 +1150,56 @@ int main(int argc, char **argv)
                             static char tr[4000];
                             rt_dump(sim, tr, sizeof(tr));
                             fprintf(stderr, "rngtrace ep %d tick %ld%s\n", i, ticks, tr);
+                        }
+                        if (verbose) {
+                            int q;
+                            const tr_ck_value_t *dp = real_dust_pool(sim);
+                            for (q = 0; dp && q < dp->n && q < 6000; q++) {
+                                real_dust_t rd;
+                                real_dust_get(&dp->u.seq.items[q], &rd);
+                                if (rd.active)
+                                    fprintf(stderr, "D detail: real dust %d type %d pos %.1f,%.1f | slim a%d t%d\n", q,
+                                            rd.type, (double)rd.px, (double)rd.py,
+                                            q < TG_DUST_CAP ? slim->dust[q].active : -1,
+                                            q < TG_DUST_CAP ? slim->dust[q].type : -1);
+                            }
+                            {
+                                const tr_world_t *rw = &sim->ck->world, *sw = &g_host_ck.world;
+                                int32_t xx, yy;
+                                for (xx = 2340; xx < 2362; xx++)
+                                    for (yy = 215; yy < 232; yy++) {
+                                        size_t id = tr_tile_id(rw, xx, yy);
+                                        if (rw->liquid[id].amount != sw->liquid[id].amount)
+                                            fprintf(stderr, "D detail: liquid %d,%d real %u slim %u\n", xx, yy,
+                                                    rw->liquid[id].amount, sw->liquid[id].amount);
+                                    }
+                            }
+                            for (q = 0; q < TG_ITEM_CAP; q++)
+                                if (slim->items[q].active || sim->items[q].active)
+                                    fprintf(stderr, "D detail: item %d real a%d t%d pos %.2f,%.2f wet %d | slim a%d t%d pos %.2f,%.2f wet %d\n",
+                                            q, sim->items[q].active, sim->items[q].type, (double)sim->items[q].position.x,
+                                            (double)sim->items[q].position.y, sim->items[q].wet, slim->items[q].active,
+                                            slim->items[q].type, (double)slim->items[q].position.x,
+                                            (double)slim->items[q].position.y, slim->items[q].wet);
+                            for (q = 0; q < TG_NPC_CAP; q++)
+                                if (slim->npcs[q].active || sim->npcs[q].active)
+                                    fprintf(stderr, "D detail: npc %d real a%d t%d pos %.2f,%.2f wet %d | slim a%d t%d pos %.2f,%.2f wet %d\n",
+                                            q, sim->npcs[q].active, sim->npcs[q].type, (double)sim->npcs[q].position.x,
+                                            (double)sim->npcs[q].position.y, sim->npcs[q].wet, slim->npcs[q].active,
+                                            slim->npcs[q].type, (double)slim->npcs[q].position.x,
+                                            (double)slim->npcs[q].position.y, slim->npcs[q].wet);
+                            for (q = 0; q < TG_PROJECTILE_CAP; q++)
+                                if (slim->projectiles[q].active || sim->projectiles[q].active)
+                                    fprintf(stderr, "D detail: proj %d real a%d t%d pos %.2f,%.2f v %.3f,%.3f tl %d | "
+                                            "slim a%d t%d pos %.2f,%.2f v %.3f,%.3f tl %d\n", q,
+                                            sim->projectiles[q].active, sim->projectiles[q].type,
+                                            (double)sim->projectiles[q].position.x, (double)sim->projectiles[q].position.y,
+                                            (double)sim->projectiles[q].velocity.x, (double)sim->projectiles[q].velocity.y,
+                                            sim->projectiles[q].time_left, slim->projectiles[q].active,
+                                            slim->projectiles[q].type, (double)slim->projectiles[q].position.x,
+                                            (double)slim->projectiles[q].position.y,
+                                            (double)slim->projectiles[q].velocity.x,
+                                            (double)slim->projectiles[q].velocity.y, slim->projectiles[q].time_left);
                         }
                         snprintf(line, sizeof(line), "D %d %ld %s\n", i, ticks, msg);
                         goto out;

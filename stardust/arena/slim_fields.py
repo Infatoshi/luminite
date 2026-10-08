@@ -277,3 +277,23 @@ WORLD += ['cursor_alpha', 'cursor_color_direction', 'cursor_color', 'mouse_color
           'demon_torch', 'demon_torch_dir', 'martian_light', 'martian_light_dir',
           'disco_r', 'disco_g', 'disco_b', 'sundial_cooldown', 'moondial_cooldown', 'shimmer_darken',
           'cage_frames']
+
+# ---- lifted Projectile.Update / Kill / NewProjectile (arena_proj.h) ----
+PROJECTILE += ["old_pos", "old_rot", "old_sprite_direction", "light", "bobber", "no_drop_item",
+               "whip_settings", "should_fall_through", "name_override", "misc_text", "minion_pos",
+               "frame_counter", "decides_manual_fall_through"]
+WORLD += ["projectile_lance_hitbox_bounds", "wind_physics_strength", "projectile_identity"]
+# Arrays the arena never reads back: one sink for every index (gen_slim.py).
+SINK = ["world.projectile_identity"]
+PROJECTILE += ["whip_points_for_collision", "restrike_delay", "originated_from_activable_tile",
+               "net_important", "is_a_preview_dummy", "hide", "glow_mask", "frame", "entity_id",
+               "counterweight", "cold_damage", "banner_id_to_respond_to"]
+WORLD += ["off_screen_range", "npc_unlocked_slime_rainbow_spawn", "logic_check_screen_width"]
+# Projectile.miscText is a string pool index; the slim has no string pool.
+NOCOMPARE += ["projectile.misc_text"]
+# WorldGen statics and world flags the per-call worldgen binding reads
+# (arena_proj.h tg_wg_bind).
+WORLD += ["world_gen_no_tile_actions", "world_gen_merge_up", "world_gen_merge_down",
+          "world_gen_merge_left", "world_gen_merge_right", "world_gen_destroy_object",
+          "world_gen_skip_framing_during_gen", "world_gen_generating_world", "world_gen_crimson",
+          "zenith_world", "not_the_bees_world"]

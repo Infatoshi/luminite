@@ -648,25 +648,16 @@ TG_HD static int tr_wiring_hit_switch(tg_sim_t *sim, int32_t i, int32_t j)
     (void)j;
     return TG_UNPORTED(sim, 3);
 }
-TG_HD static int tr_projectile_kill(tg_sim_t *sim, tg_projectile_t *proj)
-{
-    (void)proj;
-    return TG_UNPORTED(sim, 4);
-}
-TG_HD static int tr_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy,
-                                   int32_t type, int32_t damage, float knockback, int32_t owner,
-                                   float ai0, float ai1, float ai2, int32_t *out_slot)
-{
-    (void)x; (void)y; (void)vx; (void)vy; (void)type; (void)damage; (void)knockback;
-    (void)owner; (void)ai0; (void)ai1; (void)ai2; (void)out_slot;
-    return TG_UNPORTED(sim, 5);
-}
 TG_HD static int tr_mount_dismount(tg_sim_t *sim, tg_player_t *p)
 {
     (void)p;
     return TG_UNPORTED(sim, 6);
 }
 
+/* tick_worldgen.c tile digest marks (the slim keeps no tile digests). */
+TG_HD static inline void tr_tick_dirty_bind(tg_sim_t *sim) { (void)sim; }
+TG_HD static inline void tr_tick_dirty_unbind(void) {}
+TG_HD static inline void tr_tick_dirty_xy(int32_t x, int32_t y) { (void)x; (void)y; }
 /* Tile interactions under the cursor (door.c callees): containers, beds
  * and the Lihzahrd altar set cursor icons on hover and open on use; the
  * arena fails closed when the cursor tile is one of them. */
@@ -1187,6 +1178,7 @@ TG_HD static void tr_player_grapple_blacklist_clear(tg_sim_t *sim, tg_player_t *
     p->black_listed_tile_coords_for_grappling = 0;
 }
 
+#include "arena_wg.h"
 #include "arena_player_gen.inc"
 
 /* ---- dust collision tests (arena_dust.h) ----------------------------------- */

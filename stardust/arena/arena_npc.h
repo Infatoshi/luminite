@@ -2040,6 +2040,13 @@ TG_HD static int tg_npc_feet_solid(const tg_sim_t *sim, const tr_world_t *w, int
     return (tg_npc_tile_nactive(w, x, y) && sol) ? 1 : 0;
 }
 
+/* projectile_new.c tr_projectile_new (lifted, arena_player_gen.inc). */
+namespace tgl_projectile_new {
+TG_HD static int tr_projectile_new(tg_sim_t *sim, float x, float y, float vx, float vy, int32_t type,
+                                   int32_t damage, float knock_back, int32_t owner, float ai0,
+                                   float ai1, float ai2, int32_t *out_slot);
+}
+
 TG_HD static int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
 {
     int rc;
@@ -2106,8 +2113,31 @@ TG_HD static int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
     if (sim->world.net_mode != 1 && flag14 && npc->ai[0] == 0.0f
         && tg_npc_can_hit(sim, npc->position.x, npc->position.y, npc->width, npc->height,
                           pl->position.x, pl->position.y, pl->width, pl->height)) {
+        int32_t slot;
+        int32_t banner;
+        tg_projectile_t *proj;
         npc->ai[0] = 200.0f;
-        return TG_UNPORTED(sim, 16648); /* Projectile.NewProjectile 31 (sand ball) */
+        /* ai_style_019.c style19_fire: Projectile.NewProjectile type 31
+         * (Sand Ball), NPC.cs 16648-16655; EntitySource_Parent(this). */
+        rc = tgl_projectile_new::tr_projectile_new(sim, vx, vy, num282, num283, 31, 10, 0.0f,
+                                                   sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc)
+            return rc;
+        if (slot < 0 || slot >= TG_PROJECTILE_CAP)
+            return TG_UNPORTED(sim, 16650);
+        proj = &sim->projectiles[slot];
+        proj->who_am_i = slot;
+        /* ApplyStatsFromSource for an NPC parent (Projectile.TML.cs 119-123). */
+        proj->original_damage = proj->damage;
+        /* FindBannerToAssociateTo (Projectile.cs 9381-9388), NPC.BannerID. */
+        banner = tr_item_npc_to_banner(npc->net_id >= -10 ? npc->net_id : npc->type);
+        if (banner < 0)
+            return TG_UNPORTED(sim, 1897);
+        proj->banner_id_to_respond_to = banner;
+        proj->ai[0] = 2.0f;
+        proj->time_left = 300;
+        proj->friendly = 0;
+        npc->net_update = 1;
     }
 
     /* NPC.cs 16658-16703. */

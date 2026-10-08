@@ -389,7 +389,9 @@ TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
         return rc;
     tg_apply_action(sim, &act);
     tr_client_frame_after_action(sim, act.use, 0);
+    sim->in_world_tick = 1;
     rc = tg_run_in_world(sim);
+    sim->in_world_tick = 0;
     if (rc == TG_DIED)
         return TG_OK; /* the death tick ends the episode (tg_fail) */
     if (rc)

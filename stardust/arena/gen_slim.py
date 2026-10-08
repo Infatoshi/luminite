@@ -193,9 +193,33 @@ typedef struct {
 #endif
 } %s;
 """ % (n, d[0], ks, why, vdecl, t, t, sel, t, sel, tn))
+        for n in names:
+            if "%s.%s" % (SHORT[sname], n) in getattr(F, "SINK", []):
+                t, d = fm[n]
+                out.append("""/* %s%s: unread by the arena; every index reads and writes one
+ * sink (not imported, not compared). */
+typedef struct {
+    %s sink;
+#ifdef __cplusplus
+    TG_HD %s &operator[](int i) { (void)i; return sink; }
+    TG_HD const %s &operator[](int i) const { (void)i; return sink; }
+#endif
+} tg_sink_%s_%s_row_t;
+typedef struct {
+    tg_sink_%s_%s_row_t row;
+#ifdef __cplusplus
+    TG_HD tg_sink_%s_%s_row_t &operator[](int i) { (void)i; return row; }
+    TG_HD const tg_sink_%s_%s_row_t &operator[](int i) const { (void)i; return row; }
+#endif
+} tg_sink_%s_%s_t;
+""" % (n, "".join("[%d]" % x for x in d), t, t, t, SHORT[sname], n, SHORT[sname], n, SHORT[sname], n,
+       SHORT[sname], n, SHORT[sname], n))
         out.append("typedef struct {")
         for n in names:
             t, d = fm[n]
+            if "%s.%s" % (SHORT[sname], n) in getattr(F, "SINK", []):
+                out.append("    tg_sink_%s_%s_t %s;" % (SHORT[sname], n, n))
+                continue
             if sparse_of(sname, n) is not None:
                 out.append("    tg_sparse_%s_%s_t %s;" % (SHORT[sname], n, n))
                 continue
@@ -537,6 +561,8 @@ typedef struct {
 typedef struct tg_sim_s {
     tg_ck_t *ck;
     tg_tiles_t tiles; /* ck->world plus this env's tile edits (tg_bind_tiles) */
+    int32_t in_world_tick; /* 1 inside tg_run_in_world (sim->in_world_tick) */
+    int32_t tgs_tile_reframe_count; /* worldgen_tile_core.c s_tile_reframe_count */
     tg_world_t world;
     tg_player_t players[1];
     tg_npc_t npcs[TG_NPC_CAP];
@@ -620,6 +646,8 @@ typedef struct tg_sim_s {
         lines = []
         for n in names:
             t, d = fm[n]
+            if "%s.%s" % (SHORT[sname], n) in getattr(F, "SINK", []):
+                continue
             sp = sparse_spec("%s.%s" % (SHORT[sname], n))
             if sp is not None:
                 ks, sink = sp
@@ -648,6 +676,8 @@ typedef struct tg_sim_s {
         lines = []
         for n in names:
             if n in shared:
+                continue
+            if "%s.%s" % (SHORT[sname], n) in getattr(F, "SINK", []):
                 continue
             if "%s.%s" % (SHORT[sname], n) in getattr(F, "NOCOMPARE", []):
                 continue
@@ -714,6 +744,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
         imp.append("    }")
     imp.append("""    memcpy(&d->main_rand.r, &s->main_rand.u.r, sizeof(d->main_rand.r));
     d->main_rand.draw_count = s->main_rand.draw_count;
+    memcpy(&d->gen_rand.r, &s->gen_rand.u.r, sizeof(d->gen_rand.r));
+    d->gen_rand.draw_count = s->gen_rand.draw_count;
     d->player_update_full = s->player_update_full ? 1 : 0;
     d->tgs_hurt_incoming_mul = 1.0f;
     d->tgs_hurt_proj_type = -1;
@@ -808,6 +840,8 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
                  (unsigned long long)a->main_rand.draw_count, (unsigned long long)s->main_rand.draw_count);
         return 1;
     }
+    /* gen_rand is not compared: the real world phase's Liquid.UpdateLiquid
+     * draws it and the arena runs no liquid (arena_proj.h). */
     /* The client frame state (sim->client) the slim keeps. */
 #define TG_CMP_CLIENT(f) \
     if (memcmp(&a->client.f, &s->client.f, sizeof(a->client.f))) { snprintf(msg, len, "client." #f); return 1; }

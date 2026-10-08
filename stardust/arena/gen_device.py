@@ -59,6 +59,26 @@ DEVICE_ROOTS = [
         "tr_tile_sets_main_tile_block_light", "tr_tile_sets_allow_light_in_water",
         # SpawnNPC water chain
         "tr_tile_sets_main_tile_sand",
+        # WorldGen.PlaceTile / TileFrame (worldgen_tile_core.c)
+        "tr_tile_sets_hell_special", "tr_tile_sets_main_tile_no_attach", "tr_tile_sets_main_tile_cut",
+        "tr_tile_sets_is_beam", "tr_tile_sets_not_really_solid", "tr_tile_sets_main_tile_table",
+        "tr_tile_sets_is_atree_trunk", "tr_tile_sets_breakable_when_placing",
+        "tr_tile_sets_main_tile_large_frames", "tr_tile_sets_forced_dirt_merging",
+        "tr_tile_sets_conversion_grass", "tr_tile_sets_basic_dresser", "tr_tile_sets_basic_chest_fake",
+        "tr_tile_sets_torch", "tr_tile_sets_stone", "tr_tile_sets_snow", "tr_tile_sets_prevents_sandfall",
+        "tr_tile_sets_ore_merges_with_mud", "tr_tile_sets_main_tile_blend_all", "tr_tile_sets_ices_slush",
+        "tr_tile_sets_conversion_ice", "tr_tile_sets_block_merges_with_merge_all_block",
+        "tr_tile_sets_main_tile_moss", "tr_tile_sets_tree_sapling", "tr_tile_sets_tile_moss_brick",
+        "tr_tile_sets_main_tile_alch", "tr_tile_sets_ices_snow",
+        "tr_tile_sets_falling_block_projectile_is_null",
+        "tr_tile_sets_falling_block_projectile_falling_projectile_type",
+        "tr_tile_sets_falling_block_projectile_falling_projectile_damage",
+        "tr_tile_sets_conversion_stone", "tr_tile_sets_boulders", "tr_tile_sets_ash",
+        "tr_tile_sets_all_tiles",
+        # Projectile.Update / Kill
+        "tr_tile_sets_tile_cut_ignore_none", "tr_tile_sets_main_tile_solid_top",
+        "tr_tile_sets_tile_cut_ignore_ignore_dont_hurt_nature", "tr_tile_sets_main_tile_solid",
+        "tr_tile_sets_falling",
     ], "tsets_"),
     ("src/tables/npc_sets.c", [
         "tr_npc_sets_counts_as_critter", "tr_npc_sets_can_hit_past_shimmer",
@@ -84,7 +104,26 @@ DEVICE_ROOTS = [
     ("src/tables/proj_sets.c", [
         "tr_proj_sets_turret_feature", "tr_proj_sets_minion_targetting_feature",
         "tr_proj_sets_dismounts_players_on_hit",
+        # Projectile.Update / Kill (projectile_update.c)
+        "tr_proj_sets_main_proj_pet", "tr_proj_sets_is_agolf_ball", "tr_proj_sets_explosive",
+        "tr_proj_sets_is_awhip", "tr_proj_sets_dont_cancel_channel_on_kill",
+        "tr_proj_sets_falling_block_does_not_fall_through_platforms",
+        "tr_proj_sets_falling_block_tile_item_is_null",
+        "tr_proj_sets_falling_block_tile_item_item_type",
+        "tr_proj_sets_falling_block_tile_item_tile_type", "tr_proj_sets_force_plate_detection",
+        "tr_proj_sets_force_plate_detection_is_null", "tr_proj_sets_is_add2_turret",
+        "tr_proj_sets_rockets_skip_damage_for_players", "tr_proj_sets_trailing_mode",
+        "tr_proj_sets_wind_physics_immunity", "tr_proj_sets_wind_physics_immunity_is_null",
+        "tr_proj_sets_player_hurt_damage_ignores_difficulty_scaling",
+        "tr_proj_sets_stardust_dragon", "tr_proj_sets_needs_uuid", "tr_proj_sets_is_agravestone",
     ], "psets_"),
+    # Projectile.SetDefaults rows (projectile_new.c apply_set_defaults).
+    ("src/tables/projectile_defaults.c", sorted(set(re.findall(
+        r"\btr_projectile_defaults_\w+",
+        open(os.path.join(HS, "src/projectile/projectile_new.c")).read()
+        + open(os.path.join(HS, "src/projectile/projectile_update.c")).read()))
+        - {"tr_projectile_defaults_h"}),
+     "pdef_"),
     ("src/tables/item_defaults.c", ["tr_item_defaults_damage_class_type_id",
                                     "tr_item_defaults_attack_speed_only_affects_weapon_animation"],
      "idef_"),
@@ -97,6 +136,7 @@ DEVICE_ROOTS = [
         "tr_wall_sets_main_wall_house", "tr_wall_sets_conversion_sandstone",
         "tr_wall_sets_conversion_hardened_sand",
         "tr_wall_sets_allows_underground_desert_enemies_to_spawn", "tr_wall_sets_main_wall_light",
+        "tr_wall_sets_allows_plants_to_grow",
     ], "wsets_"),
 ]
 
@@ -303,6 +343,9 @@ def lift(path, roots, prefix=""):
                         "        if (tg_tile_pack_get(ctx, x, y, &p))\n"
                         "            " + FAST[base_nm] + "\n"
                         "    }\n#endif" + body[brace:])
+            # Diagnostics to stderr have no device version.
+            body = re.sub(r"fprintf\s*\(\s*stderr[^;]*;", "(void)0;", body)
+            body = re.sub(r"\babort\s*\(\s*\)", "tg_abort()", body)
             out.append("TG_HD static " + tile_rw(body))
     return "\n\n".join(out)
 
@@ -327,7 +370,8 @@ def lift(path, roots, prefix=""):
 # set resolve to arena_player_full.h.
 SIM_LIFT = [
     ("src/collision/tile_collision.c",
-     ["tr_tick_tile_collision", "tr_tick_slope_collision", "tr_tick_wet_collision"], []),
+     ["tr_tick_tile_collision", "tr_tick_slope_collision", "tr_tick_wet_collision",
+      "tr_tick_lava_collision"], []),
     ("src/player/immunity.c", ["tr_tick_player_update_immunity"], []),
     ("src/player/reset_effects.c", ["tr_tick_player_reset_effects"], []),
     # Player.statDefense / DefenseEffectiveness and attack speed (sim-level
@@ -367,7 +411,7 @@ SIM_LIFT = [
     # The s_hurt_* file statics pass state from the NPC collision loop into
     # tr_player_hurt; per-env state on the GPU, so they become tg_sim_t
     # members (the fourth element renames them).
-    ("src/player/hurt.c", ["tr_tick_player_update_npc_collision"],
+    ("src/player/hurt.c", ["tr_tick_player_update_npc_collision", "tr_player_hurt_from_projectile"],
      ["apply_damage_to_npc", "dust_new"],
      {"s_hurt_incoming_mul": "sim->tgs_hurt_incoming_mul", "s_hurt_npc": "sim->tgs_hurt_npc",
       "s_hurt_proj_type": "sim->tgs_hurt_proj_type", "s_hurt_pvp": "sim->tgs_hurt_pvp"}),
@@ -410,12 +454,82 @@ SIM_LIFT = [
      {"ns": "tgl_light_px", "export": False,
       "remap": [("tr_tick_sim_t", "tg_light_scan_t", "tg_sim_t"),
                 ("tr_tick_world_t", "tg_light_world_t", "tg_world_t")]}),
+    # Projectile.Update / Kill / NewProjectile (projectile_update.c,
+    # projectile_new.c) with the AI styles the arena reaches (10 falling
+    # sand, 161 shortsword stab); every other style is a fail-closed stub
+    # (arena_proj.h). Main.dust[6000] / Main.gore / trail writes on the
+    # checkpoint tree are slim replacements (arena_proj.h).
+    ("src/projectile/projectile_update.c",
+     ["tr_tick_phase_projectile", "tr_projectile_kill", "tr_projectile_damage"],
+     ["vanilla_ai", "ck_obj_field", "ck_find_field", "shift_extra_trail", "shift_ck_array_tail",
+      "shift_extra_proj_trail", "link_extra_proj_trail_from_sim", "add_extra_proj_trail_pos",
+      "ck_set_bool", "ck_set_i32", "ck_set_u8", "ck_set_f32", "ck_set_vec2",
+      "dust_sentinel_mul_scale", "dust_sentinel_mul_vel", "dust_sentinel_set_vel",
+      "dust_sentinel_add_vel", "dust_sentinel_no_gravity", "gore_new", "gore_slot_obj",
+      "gore_add_vel", "gore_mul_vel", "gore_mul_scale", "dust_dummy_perfect",
+      "tr_projectile_dust_dummy_no_gravity", "dust_dummy_scale_velocity",
+      "splash_dummy_writes"],
+     {"tr_player_hurt_set_pvp": "sim->tgs_hurt_pvp = "}),
+    ("src/projectile/ai_style_010.c",
+     ["tr_projectile_ai_style_010", "tr_projectile_ai_style_010_kill_visuals",
+      "tr_projectile_style10_supported_type"],
+     ["ck_obj_field", "ck_find_field", "dust_sentinel_mul_vel", "dust_sentinel_sub_vel"]),
+    ("src/projectile/ai_style_161.c",
+     ["tr_projectile_ai_style_161", "tr_projectile_style161_supported_type"], []),
+    ("src/projectile/projectile_new.c", ["tr_projectile_new", "tr_projectile_new_supported_type"],
+     ["ck_obj_field", "resize_trail_array", "apply_trail_cache_length"]),
+    ("src/projectile/hostile_hit.c", ["tr_projectile_damage_hostile"], []),
+    ("src/projectile/projectile_shell.c",
+     ["tr_projectile_damage_hostile_player", "tr_projectile_find_oldest"], []),
+    ("src/projectile/projectile_tiles.c", ["tr_projectile_tiles_kill_cut", "tr_projectile_tiles_slope"],
+     []),
+    ("src/projectile/ai_style_016.c", ["tr_projectile_resize"], []),
+    ("src/projectile/projectile_switch_tiles.c", ["tr_projectile_switch_tiles"], []),
+    # WorldGen.PlaceTile / SquareTileFrame / SpawnFallingBlockProjectile on
+    # the env's tile overlay (arena_wg.h tg_wg_t stands in for the worldgen
+    # sim; arena_proj.h binds it per call).
+    ("src/worldgen/worldgen_tile_core.c",
+     ["tr_worldgen_place_tile", "tr_worldgen_square_tile_frame"],
+     ["tr_worldgen_spawn_falling_block_projectile", "tr_tick_wg_copy_players"],
+     {"s_tile_reframe_count": "sim->tick->tgs_tile_reframe_count",
+      "re:tr_tick_wg_copy_players\\(": "tg_wg_copy_players(sim, "}, None,
+     {"ns": "tgl_wg", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
+    ("src/worldgen/tile_query.c",
+     ["tr_worldgen_in_world_sim", "tr_worldgen_tile_in_array", "tr_worldgen_tile_solid",
+      "tr_worldgen_use_block_colors", "tr_worldgen_tbl_frame_important", "tr_worldgen_tbl_brick",
+      "tr_worldgen_tbl_merge_dirt", "tr_worldgen_tbl_moss", "tr_worldgen_solid_tile",
+      "tr_worldgen_solid_tile2", "tr_worldgen_solid_tile_allow_bottom_slope"], [], {}, None,
+     {"ns": "tgl_tq", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)],
+      "export": ["tr_worldgen_in_world_sim", "tr_worldgen_tile_in_array", "tr_worldgen_tile_solid",
+                 "tr_worldgen_use_block_colors", "tr_worldgen_tbl_frame_important",
+                 "tr_worldgen_tbl_brick", "tr_worldgen_tbl_merge_dirt", "tr_worldgen_tbl_moss",
+                 "tr_worldgen_solid_tile", "tr_worldgen_solid_tile2",
+                 "tr_worldgen_solid_tile_allow_bottom_slope"]}),
+    ("src/worldgen/wall_frame.c",
+     ["tr_worldgen_skip_framing_because_of_gen", "tr_worldgen_square_wall_frame"], [], {}, None,
+     {"ns": "tgl_wall_frame", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
+    ("src/worldgen/worldgen_tile_rules.c", ["tr_tile_is_stone", "tr_tile_is_ore", "tr_tile_merges"], []),
+    ("src/world/tile_fall.c", ["tr_worldgen_spawn_falling_block_projectile"], [],
+     {"re:tr_tick_wg_current\\(\\)": "sim->tick"}, None,
+     {"ns": "tgl_tile_fall", "remap": [("tr_worldgen_sim_t", "tg_wg_t", None)]}),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
       "movement_cache_paste_into", "quick_grapple", "update_blacklist_for_grappling",
       "s_bl_items", "grapple_blacklist"]),
 ]
+
+
+def undesignate(text):
+    """C99 `[i] = v` array initializers (C++ has none) as a positional list."""
+    brace = text.find("{")
+    inner = text[brace + 1:text.rfind("}")]
+    pairs = re.findall(r"\[\s*(\d+)\s*\]\s*=\s*([^,\s}]+)", inner)
+    if not pairs or re.sub(r"\[\s*\d+\s*\]\s*=\s*[^,\s}]+|[\s,]", "", inner):
+        return text
+    vals = {int(i): v for i, v in pairs}
+    body = ", ".join(vals.get(i, "0") for i in range(max(vals) + 1))
+    return text[:brace + 1] + body + text[text.rfind("}"):]
 
 
 def sim_lift(path, roots, skip, statics=None, opts=None):
@@ -475,13 +589,16 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
         if by_name[nm][0] == "fn":
             t = by_name[nm][1]
             h = re.sub(r"^\s*static\s+", "", t[:t.find("{")].strip())
+            h = re.sub(r"__attribute__\s*\(\(\s*weak\s*\)\)\s*", "", h)
             protos.append("TG_HD static %s;" % h)
     protos.append("}")
     # Export every non-static function (the file's public API) so lifted
     # files call each other like the hellstone objects link.
-    if opts.get("export", True):
+    exp = opts.get("export", True)
+    if exp:
         protos += ["using %s::%s;" % (ns, nm) for nm in order
-                   if by_name[nm][0] == "fn" and not re.match(r"\s*static\b", by_name[nm][1])]
+                   if by_name[nm][0] == "fn" and not re.match(r"\s*static\b", by_name[nm][1])
+                   and (exp is True or nm in exp)]
     # The file's macros are defined around its bodies only, so a macro name
     # (light.c's MW) cannot reach another file's text.
     body = ["#ifndef %s\n%s\n#define TGL_UNDEF_%s\n#endif"
@@ -491,6 +608,7 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
     for nm in order:
         kind, text = by_name[nm]
         if kind == "data":
+            text = undesignate(text)
             dev = re.sub(r"\b%s\b" % nm, nm + "_d", text, count=1)
             dev = re.sub(r"^\s*static\s+", "", dev)
             body.append(text)
@@ -510,7 +628,15 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
         for tb in tables:
             t = re.sub(r"\b%s\b" % tb, "TG_T(%s)" % tb, t)
         for k, v in statics.items():
-            t = re.sub(r"\b%s\b" % k, v, t)
+            if k.startswith("re:"):
+                t = re.sub(k[3:], v, t)
+            else:
+                t = re.sub(r"\b%s\b" % k, v, t)
+        # Diagnostics to stderr and weak linkage have no device / namespace
+        # versions.
+        t = re.sub(r"fprintf\s*\(\s*stderr[^;]*;", "(void)0;", t)
+        t = re.sub(r"fflush\s*\(\s*stderr\s*\)\s*;", "(void)0;", t)
+        t = re.sub(r"__attribute__\s*\(\(\s*weak\s*\)\)", "", t)
         # libc string calls have no device versions: arena_player_full.h
         # provides tg_strcmp / tg_strlen / tg_memcmp.
         t = re.sub(r"\b(strcmp|strlen|memcmp|strncmp)\(", r"tg_\1(", t)
@@ -525,9 +651,86 @@ def sim_lift(path, roots, skip, statics=None, opts=None):
     # Type remaps for this lift only (the tick type macros of
     # arena_player_full.h point elsewhere around its text).
     pre = "".join("#undef %s\n#define %s %s\n" % (a, a, b) for a, b, _ in opts.get("remap", []))
-    post = "".join("#undef %s\n#define %s %s\n" % (a, a, c) for a, _, c in opts.get("remap", []))
+    post = "".join("#undef %s\n" % a + ("#define %s %s\n" % (a, c) if c else "")
+                   for a, _, c in opts.get("remap", []))
     return ("\n\n".join(head), pre + "\n".join(protos) + "\n" + post,
             pre + "\n\n".join(body) + "\n" + post)
+
+
+# Fail-closed stubs for functions the lifted text calls but the arena does
+# not lift: (name pattern, body). Prototypes come from the hellstone
+# headers; `FAIL` records the unported site 990100 + the style number.
+STUB_RULES = [
+    (r"tr_projectile_style(\d+)_supported_type", "return 0;"),
+    (r"tr_player_fishing_bobber_kill", "FAIL:51702"),
+    (r"tr_projectile_kill_explode_tiles", "FAIL:57000"),
+    # WorldGen tile edits not lifted yet (tick_worldgen.c).
+    (r"tr_tick_slope_tile", "FAIL:990200"),
+    (r"tr_tick_kill_tile_effect_only", "FAIL:990202"),
+    # WorldGen paths a placed block's framing can reach that the arena does
+    # not port (KillTile and its drops, multi-tile checks, plants, trees).
+    (r"tr_worldgen_(kill_tile|check_3x2|check_bamboo|check_cat_tail|check_lily_pad|check_palm_tree"
+     r"|check_tree_with_settings|check_underwater_plant|drop_door_item|minecart_frame_track"
+     r"|minecart_place_track|new_item_stack|orb_smash_drops|place_bamboo|place_cat_tail"
+     r"|place_lily_pad|place_underwater_plant|plantera_bulb_spawn|pot_break|sign_broken"
+     r"|tile_break_item|wall_multitile_drop|add_water)", "WG_FAIL"),
+    (r"tr_projectile_style(\d+)_\w+", "FAIL"),
+    (r"tr_projectile_ai_style_(\d+)(?:_\w+)?", "FAIL"),
+]
+STUB_HEADERS = ["include/terraria/projectile/projectile.h",
+                "include/terraria/projectile/projectile_ai.h",
+                "include/terraria/projectile/explosion.h",
+                "include/terraria/player/fishing.h",
+                "include/terraria/tick_worldgen.h"] + sorted(
+    os.path.relpath(os.path.join(dp, f), HS) for dp, _, fs in os.walk(os.path.join(HS, "include/terraria"))
+    for f in fs if f.startswith("worldgen") and f.endswith(".h"))
+
+
+def stubs(bodies, protos):
+    lifted = set(re.findall(r"TG_HD static [^;(]*?\b(\w+)\s*\(", "\n".join(protos)))
+    called = set(re.findall(r"\b([a-z_][a-z0-9_]*)\s*\(", "\n".join(bodies)))
+    hdr = "\n".join(strip_comments(open(os.path.join(HS, h)).read()) for h in STUB_HEADERS)
+    out = []
+    for name in sorted(called - lifted):
+        for pat, body in STUB_RULES:
+            m = re.fullmatch(pat, name)
+            if not m:
+                continue
+            pm = re.search(r"(?:^|\n)\s*([A-Za-z_][\w \t*]*?)\b%s\s*\(([^;{]*)\)\s*;" % name, hdr)
+            if not pm:
+                # No header prototype: the definition's head in the sources.
+                for dp, _, fs in os.walk(os.path.join(HS, "src")):
+                    for f in fs:
+                        if f.endswith(".c"):
+                            txt = strip_comments(open(os.path.join(dp, f)).read())
+                            txt = re.sub(r"__attribute__\s*\(\(\s*weak\s*\)\)", "", txt)
+                            pm = re.search(r"(?:^|\n)\s*([A-Za-z_][\w \t*]*?)\b%s\s*\(([^;{]*)\)\s*\{" % name, txt)
+                            if pm:
+                                break
+                    if pm:
+                        break
+            if not pm:
+                raise SystemExit("stub %s: no prototype in %s" % (name, STUB_HEADERS))
+            ret = pm.group(1).strip()
+            params = " ".join(pm.group(2).split())
+            names = [re.findall(r"(\w+)\s*$", q.strip())[0] for q in params.split(",")
+                     if q.strip() and q.strip() != "void"]
+            voids = "".join("(void)%s; " % n for n in names)
+            if body == "WG_FAIL":
+                params = params.replace("tr_worldgen_sim_t", "tg_wg_t")
+                text = voids + ("" if ret == "void" else "return TR_WG_ERR_UNIMPLEMENTED;")
+            elif body.startswith("FAIL"):
+                site = int(body[5:]) if body.startswith("FAIL:") else 990100 + int(m.group(1))
+                if ret == "void":
+                    text = voids
+                else:
+                    text = voids + ("return tg_sim_fail_at(sim, %du);" % site
+                                    if "sim" in names else "return TG_ERR_UNPORTED;")
+            else:
+                text = voids + body
+            out.append("TG_HD static %s %s(%s) { %s }" % (ret, name, params, text))
+            break
+    return "/* Fail-closed stubs (gen_device.py STUB_RULES). */\n" + "\n".join(out)
 
 
 def main():
@@ -547,7 +750,7 @@ def main():
     open(os.path.join(HERE, "arena_player_gen.inc"), "w").write(
         "/* Generated by gen_device.py (SIM_LIFT) from hellstone sources. Do not hand-edit. */\n"
         + "\n\n".join(heads) + "\n\n" + "\n\n".join(protos) + "\n\n"
-        + "\n\n".join(bodies) + "\n")
+        + stubs(bodies, protos) + "\n\n#include \"arena_proj.h\"\n\n" + "\n\n".join(bodies) + "\n")
     print("arena_dev_gen.inc, arena_player_gen.inc written")
 
 

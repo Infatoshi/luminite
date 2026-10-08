@@ -17,6 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
+#include <stdlib.h>
 
 #ifdef __CUDACC__
 #define TG_HD __host__ __device__
@@ -78,6 +79,16 @@ TG_HD static inline size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y)
     return (size_t)y + (size_t)x * (size_t)w->height;
 }
 #endif
+
+/* abort() in lifted table code (unreachable: callers check the id first). */
+TG_HD static inline void tg_abort(void)
+{
+#ifdef __CUDA_ARCH__
+    __trap();
+#else
+    abort();
+#endif
+}
 
 /* Tile access through the env's overlay (arena_state.h tg_tiles_t).
  * gen_device.py rewrites every lifted `W->arr[I]` into these; hand-written
@@ -200,6 +211,9 @@ enum { TR_WALL_SETS_COUNT = 347 };
 #endif
 #ifndef TERRARIA_TABLES_NPC_SETS_H
 enum { TR_NPC_SETS_COUNT = 688 };
+#endif
+#ifndef TR_PROJECTILE_DEFAULTS_COUNT
+#define TR_PROJECTILE_DEFAULTS_COUNT 1022 /* terraria/tables/projectile_defaults.h */
 #endif
 #ifndef TERRARIA_TABLES_PROJ_SETS_H
 enum { TR_PROJ_SETS_COUNT = 1022 };
