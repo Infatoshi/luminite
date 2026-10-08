@@ -1334,6 +1334,8 @@ static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name)
     return tr_ck_section_field_fast(sec, name);
 }
 
+static int s_trail_pos_only;
+
 static int shift_extra_trail(tr_tick_sim_t *sim, int32_t slot,
                              tr_tick_vec2_t pos9, float rot9, int32_t dir9)
 {
@@ -1359,8 +1361,8 @@ static int shift_extra_trail(tr_tick_sim_t *sim, int32_t slot,
     if (obj->kind != TR_CK_KIND_OBJECT)
         return TR_TICK_OK;
     old_pos = ck_obj_field(obj, "oldPos");
-    old_rot = ck_obj_field(obj, "oldRot");
-    old_dir = ck_obj_field(obj, "oldSpriteDirection");
+    old_rot = s_trail_pos_only ? NULL : ck_obj_field(obj, "oldRot");
+    old_dir = s_trail_pos_only ? NULL : ck_obj_field(obj, "oldSpriteDirection");
     if (!old_pos || (old_pos->kind != TR_CK_KIND_ARRAY && old_pos->kind != TR_CK_KIND_LIST))
         return TR_TICK_OK;
     n = old_pos->n;
@@ -6716,9 +6718,17 @@ static int post_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
              * oldPos[0] is zero. Types 466/580 drop a dust (critters lane). */
             if (proj->frame_counter == 0
                 || (proj->old_pos[0].x == 0.0f && proj->old_pos[0].y == 0.0f)) {
+                tr_tick_vec2_t saved_pos9 = proj->old_pos[9];
                 for (ti = 9; ti > 0; ti--)
                     proj->old_pos[ti] = proj->old_pos[ti - 1];
                 proj->old_pos[0] = proj->position;
+                /* oldPos only; the tail past the bind cap of 10 (type 466 is
+                 * 20) lives in the checkpoint tree (critters lane). */
+                s_trail_pos_only = 1;
+                rc = shift_extra_trail(sim, slot, saved_pos9, 0.0f, 0);
+                s_trail_pos_only = 0;
+                if (rc != TR_TICK_OK)
+                    return rc;
                 if (proj->velocity.x == 0.0f && proj->velocity.y == 0.0f
                     && (proj->type == 466 || proj->type == 580)) {
                     rc = tr_projectile_ai_style_088_trailing_mode1_dust(sim, proj);
