@@ -3,12 +3,13 @@
  * NebulaBolt 573, NebulaEye 574.
  *
  * Lighting skipped under Main.dedServ. Dust.NewDust screen-culls before
- * RNG. NewProjectile 576 from type 574 at ai[0]==num834 stays fail-closed.
+ * RNG. Real on-screen dust and the 576 bolt (critters lane).
  */
 
 #include "terraria/projectile/projectile_ai.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
@@ -121,60 +122,9 @@ static float to_rotation(tr_tick_vec2_t v)
     return (float)atan2((double)v.y, (double)v.x);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, tr_tick_vec2_t pos)
-{
-    int32_t num;
-    int32_t rx, ry, rw, rh, vx, vy;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos.x);
-    vy = tr_f32_to_i32(pos.y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_dummy_slot(tr_tick_sim_t *sim, tr_ck_value_t **slot_out)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *arr;
-    int32_t i;
-
-    if (slot_out)
-        *slot_out = NULL;
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = &sim->ck->bin_section[3];
-    arr = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            arr = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!arr)
-        return TR_TICK_OK;
-    if (arr->kind != TR_CK_KIND_ARRAY || arr->n < 6001)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "Main.dust missing for NewDust dummy Dust.cs 165");
-    if (arr->u.seq.items[6000].kind != TR_CK_KIND_OBJECT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000] not an object");
-    *slot_out = &arr->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
 static uint8_t player_find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
                                    int32_t width, int32_t height)
@@ -211,43 +161,45 @@ static uint8_t player_find_closest(const tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     return result;
 }
 
-static int dust_center_nogravity(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                                 tr_tick_vec2_t vel, float scale, uint32_t site)
+/* Dust.NewDust(Center, 8, 8, type); position = Center; velocity = vel (set)
+ * or velocity *= vmul; noGravity; scale (0 = leave). Projectile.cs
+ * 25508-25541, 25630-25636 (critters lane: real on-screen dust). */
+static int dust_center(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t type,
+                       const tr_tick_vec2_t *vel, float vmul, float scale)
 {
-    tr_tick_vec2_t pos;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *v;
-    int rc;
+    tr_tick_vec2_t pos = entity_center(proj->position, proj->width, proj->height);
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, pos.x, pos.y, 8, 8, type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "position", pos.x, pos.y);
+    if (rc == TR_TICK_OK)
+        rc = vel ? tr_npc_dust_set_vec2(sim, ds, "velocity", vel->x, vel->y)
+                 : tr_npc_dust_scale_velocity(sim, ds, vmul, vmul);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK && scale != 0.0f)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", scale);
+    return rc;
+}
 
-    pos = entity_center(proj->position, proj->width, proj->height);
-    if (dust_on_screen(sim, pos)) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen Projectile.cs %u",
-                                (unsigned)site);
-    }
-    slot = NULL;
-    rc = dust_dummy_slot(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-    if (!slot)
-        return TR_TICK_OK;
-    v = ck_obj_field(slot, "position");
-    if (v && v->kind == TR_CK_KIND_VEC2) {
-        v->u.vec2.x = pos.x;
-        v->u.vec2.y = pos.y;
-    }
-    v = ck_obj_field(slot, "velocity");
-    if (v && v->kind == TR_CK_KIND_VEC2) {
-        v->u.vec2.x = vel.x;
-        v->u.vec2.y = vel.y;
-    }
-    v = ck_obj_field(slot, "noGravity");
-    if (v && v->kind == TR_CK_KIND_BOOL)
-        v->b = 1;
-    v = ck_obj_field(slot, "scale");
-    if (v && v->kind == TR_CK_KIND_F32)
-        v->u.f32 = scale;
-    return TR_TICK_OK;
+static int dust_539_dash(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t type,
+                         float add, uint32_t site)
+{
+    /* Projectile.cs 25613-25629 (critters lane). */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width, proj->height,
+                             type, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_plus(sim, ds,
+                                    add + (float)tr_rng_next_max(&sim->main_rand, 50, site) * 0.01f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                 (float)tr_rng_next_double(&sim->main_rand, site + 6u) * 1.5f);
+    return rc;
 }
 
 int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
@@ -357,35 +309,9 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->type == 539) {
             if (tr_rng_next_max(&sim->main_rand, 12, 25507u) == 0) {
-                /* Projectile.cs 25508-25512. Culled NewDust writes nothing;
-                 * position, leftover velocity *= 0.2, noGravity land on dummy. */
-                tr_tick_vec2_t pos;
-                tr_ck_value_t *slot;
-                tr_ck_value_t *v;
-                pos = entity_center(proj->position, proj->width, proj->height);
-                if (dust_on_screen(sim, pos)) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented Dust.NewDust on-screen Projectile.cs 25508");
-                }
-                slot = NULL;
-                rc = dust_dummy_slot(sim, &slot);
+                rc = dust_center(sim, proj, 180, NULL, 0.2f, 0.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
-                if (slot) {
-                    v = ck_obj_field(slot, "position");
-                    if (v && v->kind == TR_CK_KIND_VEC2) {
-                        v->u.vec2.x = pos.x;
-                        v->u.vec2.y = pos.y;
-                    }
-                    v = ck_obj_field(slot, "velocity");
-                    if (v && v->kind == TR_CK_KIND_VEC2) {
-                        v->u.vec2.x *= 0.2f;
-                        v->u.vec2.y *= 0.2f;
-                    }
-                    v = ck_obj_field(slot, "noGravity");
-                    if (v && v->kind == TR_CK_KIND_BOOL)
-                        v->b = 1;
-                }
             }
             proj->frame_counter++;
             if (proj->frame_counter >= 4) {
@@ -400,7 +326,7 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->type == 573) {
             if (tr_rng_next_max(&sim->main_rand, 2, 25525u) == 0) {
-                rc = dust_center_nogravity(sim, proj, proj->velocity, 1.5f, 25526u);
+                rc = dust_center(sim, proj, 242, &proj->velocity, 1.0f, 1.5f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -408,7 +334,7 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (proj->type == 574) {
             if (tr_rng_next_max(&sim->main_rand, 10, 25537u) == 0) {
-                rc = dust_center_nogravity(sim, proj, proj->velocity, 1.5f, 25538u);
+                rc = dust_center(sim, proj, 242, &proj->velocity, 1.0f, 1.5f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -482,10 +408,17 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 proj->velocity.y = vector105.y * num837;
                 proj->net_update = 1;
             } else {
-                if (sim->world.net_mode != 1) {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented NewProjectile type 576 dmg=%d Projectile.cs 25590",
-                                            (int)num836);
+                /* Nebula Eye bolt. Projectile.cs 25589-25590 (critters lane). */
+                tr_collision_query_t cq2;
+                tr_collision_query_init(&cq2, &sim->ck->world);
+                if (sim->world.net_mode != 1
+                    && tr_collision_can_hit_line(&cq2, center.x, center.y, 0, 0, pc.x, pc.y, 0, 0)) {
+                    int32_t slot = -1;
+                    rc = tr_projectile_new(sim, center.x, center.y, vector105.x * num837,
+                                           vector105.y * num837, num835, num836, 1.0f,
+                                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
                 }
                 proj->ai[0] = 0.0f;
             }
@@ -499,41 +432,28 @@ int tr_projectile_ai_style_102(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 to_rotation(proj->velocity) + (float)k_pi() / 2.0f,
                                 0.4f);
     if (proj->type == 539) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented aiStyle 102 type 539 dash dust Projectile.cs 25600");
+        /* Projectile.cs 25600-25630 (critters lane). */
+        if (++proj->frame_counter >= 2) {
+            proj->frame_counter = 0;
+            if (++proj->frame >= sim->world.proj_frames[proj->type])
+                proj->frame = 0;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 2, 25612u) == 0) {
+            rc = dust_539_dash(sim, proj, 180, 0.0f, 25615u);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (tr_rng_next_max(&sim->main_rand, 3, 25622u) == 0) {
+            rc = dust_539_dash(sim, proj, 176, 0.3f, 25625u);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (proj->type == 573) {
         if (tr_rng_next_max(&sim->main_rand, 4, 25629u) == 0) {
-            tr_tick_vec2_t pos;
-            tr_ck_value_t *slot;
-            tr_ck_value_t *v;
-            pos = entity_center(proj->position, proj->width, proj->height);
-            if (dust_on_screen(sim, pos)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented Dust.NewDust on-screen Projectile.cs 25630");
-            }
-            slot = NULL;
-            rc = dust_dummy_slot(sim, &slot);
+            rc = dust_center(sim, proj, 242, NULL, 0.2f, 1.5f);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (slot) {
-                v = ck_obj_field(slot, "position");
-                if (v && v->kind == TR_CK_KIND_VEC2) {
-                    v->u.vec2.x = pos.x;
-                    v->u.vec2.y = pos.y;
-                }
-                v = ck_obj_field(slot, "velocity");
-                if (v && v->kind == TR_CK_KIND_VEC2) {
-                    v->u.vec2.x *= 0.2f;
-                    v->u.vec2.y *= 0.2f;
-                }
-                v = ck_obj_field(slot, "noGravity");
-                if (v && v->kind == TR_CK_KIND_BOOL)
-                    v->b = 1;
-                v = ck_obj_field(slot, "scale");
-                if (v && v->kind == TR_CK_KIND_F32)
-                    v->u.f32 = 1.5f;
-            }
         }
         proj->alpha = 0;
     }

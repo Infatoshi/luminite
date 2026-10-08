@@ -497,6 +497,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_134(sim, proj);
     if (proj->ai_style == 98)
         return tr_projectile_ai_style_098(sim, proj);
+    if (proj->ai_style == 107)
+        return tr_projectile_ai_style_107(sim, proj);
     if (proj->ai_style == 135)
         return tr_projectile_ai_style_135(sim, proj);
     if (proj->ai_style == 137)
@@ -3281,8 +3283,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style134_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-134 Kill visual body. */
-    } else if (tr_projectile_style098_supported_type(proj->type)) {
-        /* Projectile.cs 50708-57404. No type-526 Kill visual body. */
+    } else if (tr_projectile_style098_supported_type(proj->type)
+               || tr_projectile_style107_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-526/575 Kill visual body. */
     } else if (tr_projectile_style135_supported_type(proj->type)) {
         /* Projectile.cs 50708-57404. No type-922 Kill visual body. */
     } else if (tr_projectile_style161_supported_type(proj->type)) {
@@ -3811,7 +3814,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 110
-               || proj->type == 180 || proj->type == 257 || proj->type == 259) {
+               || proj->type == 180 || proj->type == 257 || proj->type == 259
+               || proj->type == 576) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -4134,6 +4138,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style134_supported_type(proj->type)
                    && !tr_projectile_style135_supported_type(proj->type)
                    && !tr_projectile_style098_supported_type(proj->type)
+                   && !tr_projectile_style107_supported_type(proj->type)
                    && !tr_projectile_style137_supported_type(proj->type)
                    && !tr_projectile_style138_supported_type(proj->type)
                    && !tr_projectile_style157_supported_type(proj->type)
@@ -4203,7 +4208,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
-                   && proj->type != 526
+                   && proj->type != 526 && proj->type != 576
                    && proj->type != 38
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */

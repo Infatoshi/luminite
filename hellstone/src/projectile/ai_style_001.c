@@ -23,7 +23,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 719, 920, 921, 926, 962, 467, 468, 259 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 719, 920, 921, 926, 962, 467, 468, 259, 576 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -398,6 +398,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         /* Projectile.cs 39273-39276 (Ice Golem frost beam); 259 Golem eye
          * laser 39224-39227 (critters lane). */
         proj->ai[1] = 1.0f;
+    } else if (proj->type == 576 && proj->ai[1] == 0.0f) {
+        /* Nebula Eye bolt. Projectile.cs 39317-39320 (critters lane). */
+        proj->ai[1] = 1.0f;
     } else if ((proj->type == 110 || proj->type == 180) && proj->ai[1] == 0.0f) {
         /* Snowman / pirate bullets. Projectile.cs 39228-39231, 39309-39312. */
         proj->ai[1] = 1.0f;
@@ -509,6 +512,35 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     }
 
+    if (proj->type == 576) {
+        /* Projectile.cs 40130-40140 (critters lane). Lighting is presentation. */
+        int k;
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+            int rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 242, proj->velocity.x, proj->velocity.y, 100,
+                                     0, 0, 0, 0, 1.0f, &ds);
+            float px, py;
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          /* FNA Vector2 / float multiplies by 1 / divider. */
+                                          px - proj->velocity.x * (1.0f / 5.0f) * (float)k,
+                                          py - proj->velocity.y * (1.0f / 5.0f) * (float)k);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
     if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100
         || proj->type == 110 || proj->type == 180) {
@@ -516,6 +548,16 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha -= 15;
         if (proj->alpha < 0)
             proj->alpha = 0;
+    }
+    if (proj->type == 576) {
+        /* Projectile.cs 39543-39552 (critters lane). */
+        proj->local_ai[1] += 1.0f;
+        if (proj->local_ai[1] > 2.0f) {
+            if (proj->alpha > 0)
+                proj->alpha -= 15;
+            if (proj->alpha < 0)
+                proj->alpha = 0;
+        }
     }
 
     /* Projectile.cs 39816-39909. Type 14 is in the flag3=false list. */
@@ -531,7 +573,7 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
         || proj->type == 84 || proj->type == 100 || proj->type == 110
         || proj->type == 180 || proj->type == 257 || proj->type == 259 || proj->type == 498
-        || proj->type == 467 || proj->type == 468)
+        || proj->type == 467 || proj->type == 468 || proj->type == 576)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
