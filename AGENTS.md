@@ -192,6 +192,20 @@ op, args or result (oracle site labels inside UpdateWorld are off by JIT
 inlining and are counted, not failed).
 <!-- /ai -->
 
+<!-- ai: Claude -->
+Whole-cache gate (since 2026-10-08): `scripts/run-sweep.sh [--changed]
+WORKTREE` on Tetra replays every cached oracle run and prints one row per
+run (clean, FAIL, stale, unimpl, incomplete); it exits 1 on any FAIL and is
+the gate before a statelog push. `--changed` reuses a run's cached result
+while none of the port files it executed, the build files or the recording
+changed (seconds to minutes). Run `check.sh` one at a time per worktree;
+parallel replays in one tree race. A new strip patch must say whether it
+changes simulation: one that does not goes in `scripts/sim-neutral-patches.txt`,
+after `ORACLE_BIN=<candidate> scripts/oracle-determinism.sh` re-records
+identical; any other patch means re-recording every full-mode run.
+`scripts/coverage-map.py` measures the port against the C# methods.
+<!-- /ai -->
+
 `accept-fast` runs the isolated pass and RNG sidecar gate. `accept-exact` also
 runs the proven prefix. `accept` is the promotion gate with all tests and
 sanitizers. `accept-inspect` emits bounded JSONL tile records around one

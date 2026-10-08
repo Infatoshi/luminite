@@ -91,14 +91,7 @@ static const tr_tick_item_t *held_item(const tr_tick_player_t *p)
 
 static tr_ck_value_t *ck_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *ck_player(tr_tick_sim_t *sim, int32_t slot)
@@ -267,12 +260,32 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
     if (!can_use)
         return TR_TICK_OK;
     shoot = item->shoot;
-    if (shoot == 73 || shoot == 165 || shoot == 372 || shoot == 652 || shoot == 256
-        || item->type == 3572)
-        return fail_line(sim, "QuickGrapple multi-hook item Player.cs:4415");
-    for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
-        const tr_tick_projectile_t *q = &sim->projectiles[i];
-        if (q->active && q->owner == sim->world.my_player && q->type == shoot && q->ai[0] != 2.0f)
+    if (item->type == 3572)
+        return fail_line(sim, "QuickGrapple Lunar Hook Player.cs:4448");
+    {
+        /* Player.cs 4401-4458: per-hook projectile limits. */
+        int32_t lim = -1;
+        int32_t cnt = 0;
+        if (shoot == 73)
+            lim = 1;
+        else if (shoot == 165)
+            lim = 8;
+        else if (shoot == 372)
+            lim = 2;
+        else if (shoot == 652)
+            lim = 1;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (!q->active || q->owner != sim->world.my_player)
+                continue;
+            if (lim >= 0) {
+                if (q->type == shoot || (shoot == 73 && q->type == 74))
+                    cnt++;
+            } else if (q->type == shoot && q->ai[0] != 2.0f) {
+                return TR_TICK_OK;
+            }
+        }
+        if (lim >= 0 && cnt > lim)
             return TR_TICK_OK;
     }
     rc = update_blacklist_for_grappling(sim, p);
@@ -291,6 +304,35 @@ static int quick_grapple(tr_tick_sim_t *sim, tr_tick_player_t *p)
                 if (rc != TR_TICK_OK)
                     return rc;
             }
+        }
+    }
+    if (shoot == 256 || shoot == 652) {
+        /* Player.cs 4505-4540: keep at most one older Skeletron Hand / Static hook. */
+        int32_t n9 = 0;
+        int32_t n10 = -1;
+        int32_t n11 = 100000;
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type == shoot) {
+                n9++;
+                if (q->time_left < n11) {
+                    n10 = i;
+                    n11 = q->time_left;
+                }
+            }
+        }
+        if (n9 > 1 && n10 >= 0) {
+            rc = tr_projectile_kill(sim, &sim->projectiles[n10]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (shoot == 73) {
+        /* Player.cs 4542-4546: the second Dual Hook shot is 74. */
+        for (i = 0; i < sim->projectile_count && i < TR_TICK_SIM_PROJECTILE_CAP; i++) {
+            const tr_tick_projectile_t *q = &sim->projectiles[i];
+            if (q->active && q->owner == p->who_am_i && q->type == 73)
+                shoot = 74;
         }
     }
     cx = p->position.x + (float)p->width * 0.5f;
@@ -3634,12 +3676,48 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     }
     sim->world.player_tile_target_x = tx;
     sim->world.player_tile_target_y = ty;
-    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209. The list is
-     * cleared; Main.CurrentFrameFlags is unbound and false on the tape. */
+    /* UpdateNearbyInteractibleProjectilesList Player.cs:19209-19237. */
     if (i == sim->world.my_player) {
+        static tr_ck_value_t s_interact_items[TR_TICK_SIM_PROJECTILE_CAP];
         tr_ck_value_t *lst = ck_field(ck_player(sim, i), "_projectilesToInteractWith");
-        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY))
-            lst->n = 0;
+        int32_t n = 0;
+        if (sim->had_active_interactible_projectile) {
+            float csx = p->position.x + (float)(p->width / 2);
+            float csy = p->position.y + (float)(p->height / 2);
+            int32_t k;
+            for (k = 0; k < 1000 && k < sim->projectile_count; k++) {
+                const tr_tick_projectile_t *q = &sim->projectiles[k];
+                float qx, qy;
+                if (!q->active || q->type < 0 || q->type >= 1022
+                    || !tr_proj_sets_is_interactable(q->type))
+                    continue;
+                /* Rectangle.ClosestPointInRect (Utils.cs 901) on the hitbox. */
+                {
+                    int32_t rl = (int32_t)q->position.x, rt = (int32_t)q->position.y;
+                    int32_t rr = rl + q->width, rb = rt + q->height;
+                    qx = csx;
+                    qy = csy;
+                    if (qx < (float)rl) qx = (float)rl;
+                    if (qx > (float)rr) qx = (float)rr;
+                    if (qy < (float)rt) qy = (float)rt;
+                    if (qy > (float)rb) qy = (float)rb;
+                }
+                if (!tr_player_in_tile_interaction_range(sim, p, (int32_t)(qx / 16.0f),
+                                                         (int32_t)(qy / 16.0f)))
+                    continue;
+                memset(&s_interact_items[n], 0, sizeof(s_interact_items[n]));
+                s_interact_items[n].kind = TR_CK_KIND_I32;
+                s_interact_items[n].u.i32 = k;
+                n++;
+            }
+        }
+        if (lst && (lst->kind == TR_CK_KIND_LIST || lst->kind == TR_CK_KIND_ARRAY)) {
+            lst->n = n;
+            lst->u.seq.items = n ? s_interact_items : NULL;
+            if (lst->u.seq.lengths)
+                lst->u.seq.lengths[0] = n;
+        }
+        p->projectiles_to_interact_with = n;
     }
     /* SmartCursorLookup needs Main.instance.IsActive, false on the
      * dedicated tape. Player.cs:21233. */

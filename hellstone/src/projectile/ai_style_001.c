@@ -4,7 +4,8 @@
  * Supported types: 1 (wooden arrow), 2 (flaming arrow), 14 (musket ball),
  * 81 (hostile wooden arrow, Goblin Archer), 82 (hostile flaming arrow),
  * 174 (ice spike, Spiked Ice Slime), 508 (javelin, Greek Skeleton),
- * 719 (Queen Bee stinger).
+ * 719 (Queen Bee stinger), 920/921/926 (Queen Slime minion and crystal
+ * spikes).
  * Other AI_001 types fail closed. Type 2 has no extra AI_001 arm; its
  * Update dust is screen-culled. Dust, lighting, and sound are presentation;
  * dedServ plus the Dust.NewDust screen cull skip them before RNG.
@@ -20,7 +21,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 594, 662, 675, 685, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 594, 662, 675, 685, 719, 920, 921, 926, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -90,6 +91,38 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->alpha -= 50;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+    } else if (proj->type == 920 || proj->type == 921 || proj->type == 926) {
+        /* Projectile.cs 39078-39126 (critters lane). Sound is presentation. */
+        if (proj->type == 920 && proj->frame_counter == 0) {
+            proj->frame_counter = 1;
+            proj->frame = tr_rng_next_max(&sim->main_rand, 3, 39081u);
+        }
+        if (proj->type == 926 && proj->alpha == 0
+            && tr_rng_next_max(&sim->main_rand, 3, 39084u) == 0) {
+            uint8_t cr, cg, cb;
+            int32_t ds = 6000;
+            int ng, rc;
+            tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
+            ng = tr_rng_next_max(&sim->main_rand, 2, 39100u) == 0;
+            rc = tr_npc_dust_new(sim, proj->position.x - 8.0f + proj->velocity.x,
+                                 proj->position.y - 8.0f + proj->velocity.y,
+                                 proj->width + 16, proj->height + 16, 4, 0.0f, 0.0f, 50,
+                                 cr, cg, cb, 150, 1.2f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, proj->velocity.x * 0.3f,
+                                              proj->velocity.y * 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", ng);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -184,9 +217,23 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if ((proj->type == 275 || proj->type == 276) && proj->ai[1] == 0.0f) {
+        /* Plantera seeds. Projectile.cs 39297-39304 (critters lane). */
+        proj->ai[1] = 1.0f;
     } else if ((proj->type == 81 || proj->type == 82) && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39305-39308. Sound is presentation. */
         proj->ai[1] = 1.0f;
+    }
+
+    if (proj->type == 275 || proj->type == 276) {
+        /* Projectile.cs 39044-39051 (critters lane). */
+        proj->frame_counter++;
+        if (proj->frame_counter > 1) {
+            proj->frame_counter = 0;
+            proj->frame++;
+            if (proj->frame > 1)
+                proj->frame = 0;
+        }
     }
 
     if (proj->type == 572) {
@@ -300,13 +347,27 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 40576 (81), 40583 (174), 41030 (508) and 41069-41108
      * (default arrow). */
-    if (proj->type == 81) {
+    if (proj->type == 275 || proj->type == 276) {
+        /* Projectile.cs 40824-40850 (critters lane). */
+        if (proj->alpha > 0)
+            proj->alpha -= 30;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+        if (proj->ai[0] >= 35.0f) {
+            proj->ai[0] = 35.0f;
+            proj->velocity.y += 0.025f;
+        }
+        if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_001 expert seed homing Projectile.cs 40834");
+    } else if (proj->type == 81) {
         /* Projectile.cs 40576-40581. */
         if (proj->ai[0] >= 20.0f) {
             proj->ai[0] = 20.0f;
             proj->velocity.y += 0.07f;
         }
-    } else if (proj->type == 174) {
+    } else if (proj->type == 174 || proj->type == 920 || proj->type == 921
+               || proj->type == 926) {
         if (proj->ai[0] >= 5.0f) {
             proj->ai[0] = 5.0f;
             proj->velocity.y += 0.15f;
@@ -390,7 +451,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 41111-41227. Default rotation (498 sets its own,
      * Projectile.cs 41224). */
-    if (proj->type == 675)
+    if (proj->type == 921 || proj->type == 926)
+        proj->rotation += (fabsf(proj->velocity.x) + fabsf(proj->velocity.y)) * 0.05f;
+    else if (proj->type == 675)
         proj->rotation += proj->velocity.x * 0.03f; /* Projectile.cs 41135. */
     else if (proj->type == 662 || proj->type == 685)
         /* Projectile.cs 41152-41153. */

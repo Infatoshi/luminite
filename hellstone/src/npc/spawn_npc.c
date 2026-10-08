@@ -834,9 +834,24 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return UNIMP(sim, 62130, "remixWorld water flags");
     flag22 = ((num < ocean || num > mx - ocean) && sand && (double)num2 < sim->world.rock_layer)
         || (num3 == 53 && !((double)num2 > ocean_level) && (num < beach || num > mx - beach));
-    /* NPC.cs 62516-62522: hardmode only. */
-    if (sim->world.hard_mode && flag7)
-        return UNIMP(sim, 62516, "hardMode water spawns");
+    /* NPC.cs 62516-62524 (critters lane): hardmode jungle and crimson
+     * water. The 241 arm repeats the 242 condition, so it draws Next(3)
+     * again. */
+    if (sim->world.hard_mode && flag7 && zone_bit(p->zone1, 4)
+        && tr_rng_next_max(&sim->main_rand, 3, 62516u) != 0) {
+        *matched = 1;
+        return spawn_at(sim, num, num2, 157);
+    }
+    if (sim->world.hard_mode && flag7 && zone_bit(p->zone1, 6)
+        && tr_rng_next_max(&sim->main_rand, 3, 62519u) != 0) {
+        *matched = 1;
+        return spawn_at(sim, num, num2, 242);
+    }
+    if (sim->world.hard_mode && flag7 && zone_bit(p->zone1, 6)
+        && tr_rng_next_max(&sim->main_rand, 3, 62522u) != 0) {
+        *matched = 1;
+        return spawn_at(sim, num, num2, 241);
+    }
     /* Ocean. NPC.cs 62525-62606. */
     if ((!flag12 || (!sim->world.npc_saved_angler && !any_npcs(sim, 376))) && flag7 && flag22) {
         int flag31 = 0;
@@ -1036,6 +1051,27 @@ static int hornet_switch(tr_tick_sim_t *sim, int32_t num, int32_t num2, uint32_t
     return TR_TICK_OK;
 }
 
+/* Moss Hornet with its four independent variant rolls. NPC.cs 63514-63525
+ * and 63588-63599 (critters lane). */
+static int moss_hornet(tr_tick_sim_t *sim, int32_t num, int32_t num2, int32_t *new_npc)
+{
+    static const int32_t vars[4] = { -18, -19, -20, -21 };
+    int32_t slot;
+    int k;
+    int rc = spawn_new(sim, num, num2, 176, 0, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    *new_npc = slot;
+    for (k = 0; k < 4; k++) {
+        if (tr_rng_next_max(&sim->main_rand, 10, 63515u) == 0) {
+            rc = apply_variant(sim, slot, vars[k]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 /* SpawnNPC chain NPC.cs 63488-63841 for a non-hardmode world (hardMode
  * fails closed earlier at 63400): surface jungle, hive, marble, deep and
  * surface jungle, sandstorm, crimson and corruption ground. */
@@ -1053,11 +1089,8 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
         return UNIMP(sim, 63488, "remix biome chain");
     /* Hardmode: closed only where a branch of NPC.cs 63488-63841 can match
      * (critters lane; the underworld spawn reaches none of them). */
-    if (sim->world.hard_mode
-        && ((flag20 && zone_bit(p->zone1, 4)) || num50 == 86 || num49 == 225 || num49 == 226
-            || num49 == 232
-            || num49 == 60 || sim->world.sandstorm_happening))
-        return UNIMP(sim, 63488, "hardMode biome chain");
+    if (sim->world.hard_mode && sim->world.sandstorm_happening)
+        return UNIMP(sim, 63725, "hardMode sandstorm arm");
     if (flag20 && zone_bit(p->zone1, 4) && !zone_bit(p->zone1, 6) && !zone_bit(p->zone1, 1)
         && tr_rng_next_max(&sim->main_rand, 7, 63488u) == 0) {
         *matched = 1;
@@ -1070,8 +1103,47 @@ static int biome_mid_chain(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t num,
     }
     if (num49 == 225 && tr_rng_next_max(&sim->main_rand, 2, 63512u) == 0) {
         *matched = 1;
+        if (sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 4, 63513u) != 0)
+            return moss_hornet(sim, num, num2, new_npc);
         return hornet_switch(sim, num, num2, 63527u, new_npc);
     }
+    if (num49 == 60 && sim->world.hard_mode && tr_rng_next_max(&sim->main_rand, 3, 63574u) != 0) {
+        /* Hardmode jungle grass. NPC.cs 63574-63609 (critters lane). */
+        int32_t t = -1;
+        *matched = 1;
+        if (flag20 && !sim->world.day_time && tr_rng_next_max(&sim->main_rand, 3, 63575u) == 0)
+            t = 152;
+        else if (flag20 && sim->world.day_time && tr_rng_next_max(&sim->main_rand, 4, 63578u) != 0)
+            t = 177;
+        else if ((double)num2 > sim->world.world_surface
+                 && tr_rng_next_max(&sim->main_rand, 100, 63581u) == 0)
+            t = 205;
+        else if ((double)num2 > sim->world.world_surface
+                 && tr_rng_next_max(&sim->main_rand, 5, 63584u) == 0)
+            t = 236;
+        else if ((double)num2 > sim->world.world_surface
+                 && tr_rng_next_max(&sim->main_rand, 4, 63587u) != 0)
+            return moss_hornet(sim, num, num2, new_npc);
+        else if (tr_rng_next_max(&sim->main_rand, 3, 63601u) == 0) {
+            rc = spawn_new(sim, num, num2, 175, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            *new_npc = slot;
+            if (slot >= 0 && slot < 200) {
+                sim->npcs[slot].ai[0] = (float)num;
+                sim->npcs[slot].ai[1] = (float)num2;
+                sim->npcs[slot].net_update = 1;
+            }
+            return TR_TICK_OK;
+        } else {
+            t = 153;
+        }
+        rc = spawn_new(sim, num, num2, t, 0, &slot);
+        *new_npc = slot;
+        return rc;
+    }
+    if (num49 == 226 || num49 == 232)
+        return UNIMP(sim, 63611, "Lihzahrd brick arm (flag4 wall 87)");
     if (num50 == 86 && tr_rng_next_max(&sim->main_rand, 8, 63614u) != 0) {
         *matched = 1;
         return hornet_switch(sim, num, num2, 63615u, new_npc);

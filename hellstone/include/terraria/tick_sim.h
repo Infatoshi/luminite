@@ -95,6 +95,10 @@ typedef struct tr_tick_sim {
      * rebuilds it (ResetDamageClassData Player.TML.cs 208). 0 reads as the
      * DamageClassData default 1 (src/player/attack_speed.c). */
     float player_attack_speed[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Main.CurrentFrameFlags.HadAnActiveInteractibleProjectile (static,
+     * schema-skipped): cleared before the projectile loop (Main.cs 15374),
+     * set by Chester / money trough / void lens AI. */
+    int had_active_interactible_projectile;
     /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
@@ -104,6 +108,9 @@ typedef struct tr_tick_sim {
      * (Player.cs 15614, 15914). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* starCloakItem_{starVeil,beeCloak,manaCloak}OverrideItem types
+     * (Player.cs 15915-15917). */
+    int32_t player_star_cloak_override[TR_TICK_SIM_PLAYER_CAP][3];
     /* Player.equippedWings (unbound Item reference) as the item type, 0
      * for null; cleared in ResetEffects and UpdateDead (Player.cs 15902,
      * 14564). */

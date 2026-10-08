@@ -18,6 +18,7 @@
 
 int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height, int32_t type);
+int tr_worldgen_weapons_rack_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_pot_break(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
                           int32_t y2, int32_t style, int32_t type);
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
@@ -2365,6 +2366,59 @@ static int check_tight(tr_worldgen_sim_t *sim, int32_t x, int32_t j)
     return TR_WG_OK;
 }
 
+/* Check2x2 drop. WorldGen.cs 33709-33914. */
+static int32_t check_2x2_item(int32_t type, int32_t num5, int32_t num7)
+{
+    static const int16_t k_simple[][2] = {
+        {521, 4327}, {522, 4328}, {523, 4329}, {524, 4330}, {525, 4331},
+        {526, 4332}, {527, 4333}, {564, 4553}, {565, 4552}, {594, 4869},
+        {621, 3750}, {622, 5008}, {598, 4880}, {360, 3072}, {580, 4846},
+        {620, 4964}, {505, 4275}, {543, 4398}, {568, 4655}, {569, 4656},
+        {570, 4657}, {85, 321}, {94, 352}, {95, 344}, {96, 345}, {97, 346},
+        {98, 347}, {99, 348}, {335, 2700}, {411, 3545}, {173, 714},
+        {125, 487}, {287, 2177}, {126, 488}, {132, 513}, {142, 581},
+        {143, 582}, {282, 250}, {319, 2490}, {490, 4075}
+    };
+    static const int16_t k_100[] = {
+        2227, 2522, 2541, 2555, 2570, 2664, 2665, 2666, 2667, 2668, 2825, 3168,
+        3170, 3169, 3893, 3935, 3961, 4149, 4170, 4191, 4212, 4302, 4570, 5152,
+        5173, 5194
+    };
+    static const int16_t k_172[] = {
+        3147, 3149, 3148, 3896, 3946, 3972, 4160, 4181, 4202, 4223, 4312, 4581,
+        5163, 5184, 5205
+    };
+    int32_t num14 = 0;
+    size_t n;
+
+    for (n = 0; n < sizeof(k_simple) / sizeof(k_simple[0]); n++)
+        if (k_simple[n][0] == type)
+            num14 = k_simple[n][1];
+    if (type >= 288 && type <= 295)
+        num14 = 2178 + type - 288;
+    if (type >= 316 && type <= 318)
+        num14 = 2439 + type - 316;
+    if (type == 652)
+        num14 = num7 < 3 ? 195 : (num7 >= 6 ? 331 : 62);
+    if (type == 100) {
+        /* Bathtubs... candelabras. */
+        if (num5 == 0)
+            num14 = 349;
+        else if (num5 >= 1 && num5 <= 12)
+            num14 = 2092 + num5 - 1;
+        else if (num5 >= 13 && num5 <= 16)
+            num14 = 2149 + num5 - 13;
+        else if (num5 >= 17 && num5 <= 42)
+            num14 = k_100[num5 - 17];
+    }
+    if (type == 172) {
+        num14 = 2827 + num5;
+        if (num5 >= 29 && num5 <= 43)
+            num14 = k_172[num5 - 29];
+    }
+    return num14;
+}
+
 static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -2374,15 +2428,16 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     int32_t num4;
     int32_t num5;
     int32_t num6;
+    int32_t num7 = 0;
     int32_t k;
     int32_t l;
+    int32_t item;
     size_t id;
     int flag = 0;
-    int s0;
-    int s1;
     int rc;
 
-    /* WorldGen.cs 33575-33576. Nested TileFrame during destroy is a no-op. */    if (sim->destroy_object)
+    /* WorldGen.Check2x2 WorldGen.cs 33573-34030. */
+    if (sim->destroy_object)
         return TR_WG_OK;
     if (!in_array(w, i, j))
         return TR_WG_OK;
@@ -2401,8 +2456,14 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         num5++;
     }
     num6 = j - num4 / 18;
+    if (type == 652) {
+        num7 = (int32_t)w->state[id].frame_x / 36;
+        num2 = (int32_t)w->state[id].frame_x % 36 / 18 * -1 + i;
+        num = num7 * 36;
+    }
     for (k = num2; k < num2 + 2; k++) {
         for (l = num6; l < num6 + 2; l++) {
+            /* Framing.GetTileSafely: out of the array reads an empty tile. */
             if (!in_array(w, k, l)) {
                 flag = 1;
                 break;
@@ -2416,33 +2477,17 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
                 break;
             }
         }
-    }
-    if (tr_tile_sets_boulders(type)) {
-        int32_t t_left = 0;
-        int32_t t_right = 0;
-
-        s0 = tr_worldgen_solid_tile_allow_bottom_slope(sim, num2, num6 + 2);
-        s1 = tr_worldgen_solid_tile_allow_bottom_slope(sim, num2 + 1, num6 + 2);
-        if (s0 < 0 || s1 < 0)
-            return TR_WG_ERR_INVAL;
-        if (in_array(w, num2, num6 - 1))
-            t_left = (int32_t)w->tile_type[tr_tile_id(w, num2, num6 - 1)];
-        if (in_array(w, num2 + 1, num6 - 1))
-            t_right = (int32_t)w->tile_type[tr_tile_id(w, num2 + 1, num6 - 1)];
-        /* WorldGen.cs 33627-33637. Chest/dresser above keeps the boulder. */
-        if (!tr_tile_sets_basic_chest(t_left) && !tr_tile_sets_basic_chest(t_right)
-            && !tr_tile_sets_basic_dresser(t_left)
-            && !tr_tile_sets_basic_dresser(t_right)
-            && !tr_tile_sets_basic_chest_fake(t_left)
-            && !tr_tile_sets_basic_chest_fake(t_right)
-            && t_left != 470 && t_right != 470 && t_left != 475 && t_right != 475
-            && !s0 && !s1)
-            flag = 1;
-    } else if (type != 132 && type != 95 && type != 126) {
-        for (k = num2; k < num2 + 2; k++) {
+        if (type == 95 || type == 126) {
+            if (!in_array(w, k, num6 - 1))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, k, num6 - 1);
+            if (!active_at(w, id) || !tr_worldgen_tbl_solid((int32_t)w->tile_type[id])
+                || tr_worldgen_tbl_solid_top((int32_t)w->tile_type[id]))
+                flag = 1;
+        } else if (!tr_tile_sets_boulders(type) && type != 132) {
             if (!in_array(w, k, num6 + 2)) {
                 flag = 1;
-                break;
+                continue;
             }
             id = tr_tile_id(w, k, num6 + 2);
             if (!active_at(w, id)
@@ -2452,12 +2497,83 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
             if (half_at(w, id))
                 flag = 1;
         }
-    } else {
-        return TR_WG_ERR_UNIMPLEMENTED;
+    }
+    if (tr_tile_sets_boulders(type)) {
+        int32_t t_left = 0;
+        int32_t t_right = 0;
+        int s0, s1;
+
+        if (in_array(w, num2, num6 - 1))
+            t_left = (int32_t)w->tile_type[tr_tile_id(w, num2, num6 - 1)];
+        if (in_array(w, num2 + 1, num6 - 1))
+            t_right = (int32_t)w->tile_type[tr_tile_id(w, num2 + 1, num6 - 1)];
+        s0 = tr_worldgen_solid_tile_allow_bottom_slope(sim, num2, num6 + 2);
+        s1 = tr_worldgen_solid_tile_allow_bottom_slope(sim, num2 + 1, num6 + 2);
+        if (s0 < 0 || s1 < 0)
+            return TR_WG_ERR_INVAL;
+        /* WorldGen.cs 33625-33634. Chest/dresser above keeps the boulder. */
+        if (!tr_tile_sets_basic_chest(t_left) && !tr_tile_sets_basic_chest(t_right)
+            && !tr_tile_sets_basic_dresser(t_left)
+            && !tr_tile_sets_basic_dresser(t_right)
+            && !tr_tile_sets_basic_chest_fake(t_left)
+            && !tr_tile_sets_basic_chest_fake(t_right)
+            && t_left != 470 && t_right != 470 && t_left != 475 && t_right != 475
+            && !s0 && !s1)
+            flag = 1;
+    } else if (type == 132) {
+        /* Lever on a wall or floor. WorldGen.cs 33636-33694. */
+        int flag2 = 0;
+        int32_t m, n2;
+        flag = 0;
+        id = tr_tile_id(w, i, j);
+        num6 = (int32_t)w->state[id].frame_y / 18 * -1;
+        num6 += j;
+        num = 0;
+        num2 = (int32_t)w->state[id].frame_x / 18 * -1;
+        while (num2 < -1) {
+            num2 += 2;
+            num += 36;
+        }
+        num2 += i;
+        if (!in_array(w, num2, num6) || !in_array(w, num2 + 1, num6 + 2))
+            return TR_WG_CS_EXCEPTION;
+        for (m = num2; m < num2 + 2; m++) {
+            for (n2 = num6; n2 < num6 + 2; n2++) {
+                id = tr_tile_id(w, m, n2);
+                if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                    || w->state[id].frame_x != (int16_t)((m - num2) * 18 + num)
+                    || w->state[id].frame_y != (int16_t)((n2 - num6) * 18))
+                    flag = 1;
+            }
+        }
+        for (m = num2; m < num2 + 2; m++) {
+            size_t bid = tr_tile_id(w, m, num6 + 2);
+            int32_t bt = (int32_t)w->tile_type[bid];
+            int32_t sl = slope_at(w, bid);
+            if (!active_at(w, bid)
+                || (!tr_worldgen_tbl_solid(bt) && !tr_worldgen_tbl_solid_top(bt))
+                || half_at(w, bid) || (sl != 0 && sl != 3 && sl != 4))
+                flag2 = 1;
+        }
+        if (flag2) {
+            if (w->wall_type[tr_tile_id(w, num2, num6)] < 1
+                || w->wall_type[tr_tile_id(w, num2 + 1, num6)] < 1
+                || w->wall_type[tr_tile_id(w, num2, num6 + 1)] < 1
+                || w->wall_type[tr_tile_id(w, num2 + 1, num6 + 1)] < 1) {
+                flag = 1;
+            } else if (num < 72) {
+                for (m = num2; m < num2 + 2; m++)
+                    for (n2 = num6; n2 < num6 + 2; n2++)
+                        w->state[tr_tile_id(w, m, n2)].frame_x += 72;
+            }
+        } else if (num >= 72) {
+            for (m = num2; m < num2 + 2; m++)
+                for (n2 = num6; n2 < num6 + 2; n2++)
+                    w->state[tr_tile_id(w, m, n2)].frame_x -= 72;
+        }
     }
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 33697-34030 Check2x2 destroy. Item drops skipped (gen). */
     sim->destroy_object = true;
     for (k = num2; k < num2 + 2; k++) {
         for (l = num6; l < num6 + 2; l++) {
@@ -2467,7 +2583,34 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
             if ((int32_t)w->tile_type[id] == type && active_at(w, id)) {
                 rc = tr_worldgen_kill_tile(sim, k, l);
                 if (rc < 0)
-                    return restore_destroy_object(sim, rc);            }
+                    return restore_destroy_object(sim, rc);
+            }
+        }
+    }
+    if (!sim->gen) {
+        item = check_2x2_item(type, num5, num7);
+        if (item != 0) {
+            rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+        /* Boulder projectiles WorldGen.cs 33916-33935. */
+        if (type == 138 || type == 484 || type == 654 || type == 664 || type == 665) {
+            float px = (float)(num2 * 16) + 15.5f;
+            float py = (float)(num6 * 16 + 16);
+            int32_t ptype = 99, dmg = 70;
+            if (type == 484) { ptype = 727; dmg = 35; }
+            if (type == 664) ptype = 1013;
+            if (type == 665) ptype = 1014;
+            if (type == 654) {
+                px = (float)(num2 * 16 + 8);
+                py = (float)(num6 * 16 + 8);
+                ptype = 1002;
+                dmg = 400;
+            }
+            rc = tr_worldgen_tile_break_projectile(sim, px, py, ptype, dmg, 10.0f);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
         }
     }
     sim->destroy_object = false;
@@ -2475,7 +2618,8 @@ static int check_2x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         for (l = num6 - 1; l < num6 + 3; l++) {
             rc = tr_worldgen_tile_frame(sim, k, l, 0);
             if (rc < 0)
-                return rc;        }
+                return rc;
+        }
     }
     return TR_WG_OK;
 }
@@ -4613,6 +4757,61 @@ static int check_2x1_drop_185(tr_worldgen_sim_t *sim, int32_t frame_x)
 }
 
 /* WorldGen.cs 32145-32531 Check2x1. */
+/* Check2x1 drops other than 185. WorldGen.cs 32246-32529. */
+static int check_2x1_drops(tr_worldgen_sim_t *sim, int32_t num, int32_t y,
+                           int32_t type, int32_t num3, int32_t num4)
+{
+    static const int16_t k_bench[] = {
+        916, 1145, 1398, 1401, 1404, 1461, 1511, 1795, 1817, 2229, 2251, 2252,
+        2253, 2534, 673, 2631, 2632, 2633, 2826, 3156, 3158, 3157, 3909, 3910,
+        3949, 3975, 4163, 4184, 4205, 4226, 4315, 4584, 5166, 5187, 5208
+    };
+    static const int16_t k_649[][2] = {
+        {6, 3}, {16, 154}, {17, 71}, {18, 72}, {19, 73}, {20, 181}, {21, 180},
+        {22, 177}, {23, 179}, {24, 178}, {25, 182}, {31, 593}, {34, 9},
+        {38, 150}, {41, 3}, {47, 3271}, {53, 3086}, {59, 3081}, {62, 62},
+        {65, 169}
+    };
+    int32_t item = 0;
+    size_t n;
+
+    if (type == 16)
+        item = num3 == 1 ? 716 : 35;
+    if (type == 18) {
+        /* Work benches. */
+        item = 36;
+        if (num3 >= 1 && num3 <= 3)
+            item = 634 + num3;
+        else if (num3 >= 4 && num3 <= 8)
+            item = 807 + num3;
+        else if (num3 >= 9 && num3 <= 43)
+            item = k_bench[num3 - 9];
+    }
+    if (type == 462)
+        item = 3795;
+    if (type == 29)
+        item = 87;
+    if (type == 103) {
+        item = 356;
+        if (num3 == 1) item = 2235;
+        if (num3 == 2) item = 2242;
+        if (num3 == 3) item = 2243;
+    }
+    if (type == 134)
+        item = num3 == 1 ? 1220 : 525;
+    if (type == 649) {
+        int32_t v = num3 + num4 * 53;
+        for (n = 0; n < sizeof(k_649) / sizeof(k_649[0]); n++)
+            if (v < k_649[n][0]) {
+                item = k_649[n][1];
+                break;
+            }
+    }
+    if (item <= 0)
+        return TR_WG_OK;
+    return tr_worldgen_tile_break_item(sim, num * 16, y * 16, 32, 32, item);
+}
+
 static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -4620,6 +4819,7 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     int32_t num = i;
     int32_t num2;
     int32_t num5;
+    int32_t num3d, num4d;
     int32_t frame_x;
     int32_t j;
     int flag = 1;
@@ -4633,6 +4833,8 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
 
     id0 = tr_tile_id(w, num, y);
     num2 = (int32_t)w->state[id0].frame_x / 18;
+    num3d = num2 >> 1;
+    num4d = (int32_t)w->state[id0].frame_y / 18;
     num2 %= 2;
     num -= num2;
 
@@ -4754,6 +4956,13 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     }
     if (type == 185) {
         rc = check_2x1_drop_185(sim, frame_x);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
+        }
+    }
+    if (!sim->gen) {
+        rc = check_2x1_drops(sim, num, y, type, num3d, num4d);
         if (rc < 0) {
             sim->destroy_object = false;
             return rc;
@@ -4925,6 +5134,153 @@ static int check_chest(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t typ
 }
 
 /* WorldGen.cs 34331-34475 Check3x2 validity for tables (14), dressers (88), etc. */
+/* WorldGen.cs 34368: 3x2 types that may also stand on platforms. */
+static int check_3x2_platform_type(int32_t type)
+{
+    return type == 285 || type == 286 || type == 298 || type == 299
+        || type == 310 || type == 339 || type == 538
+        || (type >= 361 && type <= 364) || type == 532 || type == 544
+        || type == 533 || type == 555 || type == 556 || type == 582
+        || type == 619 || type == 629;
+}
+
+/* WorldGen.GetItemDrop_Benches WorldGen.cs 28919. */
+static int32_t bench_item(int32_t style)
+{
+    static const int16_t k[] = {
+        335, 2397, 2398, 2399, 2400, 2401, 2402, 2403, 2404, 2405, 2406, 2407,
+        2408, 2409, 2410, 2411, 2412, 2413, 2414, 2415, 2416, 2521, 2527, 2539,
+        858, 2582, 2634, 2635, 2636, 2823, 3150, 3152, 3151, 3918, 3919, 3947,
+        3973, 4161, 4182, 4203, 4224, 4313, 4582, 4993, 5164, 5185, 5206
+    };
+    if (style >= 0 && style < (int32_t)(sizeof(k) / sizeof(k[0])))
+        return k[style];
+    return 335;
+}
+
+/* WorldGen.GetDresserItemDrop WorldGen.cs 35055. */
+static int32_t dresser_item(int32_t style)
+{
+    static const int16_t k[] = {
+        2529, 2545, 2562, 2577, 2637, 2638, 2639, 2640, 2816, 3132, 3134,
+        3133, 3911, 3912, 3913, 3914, 3934, 3968, 4148, 4169, 4190, 4211,
+        4301, 4569, 5151, 5172, 5193
+    };
+    if (style >= 1 && style <= 3)
+        return 646 + style;
+    if (style == 4)
+        return 918;
+    if (style >= 5 && style <= 15)
+        return 2386 + style - 5;
+    if (style >= 16 && style <= 42)
+        return k[style - 16];
+    return 334;
+}
+
+/* WorldGen.GetCampfireItemDrop WorldGen.cs 35137. */
+static int32_t campfire_item(int32_t style)
+{
+    if (style >= 1 && style <= 5)
+        return 3046 + style - 1;
+    if (style == 6)
+        return 3723;
+    if (style == 7)
+        return 3724;
+    if (style >= 8 && style <= 13)
+        return 4689 + style - 8;
+    if (style == 14)
+        return 5299;
+    if (style == 15)
+        return 5357;
+    return 966;
+}
+
+/* Check3x2 table (14) drop. WorldGen.cs 34527-34611. */
+static int32_t table_item(int32_t num6)
+{
+    static const int16_t k[][2] = {
+        {8, 917}, {9, 1144}, {10, 1397}, {11, 1400}, {12, 1403}, {13, 1460},
+        {14, 1510}, {23, 1926}, {21, 1794}, {22, 1816}, {24, 2248},
+        {25, 2259}, {26, 2532}, {27, 2550}, {28, 677}, {29, 2583},
+        {30, 2743}, {31, 2824}, {32, 3153}, {33, 3155}, {34, 3154}
+    };
+    size_t n;
+    if (num6 >= 1 && num6 <= 3)
+        return 637 + num6;
+    if (num6 >= 15 && num6 <= 20)
+        return 1698 + num6;
+    if (num6 >= 4 && num6 <= 7)
+        return 823 + num6;
+    for (n = 0; n < sizeof(k) / sizeof(k[0]); n++)
+        if (k[n][0] == num6)
+            return k[n][1];
+    return 32;
+}
+
+/* Check3x2 piano (87) drop. WorldGen.cs 34839-34928. */
+static int32_t piano_item(int32_t num6)
+{
+    static const int16_t k[] = {
+        2531, 2548, 2565, 2580, 2671, 2821, 3141, 3143, 3142, 3915, 3916,
+        3944, 3971, 4158, 4179, 4200, 4221, 4310, 4579, 5161, 5182, 5203
+    };
+    if (num6 >= 1 && num6 <= 3)
+        return 640 + num6;
+    if (num6 == 4)
+        return 919;
+    if (num6 >= 5 && num6 <= 7)
+        return 2245 + num6 - 5;
+    if (num6 >= 8 && num6 <= 10)
+        return 2254 + num6 - 8;
+    if (num6 >= 11 && num6 <= 20)
+        return 2376 + num6 - 11;
+    if (num6 >= 21 && num6 <= 42)
+        return k[num6 - 21];
+    return 333;
+}
+
+/* WorldGen.Check3x2 drop switch for the types check_3x2_general owns.
+ * WorldGen.cs 34527-34960. 26 (SmashAltar) is the caller's. */
+static int check_3x2_general_drop(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
+                                  int32_t type, int32_t num6, int32_t frame_x)
+{
+    static const int16_t k_plain[][2] = {
+        {114, 398}, {298, 2190}, {299, 2191}, {285, 2174}, {286, 2175},
+        {310, 2207}, {339, 2741}, {538, 4380}, {217, 995}, {218, 996},
+        {377, 3198}, {244, 1449}, {17, 33}, {86, 332}
+    };
+    static const int16_t k_469[] = {
+        3920, 3948, 3974, 4162, 4183, 4204, 4225, 4314, 4583, 5165, 5186, 5207
+    };
+    int32_t item = 0;
+    size_t n;
+
+    if (type == 14) {
+        item = table_item(num6);
+    } else if (type == 469) {
+        item = (num6 >= 1 && num6 <= 11) ? k_469[num6] : 3920;
+    } else if (type >= 361 && type <= 364) {
+        item = 3073 + type - 361;
+    } else if (type == 215) {
+        item = campfire_item(num6);
+    } else if (type == 87) {
+        item = piano_item(num6);
+    } else if (type == 88) {
+        item = dresser_item(num6);
+    } else if (type == 89) {
+        item = bench_item(num6);
+    } else if (type == 133) {
+        item = frame_x >= 54 ? 1221 : 524;
+    } else {
+        for (n = 0; n < sizeof(k_plain) / sizeof(k_plain[0]); n++)
+            if (k_plain[n][0] == type)
+                item = k_plain[n][1];
+    }
+    if (item <= 0)
+        return TR_WG_OK;
+    return tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+}
+
 static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -4940,6 +5296,7 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
     int32_t k, l;
     int flag = 0;
     int flag2 = 0;
+    int32_t frame_x0;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -4975,12 +5332,34 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
                 || (int32_t)w->state[id].frame_y != (l - num) * 18 + num3 * 36)
                 flag = 1;
         }
+        if (check_3x2_platform_type(type)) {
+            /* WorldGen.cs 34368-34371: platform or solid-top support too. */
+            size_t bid = tr_tile_id(w, k, num8);
+            int allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8);
+            if (allow < 0)
+                return allow;
+            if (!allow
+                && (!nactive_at(w, bid)
+                    || !tr_worldgen_tbl_solid_top((int32_t)w->tile_type[bid])
+                    || w->state[bid].frame_y != 0)
+                && (!active_at(w, bid)
+                    || !tr_tile_sets_platforms((int32_t)w->tile_type[bid])))
+                flag = 1;
+            continue;
+        }
+        if (type == 26) {
+            /* WorldGen.cs 34391-34396: no altar on a boulder. */
+            size_t bid = tr_tile_id(w, k, num8);
+            if (active_at(w, bid) && tr_tile_sets_boulders((int32_t)w->tile_type[bid]))
+                flag = 1;
+        }
         if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num8))
             flag = 1;
     }
 
     if (!flag)
         return TR_WG_OK;
+    frame_x0 = (int32_t)w->state[tr_tile_id(w, i, j)].frame_x;
     /* WorldGen.Check3x2 destroy: KillTile the 3x2 then SquareTileFrame. */
     sim->destroy_object = true;
     for (k = num5; k < num5 + 3; k++) {
@@ -4998,6 +5377,22 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
             }
         }
     }
+    if (!sim->gen) {
+        int drc = check_3x2_general_drop(sim, i, j, type, num6, frame_x0);
+        if (drc < 0) {
+            sim->destroy_object = false;
+            return drc;
+        }
+    }
+    /* WorldGen.cs 34655-34657: case 26 SmashAltar under destroyObject.
+     * IsGeneratingHardMode is false on the tick. */
+    if (type == 26 && !sim->no_tile_actions) {
+        int src = tr_worldgen_smash_altar(sim, i, j);
+        if (src < 0) {
+            sim->destroy_object = false;
+            return src;
+        }
+    }
     sim->destroy_object = false;
     /* WorldGen.cs 35041-35045: always TileFrame the 5x5 around the 3x2
      * origin (num-1 .. num+3), not the 3x1-shortened num8. */
@@ -5009,6 +5404,140 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
                 return frc;
         }
     }
+    return TR_WG_OK;
+}
+
+/* Check4x2 bed (79) / bathtub (90) / picnic table (487) drops,
+ * WorldGen.cs 32757-32847. Check3x4 101/102/463/617, 35369-35383. */
+static int32_t check_4x2_item(int32_t type, int32_t num3)
+{
+    static const int16_t k_bed[] = {
+        2139, 2140, 2231, 2520, 2538, 2553, 2568, 2669, 2811, 3162, 3164, 3163,
+        3897, 3932, 3959, 4146, 4167, 4188, 4209, 4299, 4567, 5149, 5170, 5191
+    };
+    static const int16_t k_tub[] = {
+        2232, 2519, 2537, 2552, 2567, 2658, 2659, 2660, 2661, 2662, 2663, 2810,
+        3159, 3161, 3160, 3895, 3931, 3958, 4145, 4166, 4187, 4208, 4298, 4566,
+        5148, 5169, 5190
+    };
+    if (type == 79) {
+        if (num3 == 0) return 224;
+        if (num3 == 4) return 920;
+        if (num3 >= 9 && num3 <= 12) return 1710 + num3;
+        if (num3 >= 5 && num3 <= 8) return 1465 + num3;
+        if (num3 >= 13 && num3 <= 18) return 2066 + num3 - 13;
+        if (num3 >= 19 && num3 <= 42) return k_bed[num3 - 19];
+        return num3 + 643;
+    }
+    if (type == 487)
+        return num3 == 1 ? 4065 : 4064;
+    if (type == 90) {
+        if (num3 == 0) return 336;
+        if (num3 >= 1 && num3 <= 10) return 2072 + num3 - 1;
+        if (num3 >= 11 && num3 <= 15) return 2124 + num3 - 11;
+        if (num3 >= 16 && num3 <= 42) return k_tub[num3 - 16];
+        return 0;
+    }
+    return 0;
+}
+
+static int32_t check_3x4_item(int32_t type, int32_t num3)
+{
+    static const int16_t k_case[] = {
+        2233, 2536, 2540, 2554, 2569, 2670, 2817, 3165, 3167, 3166, 3917, 3933,
+        3960, 4147, 4168, 4189, 4210, 4300, 4568, 5150, 5171, 5192
+    };
+    if (type == 101) {
+        if (num3 >= 1 && num3 <= 3) return 1413 + num3;
+        if (num3 == 4) return 1463;
+        if (num3 == 5) return 1512;
+        if (num3 >= 6 && num3 <= 17) return 2014 + num3;
+        if (num3 >= 18 && num3 <= 21) return 2135 + num3 - 18;
+        if (num3 >= 22 && num3 <= 43) return k_case[num3 - 22];
+        return 354;
+    }
+    if (type == 102) return 355;
+    if (type == 463) return 3813;
+    if (type == 617) return num3 == 27 ? 5110 : 4924 + num3;
+    return 0;
+}
+
+/* Legacy rack frameX: a column holding an item's netID or prefix stores
+ * 5000 * n + data; (n - 1) * 18 is its plain frameX. WorldGen.cs 31518. */
+static int32_t weapons_rack_plain_frame_x(int32_t fx)
+{
+    int32_t n = 0;
+
+    while (fx >= 5000) {
+        fx -= 5000;
+        n++;
+    }
+    if (n != 0)
+        fx = (n - 1) * 18;
+    return fx;
+}
+
+/* WorldGen.CheckWeaponsRack WorldGen.cs 31510-31571 (legacy rack 334, 3x3
+ * on walls). A broken rack drops Weapon Rack 2699 and KillTiles every 334
+ * tile; KillTile drops a held item (tick_worldgen.c kill_tile_weapon_rack). */
+static int check_weapons_rack(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t k, l;
+    int flag = 0;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+    num2 = j - (int32_t)w->state[id].frame_y / 18;
+    num3 = weapons_rack_plain_frame_x((int32_t)w->state[id].frame_x) % 54;
+    num = i - num3 / 18;
+    if (!in_array(w, num, num2) || !in_array(w, num + 2, num2 + 2))
+        return TR_WG_ERR_UNIMPLEMENTED; /* Main.tile index out of range */
+    for (k = 0; k < 3; k++) {
+        for (l = 0; l < 3; l++) {
+            int32_t fx;
+
+            id = tr_tile_id(w, num + k, num2 + l);
+            fx = weapons_rack_plain_frame_x((int32_t)w->state[id].frame_x) % 54;
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != 334 || w->wall_type[id] <= 0
+                || (int32_t)w->state[id].frame_y != l * 18 || fx != k * 18)
+                flag = 1;
+        }
+    }
+    if (!flag)
+        return TR_WG_OK;
+    rc = tr_worldgen_weapons_rack_te(sim, num, num2);
+    if (rc < 0)
+        return rc;
+    sim->destroy_object = true;
+    rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 48, 48, 2699);
+    if (rc < 0) {
+        sim->destroy_object = false;
+        return rc;
+    }
+    /* TEWeaponsRack.Kill(num, num2): no entity here (checked above). */
+    for (k = 0; k < 3; k++) {
+        for (l = 0; l < 3; l++) {
+            id = tr_tile_id(w, num + k, num2 + l);
+            if (active_at(w, id) && (int32_t)w->tile_type[id] == 334) {
+                int krc = tr_worldgen_kill_tile(sim, num + k, num2 + l);
+
+                if (krc < 0) {
+                    sim->destroy_object = false;
+                    return krc;
+                }
+            }
+        }
+    }
+    sim->destroy_object = false;
     return TR_WG_OK;
 }
 
@@ -5077,14 +5606,22 @@ static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 32528-32853 Check4x2 destroy. Item drops skipped. */
+    /* WorldGen.cs 32734-32853 Check4x2 destroy and drops. */
     sim->destroy_object = true;
     for (k = num; k < num + 4; k++) {
-        for (l = num2; l < num2 + 2; l++) {
+        for (l = num2; l < num2 + 3; l++) {
             int krc = kill_type_cell(sim, k, l, type);
 
             if (krc < 0)
                 return restore_destroy_object(sim, krc);
+        }
+    }
+    if (!sim->gen) {
+        int32_t item = check_4x2_item(type, num3);
+        if (item > 0) {
+            int irc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (irc < 0)
+                return restore_destroy_object(sim, irc);
         }
     }
     sim->destroy_object = false;
@@ -5141,7 +5678,7 @@ static int check_3x4(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
     if (!flag)
         return TR_WG_OK;
-    /* WorldGen.cs 35384-35389 Check3x4 destroy. Item drops skipped. */
+    /* WorldGen.cs 35352-35389 Check3x4 destroy and drops. */
     sim->destroy_object = true;
     for (k = num; k < num + 3; k++) {
         for (l = num2; l < num2 + 4; l++) {
@@ -5149,6 +5686,14 @@ static int check_3x4(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 
             if (krc < 0)
                 return restore_destroy_object(sim, krc);
+        }
+    }
+    if (!sim->gen) {
+        int32_t item = check_3x4_item(type, num3);
+        if (item > 0) {
+            int irc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (irc < 0)
+                return restore_destroy_object(sim, irc);
         }
     }
     sim->destroy_object = false;
@@ -5246,6 +5791,83 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 }
 
 /* WorldGen.cs 27519-27635 Check2xX validity for statues (105), clocks (104), etc. */
+/* Grandfather clock item by style (Check2xX WorldGen.cs 27633-27707;
+ * Player.TileInteractionsMouseOver uses the same styles, Player.cs 27677). */
+int32_t tr_clock_item(int32_t num7)
+{
+    static const int16_t k_clock[] = {
+        2809, 3126, 3128, 3127, 3898, 3899, 3900, 3901, 3902, 3940, 3966, 4154,
+        4175, 4196, 4217, 4306, 4575, 5157, 5178, 5199
+    };
+    if (num7 >= 1 && num7 <= 5) return 2237 + num7 - 1;
+    if (num7 == 6) return 2560;
+    if (num7 == 7) return 2575;
+    if (num7 >= 8 && num7 <= 23) return 2591 + num7 - 8;
+    if (num7 >= 24 && num7 <= 43) return k_clock[num7 - 24];
+    return 359;
+}
+
+/* Check2xX drops. WorldGen.cs 27631-27760. 378 (training dummy) also
+ * kills its tile entity and stays fail-closed. */
+static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
+                          int32_t type, int32_t frame_x, int32_t frame_y)
+{
+    static const int16_t k_statue[][2] = {
+        {0, 360}, {1, 52}, {43, 1152}, {44, 1153}, {45, 1154}, {46, 1408},
+        {47, 1409}, {48, 1410}, {49, 1462}, {50, 2672}, {76, 4397},
+        {77, 4360}, {78, 4342}, {79, 4466}, {80, 5317}, {81, 5318}, {82, 5319}
+    };
+    static const int16_t k_plain[][2] = {
+        {356, 3064}, {663, 5381}, {456, 3748}, {480, 4054}, {509, 4318},
+        {657, 5345}, {658, 5347}, {489, 4074}, {320, 2496}, {349, 470},
+        {506, 4276}, {545, 4420}, {465, 3815}, {531, 4355}, {592, 4867}
+    };
+    int32_t item = 0;
+    size_t n;
+
+    if (type == 378)
+        return TR_WG_ERR_UNIMPLEMENTED; /* TETrainingDummy.Kill 27744 */
+    if (type == 104) {
+        item = tr_clock_item(frame_x / 36);
+    } else if (type == 105) {
+        int32_t num9 = frame_x / 36 + (frame_y / 54 % 3) * 55;
+        int found = 0;
+        for (n = 0; n < sizeof(k_statue) / sizeof(k_statue[0]); n++)
+            if (k_statue[n][0] == num9) {
+                item = k_statue[n][1];
+                found = 1;
+            }
+        if (!found) {
+            if (num9 >= 51 && num9 <= 62) item = 3651 + num9 - 51;
+            else if (num9 >= 63 && num9 <= 75) item = 3708 + num9 - 63;
+            else item = 438 + num9 - 2;
+        }
+    } else if (type == 337) {
+        item = 2702 + frame_x / 36;
+    } else if (type == 207) {
+        int32_t num12 = frame_x / 36;
+        if (num12 == 0) item = 909;
+        else if (num12 == 1) item = 910;
+        else if (num12 >= 2 && num12 <= 7) item = 938 + num12;
+        else if (num12 == 8) item = 4922;
+        else if (num12 == 9) item = 4417;
+        else item = num12;
+    } else if (type == 410) {
+        item = frame_x / 36 + 3536;
+    } else if (type == 560) {
+        item = frame_x / 36 + 4599;
+    } else if (type == 591) {
+        item = frame_x / 36 + 4858;
+    } else {
+        for (n = 0; n < sizeof(k_plain) / sizeof(k_plain[0]); n++)
+            if (k_plain[n][0] == type)
+                item = k_plain[n][1];
+    }
+    if (item == 0)
+        return TR_WG_OK;
+    return tr_worldgen_tile_break_item(sim, num * 16, j * 16, 32, 32, item);
+}
+
 static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -5257,6 +5879,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     int32_t num5 = 0;
     int32_t num6;
     int32_t frame_x;
+    int32_t frame_y0;
     int flag = 0;
     int32_t k;
     int rc;
@@ -5294,6 +5917,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     frame_x = (int32_t)w->state[tr_tile_id(w, num, j)].frame_x;
+    frame_y0 = (int32_t)w->state[tr_tile_id(w, num, j)].frame_y;
 
     for (k = 0; k < num4; k++) {
         size_t id_left = tr_tile_id(w, num, num6 + k);
@@ -5333,7 +5957,13 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
                 return restore_destroy_object(sim, rc);
         }
     }
-    return restore_destroy_object(sim, TR_WG_OK);}
+    if (!sim->gen) {
+        rc = check_2xX_drop(sim, num, j, type, frame_x, frame_y0);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
 
 /* WorldGen.cs 31293-31350 CheckBanner */
 static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
@@ -5400,7 +6030,7 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
         int rc;
         int32_t k;
 
-        /* WorldGen.cs 31341-31388. NewItem is a no-op while WorldGen.gen. */
+        /* WorldGen.cs 31341-31388. */
         sim->destroy_object = true;
         for (k = 0; k < 3; k++) {
             if (in_array(w, x, num + k)
@@ -5409,6 +6039,30 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
                 if (rc < 0)
                     return restore_destroy_object(sim, rc);
             }
+        }
+        if (!sim->gen && type == 91) {
+            int32_t n4 = frame_x / 18 + num2 * 111;
+            int32_t item;
+            if (n4 == 310) item = 5352;
+            else if (n4 >= 297) item = 4668 + n4;
+            else if (n4 >= 295) item = 4392 + n4;
+            else if (n4 >= 294) item = 4602;
+            else if (n4 >= 288) item = 4253 + n4;
+            else if (n4 >= 278) item = 3559 + n4;
+            else if (n4 >= 273) item = 3516 + n4;
+            else if (n4 >= 272) item = 3780;
+            else if (n4 >= 270) item = 3323 + n4;
+            else if (n4 >= 207) item = 3183 + n4;
+            else if (n4 >= 109) item = 2788 + n4;
+            else if (n4 >= 22) item = 1593 + n4;
+            else if (n4 >= 10 && n4 <= 15) item = 1441 + n4;
+            else if (n4 >= 16 && n4 <= 21) item = 1448 + n4;
+            else if (n4 >= 7 && n4 <= 9) item = 838 + n4;
+            else if (n4 >= 4 && n4 <= 6) item = 785 + n4;
+            else item = 337 + n4;
+            rc = tr_worldgen_tile_break_item(sim, x * 16, (num + 1) * 16, 32, 32, item);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
         }
         return restore_destroy_object(sim, TR_WG_OK);
     }
@@ -5757,9 +6411,33 @@ static int check_door_open(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
     }
 }
 
-/* WorldGen.cs 29169-29202 Check1x2 validity for chairs (15) and other 1x2s.
- * Saplings (20, 590) are not handled and fail closed.
- * A valid object is a no-op. The destroy branch is not ported: fail closed. */
+/* WorldGen.GetItemDrop_Chair WorldGen.cs 29027. */
+static int32_t chair_item(int32_t style)
+{
+    static const int16_t k[] = {
+        34, 358, 628, 629, 630, 806, 807, 808, 809, 810, 826, 915, 1143, 1396,
+        1399, 1402, 1459, 1509, 1703, 1704, 1705, 1706, 1707, 1708, 1792, 1814,
+        1925, 2228, 2288, 2524, 2557, 2572, 2812, 3174, 3176, 3175, 3889, 3937,
+        3963, 4151, 4172, 4193, 4214, 4304, 4572, 5154, 5175, 5196
+    };
+    if (style >= 0 && style < (int32_t)(sizeof(k) / sizeof(k[0])))
+        return k[style];
+    return 34;
+}
+
+/* WorldGen.GetItemDrop_Toilet WorldGen.cs 29124. */
+static int32_t toilet_item(int32_t style)
+{
+    static const int16_t k[] = {
+        4141, 4165, 4186, 4207, 4228, 4316, 4586, 4731, 5168, 5189, 5210
+    };
+    if (style >= 32 && style <= 42)
+        return k[style - 32];
+    return 4096 + style;
+}
+
+/* WorldGen.Check1x2 WorldGen.cs 29169-29332: chairs, saplings, toilets and
+ * other 1x2s. Saplings restyle to their ground (genRand.Next(3)). */
 static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -5769,8 +6447,11 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
     int32_t num = j;
     int32_t num2;
     int32_t num3 = 0;
+    int32_t num4;
     int32_t bot_type;
+    int32_t item = 0;
     int flag = 1;
+    int rc;
 
     if (sim->destroy_object)
         return TR_WG_OK;
@@ -5787,10 +6468,13 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
         num--;
 
     if (!in_array(w, x, num) || !in_array(w, x, num + 1) || !in_array(w, x, num + 2))
-        return TR_WG_ERR_UNIMPLEMENTED;
+        return TR_WG_CS_EXCEPTION;
 
     id = tr_tile_id(w, x, num);
     id_low = tr_tile_id(w, x, num + 1);
+    num4 = w->state[id].frame_x / 18;
+    if (w->state[id].frame_x == -1)
+        num4 = w->state[id_low].frame_x / 18;
     if ((int32_t)w->state[id].frame_y == 40 * num3
         && (int32_t)w->state[id_low].frame_y == 40 * num3 + 18
         && (int32_t)w->tile_type[id] == type
@@ -5803,25 +6487,72 @@ static int check_1x2(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
         && !is_platform(bot_type))
         flag = 1;
 
+    if (tr_tile_sets_tree_sapling((int32_t)w->tile_type[id])) {
+        /* WorldGen.cs 29197-29268. SaplingGrowthType is vanilla false. */
+        int32_t original = (int32_t)w->tile_type[id];
+        int32_t num5 = w->state[id].frame_x / 54;
+        int32_t num6 = -1;
+        switch (bot_type) {
+        case 2: case 477: num6 = 0; break;
+        case 147: num6 = 1; break;
+        case 60: num6 = 2; break;
+        case 23: case 661: num6 = 3; break;
+        case 199: case 662: num6 = 4; break;
+        case 109: case 492: num6 = 5; break;
+        case 53: num6 = 6; break;
+        case 116: num6 = 7; break;
+        case 234: num6 = 8; break;
+        case 112: num6 = 9; break;
+        case 633: num6 = 10; break;
+        default: flag = 1; break;
+        }
+        if (!flag && (original != 20 || num5 != num6)) {
+            int32_t num7 = 54 * num6;
+            w->tile_type[id] = 20;
+            w->tile_type[id_low] = 20;
+            num7 += tr_rng_next_max(&sim->gen_rand, 3, 29262u) * 18;
+            w->state[id].frame_x = (int16_t)num7;
+            w->state[id_low].frame_x = (int16_t)num7;
+        }
+    }
+
     if (!flag)
         return TR_WG_OK;
-    {
-        int rc;
-
-        /* WorldGen.cs 29277-29283. NewItem is a no-op while WorldGen.gen. */
-        sim->destroy_object = true;
-        if ((int32_t)w->tile_type[id] == type) {
-            rc = tr_worldgen_kill_tile(sim, x, num);
-            if (rc < 0)
-                return restore_destroy_object(sim, rc);
-        }
-        if ((int32_t)w->tile_type[id_low] == type) {
-            rc = tr_worldgen_kill_tile(sim, x, num + 1);
-            if (rc < 0)
-                return restore_destroy_object(sim, rc);
-        }
-        return restore_destroy_object(sim, TR_WG_OK);
+    sim->destroy_object = true;
+    if ((int32_t)w->tile_type[id] == type) {
+        rc = tr_worldgen_kill_tile(sim, x, num);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
     }
+    if ((int32_t)w->tile_type[id_low] == type) {
+        rc = tr_worldgen_kill_tile(sim, x, num + 1);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    /* WorldGen.cs 29285-29329 drops. */
+    if (type == 216)
+        item = 970 + num3;
+    if (type == 338)
+        item = 2738;
+    if (type == 390) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, num * 16, 16, 32, 3253);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    if (type == 493 && num4 >= 0 && num4 <= 5)
+        item = 4083 + num4;
+    if (type == 15)
+        item = chair_item(num3);
+    if (type == 497)
+        item = toilet_item(num3);
+    if (type == 134)
+        item = num3 == 1 ? 1220 : 525;
+    if (item > 0) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, num * 16, 32, 32, item);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
 }
 
 /* WorldGen.cs 31784-31829 Check1x2Top validity for hanging 1x2 objects
@@ -5897,7 +6628,37 @@ static int check_1x2_top(tr_worldgen_sim_t *sim, int32_t x, int32_t j,
         if (rc < 0)
             return restore_destroy_object(sim, rc);
     }
-    return restore_destroy_object(sim, TR_WG_OK);}
+    if (!sim->gen) {
+        /* WorldGen.cs 31843-31998 drops: lanterns and 270/271/572/581/660. */
+        static const int16_t k_lantern[] = {
+            2226, 2530, 2546, 2564, 2579, 2641, 2642, 2820, 3138, 3140, 3139,
+            3891, 3943, 3970, 4157, 4178, 4199, 4220, 4309, 4578, 5160, 5181,
+            5202
+        };
+        int32_t item = 0;
+        if (type == 42) {
+            if (num3 == 0) item = 136;
+            else if (num3 == 7) item = 1431;
+            else if (num3 == 8) item = 1808;
+            else if (num3 == 9) item = 1859;
+            else if (num3 < 10) item = 1389 + num3;
+            else if (num3 >= 10 && num3 <= 21) item = 2032 + num3 - 10;
+            else if (num3 >= 22 && num3 <= 25) item = 2145 + num3 - 22;
+            else if (num3 >= 26 && num3 <= 48) item = k_lantern[num3 - 26];
+        }
+        if (type == 270) item = 1993;
+        if (type == 271) item = 2005;
+        if (type == 581) item = 4848;
+        if (type == 660) item = 5351;
+        if (type == 572) item = 4695 + num3;
+        if (item != 0) {
+            rc = tr_worldgen_tile_break_item(sim, x * 16, num * 16, 32, 32, item);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
 
 /* WorldGen.cs 40945-40974 CheckPot. */
 static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
@@ -6086,6 +6847,33 @@ static int check_3x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
                     sim->destroy_object = false;
                     return rc;
                 }
+            }
+        }
+    }
+    if (!sim->gen) {
+        /* WorldGen.cs 38162-38243 drops. 231 (larva) spawns the Queen Bee. */
+        static const int16_t k_drop[][2] = {
+            {106, 363}, {243, 1430}, {212, 951}, {219, 997}, {642, 5296},
+            {220, 998}, {228, 1120}, {247, 1551}, {283, 2172}, {307, 2203},
+            {308, 2204}, {406, 3365}, {452, 3742}, {354, 2999}, {355, 3000},
+            {499, 4142}, {412, 3549}, {455, 3747}, {491, 4076}
+        };
+        int32_t item = 0;
+        size_t n;
+        if (type == 231) {
+            sim->destroy_object = false;
+            return TR_WG_ERR_UNIMPLEMENTED; /* larva gore + SpawnOnPlayer 222, 38214 */
+        }
+        if (type >= 300 && type <= 306)
+            item = 2192 + type - 300;
+        for (n = 0; n < sizeof(k_drop) / sizeof(k_drop[0]); n++)
+            if (k_drop[n][0] == type)
+                item = k_drop[n][1];
+        if (item > 0) {
+            rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+            if (rc < 0) {
+                sim->destroy_object = false;
+                return rc;
             }
         }
     }
@@ -7754,6 +8542,207 @@ static int check_oasis_plant(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
     return TR_WG_OK;
 }
 
+/* WorldGen.CheckMB WorldGen.cs 36192-36378 (music boxes 35, 139). The
+ * neighbourhood is reframed before destroyObject clears. */
+int32_t tr_music_box_item(int32_t type, int32_t num3)
+{
+    static const int16_t k_mb[][2] = {
+        {28, 1963}, {29, 1964}, {30, 1965}, {31, 2742}, {32, 3044},
+        {33, 3235}, {34, 3236}, {35, 3237}, {36, 3370}, {37, 3371},
+        {38, 3796}, {39, 3869}, {40, 4082}, {41, 4078}, {42, 4079},
+        {43, 4077}, {44, 4080}, {45, 4081}, {46, 4237}, {47, 4356},
+        {48, 4357}, {49, 4358}, {50, 4421}, {51, 4606}, {52, 4979},
+        {53, 4985}, {54, 4990}, {55, 4991}, {56, 4992}, {57, 5006},
+        {85, 5044}, {86, 5112}, {87, 5362}
+    };
+    size_t k;
+    if (type == 35)
+        return 1813;
+    for (k = 0; k < sizeof(k_mb) / sizeof(k_mb[0]); k++)
+        if (k_mb[k][0] == num3)
+            return k_mb[k][1];
+    if (num3 >= 58 && num3 <= 84)
+        return 5014 + (num3 - 58);
+    if (num3 >= 13)
+        return 1596 + num3 - 13;
+    return 562 + num3;
+}
+
+static int check_mb(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2, num3 = 0, num4, num5, num6 = 0, k, l;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    for (num4 = w->state[id].frame_y / 18; num4 >= 2; num4 -= 2)
+        num3++;
+    num5 = w->state[id].frame_x / 18;
+    if (num5 >= 2) {
+        num5 -= 2;
+        num6++;
+    }
+    num = i - num5;
+    num2 = j - num4;
+    for (k = num; k < num + 2; k++) {
+        size_t bid;
+        for (l = num2; l < num2 + 2; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                return TR_WG_CS_EXCEPTION;
+            cid = tr_tile_id(w, k, l);
+            if (!active_at(w, cid) || (int32_t)w->tile_type[cid] != type
+                || w->state[cid].frame_x != (k - num) * 18 + num6 * 36
+                || w->state[cid].frame_y != (l - num2) * 18 + num3 * 36)
+                flag = 1;
+        }
+        if (!in_array(w, k, num2 + 2))
+            return TR_WG_CS_EXCEPTION;
+        bid = tr_tile_id(w, k, num2 + 2);
+        if (!nactive_at(w, bid))
+            flag = 1;
+        else if (!tr_worldgen_tbl_solid((int32_t)w->tile_type[bid])
+                 && !tr_tile_sets_main_tile_table((int32_t)w->tile_type[bid]))
+            flag = 1;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (k = num; k < num + 2; k++) {
+        for (l = num2; l < num2 + 3; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                continue;
+            cid = tr_tile_id(w, k, l);
+            if ((int32_t)w->tile_type[cid] == type && active_at(w, cid)) {
+                rc = tr_worldgen_kill_tile(sim, k, l);
+                if (rc < 0) {
+                    sim->destroy_object = false;
+                    return rc;
+                }
+            }
+        }
+    }
+    rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, tr_music_box_item(type, num3));
+    if (rc < 0) {
+        sim->destroy_object = false;
+        return rc;
+    }
+    for (k = num - 1; k < num + 3; k++) {
+        for (l = num2 - 1; l < num2 + 3; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0) {
+                sim->destroy_object = false;
+                return rc;
+            }
+        }
+    }
+    sim->destroy_object = false;
+    return TR_WG_OK;
+}
+
+/* WorldGen.Check6x3 WorldGen.cs 35451-35618 (critter cages). */
+static int32_t cage_item(int32_t type)
+{
+    static const int16_t k_cage[][2] = {
+        {275, 2162}, {413, 3565}, {414, 3566}, {276, 2163}, {277, 2164},
+        {278, 2165}, {279, 2166}, {280, 2167}, {281, 2168}, {296, 2186},
+        {297, 2187}, {309, 2206}, {358, 3070}, {359, 3071}, {542, 4396},
+        {550, 4461}, {551, 4462}, {553, 4473}, {554, 4474}, {558, 4481},
+        {559, 4483}, {599, 4882}, {600, 4883}, {601, 4884}, {602, 4885},
+        {603, 4886}, {604, 4887}, {605, 4888}, {606, 4889}, {607, 4890},
+        {608, 4891}, {609, 4892}, {610, 4893}, {611, 4894}, {612, 4895},
+        {632, 5213}, {640, 5301}, {643, 5314}, {644, 5315}, {645, 5316}
+    };
+    size_t k;
+    for (k = 0; k < sizeof(k_cage) / sizeof(k_cage[0]); k++)
+        if (k_cage[k][0] == type)
+            return k_cage[k][1];
+    return 0;
+}
+
+static int check_6x3(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num, num2, k, l, item;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    num = i + w->state[id].frame_x / 18 * -1;
+    num2 = j + w->state[id].frame_y / 18 * -1;
+    for (k = num; k < num + 6; k++) {
+        size_t bid;
+        int allow;
+        for (l = num2; l < num2 + 3; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                return TR_WG_CS_EXCEPTION;
+            cid = tr_tile_id(w, k, l);
+            if (!active_at(w, cid) || (int32_t)w->tile_type[cid] != type
+                || w->state[cid].frame_x != (k - num) * 18
+                || w->state[cid].frame_y != (l - num2) * 18)
+                flag = 1;
+        }
+        if (!in_array(w, k, num2 + 3))
+            return TR_WG_CS_EXCEPTION;
+        bid = tr_tile_id(w, k, num2 + 3);
+        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num2 + 3);
+        if (allow < 0)
+            return allow;
+        if (!allow && (!nactive_at(w, bid)
+                       || !tr_worldgen_tbl_solid_top((int32_t)w->tile_type[bid])
+                       || w->state[bid].frame_y != 0))
+            flag = 1;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (k = num; k < num + 6; k++) {
+        for (l = num2; l < num2 + 3; l++) {
+            size_t cid;
+            if (!in_array(w, k, l))
+                continue;
+            cid = tr_tile_id(w, k, l);
+            if ((int32_t)w->tile_type[cid] == type && active_at(w, cid)) {
+                rc = tr_worldgen_kill_tile(sim, k, l);
+                if (rc < 0) {
+                    sim->destroy_object = false;
+                    return rc;
+                }
+            }
+        }
+    }
+    item = cage_item(type);
+    if (item > 0) {
+        rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, item);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
+        }
+    }
+    sim->destroy_object = false;
+    for (k = num - 1; k < num + 7; k++) {
+        for (l = num2 - 1; l < num2 + 4; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0)
+                return rc;
+        }
+    }
+    return TR_WG_OK;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -7930,17 +8919,31 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 217:
         case 218:
         case 244:
+        case 285:
+        case 286:
+        case 298:
+        case 299:
+        case 310:
+        case 339:
+        case 361:
+        case 362:
+        case 363:
+        case 364:
         case 377:
         case 469:
+        case 538:
             return check_3x2_general(sim, i, j, num);
         case 15:
+        case 20:
         case 216:
         case 338:
         case 390:
         case 493:
         case 497:
+        case 590:
         case 595:
         case 615:
+            /* WorldGen.cs 60822-60836 (20 via TileID.Sets.TreeSapling). */
             return check_1x2(sim, i, j, num);
         case 16:
         case 18:
@@ -8089,6 +9092,17 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 485:
             return check_super_485(sim, i, j);
+        case 35:
+        case 139:
+            return check_mb(sim, i, j, num);
+        case 275: case 276: case 277: case 278: case 279: case 280: case 281:
+        case 296: case 297: case 309: case 358: case 359: case 413: case 414:
+        case 542: case 550: case 551: case 553: case 554: case 558: case 559:
+        case 599: case 600: case 601: case 602: case 603: case 604: case 605:
+        case 606: case 607: case 608: case 609: case 610: case 611: case 612:
+        case 632: case 640: case 643: case 644: case 645:
+            /* Critter cages. Check6x3's drop list names every 6x3 type. */
+            return check_6x3(sim, i, j, num);
         case 36:
         case 135:
         case 141:
@@ -8183,6 +9197,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 511:
         case 573:
             return check_sign(sim, i, j, num);
+        case 334:
+            return check_weapons_rack(sim, i, j);
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:

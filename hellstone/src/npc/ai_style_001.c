@@ -144,6 +144,74 @@ static int spiked_ice_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+static int qs_minion_shot(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Crystal and Bouncy Slimes (658, 659). NPC.cs 46064-46160 (critters
+     * lane). Expert arms (Main.expertMode) fail closed; classic damage is
+     * GetAttackDamage_ForProjectiles_MultiLerp(15, 17, 20) = 15. */
+    const tr_tick_player_t *pl;
+    tr_collision_query_t cq;
+    float cx, cy, dx, dy, dist;
+    int ti;
+    int is658 = npc->type == 658;
+
+    if (npc->local_ai[0] > 0.0f)
+        npc->local_ai[0] -= 1.0f;
+    ti = npc->target;
+    if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+        return fail_proj(sim, is658 ? 46069 : 46132);
+    pl = &sim->players[ti];
+    if (npc->wet || !pl->active || pl->dead || pl->npc_type_no_aggro[npc->type])
+        return TR_TICK_OK;
+    if (sim->world.override_for_expert_mode || sim->world.get_good_world)
+        return fail_proj(sim, is658 ? 46076 : 46155);
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    dx = pl->position.x + (float)(pl->width / 2) - cx;
+    dy = pl->position.y + (float)(pl->height / 2) - cy;
+    dist = (float)sqrt((double)(dx * dx + dy * dy));
+    if (!(fabsf(dx) < 500.0f && fabsf(dy) < 550.0f))
+        return TR_TICK_OK;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    if (!tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                              npc->height, pl->position.x, pl->position.y,
+                              pl->width, pl->height)
+        || npc->velocity.y != 0.0f)
+        return TR_TICK_OK;
+    npc->ai[0] = -40.0f;
+    if (npc->velocity.y == 0.0f)
+        npc->velocity.x *= 0.9f;
+    if (sim->world.net_mode != 1 && npc->local_ai[0] == 0.0f) {
+        float d0 = dist, k;
+        int32_t slot = -1;
+        int rc;
+        dy = pl->position.y - cy
+            - (float)tr_rng_next_range(&sim->main_rand, 0, 200, is658 ? 46105u : 46143u);
+        k = (float)sqrt((double)(dx * dx + dy * dy));
+        k = 4.5f / k;
+        k *= 2.0f;
+        if (d0 > 350.0f)
+            k *= is658 ? 2.0f : 1.75f;
+        else if (d0 > 250.0f)
+            k *= is658 ? 1.5f : 1.25f;
+        dx *= k;
+        dy *= k;
+        npc->local_ai[0] = is658 ? 50.0f : 40.0f;
+        rc = tr_projectile_new(sim, cx, cy, dx, dy, is658 ? 920 : 921, 15, 0.0f,
+                               sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_npc_projectile_from_npc(sim, npc, slot);
+    }
+    return TR_TICK_OK;
+}
+
 static int spiked_jungle_slime(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* Spiked Jungle Slime. NPC.cs 46167-46213 (expertMode arm fails closed). */
@@ -361,8 +429,15 @@ int tr_npc_ai_style_001(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             return src;
         flag = 1;
     }
-    if (type == 535 || type == 658 || type == 659)
+    if (type == 535)
         return fail_proj(sim, 46017);
+    if (type == 658 || type == 659) {
+        int src = qs_minion_shot(sim, npc);
+
+        if (src != TR_TICK_OK)
+            return src;
+        flag = 1;
+    }
     if (type == 204) {
         int src = spiked_jungle_slime(sim, npc);
 

@@ -74,14 +74,7 @@ static int master_mode(const tr_tick_sim_t *sim)
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
+    return tr_ck_obj_field_fast(obj, name);
 }
 
 static tr_ck_value_t *player_object(tr_tick_sim_t *sim, int32_t slot)
@@ -91,6 +84,22 @@ static tr_ck_value_t *player_object(tr_tick_sim_t *sim, int32_t slot)
     if (slot < 0 || slot >= sim->ck->players.count)
         return NULL;
     return &sim->ck->players.objects[slot];
+}
+
+void tr_player_set_item_ref(tr_tick_sim_t *sim, const tr_tick_player_t *p, const char *name,
+                            const tr_ck_value_t *item)
+{
+    /* Player Item reference fields (honeyCombItem, starCloakItem,
+     * equippedWings): C# points them at the armor[] Item itself, so the
+     * checkpoint field aliases that slot's object; NULL clears it. */
+    tr_ck_value_t *player = player_object(sim, p->who_am_i);
+    tr_ck_value_t *f = player ? ck_obj_field(player, name) : NULL;
+    if (!f)
+        return;
+    if (item)
+        *f = *item;
+    else
+        memset(f, 0, sizeof(*f));
 }
 
 static tr_ck_value_t *item_at(tr_ck_value_t *player, const char *arr, int32_t i)
@@ -1631,7 +1640,11 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->mana_flower = 1;
             p->mana_cost -= 0.08f;
             sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
-            { /* skipped starCloakItem_manaCloakOverrideItem = currentItem */ }
+            tr_player_set_item_ref(sim, p, "starCloakItem", item);
+            {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][2] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_manaCloakOverrideItem", item);
+        }
             break;
         case 4002:
             p->magic_quiver = 1;
@@ -1657,6 +1670,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             break;
         case 4007:
             sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+            tr_player_set_item_ref(sim, p, "honeyCombItem", item);
             { /* skipped armorPenetration += 5 */ }
             break;
         case 4341:
@@ -1952,12 +1966,14 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 3251) {
         p->jump_boost = 1;
         sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
         p->no_fall_dmg = 1;
         p->has_luck_lucky_horseshoe = 1;
     }
     if (type == 1249) {
         p->jump_boost = 1;
         sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
     }
     if (type == 3241) {
         p->jump_boost = 1;
@@ -2012,8 +2028,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1247) {
         sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        tr_player_set_item_ref(sim, p, "starCloakItem", item);
         sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
-        { /* skipped starCloakItem_beeCloakOverrideItem = currentItem */ }
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
+        {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][1] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_beeCloakOverrideItem", item);
+        }
     }
     if (type == 1248) {
         tr_player_crit_add(sim, p, 1, 10.0f); /* allCrit */
@@ -2089,10 +2110,13 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 1131)
         p->grav_control2 = 1;
-    if (type == 1132)
+    if (type == 1132) {
         sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
+    }
     if (type == 1578) {
         sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* honeyCombItem */
+        tr_player_set_item_ref(sim, p, "honeyCombItem", item);
         p->panic = 1;
     }
     if (type == 3224)
@@ -2137,8 +2161,12 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
     }
     if (type == 862) {
         sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        tr_player_set_item_ref(sim, p, "starCloakItem", item);
         p->long_invince = 1;
-        { /* skipped starCloakItem_starVeilOverrideItem = currentItem */ }
+        {
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][0] = type;
+            tr_player_set_item_ref(sim, p, "starCloakItem_starVeilOverrideItem", item);
+        }
     }
     if (type == 860)
         p->p_stone = 1;
@@ -2503,8 +2531,10 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->kb_glove = 1;
         p->melee_scale_glove = 1;
     }
-    if (type == 532)
+    if (type == 532) {
         sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* starCloakItem */
+        tr_player_set_item_ref(sim, p, "starCloakItem", item);
+    }
     if (type == 554)
         p->long_invince = 1;
     if (type == 555) {
@@ -2516,6 +2546,7 @@ static int apply_equip_functional(tr_tick_sim_t *sim, tr_tick_player_t *p,
             p->wings = wing;
         p->wings_logic = wing;
         sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = type; /* equippedWings Player.cs:12864 */
+        tr_player_set_item_ref(sim, p, "equippedWings", item);
     }
 
     /* ItemLoader.UpdateAccessory: no ModItem. */
@@ -2924,7 +2955,13 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
                 return rc;
         }
     }
-    /* SceneMetrics.HasClock is a skipped auto-property and restores at 0. */
+    /* Player.cs 10611: a clock in the last VisualScanArea (world lane). */
+    {
+        tr_scene_env_t env;
+        if (p->who_am_i == sim->world.my_player && tr_scene_env_get(sim, &env)
+            && env.has_clock && p->acc_watch < 3)
+            p->acc_watch++;
+    }
     {
         int32_t create_tile = 0;
 

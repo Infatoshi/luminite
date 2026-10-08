@@ -17,7 +17,7 @@
 #include <math.h>
 #include <string.h>
 
-static const int32_t k_style5_types[] = { 9, 12 };
+static const int32_t k_style5_types[] = { 9, 12, 724, 725, 726 };
 
 int tr_projectile_style5_supported_type(int32_t type)
 {
@@ -116,8 +116,11 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
-    /* Projectile.cs 17712-17731. Types 503/723-726/92 fail closed above. */
-    if (proj->type == 9) {
+    /* Projectile.cs 17712-17731. Types 503/723/92 fail closed above. */
+    if (proj->type >= 724 && proj->type <= 726) {
+        if (proj->position.y + (float)(proj->height / 2) > proj->ai[1])
+            proj->tile_collide = 1;
+    } else if (proj->type == 9) {
         /* tileCollide = Bottom.Y >= ai[1]. Entity.cs 129-131. */
         proj->tile_collide = (proj->position.y + (float)proj->height)
             >= proj->ai[1];
@@ -140,12 +143,12 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         proj->sound_delay = 20 + tr_rng_next_max(&sim->main_rand, 40, 17734u);
     }
 
-    if (proj->type == 9) {
+    if (proj->type == 9 || (proj->type >= 724 && proj->type <= 726)) {
         int32_t num83;
 
         /* Projectile.cs 17738-17747. */
         proj->alpha -= 15;
-        num83 = 150;
+        num83 = proj->type == 9 ? 150 : 100; /* 17752 for the cloak stars */
         if (proj->position.y + (float)(proj->height / 2) >= proj->ai[1])
             num83 = 0;
         if (proj->alpha < num83)
@@ -202,6 +205,31 @@ int tr_projectile_ai_style_005(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                  proj->velocity.y * 0.5f, 150, 0, 0, 0, 0, 1.2f, &dslot);
             if (rc != TR_TICK_OK)
                 return rc;
+        }
+    } else if (proj->type >= 724 && proj->type <= 726) {
+        /* Projectile.cs 17812-17824 (type 724 only takes the 726/725 test
+         * by its own listing: 726 || 725 || 726). */
+        if (proj->type == 726 || proj->type == 725) {
+            if (star_screen_intersects(sim, proj)
+                && tr_rng_next_max(&sim->main_rand, 24, 17816u) == 0) {
+                static const int32_t k_g[2] = { 16, 17 };
+                int32_t gt = k_g[tr_rng_next_max(&sim->main_rand, 2, 17817u)];
+                rc = tr_npc_gore_new(sim, proj->position.x, proj->position.y,
+                                     proj->velocity.x * 0.2f, proj->velocity.y * 0.2f, gt,
+                                     1.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            if (tr_rng_next_max(&sim->main_rand, 3, 17819u) == 0) {
+                int32_t dslot = 6000;
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 86, 0.0f, 0.0f, 127, 0, 0, 0, 0, 1.0f,
+                                     &dslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                (void)tr_npc_dust_scale_velocity(sim, dslot, 0.5f, 0.5f);
+                (void)tr_npc_dust_set_bool(sim, dslot, "noGravity", 1);
+            }
         }
     } else if (proj->type == 9) {
         /* Projectile.cs 17842-17858. */

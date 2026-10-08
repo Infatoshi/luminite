@@ -2365,6 +2365,21 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+int tr_npc_strike_no_interaction_kill(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* StrikeNPCNoInteraction(9999, 0f, 0) (NPC.cs 65569): damage 9999
+     * becomes an InstantKill HitInfo (CalculateStrikeFromLegacyValues
+     * NPC.cs 65586-65593), with no player interaction (critters lane). */
+    tr_npc_hit_info_t hit;
+    int32_t dealt = 0;
+
+    if (!sim || !npc)
+        return TR_TICK_ERR_ARG;
+    memset(&hit, 0, sizeof(hit));
+    hit.instant_kill = 1;
+    return tr_npc_strike_npc_hit(sim, npc->who_am_i, &hit, 0, 1, &dealt);
+}
+
 int tr_npc_strike_npc(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t damage,
                       int hit_direction, int crit, float knockback,
                       int no_player_interaction)

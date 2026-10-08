@@ -1152,6 +1152,10 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
      * CustomPlace is false (TileObjectData.cs 4900). */
     if (!m_flag(sim->world.tile_frame_important, tile_to_create))
         return TR_TICK_OK;
+    /* Minecart track (314) is frame-important but registers no
+     * TileObjectData (TileObjectData.cs has no addTile(314)). */
+    if (tile_to_create == 314)
+        return TR_TICK_OK;
     if (!tr_tile_object_supported(tile_to_create))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED TileObject preview type %d Player.cs:36212",
