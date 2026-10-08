@@ -407,7 +407,7 @@ static int pillar_idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
             old_vy = dust_get_vy(slot);
             inner = old_vy - (float)n + npc->velocity.y - 4.0f;
-            dust_set_vec2(slot, "velocity", 0.0f, (0.0f - fabsf(inner)) * 1.0f);
+            dust_set_vec2(slot, "velocity", 0.0f, tr_zero_minus_abs_f(inner) * 1.0f);
             dust_set_bool(slot, "noGravity", 1u);
             dust_set_f32(slot, "fadeIn", 1.0f);
             if (black)

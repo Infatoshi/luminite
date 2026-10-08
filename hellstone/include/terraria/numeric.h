@@ -23,6 +23,14 @@
 #endif
 
 /* Inline: the tick calls these on every float-to-int site. */
+/* C# 0f - Math.Abs(v): +0 for a zero v. GCC folds a literal 0.0f - fabsf(v)
+ * to -fabsf(v), which gives -0 (critters lane). */
+static inline float tr_zero_minus_abs_f(float v)
+{
+    float a = fabsf(v);
+    return a == 0.0f ? 0.0f : -a;
+}
+
 static inline int32_t tr_f32_to_i32(float x)
 {
     /* Host cast only inside [-2^31, 2^31). NaN fails both comparisons. */

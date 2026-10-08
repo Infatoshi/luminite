@@ -249,7 +249,7 @@ static int arc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 if (rc == TR_TICK_OK)
                     rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
                 if (rc == TR_TICK_OK)
-                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, 0.0f - fabsf(vy));
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, tr_zero_minus_abs_f(vy));
                 if (rc != TR_TICK_OK)
                     return rc;
             }

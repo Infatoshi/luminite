@@ -482,7 +482,7 @@ int tr_npc_ai_style_064(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return rc;
 
     if (npc->collide_x) {
-        num1008 = (!(npc->velocity.x < 0.0f)) ? (0.0f - fabsf(num1008)) : fabsf(num1008);
+        num1008 = (!(npc->velocity.x < 0.0f)) ? tr_zero_minus_abs_f(num1008) : fabsf(num1008);
         npc->velocity.x *= -0.2f;
     }
 
