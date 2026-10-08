@@ -267,6 +267,34 @@ static int ck_set_f32(tr_ck_value_t *obj, const char *name, float v);
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name);
 static tr_ck_field_t *ck_find_field(tr_ck_section_t *sec, const char *name);
 
+/* Projectile.oldPos[j] with the unbound tail (j >= 10) read from the
+ * checkpoint tree. Returns -1 past oldPos.Length (critters lane). */
+int tr_projectile_old_pos_at(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, int32_t j,
+                             tr_tick_vec2_t *out)
+{
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj, *arr;
+    int32_t slot = (int32_t)(proj - sim->projectiles);
+    if (j >= 0 && j < 10) {
+        *out = proj->old_pos[j];
+        return 0;
+    }
+    if (!sim->ck || slot < 0 || j < 0)
+        return -1;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.projectile");
+    if (!f || (f->value.kind != TR_CK_KIND_ARRAY && f->value.kind != TR_CK_KIND_LIST)
+        || slot >= f->value.n)
+        return -1;
+    obj = &f->value.u.seq.items[slot];
+    arr = ck_obj_field(obj, "oldPos");
+    if (!arr || arr->kind != TR_CK_KIND_ARRAY || j >= arr->n
+        || arr->u.seq.items[j].kind != TR_CK_KIND_VEC2)
+        return -1;
+    out->x = arr->u.seq.items[j].u.vec2.x;
+    out->y = arr->u.seq.items[j].u.vec2.y;
+    return 0;
+}
+
 static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* Projectile.VanillaAI. Projectile.cs 16716. */
@@ -4672,9 +4700,61 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 }
 
+/* The vanillaCanDamage = false list. Projectile.cs 10188 (critters lane:
+ * the whole condition; the early returns below predate it). Returns 1 when
+ * Damage returns at once, -1 on a fail-closed clause. */
+static int vanilla_cannot_damage(const tr_tick_projectile_t *proj)
+{
+    int32_t t = proj->type, a = proj->ai_style;
+    float ai0 = proj->ai[0], ai1 = proj->ai[1], l0 = proj->local_ai[0], l1 = proj->local_ai[1];
+    if (t == 18 || t == 72 || t == 86 || t == 87 || a == 31 || a == 32 || t == 226 || t == 378
+        || t == 613 || t == 650 || t == 882 || t == 888 || t == 895 || t == 896
+        || (t == 434 && l0 != 0.0f) || t == 439 || t == 444)
+        return 1;
+    if (t == 451 && ai0 != 0.0f) {
+        if (proj->penetrate == 0)
+            return -1;
+        if ((int32_t)(ai0 - 1.0f) / proj->penetrate == 0 || ai1 < 5.0f)
+            return 1;
+    }
+    if (t == 500 || t == 653 || t == 1018 || t == 460 || t == 633 || t == 600 || t == 601
+        || t == 602 || t == 535 || (t == 631 && l1 == 0.0f) || (t == 537 && l0 <= 30.0f)
+        || t == 651 || (t == 188 && l0 < 5.0f) || (a == 137 && ai0 != 0.0f) || a == 138
+        || (t == 261 && (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                             + proj->velocity.y * proj->velocity.y)) < 1.5f)
+        || (t == 818 && ai0 < 1.0f) || t == 831 || t == 970
+        || ((t == 833 || t == 834 || t == 835) && ai0 == 4.0f) || (t == 281 && ai0 == -3.0f)
+        || ((t == 598 || t == 636 || t == 614 || t == 971 || t == 975) && ai0 == 1.0f)
+        || (t == 923 && l0 <= 60.0f) || (t == 919 && l0 <= 60.0f)
+        || (a == 15 && ai0 == 0.0f && l1 <= 12.0f) || t == 861
+        || (t >= 511 && t <= 513 && ai1 >= 1.0f) || t == 1007
+        || (a == 93 && ai0 != 0.0f && ai0 != 2.0f) || (a == 10 && l1 == -1.0f)
+        || (t == 85 && l0 >= 54.0f))
+        return 1;
+    if (proj_type_ok(t) && tr_proj_sets_main_proj_pet(t) && t != 266 && t != 407 && t != 317
+        && (t != 388 || ai0 != 2.0f) && (t < 390 || t > 392) && (t < 393 || t > 395)
+        && (t != 533 || !(ai0 >= 6.0f) || !(ai0 <= 8.0f)) && (t < 625 || t > 628)
+        && (t != 755 || ai0 == 0.0f) && (t != 946 || ai0 == 0.0f) && t != 758 && t != 951
+        && t != 963 && t != 833 && t != 834 && t != 835 && t != 864
+        && (t != 623 || ai0 != 2.0f)) {
+        if (t == 759)
+            return -1;
+        return 1;
+    }
+    return 0;
+}
+
 static int projectile_damage(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     int rc;
+    int cd = vanilla_cannot_damage(proj);
+
+    if (cd < 0)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Damage vanillaCanDamage type=%d Projectile.cs 10188",
+                                (int)proj->type);
+    if (cd > 0)
+        return TR_TICK_OK;
 
     /* Projectile.Damage. Projectile.cs 10185-11720. Types 1 and 14 are not
      * in the vanillaCanDamage=false list. Type 188 is while localAI[0] < 5.
