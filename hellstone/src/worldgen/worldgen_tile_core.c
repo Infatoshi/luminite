@@ -9167,6 +9167,98 @@ static int check_cannon(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t ty
     return TR_WG_OK;
 }
 
+/* WorldGen.Check2x2Style WorldGen.cs 37220-37508 for the TileFrame
+ * types 96 (cooking pot) and 254 (pumpkin). */
+static int check_2x2_style(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = j, num2, num3, num4 = 0, num5, k, l, frame_x;
+    int flag = 0;
+    int rc;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    id = tr_tile_id(w, i, j);
+    for (num2 = w->state[id].frame_y / 18; num2 > 1; num2 -= 2)
+        ;
+    num -= num2;
+    num3 = w->state[id].frame_x / 18;
+    while (num3 > 1) {
+        num3 -= 2;
+        num4++;
+    }
+    num3 = i - num3;
+    num5 = num4 * 36;
+    for (k = num3; k < num3 + 2; k++) {
+        int allow;
+        for (l = num; l < num + 2; l++) {
+            if (!in_array(w, k, l))
+                return TR_WG_CS_EXCEPTION;
+            id = tr_tile_id(w, k, l);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || w->state[id].frame_x != (k - num3) * 18 + num5)
+                flag = 1;
+        }
+        allow = tr_worldgen_solid_tile_allow_bottom_slope(sim, k, num + 2);
+        if (allow < 0)
+            return allow;
+        if (!allow) {
+            flag = 1;
+        } else if (type == 254) {
+            size_t bid = tr_tile_id(w, k, num + 2);
+            if (active_at(w, bid)) {
+                int32_t t2 = (int32_t)w->tile_type[bid];
+                if (t2 != 2 && t2 != 109 && t2 != 477 && t2 != 492)
+                    flag = 1;
+            }
+        }
+    }
+    if (!flag)
+        return TR_WG_OK;
+    frame_x = w->state[tr_tile_id(w, i, j)].frame_x;
+    sim->destroy_object = true;
+    for (k = num3; k < num3 + 2; k++)
+        for (l = num; l < num + 2; l++) {
+            rc = kill_type_cell(sim, k, l, type);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    if (!sim->gen) {
+        rc = TR_WG_OK;
+        if (type == 254 && frame_x >= 72) {
+            if (frame_x < 108) {
+                if (tr_rng_next_max(&sim->gen_rand, 2, 37288u) == 0)
+                    rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1725,
+                                                    tr_rng_next_range(&sim->gen_rand, 1, 3, 37289u));
+            } else if (frame_x < 144) {
+                rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1725,
+                                                tr_rng_next_range(&sim->gen_rand, 2, 6, 37293u));
+            } else {
+                rc = tr_worldgen_new_item_stack(sim, i * 16, j * 16, 32, 32, 1725,
+                                                tr_rng_next_range(&sim->gen_rand, 5, 11, 37296u));
+                if (rc >= 0 && sim->main_halloween
+                    && tr_rng_next_max(&sim->gen_rand, 200, 37297u) == 0)
+                    rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, 1799);
+            }
+        }
+        if (type == 96 && (num4 == 0 || num4 == 1))
+            rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 32, 32, num4 == 0 ? 345 : 1791);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    sim->destroy_object = false;
+    for (k = num3 - 1; k < num3 + 3; k++)
+        for (l = num - 1; l < num + 3; l++) {
+            rc = tr_worldgen_tile_frame(sim, k, l, 0);
+            if (rc < 0)
+                return rc;
+        }
+    return TR_WG_OK;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9532,6 +9624,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_xmas_tree(sim, i, j);
         case 209:
             return check_cannon(sim, i, j, num);
+        case 96:
+        case 254:
+            return check_2x2_style(sim, i, j, num);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
