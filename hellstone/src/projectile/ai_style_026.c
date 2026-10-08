@@ -589,7 +589,7 @@ static tr_ck_value_t *gore_obj(tr_tick_sim_t *sim, int32_t slot)
 
 static int fly_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Projectile.cs AI_026 flying frame / rotation chain (41436 + 370-860). */
+    /* Projectile.cs AI_026 flying frame / rotation chain, Projectile.cs 43241-43914. */
     int32_t t = proj->type;
     int rc;
 
@@ -792,7 +792,7 @@ static int fly_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
 static int fly_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
-    /* Projectile.cs AI_026 flying dust (after the frame chain). */
+    /* Projectile.cs AI_026 flying dust, Projectile.cs 43915-43991. */
     int32_t t = proj->type;
     int32_t ds;
     int rc;
@@ -874,7 +874,7 @@ static int fly_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
 static int fly_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_player_t *pl)
 {
-    /* Projectile.cs AI_026 ai[0] != 0 (41436 + 180-1122). */
+    /* Projectile.cs AI_026 ai[0] != 0 && !flag7 (flying), Projectile.cs 43051-43992. */
     int32_t t = proj->type;
     float num83 = 0.2f;
     int32_t num84 = 200;
@@ -1054,7 +1054,7 @@ static void gravity_pet(tr_tick_projectile_t *proj, float cap)
 static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_player_t *pl,
                        int flag16, int flag7)
 {
-    /* Projectile.cs AI_026 walking frame chains (41436 + 2700-3640). */
+    /* Projectile.cs AI_026 walking frame chains, Projectile.cs 44541-46514. */
     int32_t t = proj->type;
     float pcx = pl->position.x + (float)(pl->width / 2);
     float cx = proj->position.x + (float)(proj->width / 2);
@@ -1233,7 +1233,7 @@ static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_p
         }
         gravity_pet(proj, 10.0f);
     } else if (t == 313) {
-        /* Projectile.cs AI_026 spider pet: climbs walls (two of the three
+        /* Projectile.cs 45669-45771 spider pet: climbs walls (two of the three
          * walls around its center). */
         const tr_world_t *w = &sim->ck->world;
         int32_t i3 = (int32_t)(cx / 16.0f);
@@ -1464,7 +1464,7 @@ static int walk_frames(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, tr_tick_p
 static int walk_mode(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                      tr_tick_player_t *pl, int flag2, int flag3, int flag7)
 {
-    /* Projectile.cs AI_026 walking (41436 + 2558-3117) without the minion
+    /* Projectile.cs AI_026 walking, Projectile.cs 43993-46516, without the minion
      * (191-194, 266, 390-392) arms. */
     int32_t t = proj->type;
     int flag4 = 0;
@@ -1722,7 +1722,7 @@ int tr_projectile_ai_style_026(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
     if (t == 175)
         return ai_175(sim, proj, pl);
-    /* Projectile.cs 41959-42010. */
+    /* Projectile.cs 42957-43050 (ai[1] == 0 or flag: return-to-owner check). */
     if (proj->ai[1] == 0.0f || flag) {
         int32_t num78 = 500;
         float vx7, vy7, num79, num80, num81;
