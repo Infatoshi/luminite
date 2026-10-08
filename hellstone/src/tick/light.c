@@ -185,10 +185,12 @@ static void apply_surface_light(lt_scan_t *s, size_t id, int32_t x, int32_t y, l
                 num3 = num6;
             }
         } else if (g->liquid_alpha[13] > 0.f) {
-            /* Main.rand.NextFloat on the drawing thread (TileLightScanner.cs:2264). */
-            if (!s->unimp)
-                s->unimp = "UNIMPLEMENTED surface light liquidAlpha[13] Main.rand TileLightScanner.cs:2264";
-            return;
+            /* TileLightScanner.cs:2260-2264: Main.rand.NextFloat() while drawing,
+             * the client frame's cosmetic stream (the oracle's draw step runs on
+             * LuminiteClientFrame.Cosmetic; strip 0089 keeps the scan on one
+             * thread, so the draws come in scan order). */
+            num3 = num6 * 0.175f * (1.f + (float)tr_rng_next_double(&s->sim->client.cosmetic, 2264u) * 0.13f)
+                   * g->liquid_alpha[13];
         }
     }
     if ((!active || half || !tr_tile_sets_main_tile_no_sun_light(type))
