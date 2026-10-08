@@ -40,12 +40,18 @@ tables-npc_drops-gen:
 		--header $(NPC_DROPS_HDR) \
 		--source $(NPC_DROPS_SRC)
 
-$(NPC_DROPS_HDR) $(NPC_DROPS_SRC): $(NPC_DROPS_GEN) $(NPC_DROPS_DUMP) $(NPC_DROPS_MANIFEST)
+$(OUT)/stamps/tables-npc_drops.gen: $(NPC_DROPS_GEN) $(NPC_DROPS_DUMP) $(NPC_DROPS_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
 	$(UV_PYTHON) -B $(NPC_DROPS_GEN) \
 		--dump $(NPC_DROPS_DUMP) \
 		--manifest $(NPC_DROPS_MANIFEST) \
 		--header $(NPC_DROPS_HDR) \
 		--source $(NPC_DROPS_SRC)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp; the generator rewrites a file only when its
+# text changes, so an unchanged table does not rebuild its dependents.
+$(NPC_DROPS_HDR) $(NPC_DROPS_SRC): $(OUT)/stamps/tables-npc_drops.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-npc_drops.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(TABLES_NPC_DROPS_DUMP): tests/tables_npc_drops_dump.c $(NPC_DROPS_SRC) $(NPC_DROPS_HDR) $(LIB)
 	@mkdir -p $(OUT)
