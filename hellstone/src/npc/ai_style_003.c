@@ -429,6 +429,91 @@ static int cultist_archer(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
     return TR_TICK_OK;
 }
 
+static int selenian(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
+{
+    /* Selenian 419: the rolling dash. NPC.cs 43152-43209 (critters lane). */
+    const int32_t num40 = 6, num41 = 10;
+    const float num42 = 16.0f;
+    npc->reflects_projectiles = 0;
+    npc->taken_damage_multiplier = 1.0f;
+    if (npc->ai[2] > 0.0f)
+        npc->ai[2] -= 1.0f;
+    if (npc->ai[2] == 0.0f) {
+        tr_tick_player_t *pl = player_at(sim, npc->target);
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        float pcx, pcy;
+        tr_collision_query_t cq;
+        if (!pl)
+            return fail_line(sim, 43161);
+        pcx = pl->position.x + (float)(pl->width / 2);
+        pcy = pl->position.y + (float)(pl->height / 2);
+        medusa_cq(sim, &cq);
+        if (((pcx < cx && npc->direction < 0) || (pcx > cx && npc->direction > 0))
+            && tr_collision_can_hit(&cq, cx, cy, 1, 1, pcx, pcy, 1, 1)) {
+            npc->ai[2] = -1.0f;
+            npc->net_update = 1;
+            return tr_npc_target_closest(sim, npc, 1);
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->ai[2] < 0.0f && npc->ai[2] > (float)(-num40)) {
+        npc->ai[2] -= 1.0f;
+        npc->velocity.x *= 0.9f;
+        *ai_done = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->ai[2] == (float)(-num40)) {
+        tr_tick_player_t *pl;
+        float tx, ty, dx, dy, inv;
+        int rc;
+        npc->ai[2] -= 1.0f;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        pl = player_at(sim, npc->target);
+        if (!pl)
+            return fail_line(sim, 43180);
+        /* DirectionTo(Player.Top + (0, -30)). */
+        tx = pl->position.x + (float)(pl->width / 2) + 0.0f;
+        ty = pl->position.y + -30.0f;
+        dx = tx - (npc->position.x + (float)(npc->width / 2));
+        dy = ty - (npc->position.y + (float)(npc->height / 2));
+        inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+        dx *= inv;
+        dy *= inv;
+        if (dx != dx || dy != dy) {
+            float sx = (float)npc->sprite_direction, sy = -1.0f;
+            inv = 1.0f / (float)sqrt((double)(sx * sx + sy * sy));
+            dx = sx * inv;
+            dy = sy * inv;
+        }
+        npc->velocity.x = dx * num42;
+        npc->velocity.y = dy * num42;
+        npc->net_update = 1;
+        *ai_done = 1;
+        return TR_TICK_OK;
+    }
+    if (npc->ai[2] < (float)(-num40)) {
+        npc->ai[2] -= 1.0f;
+        if (npc->velocity.y == 0.0f) {
+            npc->ai[2] = 60.0f;
+        } else if (npc->ai[2] < (float)(-num40 - num41)) {
+            npc->velocity.y += 0.15f;
+            if (npc->velocity.y > 24.0f)
+                npc->velocity.y = 24.0f;
+        }
+        npc->reflects_projectiles = 1;
+        npc->taken_damage_multiplier = 3.0f;
+        if (npc->just_hit) {
+            npc->ai[2] = 60.0f;
+            npc->net_update = 1;
+        }
+        *ai_done = 1;
+    }
+    return TR_TICK_OK;
+}
+
 static int granite_golem(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
 {
     /* Granite Golem curl-up. NPC.cs 42752-42784. */
@@ -1297,7 +1382,12 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
     if (t == 631) return fail_line(sim, 42786);
     if (t == 480) return medusa(sim, npc, ai_done);
     if (t == 471) return goblin_summoner(sim, npc, ai_done);
-    if (t == 419) return fail_line(sim, 43152);
+    if (t == 419) {
+        int grc = selenian(sim, npc, ai_done);
+
+        if (grc != TR_TICK_OK || *ai_done)
+            return grc;
+    }
     if (t == 415) return fail_line(sim, 43210);
     if (t == 428) return fail_line(sim, 43268);
     if (t == 427) return fail_line(sim, 43297);
