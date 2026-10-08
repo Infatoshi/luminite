@@ -80,7 +80,8 @@ PY
 	printf '%-12s %-26s %8s %6s  %s\n' "$res" "$r" "$nt" "$(( SECONDS - t0 ))" "$det" > "$OUT/rows/$r"
 	# An unfinished client run may be transient (memory, timeout): not cached.
 	[ "$res" = incomplete ] || cp "$OUT/rows/$r" "$cache"
-	rm -rf "$CM/runs/$n"
+	# Keep a differing client run for diagnosis (out/client-mod/runs/cs-FIXTURE).
+	[ "$res" = clean ] && rm -rf "$CM/runs/$n"
 }
 
 T0=$SECONDS
