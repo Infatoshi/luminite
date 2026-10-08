@@ -405,6 +405,8 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
     if (p->who_am_i == sim->world.my_player) {
         if (sim->world.map_time < 5)
             sim->world.map_time = 5;
+        /* Player.cs:31053. */
+        sim->client.instant_bg_counter = 10;
         find_spawn(sim, p);
         if (p->spawn_x >= 0 && p->spawn_y >= 0) {
             rc = check_spawn(sim, p->spawn_x, p->spawn_y);
@@ -502,6 +504,7 @@ static int spawn_recall(tr_tick_sim_t *sim, int32_t slot)
         } else {
             sim->world.black_fade_in = 255;
             tr_light_clear(sim);
+            sim->client.instant_bg_counter = 10;
             sim->world.screen_last_position = sim->world.screen_position;
             sim->world.render_now = 1;
             sim->world.screen_position.x = p->position.x
