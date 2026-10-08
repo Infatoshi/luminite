@@ -1,12 +1,15 @@
 /* Exact port of NPC.AI_084_LunaticCultist.
  * Oracle: NPC.cs 28520 call / 48587-49453 body. Census types 439, 440.
- * Fixtures reach type 439 spawn-in, hover, other-side, and first attack
- * (num13 == 0 dash). Unknown types and unreached phases fail closed.
+ * Classic mode (critters lane): spawn-in, the attack cycle (dash, ice mist,
+ * fireballs, lightning orb, ancient lights), the ritual with its clones,
+ * clone deaths and despawn. expertMode (ancient doom, ai[0] 8) fails closed.
  * SoundEngine.PlaySound is presentation under dedServ; Next still runs. */
 
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 
@@ -222,99 +225,263 @@ static int style84_first_attack_dash(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int fail84(tr_tick_sim_t *sim, int32_t line, const char *what)
+{
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented AI_084 %s NPC.cs %d", what, (int)line);
+}
+
+static void vec2_normalize(float x, float y, float *ox, float *oy)
+{
+    /* FNA Vector2.Normalize: multiply by 1 / length. */
+    float val = 1.0f / (float)sqrt((double)(x * x + y * y));
+    *ox = x * val;
+    *oy = y * val;
+}
+
+static int has_nans(float x, float y)
+{
+    return x != x || y != y;
+}
+
+/* Utils.RotatedByRandom: RotatedBy(NextDouble * max - NextDouble * max).
+ * Utils.cs 988. */
+static void rotated_by_random(tr_tick_sim_t *sim, float x, float y, double max, uint32_t site,
+                              float *ox, float *oy)
+{
+    double a = tr_rng_next_double(&sim->main_rand, site) * max;
+    double b = tr_rng_next_double(&sim->main_rand, site) * max;
+    vec2_rotated_by(x, y, a - b, ox, oy);
+}
+
+/* Kill a clone or the boss in place: life = 0; HitEffect(); active = false. */
+static int kill_in_place(tr_tick_sim_t *sim, tr_tick_npc_t *n)
+{
+    int rc;
+    n->life = 0;
+    rc = tr_npc_combat_hit_effect(sim, n);
+    if (rc != TR_TICK_OK)
+        return rc;
+    n->active = 0;
+    return TR_TICK_OK;
+}
+
+static int new_proj84(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, float vx,
+                      float vy, int32_t type, int32_t dmg, float ai0, float ai1, int32_t *out)
+{
+    int32_t slot = -1;
+    int rc = tr_projectile_new(sim, x, y, vx, vy, type, dmg, 0.0f, sim->world.my_player, ai0,
+                               ai1, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (out)
+        *out = slot;
+    return tr_npc_projectile_from_npc(sim, npc, slot);
+}
+
+/* Each live clone (type 440 with ai[3] == whoAmI) faces the player and
+ * fires `count` shadow fireballs (468). NPC.cs 48986-49004 and siblings. */
+static int clones_fire(tr_tick_sim_t *sim, tr_tick_npc_t *npc, const tr_tick_player_t *pl,
+                       int count, double spread, uint32_t site)
+{
+    int32_t k;
+    float pcx = entity_center_x(pl->position.x, pl->width);
+    float pcy = entity_center_y(pl->position.y, pl->height);
+    for (k = 0; k < 200 && k < sim->npc_count; k++) {
+        tr_tick_npc_t *c = &sim->npcs[k];
+        float cx, cy, vx, vy, sx, sy;
+        int32_t s, m;
+        if (!c->active || c->type != 440 || c->ai[3] != (float)npc->who_am_i)
+            continue;
+        cx = entity_center_x(c->position.x, c->width);
+        cy = entity_center_y(c->position.y, c->height);
+        s = math_sign_f(pcx - cx);
+        if (s != 0) {
+            c->direction = s;
+            c->sprite_direction = s;
+        }
+        vec2_normalize(pcx - cx + pl->velocity.x * 20.0f, pcy - cy + pl->velocity.y * 20.0f,
+                       &vx, &vy);
+        if (has_nans(vx, vy)) {
+            vx = (float)npc->direction;
+            vy = 0.0f;
+        }
+        for (m = 0; m < count; m++) {
+            float mag = 6.0f + (float)tr_rng_next_double(&sim->main_rand, site) * 4.0f;
+            int rc;
+            rotated_by_random(sim, vx * mag, vy * mag, spread, site, &sx, &sy);
+            rc = new_proj84(sim, npc, cx + (float)(npc->direction * 30), cy + 12.0f, sx, sy, 468,
+                            18, 0.0f, 0.0f, NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* The boss's aim at the player's lead, or (direction, 0). */
+static void boss_aim(const tr_tick_npc_t *npc, const tr_tick_player_t *pl, float cx, float cy,
+                     float *vx, float *vy)
+{
+    vec2_normalize(entity_center_x(pl->position.x, pl->width) - cx + pl->velocity.x * 20.0f,
+                   entity_center_y(pl->position.y, pl->height) - cy + pl->velocity.y * 20.0f,
+                   vx, vy);
+    if (has_nans(*vx, *vy)) {
+        *vx = (float)npc->direction;
+        *vy = 0.0f;
+    }
+}
+
+/* localAI[2] and facing from a vector toward the ritual. NPC.cs 49214-49226. */
+static void face_ritual(tr_tick_npc_t *npc, float dx, float dy)
+{
+    float nx, ny;
+    int32_t s;
+    if (dx == 0.0f && dy == 0.0f) {
+        dx = -0.0f;
+        dy = -1.0f;
+    }
+    vec2_normalize(dx, dy, &nx, &ny);
+    if (fabsf(ny) < 0.77f)
+        npc->local_ai[2] = 11.0f;
+    else if (ny < 0.0f)
+        npc->local_ai[2] = 12.0f;
+    else
+        npc->local_ai[2] = 10.0f;
+    s = math_sign_f(nx);
+    if (s != 0) {
+        npc->direction = s;
+        npc->sprite_direction = s;
+    }
+}
+
+static int ritual_center(tr_tick_sim_t *sim, int32_t pi, float *x, float *y)
+{
+    tr_tick_projectile_t *p;
+    if (pi < 0 || pi >= TR_TICK_SIM_PROJECTILE_CAP)
+        return fail84(sim, 49209, "ritual projectile index");
+    p = &sim->projectiles[pi];
+    *x = p->position.x + (float)(p->width / 2);
+    *y = p->position.y + (float)(p->height / 2);
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    int32_t type;
-    int rc;
-    int expert;
-    int flag;
-    int flag2;
-    int flag3;
-    int flag4;
-    float npc_cx;
-    float npc_cy;
+    const int32_t num = 120, num2 = 18, num3 = 3, num4 = 80, num5 = 20, num6 = 2;
+    int32_t dmg1, dmg2, dmg3;
+    int flag, flag2, flag3 = 0, flag4 = 0, rc;
+    float cx, cy, num11;
     tr_tick_player_t *pl;
-    float num11;
 
     if (!sim || !npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_084 has no sim");
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_084 has no checkpoint");
-    type = npc->type;
-    if (!tr_npc_style84_supported_type(type))
+    if (!tr_npc_style84_supported_type(npc->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=84 NPC.cs 48587",
-                                (int)type);
-
-    /* NPC.cs 48589-48590. PlaySound is presentation; Next still runs. */
-    if (npc->ai[0] != -1.0f) {
-        if (tr_rng_next_max(&sim->main_rand, 1000, 48589u) == 0)
-            (void)tr_rng_next_range(&sim->main_rand, 88, 92, 48590u);
-    }
-
-    expert = expert_mode(sim);
-    flag = (npc->life <= npc->life_max / 2) ? 1 : 0;
-    /* GetAttackDamage_ForProjectiles is pure. NPC.cs 48595, 48604, 48616. */
-    (void)attack_damage_for_projectiles(sim, 35.0f, 25.0f);
-    (void)attack_damage_for_projectiles(sim, 30.0f, 20.0f);
-    (void)attack_damage_for_projectiles(sim, 45.0f, 30.0f);
-    (void)expert;
-    flag2 = (type == 439) ? 1 : 0;
-    flag3 = 0;
-    flag4 = 0;
+                                (int)npc->type);
+    if (sim->world.net_mode == 1)
+        return fail84(sim, 48587, "client");
+    /* NPC.cs 48589-48590: the sound's Next(88, 92) argument still draws. */
+    if (npc->ai[0] != -1.0f && tr_rng_next_max(&sim->main_rand, 1000, 48589u) == 0)
+        (void)tr_rng_next_range(&sim->main_rand, 88, 92, 48590u);
+    if (expert_mode(sim))
+        return fail84(sim, 48592, "expertMode");
+    flag = npc->life <= npc->life_max / 2;
+    dmg1 = attack_damage_for_projectiles(sim, 35.0f, 25.0f);
+    dmg2 = attack_damage_for_projectiles(sim, 30.0f, 20.0f);
+    dmg3 = attack_damage_for_projectiles(sim, 45.0f, 30.0f);
+    flag2 = npc->type == 439;
     if (flag)
-        npc->defense = tr_f32_to_i32((float)npc->def_defense * 0.65f);
+        npc->defense = (int32_t)((float)npc->def_defense * 0.65f);
 
     if (!flag2) {
-        int32_t parent_i = tr_f32_to_i32(npc->ai[3]);
-        tr_tick_npc_t *parent = npc_at(sim, parent_i);
-        if (npc->ai[3] < 0.0f || !parent || !parent->active || parent->type != 439)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED AI_084 clone HitEffect NPC.cs 48641");
-        npc->ai[0] = parent->ai[0];
-        npc->ai[1] = parent->ai[1];
+        /* Clone. NPC.cs 48636-48663. */
+        int32_t pi = (int32_t)npc->ai[3];
+        tr_tick_npc_t *par = npc->ai[3] < 0.0f ? NULL : npc_at(sim, pi);
+        if (!par || !par->active || par->type != 439)
+            return kill_in_place(sim, npc);
+        npc->ai[0] = par->ai[0];
+        npc->ai[1] = par->ai[1];
         if (npc->ai[0] == 5.0f) {
-            if (npc->just_hit)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED AI_084 clone ritual hit NPC.cs 48649");
+            if (npc->just_hit) {
+                rc = kill_in_place(sim, npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                par->ai[0] = 6.0f;
+                par->ai[1] = 0.0f;
+                par->net_update = 1;
+            }
         } else {
             flag3 = 1;
             flag4 = 1;
         }
     } else if (npc->ai[0] == 5.0f && npc->ai[1] >= 120.0f && npc->ai[1] < 420.0f
                && npc->just_hit) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ritual interrupt NPC.cs 48667");
+        /* Hit the real cultist during the ritual. NPC.cs 48664-48699. */
+        int32_t k, num9 = 10;
+        npc->ai[0] = 0.0f;
+        npc->ai[1] = 0.0f;
+        npc->ai[3] += 1.0f;
+        npc->velocity.x = 0.0f;
+        npc->velocity.y = 0.0f;
+        npc->net_update = 1;
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *c = &sim->npcs[k];
+            if (!c->active || c->type != 440 || c->ai[3] != (float)npc->who_am_i)
+                continue;
+            if (num9 > 0) {
+                num9--;
+                rc = kill_in_place(sim, c);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        {
+            int32_t pi = (int32_t)npc->ai[2];
+            if (pi < 0 || pi >= TR_TICK_SIM_PROJECTILE_CAP)
+                return fail84(sim, 48697, "ritual projectile index");
+            sim->projectiles[pi].ai[1] = -1.0f;
+            sim->projectiles[pi].net_update = 1;
+        }
     }
 
-    npc_cx = entity_center_x(npc->position.x, npc->width);
-    npc_cy = entity_center_y(npc->position.y, npc->height);
+    cx = entity_center_x(npc->position.x, npc->width);
+    cy = entity_center_y(npc->position.y, npc->height);
     pl = player_at(sim, npc->target);
-    rc = retarget_if_needed(sim, npc, npc_cx, npc_cy, &pl);
+    rc = retarget_if_needed(sim, npc, cx, cy, &pl);
     if (rc != TR_TICK_OK)
         return rc;
-    if (!pl || pl->dead || !pl->active
+    if (!pl)
+        return fail84(sim, 48710, "target");
+    if (pl->dead || !pl->active
         || vec2_distance(entity_center_x(pl->position.x, pl->width),
-                         entity_center_y(pl->position.y, pl->height),
-                         npc_cx, npc_cy) > 5600.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 despawn HitEffect NPC.cs 48716");
+                         entity_center_y(pl->position.y, pl->height), cx, cy) > 5600.0f) {
+        /* Despawn with the clones. NPC.cs 48713-48729. */
+        int32_t k;
+        rc = kill_in_place(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *c = &sim->npcs[k];
+            if (c->active && c->type == 440 && c->ai[3] == (float)npc->who_am_i) {
+                rc = kill_in_place(sim, c);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
     }
 
     num11 = npc->ai[3];
     if (npc->local_ai[0] == 0.0f) {
-        /* NPC.cs 48735-48742. PlaySound 29/89 is presentation. */
         npc->local_ai[0] = 1.0f;
         npc->alpha = 255;
         npc->rotation = 0.0f;
-        if (sim->world.net_mode != 1) {
-            npc->ai[0] = -1.0f;
-            npc->net_update = 1;
-        }
+        npc->ai[0] = -1.0f;
+        npc->net_update = 1;
     }
-
     if (npc->ai[0] == -1.0f) {
-        /* NPC.cs 48745-48776. */
+        /* Spawn-in. NPC.cs 48742-48772. */
         npc->alpha -= 5;
         if (npc->alpha < 0)
             npc->alpha = 0;
@@ -326,10 +493,9 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         } else if (npc->ai[1] > 360.0f) {
             npc->velocity.x *= 0.95f;
             npc->velocity.y *= 0.95f;
-            /* PlaySound 29/105 is presentation. NPC.cs 48759. */
             npc->local_ai[2] = 13.0f;
         } else if (npc->ai[1] > 300.0f) {
-            npc->velocity.x = 0.0f;
+            npc->velocity.x = -0.0f;
             npc->velocity.y = -1.0f;
             npc->local_ai[2] = 10.0f;
         } else if (npc->ai[1] > 120.0f) {
@@ -342,119 +508,324 @@ int tr_npc_ai_style_084(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[0] == 0.0f) {
-        int num12;
-
+        /* Choose the next attack. NPC.cs 48774-48961. */
+        int32_t num12;
         if (npc->ai[1] == 0.0f) {
             rc = tr_npc_target_closest(sim, npc, 0);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         npc->local_ai[2] = 10.0f;
-        num12 = math_sign_f(entity_center_x(pl->position.x, pl->width) - npc_cx);
-        if (num12 != 0)
-            npc->direction = npc->sprite_direction = num12;
+        num12 = math_sign_f(entity_center_x(pl->position.x, pl->width) - cx);
+        if (num12 != 0) {
+            npc->direction = num12;
+            npc->sprite_direction = num12;
+        }
         npc->ai[1] += 1.0f;
         if (npc->ai[1] >= 40.0f && flag2) {
-            int num13 = 0;
-            int32_t seq = tr_f32_to_i32(npc->ai[3]);
-
+            int32_t num13 = 0, a3 = (int32_t)npc->ai[3];
             if (flag) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED AI_084 enrage sequence NPC.cs 48790");
+                static const int8_t t1[13] = { 0, 1, 0, 5, 0, 3, 0, 5, 0, 2, 0, 3, 0 };
+                if (a3 >= 0 && a3 <= 12) {
+                    num13 = t1[a3];
+                } else if (a3 == 13) {
+                    num13 = 4;
+                    npc->ai[3] = -1.0f;
+                } else {
+                    npc->ai[3] = -1.0f;
+                }
+            } else {
+                static const int8_t t0[11] = { 0, 1, 0, 2, 0, 3, 0, 1, 0, 2, 0 };
+                if (a3 >= 0 && a3 <= 10) {
+                    num13 = t0[a3];
+                } else if (a3 == 11) {
+                    num13 = 4;
+                    npc->ai[3] = -1.0f;
+                } else {
+                    npc->ai[3] = -1.0f;
+                }
             }
-            switch (seq) {
-            case 0:
-                num13 = 0;
-                break;
-            case 1:
-                num13 = 1;
-                break;
-            case 2:
-                num13 = 0;
-                break;
-            case 3:
-                num13 = 2;
-                break;
-            case 4:
-                num13 = 0;
-                break;
-            case 5:
-                num13 = 3;
-                break;
-            case 6:
-                num13 = 0;
-                break;
-            case 7:
-                num13 = 1;
-                break;
-            case 8:
-                num13 = 0;
-                break;
-            case 9:
-                num13 = 2;
-                break;
-            case 10:
-                num13 = 0;
-                break;
-            case 11:
-                num13 = 4;
-                npc->ai[3] = -1.0f;
-                break;
-            default:
-                npc->ai[3] = -1.0f;
-                break;
+            /* The num13 = 6 roll needs expertMode. NPC.cs 48885. */
+            if (num13 == 0) {
+                rc = style84_first_attack_dash(sim, npc, pl, cx, cy);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            /* Expert extra attack 6. NPC.cs 48892. Short-circuit skips Next. */
-            if (expert && flag) {
-                int max_value = 6;
-                if (npc->life < npc->life_max / 3)
-                    max_value = 4;
-                if (npc->life < npc->life_max / 4)
-                    max_value = 3;
-                if (tr_rng_next_max(&sim->main_rand, max_value, 48892u) == 0
-                    && num13 != 0 && num13 != 4 && num13 != 5)
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED AI_084 CountNPCS 523 NPC.cs 48892");
+            switch (num13) {
+            case 1: npc->ai[0] = 3.0f; npc->ai[1] = 0.0f; break;
+            case 2: npc->ai[0] = 2.0f; npc->ai[1] = 0.0f; break;
+            case 3: npc->ai[0] = 4.0f; npc->ai[1] = 0.0f; break;
+            case 4: npc->ai[0] = 5.0f; npc->ai[1] = 0.0f; break;
+            case 5: npc->ai[0] = 7.0f; npc->ai[1] = 0.0f; break;
+            default: break;
             }
-            if (num13 != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED AI_084 attack num13=%d NPC.cs 48932",
-                                        num13);
-            rc = style84_first_attack_dash(sim, npc, pl, npc_cx, npc_cy);
-            if (rc != TR_TICK_OK)
-                return rc;
             npc->net_update = 1;
         }
-    } else if (npc->ai[0] == -1.0f) {
-        /* Spawn-in handled above. */
     } else if (npc->ai[0] == 1.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=1 dash fly NPC.cs 48964");
+        /* Dash flight. NPC.cs 48963-48977. */
+        flag3 = 1;
+        npc->local_ai[2] = 10.0f;
+        if (fmodf((float)(int32_t)npc->ai[1], 2.0f) != 0.0f && npc->ai[1] != 1.0f) {
+            npc->position.x -= npc->velocity.x;
+            npc->position.y -= npc->velocity.y;
+        }
+        npc->ai[1] -= 1.0f;
+        if (npc->ai[1] <= 0.0f) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[0] == 2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=2 ice mist NPC.cs 48979");
-    } else if (npc->ai[0] == 3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=3 fireballs NPC.cs 49037");
+        /* Ice mist. NPC.cs 48978-49035. */
+        npc->local_ai[2] = 11.0f;
+        if (npc->ai[1] >= 4.0f && flag2 && (int32_t)(npc->ai[1] - 4.0f) % num == 0) {
+            float vx, vy;
+            rc = clones_fire(sim, npc, pl, 1, 0.5235987901687622, 48997u);
+            if (rc != TR_TICK_OK)
+                return rc;
+            boss_aim(npc, pl, cx, cy, &vx, &vy);
+            rc = new_proj84(sim, npc, entity_center_x(npc->position.x, npc->width)
+                                + (float)(npc->direction * 30),
+                            entity_center_y(npc->position.y, npc->height) + 12.0f, vx * 4.0f,
+                            vy * 4.0f, 464, dmg1, 0.0f, 1.0f, NULL);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= (float)(4 + num)) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
+    } else if (npc->ai[0] == 3.0f || npc->ai[0] == 7.0f) {
+        /* Fireballs (3) and ancient lights (7). NPC.cs 49036-49100 and
+         * 49318-49385. */
+        int is7 = npc->ai[0] == 7.0f;
+        int32_t per = is7 ? num5 : num2, reps = is7 ? num6 : num3;
+        npc->local_ai[2] = 11.0f;
+        if (npc->ai[1] >= 4.0f && flag2 && (int32_t)(npc->ai[1] - 4.0f) % per == 0) {
+            int32_t s;
+            float vx, vy, ox, oy;
+            if ((int32_t)(npc->ai[1] - 4.0f) / per == 2) {
+                rc = is7 ? clones_fire(sim, npc, pl, 5, 1.2566370964050293, 49343u)
+                         : clones_fire(sim, npc, pl, 1, 0.5235987901687622, 49065u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            s = math_sign_f(entity_center_x(pl->position.x, pl->width) - cx);
+            if (s != 0) {
+                npc->direction = s;
+                npc->sprite_direction = s;
+            }
+            boss_aim(npc, pl, cx, cy, &vx, &vy);
+            ox = entity_center_x(npc->position.x, npc->width) + (float)(npc->direction * 30);
+            oy = entity_center_y(npc->position.y, npc->height) + 12.0f;
+            if (!is7) {
+                float mag = 6.0f + (float)tr_rng_next_double(&sim->main_rand, 49090u) * 4.0f, sx, sy;
+                rotated_by_random(sim, vx * mag, vy * mag, 0.5235987901687622, 49091u, &sx, &sy);
+                rc = new_proj84(sim, npc, ox, oy, sx, sy, 467, dmg2, 0.0f, 0.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else {
+                const float num46 = 8.0f, num47 = 6.2831855f / 25.0f;
+                int32_t m;
+                for (m = 0; (float)m < 5.0f; m++) {
+                    float sx, sy, aiv;
+                    int32_t slot = -1;
+                    vec2_rotated_by(vx * num46, vy * num46,
+                                    (double)(num47 * (float)m - (6.2831855f / 5.0f - num47) / 2.0f),
+                                    &sx, &sy);
+                    aiv = ((float)tr_rng_next_double(&sim->main_rand, 49372u) - 0.5f) * 0.3f
+                        * 6.2831855f / 60.0f;
+                    rc = tr_npc_new(sim, (int32_t)ox, (int32_t)oy + 7, 522, 0, 0.0f, aiv, sx, sy,
+                                    255, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    if (slot < 0 || slot >= 200)
+                        return fail84(sim, 49373, "NewNPC 522 slot");
+                    sim->npcs[slot].velocity.x = sx;
+                    sim->npcs[slot].velocity.y = sy;
+                    sim->npcs[slot].net_update = 1;
+                }
+            }
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= (float)(4 + per * reps)) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[0] == 4.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=4 lightning NPC.cs 49102");
+        /* Lightning orb. NPC.cs 49101-49147. */
+        npc->local_ai[2] = flag2 ? 12.0f : 11.0f;
+        if (npc->ai[1] == 20.0f && flag2) {
+            rc = clones_fire(sim, npc, pl, 1, 0.5235987901687622, 49125u);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if ((int32_t)(npc->ai[1] - 20.0f) % num4 == 0) {
+                rc = new_proj84(sim, npc, entity_center_x(npc->position.x, npc->width),
+                                entity_center_y(npc->position.y, npc->height) - 100.0f, 0.0f,
+                                0.0f, 465, dmg3, 0.0f, 0.0f, NULL);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= (float)(20 + num4)) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[0] == 5.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=5 ritual NPC.cs 49149");
+        /* Ritual. NPC.cs 49148-49306. */
+        npc->local_ai[2] = 10.0f;
+        if (npc->ai[1] >= 0.0f && npc->ai[1] < 30.0f) {
+            flag3 = 1;
+            flag4 = 1;
+            npc->alpha = (int32_t)((npc->ai[1] - 0.0f) / 30.0f * 255.0f);
+        } else if (npc->ai[1] >= 30.0f && npc->ai[1] < 90.0f) {
+            if (npc->ai[1] == 30.0f && flag2) {
+                const float spx = 180.0f, spy = 0.0f;
+                int32_t list6[200], n6 = 0, k, num28, num29, num31 = 0, num33, rslot = -1;
+                float arr[16];
+                npc->local_ai[1] += 1.0f;
+                for (k = 0; k < 200 && k < sim->npc_count; k++) {
+                    tr_tick_npc_t *c = &sim->npcs[k];
+                    if (c->active && c->type == 440 && c->ai[3] == (float)npc->who_am_i)
+                        list6[n6++] = k;
+                }
+                num28 = 6 - n6;
+                if (num28 > 2)
+                    num28 = 2;
+                num29 = n6 + num28 + 1;
+                if (num29 < 1 || num29 > 16)
+                    return fail84(sim, 49172, "ritual circle size");
+                for (k = 0; k < num29; k++) {
+                    float rx, ry;
+                    vec2_rotated_by(spx, spy,
+                                    (double)((float)k * 6.2831855f / (float)num29 - 1.5707964f),
+                                    &rx, &ry);
+                    arr[k] = vec2_distance(entity_center_x(npc->position.x, npc->width) + rx,
+                                           entity_center_y(npc->position.y, npc->height) + ry,
+                                           entity_center_x(pl->position.x, pl->width),
+                                           entity_center_y(pl->position.y, pl->height));
+                }
+                for (k = 1; k < num29; k++)
+                    if (arr[num31] > arr[k])
+                        num31 = k;
+                num31 = (num31 >= num29 / 2) ? (num31 - num29 / 2) : (num31 + num29 / 2);
+                num33 = num28;
+                for (k = 0; k < num29; k++) {
+                    float rx, ry, c6x, c6y;
+                    if (num31 == k)
+                        continue;
+                    vec2_rotated_by(spx, spy,
+                                    (double)((float)k * 6.2831855f / (float)num29 - 1.5707964f),
+                                    &rx, &ry);
+                    c6x = entity_center_x(npc->position.x, npc->width) + rx;
+                    c6y = entity_center_y(npc->position.y, npc->height) + ry;
+                    if (num33-- > 0) {
+                        int32_t slot = -1;
+                        rc = tr_npc_new(sim, (int32_t)c6x, (int32_t)c6y + npc->height / 2, 440,
+                                        npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                        if (slot >= 0 && slot < 200) {
+                            sim->npcs[slot].ai[3] = (float)npc->who_am_i;
+                            sim->npcs[slot].net_update = 1;
+                            sim->npcs[slot].local_ai[1] = npc->local_ai[1];
+                        }
+                    } else {
+                        int32_t idx = -num33 - 1;
+                        tr_tick_npc_t *c;
+                        if (idx < 0 || idx >= n6)
+                            return fail84(sim, 49199, "ritual clone index");
+                        c = &sim->npcs[list6[idx]];
+                        c->position.x = c6x - (float)(c->width / 2);
+                        c->position.y = c6y - (float)(c->height / 2);
+                    }
+                }
+                rc = new_proj84(sim, npc, entity_center_x(npc->position.x, npc->width),
+                                entity_center_y(npc->position.y, npc->height), 0.0f, 0.0f, 490, 0,
+                                0.0f, (float)npc->who_am_i, &rslot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->ai[2] = (float)rslot;
+                {
+                    float rx, ry;
+                    vec2_rotated_by(spx, spy,
+                                    (double)((float)num31 * 6.2831855f / (float)num29 - 1.5707964f),
+                                    &rx, &ry);
+                    npc->position.x += rx;
+                    npc->position.y += ry;
+                }
+                npc->net_update = 1;
+            }
+            flag3 = 1;
+            flag4 = 1;
+            npc->alpha = 255;
+        } else if (npc->ai[1] >= 90.0f && npc->ai[1] < 120.0f) {
+            flag3 = 1;
+            flag4 = 1;
+            npc->alpha = 255 - (int32_t)((npc->ai[1] - 90.0f) / 30.0f * 255.0f);
+        } else if (npc->ai[1] >= 120.0f && npc->ai[1] < 420.0f) {
+            flag4 = 1;
+            npc->alpha = 0;
+        }
+        if (npc->ai[1] >= 30.0f && npc->ai[1] < 420.0f && !(npc->ai[1] >= 90.0f && npc->ai[1] < 120.0f)) {
+            /* Face the ritual. NPC.cs 49206-49236 and 49244-49274. */
+            float rx = 0.0f, ry = 0.0f;
+            int32_t pi;
+            if (flag2) {
+                pi = (int32_t)npc->ai[2];
+            } else {
+                tr_tick_npc_t *par = npc_at(sim, (int32_t)npc->ai[3]);
+                if (!par)
+                    return fail84(sim, 49224, "ritual parent");
+                pi = (int32_t)par->ai[2];
+            }
+            rc = ritual_center(sim, pi, &rx, &ry);
+            if (rc != TR_TICK_OK)
+                return rc;
+            face_ritual(npc, rx - entity_center_x(npc->position.x, npc->width),
+                        ry - entity_center_y(npc->position.y, npc->height));
+        }
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 420.0f) {
+            flag4 = 1;
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[0] == 6.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=6 NPC.cs 49308");
-    } else if (npc->ai[0] == 7.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=7 ancient light NPC.cs 49319");
+        /* NPC.cs 49308-49317. */
+        npc->local_ai[2] = 13.0f;
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 120.0f) {
+            npc->ai[0] = 0.0f;
+            npc->ai[1] = 0.0f;
+            npc->ai[3] += 1.0f;
+            npc->velocity.x = 0.0f;
+            npc->velocity.y = 0.0f;
+            npc->net_update = 1;
+        }
     } else if (npc->ai[0] == 8.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=8 ancient doom NPC.cs 49387");
-    } else {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED AI_084 ai[0]=%g NPC.cs 48778",
-                                (double)npc->ai[0]);
+        return fail84(sim, 49387, "ai[0]=8 ancient doom (expertMode)");
     }
 
     if (!flag2)
