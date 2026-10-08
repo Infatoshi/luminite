@@ -147,6 +147,7 @@ static int32_t attack_damage_for_projectiles(tr_tick_sim_t *sim, float normal,
 }
 static void v2_normalize(float *x, float *y);
 static float vx_chase_time;
+static int vx_grow(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done);
 static int vx_chase(float cx, float cy, float speed, float rx, float ry, float rvx, float rvy,
                     float *ovx, float *ovy);
 
@@ -1498,8 +1499,12 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
         if (grc != TR_TICK_OK || *ai_done)
             return grc;
     }
-    if (t == 428) return fail_line(sim, 43268);
-    if (t == 427) return fail_line(sim, 43297);
+    if (t == 428 || t == 427) {
+        int grc = vx_grow(sim, npc, ai_done);
+
+        if (grc != TR_TICK_OK || *ai_done)
+            return grc;
+    }
     if (t == 590) return torch_zombie(sim, npc);
     if (t == 591) return fail_line(sim, 43349);
     return TR_TICK_OK;
@@ -2784,6 +2789,79 @@ static int vx_queen(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
             rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f);
         if (rc == TR_TICK_OK)
             rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int vx_grow(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
+{
+    /* Alien Larva 428 and Alien Hornet 427 grow up. NPC.cs 43268-43320
+     * (critters lane). */
+    int32_t t = npc->type, cx = tr_f32_to_i32(npc_center_x(npc));
+    int32_t cy = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2));
+    tr_collision_query_t cq;
+    int solid = 0, rc;
+    int32_t chance;
+    float lim = t == 428 ? 300.0f : 1200.0f;
+
+    npc->local_ai[0] += 1.0f;
+    if (t == 427)
+        npc->local_ai[0] += fabsf(npc->velocity.x) / 2.0f;
+    if (npc->local_ai[0] >= lim && (t == 428 || sim->world.net_mode != 1)) {
+        int32_t x0 = cx / 16 - (t == 428 ? 1 : 2), y0 = cy / 16 - (t == 428 ? 1 : 3);
+        vx_cq(sim, &cq);
+        if (tr_collision_solid_tiles(&cq, x0, x0 + (t == 428 ? 2 : 4), y0,
+                                     y0 + (t == 428 ? 1 : 4), &solid) != 0)
+            return fail_line(sim, t == 428 ? 43272 : 43301);
+        if (!solid && sim->world.net_mode != 1) {
+            rc = tr_npc_transform(sim, npc, t == 428 ? 427 : 426);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->life = npc->life_max;
+            npc->local_ai[0] = 0.0f;
+            *ai_done = 1;
+            return TR_TICK_OK;
+        }
+    }
+    if (t == 428) {
+        float l = npc->local_ai[0];
+        chance = l < 60.0f ? 16 : (l < 120.0f ? 8 : (l < 180.0f ? 4 : (l < 240.0f ? 2 : 1)));
+    } else {
+        float l = npc->local_ai[0];
+        chance = l < 360.0f ? 32 : (l < 720.0f ? 16 : (l < 1080.0f ? 6 : (l < 1440.0f ? 2 : 1)));
+    }
+    if (tr_rng_next_max(&sim->main_rand, chance, t == 428 ? 43283u : 43312u) == 0) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 229,
+                             0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK && t == 428) {
+            /* NPC.cs 43289-43292. */
+            float px, py, vx, vy, len, dx, dy;
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK) {
+                len = (float)sqrt((double)(vx * vx + vy * vy));
+                dx = npc_center_x(npc) - px;
+                dy = npc->position.y + (float)(npc->height / 2) - py;
+                v2_normalize(&dx, &dy);
+                vx = dx * len;
+                vy = dy * len;
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                          px - vx * 5.0f + (float)(npc->direction * 6),
+                                          py - vy * 5.0f + 4.0f);
+        }
         if (rc != TR_TICK_OK)
             return rc;
     }
