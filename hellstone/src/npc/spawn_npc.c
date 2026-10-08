@@ -1704,10 +1704,69 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
             new_npc = slot;
             goto done;
         }
-        if (sim->world.invasion_type == 2)
-            return UNIMP(sim, 62306, "frost legion spawn table");
-        if (sim->world.invasion_type == 3)
-            return UNIMP(sim, 62314, "pirate spawn table");
+        if (sim->world.invasion_type == 2) {
+            /* Frost Legion. NPC.cs 62306-62313. */
+            int32_t ft;
+
+            if (tr_rng_next_max(&sim->main_rand, 7, 62307u) == 0)
+                ft = 145;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 62309u) == 0)
+                ft = 143;
+            else
+                ft = 144;
+            rc = spawn_new(sim, num, num2, ft, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
+        if (sim->world.invasion_type == 3) {
+            /* Pirates. NPC.cs 62314-62329. The Flying Dutchman spawns ten
+             * tiles up when the first half is beaten and the sky is clear. */
+            int32_t pt = -1;
+
+            if (sim->world.invasion_size < sim->world.invasion_size_start / 2
+                && tr_rng_next_max(&sim->main_rand, 20, 62315u) == 0
+                && !any_npcs(sim, 491)) {
+                tr_collision_query_t pcq;
+                int solid = 0;
+
+                tr_collision_query_init(&pcq, &sim->ck->world);
+                pcq.max_tiles_x = sim->world.max_tiles_x;
+                pcq.max_tiles_y = sim->world.max_tiles_y;
+                pcq.tile_solid = sim->world.tile_solid;
+                pcq.tile_solid_len = 699;
+                pcq.tile_solid_top = sim->world.tile_solid_top;
+                pcq.tile_solid_top_len = 699;
+                if (tr_collision_solid_tiles(&pcq, num - 20, num + 20, num2 - 40,
+                                             num2 - 10, &solid) != 0)
+                    return UNIMP(sim, 62315, "pirate ship SolidTiles");
+                if (!solid) {
+                    rc = spawn_new(sim, num, num2 - 10, 491, 0, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    new_npc = slot;
+                    goto done;
+                }
+            }
+            if (tr_rng_next_max(&sim->main_rand, 30, 62317u) == 0 && !any_npcs(sim, 216))
+                pt = 216;
+            else if (tr_rng_next_max(&sim->main_rand, 11, 62319u) == 0)
+                pt = 215;
+            else if (tr_rng_next_max(&sim->main_rand, 9, 62321u) == 0)
+                pt = 252;
+            else if (tr_rng_next_max(&sim->main_rand, 7, 62323u) == 0)
+                pt = 214;
+            else if (tr_rng_next_max(&sim->main_rand, 3, 62325u) == 0)
+                pt = 213;
+            else
+                pt = 212;
+            rc = spawn_new(sim, num, num2, pt, 0, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            new_npc = slot;
+            goto done;
+        }
         if (sim->world.invasion_type == 4)
             return UNIMP(sim, 62330, "martian spawn table");
         goto done;

@@ -379,10 +379,19 @@ static int idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 1.0f);
-            if (rc == TR_TICK_OK)
-                rc = tr_npc_dust_scale_velocity(sim, ds, 1.0f, 0.0f);
-            if (rc == TR_TICK_OK)
-                rc = tr_npc_dust_add_velocity(sim, ds, 0.0f, -2.0f);
+            if (rc == TR_TICK_OK) {
+                /* velocity.Y = -2f, a plain store. */
+                tr_ck_value_t *d = tr_npc_dust_obj(sim, ds);
+                tr_ck_value_t *v = NULL;
+                int32_t k;
+
+                for (k = 0; d && d->kind == TR_CK_KIND_OBJECT && k < d->n; k++)
+                    if (d->u.object.names[k]
+                        && strcmp(d->u.object.names[k], "velocity") == 0)
+                        v = &d->u.object.fields[k];
+                if (v && v->kind == TR_CK_KIND_VEC2)
+                    v->u.vec2.y = -2.0f;
+            }
         }
         return rc;
     }
