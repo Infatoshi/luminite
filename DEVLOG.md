@@ -3962,3 +3962,35 @@ dd2-start (full mode; Ongoing true and tier 1 at tick 21) and dd2-t2
 interaction (it had ignored it); dd2-t2 stops at PurgeDD2EnergyCrystals,
 as dd2-w1 does. scen/mk.sh and pf-mk.sh take ORACLE_BIN.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: ck_poison, a detector for stale checkpoint reads
+
+Typed-backed checkpoint values (anything a bind row stores) are refreshed
+from the typed fields only by tr_tick_sim_store, i.e. on digest ticks or
+with the state log on. tick_tape `ck_poison=MASK` calls
+tr_tick_sim_poison before every tick after the first: those values get
+sentinels (ints 0x5A..., floats NaN, bools 0xA5), and each poisoned slot is
+marked dirty so the next store rewrites it. Correct code is unaffected; a
+reader of the checkpoint copy gets garbage and the replay diverges. It works
+with the state log on, which then names the first wrong field. MASK is a
+TR_CK_POISON_* set (1 = all; 2 player fields, 4 player items, 8 NPCs, 16
+projectiles, 32 items, 1 world). After a store, any sentinel left is
+reported as "ck_poison residue". scripts/ck-poison-sweep.sh replays every
+clean cached run with it and prints the first differing fields per run.
+
+Results on 861bc04 + this change (716 clean runs; multi-day runs left
+out):
+- all categories: 313+ runs diverge, 276 first at player equippedWings
+  (UpdateEquips reads armor and wing state from the checkpoint), the rest
+  at other equipment effects (luck bonus, cordage, dash, autoJump,
+  buffImmune, accRunSpeed, run speed), buffTime, and 13 at NPC oldPos.
+- world, NPCs, projectiles, items only (57): 2 runs, both
+  Player.dropItemCheck reading Main.mouseItem from the checkpoint
+  (item_drop.c load_world_item; Main.mouseItem is typed).
+Fixed (shared): NPC trailing modes 4-7 shifted the trail in the checkpoint
+array and copied its prefix back into the typed oldPos, so with the state
+log off any typed write to oldPos[0-9] between stores was lost. The typed
+fields now own entries 0-9 and the checkpoint only the tail (10 and up).
+Whole cache unchanged (716 clean, 0 FAIL).
+<!-- /ai -->
