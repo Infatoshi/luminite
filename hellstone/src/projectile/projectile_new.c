@@ -34,24 +34,30 @@ static int resize_trail_array(tr_ck_value_t *arr, uint8_t kind, int32_t want, in
         return 0;
     if (want < 0 || want > TR_PROJ_TRAIL_MAX)
         return -1;
-    if (arr->n == want)
-        return 0;
-    if (want < arr->n) {
+    if (want <= arr->n) {
         arr->n = want;
         if (arr->u.seq.lengths)
             arr->u.seq.lengths[0] = want;
+        /* The arrays are then zeroed. Projectile.cs 551-556. */
+        for (i = 0; i < want && arr->u.seq.items; i++) {
+            if (arr->u.seq.items[i].kind == kind)
+                memset(&arr->u.seq.items[i].u, 0, sizeof(arr->u.seq.items[i].u));
+        }
         return 0;
     }
     if (pslot < 0 || pslot >= TR_PROJ_TRAIL_SLOTS)
         return -1;
     dst = s_trail_buf[pslot][which];
     for (i = 0; i < want; i++) {
+        /* Array.Resize then zero (Projectile.cs 545-556). */
         if (i < arr->n && arr->u.seq.items)
             dst[i] = arr->u.seq.items[i];  /* no-op when already in dst */
         else {
             memset(&dst[i], 0, sizeof(dst[i]));
             dst[i].kind = kind;
         }
+        if (dst[i].kind == kind)
+            memset(&dst[i].u, 0, sizeof(dst[i].u));
     }
     arr->u.seq.items = dst;
     arr->n = want;
@@ -180,6 +186,8 @@ int tr_projectile_new_supported_type(int32_t type)
     if (tr_projectile_style144_supported_type(type))
         return 1;
     if (tr_projectile_style62_supported_type(type))
+        return 1;
+    if (tr_projectile_style156_supported_type(type))
         return 1;
     if (type == 31 || type == 83 || type == 96 || type == 109 || type == 110 || type == 180 || type == 227
         || type == 238 || type == 239 || type == 240 || type == 244 || type == 245 || type == 251

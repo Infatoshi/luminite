@@ -2,7 +2,7 @@
  * Oracle: Projectile.cs 28703 dispatch, body 36137-36528.
  * Census types: 755 Terraprisma, 946 Empress Blade.
  *
- * This lane names type 755. Type 946 and any other style-156 id fail closed.
+ * Types 755 and 946; any other style-156 id fails closed.
  * Lighting.AddLight via DelegateMethods.CastLightOpen is skipped under
  * Main.dedServ. Dust and PlaySound are not on this body.
  */
@@ -443,6 +443,44 @@ static tr_tick_vec2_t idle_spot_755(const tr_tick_player_t *pl,
     return pc;
 }
 
+static float angle_lerp(float cur, float target, float amount)
+{
+    /* Utils.AngleLerp. Utils.cs 1144-1159. */
+    float angle;
+    float n;
+    if (target < cur) {
+        n = target + k_pi * 2.0f;
+        if (n - cur > cur - target)
+            angle = cur + (target - cur) * amount;
+        else
+            angle = cur + (n - cur) * amount;
+    } else if (target > cur) {
+        n = target - k_pi * 2.0f;
+        if (target - cur > cur - n)
+            angle = cur + (n - cur) * amount;
+        else
+            angle = cur + (target - cur) * amount;
+    } else {
+        angle = cur;
+    }
+    return wrap_angle(angle);
+}
+
+static float angle_towards(float cur, float target, float max_change)
+{
+    /* Utils.AngleTowards. Utils.cs 1162-1176. */
+    cur = wrap_angle(cur);
+    target = wrap_angle(target);
+    if (cur < target) {
+        if (target - cur > k_pi)
+            cur += k_pi * 2.0f;
+    } else if (cur - target > k_pi) {
+        cur -= k_pi * 2.0f;
+    }
+    cur += math_clamp(target - cur, 0.0f - max_change, max_change);
+    return wrap_angle(cur);
+}
+
 static int think_755(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     /* AI_156_Think type 755. Projectile.cs 36195-36333. */
@@ -483,30 +521,7 @@ static int think_755(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         c = vec_move_towards(c, idle, 32.0f);
         set_center(proj, c);
         /* rotation.AngleLerp(idleRotation, 0.2f) with idleRotation 0. */
-        {
-            /* Utils.AngleLerp. Utils.cs 1144-1159. Target 0. */
-            float cur = proj->rotation;
-            float target = 0.0f;
-            float amount = 0.2f;
-            float angle;
-            float n;
-            if (target < cur) {
-                n = target + k_pi * 2.0f;
-                if (n - cur > cur - target)
-                    angle = cur + (target - cur) * amount;
-                else
-                    angle = cur + (n - cur) * amount;
-            } else if (target > cur) {
-                n = target - k_pi * 2.0f;
-                if (target - cur > cur - n)
-                    angle = cur + (n - cur) * amount;
-                else
-                    angle = cur + (target - cur) * amount;
-            } else {
-                angle = cur;
-            }
-            proj->rotation = wrap_angle(angle);
-        }
+        proj->rotation = angle_lerp(proj->rotation, 0.0f, 0.2f);
         if (vec_dist(entity_center(proj->position, proj->width, proj->height),
                      idle) < 2.0f) {
             proj->ai[0] = 0.0f;
@@ -622,6 +637,225 @@ static int think_755(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     return TR_TICK_OK;
 }
 
+static int idle_946(tr_tick_sim_t *sim, const tr_tick_player_t *pl, int32_t stacked_index,
+                    int32_t total_indexes, tr_tick_vec2_t *spot, float *rot)
+{
+    /* AI_156_GetIdlePosition type 946. Projectile.cs 36518-36527. */
+    int32_t num3 = stacked_index + 1;
+    int32_t num4;
+    float r;
+    float ang;
+    tr_tick_vec2_t v;
+    tr_tick_vec2_t mc;
+    tr_tick_vec2_t rv;
+
+    if (pl->mount.active || pl->portable_stool_info.is_in_use)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented AI_156 MountedCenter offset Projectile.cs 36524");
+    r = (float)num3 * (k_pi * 2.0f) * (1.0f / 60.0f) * (float)pl->direction + k_pi / 2.0f;
+    r = wrap_angle(r);
+    num4 = total_indexes != 0 ? num3 % total_indexes : 0;
+    ang = ((float)pl->misc_counter / 300.0f * (2.0f + (float)num4) + (float)num4 * 0.5f
+           + (float)pl->direction * 1.3f) * (k_pi * 2.0f);
+    v = vec_rotated_by(vec2(0.0f, 0.5f), (double)ang);
+    v.x *= 4.0f;
+    v.y *= 4.0f;
+    mc = vec2(pl->position.x + (float)(pl->width / 2), pl->position.y + 21.0f);
+    rv = to_rotation_vector2(r);
+    spot->x = rv.x * 10.0f + mc.x + (float)(pl->direction * (num3 * -6 - 16));
+    spot->y = rv.y * 10.0f + mc.y + pl->grav_dir * -15.0f;
+    spot->x += v.x;
+    spot->y += v.y;
+    *rot = r + k_pi / 2.0f;
+    return TR_TICK_OK;
+}
+
+static int retarget_946(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t num,
+                        int32_t num3)
+{
+    /* Projectile.cs 36353-36366, 36371-36384, 36431-36444. */
+    int32_t t;
+    int rc = try_attacking_npcs(sim, proj, 1, &t);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (t != -1) {
+        proj->ai[0] = tr_rng_next_max(&sim->main_rand, 2, 36356u) == 0 ? (float)num
+                                                                       : (float)num3;
+        proj->ai[1] = (float)t;
+        start_attack(proj);
+    } else {
+        proj->ai[0] = -1.0f;
+        proj->ai[1] = 0.0f;
+    }
+    proj->net_update = 1;
+    return TR_TICK_OK;
+}
+
+static int think_946(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* AI_156_Think type 946. Projectile.cs 36195-36446. */
+    const int32_t num = 40;
+    const int32_t num2 = 39;
+    const int32_t num3 = 80;
+    const int32_t num4 = 79;
+    const int32_t num5 = 41;
+    tr_tick_player_t *pl;
+    tr_tick_vec2_t pc;
+    tr_tick_vec2_t idle;
+    float idle_rot;
+    int32_t index;
+    int32_t total;
+    int32_t num14 = 0;
+    int32_t num15 = num2;
+    int32_t num16 = 0;
+    int32_t num17;
+    int rc;
+    const tr_tick_npc_t *npc;
+    tr_tick_vec2_t nc;
+    float lerp2;
+
+    pl = owner_player(sim, proj);
+    if (!pl)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                "AI_156 Think owner=%d Projectile.cs 36215",
+                                (int)proj->owner);
+    pc = entity_center(pl->position, pl->width, pl->height);
+    if (pl->active && vec_dist(pc, entity_center(proj->position, proj->width, proj->height))
+                          > 2000.0f) {
+        proj->ai[0] = 0.0f;
+        proj->ai[1] = 0.0f;
+        proj->net_update = 1;
+    }
+
+    if (proj->ai[0] == -1.0f) {
+        group_index(sim, proj, &index, &total);
+        rc = idle_946(sim, pl, index, total, &idle, &idle_rot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        proj->velocity = vec2(0.0f, 0.0f);
+        set_center(proj, vec_move_towards(entity_center(proj->position, proj->width,
+                                                        proj->height), idle, 32.0f));
+        proj->rotation = angle_lerp(proj->rotation, idle_rot, 0.2f);
+        if (vec_dist(entity_center(proj->position, proj->width, proj->height), idle) < 2.0f) {
+            proj->ai[0] = 0.0f;
+            proj->net_update = 1;
+        }
+        return TR_TICK_OK;
+    }
+
+    if (proj->ai[0] == 0.0f) {
+        /* Projectile.cs 36254-36273. */
+        group_index(sim, proj, &index, &total);
+        rc = idle_946(sim, pl, index, total, &idle, &idle_rot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        proj->velocity = vec2(0.0f, 0.0f);
+        set_center(proj, vec_smoothstep(entity_center(proj->position, proj->width,
+                                                      proj->height), idle, 0.45f));
+        proj->rotation = angle_lerp(proj->rotation, idle_rot, 0.45f);
+        if (tr_rng_next_max(&sim->main_rand, 20, 36262u) == 0) {
+            int32_t num7;
+            rc = try_attacking_npcs(sim, proj, 0, &num7);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (num7 != -1) {
+                start_attack(proj);
+                /* NextFromList draws, then ai[0] is overwritten. */
+                (void)tr_rng_next_max(&sim->main_rand, 2, 36266u);
+                proj->ai[0] = (float)num3;
+                proj->ai[1] = (float)num7;
+                proj->net_update = 1;
+            }
+        }
+        return TR_TICK_OK;
+    }
+
+    /* Projectile.cs 36335-36446. skipBodyCheck is true. */
+    if (proj->ai[0] >= (float)num5) {
+        num14 = 1;
+        num15 = num4;
+        num16 = num5;
+    }
+    num17 = tr_f32_to_i32(proj->ai[1]);
+    if (!npc_index_in_range(sim, num17))
+        return retarget_946(sim, proj, num, num3);
+    npc = &sim->npcs[num17];
+    if (!npc_can_be_chased(npc))
+        return retarget_946(sim, proj, num, num3);
+
+    nc = entity_center(npc->position, npc->width, npc->height);
+    proj->ai[0] -= 1.0f;
+    if (proj->ai[0] >= (float)num15) {
+        tr_tick_vec2_t c = entity_center(proj->position, proj->width, proj->height);
+        proj->direction = (c.x < nc.x) ? 1 : -1;
+        if (proj->ai[0] == (float)num15) {
+            proj->local_ai[0] = c.x;
+            proj->local_ai[1] = c.y;
+        }
+    }
+    lerp2 = get_lerp_value((float)num15, (float)num16, proj->ai[0], 1);
+    if (num14 == 0) {
+        tr_tick_vec2_t v3 = vec2(proj->local_ai[0], proj->local_ai[1]);
+        tr_tick_vec2_t d;
+        tr_tick_vec2_t sp;
+        tr_tick_vec2_t c4;
+        float num20;
+        float num21;
+        float num22;
+        float num23;
+        float num24;
+        tr_tick_vec2_t v4;
+        if (lerp2 >= 0.5f)
+            v3 = vec_lerp(nc, pc, 0.5f);
+        d = vec2(nc.x - v3.x, nc.y - v3.y);
+        num20 = to_rotation(d);
+        num21 = (proj->direction == 1) ? (-k_pi) : k_pi;
+        num22 = num21 + (0.0f - num21) * lerp2 * 2.0f;
+        sp = to_rotation_vector2(num22);
+        sp.y *= 0.5f;
+        sp.y *= 0.8f + (float)sin((double)((float)proj->identity * 2.3f)) * 0.2f;
+        sp = vec_rotated_by(sp, (double)num20);
+        num23 = vec_len(d) / 2.0f;
+        c4 = vec_lerp(v3, nc, 0.5f);
+        c4.x += sp.x * num23;
+        c4.y += sp.y * num23;
+        set_center(proj, c4);
+        num24 = wrap_angle(num20 + num22 + 0.0f);
+        proj->rotation = num24 + k_pi / 2.0f;
+        v4 = to_rotation_vector2(num24);
+        proj->velocity = vec2(v4.x * 10.0f, v4.y * 10.0f);
+        proj->position.x -= proj->velocity.x;
+        proj->position.y -= proj->velocity.y;
+    }
+    if (num14 == 1) {
+        tr_tick_vec2_t v5 = vec2(proj->local_ai[0], proj->local_ai[1]);
+        tr_tick_vec2_t v;
+        tr_tick_vec2_t n;
+        tr_tick_vec2_t v6;
+        tr_tick_vec2_t value;
+        float l3;
+        float l4;
+        float target;
+        float len;
+        v5.y += get_lerp_value(0.0f, 0.4f, lerp2, 1) * -100.0f;
+        v = vec2(nc.x - v5.x, nc.y - v5.y);
+        n = vec_safe_normalize(v, vec2(0.0f, 0.0f));
+        len = math_clamp(vec_len(v), 60.0f, 150.0f);
+        v6 = vec2(n.x * len, n.y * len);
+        value = vec2(nc.x + v6.x, nc.y + v6.y);
+        l3 = get_lerp_value(0.4f, 0.6f, lerp2, 1);
+        l4 = get_lerp_value(0.6f, 1.0f, lerp2, 1);
+        target = to_rotation(n) + k_pi / 2.0f;
+        proj->rotation = angle_towards(proj->rotation, target, k_pi / 5.0f);
+        set_center(proj, vec_lerp(v5, nc, l3));
+        if (l4 > 0.0f)
+            set_center(proj, vec_lerp(nc, value, l4));
+    }
+    if (proj->ai[0] == (float)num16)
+        return retarget_946(sim, proj, num, num3);
+    return TR_TICK_OK;
+}
+
 int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 {
     tr_tick_player_t *pl;
@@ -634,16 +868,19 @@ int tr_projectile_ai_style_156(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 "unimplemented AI style 156 type=%d Projectile.cs 36137",
                                 (int)proj->type);
     }
-    if (proj->type == 946) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_156 type 946 Projectile.cs 36166");
-    }
-
     pl = owner_player(sim, proj);
     if (!pl)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "AI_156 owner=%d Projectile.cs 36140",
                                 (int)proj->owner);
+    if (proj->type == 946) {
+        /* Projectile.cs 36166-36175; CastLightOpen is presentation. */
+        if (pl->dead)
+            pl->empress_blade = 0;
+        if (pl->empress_blade)
+            proj->time_left = 2;
+        return think_946(sim, proj);
+    }
 
     /* Projectile.cs 36143-36164. Type 755 keepalive, light, frames. */
     if (pl->dead)

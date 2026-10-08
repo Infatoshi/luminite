@@ -3893,7 +3893,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style96_supported_type(proj->type)
                    && !tr_projectile_style99_supported_type(proj->type)
                    && !tr_projectile_style100_supported_type(proj->type)
-                   && !tr_projectile_style61_supported_type(proj->type)) {
+                   && !tr_projectile_style61_supported_type(proj->type)
+                   /* 755 / 946: no Kill visual (Projectile.cs 50708-57404). */
+                   && !tr_projectile_style156_supported_type(proj->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Kill type=%d Projectile.cs 50708",
                                 (int)proj->type);
