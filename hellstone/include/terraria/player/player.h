@@ -235,6 +235,9 @@ int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot)
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
+/* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
+int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
+int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
 /* Collision.AnyHurtingTiles Collision.cs:2138. */
 int tr_collision_any_hurting_tiles(tr_tick_sim_t *sim, float x, float y, int32_t width,
                                    int32_t height);
