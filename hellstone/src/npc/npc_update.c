@@ -1207,6 +1207,41 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         rc = TR_TICK_OK;
         break;
+    case 415:
+        /* Drakomire. NPC.cs 53275-53317 (critters lane). */
+        if (npc->ai[2] < 0.0f) {
+            int32_t num163 = 0;
+            const int32_t num164 = 18, num165 = 4;
+            if (npc->frame.y / num != 8 && npc->frame.y / num != 9 && npc->frame.y / num != 0)
+                npc->frame_counter = 0.0;
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > (double)(num164 - num165 * 2))
+                num163 = 8 + (int32_t)npc->frame_counter / 4 % 2;
+            if (npc->frame_counter > (double)(num164 + num165 * 6)) {
+                num163 = 0;
+                npc->frame_counter = 0.0;
+            }
+            npc->frame.y = num * num163;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction != 0)
+                npc->sprite_direction = npc->direction;
+            if (npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.5f);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num >= sim->world.npc_frame_count[type] - 2)
+                npc->frame.y = num * 2;
+            if (npc->velocity.x == 0.0f)
+                npc->frame.y = 0;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        rc = TR_TICK_OK;
+        break;
     case 419:
         /* Selenian. NPC.cs 53390-53442 (critters lane). */
         if (npc->ai[2] < 0.0f) {
