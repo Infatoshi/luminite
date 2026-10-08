@@ -458,6 +458,7 @@ static int combat_listed_npc(int32_t type)
         /* Pixie 75, Gastropod 122 (fk-eol-kill) and Golem head and fists
          * 246/247 (fk-golem-kill), critters lane on gate-probe evidence. */
         || type == 75 || type == 122 || type == 245 || type == 246 || type == 247
+        || type == 153 || type == 177
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)
@@ -2008,6 +2009,11 @@ static const hfx_t k_hfx[] = {
     { 193, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(252, 0, 0), HG(253, 14, 0) } },
     { 194, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(250, 0, 0), HG(251, 14, 0) } },
     { 317, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(447, 0, 0), HG(448, 14, 0) } },
+    /* Giant Tortoise 153, Ice Tortoise 177. NPC.cs 69507-69540 (critters lane). */
+    { 153, 69507, 5, 30, 15, HFX_DEAD_2, 0, 4,
+      { HU(177, 0, 0), HU(178, 0, 0), HU(179, 0, 0), HU(179, 0, 0) } },
+    { 177, 69524, 5, 30, 15, HFX_DEAD_2, 0, 4,
+      { HU(234, 0, 0), HU(235, 0, 0), HU(236, 0, 0), HU(236, 0, 0) } },
     { 318, 70140, 5, 100, 50, HFX_DEAD_2, 0, 2, { HG(449, 0, 0), HG(450, 14, 0) } },
     /* Unicorn NPC.cs 71259-71278; spiders and bats 71280-71351 (critters lane). */
     { 86, 71259, 5, 100, 50, HFX_DEAD_25, 0, 7,
