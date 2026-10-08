@@ -42,14 +42,20 @@ tables-main_static-gen:
 		--source $(MAIN_STATIC_SRC) \
 		--dump-c $(MAIN_STATIC_DUMP_SRC)
 
-$(MAIN_STATIC_HDR) $(MAIN_STATIC_SRC) $(MAIN_STATIC_DUMP_SRC): \
-		$(MAIN_STATIC_GEN) $(MAIN_STATIC_DUMP) $(MAIN_STATIC_MANIFEST)
+$(OUT)/stamps/tables-main_static.gen: \
+		$(MAIN_STATIC_GEN) $(MAIN_STATIC_DUMP) $(MAIN_STATIC_MANIFEST) tools/tables/tablegen.py tools/tables/gen_common.py
 	$(UV_PYTHON) -B $(MAIN_STATIC_GEN) \
 		--dump $(MAIN_STATIC_DUMP) \
 		--manifest $(MAIN_STATIC_MANIFEST) \
 		--header $(MAIN_STATIC_HDR) \
 		--source $(MAIN_STATIC_SRC) \
 		--dump-c $(MAIN_STATIC_DUMP_SRC)
+	@mkdir -p $(@D) && touch $@
+
+# Outputs follow the stamp; the generator rewrites a file only when its
+# text changes, so an unchanged table does not rebuild its dependents.
+$(MAIN_STATIC_HDR) $(MAIN_STATIC_SRC) $(MAIN_STATIC_DUMP_SRC): $(OUT)/stamps/tables-main_static.gen
+	@test -f $@ || { rm -f $(OUT)/stamps/tables-main_static.gen; echo "FAIL $@ missing; rerun make"; exit 1; }
 
 $(TABLES_MAIN_STATIC_DUMP): $(MAIN_STATIC_DUMP_SRC) $(MAIN_STATIC_SRC) $(MAIN_STATIC_HDR)
 	@mkdir -p $(OUT)
