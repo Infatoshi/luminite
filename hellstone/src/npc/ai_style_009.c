@@ -523,8 +523,59 @@ int tr_npc_ai_style_009(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* NPC.cs 14190-14354. */
     if (npc->type == 516) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_009 type 516 NPC.cs 14192");
+        /* Solar Flare. NPC.cs 14192-14210 (critters lane). */
+        const tr_tick_player_t *tp;
+        float cx = npc->position.x + (float)(npc->width / 2);
+        float cy = npc->position.y + (float)(npc->height / 2);
+        float pcx, pcy, dxp, dyp;
+        if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented AI_009 516 target NPC.cs 14198");
+        tp = &sim->players[npc->target];
+        pcx = tp->position.x + (float)(tp->width / 2);
+        pcy = tp->position.y + (float)(tp->height / 2);
+        if (npc->alpha < 220)
+            npc->alpha += 40;
+        if (npc->ai[0] == 0.0f) {
+            float vx = pcx - cx, vy = pcy - cy, inv, c, sn, rx, ry, m;
+            double a, b;
+            npc->ai[0] = 1.0f;
+            inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+            vx *= inv;
+            vy *= inv;
+            if (vx != vx || vy != vy) {
+                vx = -0.0f;
+                vy = -1.0f;
+            }
+            a = tr_rng_next_double(&sim->main_rand, 14203u) * 1.5707963705062866;
+            b = tr_rng_next_double(&sim->main_rand, 14203u) * 1.5707963705062866;
+            c = (float)cos(a - b);
+            sn = (float)sin(a - b);
+            rx = 0.0f + (vx * c - vy * sn);
+            ry = 0.0f + (vx * sn + vy * c);
+            c = (float)cos(-0.7853981852531433);
+            sn = (float)sin(-0.7853981852531433);
+            vx = 0.0f + (rx * c - ry * sn);
+            vy = 0.0f + (rx * sn + ry * c);
+            if (vy > 0.2f)
+                vy = 0.2f;
+            m = 6.0f + (float)tr_rng_next_double(&sim->main_rand, 14207u) * 4.0f;
+            npc->velocity.x = vx * m;
+            npc->velocity.y = vy * m;
+        }
+        dxp = cx - pcx;
+        dyp = cy - pcy;
+        if (npc->collide_x || npc->collide_y
+            || (float)sqrt((double)(dxp * dxp + dyp * dyp)) < 20.0f) {
+            tr_npc_hit_info_t hit;
+            int32_t dealt = 0;
+            memset(&hit, 0, sizeof(hit));
+            hit.hit_direction = npc->direction;
+            hit.instant_kill = 1;
+            rc = tr_npc_strike_npc_hit(sim, npc->who_am_i, &hit, 0, 1, &dealt);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (npc->target == 255) {
         rc = style9_acquire_velocity(sim, npc);

@@ -1078,6 +1078,21 @@ int tr_npc_find_frame_style75(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             if (npc->frame.y < num * 2 || npc->frame.y > num * 7)
                 npc->frame.y = num * 2;
+        } else if (sim->world.net_mode != 2 && !sim->world.ded_serv) {
+            /* Copy the mount's frame (critters lane). NPC.cs 53329-53333. */
+            int32_t num63 = (int32_t)npc->ai[0];
+            if (num63 >= 0 && num63 < sim->npc_count && num63 < TR_TICK_SIM_NPC_CAP
+                && sim->npcs[num63].active && sim->npcs[num63].type == 415) {
+                int32_t fh = 1;
+                int frc = tr_npc_frame_height(sim, 415, &fh);
+                if (frc != TR_TICK_OK) {
+                    npc->position.x -= npc->net_offset.x;
+                    npc->position.y -= npc->net_offset.y;
+                    return frc;
+                }
+                if (fh > 0)
+                    npc->frame.y = sim->npcs[num63].frame.y / fh * num;
+            }
         }
     } else if (type == 492) {
         /* VanillaFindFrame case 492. NPC.cs 54077-54078. */
