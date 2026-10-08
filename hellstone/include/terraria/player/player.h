@@ -90,7 +90,7 @@ int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 typedef struct {
     /* SceneMetrics.EvilTileCount, BloodTileCount, JungleTileCount,
      * MushroomTileCount after the last export (SetBackColor, strip 0088). */
-    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles;
+    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles, holy_tiles;
     int32_t water_candle;
     int32_t peace_candle;
     int32_t shadow_candle;
@@ -100,6 +100,8 @@ typedef struct {
     int has_star_in_bottle;
 } tr_scene_env_t;
 int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out);
+/* Player.UpdateGraveyard(now: true), Player.cs 13917-13926. */
+void tr_player_update_graveyard_now(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* LightingEngine ExportMetrics scan (0083 client mode). src/player/biomes.c. */
 int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim);
 int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,

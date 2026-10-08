@@ -2516,6 +2516,16 @@ static int player_frame(tr_tick_sim_t *sim, tr_tick_player_t *p)
     p->armor_effect_draw_shadow_basilisk = 0;
     p->armor_effect_draw_outlines_forbidden = 0;
     p->armor_effect_draw_shadow_eoc_shield = 0;
+    if (!p->is_display_doll_or_inanimate && p->wings == 27 && p->wings_logic == p->wings) {
+        /* Player.cs:29771-29774 (after PlayerFrameEffects; armor sets fail
+         * closed above). */
+        float num4 = 0.4f * p->stealth;
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
+                          (int32_t)(p->position.y + (float)(p->height / 2)) / 16,
+                          num4, num4 * 0.9f, num4 * 0.2f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (!p->is_display_doll_or_inanimate) {
         /* SetArmorEffectVisuals Player.cs:30551. Armor sets fail closed
          * above; the mount, dash and stealth arms follow. */
@@ -3405,6 +3415,82 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
     return TR_TICK_OK;
 }
 
+static int update_armor_lights(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Player.UpdateArmorLights Player.cs:25069-25226. */
+    float num = 0.f, num2 = 0.f, num3 = 0.f;
+    float num4 = 0.f, num5 = 0.f, num6 = 0.f;
+    float num7 = 0.f, num8 = 0.f, num9 = 0.f;
+    int rc;
+    if (p->vortex_stealth_active)
+        return TR_TICK_OK;
+    switch (p->head) {
+    case 11: num = 0.92f; num2 = 0.8f; num3 = 0.65f; break;
+    case 216: num = 0.7f; num2 = 0.95f; num3 = 0.82f; break;
+    case 169: num = 0.f; num2 = 0.36f; num3 = 0.4f; break;
+    case 170: num = 0.4f; num2 = 0.16f; num3 = 0.36f; break;
+    case 171: num = 0.5f; num2 = 0.25f; num3 = 0.05f; break;
+    case 189: num = 0.9f; num2 = 0.9f; num3 = 0.7f; break;
+    case 178: num = 0.1f; num2 = 0.2f; num3 = 0.3f; break;
+    case 211: num = 0.2f; num2 = 0.4f; num3 = 0.8f; break;
+    default: break;
+    }
+    switch (p->body) {
+    case 175: num4 = 0.f; num5 = 0.36f; num6 = 0.4f; break;
+    case 176: num4 = 0.4f; num5 = 0.16f; num6 = 0.36f; break;
+    case 177: num4 = 0.5f; num5 = 0.25f; num6 = 0.05f; break;
+    case 190: num = 0.9f; num2 = 0.9f; num3 = 0.7f; break;
+    case 205: num4 = 0.2f; num5 = 0.4f; num6 = 0.8f; break;
+    default: break;
+    }
+    switch (p->legs) {
+    case 110: num7 = 0.f; num8 = 0.36f; num9 = 0.4f; break;
+    case 111: num7 = 0.4f; num8 = 0.16f; num9 = 0.36f; break;
+    case 112: num7 = 0.5f; num8 = 0.25f; num9 = 0.05f; break;
+    case 130: num = 0.9f; num2 = 0.9f; num3 = 0.7f; break;
+    default: break;
+    }
+    if ((num != 0.f || num2 != 0.f || num3 != 0.f || num4 != 0.f || num5 != 0.f || num6 != 0.f
+         || num7 != 0.f || num8 != 0.f || num9 != 0.f) && p->full_rotation != 0.f)
+        return fail_line(sim, "UpdateArmorLights fullRotation RotatedBy Player.cs:25187");
+    if (num != 0.f || num2 != 0.f || num3 != 0.f) {
+        float num10 = 1.f;
+        if (num == num4 && num2 == num5 && num3 == num6)
+            num10 += 0.5f;
+        if (num == num7 && num2 == num8 && num3 == num9)
+            num10 += 0.5f;
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8 * p->direction)) / 16,
+                          (int32_t)(p->position.y + 2.f) / 16, num * num10, num2 * num10, num3 * num10);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (num4 != 0.f || num5 != 0.f || num6 != 0.f) {
+        float num11 = 1.f;
+        if (num4 == num && num5 == num2 && num6 == num3)
+            num11 += 0.5f;
+        if (num4 == num7 && num5 == num8 && num6 == num9)
+            num11 += 0.5f;
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8)) / 16,
+                          (int32_t)(p->position.y + (float)(p->height / 2)) / 16,
+                          num4 * num11, num5 * num11, num6 * num11);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (num7 != 0.f || num8 != 0.f || num9 != 0.f) {
+        float num12 = 1.f;
+        if (num7 == num4 && num8 == num5 && num9 == num6)
+            num12 += 0.5f;
+        if (num7 == num && num8 == num2 && num9 == num3)
+            num12 += 0.5f;
+        rc = tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2 + 8 * p->direction)) / 16,
+                          (int32_t)(p->position.y + (float)p->height * 0.75f) / 16,
+                          num7 * num12, num8 * num12, num9 * num12);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
 static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
 {
     int rc;
@@ -3519,7 +3605,10 @@ static int section_equips(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                 return fail_line(sim, "large gem 3643 Player.cs:21438");
         }
     }
-    /* UpdateArmorLights Player.cs:25065: lights only. */
+    /* UpdateArmorLights Player.cs:21453 -> 25069. */
+    rc = update_armor_lights(sim, p);
+    if (rc != TR_TICK_OK)
+        return rc;
     rc = tr_tick_player_update_armor_sets(sim, i);
     if (rc != TR_TICK_OK)
         return rc;

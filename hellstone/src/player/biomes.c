@@ -765,6 +765,17 @@ static const tr_tick_sim_t *g_tape_sc_owner;
  * Scan, Blur in lockstep with renderCount (LightingEngine.cs:67-100); the
  * phase offset must be confirmed against the first 0083 recording. */
 
+/* Player.UpdateGraveyard(now: true) (Player.cs 13917-13926), as Spawn and
+ * the recall paths call it: graveImmediateTime 30, then one step that sets
+ * GraveyardVisualIntensity from Main.SceneMetrics.GraveyardTileCount (the
+ * last exported scan; 0 when no scan has run on this sim). */
+void tr_player_update_graveyard_now(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    int32_t tiles = g_tape_sc_owner == sim ? g_tape_sc.graveyard_tiles : 0;
+    p->grave_immediate_time = 30;
+    update_graveyard(sim, p, tiles);
+}
+
 int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
 {
     /* Skipped SceneMetrics auto-properties left by the last scan that
@@ -777,6 +788,7 @@ int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
     out->blood_tiles = g_tape_sc.blood_tiles;
     out->jungle_tiles = g_tape_sc.jungle_tiles;
     out->mushroom_tiles = g_tape_sc.mushroom_tiles;
+    out->holy_tiles = g_tape_sc.holy_tiles;
     out->peace_candle = g_tape_sc.peace_candle;
     out->shadow_candle = g_tape_sc.shadow_candle;
     out->has_campfire = g_tape_sc.has_campfire;

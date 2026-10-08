@@ -4,6 +4,7 @@
  * Other registered types fail closed at the first unreached branch. */
 
 #include "terraria/dust_cull.h"
+#include "terraria/light.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/combat.h"
@@ -402,7 +403,7 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int num126;
     int rc = TR_TICK_OK;
 
-    /* NPC.cs 14300-14350. Lighting.AddLight is presentation. Dust is culled. */
+    /* NPC.cs 14300-14350. Dust is culled. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     for (num126 = 0; num126 < 2; num126++) {
@@ -486,7 +487,13 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 if (rc == TR_TICK_OK)
                     rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             } else {
-                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
+                /* Lighting.AddLight before the fire dust. NPC.cs 14344. */
+                rc = tr_light_add(sim,
+                                  (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                                  (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                                  1.0f, 0.3f, 0.1f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + 2.0f, npc->width,
                                      npc->height, 6, npc->velocity.x * 0.2f,
                                      npc->velocity.y * 0.2f, 100, 0, 0, 0, 0, 2.0f, &ds);
                 if (rc == TR_TICK_OK)

@@ -76,6 +76,10 @@ typedef struct {
         int32_t frames, lasted, uid, finished;
     } cam_mod[16];
     int32_t cam_mod_count;
+    /* Strip 0090: the frame clock (GameTime ticks since the tape start) and
+     * Main.instantBGTransitionCounter (outside the schema). */
+    int64_t frame_clock;
+    int32_t instant_bg_counter;
     /* Main.DiscoStyle (an instance field; 0 at the tape start under strip 0089). */
     int32_t disco_style;
 } tr_client_frame_t;
@@ -118,6 +122,8 @@ int tr_client_frame_world_steps(struct tr_tick_sim *sim);
 
 /* The first draw's cloud reset (DrawBG Main.cs:55582-55585 ->
  * Cloud.resetClouds, Cloud.cs:29): world lane hook, called from the draw. */
+/* Main.GetPreferredBGStyleForPlayer (strip 0090). */
+int32_t tr_client_preferred_bg_style(struct tr_tick_sim *sim);
 int tr_client_frame_draw_bg(struct tr_tick_sim *sim);
 
 #endif

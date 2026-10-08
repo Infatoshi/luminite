@@ -1030,6 +1030,8 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
      * FastRandom seeds. */
     tr_light_reset(sim);
     sim->client.disco_style = 0;
+    sim->client.frame_clock = 0;
+    sim->client.instant_bg_counter = 0;
     memset(&sim->client.active_area, 0, sizeof(sim->client.active_area));
     memset(&sim->client.working_area, 0, sizeof(sim->client.working_area));
     sim->client.camera_pan_black = 0;
@@ -1157,6 +1159,129 @@ int tr_client_light_tiles(tr_tick_sim_t *sim)
 {
     return light_tiles(sim, sim->client.first_tile_x, sim->client.last_tile_x,
                        sim->client.first_tile_y, sim->client.last_tile_y);
+}
+
+/* Strip 0090: background style, water style and the frame clock --------- */
+
+#define ZB(b, n) (((b).value & (uint8_t)(1u << (n))) != 0)
+
+int32_t tr_client_preferred_bg_style(tr_tick_sim_t *sim)
+{
+    /* Main.GetPreferredBGStyleForPlayer Main.cs:55736-55797 (no mods). */
+    tr_tick_world_t *g = &sim->world;
+    const tr_tick_player_t *p = &sim->players[g->my_player];
+    tr_scene_env_t env;
+    int32_t num;
+    int32_t num2 = (int32_t)((g->screen_position.x + (float)(g->screen_width / 2)) / 16.f);
+    int32_t ox = (int32_t)(g->screen_position.x + (float)(g->screen_width / 2)) / 16;
+    int32_t oy = (int32_t)(g->screen_position.y + (float)(g->screen_height / 2)) / 16;
+    int ocean;
+    int32_t honey = g->scene_metrics.tile_counts[229];
+    (void)tr_scene_env_get(sim, &env);
+    /* WorldGen.oceanDepths WorldGen.cs:6132-6141; oceanLevel 963, beachDistance 380. */
+    ocean = !((double)oy > (g->world_surface + g->rock_layer) / 2.0 + 40.0)
+            && (ox < 380 || ox > g->max_tiles_x - 380);
+    if (ocean) {
+        num = ZB(p->zone1, 2) ? 6
+            : (ZB(p->zone1, 1) ? ((env.blood_tiles <= env.evil_tiles) ? 1 : 8)
+               : (ZB(p->zone1, 6) ? 8 : ((honey <= 400) ? 4 : 3)));
+    } else if (ZB(p->zone2, 6)) {
+        num = 9;
+    } else if (ZB(p->zone2, 5)) {
+        num = ZB(p->zone1, 1) ? 5 : (ZB(p->zone1, 6) ? 5 : (!ZB(p->zone1, 2) ? 2 : 5));
+    } else if (ZB(p->zone1, 2)) {
+        num = 6;
+    } else if (ZB(p->zone1, 1)) {
+        num = (env.blood_tiles <= env.evil_tiles) ? 1 : 8;
+    } else if (ZB(p->zone1, 6)) {
+        num = 8;
+    } else if (ZB(p->zone1, 4)) {
+        num = 3;
+    } else if (ZB(p->zone1, 5)) {
+        num = 7;
+    } else {
+        num = 0;
+        if (num2 >= g->tree_x[0]) {
+            if (g->world_gen_tree_bg1 != g->world_gen_tree_bg2 && num2 < g->tree_x[1])
+                num = 10;
+            else if (g->world_gen_tree_bg1 != g->world_gen_tree_bg3 && num2 < g->tree_x[2])
+                num = 11;
+            else if (g->world_gen_tree_bg1 != g->world_gen_tree_bg4)
+                num = 12;
+        }
+    }
+    return num;
+}
+
+static int32_t calculate_water_style(tr_tick_sim_t *sim)
+{
+    /* Main.CalculateWaterStyle Main.cs:49683-49745. SceneMetrics.ActiveFountainColor
+     * is a VisualScanArea auto-property the port does not compute (-1 without a
+     * fountain on screen); no mods. */
+    tr_tick_world_t *g = &sim->world;
+    const tr_tick_player_t *p = &sim->players[g->my_player];
+    tr_scene_env_t env;
+    (void)tr_scene_env_get(sim, &env);
+    if (g->blood_moon && !g->day_time)
+        return 9;
+    switch (g->bg_style) {
+    case 1:
+        return 2;
+    case 5:
+        if (env.evil_tiles > env.holy_tiles && env.evil_tiles > env.blood_tiles)
+            return 2;
+        if (env.holy_tiles > env.blood_tiles)
+            return 4;
+        return 10;
+    case 3:
+        return 3;
+    case 8:
+        return 10;
+    case 6:
+        return 4;
+    case 7:
+        return 5;
+    case 2:
+        if (g->remix_world)
+            return 6;
+        if ((double)(p->position.y / 16.f) > g->world_surface)
+            return 12;
+        return 6;
+    case 4:
+        return 13;
+    default:
+        if (g->remix_world) {
+            if ((double)(g->screen_position.y / 16.f) > g->rock_layer)
+                return 7;
+            if ((double)(g->screen_position.y / 16.f) > g->world_surface)
+                return 8;
+        } else {
+            if ((double)(g->screen_position.y / 16.f) > g->rock_layer + 40.0) {
+                if (ZB(p->zone2, 6))
+                    return 7;
+                return 8;
+            }
+            if ((double)(g->screen_position.y / 16.f) > g->world_surface)
+                return 7;
+        }
+        return 0;
+    }
+}
+#undef ZB
+
+static void render_water_style(tr_tick_sim_t *sim)
+{
+    /* DrawWaters(false) Main.cs:49759-49775: the style and the liquid alphas. */
+    tr_tick_world_t *g = &sim->world;
+    int32_t i;
+    g->water_style = calculate_water_style(sim);
+    for (i = 0; i < 15; i++) {
+        /* IsLiquidStyleWater: CalculateWaterStyle never returns 1 or 11. */
+        if (g->water_style != i)
+            g->liquid_alpha[i] = g->liquid_alpha[i] - 0.2f > 0.f ? g->liquid_alpha[i] - 0.2f : 0.f;
+        else
+            g->liquid_alpha[i] = g->liquid_alpha[i] + 0.2f < 1.f ? g->liquid_alpha[i] + 0.2f : 1.f;
+    }
 }
 
 /* Strip 0089: the sky and light inputs ----------------------------------- */
@@ -1567,8 +1692,13 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
             rc = tr_client_light_tiles(sim);
         if (rc != TR_TICK_OK)
             return rc;
+        /* Strip 0090: RenderWater Main.cs:53478. */
+        render_water_style(sim);
         /* Strip 0087: Main.cs:53481. */
         g->render_count = 99;
+    } else if (g->render_count == 1) {
+        /* Strip 0090: RenderWater Main.cs:53510-53514. */
+        render_water_style(sim);
     }
     /* Strip 0087: DoDraw's cloudAlpha fade, Main.cs:53599-53621 (a
      * dedicated server sets cloudAlpha = maxRaining in DoUpdate instead). */
@@ -1604,6 +1734,18 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
     rc = tr_client_light_tiles(sim);
     if (rc != TR_TICK_OK)
         return rc;
+    /* Strip 0090: the soul/heart glow pulse, Main.cs:53903-53914. */
+    if (!g->game_paused) {
+        g->ess_scale += (float)g->ess_dir * 0.01f;
+        if (g->ess_scale > 1.0f) {
+            g->ess_dir = -1;
+            g->ess_scale = 1.0f;
+        }
+        if ((double)g->ess_scale < 0.7) {
+            g->ess_dir = 1;
+            g->ess_scale = 0.7f;
+        }
+    }
     /* DrawInterface_41_InterfaceLogic4 Main.cs:38450-38457. */
     g->npc_chat_release = g->mouse_right ? 0 : 1;
     g->cursor_override = -1;
@@ -1623,6 +1765,11 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
         g->black_fade_in -= 25;
 
     /* Main.DoUpdate, the client part, in its order. */
+    /* Strip 0090: DoUpdate's hourly clock, Main.cs:14448-14449: tick k runs at
+     * k * 166667 GameTime ticks; TimeSpan.TotalSeconds is ticks / 1e7. */
+    sim->client.frame_clock += 166667;
+    if (!g->global_timer_paused)
+        g->global_time_wrapped_hourly = (float)fmod((double)sim->client.frame_clock / 10000000.0, 3600.0);
     /* MouseOversTryToClear Main.cs:14473 -> MouseOversClear 39863-39870. */
     p->cursor_item_icon_enabled = 0;
     p->cursor_item_icon_id = 0;
