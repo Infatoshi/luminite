@@ -51,6 +51,15 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
  * Int 0/1 drive the 259/6/158/135 arm; other kinds fail closed in the arms
  * that read customData. */
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
+static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
+
+void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_NPC;
+        s_dust_custom_npc[slot] = (int16_t)npc_index;
+    }
+}
 
 void tr_world_dust_custom_set(int32_t slot, int kind)
 {
@@ -543,7 +552,29 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.98f;
             if (type == 31) {
                 CUSTOM(1153);
-                if (NG) {
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
+                    /* Dust.cs 1158-1170 (critters lane). */
+                    int32_t ni = s_dust_custom_npc[i];
+                    if (ni < 0 || ni >= TR_TICK_SIM_NPC_CAP)
+                        DFAIL(1158, "customData NPC slot");
+                    {
+                        const tr_tick_npc_t *cn = &sim->npcs[ni];
+                        float dx = cn->position.x - cn->old_position.x;
+                        float dy = cn->position.y - cn->old_position.y;
+                        *PX += dx;
+                        *PY += dy;
+                    }
+                    if (NG)
+                        VMUL(1.02f);
+                    *AL -= 70;
+                    if (*AL < 0)
+                        *AL = 0;
+                    *SC *= 0.97f;
+                    if (*SC <= 0.01f) {
+                        *SC = 0.0001f;
+                        *AL = 255;
+                    }
+                } else if (NG) {
                     VMUL(1.02f);
                     *SC += 0.02f;
                     *AL += 4;

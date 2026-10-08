@@ -2497,7 +2497,7 @@ static uint8_t color_lerp_ch(uint8_t a, uint8_t b, float t)
 
 /* NPC.AI_121_QueenSlime_GetDustColor. NPC.cs 33304-33309: two NextFloat
  * draws, (0,160,255) toward a lerp of (200,200,200)->(255,80,255). */
-static void qs_dust_color(tr_tick_sim_t *sim, uint8_t *r, uint8_t *g, uint8_t *b)
+void tr_npc_queen_slime_dust_color(tr_tick_sim_t *sim, uint8_t *r, uint8_t *g, uint8_t *b)
 {
     float t1 = (float)tr_rng_next_double(&sim->main_rand, 33307u);
     uint8_t r3 = color_lerp_ch(200, 255, t1);
@@ -2908,7 +2908,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 float vx, vy, sc;
                 int32_t ds = TR_DUST_DUMMY;
                 tr_tick_vec2_t pos;
-                qs_dust_color(sim, &cr, &cg, &cb);
+                tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
                 vx = 8.0f * ((float)tr_rng_next_double(&sim->main_rand, 66353u) * 2.0f - 1.0f);
                 vy = -2.0f + 6.0f * ((float)tr_rng_next_double(&sim->main_rand, 66353u) * 2.0f - 1.0f);
                 sc = 1.0f + (float)tr_rng_next_double(&sim->main_rand, 66353u) * 0.5f;
@@ -2935,7 +2935,7 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         for (k = 0; k < 12; k++) {
             uint8_t cr, cg, cb;
             int32_t ds = TR_DUST_DUMMY;
-            qs_dust_color(sim, &cr, &cg, &cb);
+            tr_npc_queen_slime_dust_color(sim, &cr, &cg, &cb);
             rc = dust_new(sim, npc->position, npc->width, npc->height, 4,
                           (float)(2 * hit_direction), -1.0f, 50, cr, cg, cb, 150, 1.0f, &ds);
             if (rc == TR_TICK_OK)

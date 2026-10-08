@@ -56,6 +56,8 @@ int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
 int tr_npc_gore_new_flask(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dvx, float dvy);
 float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.AI_121_QueenSlime_GetDustColor (two NextFloat draws). */
+void tr_npc_queen_slime_dust_color(tr_tick_sim_t *sim, uint8_t *r, uint8_t *g, uint8_t *b);
 /* Main.dust[slot].noGravity (6000 is the shared dummy slot). */
 int tr_npc_dust_get_no_gravity(tr_tick_sim_t *sim, int32_t slot);
 int tr_npc_dust_add_velocity(tr_tick_sim_t *sim, int32_t slot, float ax,
