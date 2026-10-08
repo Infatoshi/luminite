@@ -2029,7 +2029,7 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
         goto done;
     }
     if (sim->world.dd2_event_ongoing && zone_bit(p->zone4, 0))
-        return UNIMP(sim, 63197, "DD2Event.SpawnNPC");
+        goto done; /* DD2Event.SpawnNPC is empty. NPC.cs 63197, DD2Event.cs 131. */
     if ((sim->world.remix_world || (double)num2 <= sim->world.world_surface)
         && !sim->world.day_time && sim->world.snow_moon)
         return UNIMP(sim, 63200, "Frost Moon spawn table");

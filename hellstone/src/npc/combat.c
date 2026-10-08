@@ -305,7 +305,10 @@ static int combat_supported_proj(int32_t type)
     if (type >= 121 && type <= 126)
         return 1;
     return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
-        || type == 434 || type == 688 || type == 689 || type == 690;
+        || type == 434 || type == 688 || type == 689 || type == 690
+        /* DD2 hostile shots that hit the Eternia Crystal: no type arm in
+         * Damage's NPC branch (Projectile.cs 10185-11875). */
+        || type == 662 || type == 675 || type == 681 || type == 685;
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -381,6 +384,11 @@ static int combat_lane_verified_npc(int32_t type)
          * Legion 143-145; inv-pirate / inv-frost / inv-goblin-hm and the
          * rkinv-*-end kills that end the invasion. */
         || (type >= 212 && type <= 216) || type == 252 || type == 491 || type == 492 || type == 662
+        /* Old One's Army tier 1 (dd2-w1..w5, dd2-kill1/-loss/-win/-dm,
+         * fdd2-w1/-w5): crystal 548, portals 549, goblin 552, bomber 555,
+         * wyvern 558, javelin thrower 561, Dark Mage 564. */
+        || type == 548 || type == 549 || type == 552 || type == 555 || type == 558
+        || type == 561 || type == 564
         || (type >= 143 && type <= 145)
         /* Worm fights without a kill: iv7 (Devourer), iv39 (Bone Serpent). */
         || (type >= 7 && type <= 9) || (type >= 39 && type <= 41);
@@ -908,6 +916,39 @@ static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
     }
     if (out_slot)
         *out_slot = slot;
+    return TR_TICK_OK;
+}
+
+static void ck_get_vec2(tr_ck_value_t *obj, const char *name, float *x, float *y);
+
+/* Gore.NewGore returning the slot (600 when none was free or skipped). */
+int tr_npc_gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
+                         int32_t type, float scale, int32_t *out_slot)
+{
+    *out_slot = 600;
+    return gore_new_slot(sim, x, y, vx, vy, type, scale, out_slot);
+}
+
+/* Main.gore[slot] vec2 field get/set; slot 600 is the spare entry. */
+int tr_npc_gore_get_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float *x,
+                         float *y)
+{
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+
+    *x = 0.0f;
+    *y = 0.0f;
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n)
+        ck_get_vec2(&f->value.u.seq.items[slot], name, x, y);
+    return TR_TICK_OK;
+}
+
+int tr_npc_gore_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, float x,
+                         float y)
+{
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n)
+        ck_set_vec2(&f->value.u.seq.items[slot], name, x, y);
     return TR_TICK_OK;
 }
 
@@ -2774,6 +2815,8 @@ static int hit_effect_dutchman(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                        npc->position.y + (float)(npc->height / 2), fx, fy,
                                        594, 0, 0.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f,
                                        &ps);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_projectile_from_npc(sim, npc, ps);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -4101,6 +4144,103 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
                         npc->velocity.y, 660, 1.0f);
     }
+    if (npc->type == 548)
+        return TR_TICK_OK; /* Eternia Crystal: no VanillaHitEffect arm. */
+    if (npc->type >= 552 && npc->type <= 565) {
+        /* Old One's Army walkers, wyverns and the Dark Mage. NPC.cs
+         * 66462-66533 / 66656-66682 / 66745-66769: blood dust 5, then the
+         * gore set on death. */
+        typedef struct { float dx, dy; int32_t off; } g_t;
+        static const g_t g552[5] = { { 0, 0, 0 }, { 0, 20, 3 }, { 0, 20, 2 }, { 0, 34, 1 }, { 0, 34, 1 } };
+        static const g_t g561[7] = { { 0, 0, 3 }, { 0, 20, 0 }, { 0, 20, 4 }, { 0, 20, 5 },
+                                     { 0, 20, 2 }, { 0, 34, 1 }, { 0, 34, 1 } };
+        static const g_t g555[3] = { { 0, 0, 0 }, { 10, 20, 1 }, { 10, 30, 2 } };
+        static const g_t g558[7] = { { 0, 0, 2 }, { 0, 10, 0 }, { 0, 10, 0 }, { 0, 10, 4 },
+                                     { 0, 24, 1 }, { 0, 24, 3 }, { 0, 24, 3 } };
+        static const g_t g564[11] = { { 0, 0, 0 }, { 0, 15, 1 }, { 0, 15, 2 }, { 0, 15, 3 },
+                                      { -20, 35, 4 }, { 0, 35, 5 }, { 0, 35, 6 }, { 0, 35, 10 },
+                                      { 0, 25, 7 }, { 0, 25, 8 }, { 0, 25, 9 } };
+        const g_t *gs;
+        int32_t ng, base, t = npc->type, i;
+        int rc;
+
+        if (t <= 554) {
+            gs = g552; ng = 5; base = t == 553 ? 1067 : t == 554 ? 1071 : 983;
+        } else if (t <= 557) {
+            gs = g555; ng = 3; base = t == 556 ? 1034 : t == 557 ? 1037 : 1031;
+        } else if (t <= 560) {
+            gs = g558; ng = 7; base = t == 559 ? 1040 : t == 560 ? 1045 : 974;
+        } else if (t <= 563) {
+            gs = g561; ng = 7; base = t == 562 ? 1055 : t == 563 ? 1061 : 987;
+        } else {
+            gs = g564; ng = 11; base = 1009;
+        }
+        if (npc->life > 0) {
+            for (i = 0; (double)i < dmg / (double)npc->life_max * 20.0; i++) {
+                int32_t ds = TR_DUST_DUMMY;
+
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (i = 0; (float)i < 20.0f; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 5, (float)hit_direction,
+                          -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < ng; i++) {
+            rc = gore_new(sim, npc->position.x + gs[i].dx, npc->position.y + gs[i].dy,
+                          npc->velocity.x, npc->velocity.y, base + gs[i].off, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 411) {
+        /* Stardust Soldier NPC.cs 67821-67845. */
+        int32_t i, n;
+        int rc;
+        int dead = npc->life <= 0;
+
+        n = dead ? 20 : -1;
+        for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 20.0 : i < n; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 17,
+                          (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_rng_next_max(&sim->main_rand, dead ? 2 : 4, 67825u) == 0) {
+                ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 229, 0.0f, 0.0f,
+                              0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_set_no_gravity(sim, ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (!dead)
+            return TR_TICK_OK;
+        {
+            static const int32_t gt[5] = { 772, 773, 773, 774, 774 };
+            static const float gy[5] = { 0.0f, 20.0f, 20.0f, 34.0f, 34.0f };
+
+            for (i = 0; i < 5; i++) {
+                rc = gore_new(sim, npc->position.x, npc->position.y + gy[i], npc->velocity.x,
+                              npc->velocity.y, gt[i], npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 472) {
         /* Shadowflame Apparition NPC.cs 73110-73132. */
         int32_t i, n;
@@ -5125,7 +5265,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 195 || proj->type == 434 || proj->type == 608
         || proj->type == 688 || proj->type == 689 || proj->type == 690
         /* Gem staff bolts: no StatusNPC arm. */
-        || (proj->type >= 121 && proj->type <= 126))
+        || (proj->type >= 121 && proj->type <= 126)
+        /* DD2 hostile shots: no StatusNPC arm (Projectile.cs 9427-10184). */
+        || proj->type == 662 || proj->type == 675 || proj->type == 681 || proj->type == 685)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

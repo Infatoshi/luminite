@@ -8,6 +8,7 @@
 
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/npc_ai.h"
 
 #include "terraria/item/item.h"
 #include "terraria/npc/combat.h"
@@ -2099,77 +2100,111 @@ static int32_t dd2_monster_points(const tr_tick_sim_t *sim, int32_t type)
     return 0;
 }
 
-static int32_t dd2_required_kills(int32_t wave)
+static int dd2_drop_medals(tr_tick_sim_t *sim, int32_t n)
 {
-    /* DD2Event.Difficulty_1_GetRequiredWaveKills DD2Event.cs 824. */
-    switch (wave) {
-    case -1:
-        return 0;
-    case 1:
-        return 60;
-    case 2:
-        return 80;
-    case 3:
-        return 100;
-    case 4:
-        return 120;
-    case 5:
-        return 140;
-    case 6:
-        return 1;
-    default:
-        return 10;
+    /* DD2Event.DropMedals DD2Event.cs 647-653: DropItemInstanced per
+     * crystal. Not reached by a fixture yet. */
+    (void)n;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "unimplemented DD2Event.DropMedals DD2Event.cs 650");
+}
+
+static void dd2_start_victory_scene(tr_tick_sim_t *sim)
+{
+    /* DD2Event.StartVictoryScene DD2Event.cs 370-387. */
+    int32_t i, n = sim->npc_count, first = -1;
+
+    sim->world.dd2_event_won_this_run = 1;
+    if (n > 200)
+        n = 200;
+    for (i = 0; i < n; i++)
+        if (sim->npcs[i].active && sim->npcs[i].type == 548) {
+            first = i;
+            break;
+        }
+    if (first == -1)
+        return;
+    sim->npcs[first].ai[1] = 2.0f;
+    sim->npcs[first].ai[0] = 2.0f;
+    sim->npcs[first].net_update = 1;
+    for (i = 0; i < n; i++) {
+        tr_tick_npc_t *o = &sim->npcs[i];
+
+        if (o->active && o->type == 549) {
+            o->ai[0] = 0.0f;
+            o->ai[1] = 1.0f;
+            o->net_update = 1;
+        }
     }
 }
 
 static int check_progress_dd2(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* DD2Event.CheckProgress DD2Event.cs 278-367. */
-    int32_t pts;
-    int32_t required;
-    int32_t current;
-    int32_t wave;
+    int32_t wave = 0, required = 0, current = 0, num2, pts;
     float before;
+    int flag = 0, victory = 0, rc;
 
     if (sim->world.net_mode == 1 || !sim->world.dd2_event_ongoing
         || sim->world.dd2_event_lost_this_run
         || sim->world.dd2_event_won_this_run
         || sim->world.dd2_event_time_left_until_spawning_begins != 0)
         return TR_TICK_OK;
-    if (sim->world.dd2_event_ongoing_difficulty == 2
-        || sim->world.dd2_event_ongoing_difficulty == 3) {
-        pts = dd2_monster_points(sim, npc->type);
-        if (pts < 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
-    }
-    wave = sim->world.npc_wave_number;
-    required = dd2_required_kills(wave);
-    current = (int32_t)sim->world.npc_wave_kills;
+    rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 0, NULL);
+    if (rc != TR_TICK_OK)
+        return rc;
     pts = dd2_monster_points(sim, npc->type);
     if (pts < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+    /* Difficulty_1_GetMonsterPointsWorth DD2Event.cs 923-926. */
+    if (sim->world.npc_wave_number == 5 && sim->world.npc_wave_kills >= 139.0f
+        && (npc->type == 564 || npc->type == 565)
+        && sim->world.dd2_event_ongoing_difficulty != 2
+        && sim->world.dd2_event_ongoing_difficulty != 3)
+        sim->world.dd2_event_downed_dark_mage_t1 = 1;
     before = sim->world.npc_wave_kills;
     sim->world.npc_wave_kills += (float)pts;
     sim->world.npc_total_invasion_points += (float)pts;
     current += pts;
+    num2 = wave;
     if (sim->world.npc_wave_kills >= (float)required && required != 0) {
-        if (wave == 5 || wave == 6)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.CheckProgress NPC.cs 59548");
+        int32_t num3;
+
         sim->world.npc_wave_kills = 0.0f;
         sim->world.npc_wave_number++;
-        /* BroadcastText is presentation. SetEnemySpawningOnHold. */
+        flag = 1;
+        rc = tr_dd2_get_invasion_status(sim, &wave, &required, &current, 1, &victory);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (victory)
+            dd2_start_victory_scene(sim);
+        if (sim->world.dd2_event_won_this_run) {
+            if ((float)current != before && pts != 0 && sim->world.net_mode != 1)
+                report_invasion_progress(sim, current, required, 3, wave);
+            return TR_TICK_OK;
+        }
+        num3 = wave;
+        /* BroadcastText is presentation. SetEnemySpawningOnHold(1800). */
         sim->world.dd2_event_time_left_until_spawning_begins = 1800;
-        if (sim->world.net_mode != 1)
-            report_invasion_progress(sim, 1, 1, 3, wave);
-        return TR_TICK_OK;
+        if (sim->world.dd2_event_ongoing_difficulty == 1 && (num3 == 5 || num3 == 4)) {
+            rc = dd2_drop_medals(sim, 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (sim->world.dd2_event_ongoing_difficulty == 2
+            || sim->world.dd2_event_ongoing_difficulty == 3)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented DD2 tier medals DD2Event.cs 322");
     }
     if ((float)current == before)
         return TR_TICK_OK;
-    if (sim->world.net_mode != 1)
-        report_invasion_progress(sim, current, required, 3, wave);
+    if (sim->world.net_mode != 1) {
+        if (flag)
+            report_invasion_progress(sim, 1, 1, 3, num2);
+        else
+            report_invasion_progress(sim, current, required, 3, wave);
+    }
     return TR_TICK_OK;
 }
 
@@ -2189,9 +2224,18 @@ int tr_npc_check_dead(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (npc->type == 604 || npc->type == 605
         || npc->type == 397 || npc->type == 396 || npc->type == 398
         || npc->type == 517 || npc->type == 422 || npc->type == 507
-        || npc->type == 493 || npc->type == 548)
+        || npc->type == 493)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented checkDead special type NPC.cs 59367");
+    if (npc->type == 548 && npc->ai[1] != 1.0f) {
+        /* Eternia Crystal breaks: the loss scene. NPC.cs 59402-59409. */
+        npc->ai[1] = 1.0f;
+        npc->ai[0] = 0.0f;
+        npc->life = npc->life_max;
+        npc->dont_take_damage_from_hostiles = 1;
+        npc->net_update = 1;
+        return TR_TICK_OK;
+    }
     if (sim->world.net_mode != 1 && sim->world.get_good_world
         && (npc->type == 42 || npc->type == 176
             || (npc->type >= 231 && npc->type <= 235)))

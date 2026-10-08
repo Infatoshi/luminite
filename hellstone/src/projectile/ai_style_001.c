@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 594, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 594, 662, 675, 685, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -248,6 +248,14 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (flag3)
         proj->ai[0] += 1.0f;
 
+    if (proj->type == 675) {
+        /* Dark Mage bolt. Projectile.cs 40275-40284. Sound skipped. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        proj->alpha -= 20;
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+    }
     if (proj->type == 594) {
         /* Dutchman wreck fireball. Projectile.cs 39992-40012. */
         int32_t num140 = tr_f32_to_i32(43.0f - proj->ai[1]) / 13;
@@ -364,7 +372,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->rotation = (float)atan2((double)proj->velocity.y,
                                           (double)proj->velocity.x) + 1.57f;
         }
-    } else if (proj->type == 508) {
+    } else if (proj->type == 675) {
+        /* Projectile.cs 41069: 675 takes no gravity arm. */
+    } else if (proj->type == 508 || proj->type == 662 || proj->type == 685) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
             proj->velocity.x *= 0.98f;
@@ -380,7 +390,13 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 41111-41227. Default rotation (498 sets its own,
      * Projectile.cs 41224). */
-    if (proj->type != 498)
+    if (proj->type == 675)
+        proj->rotation += proj->velocity.x * 0.03f; /* Projectile.cs 41135. */
+    else if (proj->type == 662 || proj->type == 685)
+        /* Projectile.cs 41152-41153. */
+        proj->rotation = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x)
+            - 3.14159265358979323846f - 3.14159265358979323846f / 4.0f;
+    else if (proj->type != 498)
         proj->rotation = (float)atan2((double)proj->velocity.y,
                                       (double)proj->velocity.x)
             + 1.57f;
