@@ -2478,6 +2478,37 @@ static int gore_mul_add(tr_tick_sim_t *sim, int32_t slot, float mul, float dvx, 
     return TR_TICK_OK;
 }
 
+/* Color.Lerp (FNA): amount clamped, each channel (int)(a + (b - a) * t),
+ * then Color(int) clamps to a byte. */
+static uint8_t color_lerp_ch(uint8_t a, uint8_t b, float t)
+{
+    int32_t v;
+    if (t < 0.0f)
+        t = 0.0f;
+    if (t > 1.0f)
+        t = 1.0f;
+    v = (int32_t)((float)a + ((float)b - (float)a) * t);
+    if (v < 0)
+        v = 0;
+    if (v > 255)
+        v = 255;
+    return (uint8_t)v;
+}
+
+/* NPC.AI_121_QueenSlime_GetDustColor. NPC.cs 33304-33309: two NextFloat
+ * draws, (0,160,255) toward a lerp of (200,200,200)->(255,80,255). */
+static void qs_dust_color(tr_tick_sim_t *sim, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    float t1 = (float)tr_rng_next_double(&sim->main_rand, 33307u);
+    uint8_t r3 = color_lerp_ch(200, 255, t1);
+    uint8_t g3 = color_lerp_ch(200, 80, t1);
+    uint8_t b3 = color_lerp_ch(200, 255, t1);
+    float t2 = (float)tr_rng_next_double(&sim->main_rand, 33308u);
+    *r = color_lerp_ch(0, r3, t2);
+    *g = color_lerp_ch(160, g3, t2);
+    *b = color_lerp_ch(255, b3, t2);
+}
+
 static void hfx_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site,
                          float *ox, float *oy)
 {
@@ -2856,6 +2887,111 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
             return TR_TICK_OK;
         }
+    }
+    if (npc->type == 657) {
+        /* Queen Slime. NPC.cs 66346-66381 (critters lane). */
+        int k, rc;
+        if (npc->life <= 0) {
+            rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                          npc->velocity.y, 1259, 0.8f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, npc->position.x + (float)npc->width * 0.5f,
+                              npc->position.y + (float)npc->height * 0.5f, npc->velocity.x,
+                              npc->velocity.y, 1259, 0.8f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                              npc->velocity.y, 1258, npc->scale);
+            if (rc != TR_TICK_OK)
+                return rc;
+            for (k = 0; k < 150; k++) {
+                uint8_t cr, cg, cb;
+                float vx, vy, sc;
+                int32_t ds = TR_DUST_DUMMY;
+                tr_tick_vec2_t pos;
+                qs_dust_color(sim, &cr, &cg, &cb);
+                vx = 8.0f * ((float)tr_rng_next_double(&sim->main_rand, 66353u) * 2.0f - 1.0f);
+                vy = -2.0f + 6.0f * ((float)tr_rng_next_double(&sim->main_rand, 66353u) * 2.0f - 1.0f);
+                sc = 1.0f + (float)tr_rng_next_double(&sim->main_rand, 66353u) * 0.5f;
+                pos.x = npc->position.x - 10.0f;
+                pos.y = npc->position.y - 10.0f;
+                rc = dust_new(sim, pos, npc->width + 20, npc->height + 20, 4, vx, vy, 50, cr, cg,
+                              cb, 200, sc, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 0.65f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.5f,
+                                                  npc->velocity.y * 0.5f);
+                if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 5, 66358u) == 0) {
+                    rc = dust_set_no_gravity(sim, ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                                 tr_npc_dust_get_scale(sim, ds) * 1.2f);
+                }
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 12; k++) {
+            uint8_t cr, cg, cb;
+            int32_t ds = TR_DUST_DUMMY;
+            qs_dust_color(sim, &cr, &cg, &cb);
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 4,
+                          (float)(2 * hit_direction), -1.0f, 50, cr, cg, cb, 150, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 0.3f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.3f,
+                                              npc->velocity.y * 0.3f);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 3, 66374u) == 0) {
+                rc = dust_set_no_gravity(sim, ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                             tr_npc_dust_get_scale(sim, ds) * 1.2f);
+            }
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type >= 658 && npc->type <= 660) {
+        /* Queen Slime minions. NPC.cs 66384-66411 (critters lane). */
+        int32_t n = 7, dt = 4, k;
+        float sc = 1.0f;
+        uint8_t cr = 78, cg = 136, cb = 255, ca = 150;
+        int rc;
+        if (npc->type == 659) {
+            dt = 243;
+            cr = cg = cb = ca = 0;
+        }
+        if (npc->type == 660) {
+            cr = 150;
+            cg = 100;
+            cb = 200;
+        }
+        if (npc->life <= 0) {
+            sc = 1.5f;
+            n = 40;
+            if (npc->type == 660) {
+                rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                              npc->velocity.y, 1260, npc->scale);
+                if (rc == TR_TICK_OK)
+                    rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                                  npc->velocity.y, 1260, npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (k = 0; k < n; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dt,
+                          (float)(2 * hit_direction), -1.0f, 80, cr, cg, cb, ca, sc, &ds);
+            if (rc == TR_TICK_OK && tr_rng_next_max(&sim->main_rand, 3, 66409u) != 0)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     if (npc->type >= 245 && npc->type <= 249) {
         /* Golem body, head, fists, free head. NPC.cs 68907-68952 (critters
