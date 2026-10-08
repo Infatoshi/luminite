@@ -208,18 +208,6 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
         p->buff_time[idx] = 10;
         return TR_TICK_OK;
     }
-    case 9:
-        /* Spelunker Player.cs:8202 (the glow is drawn, TileDrawing). */
-        p->find_treasure = 1;
-        return TR_TICK_OK;
-    case 11:
-        /* Shine Player.cs:8211. */
-        return tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
-                            (int32_t)(p->position.y + (float)(p->height / 2)) / 16, 0.8f, 0.95f, 1.0f);
-    case 12:
-        /* Night Owl Player.cs:8214 (light decay, light.c). */
-        p->night_vision = 1;
-        return TR_TICK_OK;
     case 94:
         /* Mana Sickness Player.cs:8446. */
         p->mana_sick = 1;
