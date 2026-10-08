@@ -153,6 +153,9 @@ int tr_projectile_new_supported_type(int32_t type)
      * hv-yoyo-3278, hv-kite-4367/4368 run clean through use and Kill. */
     if (type == 47 || type == 49 || type == 541 || type == 766 || type == 767)
         return 1;
+    /* Dart trap (Wiring.HitWireSingle 137, Wiring.cs:1697): PoisonDartTrap. */
+    if (type == 98)
+        return 1;
     if (type == 12)
         return 1;
     /* Star Cloak / Bee Cloak / Star Veil stars from Player.Hurt

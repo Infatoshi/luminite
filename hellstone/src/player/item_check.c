@@ -1706,6 +1706,24 @@ static int use_wiring_tools(tr_tick_sim_t *sim, tr_tick_player_t *p,
         }
         return TR_TICK_OK;
     }
+    if (it->type == 849) {
+        /* Actuator. Player.cs 39169-39177, WorldGen.PlaceActuator. */
+        uint32_t *bits;
+        if (it->stack <= 0 || !wu_in_array(w, tx, ty))
+            return TR_TICK_OK;
+        bits = &w->state[wu_id(w, tx, ty)].bits;
+        if ((*bits & TR_STATE_ACTUATOR) != 0)
+            return TR_TICK_OK;
+        *bits |= TR_STATE_ACTUATOR;
+        tr_tick_dirty_xy(tx, ty);
+        rc = apply_item_time(sim, p, it);
+        if (rc != TR_TICK_OK)
+            return rc;
+        it->stack--;
+        if (it->stack <= 0)
+            tr_item_construct_new(it);
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseWiringTools type %d Player.cs:39046",
                             (int)it->type);

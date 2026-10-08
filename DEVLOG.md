@@ -3922,3 +3922,24 @@ wl-2x1, wl-2x2, wl-3x2, wl-3x3, wl-3x4, wl-4x2, wl-movein, hv-p171-4952),
 plus the new wl-2xX: 672 clean, 10 FAIL, 0 stale, 76 unimpl, 1 incomplete
 of 759 in 419 s.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: wiring: levers, doors, dart traps, timers, actuators
+
+src/world/wiring.c now handles the lever (132) in Wiring.HitSwitch,
+WorldGen.CloseDoor from HitWireSingle (with SkipWire while wiring runs,
+tr_wiring_skip_wire, also used by door.c), the dart trap (137, frameY 0,
+PoisonDartTrap 98; other trap styles fail closed), and actuators
+(ActuateForced / DeActive / ReActive; CanKillTile ported for plain blocks,
+the other clauses fail closed). Player.TileInteractionsUse calls HitSwitch
+for 132/136/144 (it had silently ignored them), the timer has its
+mouse-over icon, the Actuator item (849) places actuators, and projectile
+98 has its AI_001, StatusPlayer and Kill arms. Every top-level type
+HitWireSingle handles is ported or fails closed.
+Fixtures (full mode, out/cs/statelog-dev/scen/wire-batch.sh): wire-lever-door
+(the lever opens then closes a door), wire-plate-dart (a pressure plate fires
+a dart into a wall), wire-timer-torch (a 1 s timer toggles a torch for 400
+ticks), wire-actuator (the player places an actuator, the lever actuates
+the block and back). All four are clean, with the wiring functions they target
+executed. Whole cache 716 clean, 0 FAIL; accept 2673/2673.
+<!-- /ai -->

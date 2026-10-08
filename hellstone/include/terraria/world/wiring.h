@@ -12,4 +12,8 @@ int tr_wiring_update_mech(tr_tick_sim_t *sim);
  * under dedServ. Other switch families stay fail-closed. */
 int tr_wiring_hit_switch(tr_tick_sim_t *sim, int32_t i, int32_t j);
 
+/* Wiring.SkipWire Wiring.cs:89, for WorldGen.OpenDoor/CloseDoor while
+ * Wiring.running. */
+int tr_wiring_skip_wire(tr_tick_sim_t *sim, int32_t x, int32_t y);
+
 #endif

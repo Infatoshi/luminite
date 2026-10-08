@@ -613,8 +613,10 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             return tr_player_add_buff(sim, pl, 20, 300, 1);
         return TR_TICK_OK;
     }
+    if (proj->type == 98) /* PoisonDartTrap. Projectile.cs 10103-10104. */
+        return tr_player_add_buff(sim, pl, 20, 600, 1);
     if (proj->type == 285 || proj->type == 288 || proj->type == 253
-        || proj->type == 291 || proj->type == 292 || proj->type == 98
+        || proj->type == 291 || proj->type == 292
         || proj->type == 184 || proj->type == 980 || proj->type == 290)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
