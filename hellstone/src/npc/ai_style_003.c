@@ -1959,7 +1959,8 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int32_t num157 = type == 111 ? 180 : (type == 481 ? 100 : (type == 206 ? 50
                      : (type == 214 ? 40 : (type == 215 ? 80
                         : (type == 411 ? 330
-                           : (type == 379 || type == 380 ? 80 : 70))))));
+                           : (type == 379 || type == 380 ? 80
+                              : (type == 424 ? 180 : 70)))))));
     int32_t num158;
     int flag16 = 0;
     int flag18 = 1;
@@ -1989,7 +1990,7 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             flag19 = 1;
         num157 = flag19 ? 60 : 8;
     }
-    num158 = type == 411 ? 220 : num157 / 2;
+    num158 = type == 411 ? 220 : (type == 424 ? num157 - 1 : num157 / 2);
     if (npc->confused)
         npc->ai[2] = 0.0f;
     if (npc->ai[2] > 0.0f) {
@@ -2034,6 +2035,11 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                                                    : 82))))))));
             float ai1_new = 0.0f;
 
+            if (type == 424) {
+                /* Nebula Soldier. NPC.cs 45150-45153 (critters lane). */
+                num165 = 573;
+                num164 = attack_damage_for_projectiles(sim, 60.0f, 45.0f);
+            }
             if (type == 411) {
                 /* NPC.cs 45146-45149: StardustSoldierLaser, ai1 = whoAmI. */
                 num165 = 537;
@@ -2093,7 +2099,25 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num162 *= num163;
             chx += num160;
             chy += num162;
-            if (sim->world.net_mode != 1) {
+            if (sim->world.net_mode != 1 && type == 424) {
+                /* Four shots in a fan. NPC.cs 45240-45244 (critters lane). */
+                int32_t k;
+                for (k = 0; k < 4; k++) {
+                    int32_t slot = -1;
+                    float vy = (float)(-tr_rng_next_range(&sim->main_rand, 0, 3, 45242u)) * 0.2f - 0.1f;
+                    rc = tr_projectile_new(sim,
+                                           npc->position.x + (float)(npc->width / 2)
+                                               - (float)(npc->sprite_direction * 4),
+                                           npc->position.y + (float)(npc->height / 2) + 6.0f,
+                                           (float)(-3 + 2 * k) * 0.15f, vy, num165, num164, 0.0f,
+                                           sim->world.my_player, 0.0f, (float)npc->who_am_i, 0.0f,
+                                           &slot);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            } else if (sim->world.net_mode != 1) {
                 int32_t slot = -1;
 
                 rc = tr_projectile_new(sim, chx, chy, num160, num162, num165,
@@ -2448,7 +2472,8 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
     if (t == 389)
         return fail_line(sim, 44834);
     if (t == 110 || t == 111 || t == 206 || (t >= 214 && t <= 216) || t == 468
-        || t == 481 || (t >= 498 && t <= 506) || t == 411 || t == 379 || t == 380)
+        || t == 481 || (t >= 498 && t <= 506) || t == 411 || t == 379 || t == 380
+        || t == 424)
         return ranged_fighter(sim, npc);
     if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
         || t == 290 || t == 291 || t == 292 || t == 293 || t == 350
