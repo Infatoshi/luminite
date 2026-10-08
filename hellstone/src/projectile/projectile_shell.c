@@ -578,6 +578,13 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
                                       1);
         return TR_TICK_OK;
     }
+    if (proj->type == 467) {
+        /* Projectile.cs 9995-9996 (critters lane). */
+        return tr_player_add_buff(sim, pl, 24,
+                                  tr_rng_next_range(&sim->main_rand, 30, 150,
+                                                    TR_PROJ_STATUS_PLAYER_SITE),
+                                  1);
+    }
     if (proj->type == 174) {
         /* Projectile.cs 10115-10121. */
         rc = tr_player_add_buff(sim, pl, 46, 1200, 1);

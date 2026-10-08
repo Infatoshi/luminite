@@ -948,6 +948,20 @@ int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
     return TR_TICK_OK;
 }
 
+struct tr_ck_value *tr_npc_gore_obj(tr_tick_sim_t *sim, int32_t slot)
+{
+    /* Main.gore[slot] in the checkpoint (600 is the shared dummy). */
+    tr_ck_field_t *f;
+    if (!sim->ck)
+        return NULL;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot < 0 || slot >= f->value.n)
+        return NULL;
+    if (f->value.u.seq.items[slot].kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    return &f->value.u.seq.items[slot];
+}
+
 int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
                            float mul, float dvx, float dvy)
 {

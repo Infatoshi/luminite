@@ -46,6 +46,8 @@ int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul);
 /* Main.dust[slot] in the checkpoint (6000 is the shared dummy). */
 struct tr_ck_value *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
+/* Main.gore[slot] in the checkpoint (600 is the shared dummy). */
+struct tr_ck_value *tr_npc_gore_obj(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dpx, float dpy, float scale, float avx, float avy,

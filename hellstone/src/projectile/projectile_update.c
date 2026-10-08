@@ -3820,6 +3820,116 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 467 || proj->type == 468) {
+        /* Cultist fireballs. Projectile.cs 52747-52845 (critters lane):
+         * grow to 176, Damage(), then dust and two gores. */
+        int is467 = proj->type == 467, k, part;
+        int dtype = is467 ? 6 : 27;
+        const double pi_d = 3.1415927410125732;
+        float cx, cy;
+        tr_projectile_resize(proj, 176, 176);
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        for (part = 0; part < 4; part++) {
+            /* part 0: 4 smoke; 1: fire pairs; 2: fire ring; 3: smoke ring. */
+            int n = part == 0 ? 4 : part == 1 ? (is467 ? 30 : 20) : 10;
+            for (k = 0; k < n; k++) {
+                int pair;
+                for (pair = 0; pair < (part == 1 ? 2 : 1); pair++) {
+                    int32_t ds = 6000, dt, al;
+                    float sc, ux, uy, a, b, m;
+                    if (part == 0) { dt = 31; al = 100; sc = 1.5f; }
+                    else if (part == 1) { dt = dtype; al = pair == 0 ? 200 : 100; sc = pair == 0 ? 3.7f : 1.5f; }
+                    else if (part == 2) { dt = dtype; al = 0; sc = 2.7f; }
+                    else { dt = 31; al = 0; sc = 1.5f; }
+                    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                         proj->height, dt, 0.0f, 0.0f, al, 0, 0, 0, 0, sc, &ds);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    a = (float)0.0f;
+                    {
+                        double r1 = tr_rng_next_double(&sim->main_rand, 52754u) * pi_d;
+                        double r2 = tr_rng_next_double(&sim->main_rand, 52754u) * pi_d;
+                        float c = (float)cos(r1 - r2), s = (float)sin(r1 - r2);
+                        if (part <= 1) {
+                            /* UnitY.RotatedByRandom(pi) * NextDouble * width / 2f. */
+                            ux = 0.0f * c - 1.0f * s;
+                            uy = 0.0f * s + 1.0f * c;
+                            m = (float)tr_rng_next_double(&sim->main_rand, 52754u);
+                            ux *= m;
+                            uy *= m;
+                        } else {
+                            /* UnitX.RotatedByRandom(pi).RotatedBy(velocity.ToRotation()). */
+                            float vr = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x);
+                            float c2 = (float)cos((double)vr), s2 = (float)sin((double)vr);
+                            float x0 = 1.0f * c - 0.0f * s, y0 = 1.0f * s + 0.0f * c;
+                            ux = x0 * c2 - y0 * s2;
+                            uy = x0 * s2 + y0 * c2;
+                        }
+                    }
+                    (void)a;
+                    b = (float)proj->width;
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + ux * b / 2.0f,
+                                              cy + uy * b / 2.0f);
+                    if (rc == TR_TICK_OK && part >= 1)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK && part >= 1) {
+                        float mul = (part == 1 && pair == 1) ? 2.0f : 3.0f;
+                        rc = tr_npc_dust_scale_velocity(sim, ds, mul, mul);
+                    }
+                    if (rc == TR_TICK_OK && part == 1 && pair == 1)
+                        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 2.5f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        for (k = 0; k < 2; k++) {
+            int32_t gx = tr_rng_next_max(&sim->main_rand, 100, 52789u);
+            int32_t gy = tr_rng_next_max(&sim->main_rand, 100, 52789u);
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 52789u);
+            int32_t gs = 600;
+            tr_ck_value_t *g;
+            double r1, r2;
+            float c, s, ux, uy, m;
+            rc = tr_npc_gore_new(sim,
+                                 proj->position.x + (float)(proj->width * gx) / 100.0f - 1.0f * 10.0f,
+                                 proj->position.y + (float)(proj->height * gy) / 100.0f - 1.0f * 10.0f,
+                                 0.0f, 0.0f, gt, 1.0f, &gs);
+            if (rc != TR_TICK_OK)
+                return rc;
+            r1 = tr_rng_next_double(&sim->main_rand, 52790u) * pi_d;
+            r2 = tr_rng_next_double(&sim->main_rand, 52790u) * pi_d;
+            c = (float)cos(r1 - r2);
+            s = (float)sin(r1 - r2);
+            ux = 0.0f * c - 1.0f * s;
+            uy = 0.0f * s + 1.0f * c;
+            m = (float)tr_rng_next_double(&sim->main_rand, 52790u);
+            g = tr_npc_gore_obj(sim, gs);
+            {
+                float dvx = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52793u) * 0.05f;
+                float dvy = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 52794u) * 0.05f;
+                if (g) {
+                    int32_t fi;
+                    for (fi = 0; fi < g->n; fi++) {
+                        tr_ck_value_t *f = &g->u.object.fields[fi];
+                        const char *nm = g->u.object.names[fi];
+                        if (!nm || f->kind != TR_CK_KIND_VEC2)
+                            continue;
+                        if (strcmp(nm, "position") == 0) {
+                            f->u.vec2.x = cx + ux * m * (float)proj->width / 2.0f;
+                            f->u.vec2.y = cy + uy * m * (float)proj->width / 2.0f;
+                        } else if (strcmp(nm, "velocity") == 0) {
+                            f->u.vec2.x = f->u.vec2.x * 0.3f + dvx;
+                            f->u.vec2.y = f->u.vec2.y * 0.3f + dvy;
+                        }
+                    }
+                }
+            }
+        }
     } else if (proj->type == 920 || proj->type == 921 || proj->type == 926) {
         /* Queen Slime spikes. Projectile.cs 51273-51295 (critters lane). */
         int k, n = proj->type == 920 ? 6 : proj->type == 921 ? 12 : 22;
@@ -4085,6 +4195,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
                    /* Queen Slime spikes: no owner-only Kill arm (critters lane). */
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
+                   && proj->type != 467 && proj->type != 468
                    && proj->type != 38
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
