@@ -3211,6 +3211,13 @@ static int hit_effect_lunar2(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit
                 rc = hfx_gore_at(sim, npc, 1, 0.9f, 781);
         }
         return rc;
+    case 422:
+    case 493:
+    case 507:
+    case 517:
+        /* Celestial pillars have no VanillaHitEffect arm (NPC.cs
+         * 66064-73289); their death runs from AI_094. */
+        return TR_TICK_OK;
     case 402:
         /* Milkyway Weaver head trail. NPC.cs 67724-67770. */
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -3503,7 +3510,8 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           npc->velocity.y, npc->type == 175 ? 228 : 72, 1.0f);
         return rc;
     }
-    if ((npc->type >= 402 && npc->type <= 411) || (npc->type >= 420 && npc->type <= 429)) {
+    if ((npc->type >= 402 && npc->type <= 411) || (npc->type >= 420 && npc->type <= 429)
+        || npc->type == 493 || npc->type == 507 || npc->type == 517) {
         int handled = 0, hrc = hit_effect_lunar2(sim, npc, hit_direction, dmg, &handled);
         if (hrc != TR_TICK_OK || handled)
             return hrc;
