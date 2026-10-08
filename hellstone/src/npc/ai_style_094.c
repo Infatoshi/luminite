@@ -361,6 +361,103 @@ static int hover_height(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+typedef struct {
+    float x, y;
+    int32_t n, dir;
+} sd_node_t;
+
+static int stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* NPC.SpawnStardustMark_StardustTower. NPC.cs 32159-32231 (critters lane). */
+    int32_t list[3], cnt = 0, num, num2, num3, num4 = -1, num5 = 0, num6, head = 0, tail = 0;
+    sd_node_t q[256];
+    const float qpi = 3.1415927f / 4.0f;
+
+    if (count_npcs(sim, 405) + count_npcs(sim, 406) < 2)
+        list[cnt++] = 405;
+    if (count_npcs(sim, 402) < 2)
+        list[cnt++] = 402;
+    if (count_npcs(sim, 407) < 1)
+        list[cnt++] = 407;
+    if (cnt == 0) {
+        npc->ai[1] = 30.0f;
+        return TR_TICK_OK;
+    }
+    num = list[tr_rng_next_max(&sim->main_rand, cnt, 32172u)];
+    npc->ai[1] = (float)(30 * tr_rng_next_range(&sim->main_rand, 5, 16, 32173u));
+    num2 = tr_rng_next_range(&sim->main_rand, 3, 6, 32174u);
+    num3 = tr_rng_next_range(&sim->main_rand, 0, 4, 32175u);
+    q[tail].x = npc->position.x + (float)(npc->width / 2) - 0.0f * 120.0f;
+    q[tail].y = npc->position.y - 1.0f * 120.0f;
+    q[tail].n = num2;
+    q[tail].dir = 0;
+    tail++;
+    num6 = tail - head;
+    while (tail > head) {
+        sd_node_t it = q[head];
+        int32_t num7 = 1, num8 = 1, i;
+        if (num5 > 0 && num3 > 0
+            && (tr_rng_next_max(&sim->main_rand, 3, 32186u) != 0 || num5 == 1)) {
+            num8 = tr_rng_next_max(&sim->main_rand, it.n > 1 ? it.n : 1, 32187u);
+            num7++;
+            num3--;
+        }
+        for (i = 0; i < num7; i++) {
+            int32_t num9 = it.dir, num12, slot = -1, rc;
+            float num10, num11, vx, vy, ai1;
+            if (num5 == 0)
+                num9 = tr_rng_next_max(&sim->main_rand, 2, 32195u) == 0 ? -1 : 1;
+            else if (i == 1)
+                num9 *= -1;
+            num10 = (num5 % 2 == 0 ? 0.0f : 3.1415927f)
+                + (0.5f - (float)tr_rng_next_double(&sim->main_rand, 32199u)) * qpi
+                + (float)num9 * qpi * (float)(num5 % 2 == 0 ? 1 : -1);
+            num11 = 100.0f + 50.0f * (float)tr_rng_next_double(&sim->main_rand, 32200u);
+            num12 = i != 0 ? num8 : it.n;
+            if (num5 == 0) {
+                num10 = (0.5f - (float)tr_rng_next_double(&sim->main_rand, 32205u)) * qpi;
+                num11 = 100.0f + 100.0f * (float)tr_rng_next_double(&sim->main_rand, 32206u);
+            }
+            {
+                /* (-Vector2.UnitY).RotatedBy(num10) * num11. Utils.cs 966-974. */
+                float c = (float)cos((double)num10), sn = (float)sin((double)num10);
+                vx = (0.0f + (0.0f * c - -1.0f * sn)) * num11;
+                vy = (0.0f + (0.0f * sn + -1.0f * c)) * num11;
+            }
+            if (num12 - 1 < 0) {
+                vx = 0.0f;
+                vy = 0.0f;
+            }
+            ai1 = 0.5f + (float)tr_rng_next_double(&sim->main_rand, 32213u) * 0.5f;
+            rc = tr_projectile_new(sim, it.x, it.y, vx, vy, 540, 0, 0.0f, sim->world.my_player,
+                                   (float)(-num5) * 10.0f, ai1, 0.0f, &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            num4 = slot;
+            if (num5 < num2 && it.n > 0) {
+                if (tail >= 256)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "stardust mark queue full NPC.cs 32216");
+                q[tail].x = it.x + vx;
+                q[tail].y = it.y + vy;
+                q[tail].n = num12 - 1;
+                q[tail].dir = num9;
+                tail++;
+            }
+        }
+        head++;
+        if (--num6 == 0) {
+            num6 = tail - head;
+            num5++;
+        }
+    }
+    if (num4 >= 0 && num4 < TR_TICK_SIM_PROJECTILE_CAP)
+        sim->projectiles[num4].local_ai[0] = (float)num;
+    return TR_TICK_OK;
+}
+
 static int spawn_stardust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           const tr_tick_player_t *pl)
 {
@@ -385,8 +482,7 @@ static int spawn_stardust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     pcy = entity_center_y(pl->position.y, pl->height);
     dist = vec2_distance(cx, cy, pcx, pcy);
     if (dist < 1080.0f && pl->position.y - npc->position.y < 400.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SpawnStardustMark_StardustTower NPC.cs 30438");
+        return stardust_mark(sim, npc);
     return TR_TICK_OK;
 }
 
