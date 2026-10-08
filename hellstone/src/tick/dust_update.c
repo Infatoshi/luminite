@@ -22,6 +22,28 @@ static tr_ck_value_t *obj_get(tr_ck_value_t *obj, const char *name)
     return tr_ck_obj_field_fast(obj, name);
 }
 
+/* obj_get with the index remembered by the caller: a dust pool's objects share
+ * one layout, so the first match is at the same index in each (checked by
+ * the interned name pointer there). */
+typedef struct {
+    int32_t idx;
+    const char *nm;
+} obj_hint_t;
+
+static tr_ck_value_t *obj_get_hint(tr_ck_value_t *obj, const char *name, obj_hint_t *h)
+{
+    tr_ck_value_t *f;
+    if (obj && obj->kind == TR_CK_KIND_OBJECT && h->nm && h->idx < obj->n
+        && obj->u.object.names[h->idx] == h->nm)
+        return &obj->u.object.fields[h->idx];
+    f = obj_get(obj, name);
+    if (f) {
+        h->idx = (int32_t)(f - obj->u.object.fields);
+        h->nm = obj->u.object.names[h->idx];
+    }
+    return f;
+}
+
 static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
 {
     int s;
@@ -289,6 +311,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     int32_t i, n, maxdraw;
     float dcount = sim->world.dust_d_count;
     int sand_flag;
+    obj_hint_t hint[12] = {{0, NULL}};
 
     if (sim->world.net_mode == 2 || !pool || pool->kind != TR_CK_KIND_ARRAY)
         return TR_TICK_OK;
@@ -301,7 +324,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     maxdraw = sim->world.max_dust_to_draw;
     for (i = 0; i < n; i++) {
         tr_ck_value_t *d = &pool->u.seq.items[i];
-        tr_ck_value_t *act = obj_get(d, "active");
+        tr_ck_value_t *act = obj_get_hint(d, "active", &hint[0]);
         tr_ck_value_t *tv, *pv, *vv, *sv, *rv, *fv, *ng, *nl, *nle, *av, *cv;
         int32_t type;
         float num113 = 0.1f;
@@ -320,17 +343,17 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             continue;
         }
         dcount += 1.0f;
-        tv = obj_get(d, "type");
-        pv = obj_get(d, "position");
-        vv = obj_get(d, "velocity");
-        sv = obj_get(d, "scale");
-        rv = obj_get(d, "rotation");
-        fv = obj_get(d, "fadeIn");
-        ng = obj_get(d, "noGravity");
-        nl = obj_get(d, "noLight");
-        nle = obj_get(d, "noLightEmittence");
-        av = obj_get(d, "alpha");
-        cv = obj_get(d, "color");
+        tv = obj_get_hint(d, "type", &hint[1]);
+        pv = obj_get_hint(d, "position", &hint[2]);
+        vv = obj_get_hint(d, "velocity", &hint[3]);
+        sv = obj_get_hint(d, "scale", &hint[4]);
+        rv = obj_get_hint(d, "rotation", &hint[5]);
+        fv = obj_get_hint(d, "fadeIn", &hint[6]);
+        ng = obj_get_hint(d, "noGravity", &hint[7]);
+        nl = obj_get_hint(d, "noLight", &hint[8]);
+        nle = obj_get_hint(d, "noLightEmittence", &hint[9]);
+        av = obj_get_hint(d, "alpha", &hint[10]);
+        cv = obj_get_hint(d, "color", &hint[11]);
         if (!tv || !pv || !vv || !sv || !rv || !fv || !ng || !nl || !nle || !av || !cv
             || pv->kind != TR_CK_KIND_VEC2 || vv->kind != TR_CK_KIND_VEC2
             || sv->kind != TR_CK_KIND_F32 || rv->kind != TR_CK_KIND_F32
