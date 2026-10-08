@@ -458,7 +458,7 @@ static int combat_listed_npc(int32_t type)
         /* Pixie 75, Gastropod 122 (fk-eol-kill) and Golem head and fists
          * 246/247 (fk-golem-kill), critters lane on gate-probe evidence. */
         || type == 75 || type == 122 || type == 245 || type == 246 || type == 247
-        || type == 153 || type == 177 || type == 43
+        || type == 153 || type == 177 || type == 43 || type == 439
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)
