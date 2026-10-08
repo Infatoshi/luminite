@@ -4613,6 +4613,61 @@ static int check_2x1_drop_185(tr_worldgen_sim_t *sim, int32_t frame_x)
 }
 
 /* WorldGen.cs 32145-32531 Check2x1. */
+/* Check2x1 drops other than 185. WorldGen.cs 32246-32529. */
+static int check_2x1_drops(tr_worldgen_sim_t *sim, int32_t num, int32_t y,
+                           int32_t type, int32_t num3, int32_t num4)
+{
+    static const int16_t k_bench[] = {
+        916, 1145, 1398, 1401, 1404, 1461, 1511, 1795, 1817, 2229, 2251, 2252,
+        2253, 2534, 673, 2631, 2632, 2633, 2826, 3156, 3158, 3157, 3909, 3910,
+        3949, 3975, 4163, 4184, 4205, 4226, 4315, 4584, 5166, 5187, 5208
+    };
+    static const int16_t k_649[][2] = {
+        {6, 3}, {16, 154}, {17, 71}, {18, 72}, {19, 73}, {20, 181}, {21, 180},
+        {22, 177}, {23, 179}, {24, 178}, {25, 182}, {31, 593}, {34, 9},
+        {38, 150}, {41, 3}, {47, 3271}, {53, 3086}, {59, 3081}, {62, 62},
+        {65, 169}
+    };
+    int32_t item = 0;
+    size_t n;
+
+    if (type == 16)
+        item = num3 == 1 ? 716 : 35;
+    if (type == 18) {
+        /* Work benches. */
+        item = 36;
+        if (num3 >= 1 && num3 <= 3)
+            item = 634 + num3;
+        else if (num3 >= 4 && num3 <= 8)
+            item = 807 + num3;
+        else if (num3 >= 9 && num3 <= 43)
+            item = k_bench[num3 - 9];
+    }
+    if (type == 462)
+        item = 3795;
+    if (type == 29)
+        item = 87;
+    if (type == 103) {
+        item = 356;
+        if (num3 == 1) item = 2235;
+        if (num3 == 2) item = 2242;
+        if (num3 == 3) item = 2243;
+    }
+    if (type == 134)
+        item = num3 == 1 ? 1220 : 525;
+    if (type == 649) {
+        int32_t v = num3 + num4 * 53;
+        for (n = 0; n < sizeof(k_649) / sizeof(k_649[0]); n++)
+            if (v < k_649[n][0]) {
+                item = k_649[n][1];
+                break;
+            }
+    }
+    if (item <= 0)
+        return TR_WG_OK;
+    return tr_worldgen_tile_break_item(sim, num * 16, y * 16, 32, 32, item);
+}
+
 static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -4620,6 +4675,7 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     int32_t num = i;
     int32_t num2;
     int32_t num5;
+    int32_t num3d, num4d;
     int32_t frame_x;
     int32_t j;
     int flag = 1;
@@ -4633,6 +4689,8 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
 
     id0 = tr_tile_id(w, num, y);
     num2 = (int32_t)w->state[id0].frame_x / 18;
+    num3d = num2 >> 1;
+    num4d = (int32_t)w->state[id0].frame_y / 18;
     num2 %= 2;
     num -= num2;
 
@@ -4754,6 +4812,13 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
     }
     if (type == 185) {
         rc = check_2x1_drop_185(sim, frame_x);
+        if (rc < 0) {
+            sim->destroy_object = false;
+            return rc;
+        }
+    }
+    if (!sim->gen) {
+        rc = check_2x1_drops(sim, num, y, type, num3d, num4d);
         if (rc < 0) {
             sim->destroy_object = false;
             return rc;
