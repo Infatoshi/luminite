@@ -9,6 +9,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -348,6 +349,90 @@ static float distance_to_target_center(tr_tick_sim_t *sim, const tr_tick_npc_t *
     return vec2_len(dx, dy);
 }
 
+static int core_despawn(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float cx, float cy, int *gone)
+{
+    /* Despawn when no player is left. NPC.cs 26918-26970 (critters lane).
+     * NetMessage is presentation. */
+    int32_t k;
+    int rc;
+    *gone = 0;
+    npc->dont_take_damage = 1;
+    /* Vector2.Lerp(velocity, (direction, -0.5), 0.98). */
+    npc->velocity.x = npc->velocity.x + ((float)npc->direction - npc->velocity.x) * 0.98f;
+    npc->velocity.y = npc->velocity.y + (-0.5f - npc->velocity.y) * 0.98f;
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] < 60.0f) {
+        rc = request_light(sim, npc->ai[1] / 40.0f, cx, cy);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->ai[1] == 40.0f) {
+        for (k = 0; k < 1000 && k < TR_TICK_SIM_PROJECTILE_CAP; k++) {
+            tr_tick_projectile_t *pr = &sim->projectiles[k];
+            if (pr->active && (pr->type == 456 || pr->type == 462 || pr->type == 455
+                               || pr->type == 452 || pr->type == 454))
+                pr->active = 0;
+        }
+        for (k = 0; k < 200 && k < sim->npc_count; k++)
+            if (sim->npcs[k].active && sim->npcs[k].type == 400)
+                sim->npcs[k].active = 0;
+        for (k = 0; k < 600; k++) {
+            tr_ck_value_t *g = tr_npc_gore_obj(sim, k);
+            tr_ck_value_t *ga = g ? tr_ck_obj_field_fast(g, "active") : NULL;
+            tr_ck_value_t *gt = g ? tr_ck_obj_field_fast(g, "type") : NULL;
+            if (ga && gt && ga->kind == TR_CK_KIND_BOOL && gt->kind == TR_CK_KIND_I32 && ga->b
+                && gt->u.i32 >= 619 && gt->u.i32 <= 622)
+                ga->b = 0;
+        }
+    }
+    if (npc->ai[1] >= 60.0f) {
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            int32_t t = sim->npcs[k].type;
+            if (sim->npcs[k].active && (t == 400 || t == 397 || t == 396))
+                sim->npcs[k].active = 0;
+        }
+        npc->active = 0;
+        sim->world.npc_lunar_apocalypse_is_up = 0;
+        *gone = 1;
+    }
+    return TR_TICK_OK;
+}
+
+static void core_teleport(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Too far from the target: snap the body to it. NPC.cs 26995-27027. */
+    const tr_tick_player_t *pl = player_at(sim, npc->target);
+    float dx, dy;
+    int32_t k, idx[3];
+    npc->ai[0] = -2.0f;
+    npc->net_update = 1;
+    dx = entity_center_x(pl->position.x, pl->width) - 0.0f * 150.0f
+        - entity_center_x(npc->position.x, npc->width);
+    dy = entity_center_y(pl->position.y, pl->height) - 1.0f * 150.0f
+        - entity_center_y(npc->position.y, npc->height);
+    npc->position.x += dx;
+    npc->position.y += dy;
+    idx[0] = tr_f32_to_i32(npc->local_ai[0]);
+    idx[1] = tr_f32_to_i32(npc->local_ai[1]);
+    idx[2] = tr_f32_to_i32(npc->local_ai[2]);
+    for (k = 0; k < 3; k++) {
+        tr_tick_npc_t *o = npc_at(sim, idx[k]);
+        if (o && o->active) {
+            o->position.x += dx;
+            o->position.y += dy;
+            o->net_update = 1;
+        }
+    }
+    for (k = 0; k < 200 && k < sim->npc_count; k++) {
+        tr_tick_npc_t *o = &sim->npcs[k];
+        if (o->active && o->type == 400) {
+            o->position.x += dx;
+            o->position.y += dy;
+            o->net_update = 1;
+        }
+    }
+}
+
 int tr_npc_ai_style_077(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int rc;
@@ -379,8 +464,25 @@ int tr_npc_ai_style_077(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->ai[0] = -1.0f;
     }
 
-    if (npc->ai[0] == -2.0f)
-        return fail_line(sim, 26685);
+    if (npc->ai[0] == -2.0f) {
+        /* Re-summon after a teleport. NPC.cs 26685-26703 (critters lane). */
+        npc->dont_take_damage = 1;
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] < 60.0f) {
+            rc = request_light(sim, npc->ai[1] / 30.0f, cx, cy);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (npc->ai[1] == 60.0f) {
+            npc->ai[1] = 0.0f;
+            npc->ai[0] = 0.0f;
+            if (sim->world.net_mode != 1 && npc->type == 398) {
+                npc->ai[2] = (float)tr_rng_next_max(&sim->main_rand, 3, 26698u);
+                npc->ai[2] = 0.0f;
+                npc->net_update = 1;
+            }
+        }
+    }
 
     if (npc->ai[0] == -1.0f) {
         npc->dont_take_damage = 1;
@@ -408,26 +510,51 @@ int tr_npc_ai_style_077(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         if (sim->world.net_mode != 1) {
-            if (parts_missing(sim, npc))
-                return fail_line(sim, 26767);
-            if (all_parts_ai0_neg2(sim, npc))
-                return fail_line(sim, 26782);
+            if (parts_missing(sim, npc)) {
+                /* NPC.cs 26766-26770. A negative index would throw in C#
+                 * before the flag74 reads, so it stays fail-closed. */
+                if (npc->local_ai[0] < 0.0f || npc->local_ai[1] < 0.0f
+                    || npc->local_ai[2] < 0.0f)
+                    return fail_line(sim, 26772);
+                npc->life = 0;
+                rc = tr_npc_combat_hit_effect(sim, npc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                npc->active = 0;
+            }
+            if (all_parts_ai0_neg2(sim, npc)) {
+                /* NPC.cs 26781-26785 (critters lane). */
+                npc->ai[0] = 1.0f;
+                npc->dont_take_damage = 0;
+                npc->net_update = 1;
+            }
         }
     } else if (npc->ai[0] == 1.0f) {
-        return fail_line(sim, 26789);
+        /* NPC.cs 26789-26798 (critters lane). */
+        npc->dont_take_damage = 0;
+        rc = hover_toward_player(sim, npc, 26791);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 2.0f) {
         return fail_line(sim, 26800);
     } else if (npc->ai[0] == 3.0f) {
-        return fail_line(sim, 26918);
+        int gone = 0;
+        rc = core_despawn(sim, npc, cx, cy, &gone);
+        if (rc != TR_TICK_OK || gone)
+            return rc;
     }
 
-    if (!player_alive_flag(sim, npc))
-        return fail_line(sim, 26990);
+    if (!player_alive_flag(sim, npc)) {
+        /* NPC.cs 26989-26993 (critters lane). */
+        npc->ai[0] = 3.0f;
+        npc->ai[1] = 0.0f;
+        npc->net_update = 1;
+    }
 
-    /* NPC.cs 26995-26999. */
+    /* NPC.cs 26995-27027 (critters lane). */
     if (npc->ai[0] >= 0.0f && npc->ai[0] < 2.0f && sim->world.net_mode != 1
         && distance_to_target_center(sim, npc) > 2400.0f)
-        return fail_line(sim, 26998);
+        core_teleport(sim, npc);
 
     return TR_TICK_OK;
 }
