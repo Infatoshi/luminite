@@ -6,10 +6,12 @@
  * Dust.NewDust and SoundEngine are presentation; NextDouble in the
  * deathray charge arm still runs and is closed with that arm. */
 
-#include "terraria/dust_cull.h"
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/rng_stream.h"
+#include "terraria/world/dust_update.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
 
@@ -195,6 +197,104 @@ static int fire_eye(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int head_deathray(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1247, float num1248,
+                         int32_t *num1250)
+{
+    /* Phantasmal Deathray. NPC.cs 27595-27660 (critters lane). Sounds are
+     * presentation. */
+    const float pi = k_pi();
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int rc;
+
+    if (num1247 < 180.0f) {
+        npc->local_ai[1] -= 0.05f;
+        if (npc->local_ai[1] < 0.0f)
+            npc->local_ai[1] = 0.0f;
+        if (num1247 >= 60.0f) {
+            int32_t num1260 = num1247 >= 120.0f ? 1 : 0, k;
+            for (k = 0; k < 1 + num1260; k++) {
+                float sc = k % 2 == 1 ? 1.65f : 0.8f, rx, ry, px, py, nx, ny;
+                float a = (float)tr_rng_next_double(&sim->main_rand, 27613u) * (pi * 2.0f);
+                int32_t ds = 6000;
+                to_rotation_vector2(a, &rx, &ry);
+                /* FNA Vector2 / float multiplies by 1 / divider. */
+                px = cx + rx * 27.0f * (1.0f / 2.0f);
+                py = cy + ry * 59.0f * (1.0f / 2.0f);
+                rc = tr_npc_dust_new(sim, px - 1.0f * 8.0f, py - 1.0f * 8.0f, 16, 16, 229,
+                                     npc->velocity.x / 2.0f, npc->velocity.y / 2.0f, 0, 0, 0, 0, 0,
+                                     1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                vec2_normalize(cx - px, cy - py, &nx, &ny);
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity",
+                                          nx * 3.5f * (10.0f - (float)num1260 * 2.0f) * (1.0f / 10.0f),
+                                          ny * 3.5f * (10.0f - (float)num1260 * 2.0f) * (1.0f / 10.0f));
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", sc);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                tr_world_dust_custom_set_npc(ds, npc->who_am_i);
+            }
+        }
+    } else if (num1247 < num1248 - 15.0f) {
+        float num1266, num1267;
+        if (num1247 == 180.0f && sim->world.net_mode != 1) {
+            const tr_tick_player_t *pl;
+            float sx, sy, num1265, rx, ry;
+            int32_t slot = -1;
+            rc = tr_npc_target_closest(sim, npc, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_079 target NPC.cs 27624");
+            pl = &sim->players[npc->target];
+            vec2_normalize(entity_center_x(pl->position.x, pl->width) - cx,
+                           entity_center_y(pl->position.y, pl->height) - cy, &sx, &sy);
+            num1265 = sx < 0.0f ? 1.0f : -1.0f;
+            {
+                /* RotatedBy((0f - num1265) * ((float)Math.PI * 2f) / 6f). */
+                double r = (double)((0.0f - num1265) * (pi * 2.0f) / 6.0f);
+                float c = (float)cos(r), s = (float)sin(r);
+                rx = 0.0f + (sx * c - sy * s);
+                ry = 0.0f + (sx * s + sy * c);
+            }
+            rc = tr_projectile_new(sim, cx, cy, rx, ry, 455, 75, 0.0f, sim->world.my_player,
+                                   num1265 * (pi * 2.0f) / 540.0f, (float)npc->who_am_i, 0.0f,
+                                   &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->ai[2] = (vec2_to_rotation(rx, ry) + pi * 3.0f) * num1265;
+            npc->net_update = 1;
+        }
+        npc->local_ai[1] += 0.05f;
+        if (npc->local_ai[1] > 1.0f)
+            npc->local_ai[1] = 1.0f;
+        num1266 = npc->ai[2] >= 0.0f ? 1.0f : -1.0f;
+        num1267 = npc->ai[2];
+        if (num1267 < 0.0f)
+            num1267 *= -1.0f;
+        num1267 += pi * -3.0f;
+        num1267 += num1266 * (pi * 2.0f) / 540.0f;
+        npc->local_ai[0] = num1267;
+        npc->ai[2] = (num1267 + pi * 3.0f) * num1266;
+    } else {
+        npc->local_ai[1] -= 0.07f;
+        if (npc->local_ai[1] < 0.0f) {
+            npc->local_ai[1] = 0.0f;
+            if (sim->world.net_mode != 1 && sim->world.get_good_world && sim->world.remix_world)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_079 remix 1021 shots NPC.cs 27650");
+        }
+        *num1250 = 3;
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t parent_i;
@@ -213,12 +313,6 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "AI_079 has no sim");
     if (!sim->ck)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_079 has no checkpoint");
-    /* The head's dust (NPC.cs 27464-27814) is not ported: on-screen fails
-     * closed (Moon Lord spans 256 px around the head). */
-    rc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                     npc->width, npc->height, 256, "AI_079 NPC.cs 27464");
-    if (rc != TR_TICK_OK)
-        return rc;
     if (!tr_npc_style79_supported_type(npc->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED npc type=%d aiStyle=79 NPC.cs 27464",
@@ -323,8 +417,9 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[0] == 1.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=1 deathray NPC.cs 27595");
+        rc = head_deathray(sim, npc, num1247, num1248, &num1250);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 2.0f) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_079 ai[0]=2 moon leech NPC.cs 27668");
