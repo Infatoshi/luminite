@@ -1209,6 +1209,18 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * NewText is chat. */
         set_event_flag_cleared(sim, &sim->world.npc_downed_plant_boss, 12);
         break;
+    case 245:
+        /* Golem. NPC.cs 60537-60539 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_golem_boss, 6);
+        break;
+    case 370:
+        /* Duke Fishron. NPC.cs 60540-60542 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_fishron, 7);
+        break;
+    case 657:
+        /* Queen Slime. NPC.cs 60549-60551 (critters lane). */
+        set_event_flag_cleared(sim, &sim->world.npc_downed_queen_slime, 24);
+        break;
     case 127:
         /* Skeletron Prime. NPC.cs 60634-60639 (critters lane). */
         if (npc->boss) {
@@ -1276,8 +1288,7 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
          * (Blue Slime 1) fall through. */
         if (npc->type == 327
             || npc->type == 344 || npc->type == 346
-            || npc->type == 245 || npc->type == 370
-            || npc->type == 657 || npc->type == 109 || npc->type == 439
+            || npc->type == 109 || npc->type == 439
             || npc->type == 398 || npc->type == 661)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented DoDeathEvents type=%d NPC.cs 60421",
