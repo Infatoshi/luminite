@@ -44,6 +44,14 @@ int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
                         float v);
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul);
+/* Main.dust[slot] in the checkpoint (6000 is the shared dummy). */
+struct tr_ck_value *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
+
+int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
+                          float dpx, float dpy, float scale, float avx, float avy,
+                          float mul);
+int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
+                           float mul, float dvx, float dvy);
 /* Projectile 501 Kill gore (Projectile.cs 52594-52614). */
 int tr_npc_gore_new_flask(tr_tick_sim_t *sim, float x, float y, int32_t type,
                           float dvx, float dvy);

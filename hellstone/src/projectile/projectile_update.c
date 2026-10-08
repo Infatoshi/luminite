@@ -2835,6 +2835,58 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 240) {
+        /* Cannonball blast. Projectile.cs 54992-55036. */
+        int32_t k;
+        static const float gd[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
+                                        { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+
+        for (k = 0; k < 20; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 10; k++) {
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 4; k++) {
+            int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 55010u);
+
+            rc = tr_npc_gore_new_muladd(sim, proj->position.x, proj->position.y, gt,
+                                        0.4f, gd[k][0], gd[k][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        proj->position.x += (float)(proj->width / 2);
+        proj->position.y += (float)(proj->height / 2);
+        proj->width = 96;
+        proj->height = 96;
+        proj->position.x -= (float)(proj->width / 2);
+        proj->position.y -= (float)(proj->height / 2);
+        rc = projectile_damage(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 501) {
         /* Dr. Man Fly's flask bursts. Projectile.cs 52576-52621: grow the
          * hitbox by 20, dust, five gas gores, grow by 40 more, Damage. */
@@ -3715,7 +3767,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 257) {
+    } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 110
+               || proj->type == 180 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -3795,7 +3848,9 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38 && proj->type != 498 && proj->type != 501
+                   && proj->type != 240
                    && proj->type != 83 && proj->type != 84 && proj->type != 100
+                   && proj->type != 110 && proj->type != 180
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80

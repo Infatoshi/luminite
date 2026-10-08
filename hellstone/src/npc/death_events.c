@@ -1250,10 +1250,26 @@ int tr_npc_do_death_events(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 return rc;
         }
         break;
+    case 216: {
+        /* Pirate Captain leaves the Pirate's Curse. NPC.SpawnBoss
+         * NPC.cs 65168-65200 (no chat text for 662). */
+        int32_t bs = 200;
+
+        rc = tr_npc_new(sim, tr_f32_to_i32(npc->position.x),
+                        tr_f32_to_i32(npc->position.y), 662, 1, 0.0f, 0.0f, 0.0f,
+                        0.0f, 255, &bs);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (bs >= 0 && bs < 200 && bs < sim->npc_count) {
+            sim->npcs[bs].target = npc->target;
+            sim->npcs[bs].time_left *= 20;
+        }
+        break;
+    }
     default:
         /* Unreached switch arms stay fail-closed. Types with no case
          * (Blue Slime 1) fall through. */
-        if (npc->type == 216 || npc->type == 327
+        if (npc->type == 327
             || npc->type == 344 || npc->type == 346
             || npc->type == 245 || npc->type == 370
             || npc->type == 657 || npc->type == 109 || npc->type == 439

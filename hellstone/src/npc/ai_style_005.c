@@ -246,8 +246,31 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num = 4.2f;
         num2 = 0.022f;
     } else if (type == 252) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 252 NPC.cs 37771");
+        /* Parrot. NPC.cs 37771-37779: fast only with line of sight. */
+        int valid = pl->active && !pl->dead && !pl->ghost;
+        int hit = 0;
+
+        if (valid) {
+            tr_collision_query_t cq;
+
+            tr_collision_query_init(&cq, &sim->ck->world);
+            cq.max_tiles_x = sim->world.max_tiles_x;
+            cq.max_tiles_y = sim->world.max_tiles_y;
+            cq.tile_solid = sim->world.tile_solid;
+            cq.tile_solid_len = 699;
+            cq.tile_solid_top = sim->world.tile_solid_top;
+            cq.tile_solid_top_len = 699;
+            hit = tr_collision_can_hit(&cq, npc->position.x, npc->position.y,
+                                       npc->width, npc->height, pl->position.x,
+                                       pl->position.y, pl->width, pl->height);
+        }
+        if (hit) {
+            num = 6.0f;
+            num2 = 0.1f;
+        } else {
+            num2 = 0.01f;
+            num = 2.0f;
+        }
     } else if (type == 42 || (type >= 231 && type <= 235)) {
         /* Hornets. NPC.cs 37781-37797 (critters lane, sh-hornet). */
         num = 3.5f;

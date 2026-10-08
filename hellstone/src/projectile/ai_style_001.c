@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 174, 176, 257, 498, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 498, 508, 572, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -125,6 +125,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (proj->type == 257 && proj->ai[1] == 0.0f) {
         /* Projectile.cs 39273-39276 (Ice Golem frost beam). */
         proj->ai[1] = 1.0f;
+    } else if ((proj->type == 110 || proj->type == 180) && proj->ai[1] == 0.0f) {
+        /* Snowman / pirate bullets. Projectile.cs 39228-39231, 39309-39312. */
+        proj->ai[1] = 1.0f;
     } else if ((proj->type == 83 || proj->type == 84 || proj->type == 100)
                && proj->ai[1] == 0.0f) {
         /* 100 Death Laser: Projectile.cs 39277-39280 (critters lane). */
@@ -220,7 +223,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     }
 
     /* Projectile.cs 39516-39542. Musket ball alpha fade. */
-    if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100) {
+    if (proj->type == 14 || proj->type == 83 || proj->type == 84 || proj->type == 100
+        || proj->type == 110 || proj->type == 180) {
         if (proj->alpha > 0)
             proj->alpha -= 15;
         if (proj->alpha < 0)
@@ -238,8 +242,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
     }
     if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
-        || proj->type == 84 || proj->type == 100 || proj->type == 257
-        || proj->type == 498)
+        || proj->type == 84 || proj->type == 100 || proj->type == 110
+        || proj->type == 180 || proj->type == 257 || proj->type == 498)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;

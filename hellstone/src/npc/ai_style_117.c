@@ -4,6 +4,7 @@
  * ticks (ai[0]==0). Charge, blood-shot, and call-for-help stay fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -200,64 +201,19 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
     return NULL;
 }
 
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, and the
-     * screen rectangle return 6000 with no RNG. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return 6000;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return 6000;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 35110");
-}
-
-static int dust_sentinel_blood(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+static int dust_blood_write(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t idx)
 {
-    tr_ck_section_t *sec;
-    tr_ck_value_t *dusts;
     tr_ck_value_t *slot;
     tr_ck_value_t *f;
-    int32_t i;
     float vx;
     float vy;
     float scale;
 
-    /* NewDustDirect still writes Main.dust[6000] after a cull. Dust.cs 122-128
-     * / 164. NPC.cs 35110-35117. */
-    if (!sim->ck)
+    /* NPC.cs 35111-35117 on the returned dust (6000 when culled). */
+    slot = tr_npc_dust_obj(sim, idx);
+    if (!slot)
         return TR_TICK_OK;
-    sec = &sim->ck->bin_section[TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS];
-    dusts = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            dusts = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind NPC.cs 35110");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length NPC.cs 35110");
-    slot = &dusts->u.seq.items[6000];
     f = ck_obj_field(slot, "velocity");
     if (!f || f->kind != TR_CK_KIND_VEC2)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
@@ -291,19 +247,15 @@ static int ambient_blood_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     /* new Vector2(5f) is (5, 5). FNA Vector2(float). */
-    rc = dust_new_culled(sim, npc->position.x + 5.0f, npc->position.y + 5.0f);
-    if (rc != 6000 && rc != TR_TICK_OK) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return rc;
+    {
+        int32_t idx = 6000;
+
+        rc = tr_npc_dust_new(sim, npc->position.x + 5.0f, npc->position.y + 5.0f,
+                             npc->width - 10, npc->height - 10, 5, 0.0f, 0.0f, 0,
+                             0, 0, 0, 0, 1.0f, &idx);
+        if (rc == TR_TICK_OK)
+            rc = dust_blood_write(sim, npc, idx);
     }
-    if (rc != 6000) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Dust.NewDust on-screen NPC.cs 35110");
-    }
-    rc = dust_sentinel_blood(sim, npc);
     npc->position.x -= npc->net_offset.x;
     npc->position.y -= npc->net_offset.y;
     return rc;

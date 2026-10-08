@@ -371,11 +371,17 @@ static int combat_lane_verified_npc(int32_t type)
          * rk667. */
         || type == 176 || type == 300 || type == 546 || type == 667
         /* Windy Balloon iv594/rk594 (world lane pop), Giant Bat iv93. */
-        || type == 594 || type == 93
+        || type == 594 || type == 93 || type == 147
         /* Solar Eclipse (ivN / rkN, eclipse=true for iv468e and iv463e;
          * ev-eclipse-1500 runs to the end with RNG agreeing). */
         || type == 162 || type == 166 || type == 253 || (type >= 460 && type <= 463)
         || type == 466 || type == 467 || type == 468 || type == 469 || type == 477
+        /* Hardmode invasions (abort, hardmode=1): pirates 212-216, Parrot
+         * 252, Flying Dutchman 491 and its cannons 492 (iv/rk491), Frost
+         * Legion 143-145; inv-pirate / inv-frost / inv-goblin-hm and the
+         * rkinv-*-end kills that end the invasion. */
+        || (type >= 212 && type <= 216) || type == 252 || type == 491 || type == 492 || type == 662
+        || (type >= 143 && type <= 145)
         /* Worm fights without a kill: iv7 (Devourer), iv39 (Bone Serpent). */
         || (type >= 7 && type <= 9) || (type >= 39 && type <= 41);
 }
@@ -902,6 +908,59 @@ static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
     }
     if (out_slot)
         *out_slot = slot;
+    return TR_TICK_OK;
+}
+
+int tr_npc_gore_new_smoke(tr_tick_sim_t *sim, float x, float y, int32_t type,
+                          float dpx, float dpy, float scale, float avx, float avy,
+                          float mul)
+{
+    /* NewGore(pos, default, type), position += (dpx, dpy), scale = scale,
+     * velocity += (avx, avy), velocity *= mul (cannon muzzle smoke). */
+    int32_t slot = 600;
+    tr_ck_field_t *f;
+    int rc = gore_new_slot(sim, x, y, 0.0f, 0.0f, type, 1.0f, &slot);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
+        tr_ck_value_t *o = &f->value.u.seq.items[slot];
+        tr_ck_value_t *p = ck_obj_field(o, "position");
+        tr_ck_value_t *v = ck_obj_field(o, "velocity");
+
+        if (p && p->kind == TR_CK_KIND_VEC2) {
+            p->u.vec2.x += dpx;
+            p->u.vec2.y += dpy;
+        }
+        ck_set_f32(o, "scale", scale);
+        if (v && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = (v->u.vec2.x + avx) * mul;
+            v->u.vec2.y = (v->u.vec2.y + avy) * mul;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+int tr_npc_gore_new_muladd(tr_tick_sim_t *sim, float x, float y, int32_t type,
+                           float mul, float dvx, float dvy)
+{
+    /* NewGore(pos, default, type), then velocity *= mul, += (dvx, dvy). */
+    int32_t slot = 600;
+    tr_ck_field_t *f;
+    int rc = gore_new_slot(sim, x, y, 0.0f, 0.0f, type, 1.0f, &slot);
+
+    if (rc != TR_TICK_OK)
+        return rc;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n) {
+        tr_ck_value_t *v = ck_obj_field(&f->value.u.seq.items[slot], "velocity");
+
+        if (v && v->kind == TR_CK_KIND_VEC2) {
+            v->u.vec2.x = v->u.vec2.x * mul + dvx;
+            v->u.vec2.y = v->u.vec2.y * mul + dvy;
+        }
+    }
     return TR_TICK_OK;
 }
 
@@ -2098,6 +2157,19 @@ static const hfx_t k_hfx[] = {
     /* Swamp Thing NPC.cs 71082-71104. */
     { 166, 71082, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 3,
       { HG(209, 0, 0), HG(210, 0, 0), HG(211, 0, 0) } },
+    /* Pirates NPC.cs 71966-72012. */
+    { 212, 71966, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(336, 0, 0), HU(337, 0, 20), HU(337, 0, 20), HU(338, 0, 34), HU(338, 0, 34) } },
+    { 213, 71966, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(339, 0, 0), HU(340, 0, 20), HU(340, 0, 20), HU(341, 0, 34), HU(341, 0, 34) } },
+    { 214, 71966, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(342, 0, 0), HU(343, 0, 20), HU(343, 0, 20), HU(344, 0, 34), HU(344, 0, 34) } },
+    { 215, 71966, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(345, 0, 0), HU(346, 0, 20), HU(346, 0, 20), HU(347, 0, 34), HU(347, 0, 34) } },
+    { 216, 71966, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HU(348, 0, 0), HU(349, 0, 20), HU(349, 0, 20), HU(350, 0, 34), HU(350, 0, 34) } },
+    /* Parrot NPC.cs 70310-70323. */
+    { 252, 70310, 5, 100, 50, HFX_DEAD_2, 0, 2, { HU(373, 0, 0), HU(374, 0, 0) } },
     /* Harpy NPC.cs 73240-73254. */
     { 48, 73240, 5, 100, 50, HFX_DEAD_2, 0, 2, { HU(80, 0, 0), HU(81, 0, 0) } },
     /* Demon / Voodoo Demon NPC.cs 73256-73270. */
@@ -3843,6 +3915,50 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return rc;
         return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
                         npc->velocity.y, 660, 1.0f);
+    }
+    if (npc->type == 662) {
+        /* Pirate's Curse NPC.cs 72488-72506. */
+        int32_t i, n;
+        int rc;
+
+        n = npc->life > 0 ? -1 : 50;
+        for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 100.0 : i < n;
+             i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 180,
+                          npc->velocity.x, npc->velocity.y, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_f32(sim, ds, "scale", 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type >= 143 && npc->type <= 145) {
+        /* Frost Legion snowmen NPC.cs 69254-69268. */
+        int32_t i, n;
+        int rc;
+
+        n = npc->life > 0 ? -1 : 50;
+        for (i = 0; n < 0 ? (double)i < dmg / (double)npc->life_max * 100.0 : i < n;
+             i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 76,
+                          (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK && n > 0)
+                rc = tr_npc_dust_scale_mul(sim, ds, 1.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
     }
     if (npc->type == 85 || npc->type == 629) {
         /* Mimic / Ice Mimic NPC.cs 72242-72270. */
@@ -5600,6 +5716,11 @@ float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
     if (v && v->kind == TR_CK_KIND_F32)
         return v->u.f32;
     return 0.0f;
+}
+
+tr_ck_value_t *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot)
+{
+    return dust_array_item(sim, slot);
 }
 
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)

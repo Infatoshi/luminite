@@ -8,12 +8,13 @@
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/projectile/projectile.h"
 
 #include <math.h>
 
-static const int32_t k_style2_types[] = { 3, 48, 501 };
+static const int32_t k_style2_types[] = { 3, 48, 240, 501 };
 
 int tr_projectile_style2_supported_type(int32_t type)
 {
@@ -52,6 +53,79 @@ int tr_projectile_ai_style_002(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 16765-17147. Types 909, 162, 281, 240, 497, 861, 249,
      * 347, 501, 504/954/979, 69/70/621, 166, 300, 306, 304, 370/371/936
      * are not 3 or 48; they fall through to the default timer. */
+    if (proj->type == 240) {
+        /* Pirate cannonball. Projectile.cs 16881-16929: muzzle smoke on
+         * tick 3. Sound is presentation. */
+        int rc;
+        int32_t k;
+        float vx = proj->velocity.x, vy = proj->velocity.y;
+
+        if (proj->ai[1] == 0.0f)
+            proj->ai[1] = 1.0f;
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] >= 16.0f) {
+            proj->velocity.y += 0.18f;
+            proj->velocity.x *= 0.991f;
+        }
+        vx = proj->velocity.x;
+        vy = proj->velocity.y;
+        if (proj->ai[0] > 2.0f) {
+            proj->alpha = 0;
+            if (proj->ai[0] == 3.0f) {
+                for (k = 0; k < 7; k++) {
+                    int32_t ds = 6000;
+
+                    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                         proj->width, proj->height, 31, 0.0f, 0.0f,
+                                         100, 0, 0, 0, 0, 1.5f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, vx * 0.1f, vy * 0.1f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                for (k = 0; k < 3; k++) {
+                    int32_t ds = 6000;
+
+                    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                         proj->width, proj->height, 6, 0.0f, 0.0f,
+                                         100, 0, 0, 0, 0, 2.0f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, vx * 0.2f, vy * 0.2f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    ds = 6000;
+                    rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y,
+                                         proj->width, proj->height, 6, 0.0f, 0.0f,
+                                         100, 0, 0, 0, 0, 1.0f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_add_velocity(sim, ds, vx * 0.3f, vy * 0.3f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                {
+                    int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 16919u);
+
+                    rc = tr_npc_gore_new_smoke(sim, proj->position.x - 10.0f,
+                                               proj->position.y - 10.0f, gt,
+                                               vx * 1.25f, vy * 1.25f, 1.25f,
+                                               vx * 0.5f, vy * 0.5f, 0.02f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
+        if (proj->velocity.y > 16.0f)
+            proj->velocity.y = 16.0f;
+        return TR_TICK_OK;
+    }
     if (proj->type == 501) {
         /* Dr. Man Fly's flask. Projectile.cs 17008-17013. */
         proj->ai[0] += 1.0f;
