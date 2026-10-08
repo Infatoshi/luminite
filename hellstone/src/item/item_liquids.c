@@ -28,22 +28,7 @@ static void init_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    return tr_ck_obj_field_fast(obj, name);
-}
 
 /* Item splash dust, Item.cs 49701-49835 (critters lane: real Dust.NewDust
  * so on-screen splashes run; culled ones land on Main.dust[6000]). */
@@ -94,36 +79,7 @@ static int32_t item_dust_water(const tr_tick_sim_t *sim)
     }
 }
 
-static int ck_set_color(tr_ck_value_t *obj, uint8_t r, uint8_t g, uint8_t b,
-                        uint8_t a)
-{
-    tr_ck_value_t *f = ck_obj_field(obj, "color");
-    if (!f || f->kind != TR_CK_KIND_COLOR)
-        return -1;
-    f->u.color.r = r;
-    f->u.color.g = g;
-    f->u.color.b = b;
-    f->u.color.a = a;
-    return 0;
-}
 
-static int shimmer_dust_color(tr_tick_sim_t *sim, tr_ck_value_t *slot,
-                              uint32_t site)
-{
-    int32_t pick;
-
-    pick = tr_rng_next_max(&sim->main_rand, 6, site);
-    switch (pick) {
-    case 0:
-        return ck_set_color(slot, 255, 255, 210, 255);
-    case 1:
-        return ck_set_color(slot, 190, 245, 255, 255);
-    case 2:
-        return ck_set_color(slot, 255, 150, 255, 255);
-    default:
-        return ck_set_color(slot, 190, 175, 255, 255);
-    }
-}
 
 static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
                                  int lava_flag, int leaving)
@@ -136,48 +92,32 @@ static int splash_enter_or_leave(tr_tick_sim_t *sim, const tr_tick_item_t *it,
     if (use_lava)
         return splash_real_dust(sim, it, 35, 5, 1.5f, 1, 1.3f, -8.0f);
     if (it->shimmer_wet) {
-        {
-            int rc_dc = tr_dust_require_culled_near(sim, it->position.x, it->position.y,
-                                                    it->width, it->height, 128,
-                                                    "item_liquids.c shimmer splash");
-            if (rc_dc != TR_TICK_OK)
-                return rc_dc;
-        }
-        tr_ck_value_t *dusts;
-        tr_ck_value_t *slot;
-        tr_ck_value_t *f;
+        /* Item.cs 49702-49723 (real dust, critters lane). */
+        static const uint8_t col[4][3] = { { 255, 255, 210 }, { 190, 245, 255 },
+                                           { 255, 150, 255 }, { 190, 175, 255 } };
         int k;
-        int sec;
-
-        /* Item.cs 49702-49723. NewDust culls; Next(6) and dummy writes run. */
-        if (!sim->ck)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49704");
-        sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-        if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49704");
-        dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-        if (!dusts || (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-            || dusts->n < 6001 || !dusts->u.seq.items)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                    "Main.dust[6000] missing Item.cs 49704");
-        slot = &dusts->u.seq.items[6000];
         for (k = 0; k < 10; k++) {
-            f = ck_obj_field(slot, "velocity");
-            if (f && f->kind == TR_CK_KIND_VEC2) {
-                f->u.vec2.y -= 4.0f;
-                f->u.vec2.x *= 2.5f;
-            }
-            f = ck_obj_field(slot, "scale");
-            if (f && f->kind == TR_CK_KIND_F32)
-                f->u.f32 = 0.8f;
-            f = ck_obj_field(slot, "noGravity");
-            if (f && f->kind == TR_CK_KIND_BOOL)
-                f->b = 1u;
-            if (shimmer_dust_color(sim, slot, 49709u) != 0)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                        "Main.dust[6000].color missing Item.cs 49709");
+            int32_t ds = 6000, c;
+            float vx, vy;
+            int rc = tr_npc_dust_new(sim, it->position.x - 6.0f,
+                                     it->position.y + (float)(it->height / 2) - 8.0f,
+                                     it->width + 12, 24, 308, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 2.5f, vy - 4.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+            c = tr_rng_next_max(&sim->main_rand, 6, 49709u);
+            if (c > 3)
+                c = 3;
+            rc = tr_npc_dust_set_color(sim, ds, "color", col[c][0], col[c][1], col[c][2], 255);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         return TR_TICK_OK;
     }
