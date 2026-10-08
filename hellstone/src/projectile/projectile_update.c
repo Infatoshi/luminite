@@ -5426,10 +5426,13 @@ static int handle_movement(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 if (rc != TR_TICK_OK)
                     return rc;
             } else if ((proj_type_ok(proj->type) && tr_proj_sets_main_proj_pet(proj->type))
-                       || proj->type == 820 || proj->ai_style == 160) {
-                /* Projectile.cs 14427: pets, type 820 (Chum), and kites
-                 * (aiStyle 160) skip default OnTileCollide Kill. Velocity
-                 * is already clipped. */
+                       || proj->type == 500 || proj->type == 820 || proj->ai_style == 160
+                       || proj->type == 650 || proj->type == 882 || proj->type == 888
+                       || proj->type == 894 || proj->type == 895 || proj->type == 898
+                       || proj->type == 901 || proj->type == 957) {
+                /* Projectile.cs 14427: pets, the listed light pets, type 820
+                 * (Chum), and kites (aiStyle 160) skip default OnTileCollide
+                 * Kill. Velocity is already clipped. */
             } else if (proj->ai_style == 3) {
                 /* Projectile.cs 14959-14983. Sound skipped under dedServ. */
                 if (proj->type == 106) {

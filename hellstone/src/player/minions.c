@@ -257,6 +257,9 @@ int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int
         case 91: flag = &p->puppy; proj = 334; break;
         case 92: flag = &p->grinch; proj = 353; break;
         case 154: flag = &p->baby_face_monster; proj = 499; break;
+        case 155: flag = &p->crimson_heart; proj = 500; break;
+        case 191: flag = &p->companion_cube; proj = 653; break;
+        case 354: flag = &p->pet_flag_dirtiest_block; proj = 1018; break;
         case 218: flag = &p->pet_flag_sugar_glider; proj = 765; break;
         case 259: flag = &p->pet_flag_fennec_fox; proj = 816; break;
         case 261: flag = &p->pet_flag_baby_imp; proj = 821; break;
