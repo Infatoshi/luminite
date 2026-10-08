@@ -3398,13 +3398,20 @@ static int collections_field_repack(const tr_tick_checkpoint_t *ck, int32_t f)
     return f >= 0 && f < 64 && ((ck->col_sticky_repack >> f) & 1u) != 0;
 }
 
+/* Mark collections field NAME for repack at every later store. The index is
+ * the schema's (tr_tick_packed_name), not ck->col_nfields: that stays 0
+ * until the first store builds the retained pack, and a touch before it
+ * (a tombstone sign at tick 1109 of a tape whose first store is its final
+ * digest) must not be lost. */
 void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
 {
     int32_t f;
     if (!ck || !name)
         return;
-    for (f = 0; f < ck->col_nfields && f < 64; f++) {
+    for (f = 0; f < 64; f++) {
         const char *n = tr_tick_packed_name(3, f);
+        if (!n)
+            return;
         if (n && strcmp(n, name) == 0) {
             ck->col_sticky_repack |= (uint64_t)1u << f;
             return;

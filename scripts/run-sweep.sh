@@ -4,10 +4,12 @@
 # row per run. The integrator's pre-push gate.
 #
 # runs/retired/ (superseded runs, kept) is skipped.
-# Pass 1 (every run): tick_tape on the run's c.conf, player_update from
-# run.conf, abort_pins=all for abort runs (as check.sh), no state log. It
-# checks RNG draws and state every tick and the recorded digests, and stops at
-# the first mismatch.
+# Every replay goes through scripts/tape-replay.sh, the same path check.sh
+# uses (c.conf, player_update, abort_pins, and with STATELOG the state-log
+# keys).
+# Pass 1 (every run): the replay without the state log. It checks RNG draws
+# and state every tick and the recorded digests, and stops at the first
+# mismatch.
 # Pass 2 (runs that failed, up to KEY_MAX_TICKS ticks, default 20000): the
 # same replay to the failing tick with the state log on and keep_going, then
 # scripts/statelog.py diff against the oracle log for the first divergent
@@ -22,14 +24,16 @@
 #   stale          diverges; recorded before the newest patch
 #   unimpl         stops on a port UNIMPLEMENTED (a known gap, any level)
 #   incomplete     no c.conf or tape.json (recording never finished)
-# Columns: result, run, mode, ticks, level, first failure (tick_tape) and,
-# when found, the first state key that differs (oracle -> port).
+# Columns: result, run, mode, ticks, level, secs (wall time of the row, slot
+# wait included), first failure (tick_tape) and, when found, the first state
+# key that differs (oracle -> port). The header names the tree by its
+# .synced-commit (written by lane.sh sync) or else its Tetra git HEAD.
 #
 # Jobs go through slot.sh (machine-wide slots, free-memory guard); JOBS
 # (default 20, slot.sh's limit) at a time: 543 runs took 409 s at 20 and
 # 696 s at 16 on 2026-10-07. RUNS=<regex> limits the runs (testing).
 # Output: OUT (default WORKTREE/../out-runsweep/NAME/table.txt) and per-run logs
-# beside it (times.txt: wall seconds per run). Exit 1 if any row is FAIL.
+# beside it. Exit 1 if any row is FAIL.
 set -u
 W=$(cd "${1:?usage: run-sweep.sh WORKTREE [OUT]}" && pwd)
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
@@ -39,37 +43,44 @@ JOBS=${JOBS:-20}
 KEY_MAX_TICKS=${KEY_MAX_TICKS:-20000}
 O=$(dirname "$W")/out-runsweep/$(basename "$W")
 OUT=${2:-$O/table.txt}
-rm -rf "$O/runs" "$O/times.txt"
+rm -rf "$O/runs"
 mkdir -p "$O/runs"
 SECONDS=0
 
 (cd "$W/hellstone" && make -j16 UV_PYTHON=true ../out/hellstone/tick_tape > "$O/build.log" 2>&1) \
 	|| { echo "tick_tape build failed: $O/build.log" >&2; exit 3; }
-TT=$W/out/hellstone/tick_tape
+
+# The tree's commit: a lane synced from the Mac carries .synced-commit
+# (lane.sh sync); its Tetra git HEAD is not what was synced.
+if [ -f "$W/.synced-commit" ]; then
+	LABEL="$(cat "$W/.synced-commit")"
+else
+	LABEL="$(git -C "$W" rev-parse --short HEAD 2>/dev/null || echo '?') (Tetra git HEAD)"
+fi
 
 # Patch install times, oldest first: "mtime number".
 for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
 	n=$(basename "$p"); echo "$(stat -c %Y "$p") ${n%%-*}"
 done | sort -n > "$O/patches.txt"
 NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
-export W D SLOT TT O KEY_MAX_TICKS NEWEST
+export W D SLOT O KEY_MAX_TICKS NEWEST
 
 one() {
-	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick extra stale
+	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start
+	t_start=$SECONDS
 	mode=$(sed -n 's/^player_update = //p' "$R/run.conf" 2>/dev/null); mode=${mode:-abort}
 	ticks=$(sed -n 's/^ticks = //p' "$R/run.conf" 2>/dev/null); ticks=${ticks:-?}
 	t0=$(stat -c %Y "$R/run.conf" 2>/dev/null || echo 0)
 	level=$(awk -v t="$t0" '$1 <= t { n = $2 } END { print n ? n : "?" }' "$O/patches.txt")
 	stale=0; [ "$t0" -lt "$NEWEST" ] && stale=1
 	if [ ! -f "$R/c.conf" ] || [ ! -f "$R/tape/tape.json" ]; then
-		printf 'incomplete\t%s\t%s\t%s\t%s\tno c.conf or tape.json\n' "$r" "$mode" "$ticks" "$level"; return
+		printf 'incomplete\t%s\t%s\t%s\t%s\t%s\tno c.conf or tape.json\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
 	fi
-	extra=(); [ "$mode" = abort ] && extra=(--set abort_pins=all)
-	"$SLOT" "$TT" --conf "$R/c.conf" --set player_update="$mode" "${extra[@]}" > "$O/runs/$r.log" 2>&1
+	"$W/scripts/tape-replay.sh" "$W" "$r" > "$O/runs/$r.log" 2>&1
 	rc=$?
 	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
 	if [ "$rc" -eq 0 ] && [ "${line%% *}" = PASS ]; then
-		printf 'clean\t%s\t%s\t%s\t%s\t-\n' "$r" "$mode" "$ticks" "$level"; return
+		printf 'clean\t%s\t%s\t%s\t%s\t%s\t-\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
 	fi
 	first=${line:-"rc=$rc $(grep -v '^debug' "$O/runs/$r.log" | tail -1)"}
 	first=$(printf '%s' "$first" | sed -E 's/(expected|actual)=([0-9a-f]{12})[0-9a-f]{52}/\1=\2/g' | cut -c1-110)
@@ -77,8 +88,7 @@ one() {
 	tick=$(printf '%s' "$line" | sed -n 's/^FAIL tick=\([0-9]*\).*/\1/p')
 	if [ -n "$tick" ] && [ -f "$R/statelog/state.zst" ] && [ "$tick" -le "$KEY_MAX_TICKS" ]; then
 		rm -rf "$O/runs/$r.sl"
-		"$SLOT" "$TT" --conf "$R/c.conf" --set player_update="$mode" "${extra[@]}" --set ticks="$tick" \
-			--set statelog="$O/runs/$r.sl" --set keep_going=1 > "$O/runs/$r.sl.log" 2>&1
+		STATELOG="$O/runs/$r.sl" "$W/scripts/tape-replay.sh" "$W" "$r" --set ticks="$tick" > "$O/runs/$r.sl.log" 2>&1
 		key=$(cd "$W" && uv run -q --no-project --with zstandard python scripts/statelog.py diff \
 			"$R/statelog" "$O/runs/$r.sl" --max 1 --keys 1 --limit 1 2>&1 \
 			| grep -v '_advancedShadows\[\|SeedArray\[' | awk '/^tick [0-9]+:/ { t = $2; sub(/:$/, "", t) } /^  [^ ]/ && t { sub(/^  /, ""); print "state " t " " $0; exit } /no (observed )?divergence/ { print "state: no divergence before the failing tick"; exit }')
@@ -87,23 +97,21 @@ one() {
 		key="state key not computed (tick > KEY_MAX_TICKS=$KEY_MAX_TICKS)"
 	fi
 	if [ "${line%% *}" = UNIMPLEMENTED ]; then res=unimpl; elif [ "$stale" = 1 ]; then res=stale; else res=FAIL; fi
-	printf '%s\t%s\t%s\t%s\t%s\t%s%s\n' "$res" "$r" "$mode" "$ticks" "$level" "$first" "${key:+; $(printf '%s' "$key" | cut -c1-140)}"
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n' "$res" "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))" "$first" "${key:+; $(printf '%s' "$key" | cut -c1-140)}"
 }
 export -f one
-timed() { one "$1"; echo "$SECONDS $1" >> "$O/times.txt"; }
-export -f timed
 
 # Longest runs first, so they do not finish last.
 for d in "$D"/runs/*/; do
 	r=$(basename "$d"); [ "$r" = retired ] && continue; t=$(sed -n 's/^ticks = //p' "$d/run.conf" 2>/dev/null); echo "${t:-0} $r"
-done | sort -rn | cut -d' ' -f2 | grep -E "${RUNS:-.}" | xargs -P "$JOBS" -I{} bash -c 'timed "$1"' _ {} > "$O/rows.tsv"
+done | sort -rn | cut -d' ' -f2 | grep -E "${RUNS:-.}" | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} > "$O/rows.tsv"
 
 {
-	echo "run-sweep $(basename "$W") $(git -C "$W" rev-parse --short HEAD 2>/dev/null): $(wc -l < "$O/rows.tsv") runs in ${SECONDS}s, JOBS=$JOBS, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
+	echo "run-sweep $(basename "$W") $LABEL: $(wc -l < "$O/rows.tsv") runs in ${SECONDS}s, JOBS=$JOBS, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
 	for s in clean FAIL stale unimpl incomplete; do printf '  %-10s %d\n' "$s" "$(grep -c "^$s	" "$O/rows.tsv")"; done
 	echo
 	{
-		printf 'result\trun\tmode\tticks\tlevel\tfirst failure\n'
+		printf 'result\trun\tmode\tticks\tlevel\tsecs\tfirst failure\n'
 		awk -F'\t' '$1 != "clean"' "$O/rows.tsv" | sort -t "$(printf '\t')" -k1,1 -k2,2
 		awk -F'\t' '$1 == "clean"' "$O/rows.tsv" | sort -t "$(printf '\t')" -k2,2
 	} | column -t -s "$(printf '\t')"
