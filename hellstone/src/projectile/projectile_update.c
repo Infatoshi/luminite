@@ -3576,7 +3576,21 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style111_supported_type(proj->type)) {
         /* No type-specific Kill visuals. Projectile.cs 50708. */
     } else if (tr_projectile_style121_supported_type(proj->type)) {
-        /* Projectile.cs 50708. No type-625/628 Kill visual body. */
+        /* Stardust Dragon segments: six dust 135. Projectile.cs 52257-52263. */
+        int32_t k;
+
+        for (k = 0; k < 6; k++) {
+            int32_t d = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 135, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &d);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (tr_npc_dust_set_bool(sim, d, "noGravity", 1) != 0
+                || tr_npc_dust_set_bool(sim, d, "noLight", 1) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Main.dust noGravity Projectile.cs 52260");
+        }
     } else if (tr_projectile_style124_supported_type(proj->type)) {
         /* Projectile.cs 50708-57042. No type-124 Kill visual body. */
     } else if (tr_projectile_style10_supported_type(proj->type)) {

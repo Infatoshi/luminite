@@ -4,6 +4,7 @@
 #include "terraria/projectile/projectile.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/numeric.h"
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/projectile_defaults.h"
 
@@ -191,6 +192,9 @@ int tr_projectile_new_supported_type(int32_t type)
     if (tr_projectile_style62_supported_type(type))
         return 1;
     if (tr_projectile_style156_supported_type(type))
+        return 1;
+    /* Stardust Dragon segments 625-628 from ItemCheck_Shoot (Player.cs 40427-40471). */
+    if (tr_projectile_style121_supported_type(type))
         return 1;
     /* Flails (15), spears (19), whips (165): ItemCheck_Shoot default arm. */
     if (tr_projectile_style15_supported_type(type) || tr_projectile_style19_supported_type(type)
@@ -627,9 +631,18 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
     if (type > 0 && type < TR_PROJ_SETS_COUNT) {
         if (tr_proj_sets_needs_uuid(type))
             proj->proj_u_uid = proj->identity;
-        if (tr_proj_sets_stardust_dragon(type))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented StardustDragon NewProjectile Projectile.cs 9236");
+        if (tr_proj_sets_stardust_dragon(type)) {
+            /* Projectile.cs 9236-9240: ai[0] slot index becomes the parent's UUID. */
+            int32_t pi = tr_f32_to_i32(proj->ai[0]);
+            int32_t num2;
+
+            if (pi < 0 || pi >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "StardustDragon ai[0] index Projectile.cs 9237");
+            num2 = sim->projectiles[pi].proj_u_uid;
+            if (num2 >= 0)
+                proj->ai[0] = (float)num2;
+        }
         if (owner == sim->world.my_player && tr_proj_sets_is_agolf_ball(type)
             && damage <= 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

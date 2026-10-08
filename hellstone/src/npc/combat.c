@@ -324,7 +324,10 @@ static int combat_supported_proj(int32_t type)
          * Hornet stinger 374 (hv-minion-2364), Terraprisma 755
          * (hv-p156-4269), Empress Blade 946 (hv-p156-5005). Damage has no
          * other type arm for them; 374's StatusNPC Poisoned is below. */
-        || (type >= 393 && type <= 395) || type == 374 || type == 376 || type == 755 || type == 946;
+        || (type >= 393 && type <= 395) || type == 374 || type == 376 || type == 755 || type == 946
+        /* Stardust Dragon 625-628 (hv-p121-3531): no type arm in Damage
+         * besides the shared immunity array (Projectile.cs 10315). */
+        || (type >= 625 && type <= 628);
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
@@ -5675,7 +5678,7 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                        tr_tick_projectile_t *proj, int crit,
                        float base_knockback, float luck,
                        float extra_flat, float scaling_bonus, float target_mul,
-                       int32_t *out_damage, float *out_knockback,
+                       float source_mul, int32_t *out_damage, float *out_knockback,
                        int32_t *out_dir)
 {
     /* HitModifiers.GetDamage / ToHitInfo. NPC.TML.Hit.cs 202-251.
@@ -5689,8 +5692,10 @@ static int to_hit_info(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     int32_t percent;
     int rc;
 
-    damage = (float)proj->damage;
-    /* HitModifiers.GetDamage. NPC.TML.Hit.cs 213-214. Tag / parry extras. */
+    /* SourceDamage.ApplyTo: base * Multiplicative (Projectile.cs 10643's
+     * num5 / 1000). NPC.TML.Hit.cs 213. */
+    damage = (float)proj->damage * source_mul;
+    /* HitModifiers.GetDamage. NPC.TML.Hit.cs 214. Tag / parry extras. */
     damage += extra_flat + scaling_bonus * damage;
     flat_bonus = 0.0f;
     defense = 0.0f;
@@ -5899,13 +5904,33 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))
         /* Minions: no StatusNPC arm except 374 above. */
         || (proj->type >= 393 && proj->type <= 395) || proj->type == 374
-        || proj->type == 376 || proj->type == 755 || proj->type == 946)
+        || proj->type == 376 || proj->type == 755 || proj->type == 946
+        /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
+        || (proj->type >= 625 && proj->type <= 628))
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusNPC type=%d Projectile.cs 9427",
                                 (int)proj->type);
     return TR_TICK_OK;
+}
+
+static int32_t *proj_npc_immunity_array(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
+{
+    /* Projectile.cs 10313-10317: Stardust Dragon segments 626-628 use the
+     * head's localNPCImmunity (FindStardustDragonHeadOfOwner, Projectile.cs
+     * 30420-30428), for the flag5 test and the hit write at 11475. */
+    int32_t h;
+
+    if (proj->type == 626 || proj->type == 627 || proj->type == 628) {
+        for (h = 0; h < 1000 && h < sim->projectile_count; h++) {
+            tr_tick_projectile_t *head = &sim->projectiles[h];
+
+            if (head->active && head->owner == proj->owner && head->type == 625)
+                return head->local_npc_immunity;
+        }
+    }
+    return proj->local_npc_immunity;
 }
 
 static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
@@ -5924,6 +5949,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     int32_t banner;
     float luck;
     float num3;
+    float source_mul = 1.0f;
 
     owner = proj->owner;
     if (owner < 0 || owner >= TR_TICK_SIM_PLAYER_CAP)
@@ -6083,6 +6109,19 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             player_clear_buff_type(pl, 198);
         }
 
+        /* Projectile.cs 10576-10581, 10643: Stardust Dragon segments scale
+         * with the head's size; SourceDamage *= num5 / 1000. */
+        if (proj_type_ok(proj->type) && tr_proj_sets_stardust_dragon(proj->type)) {
+            float value = (proj->scale - 1.0f) * 100.0f;
+            float num5 = 1000.0f;
+
+            if (value < 0.0f)
+                value = 0.0f;
+            if (value > 50.0f)
+                value = 50.0f;
+            num5 = (float)(int32_t)(num5 * (1.0f + value * 0.23f));
+            source_mul = num5 / 1000.0f;
+        }
         num3 = proj->knock_back;
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
@@ -6120,7 +6159,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         rc = to_hit_info(sim, npc, proj, crit, num3, luck,
                          (float)tag_flat, scaling,
                          flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f,
-                         &hit_damage, &hit_knockback, &hit_dir);
+                         source_mul, &hit_damage, &hit_knockback, &hit_dir);
         if (rc != TR_TICK_OK)
             return rc;
         hit_dir = dir_at_modifiers;
@@ -6269,7 +6308,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
         if (i >= 0 && i < 200)
-            proj->local_npc_immunity[i] = proj->local_npc_hit_cooldown;
+            proj_npc_immunity_array(sim, proj)[i] = proj->local_npc_hit_cooldown;
     } else if (proj->penetrate != 1 || proj->applies_immunity_time_on_single_hits) {
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 10;
@@ -6310,6 +6349,7 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
     int32_t hw;
     int32_t hh;
     int rc;
+    const int32_t *imm;
 
     if (!sim || !proj)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "Damage NPC loop has no sim");
@@ -6368,23 +6408,7 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
     flag3 = proj->damage > 0;
     if (!flag3)
         return TR_TICK_OK;
-    if (proj->type == 626 || proj->type == 627 || proj->type == 628) {
-        /* Projectile.cs 10315. FindStardustDragonHeadOfOwner redirects
-         * localNPCImmunity to the head. No head: keep this projectile's
-         * array, which is the already-bound local_npc_immunity. */
-        int32_t h;
-
-        for (h = 0; h < 1000 && h < sim->projectile_count; h++) {
-            tr_tick_projectile_t *head = &sim->projectiles[h];
-
-            if (!head->active || head->owner != proj->owner)
-                continue;
-            if (head->type != 625)
-                continue;
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented stardust dragon head immunity Projectile.cs 10315");
-        }
-    }
+    imm = proj_npc_immunity_array(sim, proj);
 
     flag4 = 1;
     for (i = 0; i < 200 && flag4; i++) {
@@ -6405,7 +6429,7 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
         flag5 = (!proj->uses_local_npc_immunity
                  && !proj->uses_id_static_npc_immunity)
             || (proj->uses_local_npc_immunity
-                && proj->local_npc_immunity[i] == 0)
+                && imm[i] == 0)
             || (proj->uses_id_static_npc_immunity
                 && id_static_can_hit(sim, proj->type, i));
         if (flag2 && owner >= 0 && owner < TR_TICK_SIM_PLAYER_CAP

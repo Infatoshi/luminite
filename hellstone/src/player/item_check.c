@@ -2546,6 +2546,20 @@ static int emit_food_particles(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                 TR_PLAYER_FOOD_SCALE_SITE);
 }
 
+static int32_t free_up_get_by_uuid(const tr_tick_sim_t *sim, int32_t owner, int32_t uuid)
+{
+    /* Projectile.GetByUUID Projectile.cs 16364-16373. */
+    int32_t num;
+
+    if (uuid < 0 || uuid >= 1000 || owner < 0 || owner >= 255)
+        return -1;
+    num = sim->world.projectile_identity[owner][uuid];
+    if (num >= 0 && num < TR_TICK_SIM_PROJECTILE_CAP && num < sim->projectile_count
+        && sim->projectiles[num].active)
+        return num;
+    return -1;
+}
+
 static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                     const tr_tick_item_t *it)
 {
@@ -2607,15 +2621,24 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
                 k--;
             }
         }
-        if (num5 != -1)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED FreeUpPetsAndMinions dragon GetByUUID Player.cs:42502");
+        if (num5 != -1) {
+            /* Player.cs 42499-42502: the tail-adjacent body, then whatever its
+             * ai[0] names (GetByUUID, -1 when gone). */
+            list[cnt++] = num5;
+            list[cnt++] = free_up_get_by_uuid(sim, sim->projectiles[num5].owner,
+                                              tr_f32_to_i32(sim->projectiles[num5].ai[0]));
+        }
         for (k = 0; k < cnt; k++) {
-            tr_tick_projectile_t *q = &sim->projectiles[list[k]];
+            tr_tick_projectile_t *q;
             int32_t type2;
+
             /* Player.cs 42506-42510 (with the TML epsilon). */
             if (!(num - num3 > (float)p->max_minions - needed + 0.00001f))
                 break;
+            if (list[k] < 0 || list[k] >= TR_TICK_SIM_PROJECTILE_CAP)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "FreeUpPetsAndMinions Main.projectile[-1] Player.cs:42514");
+            q = &sim->projectiles[list[k]];
             type2 = q->type;
             if (type2 == num4 || tr_proj_sets_minion_cannot_be_freed(type2))
                 continue;
@@ -2624,9 +2647,26 @@ static int free_up_pets_and_minions(tr_tick_sim_t *sim, tr_tick_player_t *p,
             if (type2 == 387 && num4 == 388)
                 num4 = 387;
             num3 += q->minion_slots;
-            if (type2 == 626 || type2 == 627)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED FreeUpPetsAndMinions dragon relink Player.cs:42526");
+            if (type2 == 626 || type2 == 627) {
+                /* Player.cs 42524-42536: splice the freed body segment out. */
+                int32_t by = free_up_get_by_uuid(sim, q->owner, tr_f32_to_i32(q->ai[0]));
+                int32_t nx;
+
+                if ((uint32_t)by < 1001u) {
+                    if (by >= TR_TICK_SIM_PROJECTILE_CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "FreeUpPetsAndMinions byUUID Player.cs:42527");
+                    if (sim->projectiles[by].type != 625)
+                        sim->projectiles[by].local_ai[1] = q->local_ai[1];
+                    nx = tr_f32_to_i32(q->local_ai[1]);
+                    if (nx < 0 || nx >= TR_TICK_SIM_PROJECTILE_CAP)
+                        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                                "FreeUpPetsAndMinions localAI[1] Player.cs:42532");
+                    sim->projectiles[nx].ai[0] = q->ai[0];
+                    sim->projectiles[nx].ai[1] = 1.0f;
+                    sim->projectiles[nx].net_update = 1;
+                }
+            }
             rc = tr_projectile_kill(sim, q);
             if (rc != TR_TICK_OK)
                 return rc;
