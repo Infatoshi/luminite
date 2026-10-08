@@ -773,7 +773,90 @@ static int bind_in(tr_tick_sim_t *sim, void *base, const tr_tick_sim_bind_row_t 
     return scalar_in(dst, v, row->kind, sim);
 }
 
+static int s_poison;
+static int s_poison_skip_items;
+
+static void poison_value(tr_ck_value_t *v)
+{
+    static const uint32_t nan_bits = 0x7FC0DEADu;
+    static const uint64_t nan64 = 0x7FF8DEADDEADDEADull;
+    switch (v->kind) {
+    case TR_CK_KIND_BOOL: v->b = 0xA5u; break;
+    case TR_CK_KIND_I8: v->i8v = 0x5A; break;
+    case TR_CK_KIND_U8: v->u8v = 0xA5u; break;
+    case TR_CK_KIND_I16: v->u.i16 = 0x5A5A; break;
+    case TR_CK_KIND_U16: v->u.u16 = 0xA5A5u; break;
+    case TR_CK_KIND_I32: v->u.i32 = 0x5A5A5A5A; break;
+    case TR_CK_KIND_U32: v->u.u32 = 0xA5A5A5A5u; break;
+    case TR_CK_KIND_I64: v->u.i64 = 0x5A5A5A5A5A5A5A5All; break;
+    case TR_CK_KIND_U64: v->u.u64 = 0xA5A5A5A5A5A5A5A5ull; break;
+    case TR_CK_KIND_F32: memcpy(&v->u.f32, &nan_bits, 4); break;
+    case TR_CK_KIND_F64: memcpy(&v->u.f64, &nan64, 8); break;
+    case TR_CK_KIND_ENUM: v->u.enumv.raw = 0x5A5A5A5A; break;
+    case TR_CK_KIND_POINT: v->u.point.x = v->u.point.y = 0x5A5A5A5A; break;
+    case TR_CK_KIND_POINT16: v->u.point16.x = v->u.point16.y = 0x5A5A; break;
+    case TR_CK_KIND_RECT:
+        v->u.rect.x = v->u.rect.y = v->u.rect.w = v->u.rect.h = 0x5A5A5A5A;
+        break;
+    case TR_CK_KIND_VEC2:
+        memcpy(&v->u.vec2.x, &nan_bits, 4);
+        memcpy(&v->u.vec2.y, &nan_bits, 4);
+        break;
+    case TR_CK_KIND_VEC2D:
+        memcpy(&v->u.vec2d.x, &nan64, 8);
+        memcpy(&v->u.vec2d.y, &nan64, 8);
+        break;
+    case TR_CK_KIND_COLOR:
+        v->u.color.r = v->u.color.g = v->u.color.b = v->u.color.a = 0xA5u;
+        break;
+    default:
+        break;
+    }
+}
+
+static int scalar_out_real(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim);
+
+static int s_poison_check;
+static const char *s_cur_row;
+static int32_t s_cur_slot;
+static int32_t s_poison_found;
+
+static int is_poisoned(const tr_ck_value_t *v)
+{
+    tr_ck_value_t p = *v;
+    switch (v->kind) {
+    case TR_CK_KIND_BOOL: case TR_CK_KIND_I8: case TR_CK_KIND_U8: case TR_CK_KIND_I16:
+    case TR_CK_KIND_U16: case TR_CK_KIND_I32: case TR_CK_KIND_U32: case TR_CK_KIND_I64:
+    case TR_CK_KIND_U64: case TR_CK_KIND_F32: case TR_CK_KIND_F64: case TR_CK_KIND_ENUM:
+    case TR_CK_KIND_POINT: case TR_CK_KIND_POINT16: case TR_CK_KIND_RECT:
+    case TR_CK_KIND_VEC2: case TR_CK_KIND_VEC2D: case TR_CK_KIND_COLOR:
+        break;
+    default:
+        return 0;
+    }
+    poison_value(&p);
+    return memcmp(&p, v, sizeof(p)) == 0;
+}
+
 static int scalar_out(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim)
+{
+    int rc;
+    if (s_poison_check) {
+        if (v && is_poisoned(v)) {
+            if (s_poison_found < 20)
+                fprintf(stderr, "ck_poison residue %s slot %d\n",
+                        s_cur_row ? s_cur_row : "?", (int)s_cur_slot);
+            s_poison_found++;
+        }
+        return 0;
+    }
+    rc = scalar_out_real(v, src, kind, sim);
+    if (rc == 0 && s_poison && v)
+        poison_value(v);
+    return rc;
+}
+
+static int scalar_out_real(tr_ck_value_t *v, const void *src, uint8_t kind, const tr_tick_sim_t *sim)
 {
     if (!v || !src) return -1;
     if (kind == TSB_STRING) {
@@ -985,6 +1068,8 @@ static int store_world(tr_tick_sim_t *sim)
                 continue;
             sim->world_proj_id_fp = fp;
         }
+        s_cur_row = row->name;
+        s_cur_slot = -1;
         if (bind_out(sim, &sim->world, row, &f->value) != 0)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "cannot store %s", row->name);
     }
@@ -1110,6 +1195,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
                 return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "layout index %d on %s",
                                         (int)row->layout_index, row->name);
             v = &obj->u.object.fields[row->layout_index];
+            s_cur_row = row->name;
+            s_cur_slot = i;
             if (row->kind == TSB_ARRAY && row->sub && v->kind == TR_CK_KIND_ARRAY) {
                 if (object_array_field_out(v, (const char *)slot + row->offset, row->sub,
                                            row->elem_kind, row->count, sim) != 0)
@@ -1136,6 +1223,8 @@ static int store_layout(tr_tick_sim_t *sim, tr_ck_value_t *objects, int32_t coun
             }
             if (row->kind == TSB_ITEM_LAYOUT) {
                 if (v->kind == TR_CK_KIND_NULL)
+                    continue;
+                if (s_poison && s_poison_skip_items)
                     continue;
                 if (v->kind == TR_CK_KIND_ARRAY) {
                     int rc = store_layout(sim, v->u.seq.items, v->n,
@@ -1234,12 +1323,91 @@ int tr_tick_sim_store_item(tr_tick_sim_t *sim, tr_ck_value_t *obj, const tr_tick
                         k_tick_sim_item_bind, k_tick_sim_item_bind_count, NULL, 0);
 }
 
+/* Debug: after a store, report typed-backed values that still hold a
+ * ck_poison sentinel (a store that skipped them). Walks every slot. */
+int32_t tr_tick_sim_poison_residue(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
+{
+    s_poison_check = 1;
+    s_poison_found = 0;
+    sim->world_proj_id_fp_ready = 0;
+    (void)store_world(sim);
+    if (checkpoint->players.objects)
+        (void)store_layout(sim, checkpoint->players.objects, sim->player_count, sim->players,
+                           sizeof(sim->players[0]), k_tick_sim_player_bind,
+                           k_tick_sim_player_bind_count, NULL, 0);
+    if (checkpoint->npcs.objects)
+        (void)store_layout(sim, checkpoint->npcs.objects, sim->npc_count, sim->npcs,
+                           sizeof(sim->npcs[0]), k_tick_sim_npc_bind, k_tick_sim_npc_bind_count,
+                           NULL, 0);
+    if (checkpoint->projectiles.objects)
+        (void)store_layout(sim, checkpoint->projectiles.objects, sim->projectile_count,
+                           sim->projectiles, sizeof(sim->projectiles[0]), k_tick_sim_proj_bind,
+                           k_tick_sim_proj_bind_count, NULL, 0);
+    if (checkpoint->items.objects)
+        (void)store_layout(sim, checkpoint->items.objects, sim->item_count, sim->items,
+                           sizeof(sim->items[0]), k_tick_sim_item_bind, k_tick_sim_item_bind_count,
+                           NULL, 0);
+    s_poison_check = 0;
+    return s_poison_found;
+}
+
+int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int mask)
+{
+    static uint8_t active[1000];
+    int32_t i;
+    int rc = TR_TICK_OK;
+
+    if (!sim || !checkpoint || sim->ck != checkpoint) return TR_TICK_ERR_ARG;
+    s_poison = 1;
+    s_poison_skip_items = (mask & TR_CK_POISON_PLAYER_ITEMS) == 0;
+    if (mask & TR_CK_POISON_WORLD)
+        rc = store_world(sim);
+    /* Each poisoned slot is marked dirty, so the next store rewrites it even
+     * if the entity has gone inactive by then. */
+#define POISON_LAYOUT(objs, cnt, cap, arr, rows, nrows, dirty) \
+    if (rc == TR_TICK_OK && (objs)) { \
+        int32_t n = (cnt) > (cap) ? (cap) : (cnt); \
+        if (n > (int32_t)sizeof(active)) n = (int32_t)sizeof(active); \
+        if (n > (int32_t)sizeof(dirty)) n = (int32_t)sizeof(dirty); \
+        for (i = 0; i < n; i++) { \
+            active[i] = (arr)[i].active ? 1 : 0; \
+            if (active[i]) (dirty)[i] = 1; \
+        } \
+        rc = store_layout(sim, (objs), n, (arr), sizeof((arr)[0]), (rows), (nrows), \
+                          active, n); \
+    }
+    if (mask & (TR_CK_POISON_PLAYERS | TR_CK_POISON_PLAYER_ITEMS))
+    POISON_LAYOUT(checkpoint->players.objects, sim->player_count, TR_TICK_SIM_PLAYER_CAP,
+                  sim->players, k_tick_sim_player_bind, k_tick_sim_player_bind_count,
+                  checkpoint->player_slot_dirty)
+    if (mask & TR_CK_POISON_NPCS)
+    POISON_LAYOUT(checkpoint->npcs.objects, sim->npc_count, TR_TICK_SIM_NPC_CAP,
+                  sim->npcs, k_tick_sim_npc_bind, k_tick_sim_npc_bind_count,
+                  checkpoint->npc_slot_dirty)
+    if (mask & TR_CK_POISON_PROJECTILES)
+    POISON_LAYOUT(checkpoint->projectiles.objects, sim->projectile_count,
+                  TR_TICK_SIM_PROJECTILE_CAP, sim->projectiles, k_tick_sim_proj_bind,
+                  k_tick_sim_proj_bind_count, checkpoint->proj_slot_dirty)
+    if (mask & TR_CK_POISON_ITEMS)
+    POISON_LAYOUT(checkpoint->items.objects, sim->item_count, TR_TICK_SIM_ITEM_CAP,
+                  sim->items, k_tick_sim_item_bind, k_tick_sim_item_bind_count,
+                  checkpoint->item_slot_dirty)
+#undef POISON_LAYOUT
+    s_poison = 0;
+    s_poison_skip_items = 0;
+    /* store_world skips Main.projectileIdentity when its fingerprint is
+     * unchanged; make the next store rewrite it. */
+    sim->world_proj_id_fp_ready = 0;
+    return rc;
+}
+
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint)
 {
     tr_ck_field_t *mr;
     tr_ck_field_t *gr;
     int rc;
     if (!sim || !checkpoint) return TR_TICK_ERR_ARG;
+    sim->store_epoch++;
     if (sim->ck != checkpoint) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "store checkpoint is not the loaded checkpoint");
     }

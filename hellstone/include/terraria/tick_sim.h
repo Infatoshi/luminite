@@ -151,6 +151,8 @@ typedef struct tr_tick_sim {
      * steps emulate the DamageType NRE wipe at Projectile.cs 13552;
      * in-world tape RepairMinionRuntimeState so Update continues. */
     int in_world_tick;
+    /* Bumped by each tr_tick_sim_store (debug: tick_tape ck_poison). */
+    uint32_t store_epoch;
     /* 1 when PinTickIdentity nulls _projectilesToInteractWith so
      * Player.Update aborts at 21230. Skip ResetEffects writes that
      * only run after that site. */
@@ -215,6 +217,22 @@ void tr_tick_sim_init(tr_tick_sim_t *sim);
 
 int tr_tick_sim_load(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 int tr_tick_sim_store(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
+/* Debug: overwrite every typed-backed checkpoint value of the world and the
+ * active players, NPCs, projectiles and items with sentinels (ints
+ * 0x5A..., floats NaN, bools 0xA5). Code that reads those values from the
+ * checkpoint objects instead of the typed fields then sees garbage; the
+ * next tr_tick_sim_store rewrites them all. */
+enum {
+    TR_CK_POISON_WORLD = 1,
+    TR_CK_POISON_PLAYERS = 2,       /* player fields other than item layouts */
+    TR_CK_POISON_PLAYER_ITEMS = 4,  /* inventory, armor, dye, misc ... */
+    TR_CK_POISON_NPCS = 8,
+    TR_CK_POISON_PROJECTILES = 16,
+    TR_CK_POISON_ITEMS = 32,
+    TR_CK_POISON_ALL = 63
+};
+int tr_tick_sim_poison(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint, int mask);
+int32_t tr_tick_sim_poison_residue(tr_tick_sim_t *sim, tr_tick_checkpoint_t *checkpoint);
 
 int tr_tick_sim_fail(tr_tick_sim_t *sim, int code, const char *fmt, ...);
 

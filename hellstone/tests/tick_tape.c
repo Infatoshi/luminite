@@ -74,6 +74,14 @@ typedef struct {
      * checks every K ticks; those extra stores build the retained pack early,
      * which can hide a lost touch, so K = 1 is the faithful check. */
     int32_t digest_check;
+    /* ck_poison = 1 (debug): before every tick after the first, overwrite
+     * the typed-backed checkpoint values with sentinels (tr_tick_sim_poison).
+     * Stores (digest ticks, the state log) rewrite them first, so correct
+     * code is unaffected; code that reads entity or world state from the
+     * checkpoint objects instead of the typed fields reads garbage and the
+     * replay diverges. Works with the state log on, which names the first
+     * diverging field. */
+    int ck_poison;
     /* draw_trace = 1: record Main.rand and WorldGen.genRand calls without
      * the state log, so a rand_draws failure lists the failing tick's calls
      * (main_draw, gen_draw lines) with their sites. */
@@ -368,6 +376,13 @@ static int set_key(tape_cfg *c, const char *key, const char *value, FILE *err)
         if (strcmp(value, "0") != 0 && strcmp(value, "1") != 0)
             return fail_cfg(err, "draw_trace must be 0 or 1", value);
         c->draw_trace = value[0] == '1';
+        return TR_TICK_TAPE_OK;
+    }
+    if (strcmp(key, "ck_poison") == 0) {
+        /* 1 = everything, else a TR_CK_POISON_* mask (tick_sim.h). */
+        c->ck_poison = atoi(value);
+        if (c->ck_poison == 1)
+            c->ck_poison = TR_CK_POISON_ALL;
         return TR_TICK_TAPE_OK;
     }
     if (strcmp(key, "digest_check") == 0) {
@@ -2164,6 +2179,15 @@ worker:
         char state_hex[17];
         int32_t tick_number = t + 1;
 
+        if (cfg.ck_poison && t > 0) {
+            rc = tr_tick_sim_poison(sim, &ck, cfg.ck_poison);
+            if (rc != TR_TICK_OK) {
+                fprintf(stderr, "FAIL tick=%d ck_poison rc=%d %s\n", (int)tick_number, rc,
+                        sim->err);
+                goto fail;
+            }
+        }
+
         draws_before = sim->main_rand.draw_count;
         if (rng_out || cfg.draw_trace) {
             sim->main_rand.call_count = 0;
@@ -2450,6 +2474,9 @@ worker:
                         (int)tick_number, rc, sim->err);
                 goto fail;
             }
+            if (cfg.ck_poison && tr_tick_sim_poison_residue(sim, &ck) > 0)
+                fprintf(stderr, "ck_poison: the store at tick %d left sentinels\n",
+                        (int)tick_number);
             err[0] = 0;
             tprof_begin(TPROF_DIGEST);
             if (cfg.dump_dir[0] && cfg.dump_tick == tick_number) {
