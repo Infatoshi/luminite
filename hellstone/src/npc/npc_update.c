@@ -1262,6 +1262,9 @@ int tr_npc_find_frame_style5(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (npc->frame_counter >= 23.0)
                 npc->frame_counter = 0.0;
         }
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     } else if (type == 176) {
         /* Moss Hornet. VanillaFindFrame case 176. */
         npc->frame_counter += 1.0;

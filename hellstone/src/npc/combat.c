@@ -300,6 +300,10 @@ static int combat_supported_proj(int32_t type)
      * (Projectile.cs 10185-11875) or StatusNPC. */
     /* Grenade 30 (critters lane EoW kill): the explosive arm at
      * Projectile.cs 10993 is expert-only. */
+    /* Gem staff bolts 121-126 (aiStyle 29): no type arm in Damage or
+     * StatusNPC; Kill visuals live in projectile_update.c. */
+    if (type >= 121 && type <= 126)
+        return 1;
     return type == 1 || type == 2 || type == 3 || type == 14 || type == 30 || type == 101 || type == 195
         || type == 434 || type == 688 || type == 689 || type == 690;
 }
@@ -366,6 +370,8 @@ static int combat_lane_verified_npc(int32_t type)
          * rk300c, Tumbleweed iv546 and rk546, Golden Slime iv667 and
          * rk667. */
         || type == 176 || type == 300 || type == 546 || type == 667
+        /* Windy Balloon iv594/rk594 (world lane pop), Giant Bat iv93. */
+        || type == 594 || type == 93
         /* Worm fights without a kill: iv7 (Devourer), iv39 (Bone Serpent). */
         || (type >= 7 && type <= 9) || (type >= 39 && type <= 41);
 }
@@ -4505,7 +4511,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     if (proj->type == 1 || proj->type == 2 || proj->type == 3 || proj->type == 12
         || proj->type == 14 || proj->type == 30 || proj->type == 101 || proj->type == 119 || proj->type == 188
         || proj->type == 195 || proj->type == 434 || proj->type == 608
-        || proj->type == 688 || proj->type == 689 || proj->type == 690)
+        || proj->type == 688 || proj->type == 689 || proj->type == 690
+        /* Gem staff bolts: no StatusNPC arm. */
+        || (proj->type >= 121 && proj->type <= 126))
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -5318,6 +5326,19 @@ float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
     if (v && v->kind == TR_CK_KIND_F32)
         return v->u.f32;
     return 0.0f;
+}
+
+int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul)
+{
+    tr_ck_value_t *obj = dust_array_item(sim, slot);
+    tr_ck_value_t *v;
+
+    if (!obj)
+        return TR_TICK_OK;
+    v = ck_obj_field(obj, "scale");
+    if (v && v->kind == TR_CK_KIND_F32)
+        v->u.f32 *= mul;
+    return TR_TICK_OK;
 }
 
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add)
