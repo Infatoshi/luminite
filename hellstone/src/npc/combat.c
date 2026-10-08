@@ -2515,6 +2515,46 @@ void tr_npc_queen_slime_dust_color(tr_tick_sim_t *sim, uint8_t *r, uint8_t *g, u
     *b = color_lerp_ch(255, b3, t2);
 }
 
+/* Main.hslToRgb. Main.cs 41242-41267 (critters lane). */
+static double hfx_hue2rgb(double c, double t1, double t2)
+{
+    if (c < 0.0)
+        c += 1.0;
+    if (c > 1.0)
+        c -= 1.0;
+    if (6.0 * c < 1.0)
+        return t1 + (t2 - t1) * 6.0 * c;
+    if (2.0 * c < 1.0)
+        return t2;
+    if (3.0 * c < 2.0)
+        return t1 + (t2 - t1) * (2.0 / 3.0 - c) * 6.0;
+    return t1;
+}
+
+static uint8_t hfx_round_byte(double x)
+{
+    /* (byte)Math.Round(x), MidpointRounding.ToEven; x is in [0, 255]. */
+    double fl = floor(x), frac = x - fl;
+    int32_t n = (int32_t)fl;
+    if (frac > 0.5 || (frac == 0.5 && (n % 2) != 0))
+        n++;
+    return (uint8_t)n;
+}
+
+static void hfx_hsl(float hue, float sat, float lum, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    double num = (double)hue, num2, t;
+    if (sat == 0.0f) {
+        *r = *g = *b = hfx_round_byte((double)lum * 255.0);
+        return;
+    }
+    num2 = !((double)lum < 0.5) ? (double)(lum + sat - lum * sat) : (double)lum * (1.0 + (double)sat);
+    t = 2.0 * (double)lum - num2;
+    *r = hfx_round_byte(hfx_hue2rgb(num + 1.0 / 3.0, t, num2) * 255.0);
+    *g = hfx_round_byte(hfx_hue2rgb(num, t, num2) * 255.0);
+    *b = hfx_round_byte(hfx_hue2rgb(num - 1.0 / 3.0, t, num2) * 255.0);
+}
+
 static void hfx_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site,
                          float *ox, float *oy)
 {
@@ -2905,6 +2945,108 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           npc->color.g, npc->color.b, npc->color.a, 1.0f, &ds);
             if (rc == TR_TICK_OK && dead)
                 rc = dust_mul_vel(sim, ds, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    if (npc->type == 372 || npc->type == 373) {
+        /* Sharkron. NPC.cs 68320-68338 (critters lane). */
+        int k, rc;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 100.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        {
+            float cx = npc->position.x + (float)(npc->width / 2);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            tr_tick_vec2_t p;
+            p.x = cx - 1.0f * 25.0f;
+            p.y = cy - 1.0f * 25.0f;
+            for (k = 0; k < 75; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, p, 50, 50, 5, (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0,
+                              0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = dust_mul_vel(sim, ds, 1.0f / 2.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            rc = gore_new(sim, cx, cy, npc->velocity.x * 0.8f, npc->velocity.y * 0.8f, 583, 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, cx, cy, npc->velocity.x * 0.8f, npc->velocity.y * 0.8f, 577,
+                              1.0f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, cx, cy, npc->velocity.x * 0.9f, npc->velocity.y * 0.9f, 578,
+                              1.0f);
+            if (rc == TR_TICK_OK)
+                rc = gore_new(sim, cx, cy, npc->velocity.x, npc->velocity.y, 579, 1.0f);
+            return rc;
+        }
+    }
+    if (npc->type == 371) {
+        /* Detonating Bubble. NPC.cs 68340-68362 (critters lane); the sound
+         * is presentation. */
+        int k, rc;
+        float cx, cy;
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        cx = npc->position.x + (float)(npc->width / 2);
+        cy = npc->position.y + (float)(npc->height / 2);
+        for (k = 0; k < 60; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            tr_tick_vec2_t p;
+            float dx, dy, nx, ny, inv, vx, vy;
+            uint8_t cr, cg, cb;
+            /* vector24 is unused; its draws still run. */
+            (void)tr_rng_next_double(&sim->main_rand, 68345u);
+            (void)tr_rng_next_range(&sim->main_rand, 24, 41, 68345u);
+            p.x = cx - 1.0f * 25.0f;
+            p.y = cy - 1.0f * 25.0f;
+            rc = dust_new(sim, p, 50, 50, 212, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &dx, &dy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dx -= cx;
+            dy -= cy;
+            inv = 1.0f / (float)sqrt((double)(dx * dx + dy * dy));
+            nx = dx * inv;
+            ny = dy * inv;
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", cx + nx * 25.0f * npc->scale,
+                                      cy + ny * 25.0f * npc->scale);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (k < 30) {
+                float len = (float)sqrt((double)(vx * vx + vy * vy));
+                vx = nx * len;
+                vy = ny * len;
+            } else {
+                int32_t m = tr_rng_next_range(&sim->main_rand, 45, 91, 68353u);
+                vx = nx * (float)m / 10.0f;
+                vy = ny * (float)m / 10.0f;
+            }
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            hfx_hsl((float)(0.4000000059604645
+                            + tr_rng_next_double(&sim->main_rand, 68355u) * 0.20000000298023224),
+                    0.9f, 0.5f, &cr, &cg, &cb);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_color(sim, ds, "color", color_lerp_ch(cr, 255, 0.3f),
+                                           color_lerp_ch(cg, 255, 0.3f),
+                                           color_lerp_ch(cb, 255, 0.3f),
+                                           color_lerp_ch(255, 255, 0.3f));
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.7f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
