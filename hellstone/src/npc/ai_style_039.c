@@ -644,10 +644,30 @@ int tr_npc_find_frame_style39(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     type = npc->type;
     if (type == 417) {
+        /* Sroller. NPC.cs 53335-53360 (critters lane). */
+        if (npc->ai[0] == 0.0f) {
+            npc->rotation = 0.0f;
+            if (npc->velocity.y == 0.0f)
+                npc->sprite_direction = npc->direction;
+            else if (npc->velocity.y < 0.0f)
+                npc->frame_counter = 0.0;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 1.1f);
+            npc->frame.y = (int32_t)(npc->frame_counter / 6.0) * num;
+            if (npc->frame_counter >= 48.0)
+                npc->frame_counter = 0.0;
+        } else if (npc->ai[0] == 1.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * (9 + (int32_t)(npc->ai[1] / 6.0f));
+        } else if (npc->ai[0] == 5.0f) {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * (13 - (int32_t)(npc->ai[1] / 6.0f));
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 14;
+        }
         npc->position.x -= npc->net_offset.x;
         npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame type 417 NPC.cs 53335");
+        return TR_TICK_OK;
     }
     if (type == 496 || type == 497) {
         /* VanillaFindFrame case 496/497 NPC.cs 53194-53233; the aiStyle 39

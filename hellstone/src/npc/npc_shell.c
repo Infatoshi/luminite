@@ -228,6 +228,7 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     float vanilla_max_fall_speed;
     float step_speed;
     int32_t direction_y;
+    int32_t last_interaction;
     int rc;
     int i;
 
@@ -259,6 +260,9 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
      * directionY; a transform keeps them. */
     step_speed = npc->step_speed;
     direction_y = npc->direction_y;
+    /* lastInteraction is a field initializer SetDefaults leaves alone
+     * (critters lane). */
+    last_interaction = npc->last_interaction;
 
     rc = tr_npc_set_defaults_keep_place(sim, npc, new_type);
     if (rc != TR_TICK_OK)
@@ -275,6 +279,7 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->vanilla_max_fall_speed = vanilla_max_fall_speed;
     npc->step_speed = step_speed;
     npc->direction_y = direction_y;
+    npc->last_interaction = last_interaction;
     npc->position.x = px;
     npc->position.y = py;
     rc = tr_npc_target_closest(sim, npc, 1);
