@@ -2738,6 +2738,62 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
+    if (npc->type >= 127 && npc->type <= 131) {
+        /* Skeletron Prime head and arms. NPC.cs 72879-72960 (critters lane):
+         * no living effect; on death two part gores then the mechanical
+         * explosion (dust 31, dust 6 pairs, four gores 61-63). */
+        static const float k_dv[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
+                                          { 1.0f, -1.0f }, { -1.0f, -1.0f } };
+        int32_t g0 = npc->type == 127 ? 149 : 147;
+        int k, rc;
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y,
+                      g0, 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                          npc->velocity.y, g0 + 1, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (k = 0; k < 10; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 31, 0.0f, 0.0f, 100,
+                          0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 5; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f, 100,
+                          0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f, 100,
+                          0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (k = 0; k < 4; k++) {
+            int32_t g = tr_rng_next_range(&sim->main_rand, 61, 64, 72898u);
+            int32_t slot = 600;
+            rc = gore_new_slot(sim, npc->position.x, npc->position.y, 0.0f, 0.0f, g, 1.0f,
+                               &slot);
+            if (rc == TR_TICK_OK)
+                rc = gore_mul_add(sim, slot, 0.4f, k_dv[k][0], k_dv[k][1]);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type >= 134 && npc->type <= 136) {
         /* The Destroyer. NPC.cs 72740-72798 (critters lane). */
         static const float k_dv[4][2] = { { 1.0f, 1.0f }, { -1.0f, 1.0f },
