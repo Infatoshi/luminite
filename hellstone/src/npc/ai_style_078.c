@@ -589,10 +589,20 @@ int tr_npc_ai_style_078(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[0] == -2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Moon Lord hand enrage NPC.cs 27077");
-    }
-    if (npc->ai[0] == 0.0f) {
+        /* Eye gone: hover by the core. NPC.cs 27077-27099 (critters lane). */
+        npc->damage = 80;
+        num1221 = 0;
+        npc->dont_take_damage = 1;
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 32.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->ai[1] < 0.0f)
+            npc->ai[1] = 0.0f;
+        rc = fly_to_hover(npc, npc_center_x(parent) + 350.0f * num1218,
+                          npc_center_y(parent) - 100.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (npc->ai[0] == 0.0f) {
         /* NPC.cs 27101-27118. */
         num1221 = 3;
         npc->local_ai[1] -= 0.05f;

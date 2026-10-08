@@ -462,11 +462,41 @@ int tr_npc_ai_style_079(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (npc->ai[0] == -3.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=-3 NPC.cs 27511");
+        /* Empty socket while the core dies. NPC.cs 27511-27524 (critters lane). */
+        npc->damage = 0;
+        npc->dont_take_damage = 1;
+        npc->rotation = math_helper_lerp(npc->rotation, k_pi() / 12.0f, 0.07f);
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 32.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->ai[1] < 0.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->local_ai[2] < 14.0f)
+            npc->local_ai[2] += 1.0f;
     } else if (npc->ai[0] == -2.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_079 ai[0]=-2 NPC.cs 27525");
+        /* Eye gone: keep leeching. NPC.cs 27525-27575 (critters lane). */
+        if (parent->ai[0] == 2.0f) {
+            npc->ai[0] = -3.0f;
+            return TR_TICK_OK;
+        }
+        npc->damage = 80;
+        npc->dont_take_damage = 1;
+        npc->ai[1] += 1.0f;
+        if (npc->ai[1] >= 32.0f)
+            npc->ai[1] = 0.0f;
+        if (npc->ai[1] < 0.0f)
+            npc->ai[1] = 0.0f;
+        npc->ai[2] += 1.0f;
+        if (npc->ai[2] >= 555.0f)
+            npc->ai[2] = 0.0f;
+        if (npc->ai[2] >= 120.0f) {
+            num1247 = npc->ai[2] - 120.0f;
+            num1248 = 555.0f;
+            num1249 = 2;
+            rc = head_leech(sim, npc, num1247);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (npc->ai[0] == 0.0f) {
         tr_tick_player_t *pl;
         int32_t ti;
