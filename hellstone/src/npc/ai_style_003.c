@@ -2313,8 +2313,19 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         return fail_line(sim, 44338);
     if (t == 525 || t == 526 || t == 527)
         return fail_line(sim, 44341);
-    if (t == 415)
-        return fail_line(sim, 44353);
+    if (t == 415) {
+        /* Hidden while its rider (416) is mounted. NPC.cs 44353-44361 (critters lane). */
+        int32_t n;
+        npc->hide = 0;
+        for (n = 0; n < 200 && n < sim->npc_count; n++) {
+            if (sim->npcs[n].active && sim->npcs[n].type == 416
+                && sim->npcs[n].ai[0] == (float)npc->who_am_i) {
+                npc->hide = 1;
+                break;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (t == 258) {
         /* Mushi Ladybug hop. NPC.cs 44362-44379. */
         const tr_tick_player_t *tp;
