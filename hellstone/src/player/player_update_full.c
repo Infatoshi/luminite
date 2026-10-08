@@ -874,9 +874,32 @@ static int horizontal_movement(tr_tick_sim_t *sim, tr_tick_player_t *p)
     flag2 = p->control_left || p->control_right;
     num = (p->acc_run_speed + p->max_run_speed) / 2.0f;
     turn_ok = p->item_animation == 0 || it->use_turn;
-    if (p->wind_pushed)
-        return fail_line(sim, "HorizontalMovement windPushed Player.cs:16708");
-    (void)flag2;
+    /* Player.cs:16710-16727. isLockedToATile: sitting or sleeping. */
+    if (p->wind_pushed && !(p->sitting.is_sitting || p->sleeping.is_sleeping)
+        && !(p->mount.active && p->velocity.y == 0.0f && flag2)) {
+        float w = sim->world.wind_speed_current;
+        float sgn = w > 0.0f ? 1.0f : (w < 0.0f ? -1.0f : 0.0f);
+        int32_t sd;
+        int32_t sn;
+        num2 = sgn * 0.06f;
+        if (fabsf(w) > 0.5f)
+            num2 *= 1.37f;
+        if (p->velocity.y != 0.0f)
+            num2 *= 1.5f;
+        if (flag2) {
+            float num4 = 0.072f;
+            num2 *= 0.8f;
+            if (num2 < 0.0f - num4)
+                num2 = 0.0f - num4;
+            else if (num2 > num4)
+                num2 = num4;
+        }
+        flag3 = 1;
+        sd = p->direction > 0 ? 1 : (p->direction < 0 ? -1 : 0);
+        sn = num2 > 0.0f ? 1 : (num2 < 0.0f ? -1 : 0);
+        if (sd != sn)
+            num -= fabsf(num2) * 40.0f;
+    }
     if (p->track_boost != 0.0f) {
         p->velocity.x += p->track_boost;
         p->track_boost = 0.0f;
@@ -3512,8 +3535,12 @@ static int section_effects(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
                     return rc;
             }
         }
-        if (!p->behind_back_wall && zone_sandstorm(p))
-            return fail_line(sim, "AddBuff 194 sandstorm Player.cs:21334");
+        if (!p->behind_back_wall && zone_sandstorm(p)) {
+            /* Player.cs:21334. */
+            rc = tr_player_add_buff(sim, p, 194, 2, 0);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     for (k = 0; k < TR_PUF_BUFF_COUNT; k++)
         p->buff_immune[k] = 0;
