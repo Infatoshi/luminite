@@ -3835,6 +3835,32 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 462) {
+        /* Phantasmal Bolt. Projectile.cs 53223-53234 (critters lane). */
+        int32_t n = tr_rng_next_range(&sim->main_rand, 5, 10, 53224u), k;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+        for (k = 0; k < n; k++) {
+            int32_t ds = 6000;
+            float vx, vy, px, py;
+            rc = tr_npc_dust_new(sim, cx, cy, 0, 0, 229, 0.0f, 0.0f, 100, 0, 0, 0, 0, 0.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 1.6f, vy * 1.6f - 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+            if (rc == TR_TICK_OK) {
+                px -= 1.0f * 4.0f;
+                py -= 1.0f * 4.0f;
+                rc = tr_npc_dust_set_vec2(sim, ds, "position", px + (cx - px) * 0.5f,
+                                          py + (cy - py) * 0.5f);
+            }
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type == 581) {
         /* Alien Queen spit burst. Projectile.cs 52386-52396 (critters lane). */
         static const int32_t pick581[3] = { 229, 229, 161 };
@@ -4251,7 +4277,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
-                   && proj->type != 581 && proj->type != 538
+                   && proj->type != 581 && proj->type != 538 && proj->type != 462
                    && proj->type != 38
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */

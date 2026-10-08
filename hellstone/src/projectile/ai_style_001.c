@@ -23,7 +23,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 110, 174, 176, 180, 257, 275, 276, 498, 508, 572, 719, 920, 921, 926, 962, 467, 468, 259, 576, 577, 581, 462 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -314,6 +314,34 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     }
 
+    if (proj->type == 462) {
+        /* Phantasmal Bolt trail. Projectile.cs 38906-38917 (critters lane). */
+        int32_t ds = 6000;
+        float px, py;
+        int rc = tr_npc_dust_new(sim, proj->position.x + (float)(proj->width / 2),
+                                 proj->position.y + (float)(proj->height / 2), 0, 0, 229, 0.0f,
+                                 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", proj->velocity.x, proj->velocity.y);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 1.0f * 4.0f, py - 1.0f * 4.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.8f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (++proj->frame_counter >= 9) {
+            proj->frame_counter = 0;
+            if (++proj->frame >= 5)
+                proj->frame = 0;
+        }
+    }
+
     /* Projectile.cs 38213-39514: type-specific dust/sound/kill. Types 1, 2,
      * and 14 take none of those branches. */
     if (proj->type == 174) {
@@ -432,6 +460,10 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    } else if (proj->type == 462 && proj->ai[1] == 0.0f) {
+        /* Projectile.cs 39248-39253: the sound pick still draws Next(2). */
+        proj->ai[1] = 1.0f;
+        (void)tr_rng_next_max(&sim->main_rand, 2, 39250u);
     } else if (proj->type == 576 && proj->ai[1] == 0.0f) {
         /* Nebula Eye bolt. Projectile.cs 39317-39320 (critters lane). */
         proj->ai[1] = 1.0f;
@@ -616,6 +648,15 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->alpha < 0)
             proj->alpha = 0;
     }
+    if (proj->type == 462) {
+        /* Projectile.cs 39565-39572 (critters lane). */
+        float num110 = (float)sqrt((double)(proj->velocity.x * proj->velocity.x
+                                            + proj->velocity.y * proj->velocity.y));
+        if (proj->alpha > 0)
+            proj->alpha -= (int32_t)(uint8_t)(int32_t)((double)num110 * 0.9);
+        if (proj->alpha < 0)
+            proj->alpha = 0;
+    }
     if (proj->type == 576 || proj->type == 577) {
         /* Projectile.cs 39543-39552 (critters lane). */
         proj->local_ai[1] += 1.0f;
@@ -640,7 +681,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
         || proj->type == 84 || proj->type == 100 || proj->type == 110
         || proj->type == 180 || proj->type == 257 || proj->type == 259 || proj->type == 498
-        || proj->type == 467 || proj->type == 468 || proj->type == 576 || proj->type == 577)
+        || proj->type == 467 || proj->type == 468 || proj->type == 576 || proj->type == 577
+        || proj->type == 462)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
