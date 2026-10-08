@@ -631,20 +631,22 @@ int tr_npc_set_defaults_keep_place(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32
         int32_t bw = old_w;
         int32_t bh = old_h;
 
+        /* The defaults table holds sizes after the base SetDefaults scaled
+         * them, so they are num3/num4 as they are. NPC.cs 11406-11407. */
         if (tr_npc_defaults_index(base) >= 0) {
-            float bs = tr_npc_defaults_scale(base);
-
-            bw = (int32_t)((float)tr_npc_defaults_width(base) * bs);
-            bh = (int32_t)((float)tr_npc_defaults_height(base) * bs);
+            bw = (int32_t)tr_npc_defaults_width(base);
+            bh = (int32_t)tr_npc_defaults_height(base);
         }
         {
-            /* The recentre uses (int)(base size * override scale) with the
-             * 16/32 height bump; -15 then sets height = 44 without moving
-             * (NPC.cs 2062), so the final size is not the one placed. */
+            /* The variant's own table size is (int)(raw * override) with the
+             * 16/32 bump, except -15, which sets height = 44 after the
+             * recentre (NPC.cs 2062); its placed height is (int)(40 * 1.15). */
             int32_t ws = npc->width;
             int32_t hs = npc->height;
-            if (tr_npc_defaults_index(base) >= 0) {
-                ws = (int32_t)((float)tr_npc_defaults_width(base) * npc->scale);
+            if (type == -15) {
+                if (tr_npc_defaults_scale(base) != 1.0f)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "SetDefaults -15 base scale NPC.cs 2054");
                 hs = (int32_t)((float)tr_npc_defaults_height(base) * npc->scale);
                 if (hs == 16 || hs == 32)
                     hs++;
