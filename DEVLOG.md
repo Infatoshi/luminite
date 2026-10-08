@@ -3642,3 +3642,18 @@ iv594 (abort, tick 2 Main.rand 280 vs 249), dg-bones (tick 293
 npc[1].height 40 -> 18), wl-wind-high (tick 2401 npc[3].position.y) and
 v3-2day / v3-week (tick 135053 Main.rand 313 vs 312).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07: waterfall lights are an underworld-only client gap
+
+The one known light the real client adds and the oracle cannot is
+`WaterfallManager.DrawWaterfall`'s `AddLight` (WaterfallManager.cs:806-850),
+which runs only while drawing. In the cached client runs, falls were on screen
+in v3-biome-cavern, corrupt, jungle and under (`Main.ambientWaterfallX` set)
+and in fk-wof (`Main.ambientLavafallX`). Water falls (waterfall type 0) add no
+light: the client's light maps on cavern and jungle match the oracle's
+exactly. Lava falls (type 1, plus the rainbow and gem fall types) do: fk-wof
+differs in 368 of 375 maps, about 346 extra lights per map. So the gap is
+underworld runs (and the rare special falls). Tick logic does not read these
+lights; porting `DrawWaterfall` waits until pixel observations need it.
+<!-- /ai -->

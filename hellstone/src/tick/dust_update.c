@@ -155,7 +155,8 @@ static int dust_torch_light(tr_tick_sim_t *sim, int32_t type, float px, float py
                 if (num56 > 1.0f)
                     num56 = 1.0f;
 
-                if (custom == TR_DUST_CUSTOM_OTHER)
+                /* Light only: outside the client frame there is no light map. */
+                if (custom == TR_DUST_CUSTOM_OTHER && sim->client.on)
                     DL_UNIMP(851, "type 75 float customData light");
                 DL_TORCH(8, num56);
             }
