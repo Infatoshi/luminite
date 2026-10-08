@@ -296,7 +296,10 @@ static int strike_instant(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented HitEffect type NPC.cs 66064");
     }
-    /* HitSound is null for type 112. PlaySound is a no-op under dedServ. */
+    /* HitSound is null for type 112. PlaySound is a no-op under dedServ.
+     * Hardmode loot runs the full drop rules (critters lane). */
+    if (sim->world.hard_mode)
+        return tr_npc_check_dead(sim, npc);
     return check_dead(sim, npc);
 }
 
