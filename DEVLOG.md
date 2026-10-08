@@ -3812,3 +3812,66 @@ diverges at the hit (tick 74, one Main.rand draw short), so 411's hit
 effects are not ported yet. No type could be admitted in bulk from existing
 runs. coverage-map.py marks the expert ScaleStats helpers deferred.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: verifying unexercised ported code
+
+coverage-map.py: header comments count for their file (any function of it
+ran), a `.h` comment outside an inline function no longer claims a port, and
+`File.cs Method` names only claim whole methods, not pieces of a split one.
+That moved tick-scope "unexercised" from 10.3% to 8.7% (they were claims,
+not code). `--unexercised N` groups the rest by citing C function.
+run-sweep's cache is now per tree (runsweep-cache/<tree>): trees at other
+commits had been overwriting each other's rows and function lists.
+`scripts/accept-coverage.sh` adds the 2,673 accept confs (all PASS) to the
+executed set as accept--<conf>.fns.
+
+Before/after (tick scope): tape runs only, exercised 49.6% -> 50.3% and
+unexercised 8.7% -> 8.1%; with the accept fixtures, exercised 56.9% and
+unexercised 1.4%. What is left unexercised is mostly worldgen helpers that
+cite tick-reached placement methods, town NPC housing and tree growth.
+
+New fixtures (scen/hv-batch.sh, full mode, 400 ticks): 47 item runs
+(pets, minion staffs, yoyos, spears, flails, whips, kites, light pets,
+walls), hv-butterfly-356 (abort). Clean: butterfly, spears 277/280, yoyo
+3278, kites 4367/4368 (admitted at the ItemCheck_Shoot default arm and in
+NewProjectile, evidence from a -DTR_SHOOT_GATE_PROBE build), wall 1.
+Fixed: KillWall/ReplaceWall dust for walls 1 and 2 assumed Dust.NewDust is
+culled; on screen under the client frame it draws Main.rand (hv-wall-1).
+Found, routed: Player.ItemCheck_EmitHeldItemLight handles only torches and
+silently skips candles, glowsticks, Nebula Arcanum and Nightglow
+(hv-p171-4952, tick 1); Leather Whip WhipPointsForCollision differs in the
+last float bit from tick 3 (hv-whip-4672, gate-probe build); pet items stop
+at the ItemCheck_Shoot pet arm (Player.cs 40476).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: tape NPC aim and life directive (oracle 0093, pending install)
+
+For the critters lane's boss kills. Tapes may aim at an NPC (`npcN` in both
+mouse columns) and set an NPC's life once before a tick
+(`@T npc[N].life = V`); verify/tick/TAPE.md has the rules. The oracle side
+is out/oracle-0093/0093-luminite-tick-tape-npc-aim-life-directive.patch
+(LuminiteTickTape.cs, applies cleanly to the live tree; a build is in
+out/oracle-0093). tests/tick_tape.c reads both. The statelog-dev run.sh
+now takes ORACLE_BIN. fk-eol-kill (Chain Gun aimed at npc0, npc.life 500)
+kills the Empress at tick 1081; fk-golem-kill (`@2 npc[3].life = 100`,
+Chain Gun at the head then the body) kills the head at tick 57 and the body
+at tick 239. Both were recorded with the 0093 test build and must be
+re-recorded once 0093 is installed (out/cs/statelog-dev/tmp/bosskill.sh
+with ORACLE_BIN set to the live bin). The port stops at tick 12 (EoL
+spawn-in dust) and tick 10 (projectile hit on Golem fist 247).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: oracle strip 0093 installed
+
+Before the swap, `ORACLE_BIN=<0093 build> scripts/oracle-determinism.sh`
+re-recorded 5 of 5 cached runs identically. Then 0093 went into the live source
+(git apply), the live bin moved to net8.0.pre0093 with the 0093 build in its
+place, and the patch went to cs/strip on Tetra and the Mac. With the live
+oracle, fk-eol-kill kills the Empress at tick 523 (loot drops) and
+fk-golem-kill kills the head at tick 57 and the body at tick 239; two
+fk-eol-kill recordings had identical tape.json records.
+oracle-determinism.sh takes ORACLE_BIN.
+<!-- /ai -->

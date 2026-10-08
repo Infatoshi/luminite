@@ -2483,6 +2483,27 @@ static int wall_drop_item(int32_t wall)
 
 #define TR_KILL_WALL_COLOR_MASK UINT32_C(0x00001f00)
 
+/* KillWall_MakeWallDust for walls 1 and 2: dust 1 (WorldGen.cs 44653) and
+ * 0 (wall 2 keeps num 0), no genRand. Dust.NewDust culls off screen before
+ * its Main.rand draws, but on screen under the client frame it draws them,
+ * so the n calls go through tr_npc_dust_new. */
+static int wall12_dust(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t wall, int32_t n)
+{
+    int32_t k;
+    int rc;
+
+    for (k = 0; k < n; k++) {
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, (float)(x * 16), (float)(y * 16), 16, 16,
+                             wall == 1 ? 1 : 0, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    s_wg.main_rand = sim->main_rand;
+    return TR_TICK_OK;
+}
+
 int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
 {
     int rc;
@@ -2495,9 +2516,8 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
     int on_screen = 0;
 
     /* WorldGen.KillWall WorldGen.cs 43656-43696.
-     * PlaySound skipped under Main.dedServ. KillWall_MakeWallDust for walls
-     * 1 and 2 draws no genRand; 10 NewDust calls are culled. Other walls
-     * whose dust arm draws genRand stay fail-closed when on-screen. */
+     * PlaySound skipped under Main.dedServ. Walls 1 and 2 make their dust
+     * (wall12_dust); other walls stay fail-closed when on-screen. */
     if (!sim)
         return TR_TICK_ERR_ARG;
     if (!s_attached) {
@@ -2522,7 +2542,15 @@ int tr_tick_kill_wall(tr_tick_sim_t *sim, int32_t x, int32_t y, int fail)
         fail = 1;
     if (wall == 87 && !sim->world.npc_downed_golem_boss)
         fail = 1;
-    if (wall != 1 && wall != 2) {
+    if (wall == 1 || wall == 2) {
+        /* WorldGen.cs 43675-43681: 10 calls, 3 on fail. */
+        rc = wall12_dust(sim, x, y, wall, fail ? 3 : 10);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    } else {
         rc = dust_on_screen(sim, x, y, &on_screen);
         if (rc != TR_TICK_OK) {
             if (attached_here)
@@ -2636,7 +2664,15 @@ int tr_tick_replace_wall(tr_tick_sim_t *sim, int32_t x, int32_t y,
             tr_tick_wg_detach(sim);
         return TR_TICK_OK;
     }
-    if (wall != 1 && wall != 2) {
+    if (wall == 1 || wall == 2) {
+        /* WorldGen.cs 45348-45351: 10 calls. */
+        rc = wall12_dust(sim, x, y, wall, 10);
+        if (rc != TR_TICK_OK) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    } else {
         rc = dust_on_screen(sim, x, y, &on_screen);
         if (rc != TR_TICK_OK) {
             if (attached_here)

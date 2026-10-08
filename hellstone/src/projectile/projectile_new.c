@@ -7,6 +7,7 @@
 #include "terraria/tables/proj_sets.h"
 #include "terraria/tables/projectile_defaults.h"
 
+#include <stdio.h>
 #include <string.h>
 
 enum { TR_PROJ_TRAIL_SLOTS = 1001, TR_PROJ_TRAIL_MAX = 120 };
@@ -146,6 +147,11 @@ int tr_projectile_new_supported_type(int32_t type)
      * Flintlock Pistol ammo, and the Arms Dealer flintlock shot. NPC.cs 41217.
      * Type 121 is Amethyst Bolt from the Amethyst Staff. */
     if (type == 0 || type == 1 || type == 14 || type == 121)
+        return 1;
+    /* Spears 47/49 (AI_019), Wooden Yoyo 541 (AI_099), kites 766/767
+     * (AI_160) from the default ItemCheck_Shoot arm: hv-spear-277/280,
+     * hv-yoyo-3278, hv-kite-4367/4368 run clean through use and Kill. */
+    if (type == 47 || type == 49 || type == 541 || type == 766 || type == 767)
         return 1;
     if (type == 12)
         return 1;
@@ -472,10 +478,17 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "NewProjectile has no sim");
     if (owner == -1)
         owner = sim->world.my_player;
+#ifdef TR_SHOOT_GATE_PROBE
+    /* Gate probe build (scripts/shoot-probe.sh): spawn any type, name the
+     * ones the allow-list refuses. */
+    if (!tr_projectile_new_supported_type(type))
+        fprintf(stderr, "NEWPROJ-PROBE type=%d\n", (int)type);
+#else
     if (!tr_projectile_new_supported_type(type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented NewProjectile type=%d Projectile.cs 9159",
                                 (int)type);
+#endif
 
     /* Projectile.cs 9164-9173. Scan the 1000 live slots even when the
      * checkpoint prefix count is 0 (inactive slots stay zeroed). tape-e3
