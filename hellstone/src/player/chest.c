@@ -164,6 +164,50 @@ static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
     return TR_TICK_OK;
 }
 
+/* Sign.ReadSign(i, j, CreateIfMissing: false). Sign.cs 27-60 (critters
+ * lane). The KillSign arm (no sign tile at the origin) fails closed. */
+static int sign_read(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t *out)
+{
+    const tr_world_t *w = &sim->ck->world;
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *arr;
+    int32_t x, y, k, n;
+    uint16_t t;
+
+    *out = -1;
+    x = i - (w->state[tr_tile_id(w, i, j)].frame_x / 18) % 2;
+    y = j - w->state[tr_tile_id(w, i, j)].frame_y / 18;
+    if (!tile_in(w, x, y))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "ReadSign origin out of world Sign.cs 34");
+    t = tile_type_at(w, x, y);
+    if (!(t < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)t)))
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented Sign.KillSign Sign.cs 35");
+    f = find_field(&sim->ck->bin_section[3], "Main.sign");
+    if (!f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing Main.sign");
+    arr = &f->value;
+    if (arr->kind == TR_CK_KIND_NULL)
+        return TR_TICK_OK;
+    if (arr->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.sign is not an array");
+    n = arr->n < 1000 ? arr->n : 1000;
+    for (k = 0; k < n; k++) {
+        const tr_ck_value_t *obj = unwrap_obj(&arr->u.seq.items[k]), *fx, *fy;
+        if (!obj)
+            continue;
+        fx = obj_field(obj, "x");
+        fy = obj_field(obj, "y");
+        if (!fx || !fy || fx->kind != TR_CK_KIND_I32 || fy->kind != TR_CK_KIND_I32)
+            continue;
+        if (fx->u.i32 == x && fy->u.i32 == y) {
+            *out = k;
+            return TR_TICK_OK;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int chest_name_empty(const tr_tick_sim_t *sim, int32_t index, int *empty)
 {
     const tr_ck_field_t *f;
@@ -500,9 +544,25 @@ int tr_player_chest_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (type == 88)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
-    if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance sign Player.cs:25957");
+    if (type < TR_TILE_SETS_COUNT && tr_tile_sets_main_tile_sign((int32_t)type)) {
+        /* Sign hover. Player.cs 25957-25975 (critters lane). */
+        int32_t num3 = (w->state[tr_tile_id(w, my_x, my_y)].frame_x / 18) % 2;
+        int32_t num4 = w->state[tr_tile_id(w, my_x, my_y)].frame_y / 18;
+        int32_t num5 = my_x - num3, num6 = my_y - num4, num7 = -1;
+        int32_t tx = sim->world.player_tile_target_x, ty = sim->world.player_tile_target_y;
+        p->no_throw = 2;
+        sim->world.sign_bubble = 1;
+        sim->world.sign_x = num5 * 16 + 16;
+        sim->world.sign_y = num6 * 16;
+        rc = sign_read(sim, num5, num6, &num7);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (num7 != -1 && tx >= num5 && ty >= num6 && tx <= num5 + 1 && ty <= num6 + 1) {
+            sim->world.sign_hover = num7;
+            p->cursor_item_icon_enabled = 0;
+            p->cursor_item_icon_id = -1;
+        }
+    }
     return TR_TICK_OK;
 }
 
