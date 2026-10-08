@@ -26,6 +26,7 @@
 #include "terraria/tick_checkpoint.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -309,8 +310,14 @@ static int combat_supported_proj(int32_t type)
 }
 
 /* Set to 1 while recording npc-combat lane fixtures; committed as 0 so only
- * oracle-verified types are admitted. */
+ * oracle-verified types are admitted. 2 admits every type (inventory
+ * builds). 3 is the gate probe: admits every type and prints
+ * "GATE-PROBE npc type=N proj type=P" to stderr for each hit the committed
+ * allow-list would refuse (scripts/gate-probe.sh). Override with
+ * CFLAGS+=-DTR_NPC_COMBAT_LANE_PENDING=N. */
+#ifndef TR_NPC_COMBAT_LANE_PENDING
 #define TR_NPC_COMBAT_LANE_PENDING 0
+#endif
 
 static int combat_lane_verified_npc(int32_t type)
 {
@@ -388,8 +395,8 @@ static int combat_lane_verified_npc(int32_t type)
 
 static int combat_lane_pending_npc(int32_t type)
 {
-#if TR_NPC_COMBAT_LANE_PENDING == 2
-    /* Inventory builds only: admit every type to find the next stop. */
+#if TR_NPC_COMBAT_LANE_PENDING >= 2
+    /* Inventory and probe builds only: admit every type. */
     return type != 0;
 #elif TR_NPC_COMBAT_LANE_PENDING
     return type == 5 || type == 10 || type == 11 || type == 12 || type == 27
@@ -410,7 +417,16 @@ static int combat_lane_pending_npc(int32_t type)
 #endif
 }
 
+static int combat_listed_npc(int32_t type);
+
 static int combat_supported_npc(int32_t type)
+{
+    /* The Projectile.Damage NPC gate (Projectile.cs 10385): the committed
+     * allow-list plus the lane's pending set. */
+    return combat_listed_npc(type) || combat_lane_pending_npc(type);
+}
+
+static int combat_listed_npc(int32_t type)
 {
     /* Wooden-arrow fixtures: slime (1) plus the pre-hardmode bosses the
      * npc-death-events projectile[0] tapes kill. Strike-modifiers adds
@@ -435,7 +451,7 @@ static int combat_supported_npc(int32_t type)
         || type == 636 || type == 676
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
-        || combat_lane_verified_npc(type) || combat_lane_pending_npc(type)
+        || combat_lane_verified_npc(type)
         /* Town critters (critters lane). */
         || (type >= 0 && tr_npc_sets_town_critter(type));
 }
@@ -4941,6 +4957,11 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                                 "unimplemented Damage hit type=%d Projectile.cs 10385",
                                 (int)proj->type);
     }
+#if TR_NPC_COMBAT_LANE_PENDING == 3
+    if (!combat_listed_npc(npc->type))
+        fprintf(stderr, "GATE-PROBE npc type=%d proj type=%d\n", (int)npc->type,
+                (int)proj->type);
+#endif
     if (!combat_supported_npc(npc->type)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented Damage hit npc type=%d Projectile.cs 10385",

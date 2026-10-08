@@ -3764,3 +3764,18 @@ single player it runs in expert and master mode with numPlayers 1. It sits
 behind the expert ScaleStats path, which fails closed at NPC.cs 11706, so
 it was left unported.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: NPC hit gate probe
+
+`scripts/gate-probe.sh WORKTREE [RUN-REGEX]` builds tick_tape with
+-DTR_NPC_COMBAT_LANE_PENDING=3 (combat.c admits every type at the
+Projectile.Damage NPC gate, Projectile.cs 10385, and prints the ones its
+allow-list would refuse), replays every cached run and lists each refused
+type with its runs and their result with the gate open. First probe, 667
+runs in 31 min under load: the only refused type any run reaches is
+Stardust Soldier 411 (rf-stardust411), and with the gate open that run
+diverges at the hit (tick 74, one Main.rand draw short), so 411's hit
+effects are not ported yet. No type could be admitted in bulk from existing
+runs. coverage-map.py marks the expert ScaleStats helpers deferred.
+<!-- /ai -->
