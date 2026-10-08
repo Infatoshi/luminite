@@ -3829,3 +3829,16 @@ re-recorded once 0093 is installed (out/cs/statelog-dev/tmp/bosskill.sh
 with ORACLE_BIN set to the live bin). The port stops at tick 12 (EoL
 spawn-in dust) and tick 10 (projectile hit on Golem fist 247).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: oracle strip 0093 installed
+
+Before the swap, `ORACLE_BIN=<0093 build> scripts/oracle-determinism.sh`
+re-recorded 5 of 5 cached runs identically. Then 0093 went into the live source
+(git apply), the live bin moved to net8.0.pre0093 with the 0093 build in its
+place, and the patch went to cs/strip on Tetra and the Mac. With the live
+oracle, fk-eol-kill kills the Empress at tick 523 (loot drops) and
+fk-golem-kill kills the head at tick 57 and the body at tick 239; two
+fk-eol-kill recordings had identical tape.json records.
+oracle-determinism.sh takes ORACLE_BIN.
+<!-- /ai -->
