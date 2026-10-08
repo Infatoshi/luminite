@@ -3807,7 +3807,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 return rc;
         }
     } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 110
-               || proj->type == 180 || proj->type == 257) {
+               || proj->type == 180 || proj->type == 257 || proj->type == 259) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
