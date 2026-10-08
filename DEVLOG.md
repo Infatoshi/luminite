@@ -3599,3 +3599,21 @@ point at them, the tape confs with `abort_pins = all`. The originals stay.
 Sweep on lane harness2: 2,673 of 2,673 pass (tick_accept 2,662,
 tick_tape 11). make test passes.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 night: run-sweep.sh, every cached oracle run in one gate
+
+`scripts/run-sweep.sh WORKTREE` replays all 543 runs under
+out/cs/statelog-dev/runs with the worktree's tick_tape through slot.sh (20
+jobs), then gets the first divergent state key for failures up to 20,000
+ticks, and prints one row per run: clean, FAIL, stale (diverges, recorded
+before the newest strip patch by install time), unimpl (stops on a port
+UNIMPLEMENTED) or incomplete. Against statelog 0e5f86c: 537 s at 20 jobs
+(a first pass took 409 s at 20 and 696 s at 16, under different load from
+other users); 463 clean, 18 FAIL, 33 stale, 29 unimpl, 0 incomplete. The 18
+FAIL are the full-mode runs recorded on 0090 (the v3-* gates, fk-eye,
+fk-wof): the first state key, at tick 1, is Main.GlobalTimeWrappedHourly or
+Main.ColorOfSurfaceBackgroundsBase, the 0090 client clock the port does not
+mirror yet. Most stale full-mode runs (recorded on 0089) fail only at their
+final digest, with no divergence in the state log before it.
+<!-- /ai -->
