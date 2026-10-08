@@ -172,6 +172,46 @@ static tr_tick_vec2_t entity_center(const tr_tick_projectile_t *proj)
     return c;
 }
 
+static double hue2rgb(double c, double t1, double t2)
+{
+    /* Main.hue2rgb. Main.cs 41270-41287. */
+    if (c < 0.0)
+        c += 1.0;
+    if (c > 1.0)
+        c -= 1.0;
+    if (6.0 * c < 1.0)
+        return t1 + (t2 - t1) * 6.0 * c;
+    if (2.0 * c < 1.0)
+        return t2;
+    if (3.0 * c < 2.0)
+        return t1 + (t2 - t1) * (2.0 / 3.0 - c) * 6.0;
+    return t1;
+}
+
+static uint8_t round_byte(double x)
+{
+    /* (byte)Math.Round(x), MidpointRounding.ToEven; x is in [0, 255]. */
+    double fl = floor(x), frac = x - fl;
+    int32_t n = (int32_t)fl;
+    if (frac > 0.5 || (frac == 0.5 && (n % 2) != 0))
+        n++;
+    return (uint8_t)n;
+}
+
+static void hsl_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    double num = (double)hue, num2, t;
+    if (sat == 0.0f) {
+        *r = *g = *b = round_byte((double)lum * 255.0);
+        return;
+    }
+    num2 = !((double)lum < 0.5) ? (double)(lum + sat - lum * sat) : (double)lum * (1.0 + (double)sat);
+    t = 2.0 * (double)lum - num2;
+    *r = round_byte(hue2rgb(num + 1.0 / 3.0, t, num2) * 255.0);
+    *g = round_byte(hue2rgb(num, t, num2) * 255.0);
+    *b = round_byte(hue2rgb(num - 1.0 / 3.0, t, num2) * 255.0);
+}
+
 static int ai_171_get_color(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
                             uint8_t *o_r, uint8_t *o_g, uint8_t *o_b, uint8_t *o_a)
 {
@@ -194,8 +234,14 @@ static int ai_171_get_color(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj
         color_mul(lr, lg, lb, la, opacity, o_r, o_g, o_b, o_a);
         return TR_TICK_OK;
     }
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented AI_171_GetColor night hslToRgb Projectile.cs 32513");
+    {
+        /* Main.hslToRgb((ai[1] + 0.5f) % 1f, 1f, 0.5f) * Opacity (critters
+         * lane). Main.cs 41242-41267. */
+        uint8_t hr, hg, hb;
+        hsl_rgb(fmodf(proj->ai[1] + 0.5f, 1.0f), 1.0f, 0.5f, &hr, &hg, &hb);
+        color_mul(hr, hg, hb, 255, opacity, o_r, o_g, o_b, o_a);
+        return TR_TICK_OK;
+    }
 }
 
 static int lance_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
