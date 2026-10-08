@@ -427,7 +427,6 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         return TR_TICK_OK;
     }
     if (proj->type == 467 || proj->type == 581 || proj->type == 687
-        || proj->type == 258 || proj->type == 276
         || proj->type == 436 || proj->type == 435 || proj->type == 682
         || proj->type == 437 || proj->type == 348 || proj->type == 349)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
