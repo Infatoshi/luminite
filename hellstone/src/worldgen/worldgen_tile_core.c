@@ -5711,6 +5711,83 @@ static int check_sunflower(tr_worldgen_sim_t *sim, int32_t i, int32_t j,
 }
 
 /* WorldGen.cs 27519-27635 Check2xX validity for statues (105), clocks (104), etc. */
+/* Grandfather clock item by style (Check2xX WorldGen.cs 27633-27707;
+ * Player.TileInteractionsMouseOver uses the same styles, Player.cs 27677). */
+int32_t tr_clock_item(int32_t num7)
+{
+    static const int16_t k_clock[] = {
+        2809, 3126, 3128, 3127, 3898, 3899, 3900, 3901, 3902, 3940, 3966, 4154,
+        4175, 4196, 4217, 4306, 4575, 5157, 5178, 5199
+    };
+    if (num7 >= 1 && num7 <= 5) return 2237 + num7 - 1;
+    if (num7 == 6) return 2560;
+    if (num7 == 7) return 2575;
+    if (num7 >= 8 && num7 <= 23) return 2591 + num7 - 8;
+    if (num7 >= 24 && num7 <= 43) return k_clock[num7 - 24];
+    return 359;
+}
+
+/* Check2xX drops. WorldGen.cs 27631-27760. 378 (training dummy) also
+ * kills its tile entity and stays fail-closed. */
+static int check_2xX_drop(tr_worldgen_sim_t *sim, int32_t num, int32_t j,
+                          int32_t type, int32_t frame_x, int32_t frame_y)
+{
+    static const int16_t k_statue[][2] = {
+        {0, 360}, {1, 52}, {43, 1152}, {44, 1153}, {45, 1154}, {46, 1408},
+        {47, 1409}, {48, 1410}, {49, 1462}, {50, 2672}, {76, 4397},
+        {77, 4360}, {78, 4342}, {79, 4466}, {80, 5317}, {81, 5318}, {82, 5319}
+    };
+    static const int16_t k_plain[][2] = {
+        {356, 3064}, {663, 5381}, {456, 3748}, {480, 4054}, {509, 4318},
+        {657, 5345}, {658, 5347}, {489, 4074}, {320, 2496}, {349, 470},
+        {506, 4276}, {545, 4420}, {465, 3815}, {531, 4355}, {592, 4867}
+    };
+    int32_t item = 0;
+    size_t n;
+
+    if (type == 378)
+        return TR_WG_ERR_UNIMPLEMENTED; /* TETrainingDummy.Kill 27744 */
+    if (type == 104) {
+        item = tr_clock_item(frame_x / 36);
+    } else if (type == 105) {
+        int32_t num9 = frame_x / 36 + (frame_y / 54 % 3) * 55;
+        int found = 0;
+        for (n = 0; n < sizeof(k_statue) / sizeof(k_statue[0]); n++)
+            if (k_statue[n][0] == num9) {
+                item = k_statue[n][1];
+                found = 1;
+            }
+        if (!found) {
+            if (num9 >= 51 && num9 <= 62) item = 3651 + num9 - 51;
+            else if (num9 >= 63 && num9 <= 75) item = 3708 + num9 - 63;
+            else item = 438 + num9 - 2;
+        }
+    } else if (type == 337) {
+        item = 2702 + frame_x / 36;
+    } else if (type == 207) {
+        int32_t num12 = frame_x / 36;
+        if (num12 == 0) item = 909;
+        else if (num12 == 1) item = 910;
+        else if (num12 >= 2 && num12 <= 7) item = 938 + num12;
+        else if (num12 == 8) item = 4922;
+        else if (num12 == 9) item = 4417;
+        else item = num12;
+    } else if (type == 410) {
+        item = frame_x / 36 + 3536;
+    } else if (type == 560) {
+        item = frame_x / 36 + 4599;
+    } else if (type == 591) {
+        item = frame_x / 36 + 4858;
+    } else {
+        for (n = 0; n < sizeof(k_plain) / sizeof(k_plain[0]); n++)
+            if (k_plain[n][0] == type)
+                item = k_plain[n][1];
+    }
+    if (item == 0)
+        return TR_WG_OK;
+    return tr_worldgen_tile_break_item(sim, num * 16, j * 16, 32, 32, item);
+}
+
 static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
     tr_world_t *w = sim->world;
@@ -5722,6 +5799,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
     int32_t num5 = 0;
     int32_t num6;
     int32_t frame_x;
+    int32_t frame_y0;
     int flag = 0;
     int32_t k;
     int rc;
@@ -5759,6 +5837,7 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
         return TR_WG_ERR_UNIMPLEMENTED;
 
     frame_x = (int32_t)w->state[tr_tile_id(w, num, j)].frame_x;
+    frame_y0 = (int32_t)w->state[tr_tile_id(w, num, j)].frame_y;
 
     for (k = 0; k < num4; k++) {
         size_t id_left = tr_tile_id(w, num, num6 + k);
@@ -5798,7 +5877,13 @@ static int check_2xX(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
                 return restore_destroy_object(sim, rc);
         }
     }
-    return restore_destroy_object(sim, TR_WG_OK);}
+    if (!sim->gen) {
+        rc = check_2xX_drop(sim, num, j, type, frame_x, frame_y0);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
 
 /* WorldGen.cs 31293-31350 CheckBanner */
 static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t type)
@@ -5865,7 +5950,7 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
         int rc;
         int32_t k;
 
-        /* WorldGen.cs 31341-31388. NewItem is a no-op while WorldGen.gen. */
+        /* WorldGen.cs 31341-31388. */
         sim->destroy_object = true;
         for (k = 0; k < 3; k++) {
             if (in_array(w, x, num + k)
@@ -5874,6 +5959,30 @@ static int check_banner(tr_worldgen_sim_t *sim, int32_t x, int32_t j, int32_t ty
                 if (rc < 0)
                     return restore_destroy_object(sim, rc);
             }
+        }
+        if (!sim->gen && type == 91) {
+            int32_t n4 = frame_x / 18 + num2 * 111;
+            int32_t item;
+            if (n4 == 310) item = 5352;
+            else if (n4 >= 297) item = 4668 + n4;
+            else if (n4 >= 295) item = 4392 + n4;
+            else if (n4 >= 294) item = 4602;
+            else if (n4 >= 288) item = 4253 + n4;
+            else if (n4 >= 278) item = 3559 + n4;
+            else if (n4 >= 273) item = 3516 + n4;
+            else if (n4 >= 272) item = 3780;
+            else if (n4 >= 270) item = 3323 + n4;
+            else if (n4 >= 207) item = 3183 + n4;
+            else if (n4 >= 109) item = 2788 + n4;
+            else if (n4 >= 22) item = 1593 + n4;
+            else if (n4 >= 10 && n4 <= 15) item = 1441 + n4;
+            else if (n4 >= 16 && n4 <= 21) item = 1448 + n4;
+            else if (n4 >= 7 && n4 <= 9) item = 838 + n4;
+            else if (n4 >= 4 && n4 <= 6) item = 785 + n4;
+            else item = 337 + n4;
+            rc = tr_worldgen_tile_break_item(sim, x * 16, (num + 1) * 16, 32, 32, item);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
         }
         return restore_destroy_object(sim, TR_WG_OK);
     }
@@ -6439,7 +6548,37 @@ static int check_1x2_top(tr_worldgen_sim_t *sim, int32_t x, int32_t j,
         if (rc < 0)
             return restore_destroy_object(sim, rc);
     }
-    return restore_destroy_object(sim, TR_WG_OK);}
+    if (!sim->gen) {
+        /* WorldGen.cs 31843-31998 drops: lanterns and 270/271/572/581/660. */
+        static const int16_t k_lantern[] = {
+            2226, 2530, 2546, 2564, 2579, 2641, 2642, 2820, 3138, 3140, 3139,
+            3891, 3943, 3970, 4157, 4178, 4199, 4220, 4309, 4578, 5160, 5181,
+            5202
+        };
+        int32_t item = 0;
+        if (type == 42) {
+            if (num3 == 0) item = 136;
+            else if (num3 == 7) item = 1431;
+            else if (num3 == 8) item = 1808;
+            else if (num3 == 9) item = 1859;
+            else if (num3 < 10) item = 1389 + num3;
+            else if (num3 >= 10 && num3 <= 21) item = 2032 + num3 - 10;
+            else if (num3 >= 22 && num3 <= 25) item = 2145 + num3 - 22;
+            else if (num3 >= 26 && num3 <= 48) item = k_lantern[num3 - 26];
+        }
+        if (type == 270) item = 1993;
+        if (type == 271) item = 2005;
+        if (type == 581) item = 4848;
+        if (type == 660) item = 5351;
+        if (type == 572) item = 4695 + num3;
+        if (item != 0) {
+            rc = tr_worldgen_tile_break_item(sim, x * 16, num * 16, 32, 32, item);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
 
 /* WorldGen.cs 40945-40974 CheckPot. */
 static int check_pot(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)

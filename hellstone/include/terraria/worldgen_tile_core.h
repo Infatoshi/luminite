@@ -212,5 +212,7 @@ int tr_worldgen_check_underwater_plant(tr_worldgen_sim_t *sim, uint16_t type,
 /* Music box item for frameY row num3 (WorldGen.CheckMB WorldGen.cs 36246-36368;
  * Player.TileInteractionsMouseOver uses the same rows, Player.cs 28220). */
 int32_t tr_music_box_item(int32_t type, int32_t num3);
+/* Grandfather clock (104) item for style frameX / 36. */
+int32_t tr_clock_item(int32_t num7);
 
 #endif

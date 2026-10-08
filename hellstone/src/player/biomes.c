@@ -60,6 +60,7 @@ typedef struct {
     int has_cat_bast;
     int has_heart_lantern;
     int has_star_in_bottle;
+    int has_clock;
 } tr_biome_scene_t;
 
 enum {
@@ -795,7 +796,61 @@ int tr_scene_env_get(const tr_tick_sim_t *sim, tr_scene_env_t *out)
     out->has_cat_bast = g_tape_sc.has_cat_bast;
     out->has_heart_lantern = g_tape_sc.has_heart_lantern;
     out->has_star_in_bottle = g_tape_sc.has_star_in_bottle;
+    out->has_clock = g_tape_sc.has_clock;
     return 1;
+}
+
+/* SceneMetrics.ScanAndExportToMain VisualScanArea loop, SceneMetrics.cs
+ * 213-300: HasClock. The music box, fountain and monolith properties
+ * stay fail-closed when one of those tiles is switched on in range.
+ * (x0, y0, x1, y1) is the GetAreaToLight rectangle before Inflate(28). */
+static int visual_scan(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t x1,
+                       int32_t y1, tr_biome_scene_t *sc)
+{
+    const tr_world_t *w = &sim->ck->world;
+    int32_t mx = sim->world.max_tiles_x, my = sim->world.max_tiles_y;
+    int32_t l = x0 - 28, t = y0 - 28, r = x1 + 28, b = y1 + 28;
+    int32_t k, m;
+
+    /* WorldUtils.ClampToWorld WorldUtils.cs 8-15. */
+    l = l < mx ? l : mx; l = l > 0 ? l : 0;
+    t = t < my ? t : my; t = t > 0 ? t : 0;
+    r = r < mx ? r : mx; r = r > 0 ? r : 0;
+    b = b < my ? b : my; b = b > 0 ? b : 0;
+    for (k = l; k < r; k++) {
+        size_t col = (size_t)k * (size_t)w->height;
+        for (m = t; m < b; m++) {
+            size_t id = col + (size_t)m;
+            uint16_t type;
+            int16_t fx, fy;
+            if (!(w->state[id].bits & TR_STATE_ACTIVE))
+                continue;
+            type = w->tile_type[id];
+            if (tr_tile_sets_clock((int32_t)type))
+                sc->has_clock = 1;
+            fx = w->state[id].frame_x;
+            fy = w->state[id].frame_y;
+            if ((type == 139 && fx >= 36) || (type == 207 && fy >= 72)
+                || ((type == 410 || type == 509) && fy >= 56)
+                || ((type == 480 || type == 657) && fy >= 54) || type == 658)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "UNIMPLEMENTED VisualScanArea tile %u SceneMetrics.cs:224",
+                                        (unsigned)type);
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* Main.GetAreaToLight Main.cs:55534-55547 at zoom 1. */
+static void area_to_light(const tr_tick_sim_t *sim, int32_t *x0, int32_t *x1,
+                          int32_t *y0, int32_t *y1)
+{
+    float sx = sim->world.screen_position.x;
+    float sy = sim->world.screen_position.y;
+    *x0 = tr_f64_to_i32(floor((double)(sx / 16.0f))) - 1;
+    *x1 = tr_f64_to_i32(floor((double)((sx + (float)sim->world.screen_width) / 16.0f))) + 2;
+    *y0 = tr_f64_to_i32(floor((double)(sy / 16.0f))) - 1;
+    *y1 = tr_f64_to_i32(floor((double)((sy + (float)sim->world.screen_height) / 16.0f))) + 2;
 }
 
 int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
@@ -820,9 +875,11 @@ int tr_scene_metrics_lighting_step(tr_tick_sim_t *sim)
     rc = scan_and_export(sim, &sim->players[me], &sc);
     if (rc != TR_TICK_OK)
         return rc;
-    /* VisualScanArea (SceneMetrics.cs:215-300) only sets skipped
-     * auto-properties (HasClock, ActiveMusicBox, fountain, monoliths);
-     * not ported until a 0083 run shows one of them in state. */
+    /* VisualScanArea = the LightTiles area inflated by 28. */
+    rc = visual_scan(sim, sim->client.first_tile_x, sim->client.first_tile_y,
+                     sim->client.last_tile_x, sim->client.last_tile_y, &sc);
+    if (rc != TR_TICK_OK)
+        return rc;
     /* The counts persist for UpdateBiomes until the next export. */
     g_tape_sc = sc;
     g_tape_sc_owner = sim;
@@ -870,6 +927,13 @@ int tr_player_update_biomes_ex(tr_tick_sim_t *sim, tr_tick_player_t *p,
         rc = scan_and_export(sim, p, &sc);
         if (rc != TR_TICK_OK)
             return rc;
+        {
+            int32_t ax0, ax1, ay0, ay1;
+            area_to_light(sim, &ax0, &ax1, &ay0, &ay1);
+            rc = visual_scan(sim, ax0, ay0, ax1, ay1, &sc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         g_tape_sc = sc;
         g_tape_sc_owner = sim;
     } else if (sim->in_world_tick) {

@@ -703,6 +703,15 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
         }
     }
+    if (type == 104) {
+        /* Grandfather clock. Player.cs 27677-27786. */
+        int32_t st = (int32_t)tile_frame_x(w, my_x, my_y) / 36;
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        if (st >= 0 && st <= 43)
+            p->cursor_item_icon_id = tr_clock_item(st);
+        return TR_TICK_OK;
+    }
     if (type == 139) {
         /* Music box. Player.cs 28220-28407. */
         int32_t num18 = 0, num19;
