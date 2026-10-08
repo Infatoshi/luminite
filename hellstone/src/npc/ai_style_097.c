@@ -10,6 +10,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
+#include "terraria/npc/combat.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
 #include "terraria/world.h"
@@ -473,9 +474,33 @@ int tr_npc_ai_style_097(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     /* NPC.cs 30734-30756. Apply a previously chosen teleport tile. */
-    if (npc->ai[2] != 0.0f && npc->ai[3] != 0.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_097 teleport land NPC.cs 30734");
+    if (npc->ai[2] != 0.0f && npc->ai[3] != 0.0f) {
+        /* Sounds are presentation (critters lane). */
+        int pass, k;
+        for (pass = 0; pass < 2; pass++) {
+            if (pass == 1) {
+                npc->position.x = npc->ai[2] * 16.0f - (float)(npc->width / 2);
+                npc->position.y = npc->ai[3] * 16.0f - (float)(npc->height / 2);
+                npc->velocity.x = 0.0f;
+                npc->velocity.y = 0.0f;
+                npc->ai[2] = 0.0f;
+                npc->ai[3] = 0.0f;
+            }
+            for (k = 0; k < 20; k++) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                     npc->height, 242, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.5f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
 
     npc->ai[0] += 1.0f;
     if (npc->ai[0] >= (float)num1498 && sim->world.net_mode != 1) {

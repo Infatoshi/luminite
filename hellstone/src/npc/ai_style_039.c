@@ -13,6 +13,7 @@
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tile_query.h"
+#include "terraria/tick_checkpoint.h"
 
 #include <math.h>
 #include <string.h>
@@ -351,6 +352,167 @@ static void style39_walk_accel(tr_tick_npc_t *npc, float cap)
     }
 }
 
+static int sroller_roll(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Solar Sroller roll. NPC.cs 20760-20853 (critters lane). */
+    int32_t dmg, k;
+    int rc;
+    const tr_tick_player_t *pl;
+
+    rc = attack_damage_lerp(sim, npc, (float)npc->def_damage * 1.8f,
+                            (float)npc->def_damage * 1.4f, &dmg);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->damage = dmg;
+    npc->defense = npc->def_defense * 2;
+    npc->knock_back_resist = 0.0f;
+    if (tr_rng_next_max(&sim->main_rand, 3, 20764u) < 2) {
+        int32_t ds = 6000;
+        rc = tr_npc_dust_new(sim, npc->position.x + (float)(npc->width / 2) - 30.0f,
+                             npc->position.y + (float)(npc->height / 2) - 30.0f, 60, 60, 6,
+                             npc->velocity.x * 0.5f, npc->velocity.y * 0.5f, 90, 0, 0, 0, 0,
+                             1.5f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    npc->ai[1] += 1.0f;
+    if (npc->ai[3] > 0.0f) {
+        if (npc->ai[3] == 1.0f) {
+            /* Impact burst. NPC.cs 20777-20798. */
+            float bx = npc->position.x + (float)(npc->width / 2) - 50.0f;
+            float by = npc->position.y + (float)(npc->height / 2) - 50.0f;
+            for (k = 0; k < 32; k++) {
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, bx, by, 100, 100, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.5f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                ds = 6000;
+                rc = tr_npc_dust_new(sim, bx, by, 100, 100, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            for (k = 0; k < 4; k++) {
+                float gx = (float)(50 * tr_rng_next_max(&sim->main_rand, 100, 20791u)) / 100.0f;
+                float gy = (float)(50 * tr_rng_next_max(&sim->main_rand, 100, 20791u)) / 100.0f;
+                int32_t gt = tr_rng_next_range(&sim->main_rand, 61, 64, 20791u), gs = 600;
+                rc = tr_npc_gore_new(sim, bx + gx - 1.0f * 10.0f, by + gy - 1.0f * 10.0f, 0.0f,
+                                     0.0f, gt, 1.0f, &gs);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                {
+                    /* velocity *= 0.3f; .X += Next * 0.05f; .Y += Next * 0.05f
+                     * on Main.gore[slot] (600 is the shared dummy). */
+                    struct tr_ck_value *g = tr_npc_gore_obj(sim, gs);
+                    tr_ck_value_t *v = g ? tr_ck_obj_field_fast(g, "velocity") : NULL;
+                    float ax, ay;
+                    if (v && v->kind == TR_CK_KIND_VEC2) {
+                        v->u.vec2.x *= 0.3f;
+                        v->u.vec2.y *= 0.3f;
+                    }
+                    ax = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 20794u) * 0.05f;
+                    if (v && v->kind == TR_CK_KIND_VEC2)
+                        v->u.vec2.x += ax;
+                    ay = (float)tr_rng_next_range(&sim->main_rand, -10, 11, 20795u) * 0.05f;
+                    if (v && v->kind == TR_CK_KIND_VEC2)
+                        v->u.vec2.y += ay;
+                }
+            }
+        }
+        for (k = 0; k < 5; k++) {
+            int32_t ds = 6000;
+            float vx, vy, f;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height,
+                                 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc != TR_TICK_OK)
+                return rc;
+            f = (float)tr_rng_next_double(&sim->main_rand, 20802u);
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * f, vy * f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        npc->ai[3] += 1.0f;
+        if (npc->ai[3] >= 10.0f)
+            npc->ai[3] = 0.0f;
+    }
+    if (npc->target < 0 || npc->target >= TR_TICK_SIM_PLAYER_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_039 417 target NPC.cs 20811");
+    if (npc->ai[1] == 1.0f) {
+        tr_collision_query_t cq;
+        float num616, vx, vy, num617, num618, num619, num620;
+        int flag32;
+        npc->net_update = 1;
+        rc = tr_npc_target_closest(sim, npc, 1);
+        if (rc != TR_TICK_OK)
+            return rc;
+        pl = &sim->players[npc->target];
+        tr_collision_query_init(&cq, &sim->ck->world);
+        cq.max_tiles_x = sim->world.max_tiles_x;
+        cq.max_tiles_y = sim->world.max_tiles_y;
+        cq.tile_solid = sim->world.tile_solid;
+        cq.tile_solid_len = 699;
+        cq.tile_solid_top = sim->world.tile_solid_top;
+        cq.tile_solid_top_len = 699;
+        flag32 = tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                      npc->height, pl->position.x, pl->position.y, pl->width,
+                                      pl->height);
+        num616 = flag32 ? 16.0f : 10.0f;
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        num617 = pl->position.x + (float)pl->width * 0.5f - vx;
+        num618 = fabsf(num617) * 0.2f;
+        if (npc->direction_y > 0)
+            num618 = 0.0f;
+        num619 = pl->position.y - vy - num618;
+        num620 = (float)sqrt((double)(num617 * num617 + num619 * num619));
+        num620 = num616 / num620;
+        num617 *= num620;
+        num619 *= num620;
+        if (!flag32)
+            num619 = -12.0f;
+        npc->velocity.x = num617;
+        npc->velocity.y = num619;
+    } else {
+        pl = &sim->players[npc->target];
+        if (npc->position.x + (float)npc->width > pl->position.x
+            && npc->position.x < pl->position.x + (float)pl->width
+            && npc->position.y < pl->position.y + (float)pl->height) {
+            npc->velocity.x *= 0.9f;
+            if (npc->velocity.y < 0.0f)
+                npc->velocity.y += 0.2f;
+        }
+        if (npc->ai[2] == 0.0f || npc->ai[1] >= 1200.0f) {
+            npc->ai[1] = 0.0f;
+            npc->ai[0] = 5.0f;
+        }
+    }
+    if (npc->wet && npc->direction_y < 0)
+        npc->velocity.y -= 0.3f;
+    {
+        /* MathHelper.Clamp(velocity.X / 10f * direction, -pi/10, pi/10). */
+        float v = npc->velocity.x / 10.0f * (float)npc->direction, lim = 3.1415927f / 10.0f;
+        npc->rotation += v > lim ? lim : (v < -lim ? -lim : v);
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_039(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t type;
@@ -484,9 +646,14 @@ int tr_npc_ai_style_039(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[1] = 0.0f;
             npc->ai[2] = 0.0f;
             npc->ai[0] = 3.0f;
-            if (type == 417)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_039 type 417 wind-up NPC.cs 20655");
+            if (type == 417) {
+                /* Curl into a ball. NPC.cs 20655-20661 (critters lane). */
+                npc->position.y += (float)npc->height;
+                npc->height = 32;
+                npc->position.y -= (float)npc->height;
+                npc->ai[0] = 6.0f;
+                npc->ai[2] = (float)tr_rng_next_range(&sim->main_rand, 2, 5, 20660u);
+            }
         }
     } else if (npc->ai[0] == 3.0f) {
         float num603;
@@ -594,12 +761,16 @@ int tr_npc_ai_style_039(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->ai[0] = 5.0f;
         }
     } else if (npc->ai[0] == 6.0f) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_039 type 417 roll NPC.cs 20760");
+        rc = sroller_roll(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (npc->ai[0] == 5.0f) {
-        if (type == 417)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_039 type 417 cooldown NPC.cs 20856");
+        if (type == 417) {
+            /* NPC.cs 20856-20860 (critters lane). */
+            npc->position.y += (float)npc->height;
+            npc->height = 52;
+            npc->position.y -= (float)npc->height;
+        }
         npc->rotation = 0.0f;
         npc->velocity.x = 0.0f;
         if (type >= 496 && type <= 497)

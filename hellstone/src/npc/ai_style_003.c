@@ -1969,7 +1969,7 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                      : (type == 214 ? 40 : (type == 215 ? 80
                         : (type == 411 ? 330
                            : (type == 379 || type == 380 ? 80
-                              : (type == 424 ? 180 : (type == 426 ? 60 : 70))))))));
+                              : (type == 424 ? 180 : (type == 426 || type == 409 ? 60 : 70))))))));
     int32_t num158;
     int flag16 = 0;
     int flag17 = type == 426; /* NPC.cs 44854 (critters lane). */
@@ -2071,6 +2071,8 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 chy -= 10.0f;
             if (sal)
                 chy -= 8.0f;
+            if (type == 409)
+                num159 = 4.0f; /* Twinkle Popper. NPC.cs 44980 (critters lane). */
             if (type == 426) {
                 /* NPC.cs 45017-45020 (critters lane). */
                 chx += (float)(npc->sprite_direction * 2);
@@ -2139,7 +2141,19 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             }
             chx += num160;
             chy += num162;
-            if (sim->world.net_mode != 1 && type == 424) {
+            if (sim->world.net_mode != 1 && type == 409) {
+                /* A Twinkle hops out. NPC.cs 45245-45248 (critters lane). */
+                int32_t slot = -1;
+                rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
+                                (int32_t)(npc->position.y + (float)(npc->height / 2)), 410,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                if (slot >= 0 && slot < 200) {
+                    sim->npcs[slot].velocity.x = num160;
+                    sim->npcs[slot].velocity.y = -6.0f + num162;
+                }
+            } else if (sim->world.net_mode != 1 && type == 424) {
                 /* Four shots in a fan. NPC.cs 45240-45244 (critters lane). */
                 int32_t k;
                 for (k = 0; k < 4; k++) {
@@ -2235,9 +2249,9 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         || (flag16 && (num155 == -1 || !(npc->ai[1] >= (float)num155)
                        || !(npc->ai[1] < (float)(num155 + num156))))) {
         /* NPC.cs 45347-45375. */
-        float num175 = type == 214 ? 2.0f : (type == 215 ? 1.5f : (type == 411 ? 2.0f
+        float num175 = type == 214 ? 2.0f : (type == 215 ? 1.5f : (type == 411 || type == 409 ? 2.0f
                        : (type == 426 ? 4.0f : 1.0f)));
-        float num176 = type == 214 ? 0.09f : (type == 215 ? 0.08f : (type == 411 ? 0.5f
+        float num176 = type == 214 ? 0.09f : (type == 215 ? 0.08f : (type == 411 || type == 409 ? 0.5f
                        : (type == 426 ? 0.6f : 0.07f)));
         float num177 = type == 426 ? 0.95f : 0.8f;
 
@@ -3017,7 +3031,7 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         return fail_line(sim, 44834);
     if (t == 110 || t == 111 || t == 206 || (t >= 214 && t <= 216) || t == 468
         || t == 481 || (t >= 498 && t <= 506) || t == 411 || t == 379 || t == 380
-        || t == 424 || t == 426)
+        || t == 424 || t == 426 || t == 409)
         return ranged_fighter(sim, npc);
     if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
         || t == 290 || t == 291 || t == 292 || t == 293 || t == 350

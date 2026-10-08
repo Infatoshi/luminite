@@ -1343,6 +1343,20 @@ int tr_npc_update_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float gravit
     store_collision_up_down(sim, &ctx);
     npc->velocity.x = vel.x;
     npc->velocity.y = vel.y;
+    /* Collision_MoveSolarSroller. NPC.cs 75620-75637 (critters lane). */
+    if (npc->type == 417 && npc->ai[0] == 6.0f
+        && (npc->velocity.x != npc->old_velocity.x || npc->velocity.y != npc->old_velocity.y)) {
+        npc->ai[2] -= 1.0f;
+        npc->ai[3] = 1.0f;
+        if (npc->ai[2] > 0.0f) {
+            if (npc->velocity.x != 0.0f && npc->velocity.x != npc->old_velocity.x) {
+                npc->velocity.x = (0.0f - npc->old_velocity.x) * 0.9f;
+                npc->direction *= -1;
+            }
+            if (npc->velocity.y != 0.0f && npc->velocity.y != npc->old_velocity.y)
+                npc->velocity.y = (0.0f - npc->old_velocity.y) * 0.9f;
+        }
+    }
     /* Collision_MoveStardustCell. NPC.cs 75639-75649. */
     if (npc->type == 405 || npc->type == 406) {
         if (npc->velocity.x != npc->old_velocity.x
