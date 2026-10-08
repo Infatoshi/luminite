@@ -628,9 +628,12 @@ int tr_npc_find_frame_town_like(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t 
     }
 
     /* Airborne. NPC.cs 52874-52928. */
-    if (type == 462)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented FindFrame type 462 airborne NPC.cs 52874");
+    if (type == 462) {
+        /* Fritz mid-air. NPC.cs 52874-52881. */
+        npc->frame_counter = 0.0;
+        npc->frame.y = npc->velocity.y < 0.0f ? num : num * 2;
+        return TR_TICK_OK;
+    }
     if (tr_npc_sets_is_town_slime(type)) {
         /* Slime hop frames. NPC.cs 52884-52919. */
         int32_t num289 = npc->frame.y / num;

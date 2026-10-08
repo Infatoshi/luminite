@@ -20,7 +20,7 @@
 
 #include <math.h>
 
-static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 174, 176, 257, 508, 572, 719, 962 };
+static const int32_t k_style1_types[] = { 1, 2, 14, 38, 55, 81, 82, 83, 84, 100, 174, 176, 257, 498, 508, 572, 719, 962 };
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)
 {
@@ -238,7 +238,8 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->alpha = 0;
     }
     if (proj->type == 14 || proj->type == 38 || proj->type == 55 || proj->type == 83
-        || proj->type == 84 || proj->type == 100 || proj->type == 257)
+        || proj->type == 84 || proj->type == 100 || proj->type == 257
+        || proj->type == 498)
         flag3 = 0;
     if (flag3)
         proj->ai[0] += 1.0f;
@@ -306,6 +307,20 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->ai[0] = 15.0f;
             proj->velocity.y += 0.05f;
         }
+    } else if (proj->type == 498) {
+        /* Nailhead nail. Projectile.cs 41045-41060; the sound is
+         * presentation. Rotation is set here, not by the default arm. */
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] += 1.0f;
+        proj->ai[0] += 1.0f;
+        if (proj->ai[0] >= 50.0f) {
+            proj->velocity.x *= 0.98f;
+            proj->velocity.y += 0.15f;
+            proj->rotation += (float)proj->direction * 0.5f;
+        } else {
+            proj->rotation = (float)atan2((double)proj->velocity.y,
+                                          (double)proj->velocity.x) + 1.57f;
+        }
     } else if (proj->type == 508) {
         /* Projectile.cs 41030-41034. */
         if (proj->ai[0] > 60.0f) {
@@ -320,10 +335,12 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             proj->velocity.y += 0.1f;
     }
 
-    /* Projectile.cs 41111-41227. Default rotation. */
-    proj->rotation = (float)atan2((double)proj->velocity.y,
-                                  (double)proj->velocity.x)
-        + 1.57f;
+    /* Projectile.cs 41111-41227. Default rotation (498 sets its own,
+     * Projectile.cs 41224). */
+    if (proj->type != 498)
+        proj->rotation = (float)atan2((double)proj->velocity.y,
+                                      (double)proj->velocity.x)
+            + 1.57f;
 
     /* Projectile.cs 41229-41240. */
     flag7 = 1;

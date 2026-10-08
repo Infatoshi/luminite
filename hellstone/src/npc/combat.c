@@ -372,6 +372,10 @@ static int combat_lane_verified_npc(int32_t type)
         || type == 176 || type == 300 || type == 546 || type == 667
         /* Windy Balloon iv594/rk594 (world lane pop), Giant Bat iv93. */
         || type == 594 || type == 93
+        /* Solar Eclipse (ivN / rkN, eclipse=true for iv468e and iv463e;
+         * ev-eclipse-1500 runs to the end with RNG agreeing). */
+        || type == 162 || type == 166 || type == 253 || (type >= 460 && type <= 463)
+        || type == 466 || type == 467 || type == 468 || type == 469 || type == 477
         /* Worm fights without a kill: iv7 (Devourer), iv39 (Bone Serpent). */
         || (type >= 7 && type <= 9) || (type >= 39 && type <= 41);
 }
@@ -2057,6 +2061,20 @@ static const hfx_t k_hfx[] = {
       { HU(811, 0, 0), HU(812, 0, 0), HU(813, 0, 0), HU(814, 0, 0) } },
     { 509, 70222, 250, 100, 50, HFX_DEAD_2, 0, 5,
       { HU(815, 0, 0), HU(816, 0, 0), HU(817, 0, 0), HU(818, 0, 0), HU(818, 0, 0) } },
+    /* Butcher / Psycho NPC.cs 68049-68135. */
+    { 460, 68049, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HG(643, 0, 0), HG(645, 0, 20), HG(644, 0, 20), HG(646, 0, 34), HG(646, 0, 34) } },
+    { 466, 68119, 5, 100, 50, HFX_DEAD_25, 0, 5,
+      { HG(656, 0, 0), HG(657, 0, 20), HG(659, 0, 20), HG(658, 0, 34), HG(658, 0, 34) } },
+    { 468, 68136, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(662, 0, 0), BONES(663, 664) } },
+    /* Eclipse fighters NPC.cs 68155-68225. */
+    { 469, 68155, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(665, 0, 0), BONES(666, 667) } },
+    { 463, 68172, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(653, 0, 0), BONES(654, 655) } },
+    { 461, 68189, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(647, 0, 0), BONES(648, 649) } },
+    { 462, 68206, 5, 100, 50, HFX_DEAD_25, 0, 5, { HG(650, 0, 0), BONES(651, 652) } },
+    /* Swamp Thing NPC.cs 71082-71104. */
+    { 166, 71082, 18, 100, 50, HFX_DEAD_1, HFX_DUST_NPC, 3,
+      { HG(209, 0, 0), HG(210, 0, 0), HG(211, 0, 0) } },
     /* Harpy NPC.cs 73240-73254. */
     { 48, 73240, 5, 100, 50, HFX_DEAD_2, 0, 2, { HU(80, 0, 0), HU(81, 0, 0) } },
     /* Demon / Voodoo Demon NPC.cs 73256-73270. */
@@ -3759,6 +3777,49 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
         }
         return TR_TICK_OK;
+    }
+    if (npc->type == 467) {
+        /* Deadly Sphere NPC.cs 72718-72738: death burst only. */
+        int32_t i;
+        int rc;
+
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        for (i = 0; i < 7; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 31, 0.0f, 0.0f,
+                          100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        for (i = 0; i < 3; i++) {
+            int32_t ds = TR_DUST_DUMMY;
+
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f,
+                          100, 0, 0, 0, 0, 2.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_no_gravity(sim, ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 5.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 6, 0.0f, 0.0f,
+                          100, 0, 0, 0, 0, 1.5f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = dust_mul_vel(sim, ds, 3.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                      npc->velocity.y, 660, 1.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                        npc->velocity.y, 660, 1.0f);
     }
     if (npc->type == 85 || npc->type == 629) {
         /* Mimic / Ice Mimic NPC.cs 72242-72270. */

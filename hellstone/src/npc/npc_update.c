@@ -629,6 +629,237 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
         break;
     }
+    case 166:
+        /* VanillaFindFrame Swamp Thing. NPC.cs case 166. */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter += 2.0;
+                if (npc->frame_counter > 7.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num > 5)
+                    npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 9.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 12)
+                npc->frame.y = num * 7;
+            if (npc->frame.y / num < 7)
+                npc->frame.y = num * 7;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 6;
+        }
+        break;
+    case 466:
+        /* VanillaFindFrame Psycho. NPC.cs case 466 (never a bestiary dummy
+         * in the tick). */
+        rc = TR_TICK_OK;
+        if (npc->ai[2] <= 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] == 0.0f)
+                npc->frame.y = 0;
+            else if (npc->ai[2] < -8.0f)
+                npc->frame.y = num;
+            else
+                npc->frame.y = num * 2;
+        } else if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = num * 2;
+                npc->frame_counter = 0.0;
+                break;
+            }
+            if (npc->frame.y / num < 4)
+                npc->frame.y = num * 4;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 7.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 17)
+                npc->frame.y = num * 4;
+            if (npc->frame.y / num < 4)
+                npc->frame.y = num * 4;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num * 3;
+        }
+        break;
+    case 468:
+        /* VanillaFindFrame Dr. Man Fly. NPC.cs 54345-54389. */
+        rc = TR_TICK_OK;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->ai[2] > 0.0f) {
+                int32_t num44 = 0;
+
+                npc->sprite_direction = npc->direction;
+                if (npc->ai[1] < 22.0f)
+                    num44 = -15;
+                else if (npc->ai[1] < 28.0f)
+                    num44 = 3;
+                else if (npc->ai[1] < 34.0f)
+                    num44 = 2;
+                else if (npc->ai[1] < 40.0f)
+                    num44 = 1;
+                npc->frame.y = num * (15 + num44);
+                npc->frame_counter = 0.0;
+            } else if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+            } else {
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+                if (npc->frame_counter > 6.0) {
+                    npc->frame.y += num;
+                    npc->frame_counter = 0.0;
+                }
+                if (npc->frame.y / num >= 15)
+                    npc->frame.y = num * 2;
+            }
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
+    case 469:
+        /* VanillaFindFrame The Possessed. NPC.cs case 469. */
+        rc = TR_TICK_OK;
+        if (npc->ai[2] == 1.0f) {
+            npc->rotation = (float)atan2((double)npc->velocity.y, (double)npc->velocity.x)
+                + 1.57f;
+            if (npc->velocity.x < 0.0f)
+                npc->direction = -1;
+            if (npc->velocity.x > 0.0f)
+                npc->direction = 1;
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)fabsf(sqrtf(npc->velocity.x * npc->velocity.x
+                                                      + npc->velocity.y * npc->velocity.y));
+            if (npc->frame_counter > 11.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 5)
+                npc->frame.y = num * 2;
+            if (npc->frame.y / num < 2)
+                npc->frame.y = num * 2;
+            break;
+        }
+        npc->rotation = 0.0f;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame_counter = 0.0;
+                npc->frame.y = 0;
+                break;
+            }
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 9.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 11)
+                npc->frame.y = num * 6;
+            if (npc->frame.y / num < 6)
+                npc->frame.y = num * 6;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
+    case 461:
+        /* VanillaFindFrame Creature from the Deep. NPC.cs case 461. */
+        rc = TR_TICK_OK;
+        if (npc->wet) {
+            float num234;
+
+            if (npc->velocity.x < 0.0f)
+                npc->direction = -1;
+            if (npc->velocity.x > 0.0f)
+                npc->direction = 1;
+            if (npc->sprite_direction != npc->direction) {
+                npc->rotation *= -1.0f;
+                npc->sprite_direction = npc->direction;
+            }
+            num234 = (float)atan2((double)(npc->velocity.y * (float)npc->direction),
+                                  (double)(npc->velocity.x * (float)npc->direction));
+            if ((double)fabsf(npc->rotation - num234) >= 3.14) {
+                if (num234 < npc->rotation)
+                    npc->rotation -= 6.28f;
+                else
+                    npc->rotation += 6.28f;
+            }
+            npc->rotation = (npc->rotation * 4.0f + num234) / 5.0f;
+            npc->frame_counter += (double)fabsf(sqrtf(npc->velocity.x * npc->velocity.x
+                                                      + npc->velocity.y * npc->velocity.y));
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 8.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 20)
+                npc->frame.y = num * 16;
+            else if (npc->frame.y / num < 16)
+                npc->frame.y = num * 19;
+            break;
+        }
+        if ((double)npc->rotation > 3.14)
+            npc->rotation -= 6.28f;
+        if ((double)npc->rotation > -0.01 && (double)npc->rotation < 0.01)
+            npc->rotation = 0.0f;
+        else
+            npc->rotation *= 0.9f;
+        if (npc->velocity.y == 0.0f) {
+            if (npc->direction == 1)
+                npc->sprite_direction = 1;
+            if (npc->direction == -1)
+                npc->sprite_direction = -1;
+            if (npc->velocity.x == 0.0f) {
+                npc->frame.y = 0;
+                npc->frame_counter = 0.0;
+                break;
+            }
+            if (npc->frame.y < num * 2)
+                npc->frame.y = num * 2;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 2.0f);
+            npc->frame_counter += 1.0;
+            if (npc->frame_counter > 6.0) {
+                npc->frame.y += num;
+                npc->frame_counter = 0.0;
+            }
+            if (npc->frame.y / num > 15)
+                npc->frame.y = num * 2;
+        } else {
+            npc->frame_counter = 0.0;
+            npc->frame.y = num;
+        }
+        break;
     case 220:
         /* VanillaFindFrame Sea Snail. NPC.cs 56613-56622. */
         if (npc->velocity.y == 0.0f)
