@@ -11,12 +11,13 @@
 #include "terraria/dust_cull.h"
 #include "terraria/projectile/projectile_ai.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 
 #include <string.h>
 
-static const int32_t k_style8_types[] = { 15, 27 };
+static const int32_t k_style8_types[] = { 15, 27, 96 };
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -188,6 +189,21 @@ int tr_projectile_ai_style_008(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         int rc = style8_dust_type27(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
+    } else if (proj->type == 96) {
+        /* Cursed Flame. Projectile.cs 18037-18040 (sound) and 18077-18080
+         * (critters lane): one dust 75 at position + velocity. */
+        int32_t ds = 6000;
+        int rc;
+        if (proj->local_ai[0] == 0.0f)
+            proj->local_ai[0] = 1.0f;
+        rc = tr_npc_dust_new(sim, proj->position.x + proj->velocity.x,
+                             proj->position.y + proj->velocity.y, proj->width, proj->height,
+                             75, proj->velocity.x, proj->velocity.y, 100, 0, 0, 0, 0,
+                             3.0f * proj->scale, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (proj->type == 15) {
         int rc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,
                                              proj->width, proj->height, 128,
@@ -229,10 +245,12 @@ int tr_projectile_ai_style_008_on_tile_collide(tr_tick_sim_t *sim,
                                 "unimplemented OnTileCollide aiStyle 8 type=%d Projectile.cs 14985",
                                 (int)proj->type);
     }
-    /* Projectile.cs 14985: `aiStyle == 8 && type != 96`. */
+    /* Projectile.cs 14985: `aiStyle == 8 && type != 96`; type 96 falls to
+     * the final arm, position += velocity then Kill (15123-15126). */
     if (proj->type == 96) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented OnTileCollide aiStyle 8 type=96 Projectile.cs 14985");
+        proj->position.x += proj->velocity.x;
+        proj->position.y += proj->velocity.y;
+        return tr_projectile_kill(sim, proj);
     }
 
     /* Projectile.cs 14986. SoundEngine skipped under Main.dedServ. */
@@ -274,6 +292,34 @@ int tr_projectile_ai_style_008_kill_visuals(tr_tick_sim_t *sim,
     tr_ck_value_t *slot;
     int i;
     int rc;
+
+    if (proj && proj->type == 96) {
+        /* Cursed Flame. Projectile.cs 55234-55245 (critters lane: real
+         * Dust.NewDust; culled calls land on Main.dust[6000]). */
+        for (i = 0; i < 20; i++) {
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 75, (0.0f - proj->velocity.x) * 0.2f,
+                                 (0.0f - proj->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
+                                 2.0f * proj->scale, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 75, (0.0f - proj->velocity.x) * 0.2f,
+                                 (0.0f - proj->velocity.y) * 0.2f, 100, 0, 0, 0, 0,
+                                 1.0f * proj->scale, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 2.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
 
     {
         int rc_dc = tr_dust_require_culled_near(sim, proj->position.x, proj->position.y,

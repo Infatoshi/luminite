@@ -2025,7 +2025,7 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
      * culled. Gore.NewGore runs at netMode 0. */
-    if (proj->type == 28 || proj->type == 30 || proj->type == 37) {
+    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102) {
         /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
          * dummy 6000 takes the writes off-screen). */
         static const float k_gd[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
@@ -2075,6 +2075,25 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     vel->u.vec2.y += k_gd[n][1];
                 }
             }
+        }
+        if (proj->type == 102) {
+            /* Prime's bomb blast. Projectile.cs 56792-56806 (critters lane):
+             * 128x128 around the centre, damage 40, Damage(), then back to
+             * the saved position at 22x22. */
+            tr_tick_vec2_t saved = proj->position;
+            proj->position.x += (float)(proj->width / 2);
+            proj->position.y += (float)(proj->height / 2);
+            proj->width = 128;
+            proj->height = 128;
+            proj->position.x -= (float)(proj->width / 2);
+            proj->position.y -= (float)(proj->height / 2);
+            proj->damage = 40;
+            rc = tr_projectile_damage(sim, proj);
+            if (rc != TR_TICK_OK)
+                return rc;
+            proj->position = saved;
+            proj->width = 22;
+            proj->height = 22;
         }
         return TR_TICK_OK;
     }
@@ -3581,7 +3600,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 83 || proj->type == 84 || proj->type == 257) {
+    } else if (proj->type == 83 || proj->type == 84 || proj->type == 100 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
@@ -3661,7 +3680,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38
-                   && proj->type != 83 && proj->type != 84
+                   && proj->type != 83 && proj->type != 84 && proj->type != 100
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80

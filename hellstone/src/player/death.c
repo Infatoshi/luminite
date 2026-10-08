@@ -1316,8 +1316,13 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     }
     if (p->who_am_i == sim->world.my_player && !sim->world.drawing_player_chat
         && !sim->world.edit_sign && !sim->world.edit_chest && !sim->world.block_input) {
-        /* PlayerInput.Triggers.Current.CopyInto is a no-op when every
-         * trigger is false. TryOpeningInGameOptionsBasedOnInput: */
+        /* PlayerInput.Triggers.Current.CopyInto. The tape sets
+         * Triggers.MouseLeft = MouseLeft || Use (LuminiteTickTape.cs 581),
+         * which ApplyAction also put in controlUseItem: held, it leaves
+         * controlUseItem true; up, Main.blockMouse = false (TriggersSet.cs
+         * 619-625, critters lane). TryOpeningInGameOptionsBasedOnInput: */
+        if (!p->control_use_item)
+            sim->world.block_mouse = 0;
         if (p->control_inv) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED UpdateDead controlInv Player.cs:14685");

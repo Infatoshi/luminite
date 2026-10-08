@@ -10,6 +10,7 @@
 #include "terraria/collision_tile.h"
 #include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/world.h"
@@ -243,7 +244,26 @@ static int body_laser(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num9 *= num10;
     num8 += (float)tr_rng_next_range(&sim->main_rand, -20, 21, 37412u) * 0.05f;
     num9 += (float)tr_rng_next_range(&sim->main_rand, -20, 21, 37413u) * 0.05f;
-    return fail_line(sim, 37418);
+    {
+        /* NPC.cs 37414-37420 (critters lane). GetAttackDamage_ForProjectiles
+         * (22, 18); classic amount 0. */
+        int32_t dmg = (sim->world.override_for_expert_mode || sim->world.get_good_world)
+            ? tr_f32_to_i32(22.0f + (18.0f - 22.0f) * 1.0f) : 22;
+        float vx = npc->position.x + (float)npc->width * 0.5f + num8 * 5.0f;
+        float vy = npc->position.y + (float)(npc->height / 2) + num9 * 5.0f;
+        int32_t slot = -1;
+        rc = tr_projectile_new(sim, vx, vy, num8, num9, 100, dmg, 0.0f, sim->world.my_player,
+                               0.0f, 0.0f, 0.0f, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        rc = tr_npc_projectile_from_npc(sim, npc, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP)
+            sim->projectiles[slot].time_left = 300;
+        npc->net_update = 1;
+    }
+    return TR_TICK_OK;
 }
 
 int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -337,8 +357,17 @@ int tr_npc_ai_style_037(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (!parent || parent->life <= 0)
                 flag = 1;
         }
-        if (flag)
-            return fail_line(sim, 37371);
+        if (flag) {
+            /* NPC.cs 37370-37374 (critters lane). A segment whose parent
+             * index is 0 (head in slot 0) takes this every tick. */
+            npc->life = 0;
+            rc = tr_npc_combat_hit_effect(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_check_dead(sim, npc);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
 
     if (sim->world.net_mode != 1) {

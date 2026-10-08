@@ -2083,8 +2083,16 @@ static int select_and_spawn(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t k,
 
     if (flag20) {
         if (zone_bit(p->zone4, 6) && !flag7 && (num3 == 2 || num3 == 477)
-            && tr_rng_next_max(&sim->main_rand, 10, 63847u) == 0)
-            return UNIMP(sim, 63847, "graveyard maggot");
+            && tr_rng_next_max(&sim->main_rand, 10, 63847u) == 0) {
+            /* Graveyard Maggot or Rat. NPC.cs 63847-63852 (critters lane).
+             * NewNPC's result is not stored, so newNPC stays 200. */
+            rc = spawn_new(sim, num, num2,
+                           tr_rng_next_max(&sim->main_rand, 2, 63848u) == 0 ? 606 : 610, 0,
+                           &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            goto done;
+        }
         if (sim->world.hard_mode) {
             /* NPC.cs 63853-63861 (critters lane). flag24 = cloudAlpha > 0. */
             int f24 = sim->world.cloud_alpha > 0.0f;

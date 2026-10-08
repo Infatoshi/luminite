@@ -25,7 +25,7 @@ int main(void)
     check(!tr_projectile_style8_supported_type(1), "type 1 closed");
     check(!tr_projectile_style8_supported_type(24), "type 24 closed");
     check(!tr_projectile_style8_supported_type(95), "type 95 closed");
-    check(!tr_projectile_style8_supported_type(96), "type 96 closed");
+    check(tr_projectile_style8_supported_type(96), "cursed flame");
     check(!tr_projectile_style8_supported_type(253), "type 253 closed");
     check(!tr_projectile_style8_supported_type(258), "type 258 closed");
     check(!tr_projectile_style8_supported_type(502), "type 502 closed");

@@ -312,8 +312,17 @@ int tr_npc_ai_style_032(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num505 = pl->position.y + (float)(pl->height / 2) - vector54_y;
         num506 = (float)sqrt((double)(num504 * num504 + num505 * num505));
         num507 = 2.0f;
-        if (expert_mode(sim))
-            return fail_line(sim, 19359);
+        if (expert_mode(sim)) {
+            /* NPC.cs 19359-19390 (critters lane). */
+            static const float k_steps[10] = { 150.0f, 200.0f, 250.0f, 300.0f, 350.0f,
+                                               400.0f, 450.0f, 500.0f, 550.0f, 600.0f };
+            int k;
+            num507 = 6.0f;
+            for (k = 0; k < 10; k++) {
+                if (num506 > k_steps[k])
+                    num507 *= k == 0 ? 1.05f : 1.1f;
+            }
+        }
         if (is_mech_queen_up(sim))
             return fail_line(sim, 19392);
         num506 = num507 / num506;
@@ -324,12 +333,44 @@ int tr_npc_ai_style_032(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return TR_TICK_OK;
     }
 
-    if (npc->ai[1] == 2.0f)
-        return fail_line(sim, 19409);
+    if (npc->ai[1] == 2.0f) {
+        /* Daytime rage. NPC.cs 19409-19432 (critters lane). */
+        float vx, vy, dx, dy, len, spd;
+        npc->damage = 1000;
+        npc->defense = 9999;
+        if (is_mech_queen_up(sim))
+            return fail_line(sim, 19413);
+        npc->rotation += (float)npc->direction * 0.3f;
+        vx = npc->position.x + (float)npc->width * 0.5f;
+        vy = npc->position.y + (float)npc->height * 0.5f;
+        dx = pl->position.x + (float)(pl->width / 2) - vx;
+        dy = pl->position.y + (float)(pl->height / 2) - vy;
+        len = (float)sqrt((double)(dx * dx + dy * dy));
+        spd = 10.0f;
+        spd += len / 100.0f;
+        if (spd < 8.0f)
+            spd = 8.0f;
+        if (spd > 32.0f)
+            spd = 32.0f;
+        len = spd / len;
+        npc->velocity.x = dx * len;
+        npc->velocity.y = dy * len;
+        return TR_TICK_OK;
+    }
 
     if (npc->ai[1] != 3.0f)
         return TR_TICK_OK;
-    return fail_line(sim, 19437);
+    if (is_mech_queen_up(sim))
+        return fail_line(sim, 19437);
+    /* Despawn drift. NPC.cs 19460-19467 (critters lane). */
+    if (npc->time_left > 500)
+        npc->time_left = 500;
+    npc->despawn_encouraged = 1;
+    npc->velocity.y += 0.1f;
+    if (npc->velocity.y < 0.0f)
+        npc->velocity.y *= 0.95f;
+    npc->velocity.x *= 0.95f;
+    return TR_TICK_OK;
 }
 
 int tr_npc_find_frame_style32(tr_tick_sim_t *sim, tr_tick_npc_t *npc)

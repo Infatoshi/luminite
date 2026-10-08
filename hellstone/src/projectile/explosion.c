@@ -304,6 +304,9 @@ int tr_projectile_kill_explode_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *p
         return tr_tick_sim_fail(sim, TR_TICK_ERR_ARG, "explode tiles has no sim");
     if (proj->owner != sim->world.my_player)
         return TR_TICK_OK;
+    if (proj->type == 102 && sim->world.get_good_world && !sim->world.remix_world)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "unimplemented ExplodeTiles type 102 getGoodWorld Projectile.cs 57089");
     if (proj->type == 30 || proj->type == 517 || proj->type == 397
         || proj->type == 588) {
         radius = 4;
