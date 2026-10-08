@@ -13,6 +13,7 @@
 
 #include "terraria/player/player.h"
 
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/item_defaults.h"
@@ -70,33 +71,14 @@ static int apply_item_time(tr_tick_player_t *p, const tr_tick_item_t *it)
     return TR_TICK_OK;
 }
 
-static int dust_new_dust_culled(tr_tick_sim_t *sim, const tr_tick_player_t *p)
+static int recall_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, float vx, float vy,
+                       float scale)
 {
-    float num;
-    float left;
-    float top;
-    float right;
-    float bottom;
-    float px;
-    float py;
-
-    /* Dust.NewDust Dust.cs:144. netMode 2 returns before RNG. netMode 0
-     * still culls off-screen without further draws. */
-    if (sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = 400.0f * (1.0f - sim->world.dust_d_count);
-    left = sim->world.screen_position.x - num;
-    top = sim->world.screen_position.y - num;
-    right = left + (float)sim->world.screen_width + num * 2.0f;
-    bottom = top + (float)sim->world.screen_height + num * 2.0f;
-    px = p->position.x;
-    py = p->position.y;
-    if (px + 10.0f <= left || px >= right || py + 10.0f <= top || py >= bottom)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED Dust.NewDust on-screen Dust.cs:168");
+    /* Dust.NewDust(position, width, height, 15, vx, vy, 150, default, scale). */
+    int32_t ds = 6000;
+    return tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 15, vx, vy,
+                           150, 0, 0, 0, 0, scale, &ds);
 }
-
 
 static const char *sim_str(const tr_tick_sim_t *sim, int32_t idx, int32_t *len)
 {
@@ -533,7 +515,7 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
 
     /* Player.cs 35898. */
     if (tr_rng_next_max(&sim->main_rand, 2, 35899u) == 0) {
-        rc = dust_new_dust_culled(sim, p);
+        rc = recall_dust(sim, p, 0.0f, 0.0f, 1.1f);
         if (rc != TR_TICK_OK)
             return rc;
     }
@@ -543,7 +525,7 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
             return rc;
     } else if (p->item_time == p->item_time_max / 2) {
         for (i = 0; i < 70; i++) {
-            rc = dust_new_dust_culled(sim, p);
+            rc = recall_dust(sim, p, p->velocity.x * 0.5f, p->velocity.y * 0.5f, 1.5f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -554,10 +536,68 @@ static int recall_arm(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
         if (rc != TR_TICK_OK)
             return rc;
         for (i = 0; i < 70; i++) {
-            rc = dust_new_dust_culled(sim, p);
+            rc = recall_dust(sim, p, 0.0f, 0.0f, 1.5f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
+    }
+    return TR_TICK_OK;
+}
+
+static int cyan_dust(tr_tick_sim_t *sim, const tr_tick_player_t *p, float vx, float vy)
+{
+    /* Dust.NewDust(position, width, height, 15, vx, vy, 150, Color.Cyan, 1.2f)
+     * then velocity *= 0.5f. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, p->position.x, p->position.y, p->width, p->height, 15, vx, vy,
+                             150, 0, 255, 255, 255, 1.2f, &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_dust_scale_velocity(sim, ds, 0.5f, 0.5f);
+}
+
+static int recall_potion(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t slot,
+                         const tr_tick_item_t *item)
+{
+    /* Recall Potion 2350. Player.cs 36009-36034; sounds skipped on dedServ. */
+    int rc;
+    int32_t i;
+
+    if (p->item_time == 0) {
+        rc = apply_item_time(p, item);
+        if (rc != TR_TICK_OK)
+            return rc;
+        for (i = 0; i < 10; i++) {
+            rc = cyan_dust(sim, p, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    } else if (p->item_time == 20) {
+        uint8_t imm;
+        int32_t imm_time;
+        for (i = 0; i < 70; i++) {
+            rc = cyan_dust(sim, p, p->velocity.x * 0.2f, p->velocity.y * 0.2f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        rc = tr_player_remove_all_grappling_hooks(sim, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        imm = p->immune;
+        imm_time = p->immune_time;
+        rc = spawn_recall(sim, slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        p->immune = imm;
+        p->immune_time = imm_time;
+        for (i = 0; i < 70; i++) {
+            rc = cyan_dust(sim, p, 0.0f, 0.0f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (p->selected_item >= 0 && p->selected_item < TR_PLAYER_INVENTORY
+            && p->inventory[p->selected_item].stack > 0)
+            p->inventory[p->selected_item].stack--;
     }
     return TR_TICK_OK;
 }
@@ -570,8 +610,10 @@ int tr_player_item_check_recall(tr_tick_sim_t *sim, tr_tick_player_t *p,
     if (item->type == 678)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED type 678 Player.cs:35811");
+    if (item->type == 2350 && p->item_animation > 0)
+        return recall_potion(sim, p, slot, item);
     if (item->type == 4263 || item->type == 5360 || item->type == 4819
-        || item->type == 5361 || item->type == 5359 || item->type == 2350
+        || item->type == 5361 || item->type == 5359
         || item->type == 4870 || item->type == 2351 || item->type == 2756)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED conch/potion recall Player.cs:35918");
