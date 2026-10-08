@@ -182,70 +182,25 @@ static int solid_collision(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return tr_collision_solid_collision(&ctx, pos, npc->width, npc->height);
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name) return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
-
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
-
 /* Dust.NewDustDirect is culled off-screen (Dust.cs 164) then still writes
  * Main.dust[6000]. NPC.cs 49555-49559. */
 static int dust_spawn_fade(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                            float num19)
 {
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int sec;
+    /* Portal-appear puff. NPC.cs 49555-49559. */
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width, npc->height, 27,
+                             npc->velocity.x * 1.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
 
-    {
-        int rc_dc = tr_dust_require_culled_near(sim, npc->position.x, npc->position.y,
-                                                npc->width, npc->height, 128, "ai_style_108.c dust_spawn_fade");
-        if (rc_dc != TR_TICK_OK)
-            return rc_dc;
-    }
-    if (!sim->ck) return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 0.55f;
-    f = ck_obj_field(slot, "fadeIn");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = 0.7f;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= 0.1f * num19;
-        f->u.vec2.y *= 0.1f * num19;
-        f->u.vec2.x += npc->velocity.x;
-        f->u.vec2.y += npc->velocity.y;
-    }
-    return TR_TICK_OK;
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 0.55f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 0.7f);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f * num19, 0.1f * num19);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x, npc->velocity.y);
+    return rc;
 }
 
 static tr_tick_player_t *player_at(tr_tick_sim_t *sim, int32_t i)

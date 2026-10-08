@@ -1261,7 +1261,7 @@ static int prefix_special(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *ai_done)
     return TR_TICK_OK;
 }
 
-static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
 {
     int32_t type = npc->type;
     float num104;
@@ -1429,8 +1429,47 @@ static int walk_accel(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
     if (type >= 269 && type <= 280)
         return fail_line(sim, 43864);
-    if (type >= 305 && type <= 314)
-        return fail_line(sim, 43918);
+    if (type >= 305 && type <= 314) {
+        /* Scarecrows. NPC.cs 43918-43961. */
+        float num82 = 1.5f;
+
+        if (type == 305 || type == 310)
+            num82 = 2.0f;
+        if (type == 306 || type == 311)
+            num82 = 1.25f;
+        if (type == 307 || type == 312)
+            num82 = 2.25f;
+        if (type == 308 || type == 313)
+            num82 = 1.5f;
+        if (type == 309 || type == 314)
+            num82 = 1.0f;
+        if (type < 310) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.85f;
+                if ((double)npc->velocity.x > -0.3 && (double)npc->velocity.x < 0.3) {
+                    *flag = 1;
+                    npc->velocity.y = -7.0f;
+                    npc->velocity.x = num82 * (float)npc->direction;
+                }
+            } else if (npc->sprite_direction == npc->direction) {
+                npc->velocity.x = (npc->velocity.x * 10.0f + num82 * (float)npc->direction) / 11.0f;
+            }
+        } else if (npc->velocity.x < 0.0f - num82 || npc->velocity.x > num82) {
+            if (npc->velocity.y == 0.0f) {
+                npc->velocity.x *= 0.8f;
+                npc->velocity.y *= 0.8f;
+            }
+        } else if (npc->velocity.x < num82 && npc->direction == 1) {
+            npc->velocity.x += 0.07f;
+            if (npc->velocity.x > num82)
+                npc->velocity.x = num82;
+        } else if (npc->velocity.x > 0.0f - num82 && npc->direction == -1) {
+            npc->velocity.x -= 0.07f;
+            if (npc->velocity.x < 0.0f - num82)
+                npc->velocity.x = 0.0f - num82;
+        }
+        return TR_TICK_OK;
+    }
     if (type == 67 || type == 220 || type == 428) {
         /* Crabs. NPC.cs 43963-43978. */
         if (npc->velocity.x < -0.5f || npc->velocity.x > 0.5f) {
@@ -1689,7 +1728,7 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int sal = type >= 498 && type <= 506; /* Salamanders (critters lane). */
     int32_t num157 = type == 111 ? 180 : (type == 481 ? 100 : (type == 206 ? 50
                      : (type == 214 ? 40 : (type == 215 ? 80
-                        : (type == 411 ? 330 : 70)))));
+                        : (type == 411 ? 330 : (type == 350 ? 110 : 70))))));
     int32_t num158;
     int flag16 = 0;
     int flag18 = 1;
@@ -1752,7 +1791,7 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                                        : (type == 214 ? 25
                                                           : (type == 215 ? 40
                                                              : (type == 216 ? (flag19 ? 100 : 30)
-                                                                : 35)))))));
+                                                                : (type == 350 ? 45 : 35))))))));
             int32_t num165 = type == 111 ? 81 : (sal ? 572 : (type == 481 ? 508
                                                  : (type == 206 ? 177
                                                     : (type == 468 ? 501
@@ -2165,7 +2204,9 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
     if (t == 389)
         return fail_line(sim, 44834);
     if (t == 110 || t == 111 || t == 206 || (t >= 214 && t <= 216) || t == 468
-        || t == 481 || (t >= 498 && t <= 506) || t == 411)
+        || t == 481 || (t >= 498 && t <= 506) || t == 411
+        /* Elf Archer: num157 110 (NPC.cs 44884), num164 45 (45098). */
+        || t == 350)
         return ranged_fighter(sim, npc);
     if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
         || t == 290 || t == 291 || t == 292 || t == 293 || t == 350
@@ -2890,7 +2931,7 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->direction = 1;
     }
 
-    rc = walk_accel(sim, npc);
+    rc = walk_accel(sim, npc, &flag);
     if (rc != TR_TICK_OK) return rc;
     rc = mid_specials(sim, npc, &flag);
     if (rc != TR_TICK_OK) return rc;

@@ -332,6 +332,53 @@ int tr_dd2_stop_invasion(tr_tick_sim_t *sim, int win)
 /* GetEnemiesForWave's side effect on DD2Event.LaneSpawnRate (the enemy
  * list itself only feeds the broadcast text). DD2Event.cs 413-423, 779-822,
  * 945-1018, 1235-1313. */
+static int any_npc_type(const tr_tick_sim_t *sim, int32_t type);
+
+/* DD2Event.SummonBetsy. DD2Event.cs 746-757. */
+static int dd2_summon_betsy(tr_tick_sim_t *sim)
+{
+    float px = 1.0f, py = 1.0f, num = -1.0f;
+    int32_t i, n, plr = 0;
+    int rc;
+
+    if (sim->world.dd2_event_spawned_betsy_t3 || any_npc_type(sim, 551))
+        return TR_TICK_OK;
+    n = sim->npc_count < 200 ? sim->npc_count : 200;
+    for (i = 0; i < n; i++) {
+        /* NPC.FindFirstNPC(548). */
+        if (sim->npcs[i].active && sim->npcs[i].type == 548) {
+            px = sim->npcs[i].position.x + (float)(sim->npcs[i].width / 2);
+            py = sim->npcs[i].position.y + (float)(sim->npcs[i].height / 2);
+            break;
+        }
+    }
+    /* Player.FindClosest(position, 1, 1). Player.cs 3342-3363. */
+    n = sim->player_count < 255 ? sim->player_count : 255;
+    for (i = 0; i < n; i++)
+        if (sim->players[i].active) {
+            plr = i;
+            break;
+        }
+    for (i = 0; i < n; i++) {
+        const tr_tick_player_t *pl = &sim->players[i];
+        float d;
+
+        if (!pl->active || pl->dead)
+            continue;
+        d = fabsf(pl->position.x + (float)(pl->width / 2) - (px + (float)(1 / 2)))
+            + fabsf(pl->position.y + (float)(pl->height / 2) - (py + (float)(1 / 2)));
+        if (num == -1.0f || d < num) {
+            num = d;
+            plr = i;
+        }
+    }
+    rc = tr_npc_spawn_on_player(sim, plr, 551);
+    if (rc != TR_TICK_OK)
+        return rc;
+    sim->world.dd2_event_spawned_betsy_t3 = 1;
+    return TR_TICK_OK;
+}
+
 static void dd2_set_lane_spawn_rate(tr_tick_sim_t *sim, int32_t wave)
 {
     static const int32_t k1[6] = { 60, 90, 60, 55, 50, 40 };
@@ -364,9 +411,11 @@ int tr_dd2_spawn_timer_tick(tr_tick_sim_t *sim)
         return rc;
     if (!sim->world.dd2_event_lost_this_run) {
         dd2_set_lane_spawn_rate(sim, wave);
-        if (wave == 7 && sim->world.dd2_event_ongoing_difficulty == 3)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented DD2Event.SummonBetsy DD2Event.cs 166");
+        if (wave == 7 && sim->world.dd2_event_ongoing_difficulty == 3) {
+            rc = dd2_summon_betsy(sim);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     if (sim->world.net_mode != 1)
         report_invasion_progress(sim, current, required, 3, wave);

@@ -382,6 +382,42 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
         }
         *hit = 0;
         return TR_TICK_OK;
+    } else if (proj->type == 687) {
+        /* Betsy's breath. Projectile.cs 12517-12533. */
+        float num22 = proj->ai[0] / 25.0f, num23 = (proj->ai[0] - 38.0f) / 40.0f;
+
+        if (num22 > 1.0f)
+            num22 = 1.0f;
+        if (num23 < 0.0f)
+            num23 = 0.0f;
+        dir.x = (float)cos((double)proj->rotation);
+        dir.y = (float)sin((double)proj->rotation);
+        cx = proj->position.x + (float)(proj->width / 2);
+        cy = proj->position.y + (float)(proj->height / 2);
+        *hit = aabb_line_width((float)px, (float)py, (float)pw, (float)ph,
+                               cx + dir.x * 400.0f * num23, cy + dir.y * 400.0f * num23,
+                               cx + dir.x * 400.0f * num22, cy + dir.y * 400.0f * num22,
+                               40.0f * proj->scale);
+        return TR_TICK_OK;
+    } else if (proj->type == 686) {
+        /* Betsy's fireball: only the trail. Projectile.cs 12535-12544. */
+        int32_t j;
+
+        for (j = 0; j < 20; j++) {
+            tr_tick_vec2_t v;
+
+            if (tr_projectile_old_pos_at(sim, proj, j, &v) != 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                        "Colliding 686 oldPos[%d] Projectile.cs 12536", (int)j);
+            if (v.x == 0.0f && v.y == 0.0f)
+                break;
+            if (rect_intersects(tr_f32_to_i32(v.x), tr_f32_to_i32(v.y), hw, hh, px, py, pw, ph)) {
+                *hit = 1;
+                return TR_TICK_OK;
+            }
+        }
+        *hit = 0;
+        return TR_TICK_OK;
     } else if (proj->type == 872) {
         /* Everlasting rainbow trail. Projectile.cs 12313-12326 (critters lane). */
         int32_t j;
@@ -507,6 +543,9 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented StatusPlayer type=%d Projectile.cs 9978",
                                 (int)proj->type);
+    if (proj->type == 687) /* Betsy's breath. Projectile.cs 10005-10006. */
+        return tr_player_add_buff(sim, pl, 24,
+                                  60 * tr_rng_next_range(&sim->main_rand, 7, 11, 10006u), 1);
     if (proj->type == 682) /* Lightning bug zap. Projectile.cs 10027-10028. */
         return tr_player_add_buff(sim, pl, 196, 300, 1);
     if (proj->type >= 399 && proj->type <= 402 && !proj->hostile)
