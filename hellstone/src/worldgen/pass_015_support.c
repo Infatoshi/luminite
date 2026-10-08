@@ -2305,6 +2305,11 @@ static int kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
     }
 }
 
+int tr_worldgen_kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail)
+{
+    return kill_tile_dust_amount(type, frame_x, fail);
+}
+
 static void kill_tile_make_dust(tr_worldgen_sim_t *sim, int32_t type, int16_t frame_x, int16_t frame_y)
 {
     tr_rng_stream_t *rng = &sim->gen_rand;
@@ -2627,6 +2632,16 @@ int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 {
     (void)i; (void)j;
     return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
+}
+
+/* TEWeaponsRack at (x, y) for CheckWeaponsRack: 0 when none. Worldgen has
+ * no tile entities; the tick build supplies the strong definition in
+ * tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_weapons_rack_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    (void)sim; (void)x; (void)y;
+    return TR_WG_OK;
 }
 
 /* Strong definition is tick_worldgen.c. Same-TU calls from tile_core

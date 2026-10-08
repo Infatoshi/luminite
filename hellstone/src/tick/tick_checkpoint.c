@@ -6207,3 +6207,4 @@ int tr_tick_statelog_close(tr_tick_statelog_t *log, tr_tick_checkpoint_t *ck,
     free(log);
     return rc;
 }
+

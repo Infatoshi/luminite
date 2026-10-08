@@ -18,6 +18,7 @@
 
 int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
                                 int32_t width, int32_t height, int32_t type);
+int tr_worldgen_weapons_rack_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y);
 int tr_worldgen_pot_break(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t x2,
                           int32_t y2, int32_t style, int32_t type);
 int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
@@ -5461,6 +5462,85 @@ static int32_t check_3x4_item(int32_t type, int32_t num3)
     return 0;
 }
 
+/* Legacy rack frameX: a column holding an item's netID or prefix stores
+ * 5000 * n + data; (n - 1) * 18 is its plain frameX. WorldGen.cs 31518. */
+static int32_t weapons_rack_plain_frame_x(int32_t fx)
+{
+    int32_t n = 0;
+
+    while (fx >= 5000) {
+        fx -= 5000;
+        n++;
+    }
+    if (n != 0)
+        fx = (n - 1) * 18;
+    return fx;
+}
+
+/* WorldGen.CheckWeaponsRack WorldGen.cs 31510-31571 (legacy rack 334, 3x3
+ * on walls). A broken rack drops Weapon Rack 2699 and KillTiles every 334
+ * tile; KillTile drops a held item (tick_worldgen.c kill_tile_weapon_rack). */
+static int check_weapons_rack(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t id;
+    int32_t num;
+    int32_t num2;
+    int32_t num3;
+    int32_t k, l;
+    int flag = 0;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_OK;
+    id = tr_tile_id(w, i, j);
+    num2 = j - (int32_t)w->state[id].frame_y / 18;
+    num3 = weapons_rack_plain_frame_x((int32_t)w->state[id].frame_x) % 54;
+    num = i - num3 / 18;
+    if (!in_array(w, num, num2) || !in_array(w, num + 2, num2 + 2))
+        return TR_WG_ERR_UNIMPLEMENTED; /* Main.tile index out of range */
+    for (k = 0; k < 3; k++) {
+        for (l = 0; l < 3; l++) {
+            int32_t fx;
+
+            id = tr_tile_id(w, num + k, num2 + l);
+            fx = weapons_rack_plain_frame_x((int32_t)w->state[id].frame_x) % 54;
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != 334 || w->wall_type[id] <= 0
+                || (int32_t)w->state[id].frame_y != l * 18 || fx != k * 18)
+                flag = 1;
+        }
+    }
+    if (!flag)
+        return TR_WG_OK;
+    rc = tr_worldgen_weapons_rack_te(sim, num, num2);
+    if (rc < 0)
+        return rc;
+    sim->destroy_object = true;
+    rc = tr_worldgen_tile_break_item(sim, i * 16, j * 16, 48, 48, 2699);
+    if (rc < 0) {
+        sim->destroy_object = false;
+        return rc;
+    }
+    /* TEWeaponsRack.Kill(num, num2): no entity here (checked above). */
+    for (k = 0; k < 3; k++) {
+        for (l = 0; l < 3; l++) {
+            id = tr_tile_id(w, num + k, num2 + l);
+            if (active_at(w, id) && (int32_t)w->tile_type[id] == 334) {
+                int krc = tr_worldgen_kill_tile(sim, num + k, num2 + l);
+
+                if (krc < 0) {
+                    sim->destroy_object = false;
+                    return krc;
+                }
+            }
+        }
+    }
+    sim->destroy_object = false;
+    return TR_WG_OK;
+}
+
 /* WorldGen.cs 32565-32620 Check4x2 validity for beds (79), bathtubs (90), etc. */
 static int check_4x2(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
 {
@@ -9117,6 +9197,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 511:
         case 573:
             return check_sign(sim, i, j, num);
+        case 334:
+            return check_weapons_rack(sim, i, j);
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:

@@ -57,6 +57,8 @@ int tr_worldgen_tile_break_projectile(tr_worldgen_sim_t *sim, float x, float y,
 /* CheckSign break side effects (WorldGen.cs 29476-29512). */
 int tr_worldgen_sign_broken(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t sign_x,
                             int32_t sign_y, int32_t type, int32_t style);
+/* WorldGen.KillTile_GetTileDustAmount (WorldGen.cs 49064-49141). */
+int tr_worldgen_kill_tile_dust_amount(int32_t type, int16_t frame_x, int fail);
 /* KillTile_MakeTileDust (WorldGen.cs 49144) outside worldgen; returns 0
  * when handled, 1 to fall back to the genRand-only roll, <0 on error. */
 int tr_worldgen_tile_dust(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type,

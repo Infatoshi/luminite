@@ -77,7 +77,10 @@ static int item_visual_effects(tr_tick_sim_t *sim, tr_tick_item_t *it)
         }
         else if (it->type == 501) {
             if (tr_rng_next_max(&sim->main_rand, 6, 50124u) == 0) {
-                LV_UNIMP("item visual dust Item.cs:50125");
+                /* Item.cs 50125-50127: Pixie Dust (item_update.c, critters lane). */
+                rc = pixie_dust_visual(sim, it);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
         }
         else if (it->type == 3822) {

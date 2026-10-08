@@ -505,6 +505,17 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
     sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
     sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0; /* 15902 */
+    tr_player_set_item_ref(sim, p, "honeyCombItem", NULL);
+    tr_player_set_item_ref(sim, p, "starCloakItem", NULL);
+    {
+        int32_t o;
+        for (o = 0; o < 3; o++)
+            sim->player_star_cloak_override[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)][o] = 0;
+    }
+    tr_player_set_item_ref(sim, p, "starCloakItem_manaCloakOverrideItem", NULL);
+    tr_player_set_item_ref(sim, p, "starCloakItem_starVeilOverrideItem", NULL);
+    tr_player_set_item_ref(sim, p, "starCloakItem_beeCloakOverrideItem", NULL);
+    tr_player_set_item_ref(sim, p, "equippedWings", NULL);
     /* Mount.CheckMountBuff Mount.cs:4010 (mount.c). */
     if (p->mount.type != -1) {
         int crc = tr_mount_check_buff(sim, p->who_am_i);

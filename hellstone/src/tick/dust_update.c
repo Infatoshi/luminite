@@ -19,14 +19,29 @@ enum { TR_DUST_POOL = 6000 };
 
 static tr_ck_value_t *obj_get(tr_ck_value_t *obj, const char *name)
 {
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
+    return tr_ck_obj_field_fast(obj, name);
+}
+
+/* obj_get with the index remembered by the caller: a dust pool's objects share
+ * one layout, so the first match is at the same index in each (checked by
+ * the interned name pointer there). */
+typedef struct {
+    int32_t idx;
+    const char *nm;
+} obj_hint_t;
+
+static tr_ck_value_t *obj_get_hint(tr_ck_value_t *obj, const char *name, obj_hint_t *h)
+{
+    tr_ck_value_t *f;
+    if (obj && obj->kind == TR_CK_KIND_OBJECT && h->nm && h->idx < obj->n
+        && obj->u.object.names[h->idx] == h->nm)
+        return &obj->u.object.fields[h->idx];
+    f = obj_get(obj, name);
+    if (f) {
+        h->idx = (int32_t)(f - obj->u.object.fields);
+        h->nm = obj->u.object.names[h->idx];
     }
-    return NULL;
+    return f;
 }
 
 static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
@@ -51,6 +66,22 @@ static tr_ck_value_t *dust_pool(tr_tick_sim_t *sim)
  * Int 0/1 drive the 259/6/158/135 arm; other kinds fail closed in the arms
  * that read customData. */
 static uint8_t s_dust_custom[TR_DUST_POOL + 1];
+static int16_t s_dust_custom_npc[TR_DUST_POOL + 1];
+
+int tr_world_dust_custom_get(int32_t slot)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL)
+        return s_dust_custom[slot];
+    return TR_DUST_CUSTOM_NULL;
+}
+
+void tr_world_dust_custom_set_npc(int32_t slot, int32_t npc_index)
+{
+    if (slot >= 0 && slot <= TR_DUST_POOL) {
+        s_dust_custom[slot] = TR_DUST_CUSTOM_NPC;
+        s_dust_custom_npc[slot] = (int16_t)npc_index;
+    }
+}
 
 void tr_world_dust_custom_set(int32_t slot, int kind)
 {
@@ -296,6 +327,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     int32_t i, n, maxdraw;
     float dcount = sim->world.dust_d_count;
     int sand_flag;
+    obj_hint_t hint[12] = {{0, NULL}};
 
     if (sim->world.net_mode == 2 || !pool || pool->kind != TR_CK_KIND_ARRAY)
         return TR_TICK_OK;
@@ -308,7 +340,7 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
     maxdraw = sim->world.max_dust_to_draw;
     for (i = 0; i < n; i++) {
         tr_ck_value_t *d = &pool->u.seq.items[i];
-        tr_ck_value_t *act = obj_get(d, "active");
+        tr_ck_value_t *act = obj_get_hint(d, "active", &hint[0]);
         tr_ck_value_t *tv, *pv, *vv, *sv, *rv, *fv, *ng, *nl, *nle, *av, *cv;
         int32_t type;
         float num113 = 0.1f;
@@ -327,17 +359,17 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             continue;
         }
         dcount += 1.0f;
-        tv = obj_get(d, "type");
-        pv = obj_get(d, "position");
-        vv = obj_get(d, "velocity");
-        sv = obj_get(d, "scale");
-        rv = obj_get(d, "rotation");
-        fv = obj_get(d, "fadeIn");
-        ng = obj_get(d, "noGravity");
-        nl = obj_get(d, "noLight");
-        nle = obj_get(d, "noLightEmittence");
-        av = obj_get(d, "alpha");
-        cv = obj_get(d, "color");
+        tv = obj_get_hint(d, "type", &hint[1]);
+        pv = obj_get_hint(d, "position", &hint[2]);
+        vv = obj_get_hint(d, "velocity", &hint[3]);
+        sv = obj_get_hint(d, "scale", &hint[4]);
+        rv = obj_get_hint(d, "rotation", &hint[5]);
+        fv = obj_get_hint(d, "fadeIn", &hint[6]);
+        ng = obj_get_hint(d, "noGravity", &hint[7]);
+        nl = obj_get_hint(d, "noLight", &hint[8]);
+        nle = obj_get_hint(d, "noLightEmittence", &hint[9]);
+        av = obj_get_hint(d, "alpha", &hint[10]);
+        cv = obj_get_hint(d, "color", &hint[11]);
         if (!tv || !pv || !vv || !sv || !rv || !fv || !ng || !nl || !nle || !av || !cv
             || pv->kind != TR_CK_KIND_VEC2 || vv->kind != TR_CK_KIND_VEC2
             || sv->kind != TR_CK_KIND_F32 || rv->kind != TR_CK_KIND_F32
@@ -543,7 +575,29 @@ int tr_world_update_dust(tr_tick_sim_t *sim)
             *VX *= 0.98f;
             if (type == 31) {
                 CUSTOM(1153);
-                if (NG) {
+                if (s_dust_custom[i] == TR_DUST_CUSTOM_NPC) {
+                    /* Dust.cs 1158-1170 (critters lane). */
+                    int32_t ni = s_dust_custom_npc[i];
+                    if (ni < 0 || ni >= TR_TICK_SIM_NPC_CAP)
+                        DFAIL(1158, "customData NPC slot");
+                    {
+                        const tr_tick_npc_t *cn = &sim->npcs[ni];
+                        float dx = cn->position.x - cn->old_position.x;
+                        float dy = cn->position.y - cn->old_position.y;
+                        *PX += dx;
+                        *PY += dy;
+                    }
+                    if (NG)
+                        VMUL(1.02f);
+                    *AL -= 70;
+                    if (*AL < 0)
+                        *AL = 0;
+                    *SC *= 0.97f;
+                    if (*SC <= 0.01f) {
+                        *SC = 0.0001f;
+                        *AL = 255;
+                    }
+                } else if (NG) {
                     VMUL(1.02f);
                     *SC += 0.02f;
                     *AL += 4;

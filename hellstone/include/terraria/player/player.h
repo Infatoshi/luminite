@@ -157,6 +157,10 @@ int32_t tr_player_total_animation_time(tr_tick_sim_t *sim, const tr_tick_player_
 int tr_player_worldgen_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 int tr_player_hurt_on_hurt_accessories(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                        int32_t cooldown_counter);
+void tr_player_set_item_ref(tr_tick_sim_t *sim, const tr_tick_player_t *p, const char *name,
+                            const tr_ck_value_t *item);
+int tr_player_launch_minecart_hook(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t x,
+                                   int32_t y);
 int tr_player_change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir);
 int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Player.IsBlacklistedForGrappling. player_update_full.c. */

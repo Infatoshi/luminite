@@ -1901,18 +1901,21 @@ static int dust_at(tr_tick_sim_t *sim, float x, float y, int32_t type, int32_t a
                            scale, slot);
 }
 
-int tr_world_make_tile_dust(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t T,
-                            int32_t FX, int32_t FY, int32_t LIQ)
+/* The slot variant returns the dust index KillTile_MakeTileDust returns
+ * (6000 when none). Critters lane, for Projectile.AI_135_OgreStomp. */
+int tr_world_make_tile_dust_slot(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t T,
+                                 int32_t FX, int32_t FY, int32_t LIQ, int32_t *slotp)
 {
     int32_t num = make_tile_dust_type(sim, i, j, T, FX, FY, LIQ);
     int flag;
-    int32_t slot = 6000;
     float x = (float)(i * 16);
     float y = (float)(j * 16);
     uint8_t dr = (uint8_t)sim->world.disco_r;
     uint8_t dg = (uint8_t)sim->world.disco_g;
     uint8_t db = (uint8_t)sim->world.disco_b;
     int rc;
+
+    *slotp = 6000;
 
     /* WorldGen.cs 51003-51087. */
     flag = T == 178 || T == 440;
@@ -1921,10 +1924,10 @@ int tr_world_make_tile_dust(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t T,
     if (num < 0)
         return TR_TICK_OK;
     if (T == 627 || T == 628 || (T == 184 && FX / 22 == 10)) {
-        rc = dust_at(sim, x, y, num, 0, dr, dg, db, 255, 1.0f, &slot);
+        rc = dust_at(sim, x, y, num, 0, dr, dg, db, 255, 1.0f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        return tr_npc_dust_set_bool(sim, slot, "noLightEmittence", 1);
+        tr_npc_dust_set_bool(sim, *slotp, "noGravity", 1);
+        return tr_npc_dust_set_bool(sim, *slotp, "noLightEmittence", 1);
     }
     if (T == 518) {
         const tr_world_t *w = wu_wc(sim);
@@ -1934,59 +1937,66 @@ int tr_world_make_tile_dust(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t T,
             && !wu_half(w, i, j - 1) && wu_slope(w, i, j - 1) == 0 && !wu_inactive(w, i, j - 1)
             && num19 > 8)
             num19 = 8;
-        return dust_at(sim, x, (float)(j * 16 - num19), num, 0, 0, 0, 0, 0, 1.0f, &slot);
+        return dust_at(sim, x, (float)(j * 16 - num19), num, 0, 0, 0, 0, 0, 1.0f, slotp);
     }
     if (T == 352 && num == 5) {
-        rc = dust_at(sim, x, y, 5, 100, 0, 0, 0, 0, 1.0f, &slot);
+        rc = dust_at(sim, x, y, 5, 100, 0, 0, 0, 0, 1.0f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        tr_npc_dust_set_f32(sim, slot, "scale", 1.5f);
-        tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
-        tr_npc_dust_scale_velocity(sim, slot, 1.65f, 1.65f);
-        return tr_npc_dust_set_f32(sim, slot, "fadeIn", 1.6f);
+        tr_npc_dust_set_f32(sim, *slotp, "scale", 1.5f);
+        tr_npc_dust_set_bool(sim, *slotp, "noGravity", 1);
+        tr_npc_dust_scale_velocity(sim, *slotp, 1.65f, 1.65f);
+        return tr_npc_dust_set_f32(sim, *slotp, "fadeIn", 1.6f);
     }
     if (T == 160 || T == 692) {
-        rc = dust_at(sim, x, y, 66, 100, dr, dg, db, 255, 0.75f, &slot);
+        rc = dust_at(sim, x, y, 66, 100, dr, dg, db, 255, 0.75f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        return tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        return tr_npc_dust_set_bool(sim, *slotp, "noGravity", 1);
     }
     if (T == 323)
-        return dust_at(sim, (float)(i * 16 + FY), y, num, 0, 0, 0, 0, 0, 1.0f, &slot);
+        return dust_at(sim, (float)(i * 16 + FY), y, num, 0, 0, 0, 0, 0, 1.0f, slotp);
     if (T == 314) {
         /* WorldGen.cs 51048-51053. Velocity args draw genRand x then y. */
         int32_t vx = GR2(-2, 3, 51049u);
         int32_t vy = GR2(-2, 3, 51049u);
         float sc;
         rc = tr_npc_dust_new(sim, x, y, 16, 16, 213, (float)vx, (float)vy, 0, 0, 0, 0, 0,
-                             1.0f, &slot);
+                             1.0f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        rc = tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        rc = tr_npc_dust_set_bool(sim, *slotp, "noGravity", 1);
         if (rc != TR_TICK_OK) return rc;
-        sc = tr_npc_dust_get_scale(sim, slot);
-        return tr_npc_dust_set_f32(sim, slot, "fadeIn",
+        sc = tr_npc_dust_get_scale(sim, *slotp);
+        return tr_npc_dust_set_f32(sim, *slotp, "fadeIn",
                                    sc + 1.0f + 0.01f * (float)GR2(0, 51, 51051u));
     }
     if (flag) {
-        rc = dust_at(sim, x, y, num, 75, 0, 0, 0, 0, 0.75f, &slot);
+        rc = dust_at(sim, x, y, num, 75, 0, 0, 0, 0, 0.75f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        return tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+        return tr_npc_dust_set_bool(sim, *slotp, "noLight", 1);
     }
     if (T == 193 || (T == 18 && num == 4) || (T == 19 && num == 4))
-        return dust_at(sim, x, y, num, 75, 0, 80, 255, 100, 0.75f, &slot);
+        return dust_at(sim, x, y, num, 75, 0, 80, 255, 100, 0.75f, slotp);
     if (T == 197)
-        return dust_at(sim, x, y, num, 75, 97, 200, 255, 100, 0.75f, &slot);
+        return dust_at(sim, x, y, num, 75, 97, 200, 255, 100, 0.75f, slotp);
     if (T == 185 && num >= 86 && num <= 91) {
-        rc = dust_at(sim, x, y, num, 75, 0, 0, 0, 0, 0.75f, &slot);
+        rc = dust_at(sim, x, y, num, 75, 0, 0, 0, 0, 0.75f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        return tr_npc_dust_set_bool(sim, slot, "noLight", 1);
+        return tr_npc_dust_set_bool(sim, *slotp, "noLight", 1);
     }
     if (T == 4 && num == 66) {
         /* new Color(float, float, float): r/255f etc round back to the
          * same bytes. */
-        rc = dust_at(sim, x, y, num, 0, dr, dg, db, 255, 1.0f, &slot);
+        rc = dust_at(sim, x, y, num, 0, dr, dg, db, 255, 1.0f, slotp);
         if (rc != TR_TICK_OK) return rc;
-        return tr_npc_dust_set_bool(sim, slot, "noGravity", 1);
+        return tr_npc_dust_set_bool(sim, *slotp, "noGravity", 1);
     }
     if (num == 139)
-        return dust_at(sim, x, y, num + MR(4, 51081u), 0, 0, 0, 0, 0, 1.0f, &slot);
-    return dust_at(sim, x, y, num, 0, 0, 0, 0, 0, 1.0f, &slot);
+        return dust_at(sim, x, y, num + MR(4, 51081u), 0, 0, 0, 0, 0, 1.0f, slotp);
+    return dust_at(sim, x, y, num, 0, 0, 0, 0, 0, 1.0f, slotp);
+}
+
+int tr_world_make_tile_dust(tr_tick_sim_t *sim, int32_t i, int32_t j, int32_t T,
+                            int32_t FX, int32_t FY, int32_t LIQ)
+{
+    int32_t slot;
+    return tr_world_make_tile_dust_slot(sim, i, j, T, FX, FY, LIQ, &slot);
 }

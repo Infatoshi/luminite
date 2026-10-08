@@ -722,6 +722,12 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->cursor_item_icon_id = tr_music_box_item(139, num18);
         return TR_TICK_OK;
     }
+    if (type == 314 && p->grav_dir == 1.0f) {
+        /* Player.cs:28009 minecart track. */
+        p->no_throw = 2;
+        p->cursor_item_icon_enabled = 1;
+        p->cursor_item_icon_id = 2343;
+    }
     rc = tr_player_chest_mouse_over(sim, p, my_x, my_y);
     if (rc != TR_TICK_OK)
         return rc;
@@ -787,6 +793,24 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
                                 (int)type);
+    } else if (type == 314 && p->grav_dir == 1.0f) {
+        /* Player.cs:26927-26938. */
+        int flag17 = 1;
+        flag2 = 1;
+        if (p->mount.active) {
+            if (tr_mount_is_cart(p->mount.type)) {
+                flag17 = 0;
+            } else {
+                rc = tr_mount_dismount(sim, p);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (flag17) {
+            rc = tr_player_launch_minecart_hook(sim, p, my_x, my_y);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else {
         rc = tr_player_chest_tile_use(sim, p, my_x, my_y, &flag2);
         if (rc != TR_TICK_OK)
@@ -881,13 +905,63 @@ static int try_minecart_nearby(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     if (p->grav_dir != 1.0f)
         return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "UNIMPLEMENTED minecart track search Player.cs:25824");
+    {
+        /* Player.cs:25829-25850. */
+        const tr_world_t *w = &sim->ck->world;
+        int32_t i;
+        int32_t j;
+        int rc;
+        for (i = selected_x - 2; i <= selected_x + 2; i++) {
+            for (j = selected_y - 2; j <= selected_y + 2; j++) {
+                if (!in_tile_interaction_range(sim, p, i, j))
+                    continue;
+                if (tile_in(w, i, j) && tile_active(w, i, j) && tile_type_at(w, i, j) == 314) {
+                    if (!p->cursor_item_icon_enabled) {
+                        p->no_throw = 2;
+                        p->cursor_item_icon_enabled = 1;
+                        p->cursor_item_icon_id = 2343;
+                    }
+                    if (p->tile_interact_attempted) {
+                        rc = tile_interactions_check(sim, p, p->who_am_i, i, j);
+                        if (rc != TR_TICK_OK)
+                            return rc;
+                    }
+                }
+                if (p->tile_interaction_happened)
+                    return TR_TICK_OK;
+            }
+        }
+    }
+    return TR_TICK_OK;
 }
 
 /* libhellstone.a includes every world .c file without tick_worldgen.c or
  * tick_checkpoint.c. Strong tick definitions override these when the type-B
  * driver is linked. */
+__attribute__((weak)) int tr_mount_is_cart(int32_t type)
+{
+    (void)type;
+    return 0;
+}
+
+__attribute__((weak)) int tr_mount_dismount(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    (void)p;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED Mount.Dismount outside the tick driver");
+}
+
+__attribute__((weak)) int tr_player_launch_minecart_hook(tr_tick_sim_t *sim,
+                                                         tr_tick_player_t *p, int32_t x,
+                                                         int32_t y)
+{
+    (void)p;
+    (void)x;
+    (void)y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED LaunchMinecartHook outside the tick driver");
+}
+
 __attribute__((weak)) void tr_tick_mark_tile_dirty(tr_tick_checkpoint_t *ck,
                                                    int32_t x, int32_t y)
 {

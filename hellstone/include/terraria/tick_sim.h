@@ -104,6 +104,9 @@ typedef struct tr_tick_sim {
      * (Player.cs 15614, 15914). */
     int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
     int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* starCloakItem_{starVeil,beeCloak,manaCloak}OverrideItem types
+     * (Player.cs 15915-15917). */
+    int32_t player_star_cloak_override[TR_TICK_SIM_PLAYER_CAP][3];
     /* Player.equippedWings (unbound Item reference) as the item type, 0
      * for null; cleared in ResetEffects and UpdateDead (Player.cs 15902,
      * 14564). */

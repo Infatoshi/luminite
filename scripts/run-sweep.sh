@@ -1,7 +1,18 @@
 #!/usr/bin/env bash
-# run-sweep.sh WORKTREE [OUT]: replay every cached oracle run under
-# out/cs/statelog-dev/runs against WORKTREE's tick_tape and print one table
-# row per run. The integrator's pre-push gate.
+# run-sweep.sh WORKTREE [--changed] [OUT]: replay every cached oracle run
+# under out/cs/statelog-dev/runs against WORKTREE's tick_tape and print one
+# table row per run. The integrator's pre-push gate.
+#
+# Replays use a --coverage build of tick_tape, so each one also records
+# which port objects it executed. Every row is cached (CACHE, default
+# statelog-dev/runsweep-cache/<tree>, one per tree) with the SHA-256 of the
+# files it executed and their headers, the build files, tests/tick_tape.c
+# and the run's recording stamp (scripts/run_sweep_cache.py). --changed
+# replays only runs whose cached files, build, harness or recording differ
+# from this tree and reuses the other rows (secs shown as cN). That is sound:
+# a run whose executed code is unchanged takes the same path and never
+# reaches the changed code. Without --changed every run replays and the
+# cache is refreshed.
 #
 # runs/retired/ (superseded runs, kept) is skipped.
 # Every replay goes through scripts/tape-replay.sh, the same path check.sh
@@ -38,7 +49,16 @@
 # Output: OUT (default WORKTREE/../out-runsweep/NAME/table.txt) and per-run logs
 # beside it. Exit 1 if any row is FAIL.
 set -u
-W=$(cd "${1:?usage: run-sweep.sh WORKTREE [OUT]}" && pwd)
+CHANGED=0
+args=()
+for a in "$@"; do
+	case "$a" in
+	--changed) CHANGED=1 ;;
+	*) args+=("$a") ;;
+	esac
+done
+set -- "${args[@]}"
+W=$(cd "${1:?usage: run-sweep.sh WORKTREE [--changed] [OUT]}" && pwd)
 D=/home/infatoshi/dev/luminite/out/cs/statelog-dev
 STRIP=/home/infatoshi/dev/luminite/cs/strip
 SLOT=${SLOT:-$D/slot.sh}
@@ -46,12 +66,30 @@ JOBS=${JOBS:-20}
 KEY_MAX_TICKS=${KEY_MAX_TICKS:-20000}
 O=$(dirname "$W")/out-runsweep/$(basename "$W")
 OUT=${2:-$O/table.txt}
-rm -rf "$O/runs"
-mkdir -p "$O/runs"
+mkdir -p "$O"
+# One sweep per tree at a time: they share $O.
+exec 9>"$O/.lock"
+flock -n 9 || { echo "another run-sweep is using $O" >&2; exit 4; }
+rm -rf "$O/runs" "$O/cov"
+mkdir -p "$O/runs" "$O/cov"
 SECONDS=0
 
 (cd "$W/hellstone" && make -j16 UV_PYTHON=true ../out/hellstone/tick_tape > "$O/build.log" 2>&1) \
 	|| { echo "tick_tape build failed: $O/build.log" >&2; exit 3; }
+# The --coverage build replays every run (about 12% slower) and records
+# which port objects it executed, for --changed.
+COVFLAGS="-std=c11 -O2 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-unused-parameter -ffp-contract=off -Iinclude -Werror --coverage"
+(cd "$W/hellstone" && make -j16 UV_PYTHON=true OUT=../out/hellstone-cov CFLAGS="$COVFLAGS" \
+	../out/hellstone-cov/tick_tape >> "$O/build.log" 2>&1) \
+	|| { echo "coverage tick_tape build failed: $O/build.log" >&2; exit 3; }
+COVTT=$W/out/hellstone-cov/tick_tape
+COVOBJ=$W/out/hellstone-cov/obj-tick
+# Per tree: a row and its executed-function list describe one tree's code,
+# and trees at different commits would otherwise overwrite each other.
+CACHE=${CACHE:-$D/runsweep-cache/$(basename "$W")}
+mkdir -p "$CACHE"
+python3 "$W/scripts/run_sweep_cache.py" hashes "$W/hellstone" "$COVOBJ" "$O/hashes.txt" \
+	|| { echo "source hashing failed" >&2; exit 3; }
 
 # The tree's commit: a lane synced from the Mac carries .synced-commit
 # (lane.sh sync); its Tetra git HEAD is not what was synced.
@@ -66,7 +104,7 @@ for p in "$STRIP"/[0-9][0-9][0-9][0-9]-*.patch; do
 	n=$(basename "$p"); echo "$(stat -c %Y "$p") ${n%%-*}"
 done | sort -n > "$O/patches.txt"
 NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
-export W D SLOT O KEY_MAX_TICKS NEWEST
+export W D SLOT O KEY_MAX_TICKS NEWEST COVTT COVOBJ CACHE
 
 one() {
 	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start dc
@@ -79,11 +117,11 @@ one() {
 	if [ ! -f "$R/c.conf" ] || [ ! -f "$R/tape/tape.json" ]; then
 		printf 'incomplete\t%s\t%s\t%s\t%s\t%s\tno c.conf or tape.json\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
 	fi
-	"$W/scripts/tape-replay.sh" "$W" "$r" > "$O/runs/$r.log" 2>&1
+	TICK_TAPE="$COVTT" GCOV_PREFIX="$O/cov/$r" "$W/scripts/tape-replay.sh" "$W" "$r" > "$O/runs/$r.log" 2>&1
 	rc=$?
 	line=$(grep -m1 -E '^(PASS|FAIL|UNIMPLEMENTED)' "$O/runs/$r.log")
 	if [ "$rc" -eq 0 ] && [ "${line%% *}" = PASS ]; then
-		printf 'clean\t%s\t%s\t%s\t%s\t%s\t-\n' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))"; return
+		emit "$r" "$(printf 'clean\t%s\t%s\t%s\t%s\t%s\t-' "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))")"; return
 	fi
 	first=${line:-"rc=$rc $(grep -v '^debug' "$O/runs/$r.log" | tail -1)"}
 	first=$(printf '%s' "$first" | sed -E 's/(expected|actual)=([0-9a-f]{12})[0-9a-f]{52}/\1=\2/g' | cut -c1-110)
@@ -109,17 +147,50 @@ one() {
 		;;
 	esac
 	if [ "${line%% *}" = UNIMPLEMENTED ]; then res=unimpl; elif [ "$stale" = 1 ]; then res=stale; else res=FAIL; fi
-	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n' "$res" "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))" "$first" "${key:+; $(printf '%s' "$key" | cut -c1-140)}"
+	emit "$r" "$(printf '%s\t%s\t%s\t%s\t%s\t%s\t%s%s' "$res" "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))" "$first" "${key:+; $(printf '%s' "$key" | cut -c1-140)}")"
 }
+
+# Print the row and cache it with the run's coverage closure (the gcda files
+# under $O/cov/RUN), then drop the gcda files.
+emit() {
+	local r=$1 row=$2
+	printf '%s\n' "$row"
+	python3 "$W/scripts/run_sweep_cache.py" record "$r" "$O/cov/$r" "$COVOBJ" "$O/hashes.txt" \
+		"$CACHE" "$(stamp "$r")" "$row" 2>> "$O/cache.log"
+	rm -rf "$O/cov/$r"
+}
+
+# A run's recording identity: run.conf and tape.json size and mtime.
+stamp() {
+	stat -c '%s.%Y' "$D/runs/$1/run.conf" "$D/runs/$1/tape/tape.json" 2>/dev/null | tr '\n' '_'
+}
+export -f emit stamp
 export -f one
 
-# Longest runs first, so they do not finish last.
+# Every run with its recording stamp and ticks.
 for d in "$D"/runs/*/; do
-	r=$(basename "$d"); [ "$r" = retired ] && continue; t=$(sed -n 's/^ticks = //p' "$d/run.conf" 2>/dev/null); echo "${t:-0} $r"
-done | sort -rn | cut -d' ' -f2 | grep -E "${RUNS:-.}" | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} > "$O/rows.tsv"
+	r=$(basename "$d"); [ "$r" = retired ] && continue
+	printf '%s\n' "$r" | grep -Eq "${RUNS:-.}" || continue
+	t=$(sed -n 's/^ticks = //p' "$d/run.conf" 2>/dev/null)
+	echo "$r $(stamp "$r") ${t:-0}"
+done > "$O/stamps.txt"
+# Which to replay: all, or with --changed those whose cached file closure,
+# build, harness or recording changed (scripts/run_sweep_cache.py). Order
+# by the last measured wall seconds (else ticks), longest first, so the
+# slots finish together.
+python3 "$W/scripts/run_sweep_cache.py" select "$O/hashes.txt" "$CACHE" "$O/stamps.txt" > "$O/select.txt"
+: > "$O/rows.tsv"
+if [ "$CHANGED" = 1 ]; then
+	sed -n 's/^reuse [^\t]*\t//p' "$O/select.txt" | awk -F'\t' 'BEGIN { OFS = "\t" } { $6 = "c" $6; print }' >> "$O/rows.tsv"
+	grep '^replay ' "$O/select.txt" > "$O/replay.txt"
+else
+	sed -E 's/^reuse ([^\t]*)\t([^\t]*\t){5}([0-9]+).*/replay \1 \3 full/' "$O/select.txt" > "$O/replay.txt"
+fi
+sort -k3,3 -rn "$O/replay.txt" | cut -d' ' -f2 | xargs -P "$JOBS" -I{} bash -c 'one "$1"' _ {} >> "$O/rows.tsv"
+REPLAYED=$(wc -l < "$O/replay.txt")
 
 {
-	echo "run-sweep $(basename "$W") $LABEL: $(wc -l < "$O/rows.tsv") runs in ${SECONDS}s, JOBS=$JOBS, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
+	echo "run-sweep $(basename "$W") $LABEL: $(wc -l < "$O/rows.tsv") runs ($REPLAYED replayed$([ "$CHANGED" = 1 ] && echo ", the rest cached: secs cN")) in ${SECONDS}s, JOBS=$JOBS, newest patch $(tail -1 "$O/patches.txt" | cut -d' ' -f2)"
 	for s in clean FAIL stale unimpl incomplete; do printf '  %-10s %d\n' "$s" "$(grep -c "^$s	" "$O/rows.tsv")"; done
 	echo
 	{

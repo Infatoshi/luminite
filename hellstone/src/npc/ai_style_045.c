@@ -10,6 +10,7 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 
@@ -318,9 +319,31 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         }
     } else if (npc->ai[0] == 1.0f) {
         if (npc->velocity.y == 0.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_045 landing gore NPC.cs 12866");
-        }
+            /* Landing. NPC.cs 12866-12877 (critters lane). Sound skipped. */
+            int32_t l;
+            int32_t x0 = tr_f32_to_i32(npc->position.x);
+            npc->ai[0] = 0.0f;
+            for (l = x0 - 20; l < x0 + npc->width + 40; l += 20) {
+                int m;
+                int32_t g;
+                for (m = 0; m < 4; m++) {
+                    int32_t ds = 6000;
+                    rc = tr_npc_dust_new(sim, npc->position.x - 20.0f,
+                                         npc->position.y + (float)npc->height, npc->width + 20, 4,
+                                         31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.5f, &ds);
+                    if (rc == TR_TICK_OK)
+                        rc = tr_npc_dust_scale_velocity(sim, ds, 0.2f, 0.2f);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+                g = tr_rng_next_range(&sim->main_rand, 61, 64, 12875u);
+                rc = tr_npc_gore_new_scaled_vel(sim, (float)(l - 20),
+                                                npc->position.y + (float)npc->height - 8.0f,
+                                                0.0f, 0.0f, g, 1.0f, 0.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        } else {
         rc = tr_npc_target_closest(sim, npc, 1);
         if (rc != TR_TICK_OK)
             return rc;
@@ -353,6 +376,7 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 npc->velocity.x = 0.0f - num7;
             if (npc->velocity.x > num7)
                 npc->velocity.x = num7;
+        }
         }
     } else {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -388,8 +412,7 @@ int tr_npc_ai_style_045(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             + fabsf(entity_center_y(npc->position.y, npc->height)
                     - entity_center_y(pl->position.y, pl->height));
         if (dist > (float)num8)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_045 despawn NPC.cs 12918");
+            npc->active = 0; /* NPC.cs 12918 (critters lane). */
     }
     return TR_TICK_OK;
 }

@@ -20,6 +20,7 @@
 #include "world_update_priv.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 enum {
@@ -648,6 +649,14 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
 static int shoot_default_type(int32_t t)
 {
     switch (t) {
+    /* Spear 280, Trident 277, Wooden Yoyo 3278, kites 4367/4368: default arm
+     * verified by hv-spear-280, hv-spear-277, hv-yoyo-3278, hv-kite-4367,
+     * hv-kite-4368 (scripts/shoot-probe workflow, harness2 lane). */
+    case 277:
+    case 280:
+    case 3278:
+    case 4367:
+    case 4368:
     case 168: /* Grenade: default ItemCheck_Shoot arm (critters lane EoW kill). */
     case 39:
     case 42:
@@ -1505,10 +1514,18 @@ int tr_player_item_check_shoot(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
                                 (int)sitem->type);
+#ifdef TR_SHOOT_GATE_PROBE
+    /* Gate probe (CFLAGS+=-DTR_SHOOT_GATE_PROBE): items outside the
+     * default-arm allow-list take the default arm and are named on stderr,
+     * so a fixture can show whether that arm is right for them. */
+    if (!shoot_default_type(sitem->type))
+        fprintf(stderr, "SHOOT-PROBE item=%d\n", (int)sitem->type);
+#else
     if (!shoot_default_type(sitem->type))
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED ItemCheck_Shoot type %d Player.cs:39548",
                                 (int)sitem->type);
+#endif
     rc = spawn_one(sim, p, sitem, point_x, point_y, num2, num3, proj_to_shoot,
                    damage, knock_back, 0.0f, 0.0f, 0.0f, &slot);
     if (rc != TR_TICK_OK)
