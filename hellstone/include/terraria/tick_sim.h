@@ -95,6 +95,10 @@ typedef struct tr_tick_sim {
      * rebuilds it (ResetDamageClassData Player.TML.cs 208). 0 reads as the
      * DamageClassData default 1 (src/player/attack_speed.c). */
     float player_attack_speed[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.damageData[].critChance minus its SetDefaultStats value (Generic
+     * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
+     * state (src/player/attack_speed.c). */
+    float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
     /* Player.statDefense (DefenseStat, Player.TML.Hurt.cs 264) and
      * Player.DefenseEffectiveness (Player.cs 1292): schema-skipped value
      * types. All-zero is C# default(DefenseStat), which reads as 0 the way

@@ -596,6 +596,7 @@ typedef struct {
     int has_cat_bast;
     int has_heart_lantern;
     int has_star_in_bottle;
+    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles, holy_tiles;
 } tr_scene_env_t;
 
 TG_HD static int tr_scene_env_get(const tg_sim_t *sim, tr_scene_env_t *out)
@@ -610,6 +611,11 @@ TG_HD static int tr_scene_env_get(const tg_sim_t *sim, tr_scene_env_t *out)
     out->has_cat_bast = sim->tgs_scene.has_cat_bast;
     out->has_heart_lantern = sim->tgs_scene.has_heart_lantern;
     out->has_star_in_bottle = sim->tgs_scene.has_star_in_bottle;
+    out->evil_tiles = sim->tgs_scene.evil_tiles;
+    out->blood_tiles = sim->tgs_scene.blood_tiles;
+    out->jungle_tiles = sim->tgs_scene.jungle_tiles;
+    out->mushroom_tiles = sim->tgs_scene.mushroom_tiles;
+    out->holy_tiles = sim->tgs_scene.holy_tiles;
     return 1;
 }
 
@@ -990,6 +996,70 @@ TG_HD static int tr_npc_dust_scale_velocity(tg_sim_t *sim, int32_t slot, float m
         d->vx *= mx;
         d->vy *= my;
     }
+    return TG_OK;
+}
+
+/* combat.c Main.dust field writes on a NewDust slot (the culled dummy's are
+ * presentation). The slim pool keeps position, velocity, scale and
+ * noGravity; noLight / noLightEmittence are lighting presentation; a
+ * nonzero fadeIn or another field fails closed on a live slot. */
+TG_HD static int tr_npc_dust_set_bool(tg_sim_t *sim, int32_t slot, const char *name, int v)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (!d)
+        return TG_OK;
+    if (!tg_strcmp(name, "noGravity"))
+        d->no_gravity = (uint8_t)(v != 0);
+    else if (tg_strcmp(name, "noLight") && tg_strcmp(name, "noLightEmittence"))
+        return TG_UNPORTED(sim, 165);
+    return TG_OK;
+}
+
+TG_HD static int tr_npc_dust_set_f32(tg_sim_t *sim, int32_t slot, const char *name, float v)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (!d)
+        return TG_OK;
+    if (!tg_strcmp(name, "scale"))
+        d->scale = v;
+    else if (!tg_strcmp(name, "fadeIn") && v == 0.0f)
+        ;
+    else
+        return TG_UNPORTED(sim, 166);
+    return TG_OK;
+}
+
+TG_HD static int tr_npc_dust_set_vec2(tg_sim_t *sim, int32_t slot, const char *name, float x, float y)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (!d)
+        return TG_OK;
+    if (!tg_strcmp(name, "position")) {
+        d->px = x;
+        d->py = y;
+    } else if (!tg_strcmp(name, "velocity")) {
+        d->vx = x;
+        d->vy = y;
+    } else {
+        return TG_UNPORTED(sim, 167);
+    }
+    return TG_OK;
+}
+
+TG_HD static int tr_npc_dust_add_velocity(tg_sim_t *sim, int32_t slot, float ax, float ay)
+{
+    tg_dust_t *d = tg_dust_at(sim, slot);
+    if (d) {
+        d->vx += ax;
+        d->vy += ay;
+    }
+    return TG_OK;
+}
+
+/* Lighting.AddLight (light.c): the light map is presentation here. */
+TG_HD static inline int tr_light_add(tg_sim_t *sim, int32_t i, int32_t j, float r, float g, float b)
+{
+    (void)sim; (void)i; (void)j; (void)r; (void)g; (void)b;
     return TG_OK;
 }
 

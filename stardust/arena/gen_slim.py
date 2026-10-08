@@ -391,6 +391,8 @@ typedef struct {
         int32_t frames, lasted, uid, finished;
     } cam_mod[1];
     int32_t cam_mod_count;
+    int64_t frame_clock; /* strip 0090 hourly clock */
+    int32_t instant_bg_counter;
 } tg_client_t;
 
 /* Main.dust's first TG_DUST_CAP slots, the fields the arena's dust types
@@ -467,6 +469,7 @@ typedef struct tg_sim_s {
     /* sim->player_attack_speed / player_defense (tick_sim.h): DamageClassData
      * attack speed and DefenseStat, schema-skipped player state. */
     float player_attack_speed[1][10];
+    float player_crit_bonus[1][10];
     struct {
         int32_t positive;
         int32_t negative;
@@ -620,6 +623,7 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     memset(d->dust, 0, sizeof(d->dust));
     d->gore_count = 0; /* parity.c tg_import_dust counts Main.gore */
     memcpy(d->player_attack_speed, s->player_attack_speed, sizeof(d->player_attack_speed));
+    memcpy(d->player_crit_bonus, s->player_crit_bonus, sizeof(d->player_crit_bonus));
     memcpy(d->player_defense, s->player_defense, sizeof(d->player_defense));
     d->client.on = s->client.on;
     memcpy(&d->client.wind.r, &s->client.wind.u.r, sizeof(d->client.wind.r));
@@ -644,6 +648,8 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     }
     d->client.cam_mod_count = s->client.cam_mod_count;
     memcpy(d->client.cam_mod, s->client.cam_mod, sizeof(d->client.cam_mod));
+    d->client.frame_clock = s->client.frame_clock;
+    d->client.instant_bg_counter = s->client.instant_bg_counter;
     return 0;
 }
 """)
@@ -674,8 +680,14 @@ static int tg_compare(const tg_sim_t *a, const tr_tick_sim_t *s, char *msg, int 
     TG_CMP_CLIENT(cloud_bg_alpha)
     TG_CMP_CLIENT(partial_world_event_updates)
     TG_CMP_CLIENT(cam_mod_count)
+    TG_CMP_CLIENT(frame_clock)
+    TG_CMP_CLIENT(instant_bg_counter)
     if (memcmp(a->player_attack_speed, s->player_attack_speed, sizeof(a->player_attack_speed))) {
         snprintf(msg, len, "player_attack_speed");
+        return 1;
+    }
+    if (memcmp(a->player_crit_bonus, s->player_crit_bonus, sizeof(a->player_crit_bonus))) {
+        snprintf(msg, len, "player_crit_bonus");
         return 1;
     }
     if (memcmp(a->player_defense, s->player_defense, sizeof(a->player_defense))) {

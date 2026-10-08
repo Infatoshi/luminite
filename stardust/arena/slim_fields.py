@@ -260,3 +260,15 @@ NOCOMPARE += ['player.cursor_item_icon_text']
 WORLD += ['map_time', 'map_time_max', 'black_fade_in', 'hide_ui', 'npc_saved_angler']
 PLAYER += ['consumed_mana_crystals', 'consumed_life_fruit', 'consumed_life_crystals', 'used_aegis_fruit']
 NPC += ['strength_multiplier']
+# statelog b922b04: strip 0090 mirror (water and background style, glow
+# pulse, hourly clock) and armor visuals in PlayerFrame.
+WORLD += ['ess_scale', 'ess_dir', 'bg_delay', 'bg_style', 'background_layer_transition_speed',
+          'color_of_surface_backgrounds_modified', 'color_of_surface_backgrounds_base',
+          'color_of_the_skies', 'global_timer_paused', 'global_time_wrapped_hourly', 'liquid_alpha',
+          'tree_x', 'world_gen_tree_bg1', 'world_gen_tree_bg2', 'world_gen_tree_bg3', 'world_gen_tree_bg4']
+PLAYER += ['face', 'face_head', 'c_body', 'waist', 'front', 'back', 'handoff', 'c_front', 'tail',
+           'shield', 'handon', 'c_tail', 'c_back', 'c_backpack', 'backpack', 'skin_variant']
+# Sky colours come from SetBackColor, which the slim skips as presentation
+# (arena_player_full.h sky_colors keeps Main.atmo only).
+NOCOMPARE += ['world.color_of_the_skies', 'world.color_of_surface_backgrounds_modified',
+              'world.color_of_surface_backgrounds_base']

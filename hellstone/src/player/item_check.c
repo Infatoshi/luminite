@@ -138,14 +138,6 @@ static int32_t get_weapon_damage(const tr_tick_sim_t *sim, const tr_tick_item_t 
     return v;
 }
 
-static int32_t get_weapon_crit(const tr_tick_item_t *it)
-{
-    /* Player.GetWeaponCrit Player.cs 43684. Melee class crit is 4. */
-    float crit;
-
-    crit = (float)it->crit + 4.0f;
-    return tr_f32_to_i32(crit + 5.0e-6f);
-}
 
 static float get_weapon_knockback(const tr_tick_item_t *it)
 {
@@ -955,7 +947,7 @@ static int process_hit_npc(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return TR_TICK_OK;
     /* GetIncomingStrikeModifiers + standard crit Player.cs 36881. */
     flag3 = 0;
-    weapon_crit = get_weapon_crit(it);
+    weapon_crit = tr_player_weapon_crit(sim, p, it);
     if (tr_rng_next_range(&sim->main_rand, 1, 101, 36891u) <= weapon_crit)
         flag3 = 1;
     scaling_bonus = 0.0f;

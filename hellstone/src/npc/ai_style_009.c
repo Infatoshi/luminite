@@ -537,7 +537,7 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     int num126;
     int rc = TR_TICK_OK;
 
-    /* NPC.cs 14300-14350. Lighting.AddLight is presentation. Dust is culled. */
+    /* NPC.cs 14300-14350. Dust is culled. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
     for (num126 = 0; num126 < 2; num126++) {
@@ -629,7 +629,12 @@ static int style9_dust_loop(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                 return rc;
             }
         } else {
-            rc = dust_set_nogravity(sim);
+            /* NPC.cs 14344. */
+            rc = tr_light_add(sim, (int32_t)((npc->position.x + (float)(npc->width / 2)) / 16.0f),
+                              (int32_t)((npc->position.y + (float)(npc->height / 2)) / 16.0f),
+                              1.0f, 0.3f, 0.1f);
+            if (rc == TR_TICK_OK)
+                rc = dust_set_nogravity(sim);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;

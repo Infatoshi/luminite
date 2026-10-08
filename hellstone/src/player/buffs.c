@@ -4,6 +4,7 @@
  */
 
 #include "terraria/player/player.h"
+#include "terraria/light.h"
 
 #include "terraria/tables/buff.h"
 
@@ -48,8 +49,11 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
 
     /* Player.cs:8140. Type 1 Obsidian Skin is before the mount table. */
     if (type == 1) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED UpdateBuffs buffType 1 Player.cs:8140");
+        /* Obsidian Skin Player.cs:8140-8143. */
+        p->lava_immune = 1;
+        p->fire_walk = 1;
+        p->buff_immune[24] = 1;
+        return TR_TICK_OK;
     }
     if (!tr_buff_sets_basic_mount_data_is_null(row)) {
         int32_t mount_id;
@@ -78,6 +82,31 @@ static int apply_buff_type(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j)
     case 3:
         /* Swiftness Player.cs:8184. */
         p->move_speed += 0.25f;
+        return TR_TICK_OK;
+    case 8:
+        /* Featherfall Player.cs:8199. */
+        p->slow_fall = 1;
+        return TR_TICK_OK;
+    case 9:
+        /* Spelunker Player.cs:8202. */
+        p->find_treasure = 1;
+        return TR_TICK_OK;
+    case 11:
+        /* Shine Player.cs:8211. */
+        return tr_light_add(sim, (int32_t)(p->position.x + (float)(p->width / 2)) / 16,
+                            (int32_t)(p->position.y + (float)(p->height / 2)) / 16, 0.8f,
+                            0.95f, 1.0f);
+    case 12:
+        /* Night Owl Player.cs:8214. */
+        p->night_vision = 1;
+        return TR_TICK_OK;
+    case 15:
+        /* Water Walking Player.cs:8224. */
+        p->water_walk = 1;
+        return TR_TICK_OK;
+    case 18:
+        /* Gravitation Player.cs:8236. */
+        p->grav_control = 1;
         return TR_TICK_OK;
     case 6:
         /* Mana Regeneration Player.cs:8193. */

@@ -298,6 +298,34 @@ int tr_client_frame_draw_bg(struct tr_tick_sim *sim)
         g->wind_speed_current = g->wind_speed_target;
         g->reset_clouds = 0;
     }
+    /* Strip 0090: DrawBG's surface background style, Main.cs:55587-55635. */
+    {
+        int32_t preferred = tr_client_preferred_bg_style(sim);
+        int32_t num6 = 30;
+        g->color_of_surface_backgrounds_modified = g->color_of_the_skies;
+        g->color_of_surface_backgrounds_base = g->color_of_the_skies;
+        g->background_layer_transition_speed = 0.05f;
+        if (preferred == 0)
+            num6 = 60;
+        if (g->bg_delay < 0) {
+            g->bg_delay++;
+        } else if (preferred != g->bg_style) {
+            g->bg_delay++;
+            if (g->bg_delay > num6) {
+                g->bg_delay = -60;
+                g->bg_style = preferred;
+                if (preferred == 0)
+                    g->bg_delay = 0;
+            }
+        } else if (g->bg_delay > 0) {
+            g->bg_delay--;
+        }
+        if (sim->client.instant_bg_counter > 0) {
+            sim->client.instant_bg_counter--;
+            g->bg_style = preferred;
+            g->background_layer_transition_speed = 1.0f;
+        }
+    }
     /* Oracle strip 0084: DrawBG -> DrawSurfaceBG (Main.cs:51507-51518) fades
      * cloudBGAlpha every draw; UpdateWeather's cloud rolls read it. 0083
      * runs lack it; they agree while cloudBGActive stays <= 0. */

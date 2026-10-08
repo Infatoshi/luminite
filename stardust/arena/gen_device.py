@@ -294,7 +294,8 @@ SIM_LIFT = [
                                    "tr_player_total_attack_speed", "tr_player_inverse_melee_speed",
                                    "tr_player_total_use_speed_multiplier",
                                    "tr_player_total_use_time",
-                                   "tr_player_total_animation_time"], []),
+                                   "tr_player_total_animation_time",
+                                   "tr_player_total_crit_chance"], []),
     ("src/player/fall.c", ["tr_player_fall"], []),
     ("src/player/regen.c", ["tr_tick_player_update_life_regen", "tr_tick_player_update_mana_regen"],
      []),
@@ -339,7 +340,7 @@ SIM_LIFT = [
     # reads the string pool, which the slim has none of.
     ("src/tick/client_frame.c",
      ["tr_client_frame_before_tick", "tr_client_frame_after_action", "tr_client_light_tiles",
-      "tr_client_reset_wind_counter"],
+      "tr_client_reset_wind_counter", "tr_client_preferred_bg_style"],
      ["animate_walls", "animate_tiles", "animate_weather_vane", "sky_colors", "animate_colors"],
      {"sim->str_n": "TG_STR_N_NONE", "sim->str_len": "tg_str_len_none"}),
     ("src/tick/client_frame_world.c", ["tr_client_frame_world_steps", "tr_client_frame_draw_bg"],

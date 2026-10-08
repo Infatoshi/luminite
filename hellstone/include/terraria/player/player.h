@@ -86,7 +86,7 @@ int tr_player_update_biomes(tr_tick_sim_t *sim, tr_tick_player_t *p);
 typedef struct {
     /* SceneMetrics.EvilTileCount, BloodTileCount, JungleTileCount,
      * MushroomTileCount after the last export (SetBackColor, strip 0088). */
-    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles;
+    int32_t evil_tiles, blood_tiles, jungle_tiles, mushroom_tiles, holy_tiles;
     int32_t water_candle;
     int32_t peace_candle;
     int32_t shadow_candle;
@@ -130,6 +130,11 @@ int tr_tile_object_supported(int32_t type);
 void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
 void tr_player_defense_div(tr_tick_sim_t *sim, const tr_tick_player_t *p, float div);
+void tr_player_crit_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t dc, float add);
+float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                                  int32_t dc);
+int32_t tr_player_weapon_crit(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
+                              const tr_tick_item_t *it);
 void tr_player_attack_speed_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_attack_speed_add(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                 int32_t dc, float delta);

@@ -93,20 +93,6 @@ static int32_t cs_math_round(double x)
     return (int32_t)(n + 1);
 }
 
-static int32_t get_weapon_crit(const tr_tick_item_t *it)
-{
-    /* Player.GetWeaponCrit Player.cs 43684. GetTotalCritChance is 4 for
-     * Melee/MeleeNoSpeed/Ranged/Magic (and SummonMeleeSpeed inheriting
-     * melee). Default and Summon are 0. */
-    float crit;
-    int32_t dc;
-
-    dc = tr_item_defaults_damage_class_type_id((uint32_t)it->type);
-    crit = (float)it->crit;
-    if (dc == 2 || dc == 3 || dc == 4 || dc == 5 || dc == 7)
-        crit += 4.0f;
-    return tr_f32_to_i32(crit + 5.0e-6f);
-}
 
 static float get_weapon_knockback(const tr_tick_item_t *it, float base_kb)
 {
@@ -622,13 +608,13 @@ static int rotated_relative_point(tr_tick_sim_t *sim, const tr_tick_player_t *p,
     return TR_TICK_OK;
 }
 
-static int apply_stats_from_item(tr_tick_projectile_t *proj,
+static int apply_stats_from_item(tr_tick_sim_t *sim, const tr_tick_player_t *p, tr_tick_projectile_t *proj,
                                  const tr_tick_item_t *sitem)
 {
     /* Projectile.ApplyStatsFromSource Projectile.TML.cs 119 with
      * EntitySource_ItemUse_WithAmmo. originalDamage is then overwritten
      * to item.damage. */
-    proj->crit += get_weapon_crit(sitem);
+    proj->crit += tr_player_weapon_crit(sim, p, sitem);
     proj->armor_penetration += sitem->armor_penetration;
     if (sitem->damage >= 0)
         proj->original_damage = sitem->damage;
@@ -653,7 +639,7 @@ static int spawn_one(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
                                 "NewProjectile slot %d Player.cs:40875", slot);
     proj = &sim->projectiles[slot];
-    apply_stats_from_item(proj, sitem);
+    apply_stats_from_item(sim, p, proj, sitem);
     if (slot_out)
         *slot_out = slot;
     return TR_TICK_OK;
