@@ -3867,3 +3867,39 @@ PufferLib 5's only policy is a MinGRU stack (the default v3b already uses,
 256x4). There is no LSTM option, so the second architecture is a 512x4
 MinGRU, to train once the npc-combat fixes clear the real-tick errors.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 evening: arena on statelog 045d947, 512x4 retrain
+
+The merged statelog (045d947) fixed the real tick's three arena stops
+(antlion dust, flying fish, drowning bubbles) and added player defense and
+melee speed. The slim follows, in lane/arena:
+- it lifts defense.c, attack_speed.c and Player.ChangeDir, and keeps
+  `player_defense` and `player_attack_speed` (compared), Bast's +5 defense,
+  and attack-speed use and animation times in ItemCheck. Parity checks at
+  start that the player's armor slots are empty (the slim's equips are a
+  no-op);
+- it ports the antlion's sand dust, drowning bubbles (dust 34) and flying
+  fish combat (hit effect, gores 312/313, drop rules 5586-5588).
+
+Parity, 12 variants, 128 episodes each: 1,524 of 1,536 episodes clean over
+5.44M ticks, with no divergence and no real-tick stop. Twelve slim stops
+remain, all on the antlion: its sand-ball projectile (16648, 8) and hitting
+it (10387, 4). gpu_parity is 2048/2048 identical on both blobs. bench_env
+runs 1.84M / 1.82M steps/s at 32k / 65k envs.
+
+Real-tick eval on the merged tick (256 episodes, fence 150, battle, sampled
+/ greedy). v3m_512x4 is the v3b recipe with a 512x4 MinGRU (3.3M
+parameters). It trained 8B steps on GPU 0 in 1h34m at 1.4M SPS:
+
+| | Kills/1000 | Deaths | Taken | Errors | Steps/ep |
+|---|---|---|---|---|---|
+| v3b (256x4) | 8.70 / 8.82 | 0.8% / 0% | 14.0 / 12.2 | 0% / 0% | 999 / 1000 |
+| v3m_512x4 | 8.64 / 8.88 | 0% / 0% | 11.9 / 10.6 | 0% / 0% | 1000 / 1000 |
+
+Kills are the same within noise (standard error about 0.15). The 512x4 net
+takes about 13-15% less damage and did not die in 512 episodes. PufferLib's
+recorded final eval for the run: score 8.61, err_rate 4.9%. The difference
+from the real tick's 0% is the antlion content the slim still fails closed
+on.
+<!-- /ai -->
