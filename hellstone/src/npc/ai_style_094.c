@@ -11,6 +11,7 @@
 #include "terraria/checkpoint.h"
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -74,8 +75,9 @@ static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radia
     /* Utils.RotatedByRandom. Utils.cs 988. */
     double rad;
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    /* C# evaluates the two draws left to right; C does not promise that. */
+    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
     rot_by(x, y, rad, ox, oy);
 }
 
@@ -222,199 +224,87 @@ static int32_t shield_for_type(const tr_tick_sim_t *sim, int32_t type)
     }
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+
+
+
+
+
+
+
+
+
+/* The 241 shimmer over the upper body: NewDust(Left, width, height / 2, 241),
+ * then position on a 120-degree fan, velocity (0, |vy| * 0.25). The death
+ * sequence uses a 240-degree fan. NPC.cs 30416-30421. */
+static int pillar_shimmer(tr_tick_sim_t *sim, tr_tick_npc_t *npc, double fan, uint32_t site)
 {
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
+    int32_t ds = 6000;
+    float rx, ry, sc, vx, vy;
+    int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + (float)(npc->height / 2),
+                             npc->width, npc->height / 2, 241, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                             &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rot_by_random(sim, 0.0f, 1.0f, fan, site, &rx, &ry);
+    sc = 0.8f + next_float(sim, site) * 0.2f;
+    rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                              entity_center_x(npc->position.x, npc->width)
+                                  + rx * (float)(npc->width / 2) * sc,
+                              entity_center_y(npc->position.y, npc->height)
+                                  + ry * (float)(npc->height / 2) * sc);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, fabsf(vy) * 0.25f);
+    return rc;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+/* One plume dust above the pillar for row n. NPC.cs 30424-30431. */
+static int pillar_plume(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t plume_type, int black,
+                        int32_t n, float vmul, uint32_t site)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
-}
-
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
-
-static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
-                           uint8_t a)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = a;
-    }
-}
-
-static float dust_get_vy(tr_ck_value_t *slot)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return 0.0f;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        return f->u.vec2.y;
-    return 0.0f;
-}
-
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t line)
-{
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, menu, and the
-     * screen rectangle return 6000 with no RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs %d",
-                            (int)line);
+    int32_t ds = 6000;
+    float vx, vy;
+    float tx = entity_center_x(npc->position.x, npc->width)
+        + (float)(-npc->width) * (0.33f - 0.11f * (float)n);
+    float ty = npc->position.y + -20.0f;
+    int rc = tr_npc_dust_new(sim, tx, ty, (int32_t)((float)npc->width * (0.66f - 0.22f * (float)n)),
+                             20, plume_type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f,
+                              tr_zero_minus_abs_f(vy - (float)n + npc->velocity.y - 4.0f) * vmul);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+    if (rc == TR_TICK_OK && black)
+        rc = tr_npc_dust_set_color(sim, ds, "color", 0, 0, 0, 255);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f + next_float(sim, site) + (float)n * 0.3f);
+    return rc;
 }
 
 static int pillar_idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             int32_t plume_type, int black, int32_t line_first,
                             int32_t line_loop)
 {
-    /* Shared idle dust for types 422/493/507/517. NPC.cs 30416-30563. */
-    float cx;
-    float cy;
-    float left_x;
-    float left_y;
-    tr_ck_value_t *slot;
+    /* Shared idle dust for types 422/493/507/517. NPC.cs 30416-30563
+     * (real dust, critters lane). */
     int32_t n;
     int rc;
-
-    cx = entity_center_x(npc->position.x, npc->width);
-    cy = entity_center_y(npc->position.y, npc->height);
-    left_x = npc->position.x;
-    left_y = npc->position.y + (float)(npc->height / 2);
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-
     if (tr_rng_next_max(&sim->main_rand, 5, (uint32_t)line_first) == 0) {
-        float rx;
-        float ry;
-        float sc;
-        float px;
-        float py;
-        float old_vy;
-
-        rc = dust_new_culled(sim, left_x, left_y, line_first);
+        rc = pillar_shimmer(sim, npc, 2.094395160675049, (uint32_t)line_first);
         if (rc != TR_TICK_OK)
             return rc;
-        rot_by_random(sim, 0.0f, 1.0f, 2.094395160675049, (uint32_t)line_first,
-                      &rx, &ry);
-        sc = 0.8f + next_float(sim, (uint32_t)line_first) * 0.2f;
-        px = cx + rx * (float)(npc->width / 2) * sc;
-        py = cy + ry * (float)(npc->height / 2) * sc;
-        dust_set_vec2(slot, "position", px, py);
-        old_vy = dust_get_vy(slot);
-        dust_set_vec2(slot, "velocity", 0.0f, fabsf(old_vy) * 0.25f);
     }
-
     for (n = 0; n < 3; n++) {
         if (tr_rng_next_max(&sim->main_rand, 5, (uint32_t)line_loop) == 0) {
-            float ox;
-            float oy;
-            float old_vy;
-            float inner;
-
-            ox = (float)(-npc->width) * (0.33f - 0.11f * (float)n);
-            oy = -20.0f;
-            rc = dust_new_culled(sim,
-                                 entity_center_x(npc->position.x, npc->width) + ox,
-                                 npc->position.y + oy, line_loop);
+            rc = pillar_plume(sim, npc, plume_type, black, n, 1.0f, (uint32_t)line_loop);
             if (rc != TR_TICK_OK)
                 return rc;
-            old_vy = dust_get_vy(slot);
-            inner = old_vy - (float)n + npc->velocity.y - 4.0f;
-            dust_set_vec2(slot, "velocity", 0.0f, tr_zero_minus_abs_f(inner) * 1.0f);
-            dust_set_bool(slot, "noGravity", 1u);
-            dust_set_f32(slot, "fadeIn", 1.0f);
-            if (black)
-                dust_set_color(slot, 0u, 0u, 0u, 255u);
-            dust_set_f32(slot, "scale",
-                         1.0f + next_float(sim, (uint32_t)line_loop)
-                             + (float)n * 0.3f);
         }
     }
     return TR_TICK_OK;

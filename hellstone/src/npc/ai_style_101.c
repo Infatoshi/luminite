@@ -70,8 +70,9 @@ static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radia
     /* Utils.RotatedByRandom. Utils.cs 988. */
     double rad;
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    /* C# evaluates the two draws left to right; C does not promise that. */
+    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
     rot_by(x, y, rad, ox, oy);
 }
 
