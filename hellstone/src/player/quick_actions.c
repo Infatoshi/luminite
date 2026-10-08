@@ -551,62 +551,6 @@ static int player_quick_buff(tr_tick_sim_t *sim, tr_tick_player_t *p)
     return TR_TICK_OK;
 }
 
-static void fill_collision_ctx(tr_tick_sim_t *sim, tr_collision_ctx_t *ctx)
-{
-    memset(ctx, 0, sizeof(*ctx));
-    ctx->world = &sim->ck->world;
-    ctx->max_tiles_x = sim->world.max_tiles_x;
-    ctx->max_tiles_y = sim->world.max_tiles_y;
-    ctx->up = sim->world.collision_up ? 1 : 0;
-    ctx->down = sim->world.collision_down ? 1 : 0;
-    ctx->stair = sim->world.collision_stair ? 1 : 0;
-    ctx->stair_fall = sim->world.collision_stair_fall ? 1 : 0;
-    ctx->sloping = sim->world.collision_sloping ? 1 : 0;
-    ctx->honey = sim->world.collision_honey ? 1 : 0;
-    ctx->shimmer = sim->world.collision_shimmer ? 1 : 0;
-}
-
-static void store_collision_ctx(tr_tick_sim_t *sim, const tr_collision_ctx_t *ctx)
-{
-    sim->world.collision_up = ctx->up ? 1 : 0;
-    sim->world.collision_down = ctx->down ? 1 : 0;
-    sim->world.collision_stair = ctx->stair ? 1 : 0;
-    sim->world.collision_stair_fall = ctx->stair_fall ? 1 : 0;
-    sim->world.collision_sloping = ctx->sloping ? 1 : 0;
-    sim->world.collision_honey = ctx->honey ? 1 : 0;
-    sim->world.collision_shimmer = ctx->shimmer ? 1 : 0;
-}
-
-static int32_t mount_height_boost_of(int32_t mount_type)
-{
-    /* Mount.Initialize heightBoost. Rudolph / Bunny / Slime are 20. */
-    if (mount_type == TR_MOUNT_RUDOLPH || mount_type == TR_MOUNT_BUNNY
-        || mount_type == TR_MOUNT_SLIME)
-        return 20;
-    return -1;
-}
-
-static int can_fit_space(tr_tick_sim_t *sim, const tr_tick_player_t *p,
-                         int32_t height_boost, int *out)
-{
-    tr_collision_ctx_t ctx;
-    tr_vec2_t pos;
-    int32_t num;
-
-    /* Player.CanFitSpace Player.cs:4254. gravDir default 1. */
-    if (!sim->ck || !sim->ck->world_owned)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
-                                "world tiles missing CanFitSpace Player.cs:4257");
-    num = 42 + height_boost;
-    pos.x = p->position.x + p->velocity.x;
-    pos.y = p->position.y + (float)(p->height - num) + p->velocity.y;
-    fill_collision_ctx(sim, &ctx);
-    *out = tr_collision_is_clear_spot_test(&ctx, pos, 16.0f, p->width, num,
-                                           1, 1, 1, 1, 0);
-    store_collision_ctx(sim, &ctx);
-    return TR_TICK_OK;
-}
-
 static int32_t clamp_i32(int32_t value, int32_t minv, int32_t maxv)
 {
     if (value < minv)
@@ -801,7 +745,6 @@ static int player_quick_mount(tr_tick_sim_t *sim, tr_tick_player_t *p)
     int can_use = 0;
     int can_mount = 0;
     int snapped = 0;
-    int32_t boost;
     int rc;
 
     /* Player.QuickMount Player.cs:4228. SoundEngine is a no-op on dedServ. */
@@ -818,12 +761,8 @@ static int player_quick_mount(tr_tick_sim_t *sim, tr_tick_player_t *p)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED QuickMount type %d Player.cs:4238",
                                     (int)item->mount_type);
-        boost = mount_height_boost_of(item->mount_type);
-        if (boost < 0)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED QuickMount heightBoost type %d Player.cs:4254",
-                                    (int)item->mount_type);
-        rc = can_fit_space(sim, p, boost, &can_mount);
+        /* Mount.CanMount Mount.cs:4893 (heightBoost from the mount table). */
+        rc = tr_mount_can_mount(sim, p, item->mount_type, &can_mount);
         if (rc != TR_TICK_OK)
             return rc;
         rc = tr_player_item_check_can_use(sim, p, item, &can_use);

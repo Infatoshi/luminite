@@ -124,6 +124,10 @@ int32_t tr_mount_player_offset_hitbox(const tr_tick_player_t *p);
 int tr_mount_supported(int32_t type);
 int tr_mount_can_fly(const tr_tick_player_t *p);
 int tr_mount_can_hover(const tr_tick_player_t *p);
+int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p);
+int tr_mount_allow_direction_change(const tr_tick_player_t *p);
+/* Player.FloorVisuals Player.cs:19792. */
+int tr_player_floor_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p, int falling);
 float tr_mount_fall_damage(const tr_tick_player_t *p);
 int tr_mount_block_extra_jumps(const tr_tick_player_t *p);
 int32_t tr_mount_body_frame(const tr_tick_player_t *p);

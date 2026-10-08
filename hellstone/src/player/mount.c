@@ -18,6 +18,9 @@
 #include "terraria/player/player.h"
 
 #include "terraria/collision_tile.h"
+#include "terraria/npc/combat.h"
+#include "terraria/world/tile_dust.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/buff.h"
@@ -861,19 +864,14 @@ static int do_spawn_dust(tr_tick_sim_t *sim, tr_tick_player_t *p,
             }
             ck_set_bool(dust, "noLight", 1);
             if (tr_rng_next_max(&sim->main_rand, 3, 4812u) == 0) {
-                tr_ck_value_t *di = dust ? ck_obj_field(dust, "dustIndex") : NULL;
-                int32_t didx = di && di->kind == TR_CK_KIND_I32 ? di->u.i32 : -1;
-
-                if (didx == sim->world.max_dust_to_draw
-                    || (sim->world.max_dust_to_draw <= 0 && didx == 6000)
-                    || idx == 6000) {
-                    ck_set_color(dust, "color", 255, 255, 255, 255);
-                    dust_mul_scale(dust, 0.5f);
-                    ck_set_i32(dust, "alpha", 0);
-                } else {
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "UNIMPLEMENTED DoSpawnDust CloneDust Mount.cs:4813");
-                }
+                /* Dust.CloneDust then color/scale/alpha. Mount.cs 4812-4817. */
+                int32_t c2 = 6000;
+                rc = tr_npc_dust_clone(sim, idx, &c2);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                (void)tr_npc_dust_set_color(sim, c2, "color", 255, 255, 255, 255);
+                (void)tr_npc_dust_scale_mul(sim, c2, 0.5f);
+                (void)tr_npc_dust_set_i32(sim, c2, "alpha", 0);
             }
         }
         return TR_TICK_OK;
@@ -1654,7 +1652,57 @@ static int can_hover(const tr_tick_player_t *p, const tr_mount_data_t *d)
     return 1;
 }
 
-static int golf_cart_frame(tr_tick_player_t *p, int state)
+static int golf_wheel_dust(tr_tick_sim_t *sim, tr_tick_player_t *p, float lx, float ly)
+{
+    /* Mount.EmitGolfCartWheelDust Mount.cs 3519-3543. */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t tx;
+    int32_t ty;
+    int32_t num;
+    int32_t i;
+    size_t id;
+    int32_t t;
+
+    if (tr_rng_next_max(&sim->main_rand, 5, 3521u) != 0)
+        return TR_TICK_OK;
+    tx = tr_f32_to_i32(lx / 16.0f);
+    ty = tr_f32_to_i32((ly + p->grav_dir * 2.0f) / 16.0f);
+    if (!(tx >= 10 && ty >= 10 && tx <= sim->world.max_tiles_x - 1 - 10
+          && ty <= sim->world.max_tiles_y - 1 - 10))
+        return TR_TICK_OK;
+    if (!tr_player_worldgen_solid_tile(sim, tx, ty))
+        return TR_TICK_OK;
+    id = tr_tile_id(w, tx, ty);
+    t = (int32_t)w->tile_type[id];
+    num = tr_worldgen_kill_tile_dust_amount(t, w->state[id].frame_x, 1);
+    if (num > 1)
+        num = 1;
+    for (i = 0; i < num; i++) {
+        int32_t ds = 6000;
+        float vx;
+        float vy;
+        int rc = tr_world_make_tile_dust_slot(sim, tx, ty, t, w->state[id].frame_x,
+                                              w->state[id].frame_y,
+                                              (int32_t)w->liquid[id].amount, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+        if (rc != TR_TICK_OK)
+            return rc;
+        (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx * 0.2f + (float)(-p->direction),
+                                   vy * 0.2f + (0.0f - p->grav_dir) * 1.0f);
+        (void)tr_npc_dust_set_vec2(sim, ds, "position", lx, ly);
+        (void)tr_npc_dust_scale_mul(sim, ds, 0.8f);
+        {
+            tr_ck_value_t *o = tr_npc_dust_obj(sim, ds);
+            tr_ck_value_t *f = o ? tr_ck_obj_field_fast(o, "fadeIn") : NULL;
+            if (f && f->kind == TR_CK_KIND_F32)
+                f->u.f32 *= 0.8f;
+        }
+    }
+    return TR_TICK_OK;
+}
+
+static int golf_cart_frame(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
 {
     /* Mount.UpdateFrame_GolfCart Mount.cs:3442. Wheel dust is skipped for
      * state 0/2/3/4. EmitGolfCartlight is presentation. */
@@ -1688,9 +1736,15 @@ static int golf_cart_frame(tr_tick_player_t *p, int state)
             }
         }
     }
-    if (state != 2 && state != 0 && state != 3 && state != 4)
-        return 1;
-    return 0;
+    if (state != 2 && state != 0 && state != 3 && state != 4) {
+        float bx = p->position.x + (float)(p->width / 2);
+        float by = p->position.y + (float)p->height;
+        int rc = golf_wheel_dust(sim, p, bx + (float)(p->direction * -20), by);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return golf_wheel_dust(sim, p, bx + (float)(p->direction * 20), by);
+    }
+    return TR_TICK_OK;
 }
 
 static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
@@ -1718,9 +1772,11 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             state = 2;
         break;
     case 17:
-        if (golf_cart_frame(p, state))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "UNIMPLEMENTED UpdateFrame golf wheel dust Mount.cs:3477");
+        {
+            int grc = golf_cart_frame(sim, p, state);
+            if (grc != TR_TICK_OK)
+                return grc;
+        }
         break;
     case 5:
         if (state != 2) {
@@ -1813,6 +1869,109 @@ static int update_frame_body(tr_tick_sim_t *sim, tr_tick_player_t *p, int state)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED UpdateFrame drill ground Mount.cs:2874");
         break;
+    case 14: {
+        /* Basilisk charge and dust. Mount.cs 3124-3174. */
+        int ok = 1;
+        float rs = tr_mount_run_speed(p, &ok);
+        int fast = fabsf(p->velocity.x) > rs / 2.0f;
+        float num2 = p->velocity.x > 0.0f ? 1.0f : (p->velocity.x < 0.0f ? -1.0f : 0.0f);
+        const float num3 = 12.0f;
+        const float num4 = 40.0f;
+        int32_t i;
+        int32_t j;
+        int32_t n;
+        int rc;
+        if (!fast) {
+            p->basilisk_charge = 0.0f;
+        } else {
+            p->basilisk_charge += 1.0f / 180.0f;
+            if (p->basilisk_charge < 0.0f)
+                p->basilisk_charge = 0.0f;
+            if (p->basilisk_charge > 1.0f)
+                p->basilisk_charge = 1.0f;
+        }
+        if (fast && p->velocity.y == 0.0f) {
+            for (i = 0; i < 2; i++) {
+                int32_t ds = 6000;
+                float r1;
+                rc = tr_npc_dust_new(sim, p->position.x, p->position.y + (float)p->height,
+                                     p->width, 6, 31, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                r1 = (float)tr_rng_next_double(&sim->main_rand, 3140u);
+                (void)tr_npc_dust_set_vec2(sim, ds, "velocity", p->velocity.x * 0.15f, r1 * -2.0f);
+                (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+                (void)tr_npc_dust_set_f32(sim, ds, "scale",
+                                          0.5f + (float)tr_rng_next_double(&sim->main_rand, 3142u) * 0.8f);
+                (void)tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                          0.5f + (float)tr_rng_next_double(&sim->main_rand, 3143u) * 1.0f);
+            }
+            if (p->c_mount == 0) {
+                p->position.x += num2 * 24.0f;
+                rc = tr_player_floor_visuals(sim, p, 1);
+                p->position.x -= num2 * 24.0f;
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        if (num2 != (float)p->direction)
+            break;
+        n = (int32_t)(3.0f * p->basilisk_charge);
+        for (j = 0; j < n; j++) {
+            int32_t ds = 6000;
+            float cx = p->position.x + (float)(p->width / 2);
+            float cy = p->position.y + (float)(p->height / 2);
+            float vx0 = cx + num2 * num4;
+            float vy0 = cy + num3;
+            float dx;
+            float dy;
+            float len;
+            float vx;
+            float vy;
+            float f;
+            float pl_len;
+            rc = tr_npc_dust_new(sim, p->position.x, p->position.y + (float)p->height,
+                                 p->width, 6, 6, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            dx = cx + num2 * (num4 - 2.0f);
+            dy = cy + (num3 - 6.0f + (float)tr_rng_next_double(&sim->main_rand, 3159u) * 12.0f);
+            (void)tr_npc_dust_set_vec2(sim, ds, "position", dx, dy);
+            vx = dx - vx0;
+            vy = dy - vy0;
+            /* SafeNormalize(Vector2.Zero). */
+            if ((vx == 0.0f && vy == 0.0f) || isnan(vx) || isnan(vy)) {
+                vx = 0.0f;
+                vy = 0.0f;
+            } else {
+                float inv = 1.0f / (float)sqrt((double)(vx * vx + vy * vy));
+                vx *= inv;
+                vy *= inv;
+            }
+            f = 3.5f + (float)tr_rng_next_double(&sim->main_rand, 3160u) * 0.5f;
+            vx *= f;
+            vy *= f;
+            if (vy < 0.0f)
+                vy *= 1.0f + 2.0f * (float)tr_rng_next_double(&sim->main_rand, 3162u);
+            vx += p->velocity.x * 0.55f;
+            vy += p->velocity.y * 0.55f;
+            pl_len = (float)sqrt((double)(p->velocity.x * p->velocity.x
+                                          + p->velocity.y * p->velocity.y));
+            len = pl_len / rs;
+            vx *= len;
+            vy *= len;
+            vx *= p->basilisk_charge;
+            vy *= p->basilisk_charge;
+            (void)tr_npc_dust_set_vec2(sim, ds, "velocity", vx, vy);
+            (void)tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            (void)tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+            (void)tr_npc_dust_set_f32(sim, ds, "scale",
+                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3169u) * 0.8f);
+            (void)tr_npc_dust_set_f32(sim, ds, "fadeIn",
+                                      0.5f + (float)tr_rng_next_double(&sim->main_rand, 3170u) * 1.0f);
+        }
+        break;
+    }
     case 10:
     case 40:
     case 41:
@@ -2163,7 +2322,15 @@ int tr_mount_run_speeds(tr_tick_sim_t *sim, int32_t slot)
     p->vanity_rocket_boots = 0;
     p->wings = 0;
     p->wings_logic = 0;
-    p->max_run_speed = d->run_speed;
+    {
+        /* mount.RunSpeed / DashSpeed / Acceleration (Mount.cs 285-330). */
+        int ok = 1;
+        float rs = tr_mount_run_speed(p, &ok);
+        if (!ok)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED MountRunSpeeds super cart Mount.cs:307");
+        p->max_run_speed = rs;
+    }
     p->acc_run_speed = d->dash_speed;
     p->run_acceleration = d->acceleration;
     if (p->mount.type == 12 && !mount_fishron_special(sim, p)) {
@@ -2288,7 +2455,7 @@ int32_t tr_mount_body_frame(const tr_tick_player_t *p)
 }
 
 /* Mount.RunSpeed Mount.cs:285. Returns 0 and sets *ok = 0 for the
- * fatigue (5) and super-cart arms. */
+ * super-cart arm. */
 float tr_mount_run_speed(const tr_tick_player_t *p, int *ok)
 {
     const tr_mount_data_t *d = mount_data(p->mount.type);
@@ -2305,13 +2472,24 @@ float tr_mount_run_speed(const tr_tick_player_t *p, int *ok)
         return d->run_speed + 13.5f;
     if (t == 44 && fs == 2)
         return d->run_speed + 4.0f;
-    if ((t == 5 && fs == 2) || p->mount.should_super_cart) {
+    if (t == 5 && fs == 2)
+        return d->run_speed + 4.0f * (1.0f - p->mount.fatigue / p->mount.fatigue_max);
+    if (t == 50 && fs == 2)
+        return d->run_speed + 2.0f;
+    if (p->mount.should_super_cart) {
         *ok = 0;
         return 0.0f;
     }
-    if (t == 50 && fs == 2)
-        return d->run_speed + 2.0f;
     return d->run_speed;
+}
+
+/* Mount.AllowDirectionChange Mount.cs:382-390. */
+int tr_mount_allow_direction_change(const tr_tick_player_t *p)
+{
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    if (p->mount.type == 9 && d)
+        return p->mount.ability_cooldown < d->ability_cooldown / 2;
+    return 1;
 }
 
 /* Mount.DashSpeed / Acceleration Mount.cs:314-330 (no super cart). */
@@ -2334,4 +2512,131 @@ int32_t tr_mount_flight_time_max(const tr_tick_player_t *p)
         return 0;
     d = mount_data(p->mount.type);
     return d ? d->flight_time_max : 0;
+}
+
+int tr_mount_hover(tr_tick_sim_t *sim, tr_tick_player_t *p)
+{
+    /* Mount.Hover Mount.cs 2599-2745. Lighting.AddLight is presentation. */
+    const tr_mount_data_t *d = mount_data(p->mount.type);
+    int32_t t = p->mount.type;
+    int flag;
+    int flag2;
+
+    if (!d)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Mount.Hover type %d Mount.cs:2599", (int)t);
+    if (t == 8)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Mount.Hover drill Mount.cs:2712");
+    flag = t == 7 || t == 8 || t == 12 || t == 23 || t == 44 || t == 49;
+    flag2 = p->mount.frame_state == 2 || p->mount.frame_state == 4;
+    if (t == 49)
+        flag2 = p->mount.frame_state == 4;
+    if (flag2) {
+        int flag3 = 1;
+        float num = 1.0f;
+        float num2 = p->gravity / 0.4f;
+        float num3;
+        int flag4 = t != 48;
+        float num4;
+        float num5;
+        int flag5 = 0;
+        float num6;
+
+        if (p->slow_fall)
+            num2 /= 3.0f;
+        if (num2 < 0.25f)
+            num2 = 0.25f;
+        if (!flag) {
+            if (p->mount.fly_time > 0)
+                p->mount.fly_time--;
+            else if (p->mount.fatigue < p->mount.fatigue_max)
+                p->mount.fatigue += num2;
+            else
+                flag3 = 0;
+        }
+        if (t == 12 && !mount_fishron_special(sim, p))
+            num = 0.5f;
+        num3 = p->mount.fatigue / p->mount.fatigue_max;
+        if (flag)
+            num3 = 0.0f;
+        num4 = 4.0f * num3;
+        num5 = 4.0f * num3;
+        if (t == 48) {
+            num4 = 0.0f;
+            num5 = 0.0f;
+            if (!flag3)
+                flag5 = 1;
+            if (p->control_down)
+                num5 = 8.0f;
+        }
+        if (num4 == 0.0f)
+            num4 = -0.001f;
+        if (num5 == 0.0f)
+            num5 = -0.001f;
+        num6 = p->velocity.y;
+        if (flag4 && (p->control_up || p->control_jump) && flag3) {
+            num4 = -2.0f - 6.0f * (1.0f - num3);
+            if (t == 48)
+                num4 /= 3.0f;
+            num6 -= d->acceleration * num;
+        } else if (p->control_down) {
+            num6 += d->acceleration * num;
+            num5 = 8.0f;
+        } else if (flag5) {
+            num6 += p->gravity * p->grav_dir;
+            num5 = 4.0f;
+        }
+        if (num6 < num4)
+            num6 = !(num4 - num6 < d->acceleration) ? num6 + d->acceleration * num : num4;
+        else if (num6 > num5)
+            num6 = !(num6 - num5 < d->acceleration) ? num6 - d->acceleration * num : num5;
+        p->velocity.y = num6;
+        if (num4 == -0.001f && num5 == -0.001f && num6 == -0.001f)
+            p->position.y -= -0.001f;
+        p->fall_start = tr_f32_to_i32(p->position.y / 16.0f);
+    } else if (!flag) {
+        p->velocity.y += p->gravity * p->grav_dir;
+    } else if (p->velocity.y == 0.0f) {
+        tr_collision_ctx_t ctx;
+        tr_vec2_t pos;
+        tr_vec2_t vel;
+        tr_vec2_t out;
+        pos.x = p->position.x;
+        pos.y = p->position.y;
+        vel.x = 0.0f;
+        vel.y = p->grav_dir * 1.0f;
+        fill_collision_ctx(sim, &ctx);
+        out = tr_collision_tile_collision(&ctx, pos, vel, p->width, p->height, 0, 0,
+                                          (int32_t)p->grav_dir);
+        store_collision_ctx(sim, &ctx);
+        if (out.y != 0.0f || p->control_down)
+            p->velocity.y = 0.001f;
+    } else if (p->velocity.y == -0.001f) {
+        p->velocity.y -= -0.001f;
+    }
+
+    if (t == 7) {
+        float num8 = p->velocity.x / d->dash_speed;
+        if ((double)num8 > 0.95)
+            num8 = 0.95f;
+        if ((double)num8 < -0.95)
+            num8 = -0.95f;
+        p->full_rotation = 3.14159274f / 4.0f * num8 / 2.0f;
+    } else if (t == 23) {
+        float v = (0.0f - p->velocity.y) / d->dash_speed;
+        float v2 = p->velocity.x / d->dash_speed;
+        float num11;
+        float num12;
+        if (v > 1.0f) v = 1.0f;
+        if (v < -1.0f) v = -1.0f;
+        if (v2 > 1.0f) v2 = 1.0f;
+        if (v2 < -1.0f) v2 = -1.0f;
+        num11 = -3.14159274f / 16.0f * v * (float)p->direction;
+        num12 = 3.14159274f / 16.0f * v2;
+        p->full_rotation = num11 + num12;
+        p->full_rotation_origin.x = (float)(p->width / 2);
+        p->full_rotation_origin.y = (float)p->height;
+    }
+    return TR_TICK_OK;
 }
