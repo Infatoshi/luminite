@@ -1316,8 +1316,11 @@ static int update_dead(tr_tick_sim_t *sim, int32_t slot)
     }
     if (p->who_am_i == sim->world.my_player && !sim->world.drawing_player_chat
         && !sim->world.edit_sign && !sim->world.edit_chest && !sim->world.block_input) {
-        /* PlayerInput.Triggers.Current.CopyInto is a no-op when every
-         * trigger is false. TryOpeningInGameOptionsBasedOnInput: */
+        /* PlayerInput.Triggers.Current.CopyInto with every trigger false:
+         * MouseLeft is up, so Main.blockMouse = false (TriggersSet.cs 623-625,
+         * critters lane); the rest writes nothing the tick tracks.
+         * TryOpeningInGameOptionsBasedOnInput: */
+        sim->world.block_mouse = 0;
         if (p->control_inv) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED UpdateDead controlInv Player.cs:14685");
