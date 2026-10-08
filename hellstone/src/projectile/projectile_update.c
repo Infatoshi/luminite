@@ -4014,6 +4014,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
                && proj->type != 50
+               && proj->type != 538 /* no Kill visual arm (critters lane) */
                && !tr_projectile_style3_supported_type(proj->type)
                && !tr_projectile_style4_supported_type(proj->type)
                && !tr_projectile_style7_supported_type(proj->type)
@@ -4232,7 +4233,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 920 && proj->type != 921 && proj->type != 926
                    && proj->type != 467 && proj->type != 468 && proj->type != 259
                    && proj->type != 526 && proj->type != 576 && proj->type != 577
-                   && proj->type != 581
+                   && proj->type != 581 && proj->type != 538
                    && proj->type != 38
                    && proj->type != 518
                    /* Star cloak stars: no owner-only Kill arm (Player.cs:31861). */
