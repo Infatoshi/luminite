@@ -48,7 +48,8 @@ static int spawn_on_player_type_ok(int32_t type)
         || type == TR_NPC_EATER || type == TR_NPC_BRAIN
         || type == TR_NPC_RETINAZER || type == TR_NPC_SPAZMATISM
         || type == TR_NPC_PRIME || type == TR_NPC_DESTROYER
-        || type == TR_NPC_DEERCLOPS || type == TR_NPC_PLANTERA;
+        || type == TR_NPC_DEERCLOPS || type == TR_NPC_PLANTERA
+        || type == 82; /* Wraith from WorldGen.SmashAltar (world lane) */
 }
 
 static const tr_world_t *tiles(const tr_tick_sim_t *sim)

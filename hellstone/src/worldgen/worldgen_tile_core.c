@@ -4998,6 +4998,15 @@ static int check_3x2_general(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32
             }
         }
     }
+    /* WorldGen.cs 34655-34657: case 26 SmashAltar under destroyObject.
+     * IsGeneratingHardMode is false on the tick. */
+    if (type == 26 && !sim->no_tile_actions) {
+        int src = tr_worldgen_smash_altar(sim, i, j);
+        if (src < 0) {
+            sim->destroy_object = false;
+            return src;
+        }
+    }
     sim->destroy_object = false;
     /* WorldGen.cs 35041-35045: always TileFrame the 5x5 around the 3x2
      * origin (num-1 .. num+3), not the 3x1-shortened num8. */

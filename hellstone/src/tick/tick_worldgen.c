@@ -2278,6 +2278,158 @@ int tr_worldgen_orb_smash_drops(tr_worldgen_sim_t *sim, int32_t origin_x,
     return TR_WG_ERR_INVAL;
 }
 
+/* WorldGen.OreRunner WorldGen.cs 34068-34126 on s_wg. SquareTileFrame runs
+ * nested in Check3x2 (destroyObject still set), as in C#. */
+static int smash_ore_runner(int32_t i, int32_t j, double strength, int32_t steps,
+                            uint16_t type)
+{
+    tr_world_t *w = &s_tick->ck->world;
+    double num = strength;
+    double num2 = (double)steps;
+    double vx = (double)i, vy = (double)j;
+    double dx, dy;
+    int rc;
+
+    dx = (double)tr_rng_next_range(&s_wg.gen_rand, -10, 11, 34076u) * 0.1;
+    dy = (double)tr_rng_next_range(&s_wg.gen_rand, -10, 11, 34077u) * 0.1;
+    while (num > 0.0 && num2 > 0.0) {
+        int32_t num3, num4, num5, num6, k, l;
+        if (vy < 0.0 && num2 > 0.0 && type == 59)
+            num2 = 0.0;
+        num = strength * (num2 / (double)steps);
+        num2 -= 1.0;
+        num3 = (int32_t)(vx - num * 0.5);
+        num4 = (int32_t)(vx + num * 0.5);
+        num5 = (int32_t)(vy - num * 0.5);
+        num6 = (int32_t)(vy + num * 0.5);
+        if (num3 < 0) num3 = 0;
+        if (num4 > s_tick->world.max_tiles_x) num4 = s_tick->world.max_tiles_x;
+        if (num5 < 0) num5 = 0;
+        if (num6 > s_tick->world.max_tiles_y) num6 = s_tick->world.max_tiles_y;
+        for (k = num3; k < num4; k++) {
+            for (l = num5; l < num6; l++) {
+                double lim = strength * 0.5
+                    * (1.0 + (double)tr_rng_next_range(&s_wg.gen_rand, -10, 11, 34108u) * 0.015);
+                size_t id;
+                uint16_t t;
+                if (!(fabs((double)k - vx) + fabs((double)l - vy) < lim))
+                    continue;
+                if (!wu_in_array(w, k, l) || !wu_active(w, k, l))
+                    continue;
+                id = wu_id(w, k, l);
+                t = w->tile_type[id];
+                if (!(tr_tile_sets_can_be_cleared_during_ore_runner((int32_t)t)
+                      || (s_tick->world.remix_world && t == 230)
+                      || (t == 225 && w->wall_type[id] != 108)))
+                    continue;
+                w->tile_type[id] = type;
+                /* Tile.ClearBlockPaintAndCoating Tile.cs 793-798. */
+                w->state[id].bits &= ~TR_STATE_COLOR_MASK;
+                w->visibility[id] &= (uint8_t)~(TR_VIS_TILE_INVISIBLE | TR_VIS_TILE_FULLBRIGHT);
+                mark_radius(s_tick, k, l, 2);
+                rc = tr_worldgen_square_tile_frame(&s_wg, k, l, 1);
+                if (rc < 0)
+                    return rc;
+            }
+        }
+        vx += dx;
+        vy += dy;
+        dx += (double)tr_rng_next_range(&s_wg.gen_rand, -10, 11, 34119u) * 0.05;
+        if (dx > 1.0) dx = 1.0;
+        if (dx < -1.0) dx = -1.0;
+    }
+    return TR_WG_OK;
+}
+
+/* WorldGen.SmashAltar WorldGen.cs 34128-34268. Main.NewText and the
+ * achievement are presentation. */
+int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_tick_sim_t *t = s_tick;
+    int32_t num, num2, num4, k, num10, l, plr;
+    double num3;
+    int32_t *tier;
+    int rc;
+
+    if (!t || !sim || sim->gen)
+        return TR_WG_OK;
+    if (t->world.net_mode == 1 || !t->world.hard_mode || sim->no_tile_actions)
+        return TR_WG_OK;
+    if (t->world.drunk_world || t->world.tenth_anniversary_world)
+        return TR_WG_ERR_UNIMPLEMENTED; /* drunk ore swaps 34141, 34254 */
+    num = t->world.world_gen_altar_count % 3;
+    num2 = t->world.world_gen_altar_count / 3 + 1;
+    num3 = (double)t->world.max_tiles_x / 4200.0;
+    num4 = 1 - num;
+    num3 = num3 * 310.0 - (double)(85 * num);
+    num3 *= 0.85;
+    num3 /= (double)num2;
+    if (num == 0) {
+        tier = &t->world.world_gen_saved_ore_tiers_cobalt;
+        if (*tier == -1) {
+            *tier = 107;
+            if (tr_rng_next_max(&s_wg.gen_rand, 2, 34160u) == 0)
+                *tier = 221;
+        }
+        if (*tier == 221)
+            num3 *= 0.8999999761581421;
+        num3 *= 1.0499999523162842;
+    } else if (num == 1) {
+        tier = &t->world.world_gen_saved_ore_tiers_mythril;
+        if (*tier == -1) {
+            *tier = 108;
+            if (tr_rng_next_max(&s_wg.gen_rand, 2, 34191u) == 0)
+                *tier = 222;
+        }
+        if (*tier == 222)
+            num3 *= 0.8999999761581421;
+    } else {
+        tier = &t->world.world_gen_saved_ore_tiers_adamantite;
+        if (*tier == -1) {
+            *tier = 111;
+            if (tr_rng_next_max(&s_wg.gen_rand, 2, 34220u) == 0)
+                *tier = 223;
+        }
+        if (*tier == 223)
+            num3 *= 0.8999999761581421;
+    }
+    num = *tier;
+    /* NetMessage.SendData(7) on flag is netMode 0 no-op. */
+    for (k = 0; (double)k < num3; k++) {
+        int32_t i2 = tr_rng_next_range(&s_wg.gen_rand, 100, t->world.max_tiles_x - 100, 34237u);
+        double num8 = t->world.world_surface;
+        int32_t j2, sa, sb;
+        if (num == 108 || num == 222)
+            num8 = t->world.rock_layer;
+        if (num == 111 || num == 223)
+            num8 = (t->world.rock_layer + t->world.rock_layer + (double)t->world.max_tiles_y) / 3.0;
+        j2 = tr_rng_next_range(&s_wg.gen_rand, (int32_t)num8, t->world.max_tiles_y - 150, 34243u);
+        if (t->world.remix_world)
+            return TR_WG_ERR_UNIMPLEMENTED; /* remix ore depth 34244 */
+        sa = tr_rng_next_range(&s_wg.gen_rand, 5, 9 + num4, 34258u);
+        sb = tr_rng_next_range(&s_wg.gen_rand, 5, 9 + num4, 34258u);
+        rc = smash_ore_runner(i2, j2, (double)sa, sb, (uint16_t)num);
+        if (rc < 0)
+            return rc;
+    }
+    /* Wraiths. WorldGen.cs 34261-34266. */
+    num10 = tr_rng_next_max(&s_wg.main_rand, 2, 34262u) + 1;
+    plr = pot_closest_player(t, i, j);
+    for (l = 0; l < num10; l++) {
+        t->gen_rand = s_wg.gen_rand;
+        t->main_rand = s_wg.main_rand;
+        rc = tr_npc_spawn_on_player(t, plr, 82);
+        s_wg.gen_rand = t->gen_rand;
+        s_wg.main_rand = t->main_rand;
+        if (rc == TR_TICK_ERR_UNIMPLEMENTED)
+            return TR_WG_ERR_UNIMPLEMENTED;
+        if (rc != TR_TICK_OK)
+            return TR_WG_ERR_INVAL;
+    }
+    t->world.world_gen_altar_count++;
+    return TR_WG_OK;
+}
+
 int tr_worldgen_plantera_bulb_spawn(tr_worldgen_sim_t *sim, int32_t i,
                                     int32_t j)
 {

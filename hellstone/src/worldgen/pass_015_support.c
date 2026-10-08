@@ -2610,6 +2610,15 @@ int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/* WorldGen.SmashAltar returns at once while WorldGen.gen (WorldGen.cs
+ * 34130); the tick build supplies the strong definition in tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_smash_altar(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    (void)i; (void)j;
+    return sim && sim->gen ? TR_WG_OK : TR_WG_ERR_UNIMPLEMENTED;
+}
+
 /* Strong definition is tick_worldgen.c. Same-TU calls from tile_core
  * must not bind a local weak body. */
 __attribute__((weak))

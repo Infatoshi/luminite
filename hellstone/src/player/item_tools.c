@@ -638,9 +638,13 @@ static int try_pound(tr_tick_sim_t *sim, tr_tick_player_t *p,
     int can_slope;
     int vanilla;
 
-    /* Player.ItemCheck_UseMiningTools_TryPoundingTile Player.cs 38417. */
-    if (!tile_active(sim, x, y))
+    /* Player.ItemCheck_UseMiningTools_TryPoundingTile Player.cs 38417.
+     * An inactive tile cannot be sloped: the else arm clears poundRelease
+     * (Player.cs 38685), e.g. after the hammer smashed an altar. */
+    if (!tile_active(sim, x, y)) {
+        p->pound_release = 0;
         return TR_TICK_OK;
+    }
     type = tile_type(sim, x, y);
     can_slope = (it->hammer > 0 && p->pound_release) ? 1 : 0;
     vanilla = 0;
@@ -690,7 +694,7 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
         *can_hit_walls = 0;
         if (it->hammer <= 0)
             return try_pound(sim, p, it, hit_id, can_hit_walls, x, y);
-        if (type != 31)
+        if (type != 31 && type != 26)
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "UNIMPLEMENTED hammer tile %d Player.cs:38164",
                                     (int)type);
@@ -700,6 +704,11 @@ static int actually_use_tool(tr_tick_sim_t *sim, tr_tick_player_t *p,
             return rc;
         if (!can)
             dmg = 0;
+        /* Altar with a weak hammer or before hardmode: Hurt(ByOther(4),
+         * statLife / 2). Player.cs 38178-38181 (world lane). */
+        if (type == 26 && (it->hammer < 80 || !sim->world.hard_mode))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED altar Hurt Player.cs:38180");
         if (ht_add_damage(sim, hit_id, dmg, 1) >= 100) {
             ht_clear(hit_id);
             rc = tr_tick_kill_tile(sim, x, y);
