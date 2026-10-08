@@ -403,7 +403,10 @@ static int colliding(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj,
     } else if (proj->type == 871 || proj->type == 927 || proj->type == 974
                || proj->type == 598 || proj->type == 614 || proj->type == 963
                || proj->type == 758 || proj->type == 636 || proj->type == 607
-               || proj->type == 661 || proj->ai_style == 137 || proj->ai_style == 19
+               || proj->type == 661 || proj->ai_style == 137
+               /* 877-879 (jousting lances) take their own branch below first,
+                * as in the C# (Projectile.cs 12250 before 12389). */
+               || (proj->ai_style == 19 && (proj->type < 877 || proj->type > 879))
                || proj->type == 461 || proj->type == 697 || proj->type == 707
                || (proj_type_ok(proj->type) && tr_proj_sets_is_awhip(proj->type))) {
         /* Special hitboxes not ported for hostile hits (critters lane). */
