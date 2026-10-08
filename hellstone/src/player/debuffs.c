@@ -496,6 +496,12 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Honey Player.cs:8270. */
         p->honey = 1;
         return TR_TICK_OK;
+    case 308:
+    case 311:
+    case 314:
+        /* Whip speed buffs Player.cs:8291-8299: summonerWeaponSpeedBonus. */
+        tr_player_attack_speed_add(sim, p, 7, type == 311 ? 0.35f : (type == 308 ? 0.25f : 0.12f));
+        return TR_TICK_OK;
     case 194:
         /* Wind Pushed Player.cs:9655. */
         p->wind_pushed = 1;
@@ -506,9 +512,9 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->move_speed *= 1.1f;
         p->sunflower = 1;
         return TR_TICK_OK;
-    case 86: case 87: case 89: case 147: case 157: case 350:
-        /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner:
-         * no UpdateBuffs arm (Player.cs:8140-9620); their effects read
+    case 86: case 87: case 89: case 147: case 157: case 350: case 199:
+        /* Water/Peace/Shadow Candle, Cozy Fire, Heart Lamp, Monster Banner,
+         * Creative Shock (199, the DD2 arena build block): no UpdateBuffs arm (Player.cs:8140-9620); their effects read
          * SceneMetrics directly (regen, spawn zones, banner modifiers). */
         return TR_TICK_OK;
     case 38:
