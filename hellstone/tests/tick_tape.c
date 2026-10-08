@@ -898,7 +898,18 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
             }
         }
     }
-    {
+    if (strncmp(parts[2], "npc", 3) == 0) {
+        /* Oracle 0093: "npcN" in both mouse fields aims at Main.npc[N]. */
+        char *end = NULL;
+        long an = strtol(parts[2] + 3, &end, 10);
+        if (!end || *end != 0 || end == parts[2] + 3 || an < 0 || an >= 200
+            || strcmp(parts[2], parts[3]) != 0) {
+            fprintf(err, "tape line %d has a bad npc aim (npcN in both mouse fields, N 0..199)\n",
+                    line_no);
+            return -1;
+        }
+        line->aim_npc1 = (int32_t)an + 1;
+    } else {
         char *end = NULL;
         long mx = strtol(parts[2], &end, 10);
         if (!end || *end != 0) {
@@ -939,6 +950,63 @@ static int parse_action_line(const char *text, tr_tick_action_t *line, FILE *err
             line->selected_item = (int32_t)sel;
     }
     return 0;
+}
+
+/* Oracle 0093 one-shot harness sets, "@T npc[N].life = V": before tape
+ * tick T (0-based, as action lines) Main.npc[N].life = V; the NPC must be
+ * active. LuminiteTickTape.ParseDirective. */
+enum { TAPE_DIRECTIVE_CAP = 256 };
+static int32_t g_dir_tick[TAPE_DIRECTIVE_CAP];
+static int32_t g_dir_slot[TAPE_DIRECTIVE_CAP];
+static int32_t g_dir_life[TAPE_DIRECTIVE_CAP];
+static int g_dir_n;
+
+static int parse_directive(const char *text, int32_t ticks, FILE *err, int line_no)
+{
+    char buf[256];
+    size_t i;
+    size_t o = 0;
+    long tick;
+    long slot;
+    long life;
+    char *end = NULL;
+    char *q;
+
+    tick = strtol(text + 1, &end, 10);
+    if (!end || end == text + 1 || (*end != ' ' && *end != '\t') || tick < 0) {
+        fprintf(err, "tape line %d: directive must start with @TICK\n", line_no);
+        return -1;
+    }
+    for (i = 0; end[i] && o + 1 < sizeof(buf); i++) {
+        if (end[i] != ' ' && end[i] != '\t')
+            buf[o++] = end[i];
+    }
+    buf[o] = 0;
+    if (strncmp(buf, "npc[", 4) != 0)
+        goto bad;
+    slot = strtol(buf + 4, &q, 10);
+    if (q == buf + 4 || strncmp(q, "].life=", 7) != 0 || slot < 0 || slot >= 200)
+        goto bad;
+    life = strtol(q + 7, &end, 10);
+    if (end == q + 7 || *end != 0 || life < 0 || life > INT32_MAX)
+        goto bad;
+    if (tick >= ticks) {
+        fprintf(err, "tape tick %d is outside ticks=%d\n", (int)tick, (int)ticks);
+        return -1;
+    }
+    if (g_dir_n >= TAPE_DIRECTIVE_CAP) {
+        fprintf(err, "tape line %d: more than %d directives\n", line_no, TAPE_DIRECTIVE_CAP);
+        return -1;
+    }
+    g_dir_tick[g_dir_n] = (int32_t)tick;
+    g_dir_slot[g_dir_n] = (int32_t)slot;
+    g_dir_life[g_dir_n] = (int32_t)life;
+    g_dir_n++;
+    return 0;
+bad:
+    fprintf(err, "tape line %d: only \"@T npc[N].life = V\" directives exist (N 0..199, V >= 0)\n",
+            line_no);
+    return -1;
 }
 
 static int load_actions(const char *path, int32_t ticks, tr_tick_action_t *out,
@@ -985,6 +1053,15 @@ static int load_actions(const char *path, int32_t ticks, tr_tick_action_t *out,
                 p[--n] = 0;
             if (n == 0 || p[0] == '#')
                 continue;
+            if (p[0] == '@') {
+                if (parse_directive(p, ticks, err, line_no) != 0) {
+                    free(seen);
+                    free(by_tick);
+                    fclose(f);
+                    return -1;
+                }
+                continue;
+            }
             if (parse_action_line(p, &a, err, line_no) != 0) {
                 free(seen);
                 free(by_tick);
@@ -1635,7 +1712,11 @@ static void describe_action(const tr_tick_action_t *a, char *out, size_t cap)
         if (a->hotbar[i])
             o += (size_t)snprintf(out + o, cap - o, "%shotbar%d", o ? "+" : "", i + 1);
     }
-    snprintf(out + o, cap - o, " mouse %d,%d%s%s item %d", (int)a->mouse_x, (int)a->mouse_y,
+    if (a->aim_npc1)
+        o += (size_t)snprintf(out + o, cap - o, " mouse npc%d", (int)a->aim_npc1 - 1);
+    else
+        o += (size_t)snprintf(out + o, cap - o, " mouse %d,%d", (int)a->mouse_x, (int)a->mouse_y);
+    snprintf(out + o, cap - o, "%s%s item %d",
              a->mouse_left ? " L" : "", a->mouse_right ? " R" : "", (int)a->selected_item);
 }
 
@@ -1648,7 +1729,8 @@ static int same_action(const tr_tick_action_t *a, const tr_tick_action_t *b)
         && a->throw_key == b->throw_key && a->mount == b->mount
         && a->mouse_left == b->mouse_left
         && a->mouse_right == b->mouse_right && a->mouse_x == b->mouse_x
-        && a->mouse_y == b->mouse_y && a->selected_item == b->selected_item
+        && a->mouse_y == b->mouse_y && a->aim_npc1 == b->aim_npc1
+        && a->selected_item == b->selected_item
         && memcmp(a->hotbar, b->hotbar, sizeof(a->hotbar)) == 0;
 }
 
@@ -1829,7 +1911,7 @@ int main(int argc, char **argv)
         int32_t ai;
         int aimed = 0;
         for (ai = 0; ai < run_ticks; ai++) {
-            if (actions[ai].mouse_x != 0 || actions[ai].mouse_y != 0) {
+            if (actions[ai].mouse_x != 0 || actions[ai].mouse_y != 0 || actions[ai].aim_npc1) {
                 aimed = 1;
                 break;
             }
@@ -2072,6 +2154,9 @@ worker:
             ioctl(cyc_fd, PERF_EVENT_IOC_ENABLE, 0);
         }
     }
+    int32_t aim_x = INT32_MIN;
+    int32_t aim_y = 0;
+    tr_tick_action_t cur_action;
     for (t = 0; t < run_ticks; t++) {
         const tape_rec *rec = &meta.recs[t];
         uint64_t draws;
@@ -2109,8 +2194,48 @@ worker:
         }
         if (cfg.client_ded_world && sim->client.on)
             sim->world.ded_serv = 1;
+        {
+            /* Oracle 0093: directives, then the npc aim, before ApplyAction. */
+            int di;
+            for (di = 0; di < g_dir_n; di++) {
+                char dn[64];
+                if (g_dir_tick[di] != t)
+                    continue;
+                if (g_dir_slot[di] >= sim->npc_count || !sim->npcs[g_dir_slot[di]].active) {
+                    fprintf(stderr, "FAIL tick=%d @%d npc[%d] is not active\n", (int)tick_number,
+                            (int)t, (int)g_dir_slot[di]);
+                    goto fail;
+                }
+                sim->npcs[g_dir_slot[di]].life = g_dir_life[di];
+                if (slog) {
+                    snprintf(dn, sizeof(dn), "npc[%d].life = %d", (int)g_dir_slot[di],
+                             (int)g_dir_life[di]);
+                    tr_tick_statelog_text(slog, tick_number, "harness", dn);
+                }
+            }
+        }
+        if (t == 0)
+            aim_x = INT32_MIN;
+        cur_action = actions[t];
+        if (cur_action.aim_npc1) {
+            /* LuminiteTickTape.ApplyAction 0093: the NPC's Center as it stands
+             * before this tick, (int) truncation; an inactive NPC keeps the
+             * last aim, the first one the player's Center. */
+            int32_t an = cur_action.aim_npc1 - 1;
+            if (an < sim->npc_count && sim->npcs[an].active) {
+                const tr_tick_npc_t *tn = &sim->npcs[an];
+                aim_x = (int32_t)(tn->position.x + (float)(tn->width / 2));
+                aim_y = (int32_t)(tn->position.y + (float)(tn->height / 2));
+            } else if (aim_x == INT32_MIN) {
+                const tr_tick_player_t *mp = &sim->players[sim->world.my_player];
+                aim_x = (int32_t)(mp->position.x + (float)(mp->width / 2));
+                aim_y = (int32_t)(mp->position.y + (float)(mp->height / 2));
+            }
+            cur_action.mouse_x = aim_x;
+            cur_action.mouse_y = aim_y;
+        }
         tprof_begin(TPROF_APPLY);
-        rc = tr_tick_apply_action(sim, &actions[t]);
+        rc = tr_tick_apply_action(sim, &cur_action);
         tprof_end(TPROF_APPLY);
         if (rc != TR_TICK_OK) {
             fprintf(stderr, "FAIL tick=%d apply-action %s\n", (int)tick_number,

@@ -3811,3 +3811,21 @@ silently skips candles, glowsticks, Nebula Arcanum and Nightglow
 last float bit from tick 3 (hv-whip-4672, gate-probe build); pet items stop
 at the ItemCheck_Shoot pet arm (Player.cs 40476).
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: tape NPC aim and life directive (oracle 0093, pending install)
+
+For the critters lane's boss kills. Tapes may aim at an NPC (`npcN` in both
+mouse columns) and set an NPC's life once before a tick
+(`@T npc[N].life = V`); verify/tick/TAPE.md has the rules. The oracle side
+is out/oracle-0093/0093-luminite-tick-tape-npc-aim-life-directive.patch
+(LuminiteTickTape.cs, applies cleanly to the live tree; a build is in
+out/oracle-0093). tests/tick_tape.c reads both. The statelog-dev run.sh
+now takes ORACLE_BIN. fk-eol-kill (Chain Gun aimed at npc0, npc.life 500)
+kills the Empress at tick 1081; fk-golem-kill (`@2 npc[3].life = 100`,
+Chain Gun at the head then the body) kills the head at tick 57 and the body
+at tick 239. Both were recorded with the 0093 test build and must be
+re-recorded once 0093 is installed (out/cs/statelog-dev/tmp/bosskill.sh
+with ORACLE_BIN set to the live bin). The port stops at tick 12 (EoL
+spawn-in dust) and tick 10 (projectile hit on Golem fist 247).
+<!-- /ai -->
