@@ -461,6 +461,8 @@ static int combat_listed_npc(int32_t type)
         || type == 153 || type == 177 || type == 43 || type == 439
         /* Solar pillar enemies (critters lane). */
         || (type >= 412 && type <= 419) || (type >= 516 && type <= 519)
+        /* Unicorn 86 (fk-ml-kill gate-probe PASS, critters lane). */
+        || type == 86
         /* Pillars and their vortex/nebula/stardust enemies (critters lane). */
         || type == 422 || type == 493 || type == 507 || (type >= 396 && type <= 411)
         || (type >= 420 && type <= 429)
