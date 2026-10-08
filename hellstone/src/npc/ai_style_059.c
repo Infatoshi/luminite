@@ -8,6 +8,8 @@
 #include "terraria/npc/npc_ai.h"
 
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 
 #include <math.h>
@@ -125,8 +127,32 @@ int tr_npc_ai_style_059(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (sim->world.net_mode != 1 && parent->ai[3] == 2.0f) {
         npc->local_ai[1] += 1.0f;
         if (npc->local_ai[1] > 90.0f) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Projectile.NewProjectile 329 NPC.cs 23882");
+            /* Flaming scythe. NPC.cs 23873-23882. */
+            const tr_tick_player_t *tp = (npc->target >= 0 && npc->target < TR_TICK_SIM_PLAYER_CAP)
+                ? &sim->players[npc->target] : NULL;
+            float v0x = npc->position.x + (float)npc->width * 0.5f;
+            float v0y = npc->position.y + (float)npc->height * 0.5f + 30.0f;
+            float a, b, d;
+            int32_t ps = 1000;
+            int prc;
+
+            if (!tp)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "AI_059 target NPC.cs 23876");
+            npc->local_ai[1] = 0.0f;
+            a = tp->position.x + (float)tp->width * 0.5f - v0x;
+            b = tp->position.y - v0y;
+            d = (float)sqrt((double)(a * a + b * b));
+            d = 0.01f / d;
+            a *= d;
+            b *= d;
+            prc = tr_projectile_new(sim, npc->position.x + (float)(npc->width / 2),
+                                    npc->position.y + (float)(npc->height / 2), a, b, 329, 60,
+                                    0.0f, sim->world.my_player, npc->rotation,
+                                    (float)npc->sprite_direction, 0.0f, &ps);
+            if (prc == TR_TICK_OK)
+                prc = tr_npc_projectile_from_npc(sim, npc, ps);
+            if (prc != TR_TICK_OK)
+                return prc;
         }
     }
 

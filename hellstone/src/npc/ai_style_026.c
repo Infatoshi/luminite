@@ -267,6 +267,52 @@ int tr_npc_find_frame_style26(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     case 86:
         rc = find_frame_unicorn(npc, num);
         break;
+    case 329:
+        /* Hellhound. NPC.cs 56458-56480. */
+        if (npc->velocity.y > 0.0f) {
+            npc->frame.y = num * 3;
+            npc->frame_counter = 0.0;
+        } else if (npc->velocity.y < 0.0f) {
+            npc->frame.y = num * 2;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->sprite_direction = npc->direction;
+            npc->frame_counter += (double)(fabsf(npc->velocity.x) * 0.4f);
+            if (npc->frame_counter > 4.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y < num * 2)
+                    npc->frame.y = num * 2;
+                if (npc->frame.y > num * 9)
+                    npc->frame.y = num * 2;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
+    case 315:
+        /* Headless Horseman. NPC.cs 56525-56545. */
+        if (npc->velocity.y == 0.0f || npc->wet) {
+            if (npc->velocity.x < -1.0f)
+                npc->sprite_direction = -1;
+            else if (npc->velocity.x > 1.0f)
+                npc->sprite_direction = 1;
+            else
+                npc->sprite_direction = npc->direction;
+        }
+        if (npc->velocity.y != 0.0f) {
+            npc->frame.y = 0;
+            npc->frame_counter = 0.0;
+        } else {
+            npc->frame_counter += (double)fabsf(npc->velocity.x);
+            if (npc->frame_counter >= 8.0) {
+                npc->frame_counter = 0.0;
+                npc->frame.y += num;
+                if (npc->frame.y / num > 10)
+                    npc->frame.y = num;
+            }
+        }
+        rc = TR_TICK_OK;
+        break;
     case 546:
         /* Tumbleweed has no VanillaFindFrame case; frame is untouched. */
         rc = TR_TICK_OK;
