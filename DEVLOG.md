@@ -3742,3 +3742,25 @@ scope 260,798 lines, of which table 25.2%, exercised 50.2%, unexercised
 ported units that also have an UNIMPLEMENTED site. "Exercised" is
 function-level, and citation line numbers drift by up to about 20 lines.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: coverage work list, harness2 items
+
+Collision.CanHitLine and TupleHitLine were already ported in
+src/collision/collision_query.c (CanHitLine runs in 651 cached runs) but
+cited no C# lines, so the map called them not ported; that file now cites
+them. TupleHitLine is only reached through LaserScan, which no fixture ran.
+Stardust Soldier (NPC 411) now fires StardustSoldierLaser 537 (AI_003
+ranged arm with flag16 and the 120..240 aim window, FindFrame 411, and the
+DespawnEncouragement 411 test, which had `||` where the C# has `&&`). The
+new fixture rf-stardust411-idle (abort mode, idle player) passes 600 ticks
+and runs LaserScan and TupleHitLine. Item.netDefaults is reached in tick
+code only through the legacy weapon rack (tile 334): ported
+CheckWeaponsRack and the KillTile 334 branch, which drops the held item as a
+new Item() with netDefaults and Prefix. The fixture pf3-wrack-160 mines the
+dirt beside a rack with no wall that holds an Iron Broadsword with prefix
+81, and passes. NPC.ScaleStats_ApplyMultiplayerStats is not dead code: in
+single player it runs in expert and master mode with numPlayers 1. It sits
+behind the expert ScaleStats path, which fails closed at NPC.cs 11706, so
+it was left unported.
+<!-- /ai -->

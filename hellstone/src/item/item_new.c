@@ -293,6 +293,29 @@ int tr_item_set_defaults(tr_tick_item_t *it, int32_t type)
     return tr_item_apply_defaults(it, (uint32_t)type);
 }
 
+/* Item.netDefaults Item.cs 1686-1839: SetDefaults for netID -1 .. -48. */
+static const int16_t k_net_id_types[48] = {
+    3521, 3520, 3519, 3518, 3517, 3516, 3515, 3514, 3513, 3512, 3511, 3510,
+    3509, 3508, 3507, 3506, 3505, 3504, 3764, 3765, 3766, 3767, 3768, 3769,
+    3503, 3502, 3501, 3500, 3499, 3498, 3497, 3496, 3495, 3494, 3493, 3492,
+    3491, 3490, 3489, 3488, 3487, 3486, 3485, 3484, 3483, 3482, 3481, 3480
+};
+
+int tr_item_net_defaults(tr_tick_item_t *it, int32_t type)
+{
+    if (!it)
+        return TR_TICK_ERR_ARG;
+    if (type < 0) {
+        /* The switch has no default arm: an unknown netID keeps new Item(). */
+        if (type < -48) {
+            tr_item_construct_new(it);
+            return TR_TICK_OK;
+        }
+        type = k_net_id_types[-type - 1];
+    }
+    return tr_item_set_defaults(it, type);
+}
+
 int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
                      int32_t width, int32_t height, int32_t type,
                      int32_t stack, int32_t pfix, int32_t *out_slot)

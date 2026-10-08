@@ -2610,6 +2610,16 @@ int tr_worldgen_tile_break_item(tr_worldgen_sim_t *sim, int32_t x, int32_t y,
     return TR_WG_OK;
 }
 
+/* TEWeaponsRack at (x, y) for CheckWeaponsRack: 0 when none. Worldgen has
+ * no tile entities; the tick build supplies the strong definition in
+ * tick_worldgen.c. */
+__attribute__((weak))
+int tr_worldgen_weapons_rack_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    (void)sim; (void)x; (void)y;
+    return TR_WG_OK;
+}
+
 /* Strong definition is tick_worldgen.c. Same-TU calls from tile_core
  * must not bind a local weak body. */
 __attribute__((weak))
