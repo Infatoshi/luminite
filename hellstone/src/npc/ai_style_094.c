@@ -673,6 +673,119 @@ static int spawn_solar(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     return TR_TICK_OK;
 }
 
+static int pillar_collapse(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Pillar death. NPC.cs 30241-30329 (critters lane). Sounds are
+     * presentation; SelectRandom(1, 18) still draws. */
+    const double fan = 4.188790321350098;
+    float len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                     + npc->velocity.y * npc->velocity.y));
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int32_t t, k, m;
+    int rc;
+
+    npc->velocity.x = 0.0f * len;
+    npc->velocity.y = 1.0f * len;
+    if (npc->velocity.y < 0.25f)
+        npc->velocity.y += 0.02f;
+    if (npc->velocity.y > 0.25f)
+        npc->velocity.y -= 0.02f;
+    npc->dont_take_damage = 1;
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] > 120.0f) {
+        float op = 1.0f - (npc->ai[1] - 120.0f) / 60.0f, a = (1.0f - op) * 255.0f;
+        npc->alpha = (int32_t)(a > 255.0f ? 255.0f : (a < 0.0f ? 0.0f : a));
+    }
+    t = npc->type == 517 ? 127 : (npc->type == 422 ? 229 : (npc->type == 507 ? 242
+        : (npc->type == 493 ? 135 : 6)));
+    if (tr_rng_next_max(&sim->main_rand, 5, 30267u) == 0 && npc->ai[1] < 120.0f) {
+        for (k = 0; k < 3; k++) {
+            int32_t ds = 6000;
+            float rx, ry, sc, vx, vy;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + (float)(npc->height / 2),
+                                 npc->width, npc->height / 2, t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                 &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rot_by_random(sim, 0.0f, 1.0f, fan, 30270u, &rx, &ry);
+            sc = 0.8f + next_float(sim, 30270u) * 0.2f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      cx + rx * ((float)npc->width * 1.5f) * 0.8f * sc,
+                                      cy + ry * ((float)npc->height * 1.1f) * 0.8f * sc);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f,
+                                          tr_zero_minus_abs_f(vy - (float)k + npc->velocity.y - 4.0f)
+                                              * 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.0f + next_float(sim, 30275u) + (float)k * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->ai[1] < 150.0f) {
+        for (k = 0; k < 3; k++) {
+            if (tr_rng_next_max(&sim->main_rand, 4, 30281u) == 0) {
+                rc = pillar_plume(sim, npc, t, 0, k, 1.0f + npc->ai[1] / 180.0f * 0.5f, 30287u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (tr_rng_next_max(&sim->main_rand, 5, 30292u) == 0 && npc->ai[1] < 150.0f) {
+        for (k = 0; k < 3; k++) {
+            float rx, ry, f, num1469, px, py;
+            rot_by_random(sim, 0.0f, 1.0f, fan, 30294u, &rx, &ry);
+            f = next_float(sim, 30294u);
+            px = cx + rx * (float)npc->width * 0.7f * f;
+            py = cy + ry * (float)npc->height * 0.7f * f;
+            num1469 = 1.0f + next_float(sim, 30295u) * 2.0f + npc->ai[1] / 180.0f * 4.0f;
+            for (m = 0; m < 6; m++) {
+                int32_t ds = 6000;
+                float vx, vy;
+                rc = tr_npc_dust_new(sim, px, py, 4, 4, t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * num1469,
+                                              tr_zero_minus_abs_f(vy) * num1469);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                             1.5f + next_float(sim, 30306u) + (float)m * 0.13f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            (void)tr_rng_next_max(&sim->main_rand, 2, 30309u);
+        }
+    }
+    if (tr_rng_next_max(&sim->main_rand, 3, 30313u) != 0 && npc->ai[1] < 150.0f) {
+        rc = pillar_shimmer(sim, npc, fan, 30315u);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->ai[1] >= 180.0f) {
+        npc->life = 0;
+        rc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 1337.0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_npc_check_dead(sim, npc);
+    }
+    return TR_TICK_OK;
+}
+
 int tr_npc_ai_style_094(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     int32_t type;
@@ -692,8 +805,7 @@ int tr_npc_ai_style_094(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* Death / shield-break visual. NPC.cs 30241-30330. */
     if (npc->ai[2] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented pillar ai[2]==1 death NPC.cs 30241");
+        return pillar_collapse(sim, npc);
 
     /* NPC.cs 30332-30357. PlaySound is presentation and has no RNG. */
     if (npc->ai[3] > 0.0f) {
