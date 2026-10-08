@@ -2893,6 +2893,42 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             return TR_TICK_OK;
         }
     }
+    if (npc->type == 370) {
+        /* Duke Fishron. NPC.cs 68364-68382 (critters lane). */
+        int k, rc;
+        if (npc->life > 0) {
+            for (k = 0; (double)k < dmg / (double)npc->life_max * 100.0; k++) {
+                int32_t ds = TR_DUST_DUMMY;
+                rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                              (float)hit_direction, -1.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            return TR_TICK_OK;
+        }
+        for (k = 0; k < 150; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 5,
+                          (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        {
+            float cx = npc->position.x + (float)(npc->width / 2);
+            float cy = npc->position.y + (float)(npc->height / 2);
+            float dx = 20.0f * (float)npc->direction;
+            static const int32_t g[6] = { 576, 574, 575, 573, 574, 575 };
+            const float gx[6] = { cx - dx, cx, cx, cx + dx, cx, cx };
+            const float gy[6] = { cy, cy - 30.0f, cy, cy, cy - 30.0f, cy };
+            for (k = 0; k < 6; k++) {
+                rc = gore_new(sim, gx[k], gy[k], npc->velocity.x, npc->velocity.y, g[k],
+                              npc->scale);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
     if (npc->type == 657) {
         /* Queen Slime. NPC.cs 66346-66381 (critters lane). */
         int k, rc;
