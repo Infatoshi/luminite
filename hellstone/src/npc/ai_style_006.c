@@ -9,6 +9,7 @@
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/world.h"
 
@@ -301,6 +302,64 @@ static int worm_retype(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_type,
     npc->net_update = 1;
     npc->who_am_i = who;
     npc->alpha = 0;
+    return TR_TICK_OK;
+}
+
+/* WorldGen.SolidTile2. WorldGen.cs 52131-52144 (critters lane). */
+static int solid_tile2(const tr_tick_sim_t *sim, int32_t i, int32_t j)
+{
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    int32_t t, slope;
+    int half;
+    if (i < 0 || j < 0 || i >= w->width || j >= w->height)
+        return 0;
+    b = w->state[tr_tile_id(w, i, j)].bits;
+    t = (int32_t)w->tile_type[tr_tile_id(w, i, j)];
+    half = (b >> 24) & 1u;
+    slope = (int32_t)((b >> 25) & 7u);
+    return (b & TR_STATE_ACTIVE) && sim->world.tile_solid[t]
+        && ((tr_tile_sets_platforms(t) && (half || slope == 1 || slope == 2)) || slope == 0)
+        && !half && !(b & TR_STATE_ACTUATED);
+}
+
+static int worm_412_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Crawltipede head flames. NPC.cs 38924-38943 (critters lane). */
+    float cx, cy, r = npc->rotation - 3.1415927f / 2.0f, v3x, v3y, v4x, v4y;
+    int k, rc;
+    npc->position.x += npc->net_offset.x;
+    npc->position.y += npc->net_offset.y;
+    cx = npc->position.x + (float)(npc->width / 2);
+    cy = npc->position.y + (float)(npc->height / 2);
+    v3x = cx + (float)cos((double)r) * 8.0f;
+    v3y = cy + (float)sin((double)r) * 8.0f;
+    v4x = (float)cos((double)npc->rotation) * 16.0f;
+    v4y = (float)sin((double)npc->rotation) * 16.0f;
+    for (k = 0; k < 2; k++) {
+        float sgn = k == 0 ? 1.0f : -1.0f;
+        float sc = 1.0f + (float)tr_rng_next_double(&sim->main_rand, 38929u) * 3.0f;
+        int32_t ds = 6000;
+        float px, py;
+        rc = tr_npc_dust_new(sim, v3x + sgn * v4x, v3y + sgn * v4y, 0, 0, 6, npc->velocity.x,
+                             npc->velocity.y, 100, 0, 0, 0, 0, sc, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_get_vec2(sim, ds, "position", &px, &py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px - 4.0f, py - 4.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, 0.0f);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    npc->position.x -= npc->net_offset.x;
+    npc->position.y -= npc->net_offset.y;
     return TR_TICK_OK;
 }
 
@@ -700,10 +759,26 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         else if (npc->velocity.x > 0.0f)
             npc->sprite_direction = -1;
     }
-    if (type == 414)
-        return fail_line(sim, 38906);
-    if (type == 412)
-        return fail_line(sim, 38924);
+    if (type == 414) {
+        /* Crawltipede tail. NPC.cs 38906-38922 (critters lane). */
+        if (npc->just_hit)
+            npc->local_ai[3] = 3.0f;
+        if (npc->local_ai[2] > 0.0f) {
+            npc->local_ai[2] -= 16.0f;
+            if (npc->local_ai[2] == 0.0f)
+                npc->local_ai[2] = -128.0f;
+        } else if (npc->local_ai[2] < 0.0f) {
+            npc->local_ai[2] += 16.0f;
+        } else if (npc->local_ai[3] > 0.0f) {
+            npc->local_ai[2] = 128.0f;
+            npc->local_ai[3] -= 1.0f;
+        }
+    }
+    if (type == 412) {
+        rc = worm_412_dust(sim, npc);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
 
     num52 = 8.0f;
     num53 = 0.07f;
@@ -765,8 +840,63 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     vector5.y = npc->position.y + (float)npc->height * 0.5f;
     num55 = pl->position.x + (float)(pl->width / 2);
     num56 = pl->position.y + (float)(pl->height / 2);
-    if (type == 412)
-        return fail_line(sim, 39045);
+    if (type == 412) {
+        /* Crawltipede targeting. NPC.cs 39045-39121 (critters lane). */
+        int32_t num57 = -1, num58, num59, x, y, k;
+        float pcx = pl->position.x + (float)(pl->width / 2), pcy = pl->position.y + (float)(pl->height / 2);
+        float cx = npc->position.x + (float)(npc->width / 2), cy = npc->position.y + (float)(npc->height / 2);
+        float num63, num64, num65;
+        num52 = 10.0f;
+        num53 = 0.3f;
+        num58 = (int32_t)(pcx / 16.0f);
+        num59 = (int32_t)(pcy / 16.0f);
+        for (x = num58 - 2; x <= num58 + 2; x++) {
+            for (y = num59; y <= num59 + 15; y++) {
+                if (solid_tile2(sim, x, y)) {
+                    num57 = y;
+                    break;
+                }
+            }
+            if (num57 > 0)
+                break;
+        }
+        if (num57 > 0) {
+            float num62;
+            num57 *= 16;
+            num62 = (float)(num57 - 800);
+            if (pl->position.y > num62) {
+                num56 = num62;
+                if (fabsf(cx - pcx) < 500.0f)
+                    num55 = !(npc->velocity.x > 0.0f) ? pcx - 600.0f : pcx + 600.0f;
+            }
+        } else {
+            num52 = 14.0f;
+            num53 = 0.5f;
+        }
+        num63 = num52 * 1.3f;
+        num64 = num52 * 0.7f;
+        num65 = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                     + npc->velocity.y * npc->velocity.y));
+        if (num65 > 0.0f && (num65 > num63 || num65 < num64)) {
+            float inv = 1.0f / num65, m = num65 > num63 ? num63 : num64;
+            npc->velocity.x = npc->velocity.x * inv * m;
+            npc->velocity.y = npc->velocity.y * inv * m;
+        }
+        for (k = 0; k < 200 && k < sim->npc_count; k++) {
+            tr_tick_npc_t *o = &sim->npcs[k];
+            float vx, vy, len, lim = num57 > 0 ? 400.0f : 60.0f, push = num57 > 0 ? 1000.0f : 200.0f;
+            if (!o->active || o->type != type || k == npc->who_am_i)
+                continue;
+            vx = o->position.x + (float)(o->width / 2) - cx;
+            vy = o->position.y + (float)(o->height / 2) - cy;
+            len = (float)sqrt((double)(vx * vx + vy * vy));
+            if (len < lim) {
+                float inv = 1.0f / len;
+                num55 -= vx * inv * push;
+                num56 -= vy * inv * push;
+            }
+        }
+    }
 
     num55 = (float)(tr_f32_to_i32(num55 / 16.0f) * 16);
     num56 = (float)(tr_f32_to_i32(num56 / 16.0f) * 16);
