@@ -556,6 +556,203 @@ static int wr_dart_trap(tr_tick_sim_t *sim, int32_t i, int32_t j)
                              sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
 }
 
+
+/* SkipWire for a toggled piece; overflow fails closed. */
+static int wr_skip(tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    if (wr_skip_wire(x, y) != 0)
+        return WR_UNIMP(sim, 89, "SkipWire overflow at %d,%d", x, y);
+    return TR_TICK_OK;
+}
+
+/* Main.tile[x, y].frameX/Y += d over a w x h block at (x0, y0), each
+ * piece SkipWire'd first when skip is set (the toggles below). */
+static int wr_shift_block(tr_tick_sim_t *sim, int32_t x0, int32_t y0, int32_t bw,
+                          int32_t bh, int axis_y, int32_t d, int skip)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t x;
+    int32_t y;
+    for (x = x0; x < x0 + bw; x++) {
+        for (y = y0; y < y0 + bh; y++) {
+            if (!wu_in_array(w, x, y))
+                return WR_UNIMP(sim, 2296, "toggle piece %d,%d off the map", x, y);
+            if (skip && wr_skip(sim, x, y) != TR_TICK_OK)
+                return TR_TICK_ERR_UNIMPLEMENTED;
+            if (axis_y)
+                wu_set_frame_y(w, x, y, (int16_t)(wu_frame_y(w, x, y) + d));
+            else
+                wu_set_frame_x(w, x, y, (int16_t)(wu_frame_x(w, x, y) + d));
+        }
+    }
+    return TR_TICK_OK;
+}
+
+/* The light and furniture toggles of HitWireSingle, with
+ * forcedStateWhereTrueIsOn = null and doSkipWires = true (Wiring.cs
+ * 2296-2552). Returns 1 when TYPE is not one of them. */
+static int wr_toggle(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t fx = wu_frame_x(w, i, j);
+    int32_t fy = wu_frame_y(w, i, j);
+    int32_t x0;
+    int32_t y0;
+    int32_t d;
+
+    switch (type) {
+    case 405:
+    case 215:
+        /* ToggleFirePlace Wiring.cs:2517 (frameX by 54) and ToggleCampFire
+         * Wiring.cs:2493 (frameY by 36), both 3x2. */
+        x0 = i - fx % 54 / 18;
+        y0 = j - fy % 36 / 18;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 2469, "fire toggle origin off the map");
+        if (type == 405) {
+            d = wu_frame_x(w, x0, y0) >= 54 ? -54 : 54;
+            return wr_shift_block(sim, x0, y0, 3, 2, 0, d, 1);
+        }
+        d = wu_frame_y(w, x0, y0) >= 36 ? -36 : 36;
+        return wr_shift_block(sim, x0, y0, 3, 2, 1, d, 1);
+    case 406:
+    case 452:
+        /* Chimney (frameY 54/-108) and Silly Balloon Machine (frameX
+         * +-54), 3x3. Wiring.cs:925, 945. */
+        x0 = i - fx % 54 / 18;
+        y0 = j - fy % 54 / 18;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 925, "3x3 toggle origin off the map");
+        if (type == 406) {
+            d = wu_frame_y(w, x0, y0) >= 108 ? -108 : 54;
+            return wr_shift_block(sim, x0, y0, 3, 3, 1, d, 1);
+        }
+        d = wu_frame_x(w, x0, y0) >= 54 ? -54 : 54;
+        return wr_shift_block(sim, x0, y0, 3, 3, 0, d, 1);
+    case 411:
+        /* Detonator 2x2, frameX +-36. Wiring.cs:965. */
+        x0 = i - fx % 36 / 18;
+        y0 = j - fy % 36 / 18;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 965, "detonator origin off the map");
+        d = wu_frame_x(w, x0, y0) >= 36 ? -36 : 36;
+        return wr_shift_block(sim, x0, y0, 2, 2, 0, d, 1);
+    case 244:
+    case 565: {
+        /* Bubble Machine 3x2 (frameX +-54) and Fog Machine 2x2 (frameX
+         * +-36). Wiring.cs:1375, 1400. */
+        int32_t n = type == 244 ? 3 : 2;
+        int32_t a = fx / 18;
+        int32_t b = fy / 18;
+        while (a >= n)
+            a -= n;
+        while (b >= (type == 244 ? 3 : 2))
+            b -= (type == 244 ? 3 : 2);
+        x0 = i - a;
+        y0 = j - b;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 1375, "machine toggle origin off the map");
+        d = wu_frame_x(w, x0, y0) >= 18 * n ? -18 * n : 18 * n;
+        return wr_shift_block(sim, x0, y0, n, 2, 0, d, 1);
+    }
+    case 149:
+        /* ToggleHolidayLight Wiring.cs:2296. */
+        wu_set_frame_x(w, i, j, (int16_t)(fx < 54 ? fx + 54 : fx - 54));
+        return TR_TICK_OK;
+    case 33:
+    case 49:
+    case 174:
+    case 372:
+    case 646:
+        /* ToggleCandle Wiring.cs:2399. */
+        wu_set_frame_x(w, i, j, (int16_t)(fx + (fx > 0 ? -18 : 18)));
+        return TR_TICK_OK;
+    case 42:
+    case 93: {
+        /* ToggleHangingLantern (1x2) Wiring.cs:2309, ToggleLamp (1x3)
+         * Wiring.cs:2412: frameX +-18 by this piece's frameX. */
+        int32_t h = type == 42 ? 2 : 3;
+        int32_t b = fy / 18;
+        while (b >= h)
+            b -= h;
+        return wr_shift_block(sim, i, j - b, 1, h, 0, fx > 0 ? -18 : 18, 1);
+    }
+    case 92:
+        /* ToggleLampPost Wiring.cs:2366: 1x6 from j - frameY / 18. */
+        return wr_shift_block(sim, i, j - fy / 18, 1, 6, 0, fx > 0 ? -18 : 18, 1);
+    case 95:
+    case 100:
+    case 126:
+    case 173:
+    case 564: {
+        /* Toggle2x2Light Wiring.cs:2333. */
+        int32_t b = fy / 18;
+        int32_t a = fx / 18;
+        while (b >= 2)
+            b -= 2;
+        if (a > 1)
+            a -= 2;
+        x0 = i - a;
+        y0 = j - b;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 2333, "2x2 light origin off the map");
+        return wr_shift_block(sim, x0, y0, 2, 2, 0, wu_frame_x(w, x0, y0) > 0 ? -36 : 36, 1);
+    }
+    case 34: {
+        /* ToggleChandelier Wiring.cs:2438. */
+        int32_t b = fy / 18;
+        int32_t a = fx % 108 / 18;
+        while (b >= 3)
+            b -= 3;
+        if (a > 2)
+            a -= 3;
+        x0 = i - a;
+        y0 = j - b;
+        if (!wu_in_array(w, x0, y0))
+            return WR_UNIMP(sim, 2438, "chandelier origin off the map");
+        return wr_shift_block(sim, x0, y0, 3, 3, 0,
+                              wu_frame_x(w, x0, y0) % 108 > 0 ? -54 : 54, 1);
+    }
+    case 429: {
+        /* Wire bulb Wiring.cs:1337: the lit bit of the current wire color. */
+        int32_t k = fx / 18;
+        int on = 0;
+        int32_t step = 0;
+        switch (sim->world.wiring_current_wire_color) {
+        case 1:
+            step = 18;
+            on = !(k % 2 >= 1);
+            break;
+        case 2:
+            step = 72;
+            on = !(k % 8 >= 4);
+            break;
+        case 3:
+            step = 36;
+            on = !(k % 4 >= 2);
+            break;
+        case 4:
+            step = 144;
+            on = !(k % 16 >= 8);
+            break;
+        default:
+            break;
+        }
+        wu_set_frame_x(w, i, j, (int16_t)(on ? fx + step : fx - step));
+        return TR_TICK_OK;
+    }
+    case 425: {
+        /* Announcement Box Wiring.cs:1021: SkipWire the 2x2; the sign text
+         * goes to chat only (no sim state). */
+        x0 = i - fx % 36 / 18;
+        y0 = j - fy % 36 / 18;
+        return wr_shift_block(sim, x0, y0, 2, 2, 0, 0, 1);
+    }
+    default:
+        return 1;
+    }
+}
+
 static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
 {
     /* Wiring.HitWireSingle Wiring.cs:859. */
@@ -585,16 +782,29 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return tr_tick_square_tile_frame(sim, i, j);
     case 421:
     case 422:
-        return WR_UNIMP(sim, 880, "HitWireSingle type %u", (unsigned)type);
+        /* Conveyor belts Wiring.cs:880: swap direction unless actuated.
+         * C# breaks out of the switch; no later branch matches 421/422. */
+        if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) == 0) {
+            wu_set_type(w, i, j, type == 421 ? 422 : 421);
+            return tr_tick_square_tile_frame(sim, i, j);
+        }
+        return TR_TICK_OK;
     default:
         break;
     }
-    if (type >= 255 && type <= 268)
-        return WR_UNIMP(sim, 896, "HitWireSingle gemspark %u", (unsigned)type);
-    if (type == 419 || type == 406 || type == 452 || type == 411
-        || type == 356 || type == 663 || type == 425 || type == 405
-        || type == 209 || type == 212 || type == 215)
+    if (type >= 255 && type <= 268) {
+        /* Gemspark on/off Wiring.cs:896. */
+        if ((w->state[wu_id(w, i, j)].bits & TR_STATE_ACTUATOR) == 0) {
+            wu_set_type(w, i, j, (uint16_t)(type >= 262 ? type - 7 : type + 7));
+            return tr_tick_square_tile_frame(sim, i, j);
+        }
+        return TR_TICK_OK;
+    }
+    if (type == 419 || type == 356 || type == 663 || type == 209 || type == 212)
         return WR_UNIMP(sim, 910, "HitWireSingle type %u", (unsigned)type);
+    rc = wr_toggle(sim, i, j, type);
+    if (rc != 1)
+        return rc;
     if (type == 130) {
         /* Wiring.cs:1203. Chest above blocks the convert. */
         if (wu_in_array(w, i, j - 1) && wu_active(w, i, j - 1)) {
@@ -640,37 +850,22 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
         return wr_dart_trap(sim, i, j);
     switch (type) {
     case 15:
-    case 33:
-    case 34:
     case 35:
-    case 42:
-    case 49:
-    case 92:
-    case 93:
-    case 95:
-    case 100:
     case 105:
-    case 126:
     case 137:
     case 139:
     case 141:
     case 142:
     case 143:
-    case 149:
-    case 173:
-    case 174:
     case 207:
     case 210:
     case 216:
     case 235:
-    case 244:
     case 314:
     case 335:
     case 338:
     case 349:
-    case 372:
     case 410:
-    case 429:
     case 443:
     case 455:
     case 480:
@@ -680,11 +875,8 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     case 531:
     case 546:
     case 557:
-    case 564:
-    case 565:
     case 593:
     case 594:
-    case 646:
     case 657:
     case 658:
         return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
