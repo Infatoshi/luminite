@@ -75,6 +75,10 @@ int tr_player_hurt_from_npc(tr_tick_sim_t *sim, tr_tick_player_t *p, tr_tick_npc
                             int dodgeable, double *damage_out);
 /* Next Player.Hurt call is pvp (Projectile.BombsHurtPlayers). */
 void tr_player_hurt_set_pvp(int pvp);
+/* playerIndex of the next PlayerDeathReason.ByProjectile (-1 default). */
+void tr_player_hurt_set_death_player(int32_t player_index);
+int tr_player_chest_xy(tr_tick_sim_t *sim, int32_t index, int32_t *x, int32_t *y);
+int tr_player_big_mimic_check(tr_tick_sim_t *sim, int32_t x, int32_t y, int *summon);
 int tr_player_hurt_from_projectile(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    const tr_tick_projectile_t *proj, int32_t damage,
                                    int32_t hit_direction, int32_t cooldown_counter,
@@ -149,6 +153,9 @@ int32_t tr_player_total_use_time(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                  float use_time, const tr_tick_item_t *it);
 int32_t tr_player_total_animation_time(tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                        float use_animation, const tr_tick_item_t *it);
+int tr_player_worldgen_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y);
+int tr_player_hurt_on_hurt_accessories(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       int32_t cooldown_counter);
 int tr_player_change_dir(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t dir);
 int tr_player_extra_jump_visuals(tr_tick_sim_t *sim, tr_tick_player_t *p);
 /* Player.IsBlacklistedForGrappling. player_update_full.c. */

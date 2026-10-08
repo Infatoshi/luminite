@@ -3581,20 +3581,28 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-    } else if (proj->type == 83 || proj->type == 257) {
+    } else if (proj->type == 83 || proj->type == 84 || proj->type == 257) {
         /* Projectile.cs 55112-55114. Collision.HitTiles; sound skipped. */
         rc = tr_projectile_hit_tiles(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
     } else if (proj->type == 81 || proj->type == 82 || proj->type == 174
                || proj->type == 176) {
-        /* Projectile.cs 53660 (81) and 54745-54749 (82): ten culled dusts;
-         * types 174 and 176 have no Kill visual arm. Sound skipped under
-         * dedServ. */
-        if (proj->type != 174 && proj->type != 176
-            && dust_on_screen(sim, proj->position))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented Kill type 82 dust Projectile.cs 54747");
+        /* Projectile.cs 53660 (81) and 54745-54749 (82): ten dusts (real,
+         * critters lane); types 174 and 176 have no Kill visual arm. Sound
+         * is presentation. */
+        int k;
+        for (k = 0; k < 10 && proj->type != 174 && proj->type != 176; k++) {
+            int32_t ds = 6000;
+            if (proj->type == 81)
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 7, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+            else
+                rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                     proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     } else if (proj->type != 1 && proj->type != 2 && proj->type != 24
                && proj->type != 50
                && !tr_projectile_style3_supported_type(proj->type)
@@ -3653,7 +3661,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && proj->type != 12 && proj->type != 81 && proj->type != 82
                    && proj->type != 174 && proj->type != 176 && proj->type != 508
                    && proj->type != 38
-                   && proj->type != 83
+                   && proj->type != 83 && proj->type != 84
                    && proj->type != 257
                    && proj->type != 14 && proj->type != 3 && proj->type != 48
                    && proj->type != 24 && proj->type != 50 && proj->type != 80
@@ -3803,6 +3811,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style61_supported_type(proj->type)
                    /* Hornet stinger: no owner-only Kill arm (critters lane). */
                    && proj->type != 55 && proj->type != 572 && proj->type != 719 && proj->type != 962
+                   && proj->type != 38
                    && proj->type != 518) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                     "unimplemented Kill owner drop type=%d Projectile.cs 57066",
@@ -4370,6 +4379,13 @@ static int bombs_hurt_players(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         dodgeable = proj_is_damage_dodgable(proj);
         /* pvp unless 108/1002. Projectile.cs 11917-11921. */
         tr_player_hurt_set_pvp(proj->type != 108 && proj->type != 1002);
+        /* playerIndex. Projectile.cs 11915-11924. */
+        if (proj->type >= 0 && proj->type < TR_PROJ_SETS_COUNT
+            && tr_proj_sets_is_agravestone(proj->type))
+            tr_player_hurt_set_death_player((int32_t)proj->ai[0]);
+        else
+            tr_player_hurt_set_death_player(proj->type != 108 && proj->type != 1002
+                                            ? proj->owner : -1);
         rc = tr_player_hurt_from_projectile(sim, pl, proj, num,
                                             proj->direction, -1, dodgeable,
                                             &hurt);

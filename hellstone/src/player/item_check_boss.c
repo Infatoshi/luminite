@@ -72,6 +72,36 @@ int tr_player_item_check_use_boss_spawners(tr_tick_sim_t *sim, tr_tick_player_t 
         }
         return TR_TICK_OK;
     }
+    if (it->type == 70 || it->type == 544 || it->type == 556 || it->type == 557) {
+        /* Worm Food (ZoneCorrupt) and the mechanical summons (night).
+         * Player.cs 36452-36496 (critters lane). Item.Variant is the
+         * default variant outside Everything-seed worlds, so the
+         * DisabledBossSummonVariant test passes. */
+        int ok = it->type == 70 ? ((p->zone1.value & 2u) != 0) : !is_it_day(sim);
+        if (it->type != 70 && sim->world.remix_world && sim->world.get_good_world)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED UseBossSpawners item Variant Player.cs:36472");
+        if (!ok)
+            return TR_TICK_OK;
+        rc = tr_player_item_apply_item_time(it, p);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (sim->world.net_mode != 1) {
+            if (it->type == 70)
+                rc = tr_npc_spawn_on_player(sim, p->who_am_i, 13);
+            else if (it->type == 544) {
+                rc = tr_npc_spawn_on_player(sim, p->who_am_i, 125);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_spawn_on_player(sim, p->who_am_i, 126);
+            } else if (it->type == 556)
+                rc = tr_npc_spawn_on_player(sim, p->who_am_i, 134);
+            else
+                rc = tr_npc_spawn_on_player(sim, p->who_am_i, 127);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
     return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                             "UNIMPLEMENTED UseBossSpawners type %d Player.cs:36452",
                             (int)it->type);

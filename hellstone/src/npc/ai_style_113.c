@@ -3,6 +3,7 @@
  * Type 594 Windy Balloon. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
 #include "terraria/npc/combat.h"

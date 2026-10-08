@@ -242,8 +242,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             num = 5.0f;
         }
     } else if (type == 94) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 94 NPC.cs 37763");
+        /* Corruptor. NPC.cs 37763-37766 (critters lane). */
+        num = 4.2f;
+        num2 = 0.022f;
     } else if (type == 252) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 252 NPC.cs 37771");
@@ -267,8 +268,9 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_005 type 205 NPC.cs 37799");
     } else if (type == 176) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_005 type 176 NPC.cs 37803");
+        /* Moss Hornet. NPC.cs 37803-37806. */
+        num = 4.0f;
+        num2 = 0.017f;
     } else if (type == 23) {
         num = 1.0f;
         num2 = 0.03f;
@@ -583,8 +585,44 @@ int tr_npc_ai_style_005(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
                                     "unimplemented AI_005 getGoodWorld type 6 NPC.cs 38198");
         }
         if (type == 94 && !flag) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_005 type 94 spawn NPC.cs 38211");
+            /* Vile Spit. NPC.cs 38211-38221 (critters lane). */
+            if (npc->just_hit)
+                npc->local_ai[0] = 0.0f;
+            npc->local_ai[0] += 1.0f;
+            if (npc->local_ai[0] == 180.0f) {
+                int32_t vt = npc->target;
+                if (vt >= 0 && vt < 255 && vt < TR_TICK_SIM_PLAYER_CAP
+                    && sim->players[vt].active && !sim->players[vt].dead) {
+                    tr_collision_query_t cq;
+                    const tr_tick_player_t *tp = &sim->players[vt];
+                    tr_collision_query_init(&cq, &sim->ck->world);
+                    cq.max_tiles_x = sim->world.max_tiles_x;
+                    cq.max_tiles_y = sim->world.max_tiles_y;
+                    cq.tile_solid = sim->world.tile_solid;
+                    cq.tile_solid_len = 699;
+                    cq.tile_solid_top = sim->world.tile_solid_top;
+                    cq.tile_solid_top_len = 699;
+                    if (tr_collision_can_hit(&cq, npc->position.x, npc->position.y, npc->width,
+                                             npc->height, tp->position.x, tp->position.y,
+                                             tp->width, tp->height)) {
+                        int32_t sl = -1;
+                        int rc5 = tr_npc_new(sim,
+                                             tr_f32_to_i32(npc->position.x
+                                                           + (float)(npc->width / 2)
+                                                           + npc->velocity.x),
+                                             tr_f32_to_i32(npc->position.y
+                                                           + (float)(npc->height / 2)
+                                                           + npc->velocity.y),
+                                             112, 0, 0.0f, 0.0f, 0.0f, 0.0f, 255, &sl);
+                        if (rc5 != TR_TICK_OK)
+                            return rc5;
+                    }
+                } else if (vt >= 300) {
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                            "unimplemented AI_005 Corruptor NPC target NPC.cs 38216");
+                }
+                npc->local_ai[0] = 0.0f;
+            }
         }
         if (type == 619 && !flag) {
             return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,

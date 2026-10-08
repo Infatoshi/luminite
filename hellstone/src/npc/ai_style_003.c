@@ -1349,11 +1349,12 @@ static void ranged_ai2_from_dir(tr_tick_npc_t *npc, float x, float y)
 
 static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
-    /* Ranged fighters, Goblin Archer 111 and Greek Skeleton 481 only.
-     * NPC.cs 44852-45375. flag16 and flag17 are false for both. */
+    /* Ranged fighters: Skeleton Archer 110, Goblin Archer 111, Icy Merman
+     * 206, Greek Skeleton 481 and Salamanders. NPC.cs 44852-45375. flag16
+     * and flag17 are false for all of them. */
     int32_t type = npc->type;
     int sal = type >= 498 && type <= 506; /* Salamanders (critters lane). */
-    int32_t num157 = type == 111 ? 180 : (type == 481 ? 100 : 70);
+    int32_t num157 = type == 111 ? 180 : (type == 481 ? 100 : (type == 206 ? 50 : 70));
     int32_t num158 = num157 / 2;
     const tr_tick_player_t *pl;
     int rc;
@@ -1371,21 +1372,28 @@ static int ranged_fighter(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (rc != TR_TICK_OK)
             return rc;
         if (npc->ai[1] == (float)num158) {
-            float num159 = type == 111 ? 9.0f : (sal ? 7.0f : 8.0f);
+            /* NPC.cs 44955-44996. */
+            float num159 = type == 111 ? 9.0f : (sal || type == 206 ? 7.0f
+                                                  : (type == 481 ? 8.0f : 11.0f));
             float chx = npc->position.x + (float)npc->width * 0.5f;
             float chy = npc->position.y + (float)npc->height * 0.5f;
             float num160;
             float num161;
             float num162;
             float num163;
-            int32_t num164 = type == 111 ? 11 : (sal ? 14 : 18);
-            int32_t num165 = type == 111 ? 81 : (sal ? 572 : 508);
+            /* NPC.cs 45086-45158. */
+            int32_t num164 = type == 111 ? 11 : (sal ? 14 : (type == 481 ? 18
+                                                 : (type == 206 ? 37 : 35)));
+            int32_t num165 = type == 111 ? 81 : (sal ? 572 : (type == 481 ? 508
+                                                 : (type == 206 ? 177 : 82)));
 
             pl = player_at(sim, npc->target);
             if (!pl)
                 return fail_line(sim, 45022);
             if (type == 481)
                 chy -= 14.0f;
+            if (type == 206)
+                chy -= 10.0f;
             if (sal)
                 chy -= 8.0f;
             num160 = pl->position.x + (float)pl->width * 0.5f - chx;
@@ -1751,7 +1759,7 @@ static int mid_specials(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int *flag)
         return fail_line(sim, 44784);
     if (t == 389)
         return fail_line(sim, 44834);
-    if (t == 111 || t == 481 || (t >= 498 && t <= 506))
+    if (t == 110 || t == 111 || t == 206 || t == 481 || (t >= 498 && t <= 506))
         return ranged_fighter(sim, npc);
     if (t == 110 || t == 111 || t == 206 || t == 214 || t == 215 || t == 216
         || t == 290 || t == 291 || t == 292 || t == 293 || t == 350
@@ -2188,8 +2196,42 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     if (sim->world.net_mode != 1 && type == 348
         && (double)npc->life <= (double)npc->life_max * 0.55)
         return fail_line(sim, 43378);
-    if (type == 120)
-        return fail_line(sim, 43382);
+    if (type == 120) {
+        /* Chaos Elemental arrival. NPC.cs 43382-43410 (critters lane). */
+        num56 = 180;
+        if (npc->ai[3] == -120.0f) {
+            float px, py, cx, cy, n57, n58, n59;
+            int k;
+            npc->velocity.x *= 0.0f;
+            npc->velocity.y *= 0.0f;
+            npc->ai[3] = 0.0f;
+            px = npc->position.x + npc->net_offset.x;
+            py = npc->position.y + npc->net_offset.y;
+            cx = px + (float)npc->width * 0.5f;
+            cy = py + (float)npc->height * 0.5f;
+            n57 = npc->old_pos[2].x + (float)npc->width * 0.5f - cx;
+            n58 = npc->old_pos[2].y + (float)npc->height * 0.5f - cy;
+            n59 = (float)sqrt((double)(n57 * n57 + n58 * n58));
+            n59 = 2.0f / n59;
+            n57 *= n59;
+            n58 *= n59;
+            for (k = 0; k < 40; k++) {
+                int32_t ds = 6000;
+                int rc2 = k < 20
+                    ? tr_npc_dust_new(sim, px, py, npc->width, npc->height, 71, n57, n58,
+                                      200, 0, 0, 0, 0, 2.0f, &ds)
+                    : tr_npc_dust_new(sim, npc->old_pos[2].x, npc->old_pos[2].y,
+                                      npc->width, npc->height, 71, -n57, -n58, 200, 0, 0,
+                                      0, 0, 2.0f, &ds);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc2 == TR_TICK_OK)
+                    rc2 = tr_npc_dust_scale_velocity(sim, ds, 2.0f, 1.0f);
+                if (rc2 != TR_TICK_OK)
+                    return rc2;
+            }
+        }
+    }
 
     flag8 = flag8_false(type) ? 0 : 1;
     flag9 = (type == 425 || type == 471) ? 1 : 0;
@@ -2349,8 +2391,28 @@ int tr_npc_ai_style_003(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     rc = jump_and_step(sim, npc, flag, flag5, flag6, flag8, num56);
     if (rc != TR_TICK_OK) return rc;
 
-    if (sim->world.net_mode != 1 && type == 120 && npc->ai[3] >= (float)num56)
-        return fail_line(sim, 45785);
+    if (sim->world.net_mode != 1 && type == 120 && npc->ai[3] >= (float)num56) {
+        /* Chaos Elemental teleport. NPC.cs 45785-45795 (critters lane). */
+        int32_t ti = npc->target;
+        const tr_tick_player_t *tp;
+        float chx = 0.0f, chy = 0.0f;
+        int found = 0;
+        if (ti < 0 || ti >= TR_TICK_SIM_PLAYER_CAP)
+            ti = 0;
+        tp = &sim->players[ti];
+        rc = tr_npc_attempt_teleport_spot(
+            sim, npc, tr_f32_to_i32(tp->position.x + (float)(tp->width / 2)) / 16,
+            tr_f32_to_i32(tp->position.y + (float)(tp->height / 2)) / 16, 20, 9,
+            &chx, &chy, &found);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (found) {
+            npc->position.x = chx * 16.0f - (float)(npc->width / 2);
+            npc->position.y = chy * 16.0f - (float)npc->height;
+            npc->ai[3] = -120.0f;
+            npc->net_update = 1;
+        }
+    }
 
     return TR_TICK_OK;
 }

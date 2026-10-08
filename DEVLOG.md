@@ -3617,3 +3617,28 @@ Main.ColorOfSurfaceBackgroundsBase, the 0090 client clock the port does not
 mirror yet. Most stale full-mode runs (recorded on 0089) fail only at their
 final digest, with no divergence in the state log before it.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-07 late: BigMimicSummonCheck, stale runs triaged
+
+NPC.BigMimicSummonCheck (NPC.cs:58808) is ported (src/player/chest.c,
+counting path; the Big Mimic spawn stays fail-closed). The 15 hm-* runs pass
+it and stop later at the hardmode spawn table (NPC.cs:63400, 12 runs), the
+sky table, AI_002 pigron and AI_006 worms.
+
+The 33 stale runs: 10 moved to runs/retired/ (superseded): abort-day-54000,
+full-day-54000, v2-full-day-54000, full-cycle-86400, play-abort-1024,
+play-full-1024, wl-biome-corrupt, wl-biome-ebonsand, cr-bunny46,
+cr-squirrel299. 20 re-recorded on 0090 with rerecord.sh: dg-bones,
+dg-spike2, sh-imp, sh-summoner, iv594, the four pf2-*, wl-bloodmoon,
+wl-dawn-full, wl-gen-day-48200, wl-night-full, wl-te-place, gdoor26/27
+day and night, eye190-night, vulture61-day. v3-2day-172800,
+v3-week-604800 and wl-wind-high were re-recorded by their lanes meanwhile.
+run-sweep.sh skips runs/retired. Sweep after triage (561 runs, 193 s): 491
+clean, 20 FAIL, 0 stale, 49 unimpl, 1 incomplete (pf3-acc-honeyballoon-320,
+being recorded). Of the 20 FAIL, 15 are full-mode runs on 0090 that fail
+only at the final digest or past 20,000 ticks; the rest diverge in the port:
+iv594 (abort, tick 2 Main.rand 280 vs 249), dg-bones (tick 293
+npc[1].height 40 -> 18), wl-wind-high (tick 2401 npc[3].position.y) and
+v3-2day / v3-week (tick 135053 Main.rand 313 vs 312).
+<!-- /ai -->

@@ -501,6 +501,10 @@ static int reset_effects(tr_tick_sim_t *sim, tr_tick_player_t *p)
     tr_player_attack_speed_reset(sim, p);
     /* statDefense = DefenseStat.Default; DefenseEffectiveness Player.cs:15552. */
     tr_player_defense_reset(sim, p);
+    /* honeyCombItem = null; starCloakItem = null Player.cs:15614, 15914. */
+    sim->player_honey_comb_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->player_star_cloak_item[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0;
+    sim->player_equipped_wings[p->who_am_i & (TR_TICK_SIM_PLAYER_CAP - 1)] = 0; /* 15902 */
     /* Mount.CheckMountBuff Mount.cs:4010 (mount.c). */
     if (p->mount.type != -1) {
         int crc = tr_mount_check_buff(sim, p->who_am_i);
