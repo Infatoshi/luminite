@@ -369,11 +369,15 @@ int tr_npc_find_frame_style121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * VanillaFindFrame type 657. NPC.cs 50651-50748. */
     npc->position.x += npc->net_offset.x;
     npc->position.y += npc->net_offset.y;
+    num = 1;
     if (!sim->world.ded_serv) {
-        npc->position.x -= npc->net_offset.x;
-        npc->position.y -= npc->net_offset.y;
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented client FindFrame texture NPC.cs 50539");
+        /* Client frame height from the texture. NPC.cs 50539-50544. */
+        int frc = tr_npc_frame_height(sim, npc->type, &num);
+        if (frc != TR_TICK_OK) {
+            npc->position.x -= npc->net_offset.x;
+            npc->position.y -= npc->net_offset.y;
+            return frc;
+        }
     }
     if (!tr_npc_style121_supported_type(npc->type)) {
         npc->position.x -= npc->net_offset.x;
@@ -381,7 +385,6 @@ int tr_npc_find_frame_style121(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented FindFrame style-121 type NPC.cs 50651");
     }
-    num = 1;
     flag = npc->life <= npc->life_max / 2 ? 1 : 0;
     npc->frame.w = 180;
     num9 = npc->frame.y / num;
