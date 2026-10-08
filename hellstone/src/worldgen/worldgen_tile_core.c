@@ -9289,6 +9289,86 @@ static int check_stinkbug_blocker(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     return tr_worldgen_kill_tile(sim, x, y);
 }
 
+/* WorldGen.CheckTrapDoor WorldGen.cs 36637-36687 (closed 387 2x1, open
+ * 386 2x2) with GetTopLeftAndStyles / CheckTileFrames / CheckTileAnchors
+ * (AnchorType.SolidTile). The neighbourhood reframes before destroyObject
+ * clears. */
+static int trapdoor_frames_ok(const tr_world_t *w, int32_t type, int32_t sx, int32_t sy,
+                              int32_t wd, int32_t ht, int32_t px, int32_t py)
+{
+    int32_t a, b;
+    for (a = 0; a < wd; a++)
+        for (b = 0; b < ht; b++) {
+            size_t id;
+            if (!in_array(w, sx + a, sy + b))
+                return 0;
+            id = tr_tile_id(w, sx + a, sy + b);
+            if (!active_at(w, id) || (int32_t)w->tile_type[id] != type
+                || w->state[id].frame_x != px * wd * 18 + a * 18
+                || w->state[id].frame_y != py * ht * 18 + b * 18)
+                return 0;
+        }
+    return 1;
+}
+
+static int trapdoor_anchors_ok(const tr_world_t *w, int32_t sx, int32_t sy, int32_t wd)
+{
+    /* CheckTileAnchors(sx, sy, wd, 1, mode 1, SolidTile): left and right. */
+    return anchor_valid_solid(w, sx - 1, sy) && anchor_valid_solid(w, sx + wd, sy);
+}
+
+static int check_trap_door(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t num = 0, num2 = 0, px = 0, py = 0, i, j;
+    int flag = 0;
+    int rc;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (type == 387 || type == 386) {
+        int16_t fx = 0, fy = 0;
+        num = 2;
+        num2 = type == 387 ? 1 : 2;
+        if (in_array(w, x, y)) {
+            fx = w->state[tr_tile_id(w, x, y)].frame_x;
+            fy = w->state[tr_tile_id(w, x, y)].frame_y;
+        }
+        px = fx / (num * 18);
+        py = fy / (num2 * 18);
+        x -= fx / 18 % num;
+        y -= fy / 18 % num2;
+        flag = !trapdoor_frames_ok(w, type, x, y, num, num2, px, py);
+        if (type == 387)
+            flag = flag || !trapdoor_anchors_ok(w, x, y, num);
+        else if (px == 0)
+            flag = flag || !trapdoor_anchors_ok(w, x, y + 1, num);
+        else if (px == 1)
+            flag = flag || !trapdoor_anchors_ok(w, x, y, num);
+    }
+    if (!flag)
+        return TR_WG_OK;
+    sim->destroy_object = true;
+    for (i = x; i < x + num; i++)
+        for (j = y; j < y + num2; j++) {
+            rc = tr_worldgen_kill_tile(sim, i, j);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    if (!sim->gen) {
+        rc = tr_worldgen_tile_break_item(sim, x * 16, y * 16, num * 16, num2 * 16, 3239);
+        if (rc < 0)
+            return restore_destroy_object(sim, rc);
+    }
+    for (i = x - 1; i < x + num + 1; i++)
+        for (j = y - 1; j < y + num2 + 1; j++) {
+            rc = tr_worldgen_tile_frame(sim, i, j, 0);
+            if (rc < 0)
+                return restore_destroy_object(sim, rc);
+        }
+    return restore_destroy_object(sim, TR_WG_OK);
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9660,6 +9740,9 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 630:
         case 631:
             return check_stinkbug_blocker(sim, i, j);
+        case 386:
+        case 387:
+            return check_trap_door(sim, i, j, num);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
