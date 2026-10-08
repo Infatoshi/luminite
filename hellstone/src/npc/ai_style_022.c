@@ -7,9 +7,12 @@
 
 #include "terraria/checkpoint.h"
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
+#include "terraria/tables/tile_sets.h"
 #include "terraria/tile_query.h"
 
 #include <math.h>
@@ -121,76 +124,9 @@ static int style22_can_hit_player(tr_tick_sim_t *sim, const tr_tick_npc_t *npc)
                                 pl->width, pl->height);
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name) return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name) return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
-static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scale)
-{
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int sec;
 
-    /* Dust.NewDust off-screen cull returns 6000 without RNG. Dust.cs 164. */
-    if (!sim->ck) return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= vx_scale;
-        f->u.vec2.y *= vy_scale;
-    }
-    return TR_TICK_OK;
-}
-
-static int dust_offscreen(const tr_tick_sim_t *sim, float px, float py)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    /* Dust.NewDust screen cull. Dust.cs 160-165. */
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(px);
-    vy = tr_f32_to_i32(py);
-    return !(vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10);
-}
 
 int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
@@ -341,8 +277,33 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         if (sim->world.net_mode != 1 && npc->ai[3] == 32.0f
             && !(npc->type >= 0 && npc->type < 688
                  && pl->npc_type_no_aggro[npc->type])) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented AI_022 type 122 projectile NPC.cs 16909");
+            /* Gastropod pink laser. NPC.cs 16909-16925 (critters lane). */
+            float vx = npc->position.x + (float)npc->width * 0.5f;
+            float vy = npc->position.y + (float)npc->height * 0.5f;
+            float n303 = pl->position.x + (float)(pl->width / 2) - vx;
+            float n304 = pl->position.y + (float)(pl->height / 2) - vy;
+            float n305 = (float)sqrt((double)(n303 * n303 + n304 * n304));
+            double maxr;
+            double ang;
+            float c, sn, rx, ry;
+            int32_t slot = -1;
+            n305 = 7.0f / n305;
+            n303 *= n305;
+            n304 *= n305;
+            maxr = (double)(0.0125f * (3.14159274f * 2.0f));
+            ang = tr_rng_next_double(&sim->main_rand, 16919u) * maxr;
+            ang -= tr_rng_next_double(&sim->main_rand, 16919u) * maxr;
+            c = (float)cos(ang);
+            sn = (float)sin(ang);
+            rx = 0.0f + (n303 * c - n304 * sn);
+            ry = 0.0f + (n303 * sn + n304 * c);
+            rc = tr_projectile_new(sim, vx, vy, rx, ry, 84, 25, 0.0f, sim->world.my_player,
+                                   0.0f, 0.0f, 0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         num301 = 8;
         if (npc->ai[3] > 0.0f) {
@@ -368,13 +329,13 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.x += npc->net_offset.x;
         npc->position.y += npc->net_offset.y;
         if (tr_rng_next_max(&sim->main_rand, 6, 16947u) == 0) {
-            if (!dust_offscreen(sim, npc->position.x, npc->position.y)) {
-                npc->position.x -= npc->net_offset.x;
-                npc->position.y -= npc->net_offset.y;
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented AI_022 type 75 Dust.NewDust NPC.cs 16948");
-            }
-            rc = dust_sentinel_write(sim, 0.3f, 0.3f);
+            /* Pixie dust. NPC.cs 16948-16950 (critters lane: real NewDust). */
+            int32_t ds = 6000;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y, npc->width,
+                                 npc->height, 55, 0.0f, 0.0f, 200, npc->color.r, npc->color.g,
+                                 npc->color.b, npc->color.a, 1.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 0.3f, 0.3f);
             if (rc != TR_TICK_OK) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
@@ -389,8 +350,44 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented AI_022 type 169 NPC.cs 16958");
     } else if (type == 268) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_022 type 268 NPC.cs 17017");
+        /* Ichor Sticker. NPC.cs 17017-17046 (critters lane). */
+        ti = npc->target;
+        pl = player_at(sim, ti);
+        npc->rotation = npc->velocity.x * 0.1f;
+        num301 = (pl->position.y + (float)(pl->height / 2)
+                  < npc->position.y + (float)(npc->height / 2)) ? 12 : 6;
+        if (sim->world.net_mode != 1 && !npc->confused) {
+            npc->ai[3] += 1.0f;
+            if (npc->just_hit) {
+                npc->ai[3] = -45.0f;
+                npc->local_ai[1] = 0.0f;
+            }
+            if (npc->ai[3] >= (float)(60 + tr_rng_next_max(&sim->main_rand, 60, 17027u))) {
+                npc->ai[3] = 0.0f;
+                if (style22_can_hit_player(sim, npc)) {
+                    float vx = npc->position.x + (float)npc->width * 0.5f - 4.0f;
+                    float vy = npc->position.y + (float)npc->height * 0.7f;
+                    float n322 = pl->position.x + (float)(pl->width / 2) - vx;
+                    float n323 = fabsf(n322) * 0.1f;
+                    float n324 = pl->position.y + (float)(pl->height / 2) - vy - n323;
+                    float n325;
+                    int32_t slot = -1;
+                    n322 += (float)tr_rng_next_range(&sim->main_rand, -10, 11, 17035u);
+                    n324 += (float)tr_rng_next_range(&sim->main_rand, -30, 21, 17036u);
+                    n325 = (float)sqrt((double)(n322 * n322 + n324 * n324));
+                    n325 = 10.0f / n325;
+                    n322 *= n325;
+                    n324 *= n325;
+                    rc = tr_projectile_new(sim, vx, vy, n322, n324, 288, 40, 0.0f,
+                                           sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                    rc = tr_npc_projectile_from_npc(sim, npc, slot);
+                    if (rc != TR_TICK_OK)
+                        return rc;
+                }
+            }
+        }
     }
 
     if (type == 490) {
@@ -447,8 +444,25 @@ int tr_npc_ai_style_022(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     }
 
     if (type == 169 || type == 268) {
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented AI_022 type 169/268 ceiling NPC.cs 17097");
+        /* Ceiling check. NPC.cs 17097-17108 (critters lane). */
+        const tr_world_t *cw = &sim->ck->world;
+        for (num331 = num300 - 3; num331 < num300; num331++) {
+            int32_t tt;
+            int sol;
+            if (!tile_in(cw, num299, num331))
+                continue;
+            tt = (int32_t)tile_type_at(cw, num299, num331);
+            sol = main_tile_solid(sim, tt);
+            if (sol < 0)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                        "unimplemented AI_022 tileSolid OOB NPC.cs 17102");
+            if ((tile_nactive(cw, num299, num331) && sol && !tr_tile_sets_platforms(tt))
+                || tile_liquid(cw, num299, num331) > 0) {
+                flag21 = 0;
+                flag16 = 1;
+                break;
+            }
+        }
     }
 
     if (flag16) {
@@ -675,6 +689,19 @@ int tr_npc_find_frame_style22(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         npc->position.y -= npc->net_offset.y;
         return TR_TICK_OK;
     }
+    case 268:
+        /* VanillaFindFrame Ichor Sticker. NPC.cs 55390-55398 (critters lane). */
+        npc->frame_counter += 1.0;
+        if (npc->frame_counter >= 6.0) {
+            npc->frame.y += num;
+            npc->frame_counter = 0.0;
+        }
+        count = sim->world.npc_frame_count[type];
+        if (npc->frame.y >= num * count)
+            npc->frame.y = 0;
+        npc->position.x -= npc->net_offset.x;
+        npc->position.y -= npc->net_offset.y;
+        return TR_TICK_OK;
     case 490:
         /* VanillaFindFrame Drippler. NPC.cs 55110-55118. */
         npc->rotation = npc->velocity.x * 0.15f;

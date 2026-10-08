@@ -469,6 +469,10 @@ int tr_player_apply_debuff_buff(tr_tick_sim_t *sim, tr_tick_player_t *p,
         /* Ironskin Player.cs:8190. */
         tr_player_defense_add(sim, p, 8);
         return TR_TICK_OK;
+    case 194:
+        /* Wind Pushed Player.cs:9655. */
+        p->wind_pushed = 1;
+        return TR_TICK_OK;
     case 146:
         /* Happy! (sunflower) Player.cs:9055. */
         p->move_speed += 0.1f;

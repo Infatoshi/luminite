@@ -462,6 +462,8 @@ static int status_player(tr_tick_sim_t *sim, tr_tick_player_t *pl,
             return tr_player_add_buff(sim, pl, 24, 420, 1);
         return TR_TICK_OK;
     }
+    if (proj->type == 288) /* Ichor. Projectile.cs 10093-10095 (critters lane). */
+        return tr_player_add_buff(sim, pl, 69, 900, 1);
     if (proj->type == 96 || proj->type == 101) {
         if (tr_rng_next_max(&sim->main_rand, 6, TR_PROJ_STATUS_PLAYER_SITE) == 0)
             return tr_player_add_buff(sim, pl, 39, 180, 1);
@@ -697,7 +699,7 @@ int tr_projectile_damage_hostile_player(tr_tick_sim_t *sim,
         player_index = -1;
         if (proj_type_ok(proj->type) && tr_proj_sets_is_agravestone(proj->type))
             player_index = (int32_t)proj->ai[0];
-        (void)player_index;
+        tr_player_hurt_set_death_player(player_index);
 
         rc = tr_player_hurt_from_projectile(sim, pl, proj, num54, num50,
                                             num49, dodgeable, &hurt);

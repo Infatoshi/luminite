@@ -1,10 +1,12 @@
 /* Exact port of NPC.AI_113_WindyBalloon.
  * Oracle: NPC.cs 32007-32009 / 35753-35915. Census ai_styles.json style=113.
- * Type 594 Windy Balloon. Unreached pop/HitEffect stays fail-closed. */
+ * Type 594 Windy Balloon. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/collision_query.h"
+#include "terraria/npc/combat.h"
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
@@ -155,12 +157,28 @@ static int player_can_hit(tr_tick_sim_t *sim, const tr_tick_npc_t *npc,
                                 pl->width, pl->height);
 }
 
-static int pop_unimpl(tr_tick_sim_t *sim)
+static int pop(tr_tick_sim_t *sim, tr_tick_npc_t *npc, tr_tick_npc_t *slave)
 {
-    /* HitEffect type 594 death. NPC.cs 66197-66222. Gore.NewGorePerfect
-     * draws Main.rand under netMode 0. Fixtures do not reach this branch. */
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented HitEffect type 594 NPC.cs 66197");
+    /* NPC.cs 35796-35806 (slave) / 35883-35892 (solo): shift back, turn,
+     * life = -1, HitEffect(), active = false. PlaySound is presentation. */
+    int rc;
+    float num4 = npc->old_velocity.x + (float)(npc->direction * 8);
+
+    npc->position.x -= num4;
+    if (slave)
+        slave->position.x -= num4;
+    rc = tr_npc_target_closest(sim, npc, 0);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->direction *= -1;
+    npc->velocity.x = (float)(npc->direction * 2);
+    npc->life = -1;
+    rc = tr_npc_combat_hit_effect(sim, npc);
+    if (rc != TR_TICK_OK)
+        return rc;
+    npc->active = 0;
+    npc->net_update = 1;
+    return TR_TICK_OK;
 }
 
 static int spawn_slave(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
@@ -279,7 +297,7 @@ static int slave_physics(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     /* NPC.cs 35795-35807. */
     if (npc->wet || slave->wet || npc->collide_x
         || (npc->collide_y && npc->old_velocity.y < 0.0f))
-        return pop_unimpl(sim);
+        return pop(sim, npc, slave);
 
     /* NPC.cs 35810-35813. */
     if (npc->collide_y) {
@@ -385,7 +403,7 @@ static int solo_physics(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     npc->velocity.x = clamp_f32(
         npc->velocity.x + sim->world.wind_speed_target * 0.3f, -4.0f, 4.0f);
     if (npc->collide_x || npc->collide_y)
-        return pop_unimpl(sim);
+        return pop(sim, npc, NULL);
     return TR_TICK_OK;
 }
 

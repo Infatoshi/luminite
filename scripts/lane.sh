@@ -31,6 +31,11 @@ sync_lane() {
 	# source would still be compiled). Tetra's build output lives in out/.
 	rsync -a --delete --exclude out --exclude .git --exclude '*.o' \
 		"$src/hellstone" "$src/scripts" "$src/verify" "tetra:$LANES_TETRA/$name/"
+	# What was synced, for run-sweep.sh's header (the Tetra twin's git HEAD
+	# does not move with rsync).
+	{ git -C "$src" rev-parse --short HEAD
+	  git -C "$src" status --porcelain --untracked-files=no -- hellstone scripts verify | grep -q . && echo " +uncommitted" || true
+	} | tr -d '\n' | ssh tetra "cat > $LANES_TETRA/$name/.synced-commit"
 }
 
 case "$cmd" in

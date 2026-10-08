@@ -3398,13 +3398,20 @@ static int collections_field_repack(const tr_tick_checkpoint_t *ck, int32_t f)
     return f >= 0 && f < 64 && ((ck->col_sticky_repack >> f) & 1u) != 0;
 }
 
+/* Mark collections field NAME for repack at every later store. The index is
+ * the schema's (tr_tick_packed_name), not ck->col_nfields: that stays 0
+ * until the first store builds the retained pack, and a touch before it
+ * (a tombstone sign at tick 1109 of a tape whose first store is its final
+ * digest) must not be lost. */
 void tr_tick_collections_touch(tr_tick_checkpoint_t *ck, const char *name)
 {
     int32_t f;
     if (!ck || !name)
         return;
-    for (f = 0; f < ck->col_nfields && f < 64; f++) {
+    for (f = 0; f < 64; f++) {
         const char *n = tr_tick_packed_name(3, f);
+        if (!n)
+            return;
         if (n && strcmp(n, name) == 0) {
             ck->col_sticky_repack |= (uint64_t)1u << f;
             return;
@@ -3815,6 +3822,131 @@ int tr_tick_checkpoint_prepare_statelog(tr_tick_checkpoint_t *ck,
                                         size_t err_cap)
 {
     return prepare_digest(ck, arena, err, err_cap, 0, NULL, NULL);
+}
+
+/* Encode V into *buf (grown as needed); *len gets the byte count. */
+static int crosscheck_encode(ck_ctx *ctx, uint8_t **buf, size_t *cap,
+                             const tr_ck_value_t *v, size_t *len)
+{
+    for (;;) {
+        bout_t enc;
+        memset(&enc, 0, sizeof(enc));
+        enc.p = *buf;
+        enc.n = *buf ? *cap : 0;
+        enc.ctx = ctx;
+        if (encode_value(&enc, v) == TR_CK_OK) {
+            *len = enc.o;
+            return TR_CK_OK;
+        }
+        if (ctx->err_code != TR_CK_ERR_ARENA)
+            return ctx->err_code;
+        ctx->err_code = TR_CK_OK;
+        if (ctx->err && ctx->err_cap)
+            ctx->err[0] = 0;
+        {
+            size_t ncap = *cap ? *cap * 2 : (size_t)4 << 20;
+            uint8_t *q = (uint8_t *)realloc(*buf, ncap);
+            if (!q)
+                return fail(ctx, TR_CK_ERR_ARENA, "digest_check scratch alloc");
+            *buf = q;
+            *cap = ncap;
+        }
+    }
+}
+
+/* digest_check: after prepare_digest, compare the incremental digest
+ * inputs with a full recompute from the live state, to catch a writer that
+ * changes checkpoint state without marking it dirty (a collections field
+ * never touched, a pool slot whose fingerprint missed the change, a tile
+ * write without tr_tick_mark_tile_dirty). Collections: every non-pool field
+ * and every pool slot is encoded from the tree and compared with the
+ * retained pack. Tiles: every chunk is re-hashed and compared with the
+ * cached chunk digest (the cache is left corrected). Returns TR_CK_OK or
+ * TR_CK_ERR_HASH with the first stale field, slot or chunk in err. */
+int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t err_cap)
+{
+    ck_ctx ctx;
+    uint8_t *buf = NULL;
+    size_t cap = 0;
+    size_t len = 0;
+    int32_t f;
+    int rc = TR_CK_OK;
+    tr_ck_section_t *sec;
+
+    if (!ck)
+        return TR_CK_ERR_ARG;
+    memset(&ctx, 0, sizeof(ctx));
+    ctx.err = err;
+    ctx.err_cap = err_cap;
+    if (err && err_cap)
+        err[0] = 0;
+    if (ck->pack_retain_ready && ck->col_idx_ready) {
+        sec = &ck->bin_section[3];
+        for (f = 0; f < ck->col_nfields && rc == TR_CK_OK; f++) {
+            const char *name = tr_tick_packed_name(3, f);
+            int8_t pool = ck->col_pool[f];
+            if (pool == PACK_POOL_NONE) {
+                if (f >= sec->field_count)
+                    break;
+                rc = crosscheck_encode(&ctx, &buf, &cap, &sec->fields[f].value, &len);
+                if (rc != TR_CK_OK)
+                    break;
+                if (len != ck->col_payload_len[f]
+                    || memcmp(buf, ck->pack_retain + ck->col_payload_off[f], len) != 0) {
+                    rc = fail(&ctx, TR_CK_ERR_HASH,
+                              "collections %s: retained pack is stale (%zu bytes retained, %zu live); "
+                              "a writer did not call tr_tick_collections_touch",
+                              name ? name : "?", ck->col_payload_len[f], len);
+                }
+            } else {
+                int32_t obj_n = 0;
+                int32_t sl;
+                tr_ck_value_t *objs = pool_objects(ck, pool, &obj_n);
+                int32_t n = ck->col_nslots[f] < obj_n ? ck->col_nslots[f] : obj_n;
+                for (sl = 0; objs && sl < n; sl++) {
+                    rc = crosscheck_encode(&ctx, &buf, &cap, &objs[sl], &len);
+                    if (rc != TR_CK_OK)
+                        break;
+                    if (len != ck->col_slot_len[f][sl]
+                        || memcmp(buf, ck->pack_retain + ck->col_slot_off[f][sl], len) != 0) {
+                        rc = fail(&ctx, TR_CK_ERR_HASH,
+                                  "collections %s[%d]: retained slot is stale; its change did not mark the slot dirty",
+                                  name ? name : "?", (int)sl);
+                        break;
+                    }
+                }
+            }
+        }
+    }
+    free(buf);
+    if (rc != TR_CK_OK)
+        return rc;
+    if (ck->world_owned && ck->chunks && ck->chunk_count > 0 && ck->chunk_digest_cat
+        && ck->chunk_dirty) {
+        size_t cat_n = (size_t)ck->chunk_count * (size_t)TR_CK_DIGEST_LEN;
+        uint8_t *old = (uint8_t *)malloc(cat_n);
+        int32_t i;
+        if (!old)
+            return fail(&ctx, TR_CK_ERR_ARENA, "digest_check tile scratch alloc");
+        memcpy(old, ck->chunk_digest_cat, cat_n);
+        memset(ck->chunk_dirty, 1, (size_t)ck->chunk_count);
+        ck->chunk_dirty_any = 1;
+        if (tr_tick_checkpoint_refresh_dirty_tiles(ck) != TR_CK_OK) {
+            free(old);
+            return fail(&ctx, TR_CK_ERR_CHUNK, "digest_check tile refresh failed");
+        }
+        for (i = 0; i < ck->chunk_count; i++) {
+            if (memcmp(old + (size_t)i * TR_CK_DIGEST_LEN,
+                       ck->chunk_digest_cat + (size_t)i * TR_CK_DIGEST_LEN, TR_CK_DIGEST_LEN) != 0) {
+                rc = fail(&ctx, TR_CK_ERR_HASH,
+                          "tiles chunk %d at %d,%d: cached digest is stale; a tile write skipped tr_tick_mark_tile_dirty",
+                          (int)i, (int)ck->chunks[i].x, (int)ck->chunks[i].y);
+                break;
+            }
+        }
+        free(old);
+    }
+    return rc;
 }
 
 int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,

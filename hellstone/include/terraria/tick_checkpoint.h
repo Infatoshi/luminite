@@ -287,6 +287,12 @@ int tr_tick_checkpoint_recompute_root(tr_tick_checkpoint_t *ck,
                                       char *err,
                                       size_t err_cap);
 
+/* After prepare_digest: compare the incremental collections pack and tile
+ * chunk digests with a full re-encode of the live state; TR_CK_OK or
+ * TR_CK_ERR_HASH naming the first stale field, slot or chunk (tick_tape
+ * digest_check). The tile cache is left corrected. */
+int tr_tick_checkpoint_digest_check(tr_tick_checkpoint_t *ck, char *err, size_t err_cap);
+
 /* Drain COW collection-hash children before pack_retain is memmoved. */
 void tr_tick_set_col_shift_hook(void (*fn)(void));
 

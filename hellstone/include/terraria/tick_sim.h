@@ -99,6 +99,15 @@ typedef struct tr_tick_sim {
      * starts at 4, VanillaDamageClasses.cs 28), so all-zero is the reset
      * state (src/player/attack_speed.c). */
     float player_crit_bonus[TR_TICK_SIM_PLAYER_CAP][10];
+    /* Player.honeyCombItem / starCloakItem (unbound Item references): the
+     * equipped item type, 0 for null. ResetEffects clears both
+     * (Player.cs 15614, 15914). */
+    int32_t player_honey_comb_item[TR_TICK_SIM_PLAYER_CAP];
+    int32_t player_star_cloak_item[TR_TICK_SIM_PLAYER_CAP];
+    /* Player.equippedWings (unbound Item reference) as the item type, 0
+     * for null; cleared in ResetEffects and UpdateDead (Player.cs 15902,
+     * 14564). */
+    int32_t player_equipped_wings[TR_TICK_SIM_PLAYER_CAP];
     /* Player.statDefense (DefenseStat, Player.TML.Hurt.cs 264) and
      * Player.DefenseEffectiveness (Player.cs 1292): schema-skipped value
      * types. All-zero is C# default(DefenseStat), which reads as 0 the way
@@ -147,6 +156,11 @@ typedef struct tr_tick_sim {
     /* 1 + the NPC slot for a PlayerDeathReason.ByNPC KillMe (DeathSource.NPC
      * text, no ByOther draw). 0 when the source is not an NPC. */
     int32_t death_npc_plus1;
+    /* 1 + the projectile type and 1 + the player index of a
+     * PlayerDeathReason.ByProjectile KillMe (DeathSource.Projectile or
+     * DeathSource.Player text). 0 when the source is not a projectile. */
+    int32_t death_proj_plus1;
+    int32_t death_proj_player_plus1;
     /* Strip 0081 LuminiteTickHarness.FilmQuickKeys: the tape uses a
      * quickheal/quickmana/quickbuff/mount/throw key somewhere, so the full
      * Player.Update runs ApplyFilmQuickKeys. QuickBuffHeld for this tick. */
