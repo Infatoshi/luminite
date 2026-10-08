@@ -214,6 +214,8 @@ int tr_player_check_drowning(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_water(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_water_collision(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_handle_being_in_chest_range(tr_tick_sim_t *sim, int32_t slot);
+/* NPC.BigMimicSummonCheck NPC.cs:58808 (chest.c). */
+int tr_npc_big_mimic_summon_check(tr_tick_sim_t *sim, int32_t last_chest);
 int tr_player_update_state(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_horizontal_speeds(tr_tick_sim_t *sim, int32_t slot);
 int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);

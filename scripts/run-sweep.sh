@@ -3,6 +3,7 @@
 # out/cs/statelog-dev/runs against WORKTREE's tick_tape and print one table
 # row per run. The integrator's pre-push gate.
 #
+# runs/retired/ (superseded runs, kept) is skipped.
 # Pass 1 (every run): tick_tape on the run's c.conf, player_update from
 # run.conf, abort_pins=all for abort runs (as check.sh), no state log. It
 # checks RNG draws and state every tick and the recorded digests, and stops at
@@ -94,7 +95,7 @@ export -f timed
 
 # Longest runs first, so they do not finish last.
 for d in "$D"/runs/*/; do
-	r=$(basename "$d"); t=$(sed -n 's/^ticks = //p' "$d/run.conf" 2>/dev/null); echo "${t:-0} $r"
+	r=$(basename "$d"); [ "$r" = retired ] && continue; t=$(sed -n 's/^ticks = //p' "$d/run.conf" 2>/dev/null); echo "${t:-0} $r"
 done | sort -rn | cut -d' ' -f2 | grep -E "${RUNS:-.}" | xargs -P "$JOBS" -I{} bash -c 'timed "$1"' _ {} > "$O/rows.tsv"
 
 {

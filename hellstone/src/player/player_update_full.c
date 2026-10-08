@@ -3247,10 +3247,12 @@ static int section_targets(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t i)
         return rc;
     /* Player.cs:21173. */
     if (sim->world.net_mode != 1) {
-        /* NPC.BigMimicSummonCheck NPC.cs:58808 returns at once outside
-         * hardmode. */
-        if (p->chest == -1 && p->last_chest >= 0 && sim->world.hard_mode)
-            return fail_line(sim, "NPC.BigMimicSummonCheck Player.cs:21177");
+        /* Player.cs:21174-21178. */
+        if (p->chest == -1 && p->last_chest >= 0) {
+            rc = tr_npc_big_mimic_summon_check(sim, p->last_chest);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
         if (p->last_chest != p->chest && p->chest >= 0)
             return fail_line(sim, "Projectile.GasTrapCheck Player.cs:21183");
         p->last_chest = p->chest;

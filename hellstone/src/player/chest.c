@@ -164,6 +164,109 @@ static int chest_find(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out)
     return TR_TICK_OK;
 }
 
+/* NPC.BigMimicSummonCheck NPC.cs:58808-58873, called from Player.Update
+ * (Player.cs:21173-21178) once the player has closed world chest last_chest
+ * (chest == -1, lastChest >= 0, Main.chest[lastChest] != null). In hardmode
+ * it counts the items of the chest at that chest's position: Key of Light
+ * (3092), Key of Night (3091), anything else. No RNG. Exactly one key and
+ * nothing else turns the chest into a Big Mimic (DestroyChest, ClearTile,
+ * NewNPC 473/474/475, BigMimicSpawnSmoke); that branch is fail-closed. */
+int tr_npc_big_mimic_summon_check(tr_tick_sim_t *sim, int32_t last_chest)
+{
+    const tr_ck_field_t *f;
+    const tr_ck_value_t *arr;
+    const tr_ck_value_t *obj;
+    const tr_ck_value_t *fx;
+    const tr_ck_value_t *fy;
+    const tr_ck_value_t *items;
+    const tr_world_t *w;
+    int32_t num;
+    int32_t cx;
+    int32_t cy;
+    int32_t i;
+    int32_t num2 = 0;
+    int32_t num3 = 0;
+    int32_t num4 = 0;
+    int rc;
+
+    if (!sim || !sim->ck)
+        return TR_TICK_ERR_ARG;
+    f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    if (!f)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "missing Main.chest collections");
+    arr = &f->value;
+    if (arr->kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest is not an array");
+    if (last_chest < 0 || last_chest >= arr->n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED lastChest %d outside Main.chest Player.cs:21175",
+                                (int)last_chest);
+    /* Player.cs:21175: a null slot skips the call. */
+    obj = unwrap_obj(&arr->u.seq.items[last_chest]);
+    if (!obj)
+        return TR_TICK_OK;
+    /* NPC.cs:58810. */
+    if (sim->world.net_mode == 1 || !sim->world.hard_mode)
+        return TR_TICK_OK;
+    fx = obj_field(obj, "x");
+    fy = obj_field(obj, "y");
+    if (!fx || !fy || fx->kind != TR_CK_KIND_I32 || fy->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest[%d] has no x/y", (int)last_chest);
+    rc = chest_find(sim, fx->u.i32, fy->u.i32, &num);
+    if (rc != TR_TICK_OK)
+        return rc;
+    if (num < 0)
+        return TR_TICK_OK;
+    obj = unwrap_obj(&arr->u.seq.items[num]);
+    fx = obj_field(obj, "x");
+    fy = obj_field(obj, "y");
+    cx = fx->u.i32;
+    cy = fy->u.i32;
+    items = obj_field(obj, "item");
+    while (items && items->kind == TR_CK_KIND_NULLABLE)
+        items = items->u.inner;
+    if (!items || items->kind != TR_CK_KIND_ARRAY || items->n < 40)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Main.chest[%d].item layout NPC.cs:58820", (int)num);
+    w = &sim->ck->world;
+    /* NPC.cs:58819-58831. */
+    for (i = 0; i < 40; i++) {
+        uint16_t type = tile_type_at(w, cx, cy);
+        int32_t style = (int32_t)tile_frame_x(w, cx, cy) / 36;
+        const tr_ck_value_t *it;
+        const tr_ck_value_t *ft;
+        const tr_ck_value_t *fs;
+
+        if (type >= TR_TILE_SETS_COUNT || !tr_tile_sets_basic_chest((int32_t)type)
+            || (type == TR_TILE_CHEST && style >= 5 && style <= 6))
+            continue;
+        it = unwrap_obj(&items->u.seq.items[i]);
+        if (!it)
+            continue;
+        ft = obj_field(it, "type");
+        if (!ft || ft->kind != TR_CK_KIND_I32)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "chest item has no type");
+        if (ft->u.i32 <= 0)
+            continue;
+        if (ft->u.i32 == 3092 || ft->u.i32 == 3091) {
+            fs = obj_field(it, "stack");
+            if (!fs || fs->kind != TR_CK_KIND_I32)
+                return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "chest item has no stack");
+            if (ft->u.i32 == 3092)
+                num2 += fs->u.i32;
+            else
+                num3 += fs->u.i32;
+        } else {
+            num4++;
+        }
+    }
+    /* NPC.cs:58833. */
+    if (num4 == 0 && num2 + num3 == 1)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED Big Mimic spawn NPC.BigMimicSummonCheck NPC.cs:58833");
+    return TR_TICK_OK;
+}
+
 static int chest_name_empty(const tr_tick_sim_t *sim, int32_t index, int *empty)
 {
     const tr_ck_field_t *f;
