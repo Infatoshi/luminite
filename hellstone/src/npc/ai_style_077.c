@@ -123,8 +123,12 @@ static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
 static int request_light(tr_tick_sim_t *sim, float light, float spot_x, float spot_y)
 {
     /* MoonlordDeathDrama.RequestLight. MoonlordDeathDrama.cs 211-218. */
-    static tr_ck_value_t extra[1];
+    /* _lightSources is only cleared by the client's MoonlordDeathDrama.Update
+     * (Main.cs 14750), so on a server it grows by one per call (critters lane). */
+    enum { CAP = 8192 };
+    static tr_ck_value_t extra[CAP];
     tr_ck_value_t *list;
+    int32_t n;
 
     list = ck_named(&sim->ck->bin_section[0],
                     "Terraria.GameContent.Events.MoonlordDeathDrama._lightSources");
@@ -143,17 +147,19 @@ static int request_light(tr_tick_sim_t *sim, float light, float spot_x, float sp
     if (list->kind != TR_CK_KIND_LIST)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "MoonlordDeathDrama._lightSources kind NPC.cs 26712");
-    if (list->n != 0)
+    n = (int32_t)list->n;
+    if (n + 1 > CAP)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented RequestLight append n=%d NPC.cs 26712",
-                                (int)list->n);
-    memset(&extra[0], 0, sizeof(extra[0]));
-    extra[0].kind = TR_CK_KIND_VEC2;
-    extra[0].u.vec2.x = spot_x;
-    extra[0].u.vec2.y = spot_y;
-    list->n = 1;
+                                "unimplemented RequestLight list past %d NPC.cs 26712", CAP);
+    if (n > 0 && list->u.seq.items != extra)
+        memmove(extra, list->u.seq.items, (size_t)n * sizeof(extra[0]));
+    memset(&extra[n], 0, sizeof(extra[0]));
+    extra[n].kind = TR_CK_KIND_VEC2;
+    extra[n].u.vec2.x = spot_x;
+    extra[n].u.vec2.y = spot_y;
+    list->n = n + 1;
     list->u.seq.items = extra;
-    sim->world.moonlord_death_drama_light_sources = 1;
+    sim->world.moonlord_death_drama_light_sources = n + 1;
     if (light > 1.0f)
         light = 1.0f;
     if (sim->world.moonlord_death_drama_requested_light < light)
