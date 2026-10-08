@@ -458,7 +458,7 @@ static int combat_listed_npc(int32_t type)
         /* Pixie 75, Gastropod 122 (fk-eol-kill) and Golem head and fists
          * 246/247 (fk-golem-kill), critters lane on gate-probe evidence. */
         || type == 75 || type == 122 || type == 245 || type == 246 || type == 247
-        || type == 153 || type == 177
+        || type == 153 || type == 177 || type == 43
         /* The Hungry 115/116 and Deerclops 668 (critters lane). */
         || type == 115 || type == 116 || type == 668 || type == 59
         || combat_lane_verified_npc(type)
@@ -2959,6 +2959,30 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
             }
             return TR_TICK_OK;
         }
+    }
+    if (npc->type == 43 || npc->type == 56 || npc->type == 175) {
+        /* Man Eater, Snatcher, Angry Trapper. NPC.cs 73208-73245 (critters lane). */
+        int k, rc;
+        int dead = npc->life <= 0;
+        for (k = 0; dead ? k < 50 : (double)k < dmg / (double)npc->life_max * 100.0; k++) {
+            int32_t ds = TR_DUST_DUMMY;
+            rc = dust_new(sim, npc->position, npc->width, npc->height, 40, (float)hit_direction,
+                          dead ? -2.0f : -1.0f, npc->alpha, npc->color.r, npc->color.g,
+                          npc->color.b, npc->color.a, 1.2f, &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        if (!dead)
+            return TR_TICK_OK;
+        if (npc->type == 175)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect type=175 gores NPC.cs 73236");
+        rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x, npc->velocity.y, 72,
+                      1.0f);
+        if (rc == TR_TICK_OK)
+            rc = gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
+                          npc->velocity.y, 72, 1.0f);
+        return rc;
     }
     if (npc->type == 122) {
         /* Gastropod. NPC.cs 69372-69387 (critters lane). */
