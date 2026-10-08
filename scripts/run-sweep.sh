@@ -13,7 +13,10 @@
 # Pass 2 (runs that failed, up to KEY_MAX_TICKS ticks, default 20000): the
 # same replay to the failing tick with the state log on and keep_going, then
 # scripts/statelog.py diff against the oracle log for the first divergent
-# tick and key. Longer failures keep the tick_tape failure only.
+# tick and key. Longer failures keep the tick_tape failure only. A failure
+# on a digest alone also reruns with digest_check=1 (tick_tape), which names
+# the checkpoint field, pool slot or tile chunk whose change was never marked
+# dirty: the incremental digest missed it.
 #
 # Oracle patch level: the strip patches in cs/strip installed (file mtime)
 # before the run was recorded (run.conf mtime); LEVEL is the highest such
@@ -66,7 +69,7 @@ NEWEST=$(tail -1 "$O/patches.txt" | cut -d' ' -f1)
 export W D SLOT O KEY_MAX_TICKS NEWEST
 
 one() {
-	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start
+	local r=$1 R=$D/runs/$1 mode ticks t0 level line rc first key tick stale res t_start dc
 	t_start=$SECONDS
 	mode=$(sed -n 's/^player_update = //p' "$R/run.conf" 2>/dev/null); mode=${mode:-abort}
 	ticks=$(sed -n 's/^ticks = //p' "$R/run.conf" 2>/dev/null); ticks=${ticks:-?}
@@ -96,6 +99,15 @@ one() {
 	elif [ -n "$tick" ] && [ "$tick" -gt "$KEY_MAX_TICKS" ]; then
 		key="state key not computed (tick > KEY_MAX_TICKS=$KEY_MAX_TICKS)"
 	fi
+	# A digest-only failure: rerun with digest_check=1, which names the
+	# retained field, slot or tile chunk a writer forgot to mark dirty.
+	case "$line" in
+	"FAIL tick="*" digest expected="*)
+		"$W/scripts/tape-replay.sh" "$W" "$r" --set digest_check=1 > "$O/runs/$r.dc.log" 2>&1
+		dc=$(grep -m1 '^FAIL tick=[0-9]* digest_check' "$O/runs/$r.dc.log" | cut -c1-160)
+		[ -n "$dc" ] && key="${key:+$key; }$dc"
+		;;
+	esac
 	if [ "${line%% *}" = UNIMPLEMENTED ]; then res=unimpl; elif [ "$stale" = 1 ]; then res=stale; else res=FAIL; fi
 	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s%s\n' "$res" "$r" "$mode" "$ticks" "$level" "$((SECONDS - t_start))" "$first" "${key:+; $(printf '%s' "$key" | cut -c1-140)}"
 }
