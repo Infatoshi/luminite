@@ -3812,3 +3812,97 @@ diverges at the hit (tick 74, one Main.rand draw short), so 411's hit
 effects are not ported yet. No type could be admitted in bulk from existing
 runs. coverage-map.py marks the expert ScaleStats helpers deferred.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: verifying unexercised ported code
+
+coverage-map.py: header comments count for their file (any function of it
+ran), a `.h` comment outside an inline function no longer claims a port, and
+`File.cs Method` names only claim whole methods, not pieces of a split one.
+That moved tick-scope "unexercised" from 10.3% to 8.7% (they were claims,
+not code). `--unexercised N` groups the rest by citing C function.
+run-sweep's cache is now per tree (runsweep-cache/<tree>): trees at other
+commits had been overwriting each other's rows and function lists.
+`scripts/accept-coverage.sh` adds the 2,673 accept confs (all PASS) to the
+executed set as accept--<conf>.fns.
+
+Before/after (tick scope): tape runs only, exercised 49.6% -> 50.3% and
+unexercised 8.7% -> 8.1%; with the accept fixtures, exercised 56.9% and
+unexercised 1.4%. What is left unexercised is mostly worldgen helpers that
+cite tick-reached placement methods, town NPC housing and tree growth.
+
+New fixtures (scen/hv-batch.sh, full mode, 400 ticks): 47 item runs
+(pets, minion staffs, yoyos, spears, flails, whips, kites, light pets,
+walls), hv-butterfly-356 (abort). Clean: butterfly, spears 277/280, yoyo
+3278, kites 4367/4368 (admitted at the ItemCheck_Shoot default arm and in
+NewProjectile, evidence from a -DTR_SHOOT_GATE_PROBE build), wall 1.
+Fixed: KillWall/ReplaceWall dust for walls 1 and 2 assumed Dust.NewDust is
+culled; on screen under the client frame it draws Main.rand (hv-wall-1).
+Found, routed: Player.ItemCheck_EmitHeldItemLight handles only torches and
+silently skips candles, glowsticks, Nebula Arcanum and Nightglow
+(hv-p171-4952, tick 1); Leather Whip WhipPointsForCollision differs in the
+last float bit from tick 3 (hv-whip-4672, gate-probe build); pet items stop
+at the ItemCheck_Shoot pet arm (Player.cs 40476).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: tape NPC aim and life directive (oracle 0093, pending install)
+
+For the critters lane's boss kills. Tapes may aim at an NPC (`npcN` in both
+mouse columns) and set an NPC's life once before a tick
+(`@T npc[N].life = V`); verify/tick/TAPE.md has the rules. The oracle side
+is out/oracle-0093/0093-luminite-tick-tape-npc-aim-life-directive.patch
+(LuminiteTickTape.cs, applies cleanly to the live tree; a build is in
+out/oracle-0093). tests/tick_tape.c reads both. The statelog-dev run.sh
+now takes ORACLE_BIN. fk-eol-kill (Chain Gun aimed at npc0, npc.life 500)
+kills the Empress at tick 1081; fk-golem-kill (`@2 npc[3].life = 100`,
+Chain Gun at the head then the body) kills the head at tick 57 and the body
+at tick 239. Both were recorded with the 0093 test build and must be
+re-recorded once 0093 is installed (out/cs/statelog-dev/tmp/bosskill.sh
+with ORACLE_BIN set to the live bin). The port stops at tick 12 (EoL
+spawn-in dust) and tick 10 (projectile hit on Golem fist 247).
+<!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-08: oracle strip 0093 installed
+
+Before the swap, `ORACLE_BIN=<0093 build> scripts/oracle-determinism.sh`
+re-recorded 5 of 5 cached runs identically. Then 0093 went into the live source
+(git apply), the live bin moved to net8.0.pre0093 with the 0093 build in its
+place, and the patch went to cs/strip on Tetra and the Mac. With the live
+oracle, fk-eol-kill kills the Empress at tick 523 (loot drops) and
+fk-golem-kill kills the head at tick 57 and the body at tick 239; two
+fk-eol-kill recordings had identical tape.json records.
+oracle-determinism.sh takes ORACLE_BIN.
+## 2026-10-08: full-mode tick speed, same results
+
+I profiled `tick_tape` in full mode with `bench=1`, no state log and no light
+log, single thread, under perf on Tetra. Before the change, about 30% of the
+time went to `strcmp` in checkpoint field lookups by name (the 156 static
+copies of the linear `ck_obj_field` / `obj_get` / `ck_find_field` helpers,
+mostly from equips and the 6000-dust loop), and 10 to 20% went to the light
+map blur. There are two fixes, and neither changes a result:
+- Field lookups go through `tr_ck_obj_field_fast` / `tr_ck_section_field_fast`
+  (src/checkpoint/checkpoint.c). A per-thread cache keyed by (object type,
+  name) holds the first-match index, and a hit also needs the same interned
+  name pointer at that index. Objects of one wire type carry the layout's
+  names in layout order, so the index is the same in each; anything else
+  rescans. The dust loop keeps its own per-field hints the same way.
+- `LightMap.Blur` runs on the first read of the map (`tr_light_get_color`,
+  the B light log), not at Present. Present still takes the blur's `NextSeed`,
+  and a scan or clear of the map drops the pending blur. Most frames have no
+  read, so the blur is skipped. The scan itself still runs every frame,
+  because it draws from the cosmetic stream and fails closed on unported
+  tiles.
+
+Interleaved A/B on one pinned core (Tetra was at load 350, so wall times are
+noisy; user instructions are exact):
+fk-eow-gren went from 1,212 to 2,340 simulated ticks/s, with instructions
+from 38.4 G to 26.2 G (both counts include a 1 to 1.6 s load).
+v3-full-day-54000 went from 2,067 to 3,679 to 4,217 ticks/s, with
+instructions from 284.7 G to 134.0 G. Beach and jungle light maps still
+match the oracle exactly. In the whole-cache sweep, every non-clean row
+(new fixtures from other lanes) is identical to the pre-change binary. What
+is left on full-day: the light scan with surface light (about 20%), world
+tile updates and RNG.
+<!-- /ai -->

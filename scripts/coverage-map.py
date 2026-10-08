@@ -284,6 +284,9 @@ def executed(cachedir):
     return ex, n
 
 
+FILE_HEADER = "<file header>"
+
+
 def citing_function(funcs, line):
     """The C function containing line; a comment between functions belongs
     to the next one (doc comments precede their function)."""
@@ -295,6 +298,8 @@ def citing_function(funcs, line):
             best = (sl, el, name)
     if best:
         return best[2]
+    if line < funcs[0][0] and line < 40:
+        return FILE_HEADER  # the file's header comment describes the whole file
     for sl, el, name in funcs:
         if sl > line:
             return name
@@ -321,7 +326,12 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                         continue
                     strs = " ".join(STRING.findall(text))
                     cf = citing_function(funcs, ln)
-                    run = cf is not None and (rel, cf) in ex
+                    if cf is None and rel.endswith(".h"):
+                        continue  # a declaration's comment; the .c carries the port
+                    if cf == FILE_HEADER:
+                        run = any((rel, f[2]) in ex for f in funcs)
+                    else:
+                        run = cf is not None and (rel, cf) in ex
                     for pat, named in ((CITE, False), (CITE_NAME, True)):
                         for mo in pat.finditer(text):
                             # "File.cs 57-482, 840-1019": every range in the list.
@@ -336,7 +346,9 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                             hits = []
                             for fl in idx.resolve_file(mo.group(1)):
                                 if named:
-                                    hits += [i for i in idx.by_file[fl] if idx.us[i]["name"] == mo.group(2)]
+                                    # A name claims a whole method, not one piece of a split one.
+                                    hits += [i for i in idx.by_file[fl] if idx.us[i]["name"] == mo.group(2)
+                                             and "@" not in idx.us[i]["label"]]
                                 for a_, b_ in spans:
                                     if b_ and int(b_) > int(a_):
                                         hits += idx.overlap(fl, int(a_), int(b_))
@@ -351,6 +363,8 @@ def scan_port(hs, idx, cfuncs, ex, slack):
                             for i in set(hits):
                                 u = idx.us[i]
                                 u["cites"] += 1
+                                if not unimp:
+                                    u.setdefault("citers", set()).add("%s:%s" % (rel, cf or "-"))
                                 if unimp:
                                     u["unimp"] += 1
                                 elif run:
@@ -453,7 +467,8 @@ def main():
     ap.add_argument("--root", default=LUM + "/cs/tModLoader/src/tModLoader/Terraria")
     ap.add_argument("--hellstone", default=os.path.join(here, "hellstone"))
     ap.add_argument("--objdir", default=os.path.join(here, "out/hellstone-cov/obj-tick"))
-    ap.add_argument("--cache", default=LUM + "/out/cs/statelog-dev/runsweep-cache")
+    ap.add_argument("--cache", default=LUM + "/out/cs/statelog-dev/runsweep-cache/" + os.path.basename(here),
+                    help="run-sweep.sh cache of this tree (default: runsweep-cache/<tree>)")
     ap.add_argument("--subsystems", default=os.path.join(here, "docs/subsystems.tsv"))
     ap.add_argument("--slack", type=int, default=25)
     ap.add_argument("--big", type=int, default=200)
@@ -461,6 +476,8 @@ def main():
     ap.add_argument("--all", action="store_true", help="every subsystem, not only the 40 with most left")
     ap.add_argument("--tsv", help="write the per-unit table here")
     ap.add_argument("--why", help="print the call path from Main.Update to Type.Method")
+    ap.add_argument("--unexercised", type=int, metavar="N",
+                    help="list the N C functions citing the most unexercised tick-scope lines")
     a = ap.parse_args()
 
     ms = load_methods(a.methods)
@@ -542,6 +559,20 @@ def main():
     for u in todo[:a.top]:
         sub = subs[u["sub"]][1] if u["sub"] is not None else "-"
         print("  %5d  %s:%d-%d %s  [%s]" % (u["lines"], u["file"], u["start"], u["end"], u["label"], sub[:50]))
+    if a.unexercised:
+        groups = collections.defaultdict(list)
+        for u in work:
+            if u["class"] == "unexercised":
+                for c in sorted(u.get("citers", ())):
+                    groups[c].append(u)
+        ranked = sorted(groups.items(), key=lambda kv: -sum(u["lines"] for u in kv[1]))
+        tot = sum(u["lines"] for u in work if u["class"] == "unexercised")
+        print("\nunexercised tick-scope lines by citing C function (%d lines in all; a unit"
+              " cited from several functions counts under each)" % tot)
+        for c, g in ranked[:a.unexercised]:
+            print("  %5d  %s" % (sum(u["lines"] for u in g), c))
+            for u in sorted(g, key=lambda u: -u["lines"])[:4]:
+                print("         %5d %s:%d %s" % (u["lines"], u["file"], u["start"], u["label"]))
     if a.tsv:
         with open(a.tsv, "w") as f:
             f.write("file\tunit\tstart\tend\tlines\tclass\tcites\texec_cites\tunimpl_cites\treached\tsim\tsubsystem\n")
