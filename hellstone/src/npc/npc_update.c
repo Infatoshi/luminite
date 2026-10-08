@@ -6,6 +6,7 @@
 #include "terraria/collision_query.h"
 #include "terraria/collision_tile.h"
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tables/npc_sets.h"
@@ -75,38 +76,7 @@ static void vec2_normalize(tr_tick_vec2_t *v)
     v->y *= val;
 }
 
-static int dust_rect_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return vx < rx + rw && rx < vx + 10 && vy < ry + rh && ry < vy + 10;
-}
-
-static int dust_newdust_culled(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 144-165. netMode 2 / paused / gen / off-screen
-     * return 6000 before the spawn RNG. Argument Next still runs. */
-    if (sim->world.game_menu || sim->world.game_paused
-        || sim->world.world_gen_gen || sim->world.net_mode == 2)
-        return 1;
-    if (dust_rect_on_screen(sim, x, y))
-        return 0;
-    return 1;
-}
 
 int tr_npc_target_closest(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int face_target)
 {
@@ -1325,71 +1295,7 @@ static int dust_sentinel_write(tr_tick_sim_t *sim, float vx_scale, float vy_scal
     return TR_TICK_OK;
 }
 
-static int dust_dummy_scale_nogravity(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *f;
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    int sec;
 
-    /* Culled Dust.NewDustDirect still writes Main.dust[6000]. NPC.cs 73628-73631. */
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
-    return TR_TICK_OK;
-}
-
-static int dust_dummy_teleport(tr_tick_sim_t *sim, float scale)
-{
-    tr_ck_value_t *f;
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    int sec;
-
-    /* Culled Dust.NewDust returns 6000; caller writes scale / noGravity /
-     * velocity *= 1.1. NPC.cs 75160-75163. */
-    if (!sim->ck)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "dust dummy has no checkpoint");
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "scale");
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = scale;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x *= 1.1f;
-        f->u.vec2.y *= 1.1f;
-    }
-    return TR_TICK_OK;
-}
 
 static int should_bestiary_girl_be_lycantrope(const tr_tick_sim_t *sim)
 {
@@ -1410,10 +1316,14 @@ static int make_transition_effects(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     /* MakeTransitionEffectsForTextureChanges. NPC.cs 73612-73633. */
     if (old_alt == 0 && current == 1) {
         for (i = 0; i < 20; i++) {
-            (void)tr_rng_next_max(&sim->main_rand, 4, 73616u);
-            if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented altTexture Dust.NewDust on-screen NPC.cs 73616");
+            int32_t ds = 6000;
+            int32_t dt = 139 + tr_rng_next_max(&sim->main_rand, 4, 73616u);
+            int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                     npc->width, npc->height / 4, dt, 0.0f, -2.0f,
+                                     0, 0, 0, 0, 0, 1.0f, &ds);
+
+            if (rc != TR_TICK_OK)
+                return rc;
         }
     }
     if (old_alt == 1 && current == 0)
@@ -1423,11 +1333,16 @@ static int make_transition_effects(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return TR_TICK_OK;
     if ((old_alt == 0 && current == 2) || (old_alt == 2 && current == 0)) {
         for (i = 0; i < 20; i++) {
-            if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented BestiaryGirl Dust.NewDust on-screen NPC.cs 73629");
             {
-                int rc = dust_dummy_scale_nogravity(sim, 2.0f);
+                int32_t ds = 6000;
+                int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y,
+                                         npc->width, npc->height, 262, 0.0f, -2.0f,
+                                         0, 0, 0, 0, 0, 1.0f, &ds);
+
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", 2.0f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }
@@ -2349,10 +2264,19 @@ static int update_inner(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t slot)
             int32_t roll = tr_rng_next_max(&sim->main_rand, 100, 75159u);
 
             if ((float)roll <= 100.0f * npc->teleport_time * 2.0f) {
-                if (!dust_newdust_culled(sim, npc->position.x, npc->position.y))
-                    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                            "unimplemented TeleportVisuals Dust.NewDust on-screen NPC.cs 75160");
-                rc = dust_dummy_teleport(sim, npc->teleport_time * 1.5f);
+                /* NPC.cs 75160-75163 on getRect(). */
+                int32_t ds = 6000;
+
+                rc = tr_npc_dust_new(sim, (float)tr_f32_to_i32(npc->position.x),
+                                     (float)tr_f32_to_i32(npc->position.y),
+                                     npc->width, npc->height, 159, 0.0f, 0.0f, 0, 0,
+                                     0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale", npc->teleport_time * 1.5f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_scale_velocity(sim, ds, 1.1f, 1.1f);
                 if (rc != TR_TICK_OK)
                     return rc;
             }

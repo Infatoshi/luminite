@@ -55,26 +55,6 @@ static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
     return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
 }
 
-static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
 int tr_npc_shell_supported_type(int32_t type)
 {
@@ -208,18 +188,18 @@ int tr_npc_check_drowning(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             npc->breath_counter = 0;
         }
     }
-    if (drown && !npc->lava_wet && !npc->honey_wet && !npc->shimmer_wet) {
-        if (tr_rng_next_max(&sim->main_rand, 20, 77806u) == 0) {
-            float dx;
-            int32_t num2;
+    /* NPC.cs 77806-77812: the roll comes before the wet checks. */
+    if (drown && tr_rng_next_max(&sim->main_rand, 20, 77806u) == 0
+        && !npc->lava_wet && !npc->honey_wet && !npc->shimmer_wet) {
+        int32_t ds = 6000;
+        int32_t num2 = (npc->type == 369) ? 8 : 0;
+        int drc = tr_npc_dust_new(sim, npc->position.x + (float)(10 * npc->direction),
+                                 npc->position.y + (float)num2 + 4.0f,
+                                 npc->width - 8, 8, 34, 0.0f, 0.0f, 0, 0, 0, 0, 0,
+                                 1.2f, &ds);
 
-            /* Dust.NewDust. Dust.cs 161-165. */
-            num2 = (npc->type == 369) ? 8 : 0;
-            dx = npc->position.x + (float)(10 * npc->direction);
-            if (dust_on_screen(sim, dx, npc->position.y + (float)num2 + 4.0f))
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented CheckDrowning Dust.NewDust on-screen NPC.cs 77811");
-        }
+        if (drc != TR_TICK_OK)
+            return drc;
     }
     return TR_TICK_OK;
 }
@@ -246,6 +226,8 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     float gfx_off_y;
     float vanilla_gravity;
     float vanilla_max_fall_speed;
+    float step_speed;
+    int32_t direction_y;
     int rc;
     int i;
 
@@ -273,6 +255,10 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     gfx_off_y = npc->gfx_off_y;
     vanilla_gravity = npc->vanilla_gravity;
     vanilla_max_fall_speed = npc->vanilla_max_fall_speed;
+    /* SetDefaults (NPC.cs 2649-2900) writes neither stepSpeed nor
+     * directionY; a transform keeps them. */
+    step_speed = npc->step_speed;
+    direction_y = npc->direction_y;
 
     rc = tr_npc_set_defaults_keep_place(sim, npc, new_type);
     if (rc != TR_TICK_OK)
@@ -287,6 +273,8 @@ static int npc_transform(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t new_typ
     npc->gfx_off_y = gfx_off_y;
     npc->vanilla_gravity = vanilla_gravity;
     npc->vanilla_max_fall_speed = vanilla_max_fall_speed;
+    npc->step_speed = step_speed;
+    npc->direction_y = direction_y;
     npc->position.x = px;
     npc->position.y = py;
     rc = tr_npc_target_closest(sim, npc, 1);
@@ -631,12 +619,18 @@ int tr_npc_extra_value_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         num7 = 245;
         num8 *= 0.75f;
     }
-    (void)num7;
     if (tr_rng_next_max(&sim->main_rand, tr_f32_to_i32(num8), 73810u) == 0) {
-        if (dust_on_screen(sim, npc->position.x + npc->net_offset.x,
-                           npc->position.y + npc->net_offset.y))
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented extraValue Dust.NewDust on-screen NPC.cs 73812");
+        /* NPC.cs 73810-73814. */
+        int32_t ds = 6000;
+        int rc = tr_npc_dust_new(sim, npc->position.x + npc->net_offset.x,
+                                 npc->position.y + npc->net_offset.y, npc->width,
+                                 npc->height, num7, 0.0f, 0.0f, 254, 0, 0, 0, 0,
+                                 0.25f, &ds);
+
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.1f, 0.1f);
+        if (rc != TR_TICK_OK)
+            return rc;
     }
     return TR_TICK_OK;
 }

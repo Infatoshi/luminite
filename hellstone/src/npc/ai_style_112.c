@@ -4,6 +4,7 @@
  * (ai[2]==1). Lead/treasure/despawn cases stay fail-closed. */
 
 #include "terraria/npc/npc_ai.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/npc/npc.h"
 #include "terraria/numeric.h"
@@ -134,87 +135,8 @@ static int main_tile_solid(const tr_tick_sim_t *sim, int32_t type)
     return sim->world.tile_solid[type] != 0;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
-{
-    int32_t i;
-    if (!obj || obj->kind != TR_CK_KIND_OBJECT || !name)
-        return NULL;
-    for (i = 0; i < obj->n; i++) {
-        if (obj->u.object.names[i] && strcmp(obj->u.object.names[i], name) == 0)
-            return &obj->u.object.fields[i];
-    }
-    return NULL;
-}
 
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y)
-{
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
 
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, and the
-     * screen rectangle return 6000 with no RNG. NextFloat for Color.Lerp
-     * is an argument and already ran. */
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return 6000;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return 6000;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs 36369");
-}
-
-static int dust_sentinel_fairy(tr_tick_sim_t *sim, float vx, float vy)
-{
-    tr_ck_section_t *sec;
-    tr_ck_value_t *dusts;
-    tr_ck_value_t *slot;
-    tr_ck_value_t *f;
-    int32_t i;
-
-    /* NewDustDirect still writes Main.dust[6000] after a cull. Dust.cs 122-128
-     * / 164. NPC.cs 36369-36373. */
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = &sim->ck->bin_section[TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS];
-    dusts = NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, "Main.dust") == 0) {
-            dusts = &sec->fields[i].value;
-            break;
-        }
-    }
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind NPC.cs 36369");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length NPC.cs 36369");
-    slot = &dusts->u.seq.items[6000];
-    f = ck_obj_field(slot, "velocity");
-    if (!f || f->kind != TR_CK_KIND_VEC2)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust[6000].velocity NPC.cs 36370");
-    f->u.vec2.x = vx * 0.3f;
-    f->u.vec2.y = vy * 0.3f;
-    f = ck_obj_field(slot, "noGravity");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    f = ck_obj_field(slot, "noLight");
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = 1u;
-    return TR_TICK_OK;
-}
 
 static int case0_hover(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
@@ -366,13 +288,41 @@ static int fairy_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
      * spawn before further RNG. */
     if (tr_f64_to_i32(sim->world.time_for_visual_effects) % 2 != 0)
         return TR_TICK_OK;
-    (void)rng_next_float(sim, 36369u);
-    dust_x = npc_center_x(npc) + npc->net_offset.x - (float)num17 * 0.5f;
-    dust_y = npc_center_y(npc) + npc->net_offset.y - (float)num17 * 0.5f;
-    rc = dust_new_culled(sim, dust_x, dust_y);
-    if (rc != 6000)
+    {
+        /* Color.Lerp(value3, value4, NextFloat()). FNA Color.cs 1716. */
+        static const uint8_t pal[3][2][4] = {
+            { { 255, 105, 180, 255 }, { 255, 182, 193, 255 } }, /* HotPink, LightPink */
+            { { 50, 205, 50, 255 }, { 32, 178, 170, 255 } },    /* LimeGreen, LightSeaGreen */
+            { { 65, 105, 225, 255 }, { 173, 216, 230, 255 } }   /* RoyalBlue, LightBlue */
+        };
+        int pi = npc->type == 584 ? 1 : npc->type == 585 ? 2 : 0;
+        float t = rng_next_float(sim, 36369u);
+        uint8_t c[4];
+        int32_t ds = 6000;
+        int k;
+
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        for (k = 0; k < 4; k++) {
+            float a = (float)pal[pi][0][k], b = (float)pal[pi][1][k];
+
+            c[k] = (uint8_t)(int32_t)(a + (b - a) * t);
+        }
+        dust_x = npc_center_x(npc) + npc->net_offset.x - (float)num17 * 0.5f;
+        dust_y = npc_center_y(npc) + npc->net_offset.y - (float)num17 * 0.5f;
+        rc = tr_npc_dust_new(sim, dust_x, dust_y, num17 + 4, num17 + 4, 278, 0.0f,
+                             0.0f, 200, c[0], c[1], c[2], c[3], 0.65f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_add_velocity(sim, ds, npc->velocity.x * 0.3f,
+                                          npc->velocity.y * 0.3f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noLight", 1);
         return rc;
-    return dust_sentinel_fairy(sim, npc->velocity.x, npc->velocity.y);
+    }
 }
 
 int tr_npc_ai_style_112(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
