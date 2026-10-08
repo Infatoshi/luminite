@@ -834,9 +834,24 @@ static int water_and_beach_chain(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return UNIMP(sim, 62130, "remixWorld water flags");
     flag22 = ((num < ocean || num > mx - ocean) && sand && (double)num2 < sim->world.rock_layer)
         || (num3 == 53 && !((double)num2 > ocean_level) && (num < beach || num > mx - beach));
-    /* NPC.cs 62516-62522: hardmode only. */
-    if (sim->world.hard_mode && flag7)
-        return UNIMP(sim, 62516, "hardMode water spawns");
+    /* NPC.cs 62516-62524 (critters lane): hardmode jungle and crimson
+     * water. The 241 arm repeats the 242 condition, so it draws Next(3)
+     * again. */
+    if (sim->world.hard_mode && flag7 && zone_bit(p->zone1, 4)
+        && tr_rng_next_max(&sim->main_rand, 3, 62516u) != 0) {
+        *matched = 1;
+        return spawn_at(sim, num, num2, 157);
+    }
+    if (sim->world.hard_mode && flag7 && zone_bit(p->zone1, 6)
+        && tr_rng_next_max(&sim->main_rand, 3, 62519u) != 0) {
+        *matched = 1;
+        return spawn_at(sim, num, num2, 242);
+    }
+    if (sim->world.hard_mode && flag7 && zone_bit(p->zone1, 6)
+        && tr_rng_next_max(&sim->main_rand, 3, 62522u) != 0) {
+        *matched = 1;
+        return spawn_at(sim, num, num2, 241);
+    }
     /* Ocean. NPC.cs 62525-62606. */
     if ((!flag12 || (!sim->world.npc_saved_angler && !any_npcs(sim, 376))) && flag7 && flag22) {
         int flag31 = 0;
