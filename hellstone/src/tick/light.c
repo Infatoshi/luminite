@@ -74,6 +74,7 @@ void tr_light_clear(tr_tick_sim_t *sim)
     for (k = 0; k < 2; k++) {
         memset(L->maps[k].colors, 0, sizeof(L->maps[k].colors));
         memset(L->maps[k].mask, 0, sizeof(L->maps[k].mask));
+        L->maps[k].blur_pending = 0;
     }
     L->per_frame_count = 0;
 }
@@ -359,6 +360,7 @@ int tr_light_scan(tr_tick_sim_t *sim, int32_t ax, int32_t ay, int32_t aw, int32_
     if ((int64_t)(aw + 1) * (int64_t)(ah + 1) > TR_LIGHT_CAP_CELLS || aw < 0 || ah < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED light area %dx%d over the map capacity", (int)aw, (int)ah);
+    m->blur_pending = 0;
     m->width = aw;
     m->height = ah;
     m->non_visible_padding = 18;
@@ -503,6 +505,18 @@ static void map_blur(tr_light_map_t *m)
 
 static int light_log_map(tr_tick_sim_t *sim, char stage, const tr_client_rect_t *a,
                          const tr_light_map_t *m, int with_mask);
+
+static void map_blur_pending(tr_light_map_t *m)
+{
+    tr_fast_random_t after;
+    if (!m->blur_pending)
+        return;
+    after = m->random;
+    m->random = m->blur_random;
+    map_blur(m);
+    m->random = after;
+    m->blur_pending = 0;
+}
 static int light_log_lights(tr_tick_sim_t *sim);
 
 int tr_light_blur_present(tr_tick_sim_t *sim)
@@ -528,7 +542,12 @@ int tr_light_blur_present(tr_tick_sim_t *sim)
         }
     }
     L->per_frame_count = 0;
-    map_blur(m);
+    /* map_blur(m), deferred to the first read (map_blur_pending): only its
+     * NextSeed is a side effect, and it has no inputs a later step changes
+     * before the next scan of this map overwrites it. */
+    m->blur_random = m->random;
+    tr_fast_random_next_seed(&m->random);
+    m->blur_pending = 1;
     L->active = 1 - L->active;
     return TR_TICK_OK;
 }
@@ -632,6 +651,8 @@ tr_light_vec3_t tr_light_get_color(const tr_tick_sim_t *sim, int32_t x, int32_t 
     lt_vec3 z = { 0.f, 0.f, 0.f };
     if (!(x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h))
         return z;
+    if (L->maps[L->active].blur_pending)
+        map_blur_pending((tr_light_map_t *)&L->maps[L->active]);
     return L->maps[L->active].colors[(x - a.x) * L->maps[L->active].height + (y - a.y)];
 }
 
@@ -821,5 +842,6 @@ int tr_light_log_present(tr_tick_sim_t *sim)
     tr_light_t *L = &sim->light;
     if (!L->log || L->log_level < 1)
         return TR_TICK_OK;
+    map_blur_pending(&L->maps[L->active]);
     return light_log_map(sim, 'B', &sim->client.active_area, &L->maps[L->active], 0);
 }

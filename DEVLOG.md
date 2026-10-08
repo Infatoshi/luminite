@@ -3659,6 +3659,39 @@ lights; porting `DrawWaterfall` waits until pixel observations need it.
 <!-- /ai -->
 
 <!-- ai: Claude -->
+## 2026-10-08: 0091 and 0092 installed; beach light; one known light tolerance
+
+0091 (client visual-effects clock) and 0092 (tML item damage class after
+restore) are on the live oracle, and the binary from before them is kept as
+`net8.0.pre0091`. Every full-mode run that failed the gate2 sweep on the
+0091 gFader change (161 runs) was re-recorded, plus pf3-acc-honeyballoon-320,
+ev-eclipse-1500 and the 10 client-mode runs that had been unimpl rows. The
+port now covers v3-biome-beach: the surface-water blue term for water style 13
+(TileLightScanner.cs:2264, `Main.rand.NextFloat` on the client frame's
+cosmetic stream) and the jellyfish glow (AI 18, NPC.cs 16441-16452). It
+matches the oracle in state, RNG and all 1500 light maps.
+
+Known tolerance, real client against the oracle: on v3-biome-beach, 158 of
+1500 light maps differ in the blue channel only, on about 15 surface-water
+cells, by at most 0.0105. The field is the light map's blue channel for deep
+surface water (liquid >= 200 while `Main.liquidAlpha[13] > 0`), set to
+`sky_b * 0.175 * (1 + Main.rand.NextFloat() * 0.13) * liquidAlpha[13]`. The
+real client takes that `NextFloat` from the cosmetic stream its whole draw and
+UI share, and the oracle takes it from its own draw step, so the two disagree
+whenever the client's draw makes other draw-time draws first. Nothing in the
+tick reads it. `lightlog.py diff` (and so `lightcheck.sh`) reports such
+records as "cosmetic-stream light tolerance" instead of a diff, but only when
+red and green are identical and every blue difference is within the term's
+range (0.175 * 0.13 = 0.02275). Any other light difference still counts.
+
+The invasion progress bar (`Main.invasionProgress*`: DisplayLeft, Icon, Max,
+NearInvasion, Alpha, Wave) is on the presentation ignore list. The real client
+sets it from `CheckInvasionProgressDisplay` (Main.cs:14783) and
+`DrawInvasionProgress` (Main.cs:41055), which the oracle never runs. Nothing
+in the tick reads it, so it is not worth a strip.
+<!-- /ai -->
+
+<!-- ai: Claude -->
 ## 2026-10-08: client-faithful oracle through 0092, week run clean, whole-cache gate
 
 Oracle strips 0091 (per-frame client clocks: timeForVisualEffects,
