@@ -538,13 +538,13 @@ TG_HD static inline int32_t tg_c_kills_to_banner(int32_t item)
 }
 
 /* The NPC types the slim's combat path covers: the green slime (1, with
- * its net ids), the vulture (61), the flying fish (224) and the umbrella
- * slime (225). Each has no type arm in StrikeNPC, ApplyInteraction or
+ * its net ids), the vulture (61), the antlion (69), the flying fish (224)
+ * and the umbrella slime (225). Each has no type arm in StrikeNPC, ApplyInteraction or
  * checkDead, is neither a critter nor a jellyfish, and counts toward its
  * banner. */
 TG_HD static inline int tg_c_combat_npc(int32_t type)
 {
-    return type == 1 || type == 61 || type == 224 || type == 225;
+    return type == 1 || type == 61 || type == 69 || type == 224 || type == 225;
 }
 
 /* Gore.NewGore Gore.cs 1092-1260 (combat.c gore_new_slot) for the arena's
@@ -564,7 +564,7 @@ TG_HD static int tg_gore_new(tg_sim_t *sim, float x, float y, int32_t type)
         return TG_OK;
     /* Vulture 86-88, flying fish 312-313, umbrella slime 314: none has a
      * NewGore type arm (Gore.cs 1153) or SpecialAI 3. */
-    if (!(type >= 86 && type <= 88) && !(type >= 312 && type <= 314))
+    if (!(type >= 86 && type <= 88) && !(type >= 97 && type <= 98) && !(type >= 312 && type <= 314))
         return TG_UNPORTED(sim, 1153);
     if (sim->gore_count >= 600)
         return TG_OK;
@@ -625,6 +625,8 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
         dust = 4;
     else if (npc->type == 61)
         dust = 5;
+    else if (npc->type == 69)
+        dust = 250; /* hfx row 69, NPC.cs 70222 */
     else
         return TG_UNPORTED(sim, 66064);
     if (npc->life > 0) {
@@ -644,6 +646,12 @@ TG_HD static int tg_c_hit_effect(tg_sim_t *sim, tg_npc_t *npc, int32_t hit_direc
     }
     if (npc->type == 225)
         return tg_gore_new(sim, npc->position.x, npc->position.y, 314);
+    if (npc->type == 69) {
+        rc = tg_gore_new(sim, npc->position.x, npc->position.y, 97);
+        if (rc == TG_OK)
+            rc = tg_gore_new(sim, npc->position.x, npc->position.y, 98);
+        return rc;
+    }
     if (npc->type == 61) {
         rc = tg_gore_new(sim, npc->position.x, npc->position.y, 86);
         if (rc == TG_OK)
@@ -999,6 +1007,21 @@ TG_HD static int tg_c_npc_loot(tg_sim_t *sim, tg_npc_t *npc)
         roll = tg_c_roll_luck(sim, pl, 1, 35u);
         if (roll < 1) {
             rc = tg_c_drop_item_from_npc(sim, npc, 282, tr_rng_next_range(&sim->main_rand, 1, 5, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+    } else if (npc->type == 69) {
+        /* Antlion rules 1731-1732: 4012 1/50 (NotFromStatue), Antlion
+         * Mandible 323 1/3, 1-2. */
+        roll = tg_c_roll_luck(sim, pl, 50, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 4012, tr_rng_next_range(&sim->main_rand, 1, 2, 36u));
+            if (rc != TG_OK)
+                return rc;
+        }
+        roll = tg_c_roll_luck(sim, pl, 3, 35u);
+        if (roll < 1) {
+            rc = tg_c_drop_item_from_npc(sim, npc, 323, tr_rng_next_range(&sim->main_rand, 1, 3, 36u));
             if (rc != TG_OK)
                 return rc;
         }

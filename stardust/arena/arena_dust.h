@@ -12,9 +12,10 @@
  *
  * The slim keeps the fields the arena's dust types read or that decide
  * when a slot frees (position, velocity, scale, noGravity, type). The
- * arena's dust types are the slime splatter (4), blood (5) and sand floor
- * dust (32): none has a Main.rand draw in UpdateDust, and only 32 has a
- * main-chain arm. NewDust of any
+ * arena's dust types are the slime splatter (4), blood (5), sand (32),
+ * drowning bubbles (34), antlion splatter (250) and water (33, 98-105);
+ * only 32, 34 and water have UpdateDust arms, and only 34 draws Main.rand
+ * there. NewDust of any
  * other type fails closed, as does a field write the slim does not keep.
  * Alpha, color, rotation and frame are presentation.
  *
@@ -53,7 +54,8 @@ TG_HD static int tg_dust_wet_coll(tg_sim_t *sim, float x, float y, int32_t w, in
 /* The dust types the slim ports (see the header comment). */
 TG_HD static inline int tg_dust_type_ported(int32_t type)
 {
-    return type == 4 || type == 5 || type == 32 || type == 34 || tg_dust_is_water(type);
+    return type == 4 || type == 5 || type == 32 || type == 34 || type == 250
+        || tg_dust_is_water(type);
 }
 
 enum { TG_DUST_DUMMY = 6000 };

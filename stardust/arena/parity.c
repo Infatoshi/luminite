@@ -330,7 +330,9 @@ static const int32_t k_item_def_types[] = {
     /* vulture and umbrella slime banners, umbrella hat */
     1693, 1690, 1243,
     /* flying fish: banner, drops (rules 5586-5588) */
-    1646, 4021, 4057, 282
+    1646, 4021, 4057, 282,
+    /* antlion: banner, drops (rules 1731-1732) */
+    1618, 4012, 323
 };
 enum { TG_N_ITEM_DEFS = (int)(sizeof(k_item_def_types) / sizeof(k_item_def_types[0])) };
 
@@ -455,7 +457,7 @@ static int tg_import_dust(tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, i
         if (!r.active)
             continue;
         /* arena_dust.h tg_dust_type_ported */
-        if (i >= TG_DUST_CAP || (r.type != 4 && r.type != 5 && r.type != 32 && r.type != 33 && r.type != 34
+        if (i >= TG_DUST_CAP || (r.type != 4 && r.type != 5 && r.type != 32 && r.type != 33 && r.type != 34 && r.type != 250
                                     && !(r.type >= 98 && r.type <= 105)) || r.fade_in != 0.0f) {
             snprintf(msg, len, "dust[%d] type %d not importable", i, r.type);
             return 1;
@@ -703,7 +705,7 @@ int main(int argc, char **argv)
         }
         /* arena_combat.h tg_c_combat_npc: counted toward banners. */
         {
-            static const int32_t combat_npcs[] = {1, 61, 224, 225};
+            static const int32_t combat_npcs[] = {1, 61, 69, 224, 225};
             for (q = 0; q < sizeof(combat_npcs) / sizeof(combat_npcs[0]); q++) {
                 if (tr_npc_sets_projectile_npc(combat_npcs[q])
                     || tr_npc_sets_positive_npctypes_excluded_from_death_tally(combat_npcs[q])) {
