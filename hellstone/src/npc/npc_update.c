@@ -1266,7 +1266,7 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = TR_TICK_OK;
         break;
     case 427:
-        /* Vortexian. NPC.cs 53475-53502 (critters lane). */
+        /* Alien Hornet. NPC.cs 53475-53502 (critters lane). */
         if (npc->direction != 0)
             npc->sprite_direction = npc->direction;
         if (npc->velocity.y != 0.0f) {
@@ -1292,7 +1292,7 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = TR_TICK_OK;
         break;
     case 426:
-        /* Vortex Rifleman. NPC.cs 53503-53545 (critters lane). */
+        /* Alien Queen. NPC.cs 53503-53545 (critters lane). */
         if (npc->direction != 0)
             npc->sprite_direction = npc->direction;
         if (npc->ai[1] >= 45.0f) {
@@ -1330,7 +1330,7 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = TR_TICK_OK;
         break;
     case 429:
-        /* Type 429 walk frames. NPC.cs 53546-53574 (critters lane). */
+        /* Vortexian. NPC.cs 53546-53574 (critters lane). */
         if (npc->velocity.y == 0.0f) {
             if (npc->direction != 0)
                 npc->sprite_direction = npc->direction;
@@ -1356,7 +1356,7 @@ int tr_npc_find_frame_style3(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
         rc = TR_TICK_OK;
         break;
     case 428:
-        /* NPC.cs 53575-53604 (critters lane). */
+        /* Alien Larva. NPC.cs 53575-53604 (critters lane). */
         if (npc->velocity.y == 0.0f) {
             if (npc->direction != 0)
                 npc->sprite_direction = npc->direction;
