@@ -2955,7 +2955,13 @@ int tr_tick_player_update_equips(tr_tick_sim_t *sim, int32_t slot)
                 return rc;
         }
     }
-    /* SceneMetrics.HasClock is a skipped auto-property and restores at 0. */
+    /* Player.cs 10611: a clock in the last VisualScanArea (world lane). */
+    {
+        tr_scene_env_t env;
+        if (p->who_am_i == sim->world.my_player && tr_scene_env_get(sim, &env)
+            && env.has_clock && p->acc_watch < 3)
+            p->acc_watch++;
+    }
     {
         int32_t create_tile = 0;
 
