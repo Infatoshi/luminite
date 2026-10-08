@@ -40,7 +40,7 @@ TG_HD static inline int tg_cq_tile_index(const tg_sim_t *sim, int32_t x, int32_t
 {
     if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
         return 0;
-    *id = tr_tile_id(&sim->ck->world, x, y);
+    *id = tr_tile_id(&sim->tiles.world, x, y);
     return 1;
 }
 
@@ -66,15 +66,15 @@ TG_HD static inline int tg_cq_tbl_solid_top(const tg_sim_t *sim, int32_t type, i
 /* active, not actuated, solid, not solidTop. */
 TG_HD static int tg_cq_blocks_core(const tg_sim_t *sim, size_t id, int *threw)
 {
-    const tr_world_t *w = &sim->ck->world;
-    uint32_t bits = w->state[id].bits;
+    const tr_world_t *w = &sim->tiles.world;
+    uint32_t bits = tg_rd_state(w, id).bits;
     int32_t type;
 
     if ((bits & TR_STATE_ACTUATED) != 0)
         return 0;
     if ((bits & TR_STATE_ACTIVE) == 0)
         return 0;
-    type = (int32_t)w->tile_type[id];
+    type = (int32_t)tg_rd_tile_type(w, id);
     if (!tg_cq_tbl_solid(sim, type, threw))
         return 0;
     if (*threw)
@@ -92,7 +92,7 @@ TG_HD static int tg_cq_blocks_flat(const tg_sim_t *sim, size_t id, int *threw)
     core = tg_cq_blocks_core(sim, id, threw);
     if (*threw || !core)
         return 0;
-    bits = sim->ck->world.state[id].bits;
+    bits = tg_rd_state(&sim->tiles.world, id).bits;
     if ((bits & TR_STATE_SLOPE_MASK) != 0)
         return 0;
     if ((bits & TR_STATE_HALF_BLOCK) != 0)

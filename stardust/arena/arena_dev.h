@@ -79,6 +79,105 @@ TG_HD static inline size_t tr_tile_id(const tr_world_t *w, int32_t x, int32_t y)
 }
 #endif
 
+/* Tile access through the env's overlay (arena_state.h tg_tiles_t).
+ * gen_device.py rewrites every lifted `W->arr[I]` into these; hand-written
+ * slim code calls them directly. W must be &sim->tiles.world. */
+TG_HD static inline const tg_tiles_t *tg_tiles_of(const tr_world_t *w)
+{
+    return (const tg_tiles_t *)w;
+}
+
+TG_HD static inline const tg_tile_ov_t *tg_ov_find(const tr_world_t *w, size_t id)
+{
+    const tg_tiles_t *t = tg_tiles_of(w);
+    int32_t k;
+    for (k = 0; k < t->n; k++)
+        if (t->e[k].id == (uint32_t)id)
+            return &t->e[k];
+    return NULL;
+}
+
+/* The overlay record of tile id, copied in from the shared world on first
+ * write. A full overlay drops the records that equal the shared tile; if
+ * none do, overflow is set and the write goes to spill (tg_tick fails). */
+TG_HD static inline int tg_ov_same(const tr_world_t *w, const tg_tile_ov_t *o)
+{
+    size_t id = o->id;
+    return o->tile_type == w->tile_type[id] && o->wall_type == w->wall_type[id]
+        && o->liquid.amount == w->liquid[id].amount && o->liquid.flags == w->liquid[id].flags
+        && o->visibility == (w->visibility ? w->visibility[id] : 0)
+        && o->state.frame_x == w->state[id].frame_x && o->state.frame_y == w->state[id].frame_y
+        && o->state.bits == w->state[id].bits;
+}
+
+TG_HD static inline void tg_ov_compact(tr_world_t *w)
+{
+    tg_tiles_t *t = (tg_tiles_t *)w;
+    int32_t k, n = 0;
+    for (k = 0; k < t->n; k++)
+        if (!tg_ov_same(w, &t->e[k]))
+            t->e[n++] = t->e[k];
+    for (k = n; k < t->n; k++)
+        memset(&t->e[k], 0, sizeof(t->e[k]));
+    t->n = n;
+}
+
+TG_HD static inline tg_tile_ov_t *tg_ov_get(tr_world_t *w, size_t id)
+{
+    tg_tiles_t *t = (tg_tiles_t *)w;
+    tg_tile_ov_t *o;
+    int32_t k;
+    for (k = 0; k < t->n; k++)
+        if (t->e[k].id == (uint32_t)id)
+            return &t->e[k];
+    if (t->n == TG_TILE_OV_CAP)
+        tg_ov_compact(w);
+    if (t->n == TG_TILE_OV_CAP) {
+        t->overflow = 1;
+        return &t->spill;
+    }
+    o = &t->e[t->n++];
+    o->id = (uint32_t)id;
+    o->tile_type = w->tile_type[id];
+    o->wall_type = w->wall_type[id];
+    o->liquid = w->liquid[id];
+    o->visibility = w->visibility ? w->visibility[id] : 0;
+    o->pad_ = 0;
+    o->state = w->state[id];
+    return o;
+}
+
+#define TG_TILE_ACCESS(arr, T)                                                  \
+    TG_HD static inline const T &tg_rd_##arr(const tr_world_t *w, size_t id)    \
+    {                                                                           \
+        if (tg_tiles_of(w)->n) {                                                \
+            const tg_tile_ov_t *o = tg_ov_find(w, id);                          \
+            if (o)                                                              \
+                return o->arr;                                                  \
+        }                                                                       \
+        return w->arr[id];                                                      \
+    }                                                                           \
+    TG_HD static inline T &tg_wr_##arr(tr_world_t *w, size_t id)                \
+    {                                                                           \
+        return tg_ov_get(w, id)->arr;                                           \
+    }
+TG_TILE_ACCESS(tile_type, uint16_t)
+TG_TILE_ACCESS(wall_type, uint16_t)
+TG_TILE_ACCESS(liquid, tr_liquid_t)
+TG_TILE_ACCESS(visibility, uint8_t)
+TG_TILE_ACCESS(state, tr_tile_state_t)
+#undef TG_TILE_ACCESS
+
+/* Point the env's tiles at ck's world with an empty overlay. */
+TG_HD static inline void tg_bind_tiles(tg_sim_t *sim, const tg_ck_t *ck)
+{
+    memset(&sim->tiles, 0, sizeof(sim->tiles));
+    if (ck) {
+        sim->tiles.world = ck->world;
+        sim->tiles.tile_pack = ck->tile_pack;
+    }
+}
+
 /* terraria/tile_query.h constants used by lifted code. */
 #ifndef TR_STATE_HALF_BLOCK
 #define TR_STATE_HALF_BLOCK UINT32_C(0x01000000)
@@ -136,15 +235,15 @@ TG_HD static inline uint32_t tg_tile_pack_one(const tr_world_t *w, size_t id)
 TG_HD static inline int tg_tile_pack_get(const tr_collision_ctx_t *ctx, int32_t x, int32_t y,
                                          uint32_t *p)
 {
-    const tg_ck_t *ck = (const tg_ck_t *)ctx->world; /* ctx->world is &sim->ck->world */
+    const tg_tiles_t *t = tg_tiles_of(ctx->world); /* ctx->world is &sim->tiles.world */
     const tr_world_t *w = ctx->world;
-    if (!ck->tile_pack)
+    if (!t->tile_pack || t->n) /* edited tiles: the overlay-aware accessors */
         return 0;
     if (x < 0 || y < 0 || x >= w->width || y >= w->height) {
         *p = 0;
         return 1;
     }
-    *p = ck->tile_pack[(size_t)y + (size_t)x * (size_t)w->height];
+    *p = t->tile_pack[(size_t)y + (size_t)x * (size_t)w->height];
     return 1;
 }
 

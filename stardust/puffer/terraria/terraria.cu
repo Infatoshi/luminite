@@ -173,17 +173,64 @@ __global__ void tg_k_obs_grid(const Env* envs, int n, obs_t* out)
 }
 
 #ifdef TG_LIGHT_OBS
-/* The pixel observation (arena_obs_px.h), one thread per (env, cell):
- * n x TG_PX_N floats. */
-__global__ void tg_k_obs_px(const Env* envs, int n, float* out)
+/* The pixel observation (arena_obs_px.h): one block per env (blocks loop
+ * over envs), threads over the light map's cells (arena_light.h): the scan
+ * cells in parallel, the per-frame lights on one thread, each blur sweep
+ * one thread per line, then the window. colors / mask are TR_LIGHT_CAP_CELLS
+ * scratch per block. An unported tile light fails the env (tg_fail; its
+ * next tick ends the episode). Output n x TG_PX_N floats. */
+enum { TG_PX_THREADS = 256 };
+__global__ void __launch_bounds__(TG_PX_THREADS) tg_k_obs_px(Env* envs, int n, float* out,
+                                                             tr_light_vec3_t* colors_all,
+                                                             uint8_t* mask_all)
 {
-    size_t idx = (size_t)blockIdx.x * blockDim.x + threadIdx.x;
-    const int cells = TG_PX_W * TG_PX_H;
-    if (idx >= (size_t)n * cells)
-        return;
-    int w = (int)(idx / cells);
-    int k = (int)(idx % cells);
-    tg_obs_px_cell(&envs[w].sim, k % TG_PX_W, k / TG_PX_W, out + (size_t)w * TG_PX_N + (size_t)k * TG_PX_C);
+    tr_light_vec3_t* colors = colors_all + (size_t)blockIdx.x * TR_LIGHT_CAP_CELLS;
+    uint8_t* mask = mask_all + (size_t)blockIdx.x * TR_LIGHT_CAP_CELLS;
+    __shared__ int bad;
+    for (int e = blockIdx.x; e < n; e += gridDim.x) {
+        tg_sim_t* sim = &envs[e].sim;
+        const tg_light_t* L = &sim->light;
+        float* o = out + (size_t)e * TG_PX_N;
+        int k;
+        if (L->presented) {
+            tr_light_map_t m;
+            int32_t cells = tg_light_scan_cells(L);
+            int32_t W, H, P, pass;
+            if (threadIdx.x == 0)
+                bad = 0;
+            __syncthreads();
+            for (k = threadIdx.x; k < cells; k += blockDim.x)
+                if (tg_light_scan_cell(L, k, colors, mask))
+                    bad = 1;
+            __syncthreads();
+            tg_light_map(L, colors, mask, &m);
+            if (threadIdx.x == 0)
+                tg_light_apply_lights(L, &m);
+            __syncthreads();
+            /* light.c map_blur (LightMap.Blur): two passes of columns then
+             * rows; lines of one sweep touch disjoint cells. */
+            W = m.width;
+            H = m.height;
+            P = m.non_visible_padding;
+            for (pass = 0; pass < 2; pass++) {
+                for (k = threadIdx.x; k < W; k += blockDim.x) {
+                    tgl_light::blur_line(&m, k * H + 0, k * H + (H - 1 - P), 1);
+                    tgl_light::blur_line(&m, k * H + (H - 1), k * H + P, -1);
+                }
+                __syncthreads();
+                for (k = threadIdx.x; k < H; k += blockDim.x) {
+                    tgl_light::blur_line(&m, 0 * H + k, (W - 1 - P) * H + k, H);
+                    tgl_light::blur_line(&m, (W - 1) * H + k, P * H + k, -H);
+                }
+                __syncthreads();
+            }
+            if (bad && threadIdx.x == 0)
+                tg_fail(sim, TG_ERR_UNPORTED, 990012u); /* unported tile light */
+        }
+        for (k = threadIdx.x; k < TG_PX_W * TG_PX_H; k += blockDim.x)
+            tg_obs_px_cell(sim, colors, k % TG_PX_W, k / TG_PX_W, o + (size_t)k * TG_PX_C);
+        __syncthreads();
+    }
 }
 #endif
 
@@ -395,6 +442,7 @@ static void tg_load_blob(const char* path)
         off += cells * sizeof(tr_liquid_t);
         hck.world.state = (tr_tile_state_t*)(buf + off);
         hsim.ck = &hck;
+        tg_bind_tiles(&hsim, &hck);
         sat_n = tg_scene_sat_plane(&hck.world) * TG_SC_N;
         sat = (int32_t*)malloc(sat_n * sizeof(int32_t));
         tg_scene_sat_build(&hsim, sat);
@@ -419,6 +467,7 @@ static void tg_load_blob(const char* path)
     assert(cudaMalloc(&g_tg.dev_ck, sizeof(tg_ck_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.dev_ck, &host_ck, sizeof(tg_ck_t), cudaMemcpyHostToDevice) == cudaSuccess);
     host_init.ck = g_tg.dev_ck;
+    tg_bind_tiles(&host_init, &host_ck); /* device tile pointers, empty overlay */
     host_init.fence_tiles = g_tg_fence;
     assert(cudaMalloc(&g_tg.init, sizeof(tg_sim_t)) == cudaSuccess);
     assert(cudaMemcpy(g_tg.init, &host_init, sizeof(tg_sim_t), cudaMemcpyHostToDevice) == cudaSuccess);

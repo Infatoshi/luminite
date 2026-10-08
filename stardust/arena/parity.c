@@ -147,6 +147,7 @@ static int rt_dump(const tr_tick_sim_t *sim, char *out, int len)
 }
 
 int tg_host_tick(tg_sim_t *sim, const int32_t *act);
+void tg_host_bind_tiles(tg_sim_t *sim);
 void tg_host_observe(const tg_sim_t *sim, float *obs, float *info);
 void tg_host_seed(tg_sim_t *sim, int32_t seed);
 int tg_host_obs_dim(void);
@@ -535,7 +536,8 @@ static int tg_compare_dust(const tg_sim_t *slim, const tr_tick_sim_t *sim, char 
 #include "terraria/light.h"
 /* arena_obs_px.h over the real tick's light map (light.c GetColor). */
 enum { PX_W = 64, PX_H = 36, PX_C = 3, PX_N = PX_W * PX_H * PX_C };
-void tg_host_obs_px(const tg_sim_t *sim, float *out);
+int tg_host_obs_px(const tg_sim_t *sim, float *out);
+void tg_host_light_at(const tg_sim_t *sim, int32_t x, int32_t y, float *rgb);
 
 static void real_obs_px(const tr_tick_sim_t *sim, float *out)
 {
@@ -567,20 +569,33 @@ static void real_obs_px(const tr_tick_sim_t *sim, float *out)
     }
 }
 
-/* The slim light map and pixel observation against the real ones. */
+/* The slim light map (computed from the recorded Scan and Blur,
+ * arena_light.h) and pixel observation against the real ones, over the
+ * observation window. */
 static int tg_compare_light(const tg_sim_t *slim, const tr_tick_sim_t *sim, char *msg, int len)
 {
     static float a[PX_N], b[PX_N];
+    const tr_tick_player_t *p = &sim->players[0];
+    int32_t cx = tr_f32_to_i32((p->position.x + (float)p->width * 0.5f) / 16.0f);
+    int32_t cy = tr_f32_to_i32((p->position.y + (float)p->height * 0.5f) / 16.0f);
+    int32_t x, y;
     int k;
-    if (slim->light.active != sim->light.active
-        || memcmp(&slim->light.maps[sim->light.active].colors, &sim->light.maps[sim->light.active].colors,
-                  sizeof(sim->light.maps[0].colors))
-        || slim->light.per_frame_count != sim->light.per_frame_count) {
-        snprintf(msg, len, "light map (active %d/%d, per-frame %d/%d)", slim->light.active,
-                 sim->light.active, slim->light.per_frame_count, sim->light.per_frame_count);
+    if (tg_host_obs_px(slim, a)) {
+        snprintf(msg, len, "light: unported tile light in the slim scan");
         return 1;
     }
-    tg_host_obs_px(slim, a);
+    for (x = cx - PX_W / 2; x < cx + PX_W / 2; x++)
+        for (y = cy - PX_H / 2; y < cy + PX_H / 2; y++) {
+            tr_light_vec3_t r = tr_light_get_color(sim, x, y);
+            float sl[3];
+            tg_host_light_at(slim, x, y, sl);
+            if (memcmp(&r.x, &sl[0], 4) || memcmp(&r.y, &sl[1], 4) || memcmp(&r.z, &sl[2], 4)) {
+                snprintf(msg, len, "light %d,%d real %.9g,%.9g,%.9g slim %.9g,%.9g,%.9g", x, y,
+                         (double)r.x, (double)r.y, (double)r.z, (double)sl[0], (double)sl[1],
+                         (double)sl[2]);
+                return 1;
+            }
+        }
     real_obs_px(sim, b);
     for (k = 0; k < PX_N; k++)
         if (memcmp(&a[k], &b[k], sizeof(float))) {
@@ -590,6 +605,75 @@ static int tg_compare_light(const tg_sim_t *slim, const tr_tick_sim_t *sim, char
     return 0;
 }
 #endif
+
+/* The slim's tiles (shared copy plus the env's overlay, arena_dev.h) against
+ * the real world. Per tick: every overlay record and a window around the
+ * player; at a clean episode end: the whole world without liquid (the real
+ * tick settles far liquid the arena does not model). Liquid compares amount
+ * and type: the skip and checking flags are the liquid simulator's own
+ * bookkeeping (Liquid.UpdateLiquid), which the arena does not run. */
+static int tile_differs(const tg_sim_t *slim, const tr_world_t *rw, size_t id, int liquid, char *msg,
+                        int len)
+{
+    const tr_world_t *sw = &slim->tiles.world;
+    const tg_tile_ov_t *o = NULL;
+    uint16_t tt, wt;
+    tr_liquid_t lq;
+    uint8_t vis, rvis;
+    tr_tile_state_t st;
+    int32_t k;
+    for (k = 0; k < slim->tiles.n; k++)
+        if (slim->tiles.e[k].id == (uint32_t)id)
+            o = &slim->tiles.e[k];
+    tt = o ? o->tile_type : sw->tile_type[id];
+    wt = o ? o->wall_type : sw->wall_type[id];
+    lq = o ? o->liquid : sw->liquid[id];
+    vis = o ? o->visibility : (sw->visibility ? sw->visibility[id] : 0);
+    st = o ? o->state : sw->state[id];
+    rvis = rw->visibility ? rw->visibility[id] : 0;
+    if (tt != rw->tile_type[id] || wt != rw->wall_type[id]
+        || (liquid && (lq.amount != rw->liquid[id].amount
+                       || (lq.flags & TR_LIQUID_TYPE_MASK) != (rw->liquid[id].flags & TR_LIQUID_TYPE_MASK)))
+        || vis != rvis || st.bits != rw->state[id].bits
+        || st.frame_x != rw->state[id].frame_x || st.frame_y != rw->state[id].frame_y) {
+        snprintf(msg, len,
+                 "tile %d,%d (overlay %d) type %u/%u wall %u/%u liquid %u.%u/%u.%u bits %08x/%08x "
+                 "frame %d,%d/%d,%d",
+                 (int)(id / (size_t)rw->height), (int)(id % (size_t)rw->height), o != NULL, tt,
+                 rw->tile_type[id], wt, rw->wall_type[id], lq.amount, lq.flags, rw->liquid[id].amount,
+                 rw->liquid[id].flags, st.bits, rw->state[id].bits, st.frame_x, st.frame_y,
+                 rw->state[id].frame_x, rw->state[id].frame_y);
+        return 1;
+    }
+    return 0;
+}
+
+static int tg_compare_tiles(const tg_sim_t *slim, const tr_tick_sim_t *sim, int full, char *msg, int len)
+{
+    const tr_world_t *rw = &sim->ck->world;
+    int32_t k, x, y, x0, x1, y0, y1;
+    for (k = 0; k < slim->tiles.n; k++)
+        if (tile_differs(slim, rw, slim->tiles.e[k].id, 1, msg, len))
+            return 1;
+    if (full) {
+        size_t id, n = (size_t)rw->width * (size_t)rw->height;
+        for (id = 0; id < n; id++)
+            if (tile_differs(slim, rw, id, 0, msg, len))
+                return 1;
+        return 0;
+    }
+    x = tr_f32_to_i32(sim->players[0].position.x / 16.0f);
+    y = tr_f32_to_i32(sim->players[0].position.y / 16.0f);
+    x0 = x - 64 < 0 ? 0 : x - 64;
+    x1 = x + 64 > rw->width ? rw->width : x + 64;
+    y0 = y - 40 < 0 ? 0 : y - 40;
+    y1 = y + 40 > rw->height ? rw->height : y + 40;
+    for (x = x0; x < x1; x++)
+        for (y = y0; y < y1; y++)
+            if (tile_differs(slim, rw, tr_tile_id(rw, x, y), 1, msg, len))
+                return 1;
+    return 0;
+}
 
 static int real_tick(tr_tick_sim_t *sim, const int32_t *a)
 {
@@ -662,6 +746,7 @@ static int export_blob(const char *path, tr_tick_sim_t *sim, tr_tick_checkpoint_
     fwrite(hdr, sizeof(hdr), 1, f);
     /* Pointers in the slim sim are rebound by the loader. */
     slim->ck = NULL;
+    memset(&slim->tiles, 0, sizeof(slim->tiles));
     fwrite(slim, sizeof(*slim), 1, f);
     shared_at = ftell(f);
     tg_export_shared(f, sim);
@@ -895,6 +980,7 @@ int main(int argc, char **argv)
                 goto out;
             }
             slim->ck = &g_host_ck;
+            tg_host_bind_tiles(slim);
             slim->fence_tiles = g_fence;
             for (st = 0; st < steps; st++) {
                 if (g_use_net) {
@@ -968,6 +1054,7 @@ int main(int argc, char **argv)
                                     }
                                     tg_import_all(slim, sim, msg, sizeof(msg));
                                     slim->ck = &g_host_ck;
+                                    tg_host_bind_tiles(slim);
             slim->fence_tiles = g_fence;
                                 }
                             }
@@ -1044,6 +1131,7 @@ int main(int argc, char **argv)
                     }
                     if (g_slim && (tg_compare(slim, sim, msg, sizeof(msg))
                                    || tg_compare_dust(slim, sim, msg, sizeof(msg))
+                                   || tg_compare_tiles(slim, sim, 0, msg, sizeof(msg))
 #ifdef TG_LIGHT_OBS
                                    || tg_compare_light(slim, sim, msg, sizeof(msg))
 #endif
@@ -1078,7 +1166,10 @@ int main(int argc, char **argv)
                     }
                 }
             }
-            snprintf(line, sizeof(line), "C %d %ld clean\n", i, ticks);
+            if (g_slim && tg_compare_tiles(slim, sim, 1, msg, sizeof(msg)))
+                snprintf(line, sizeof(line), "D %d %ld end %s\n", i, ticks, msg);
+            else
+                snprintf(line, sizeof(line), "C %d %ld clean\n", i, ticks);
         out:
             if (g_dust_stats)
                 dust_stats_print(i, sim);

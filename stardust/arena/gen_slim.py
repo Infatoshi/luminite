@@ -354,6 +354,32 @@ typedef struct {
     tg_ck_players_t players;        /* empty */
 } tg_ck_t;
 
+/* The env's tiles: the shared read-only world plus a sparse overlay of the
+ * tiles this episode changed (a sand ball's sand, later digging or torches).
+ * Every tile read and write goes through arena_dev.h tg_rd_* / tg_wr_*,
+ * which look the tile up here first. An overlay record holds the whole
+ * tile. A write to a tile not yet in the overlay copies it in; a full
+ * overlay first drops records equal to the shared tile, then fails closed
+ * (overflow, a counted error in tg_tick). Episode reset empties it. */
+#define TG_TILE_OV_CAP 64
+typedef struct {
+    uint32_t id; /* tr_tile_id */
+    uint16_t tile_type;
+    uint16_t wall_type;
+    tr_liquid_t liquid;
+    uint8_t visibility;
+    uint8_t pad_;
+    tr_tile_state_t state;
+} tg_tile_ov_t;
+typedef struct {
+    tr_world_t world;          /* first: a tr_world_t * from here finds the overlay */
+    const uint32_t *tile_pack; /* ck->tile_pack (GPU collision fast path) or NULL */
+    int32_t n;
+    int32_t overflow;
+    tg_tile_ov_t e[TG_TILE_OV_CAP];
+    tg_tile_ov_t spill; /* write target after an overflow */
+} tg_tiles_t;
+
 /* Fail-closed status: a path the arena does not port sets err and the
  * episode ends, the way UNIMPLEMENTED ends a CPU tick. */
 /* TG_DIED: a fail-closed site reached after the player died this tick;
@@ -408,44 +434,79 @@ typedef struct {
 } tg_dust_t;
 
 #ifdef TG_LIGHT_OBS
-/* terraria/light.h: the client's light map, kept only in pixel-observation
- * builds (about 0.5 MB per env). */
-#include <stdio.h>
+/* The client's light map for the pixel observation (arena_light.h). The
+ * tick does not compute the map: it records what LightingEngine's Scan and
+ * Blur states would read (the inputs of the scan, the decays and the
+ * per-frame lights of the blur), and the observation computes the active
+ * map from them on demand. */
 #ifndef TERRARIA_LIGHT_H
 enum {
     TR_LIGHT_CAP_W = 140,
     TR_LIGHT_CAP_H = 128,
-    TR_LIGHT_CAP_CELLS = (TR_LIGHT_CAP_W + 1) * (TR_LIGHT_CAP_H + 1),
-    TR_LIGHT_CAP_PER_FRAME = 4096
+    TR_LIGHT_CAP_CELLS = (TR_LIGHT_CAP_W + 1) * (TR_LIGHT_CAP_H + 1)
 };
 enum { TR_LIGHT_MASK_NONE = 0, TR_LIGHT_MASK_SOLID = 1, TR_LIGHT_MASK_WATER = 2, TR_LIGHT_MASK_HONEY = 3 };
 typedef struct {
     float x, y, z;
 } tr_light_vec3_t;
+#endif
+/* Per-frame lights (Lighting.AddLight) kept between two Blur states; more
+ * fail closed (the real list holds 4096). */
+enum { TG_LIGHT_LIGHTS = 256 };
 typedef struct {
-    tr_light_vec3_t colors[TR_LIGHT_CAP_CELLS];
-    uint8_t mask[TR_LIGHT_CAP_CELLS];
-    int32_t width, height;
-    int32_t non_visible_padding;
+    int32_t x, y;
+    tr_light_vec3_t c;
+} tg_light_point_t;
+/* The world values TileLightScanner reads (same names as tg_world_t). */
+typedef struct {
+    int32_t max_tiles_y;
+    double world_surface;
+    double time;
+    uint8_t day_time;
+    uint8_t raining;
+    uint8_t mouse_text_color;
+    float global_time_wrapped_hourly;
+    float liquid_alpha[15];
+    tr_tick_color_t tile_color;
+    float demon_torch;
+    int32_t disco_r, disco_g, disco_b;
+    int32_t sundial_cooldown, moondial_cooldown;
+    float shimmer_darken;
+    int32_t cage_frames;
+} tg_light_world_t;
+/* One Scan state: area, scanner seed, world values and the env's tiles. */
+typedef struct {
+    tg_light_world_t world;
+    struct {
+        tr_fast_random_t scanner_random;
+    } light;
+    int32_t ax, ay, aw, ah;
+    int32_t zero; /* the map's colors are all 0 (reset, Clear) */
+    int32_t draw_invisible_walls;
+    tg_tiles_t tiles; /* the overlay's first tiles.n records only */
+} tg_light_scan_t;
+/* The Blur state that made the active map. */
+typedef struct {
+    int32_t width, height, non_visible_padding;
     float decay_air, decay_solid;
     tr_light_vec3_t decay_water, decay_honey;
     tr_fast_random_t random;
-} tr_light_map_t;
+    int32_t ax, ay, aw, ah; /* the working area the lights land in */
+    int32_t count;
+    tg_light_point_t lights[TG_LIGHT_LIGHTS];
+} tg_light_blur_t;
 typedef struct {
-    tr_light_map_t maps[2];
+    tg_light_scan_t scan[2]; /* each map's last Scan */
+    int32_t map_w[2], map_h[2], map_pad[2];
+    tr_fast_random_t map_random[2];
+    int32_t presented; /* the active map holds a Blur (else all 0) */
+    tg_light_blur_t blur;
     int32_t active;
     tr_fast_random_t scanner_random;
-    struct {
-        int32_t x, y;
-        tr_light_vec3_t c;
-    } per_frame[TR_LIGHT_CAP_PER_FRAME];
+    tg_light_point_t per_frame[TG_LIGHT_LIGHTS];
     int32_t per_frame_count;
     float global_brightness;
-    int32_t log_level;
-    FILE *log;
-    int32_t log_tick;
-} tr_light_t;
-#endif
+} tg_light_t;
 #endif
 
 /* biomes.c tr_biome_scene_t without the per-type counts: the
@@ -475,6 +536,7 @@ typedef struct {
 
 typedef struct tg_sim_s {
     tg_ck_t *ck;
+    tg_tiles_t tiles; /* ck->world plus this env's tile edits (tg_bind_tiles) */
     tg_world_t world;
     tg_player_t players[1];
     tg_npc_t npcs[TG_NPC_CAP];
@@ -525,7 +587,7 @@ typedef struct tg_sim_s {
 #ifdef TG_LIGHT_OBS
     /* Last: a blob from a build without the light map is this struct's
      * prefix (the GPU env zeroes the rest). */
-    tr_light_t light;
+    tg_light_t light;
 #endif
 } tg_sim_t;
 
@@ -696,8 +758,40 @@ static int tg_import(tg_sim_t *d, const tr_tick_sim_t *s, char *msg, int len)
     d->client.cam_mod_count = s->client.cam_mod_count;
     memcpy(d->client.cam_mod, s->client.cam_mod, sizeof(d->client.cam_mod));
 #ifdef TG_LIGHT_OBS
-    memcpy(&d->light, &s->light, sizeof(d->light));
-    d->light.log = NULL;
+    {
+        /* The real maps must still be empty (tr_light_reset or Clear):
+         * the slim state describes a map by the Scan and Blur that made
+         * it, and an import has neither. */
+        const tr_light_t *L = &s->light;
+        int32_t k, c;
+        memset(&d->light, 0, sizeof(d->light));
+        for (k = 0; k < 2; k++) {
+            for (c = 0; c < TR_LIGHT_CAP_CELLS; c++)
+                if (L->maps[k].colors[c].x != 0.0f || L->maps[k].colors[c].y != 0.0f
+                    || L->maps[k].colors[c].z != 0.0f || L->maps[k].mask[c] != 0) {
+                    snprintf(msg, len, "light map %d not empty at import", (int)k);
+                    return 1;
+                }
+            d->light.scan[k].zero = 1;
+            d->light.map_w[k] = L->maps[k].width;
+            d->light.map_h[k] = L->maps[k].height;
+            d->light.map_pad[k] = L->maps[k].non_visible_padding;
+            d->light.map_random[k] = L->maps[k].random;
+        }
+        if (L->per_frame_count > TG_LIGHT_LIGHTS) {
+            snprintf(msg, len, "%d per-frame lights at import", (int)L->per_frame_count);
+            return 1;
+        }
+        d->light.active = L->active;
+        d->light.scanner_random = L->scanner_random;
+        d->light.per_frame_count = L->per_frame_count;
+        for (k = 0; k < L->per_frame_count; k++) {
+            d->light.per_frame[k].x = L->per_frame[k].x;
+            d->light.per_frame[k].y = L->per_frame[k].y;
+            d->light.per_frame[k].c = L->per_frame[k].c;
+        }
+        d->light.global_brightness = L->global_brightness;
+    }
 #endif
     d->client.frame_clock = s->client.frame_clock;
     d->client.instant_bg_counter = s->client.instant_bg_counter;

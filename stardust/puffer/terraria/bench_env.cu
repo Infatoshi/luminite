@@ -1,6 +1,7 @@
 /* bench_env.cu: env-only throughput of the terraria GPU env (no policy).
  *
- *   bench_env [--skip-obs] BLOB [steps] [n1 n2 ...]
+ *   bench_env [--no-pack] [--px-every N] [--skip-obs] BLOB [steps] [n1 n2 ...]
+ * (--px-every: TG_LIGHT_OBS builds, the pixel observation every Nth step)
  *
  * For each env count n: reset, then `steps` env steps with hashed random
  * actions generated on the device, timed with CUDA events. Prints env
@@ -13,6 +14,7 @@
 #include <vector>
 
 static int g_skip_obs;
+static int g_px_every = 1; /* --px-every N: the pixel observation every Nth step */
 
 __global__ void tg_k_random_actions(float* act, int n, uint32_t step)
 {
@@ -33,6 +35,12 @@ int main(int argc, char** argv)
         g_tg_no_pack = 1;
         argv++;
         argc--;
+        blob = argc > 1 ? argv[1] : "arena_init.bin";
+    }
+    if (argc > 2 && !strcmp(argv[1], "--px-every")) {
+        g_px_every = atoi(argv[2]);
+        argv += 2;
+        argc -= 2;
         blob = argc > 1 ? argv[1] : "arena_init.bin";
     }
     if (argc > 1 && !strcmp(argv[1], "--skip-obs")) {
@@ -76,7 +84,12 @@ int main(int argc, char** argv)
         cudaMalloc(&act, (size_t)n * NUM_ATNS * sizeof(float));
 #ifdef TG_LIGHT_OBS
         float* px;
+        tr_light_vec3_t* px_colors;
+        uint8_t* px_mask;
+        int px_blocks = n < 2048 ? n : 2048;
         cudaMalloc(&px, (size_t)n * TG_PX_N * sizeof(float));
+        cudaMalloc(&px_colors, (size_t)px_blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t));
+        cudaMalloc(&px_mask, (size_t)px_blocks * TR_LIGHT_CAP_CELLS);
 #endif
         cudaEventCreate(&e0);
         cudaEventCreate(&e1);
@@ -88,8 +101,8 @@ int main(int argc, char** argv)
             if (!g_skip_obs)
                 tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
 #ifdef TG_LIGHT_OBS
-            if (!g_skip_obs)
-                tg_k_obs_px<<<(unsigned)(((size_t)n * TG_PX_W * TG_PX_H + 255) / 256), 256>>>(envs, n, px);
+            if (!g_skip_obs && s % g_px_every == 0)
+                tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask);
 #endif
         }
         cudaDeviceSynchronize();
@@ -101,8 +114,8 @@ int main(int argc, char** argv)
             if (!g_skip_obs)
                 tg_k_obs_grid<<<(unsigned)(((size_t)n * 315 + 255) / 256), 256>>>(envs, n, (obs_t*)obs);
 #ifdef TG_LIGHT_OBS
-            if (!g_skip_obs)
-                tg_k_obs_px<<<(unsigned)(((size_t)n * TG_PX_W * TG_PX_H + 255) / 256), 256>>>(envs, n, px);
+            if (!g_skip_obs && s % g_px_every == 0)
+                tg_k_obs_px<<<px_blocks, TG_PX_THREADS>>>(envs, n, px, px_colors, px_mask);
 #endif
         }
         cudaEventRecord(e1);
@@ -137,6 +150,8 @@ int main(int argc, char** argv)
         cudaFree(act);
 #ifdef TG_LIGHT_OBS
         cudaFree(px);
+        cudaFree(px_colors);
+        cudaFree(px_mask);
 #endif
     }
     {

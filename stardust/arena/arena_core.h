@@ -224,7 +224,7 @@ TG_HD static int tg_run_in_world(tg_sim_t *sim)
  * see the comment there). */
 TG_HD static void tg_step_up(const tg_sim_t *sim, tg_player_t *p)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     int32_t dir = p->velocity.x < 0.0f ? -1 : (p->velocity.x > 0.0f ? 1 : 0);
     float nx;
     int32_t tx;
@@ -239,15 +239,15 @@ TG_HD static void tg_step_up(const tg_sim_t *sim, tg_player_t *p)
         return;
     {
         size_t id = tr_tile_id(w, tx, ty);
-        uint16_t t = w->tile_type[id];
-        if (!(w->state[id].bits & TR_STATE_ACTIVE) || t >= 699
+        uint16_t t = tg_rd_tile_type(w, id);
+        if (!(tg_rd_state(w, id).bits & TR_STATE_ACTIVE) || t >= 699
             || !sim->world.tile_solid[t] || sim->world.tile_solid_top[t])
             return;
     }
     for (k = 1; k <= 3; k++) {
         size_t id = tr_tile_id(w, tx, ty - k);
-        uint16_t t = w->tile_type[id];
-        if ((w->state[id].bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
+        uint16_t t = tg_rd_tile_type(w, id);
+        if ((tg_rd_state(w, id).bits & TR_STATE_ACTIVE) && t < 699 && sim->world.tile_solid[t]
             && !sim->world.tile_solid_top[t])
             return;
     }
@@ -325,7 +325,7 @@ TG_HD static void tg_locomotion(tg_sim_t *sim)
     if (p->velocity.y > maxfall)
         p->velocity.y = maxfall;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = (tr_world_t *)&sim->ck->world;
+    ctx.world = (tr_world_t *)&sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     if (p->velocity.y >= grav && !p->control_down)
@@ -398,6 +398,8 @@ TG_HD static int tg_tick(tg_sim_t *sim, const int32_t *a)
         return sim->err; /* a lifted void path recorded an unported site */
     if (!tg_sparse_ok(sim))
         return tg_fail(sim, TG_ERR_UNPORTED, 990001u); /* sparse array index outside the stored set */
+    if (sim->tiles.overflow)
+        return tg_fail(sim, TG_ERR_UNPORTED, 990002u); /* tile overlay full (TG_TILE_OV_CAP) */
     if (!sim->player_update_full)
         tg_locomotion(sim);
     else
@@ -541,7 +543,7 @@ TG_HD static void tg_obs_head(const tg_sim_t *sim, float *obs)
 /* Grid cell k (row-major, TG_GRID_W wide) around the player's tile. */
 TG_HD static float tg_obs_cell(const tg_sim_t *sim, int k)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     float cx, cy;
     int32_t tx;
     int32_t ty;
@@ -556,13 +558,13 @@ TG_HD static float tg_obs_cell(const tg_sim_t *sim, int k)
         return 1.0f;
     {
         size_t id = tr_tile_id(w, x, y);
-        if (w->state[id].bits & TR_STATE_ACTIVE) {
-            uint16_t t = w->tile_type[id];
+        if (tg_rd_state(w, id).bits & TR_STATE_ACTIVE) {
+            uint16_t t = tg_rd_tile_type(w, id);
             if (t < 699 && sim->world.tile_solid[t])
                 return sim->world.tile_solid_top[t] ? 0.5f : 1.0f;
             return 0.1f;
         }
-        if (w->liquid && w->liquid[id].amount > 0)
+        if (w->liquid && tg_rd_liquid(w, id).amount > 0)
             return -0.5f;
     }
     return 0.0f;
@@ -756,6 +758,7 @@ TG_HD static void tg_observe(const tg_sim_t *sim, float *obs, float *info, int d
     tg_obs_tail(sim, obs + 11 + TG_GRID_W * TG_GRID_H, info, dead, err, ticks);
 }
 
+#include "arena_light.h"
 #include "arena_obs_px.h"
 
 #endif

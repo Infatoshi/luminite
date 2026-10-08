@@ -4,6 +4,7 @@
 
 extern "C" {
 int tg_host_tick(tg_sim_t *sim, const int32_t *act) { return tg_tick(sim, act); }
+void tg_host_bind_tiles(tg_sim_t *sim) { tg_bind_tiles(sim, sim->ck); }
 void tg_host_observe(const tg_sim_t *sim, float *obs, float *info) { tg_observe(sim, obs, info, 0, 0, 0); }
 void tg_host_seed(tg_sim_t *sim, int32_t seed) { tr_rng_stream_seed(&sim->main_rand, seed); }
 int tg_host_obs_dim(void) { return TG_OBS; }
@@ -89,9 +90,21 @@ extern "C" int tg_host_phase(tg_sim_t *sim, int phase, int32_t slot, const int32
 }
 
 #ifdef TG_LIGHT_OBS
-/* The pixel observation (arena_obs_px.h) for parity.c's light check. */
-extern "C" void tg_host_obs_px(const tg_sim_t *sim, float *out)
+/* The pixel observation (arena_obs_px.h) and the light map it reads
+ * (arena_light.h) for parity.c's light check. Returns 0, or 1 for an
+ * unported tile light. */
+static tr_light_vec3_t g_px_colors[TR_LIGHT_CAP_CELLS];
+static uint8_t g_px_mask[TR_LIGHT_CAP_CELLS];
+extern "C" int tg_host_obs_px(const tg_sim_t *sim, float *out)
 {
-    tg_obs_px(sim, out);
+    return tg_obs_px(sim, g_px_colors, g_px_mask, out);
+}
+/* The light at (x, y) of the map the last tg_host_obs_px computed. */
+extern "C" void tg_host_light_at(const tg_sim_t *sim, int32_t x, int32_t y, float *rgb)
+{
+    tr_light_vec3_t c = tg_light_get_color(sim, g_px_colors, x, y);
+    rgb[0] = c.x;
+    rgb[1] = c.y;
+    rgb[2] = c.z;
 }
 #endif

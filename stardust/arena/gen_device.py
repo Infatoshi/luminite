@@ -102,6 +102,42 @@ DEVICE_ROOTS = [
 
 IDENT = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
+# Tile reads and writes go through the per-env overlay (arena_dev.h
+# tg_tiles_t): `W->tile_type[I]` becomes tg_rd_tile_type(W, I), a const
+# reference to the overlay record when the env has edited that tile, else
+# to the shared array; a write (the access, an optional .member, then an
+# assignment operator) becomes tg_wr_*(W, I), which copies the tile into
+# the overlay first. A write the regex misses lands on a const reference
+# and does not compile.
+TILE_ARR = re.compile(r"([A-Za-z_]\w*(?:\s*(?:->|\.)\s*[A-Za-z_]\w*)*)\s*(->|\.)\s*"
+                      r"(tile_type|wall_type|liquid|visibility|state)\s*\[")
+WRITE_AFTER = re.compile(r"\s*(?:\.\s*[A-Za-z_]\w*\s*)?(?:=(?!=)|\|=|&=|\^=|\+=|-=|\*=|/=|<<=|>>=|\+\+|--)")
+
+
+def tile_rw(text):
+    out = []
+    pos = 0
+    while True:
+        m = TILE_ARR.search(text, pos)
+        if not m:
+            out.append(text[pos:])
+            return "".join(out)
+        depth = 1
+        k = m.end()
+        while depth:
+            if text[k] == "[":
+                depth += 1
+            elif text[k] == "]":
+                depth -= 1
+            k += 1
+        idx = tile_rw(text[m.end():k - 1])
+        base = m.group(1)
+        ptr = base if m.group(2) == "->" else "&" + base
+        kind = "wr" if WRITE_AFTER.match(text, k) else "rd"
+        out.append(text[pos:m.start()])
+        out.append("tg_%s_%s(%s, %s)" % (kind, m.group(3), ptr, idx))
+        pos = k
+
 # Device-only fast paths: on the GPU, when sim->ck->tile_pack is set, these
 # collision_tile.c accessors read one packed uint32 per tile (type, flags,
 # liquid; see tg_tile_pack in arena_dev.h) instead of three arrays. The host
@@ -239,7 +275,7 @@ def lift(path, roots, prefix=""):
         tables = [ren.get(nm, nm) for nm in tables]
     out = ["/* ---- %s ---- */" % path]
     for mname in used_macros:
-        out.append("#ifndef %s\n%s\n#endif" % (mname, macros[mname]))
+        out.append("#ifndef %s\n%s\n#endif" % (mname, tile_rw(macros[mname])))
     # Prototypes first: lifted functions may call each other in any order.
     for nm in order:
         kind, text = by_name[nm]
@@ -267,7 +303,7 @@ def lift(path, roots, prefix=""):
                         "        if (tg_tile_pack_get(ctx, x, y, &p))\n"
                         "            " + FAST[base_nm] + "\n"
                         "    }\n#endif" + body[brace:])
-            out.append("TG_HD static " + body)
+            out.append("TG_HD static " + tile_rw(body))
     return "\n\n".join(out)
 
 
@@ -361,13 +397,19 @@ SIM_LIFT = [
     # light-flicker draws and the world lights of items on the ground.
     ("src/item/item_update.c", ["item_visual_effects"], []),
     # The light map (oracle strips 0088/0089, light.c) for the pixel
-    # observation; only in TG_LIGHT_OBS builds (sim->light is 0.5 MB per env).
+    # observation, TG_LIGHT_OBS builds only (arena_light.h). The tick keeps
+    # the per-frame lights and the decays; the observation runs the blur...
     ("src/tick/light.c",
-     ["tr_light_reset", "tr_light_clear", "tr_light_scan", "tr_light_blur_present",
-      "tr_light_add", "tr_light_add_pos", "tr_light_add_torch", "tr_light_torch_color",
-      "tr_light_update_global_brightness",
-      "tr_light_get_color", "tr_light_brightness"],
+     ["tr_light_add", "tr_light_add_pos", "tr_light_add_torch", "tr_light_torch_color",
+      "tr_light_update_global_brightness", "update_light_decay", "map_blur", "blur_line"],
      ["light_log_map", "light_log_lights"], {}, "TG_LIGHT_OBS"),
+    # ...and the scan, on the world values a Scan state recorded
+    # (tg_light_scan_t stands in for the sim, tg_light_world_t for the world).
+    ("src/tick/light.c", ["get_tile_light", "tile_mask"], ["draw_invisible_walls"], {},
+     "TG_LIGHT_OBS",
+     {"ns": "tgl_light_px", "export": False,
+      "remap": [("tr_tick_sim_t", "tg_light_scan_t", "tg_sim_t"),
+                ("tr_tick_world_t", "tg_light_world_t", "tg_world_t")]}),
     ("src/player/player_update_full.c", ["tr_player_update_full_tail"],
      ["step_conveyor_belt", "conveyor_list", "update_touching_and_bounce", "aabb_line2",
       "make_floor_dust", "g_cja_len", "g_cja_items", "movement_cache_copy_from",
@@ -376,8 +418,9 @@ SIM_LIFT = [
 ]
 
 
-def sim_lift(path, roots, skip, statics=None):
+def sim_lift(path, roots, skip, statics=None, opts=None):
     statics = statics or {}
+    opts = opts or {}
     full = os.path.join(HS, path)
     src = strip_comments(expand_includes(full))
     raw_items = top_items(src)
@@ -419,7 +462,7 @@ def sim_lift(path, roots, skip, statics=None):
                 todo.append(ident)
     order = [name for kind, name, _ in items if name in seen and name in by_name]
     tables = [nm for nm in order if by_name[nm][0] == "data"]
-    ns = "tgl_" + re.sub(r"[^a-z0-9]", "_", os.path.splitext(os.path.basename(path))[0])
+    ns = opts.get("ns") or "tgl_" + re.sub(r"[^a-z0-9]", "_", os.path.splitext(os.path.basename(path))[0])
     used_macros = []
     for nm in order:
         for ident in set(IDENT.findall(by_name[nm][1])):
@@ -436,11 +479,14 @@ def sim_lift(path, roots, skip, statics=None):
     protos.append("}")
     # Export every non-static function (the file's public API) so lifted
     # files call each other like the hellstone objects link.
-    protos += ["using %s::%s;" % (ns, nm) for nm in order
-               if by_name[nm][0] == "fn" and not re.match(r"\s*static\b", by_name[nm][1])]
+    if opts.get("export", True):
+        protos += ["using %s::%s;" % (ns, nm) for nm in order
+                   if by_name[nm][0] == "fn" and not re.match(r"\s*static\b", by_name[nm][1])]
     # The file's macros are defined around its bodies only, so a macro name
     # (light.c's MW) cannot reach another file's text.
-    body = ["#ifndef %s\n%s\n#define TGL_UNDEF_%s\n#endif" % (m, macros[m], m) for m in used_macros]
+    body = ["#ifndef %s\n%s\n#define TGL_UNDEF_%s\n#endif"
+            % (m, tile_rw(re.sub(r"\bsim->ck->world\b", "sim->tiles.world", macros[m])), m)
+            for m in used_macros]
     body.append("namespace %s {" % ns)
     for nm in order:
         kind, text = by_name[nm]
@@ -471,11 +517,17 @@ def sim_lift(path, roots, skip, statics=None):
         brace = t.find("{")
         t = t[:brace] + re.sub(r"(\n\s*)static\s+const\b", r"\1const", t[brace:])
         t = re.sub(r"^\s*static\s+", "", t)
-        body.append("TG_HD static " + t)
+        t = re.sub(r"\bsim->ck->world\b", "sim->tiles.world", t)
+        body.append("TG_HD static " + tile_rw(t))
     body.append("}")
     for m in used_macros:
         body.append("#ifdef TGL_UNDEF_%s\n#undef %s\n#undef TGL_UNDEF_%s\n#endif" % (m, m, m))
-    return "\n\n".join(head), "\n".join(protos), "\n\n".join(body)
+    # Type remaps for this lift only (the tick type macros of
+    # arena_player_full.h point elsewhere around its text).
+    pre = "".join("#undef %s\n#define %s %s\n" % (a, a, b) for a, b, _ in opts.get("remap", []))
+    post = "".join("#undef %s\n#define %s %s\n" % (a, a, c) for a, _, c in opts.get("remap", []))
+    return ("\n\n".join(head), pre + "\n".join(protos) + "\n" + post,
+            pre + "\n\n".join(body) + "\n" + post)
 
 
 def main():
@@ -485,7 +537,7 @@ def main():
     open(os.path.join(HERE, "arena_dev_gen.inc"), "w").write("\n\n".join(parts) + "\n")
     heads, protos, bodies = [], [], []
     for entry in SIM_LIFT:
-        h, pr, b = sim_lift(*entry[:4])
+        h, pr, b = sim_lift(*entry[:4], opts=entry[5] if len(entry) > 5 else None)
         guard = entry[4] if len(entry) > 4 else None
         if guard:
             h, pr, b = ["#ifdef %s\n%s\n#endif" % (guard, x) for x in (h, pr, b)]

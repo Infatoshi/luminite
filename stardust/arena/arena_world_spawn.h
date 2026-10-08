@@ -18,7 +18,7 @@
 
 TG_HD static inline const tr_world_t *tg_sp_tiles(const tg_sim_t *sim)
 {
-    return &sim->ck->world;
+    return &sim->tiles.world;
 }
 
 TG_HD static inline int tg_sp_tile_in(const tr_world_t *w, int32_t x, int32_t y)
@@ -35,7 +35,7 @@ TG_HD static inline int tg_sp_nactive(const tr_world_t *w, int32_t x, int32_t y)
     uint32_t bits;
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    bits = w->state[tr_tile_id(w, x, y)].bits;
+    bits = tg_rd_state(w, tr_tile_id(w, x, y)).bits;
     return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
 }
 
@@ -43,35 +43,35 @@ TG_HD static inline int tg_sp_active(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_ACTIVE) != 0;
+    return (tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_ACTIVE) != 0;
 }
 
 TG_HD static inline uint16_t tg_sp_type(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    return w->tile_type[tr_tile_id(w, x, y)];
+    return tg_rd_tile_type(w, tr_tile_id(w, x, y));
 }
 
 TG_HD static inline uint16_t tg_sp_wall(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    return w->wall_type[tr_tile_id(w, x, y)];
+    return tg_rd_wall_type(w, tr_tile_id(w, x, y));
 }
 
 TG_HD static inline uint8_t tg_sp_liquid(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    return w->liquid[tr_tile_id(w, x, y)].amount;
+    return tg_rd_liquid(w, tr_tile_id(w, x, y)).amount;
 }
 
 TG_HD static inline uint8_t tg_sp_liq_type(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    return (uint8_t)(w->liquid[tr_tile_id(w, x, y)].flags & TR_LIQUID_TYPE_MASK);
+    return (uint8_t)(tg_rd_liquid(w, tr_tile_id(w, x, y)).flags & TR_LIQUID_TYPE_MASK);
 }
 
 TG_HD static inline int tg_sp_lava(const tr_world_t *w, int32_t x, int32_t y)
@@ -85,7 +85,7 @@ TG_HD static inline int16_t tg_sp_frame_x(const tr_world_t *w, int32_t x, int32_
 {
     if (!tg_sp_tile_in(w, x, y))
         return 0;
-    return w->state[tr_tile_id(w, x, y)].frame_x;
+    return tg_rd_state(w, tr_tile_id(w, x, y)).frame_x;
 }
 
 TG_HD static inline int tg_sp_solid(const tg_sim_t *sim, int32_t type)
@@ -264,7 +264,7 @@ TG_HD static int tg_npc_new(tg_sim_t *sim, int32_t x, int32_t y, int32_t type, i
     npc->active = 1;
     npc->time_left = (int32_t)((double)sim->world.npc_active_time * 1.25);
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = (tr_world_t *)&sim->ck->world;
+    ctx.world = (tr_world_t *)&sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     pos.x = npc->position.x;
@@ -751,7 +751,7 @@ TG_HD static int tg_sp_wg_solid_tile(const tg_sim_t *sim, int32_t x, int32_t y)
     if (!tg_sp_tile_in(w, x, y) || !tg_sp_active(w, x, y))
         return 0;
     type = (int32_t)tg_sp_type(w, x, y);
-    b = w->state[tr_tile_id(w, x, y)].bits;
+    b = tg_rd_state(w, tr_tile_id(w, x, y)).bits;
     return tg_sp_solid(sim, type) && !tg_sp_solid_top(sim, type)
         && (b & TR_STATE_HALF_BLOCK) == 0 && (b & TR_STATE_SLOPE_MASK) == 0
         && (b & TR_STATE_ACTUATED) == 0;
@@ -1070,7 +1070,7 @@ TG_HD static int tg_spawn_one_player(tg_sim_t *sim, int32_t k, int32_t num4)
     num9 = tr_f32_to_i32((p->position.y + (float)(p->height / 2)) / 16.0f);
     if (w->tile_type && w->wall_type && w->state && num8 >= 0 && num9 >= 0 && num8 < w->width
         && num9 < w->height) {
-        wall = w->wall_type[tr_tile_id(w, num8, num9)];
+        wall = tg_rd_wall_type(w, tr_tile_id(w, num8, num9));
         if (tr_wall_sets_main_wall_house((int32_t)wall))
             flag5 = 1;
         if (wall == 87)

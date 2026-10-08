@@ -278,7 +278,7 @@ TG_HD static int tg_item_new_item(tg_sim_t *sim, int32_t x, int32_t y, int32_t w
     it->position.x = (float)(x + width / 2 - it->width / 2);
     it->position.y = (float)(y + height / 2 - it->height / 2);
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = (tr_world_t *)&sim->ck->world;
+    ctx.world = (tr_world_t *)&sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     pos.x = it->position.x;
@@ -421,7 +421,7 @@ TG_HD static int tg_projectile_new(tg_sim_t *sim, float x, float y, float vx, fl
     proj->gfx_off_y = 0.0f;
     proj->step_speed = 1.0f;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = (tr_world_t *)&sim->ck->world;
+    ctx.world = (tr_world_t *)&sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     pos.x = proj->position.x;
@@ -1636,14 +1636,14 @@ TG_HD static inline int tg_c_tile_in_world(const tr_world_t *w, int32_t x, int32
  * -1 a cuttable tile (cut-ignore lists and KillTile are not ported). */
 TG_HD static int tg_c_plot_cut_one(const tg_sim_t *sim, int32_t x, int32_t y)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     uint16_t t;
 
     if (x < 1 || y < 1 || x >= sim->world.max_tiles_x - 1 || y >= sim->world.max_tiles_y - 1)
         return 0;
     if (!tg_c_tile_in_world(w, x, y))
         return 0;
-    t = w->tile_type[tr_tile_id(w, x, y)];
+    t = tg_rd_tile_type(w, tr_tile_id(w, x, y));
     if (t >= 699 || !sim->world.tile_cut[t])
         return 1;
     return -1;
@@ -1982,12 +1982,12 @@ TG_HD static int tg_c_proj_wet_section(tg_sim_t *sim, tg_projectile_t *proj)
     pos.x = proj->position.x;
     pos.y = proj->position.y;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = (tr_world_t *)&sim->ck->world;
+    ctx.world = (tr_world_t *)&sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     flag = tr_collision_lava_collision(&ctx, pos, proj->width, proj->height);
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = (tr_world_t *)&sim->ck->world;
+    ctx.world = (tr_world_t *)&sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     flag2 = tr_collision_wet_collision(&ctx, pos, proj->width, proj->height);
@@ -2795,7 +2795,7 @@ TG_HD static void tg_c_combine_with_nearby(tg_sim_t *sim, int32_t my)
 TG_HD static inline void tg_c_item_ctx(const tg_sim_t *sim, tr_collision_ctx_t *ctx)
 {
     memset(ctx, 0, sizeof(*ctx));
-    ctx->world = (tr_world_t *)&sim->ck->world;
+    ctx->world = (tr_world_t *)&sim->tiles.world;
     ctx->max_tiles_x = sim->world.max_tiles_x;
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
@@ -2904,7 +2904,7 @@ TG_HD static int tg_c_item_move_in_world(tg_sim_t *sim, float gravity, float max
      * conveyor (421 / 422) tile fails closed. */
     {
         int32_t num, num2, num3, num4, num5, num6, x, n;
-        const tr_world_t *w = &sim->ck->world;
+        const tr_world_t *w = &sim->tiles.world;
 
         num = tr_f32_to_i32(it->position.x);
         num2 = tr_f32_to_i32(it->position.y);
@@ -2931,8 +2931,8 @@ TG_HD static int tg_c_item_move_in_world(tg_sim_t *sim, float gravity, float max
                 int32_t ty = k ? num2 + num6 : num2;
                 if (tg_c_tile_in_world(w, x, ty)) {
                     size_t id = tr_tile_id(w, x, ty);
-                    uint32_t bits = w->state[id].bits;
-                    uint16_t type = w->tile_type[id];
+                    uint32_t bits = tg_rd_state(w, id).bits;
+                    uint16_t type = tg_rd_tile_type(w, id);
                     if ((bits & TR_STATE_ACTIVE) && !(bits & TR_STATE_ACTUATED)
                         && (type == 421 || type == 422))
                         return TG_UNPORTED(sim, 2823);

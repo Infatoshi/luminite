@@ -466,17 +466,17 @@ TG_HD static int tr_collision_drown_collision(const tr_collision_query_t *cq, fl
             if (i < 0 || j < 0 || i >= cq->max_tiles_x || j >= cq->max_tiles_y)
                 return TR_CQ_THREW;
             id = tr_tile_id(cq->world, i, j);
-            amount = cq->world->liquid[id].amount;
+            amount = tg_rd_liquid(cq->world, id).amount;
             if (amount == 0)
                 continue;
-            ltype = (uint8_t)(cq->world->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+            ltype = (uint8_t)(tg_rd_liquid(cq->world, id).flags & TR_LIQUID_TYPE_MASK);
             if (ltype == 1u || ltype == 3u) /* lava, shimmer */
                 continue;
             allow = 1;
             if (j == num4) {
-                int active = (cq->world->state[id].bits & TR_STATE_ACTIVE) != 0;
-                int32_t type = (int32_t)cq->world->tile_type[id];
-                uint32_t bits = cq->world->state[id].bits;
+                int active = (tg_rd_state(cq->world, id).bits & TR_STATE_ACTIVE) != 0;
+                int32_t type = (int32_t)tg_rd_tile_type(cq->world, id);
+                uint32_t bits = tg_rd_state(cq->world, id).bits;
                 int block = (bits & TR_STATE_HALF_BLOCK) ? 1
                     : (((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT) > 0
                        ? (int)(((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT) + 1) : 0);
@@ -672,15 +672,15 @@ TG_HD static int tr_mount_dismount(tg_sim_t *sim, tg_player_t *p)
  * arena fails closed when the cursor tile is one of them. */
 TG_HD static int tg_cursor_tile_is(const tg_sim_t *sim, int32_t x, int32_t y, int a, int b, int c)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     size_t id;
     uint16_t t;
     if (x < 0 || y < 0 || x >= w->width || y >= w->height)
         return 0;
     id = tr_tile_id(w, x, y);
-    if (!(w->state[id].bits & TR_STATE_ACTIVE))
+    if (!(tg_rd_state(w, id).bits & TR_STATE_ACTIVE))
         return 0;
-    t = w->tile_type[id];
+    t = tg_rd_tile_type(w, id);
     return t == a || t == b || t == c;
 }
 TG_HD static int tr_player_chest_mouse_over(tg_sim_t *sim, tg_player_t *p, int32_t x, int32_t y)
@@ -771,7 +771,7 @@ TG_HD static int tile_interactions_use(tg_sim_t *sim, tg_player_t *p, int32_t sl
 TG_HD static int tr_world_switch_tiles(tg_sim_t *sim, tr_tick_vec2_t pos, int32_t width,
                                        int32_t height, tr_tick_vec2_t old_pos, int32_t obj_type)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     int32_t num = tr_f32_to_i32(pos.x / 16.0f) - 1;
     int32_t num2 = tr_f32_to_i32((pos.x + (float)width) / 16.0f) + 2;
     int32_t num3 = tr_f32_to_i32(pos.y / 16.0f) - 1;
@@ -796,9 +796,9 @@ TG_HD static int tr_world_switch_tiles(tg_sim_t *sim, tr_tick_vec2_t pos, int32_
             if (i >= w->width || j >= w->height)
                 continue;
             id = tr_tile_id(w, i, j);
-            type = (int32_t)w->tile_type[id];
+            type = (int32_t)tg_rd_tile_type(w, id);
             plate = tr_tile_sets_pressure_plate(type);
-            if (!(w->state[id].bits & TR_STATE_ACTIVE)
+            if (!(tg_rd_state(w, id).bits & TR_STATE_ACTIVE)
                 || ((plate == -1 || plate == -3) && type != 210 && type != 443))
                 continue;
             return TG_UNPORTED(sim, 2275);
@@ -814,7 +814,7 @@ TG_HD static int tr_world_switch_tiles(tg_sim_t *sim, tr_tick_vec2_t pos, int32_
 TG_HD static int store_touched_tiles(tg_sim_t *sim, int32_t slot, const void *pts, int32_t n)
 {
     const int32_t *xy = (const int32_t *)pts;
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     int32_t k;
     (void)slot;
     sim->tgs_touched_bouncy = 0;
@@ -826,8 +826,8 @@ TG_HD static int store_touched_tiles(tg_sim_t *sim, int32_t slot, const void *pt
         if (tx < 0 || ty < 0 || tx >= w->width || ty >= w->height)
             continue;
         id = tr_tile_id(w, tx, ty);
-        type = w->tile_type[id];
-        if ((w->state[id].bits & TR_STATE_ACTIVE) && !(w->state[id].bits & TR_STATE_ACTUATED)
+        type = tg_rd_tile_type(w, id);
+        if ((tg_rd_state(w, id).bits & TR_STATE_ACTIVE) && !(tg_rd_state(w, id).bits & TR_STATE_ACTUATED)
             && type < 699 && sim->world.tile_bouncy[type])
             sim->tgs_touched_bouncy = 1;
     }
@@ -944,9 +944,29 @@ TG_HD static inline int tr_light_scan(tg_sim_t *sim, int32_t x, int32_t y, int32
 TG_HD static inline int tr_light_blur_present(tg_sim_t *sim) { (void)sim; return TG_OK; }
 TG_HD static inline void tr_light_update_global_brightness(tg_sim_t *sim) { (void)sim; }
 #else
-/* TG_LIGHT_OBS: light.c is lifted (arena_player_gen.inc). Its world
- * accessors (world_update_priv.h) and the light_log statelog hooks: */
-TG_HD static inline const tr_world_t *wu_wc(const tg_sim_t *sim) { return &sim->ck->world; }
+/* TG_LIGHT_OBS: light.c is lifted in two parts (arena_player_gen.inc,
+ * gen_device.py): the per-frame lights, decays and blur on the slim
+ * tg_light_t, and the tile scan on a recorded Scan state. The engine's
+ * states and the reads are arena_light.h. */
+typedef tg_light_t tr_light_t;
+#define TR_LIGHT_CAP_PER_FRAME TG_LIGHT_LIGHTS
+/* light.h tr_light_map_t with the colour and mask arrays as pointers (the
+ * observation's scratch); the lifted blur indexes them the same way. */
+typedef struct {
+    tr_light_vec3_t *colors;
+    uint8_t *mask;
+    int32_t width, height;
+    int32_t non_visible_padding;
+    float decay_air, decay_solid;
+    tr_light_vec3_t decay_water, decay_honey;
+    tr_fast_random_t random;
+} tr_light_map_t;
+TG_HD static inline void tr_light_reset(tg_sim_t *sim);
+TG_HD static inline int tr_light_scan(tg_sim_t *sim, int32_t x, int32_t y, int32_t w, int32_t h);
+TG_HD static inline int tr_light_blur_present(tg_sim_t *sim);
+/* Its world accessors (world_update_priv.h) and the light_log statelog
+ * hooks: */
+TG_HD static inline const tr_world_t *wu_wc(const tg_sim_t *sim) { return &sim->tiles.world; }
 TG_HD static inline int wu_in_world(const tr_world_t *w, int32_t x, int32_t y, int32_t fluff)
 {
     if (!w)
@@ -959,7 +979,7 @@ TG_HD static inline uint8_t wu_liq(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!w || x < 0 || y < 0 || x >= w->width || y >= w->height)
         return 0;
-    return w->liquid[tr_tile_id(w, x, y)].amount;
+    return tg_rd_liquid(w, tr_tile_id(w, x, y)).amount;
 }
 namespace tgl_light {
 TG_HD static inline int light_log_map(tg_sim_t *sim, char stage, const tr_client_rect_t *a,
@@ -1177,7 +1197,7 @@ TG_HD static int tg_dust_solid_coll(tg_sim_t *sim, float x, float y, int32_t w, 
     tr_collision_ctx_t ctx;
     tr_vec2_t pos;
     memset(&ctx, 0, sizeof(ctx));
-    ctx.world = &sim->ck->world;
+    ctx.world = &sim->tiles.world;
     ctx.max_tiles_x = sim->world.max_tiles_x;
     ctx.max_tiles_y = sim->world.max_tiles_y;
     pos.x = x;

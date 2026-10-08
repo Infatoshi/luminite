@@ -274,7 +274,7 @@ TG_HD static int tg_npc_tile_nactive(const tr_world_t *w, int32_t x, int32_t y)
 {
     uint32_t bits;
     if (!tg_npc_tile_in(w, x, y)) return 0;
-    bits = w->state[tr_tile_id(w, x, y)].bits;
+    bits = tg_rd_state(w, tr_tile_id(w, x, y)).bits;
     return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
 }
 
@@ -282,20 +282,20 @@ TG_HD static uint8_t tg_npc_tile_slope(const tr_world_t *w, int32_t x, int32_t y
 {
     uint32_t bits;
     if (!tg_npc_tile_in(w, x, y)) return 0;
-    bits = w->state[tr_tile_id(w, x, y)].bits;
+    bits = tg_rd_state(w, tr_tile_id(w, x, y)).bits;
     return (uint8_t)((bits & TR_STATE_SLOPE_MASK) >> TR_STATE_SLOPE_SHIFT);
 }
 
 TG_HD static int tg_npc_tile_half(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_npc_tile_in(w, x, y)) return 0;
-    return (w->state[tr_tile_id(w, x, y)].bits & TR_STATE_HALF_BLOCK) != 0;
+    return (tg_rd_state(w, tr_tile_id(w, x, y)).bits & TR_STATE_HALF_BLOCK) != 0;
 }
 
 TG_HD static uint16_t tg_npc_tile_type_at(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_npc_tile_in(w, x, y)) return 0;
-    return w->tile_type[tr_tile_id(w, x, y)];
+    return tg_rd_tile_type(w, tr_tile_id(w, x, y));
 }
 
 TG_HD static int32_t tg_npc_clamp_i32(int32_t v, int32_t lo, int32_t hi)
@@ -308,7 +308,7 @@ TG_HD static int32_t tg_npc_clamp_i32(int32_t v, int32_t lo, int32_t hi)
 TG_HD static void tg_npc_fill_ctx(tg_sim_t *sim, tr_collision_ctx_t *ctx)
 {
     memset(ctx, 0, sizeof(*ctx));
-    ctx->world = (tr_world_t *)&sim->ck->world;
+    ctx->world = (tr_world_t *)&sim->tiles.world;
     ctx->max_tiles_x = sim->world.max_tiles_x;
     ctx->max_tiles_y = sim->world.max_tiles_y;
 }
@@ -416,7 +416,7 @@ TG_HD static void tg_npc_walk_down_slope(tg_sim_t *sim, tg_npc_t *npc, float gra
     if (npc->velocity.y != gravity)
         return;
 
-    w = &sim->ck->world;
+    w = &sim->tiles.world;
     value = tr_f32_to_i32(npc->position.x / 16.0f);
     value2 = tr_f32_to_i32((npc->position.x + (float)width) / 16.0f);
     value3 = tr_f32_to_i32((npc->position.y + (float)height + 4.0f) / 16.0f);
@@ -718,7 +718,7 @@ TG_HD static int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
     int32_t obj_type;
     float fw;
     float fh;
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
 
     if (sim->world.net_mode == 1 || npc->no_tile_collide || npc->life_max <= 1)
         return TG_OK;
@@ -753,9 +753,9 @@ TG_HD static int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
 
             if (!tg_npc_tile_in(w, i, j))
                 continue;
-            if ((w->state[tr_tile_id(w, i, j)].bits & TR_STATE_ACTIVE) == 0)
+            if ((tg_rd_state(w, tr_tile_id(w, i, j)).bits & TR_STATE_ACTIVE) == 0)
                 continue;
-            type = (int32_t)w->tile_type[tr_tile_id(w, i, j)];
+            type = (int32_t)tg_rd_tile_type(w, tr_tile_id(w, i, j));
             plate = tr_collision_tbl_pressure_plate(type);
             if ((plate == -1 || plate == -3) && type != 210 && type != 443)
                 continue;
@@ -774,7 +774,7 @@ TG_HD static int tg_npc_switch_tiles(tg_sim_t *sim, tg_npc_t *npc)
                 continue;
             if (type == 443)
                 continue;
-            num5 = (int32_t)w->state[tr_tile_id(w, i, j)].frame_y / 18;
+            num5 = (int32_t)tg_rd_state(w, tr_tile_id(w, i, j)).frame_y / 18;
             if (plate >= 0)
                 num5 = plate;
             flag2 = 1;
@@ -1153,14 +1153,14 @@ TG_HD static int tg_npc_tile_nactive_liq(const tr_world_t *w, int32_t x, int32_t
 {
     uint32_t bits;
     if (!tg_npc_tile_in_liq(w, x, y)) return 0;
-    bits = w->state[tr_tile_id(w, x, y)].bits;
+    bits = tg_rd_state(w, tr_tile_id(w, x, y)).bits;
     return ((bits & TR_STATE_ACTIVE) != 0) && ((bits & TR_STATE_ACTUATED) == 0);
 }
 
 TG_HD static uint8_t tg_npc_tile_liquid(const tr_world_t *w, int32_t x, int32_t y)
 {
     if (!tg_npc_tile_in_liq(w, x, y)) return 0;
-    return w->liquid[tr_tile_id(w, x, y)].amount;
+    return tg_rd_liquid(w, tr_tile_id(w, x, y)).amount;
 }
 
 TG_HD static int tg_npc_main_tile_solid(const tg_sim_t *sim, int32_t type)
@@ -1383,7 +1383,7 @@ TG_HD static int tg_npc_ai_style_024(tg_sim_t *sim, tg_npc_t *npc)
             num344 = tr_f32_to_i32((npc->position.x + (float)(npc->width / 2)) / 16.0f)
                 + npc->direction;
             num345 = tr_f32_to_i32((npc->position.y + (float)npc->height) / 16.0f);
-            w = &sim->ck->world;
+            w = &sim->tiles.world;
             for (num347 = num345; num347 < num345 + num346; num347++) {
                 int sol;
                 if (!tg_npc_in_world(num344, num347, 0, sim->world.max_tiles_x,
@@ -1492,7 +1492,7 @@ TG_HD static int tg_npc_ai115_heading(tg_sim_t *sim, tg_npc_t *npc, float ang_sc
 
 TG_HD static int tg_npc_ai115_solid_or_liquid(tg_sim_t *sim, int32_t x, int32_t y, uint32_t site)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     int sol;
     if (!tg_npc_tile_in_liq(w, x, y))
         return 0;
@@ -1577,7 +1577,7 @@ TG_HD static int tg_npc_ai115_walk(tg_sim_t *sim, tg_npc_t *npc, int *early_retu
     if (npc->velocity.y > 0.0f) {
         num8 = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16 + npc->direction;
         num9 = tr_f32_to_i32(npc->position.y + (float)(npc->height / 2)) / 16;
-        w = &sim->ck->world;
+        w = &sim->tiles.world;
         for (k = num9; k < num9 + 4; k++) {
             if (!tg_npc_tile_in_liq(w, num8, k))
                 continue;
@@ -1905,13 +1905,13 @@ TG_HD static int tg_npc_find_frame_style17(tg_sim_t *sim, tg_npc_t *npc)
  * them. Returns -1 where the C# indexer would throw. */
 TG_HD static int tg_npc_cq_blocks_core(const tg_sim_t *sim, const tr_world_t *w, size_t id)
 {
-    uint32_t bits = w->state[id].bits;
+    uint32_t bits = tg_rd_state(w, id).bits;
     int32_t type;
     if ((bits & TR_STATE_ACTUATED) != 0)
         return 0;
     if ((bits & TR_STATE_ACTIVE) == 0)
         return 0;
-    type = (int32_t)w->tile_type[id];
+    type = (int32_t)tg_rd_tile_type(w, id);
     if (type < 0 || type >= 699)
         return -1;
     if (!sim->world.tile_solid[type])
@@ -1927,7 +1927,7 @@ TG_HD static int tg_npc_cq_blocks_flat(const tg_sim_t *sim, const tr_world_t *w,
     int core = tg_npc_cq_blocks_core(sim, w, id);
     if (core <= 0)
         return core;
-    bits = w->state[id].bits;
+    bits = tg_rd_state(w, id).bits;
     if ((bits & TR_STATE_SLOPE_MASK) != 0)
         return 0;
     if ((bits & TR_STATE_HALF_BLOCK) != 0)
@@ -1939,7 +1939,7 @@ TG_HD static int tg_npc_cq_index(const tg_sim_t *sim, int32_t x, int32_t y, size
 {
     if (x < 0 || y < 0 || x >= sim->world.max_tiles_x || y >= sim->world.max_tiles_y)
         return 0;
-    *id = tr_tile_id(&sim->ck->world, x, y);
+    *id = tr_tile_id(&sim->tiles.world, x, y);
     return 1;
 }
 
@@ -1956,7 +1956,7 @@ TG_HD static int32_t tg_npc_cq_clamp(int32_t v, int32_t max_tiles)
 TG_HD static int tg_npc_can_hit(const tg_sim_t *sim, float x1, float y1, int32_t w1, int32_t h1,
                                 float x2, float y2, int32_t w2, int32_t h2)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     int32_t p1x = tr_f32_to_i32(x1);
     int32_t p1y = tr_f32_to_i32(y1);
     int32_t p2x = tr_f32_to_i32(x2);
@@ -2111,7 +2111,7 @@ TG_HD static int tg_npc_ai_style_019(tg_sim_t *sim, tg_npc_t *npc)
     }
 
     /* NPC.cs 16658-16703. */
-    w = &sim->ck->world;
+    w = &sim->tiles.world;
     num288 = tr_f32_to_i32(npc->position.x) / 16;
     num289 = tr_f32_to_i32(npc->position.x + (float)(npc->width / 2)) / 16;
     num290 = tr_f32_to_i32(npc->position.x + (float)npc->width) / 16;

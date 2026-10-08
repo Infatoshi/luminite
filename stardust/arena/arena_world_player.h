@@ -79,14 +79,14 @@ TG_HD static inline int tg_ocean_depths(const tg_sim_t *sim, int32_t x, int32_t 
 /* biomes.c tile_read (type and wall only). */
 TG_HD static inline int tg_tile_read_wall(const tg_sim_t *sim, int32_t x, int32_t y, uint16_t *wall_out)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     size_t id;
     if (!w->tile_type || !w->wall_type || !w->state)
         return -1;
     if (x < 0 || y < 0 || x >= w->width || y >= w->height)
         return -1;
     id = tr_tile_id(w, x, y);
-    *wall_out = w->wall_type[id];
+    *wall_out = tg_rd_wall_type(w, id);
     return 0;
 }
 
@@ -108,14 +108,12 @@ enum {
     TG_SC_STAR_IN_BOTTLE, TG_SC_N
 };
 
-TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j, int32_t *ch)
+TG_HD static inline void tg_scene_cell_rec(const tg_sim_t *sim, int32_t i, int32_t j, uint16_t type,
+                                          tr_liquid_t liq, tr_tile_state_t st, int32_t *ch)
 {
-    const tr_world_t *w = &sim->ck->world;
-    size_t id = (size_t)i * (size_t)w->height + (size_t)j;
-    uint16_t type;
-    if (!(w->state[id].bits & TR_STATE_ACTIVE)) {
-        if (w->liquid && w->liquid[id].amount > 0) {
-            uint8_t lt = (uint8_t)(w->liquid[id].flags & TR_LIQUID_TYPE_MASK);
+    if (!(st.bits & TR_STATE_ACTIVE)) {
+        if (liq.amount > 0) {
+            uint8_t lt = (uint8_t)(liq.flags & TR_LIQUID_TYPE_MASK);
             if (lt >= 4)
                 ch[TG_SC_ERR_LIQUID]++; /* SceneMetrics.cs:158 liquidType */
             else if (lt == 3)
@@ -123,7 +121,6 @@ TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j
         }
         return;
     }
-    type = w->tile_type[id];
     /* SceneMetrics.cs:164: skip desert-biome sand in ocean depths. */
     if (!(tr_tile_sets_is_desert_biome_sand((int32_t)type) && tg_ocean_depths(sim, i, j))
         && (int32_t)type < TG_TILE_SETS_COUNT) {
@@ -142,22 +139,32 @@ TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j
         ch[TG_SC_JUNGLE] += tr_tile_sets_jungle_biome(t);
     }
     /* Frame-dependent flags, biomes.c scene_flag_tile (SceneMetrics.cs:167-180). */
-    if ((type == 215 && w->state[id].frame_y < 36) || (type == 405 && w->state[id].frame_x < 54))
+    if ((type == 215 && st.frame_y < 36) || (type == 405 && st.frame_x < 54))
         ch[TG_SC_CAMPFIRE]++;
-    if (type == 506 && w->state[id].frame_x < 72)
+    if (type == 506 && st.frame_x < 72)
         ch[TG_SC_CAT_BAST]++;
-    if (type == 42 && w->state[id].frame_y >= 324 && w->state[id].frame_y <= 358)
+    if (type == 42 && st.frame_y >= 324 && st.frame_y <= 358)
         ch[TG_SC_HEART_LANTERN]++;
-    if (type == 42 && w->state[id].frame_y >= 252 && w->state[id].frame_y <= 286)
+    if (type == 42 && st.frame_y >= 252 && st.frame_y <= 286)
         ch[TG_SC_STAR_IN_BOTTLE]++;
-    if (type == 49 && w->state[id].frame_x < 18)
+    if (type == 49 && st.frame_x < 18)
         ch[TG_SC_WATER_CANDLE]++;
-    if (type == 372 && w->state[id].frame_x < 18)
+    if (type == 372 && st.frame_x < 18)
         ch[TG_SC_PEACE_CANDLE]++;
-    if (type == 646 && w->state[id].frame_x < 18)
+    if (type == 646 && st.frame_x < 18)
         ch[TG_SC_SHADOW_CANDLE]++;
-    if (type == 91 && (w->state[id].frame_x >= 396 || w->state[id].frame_y >= 54))
+    if (type == 91 && (st.frame_x >= 396 || st.frame_y >= 54))
         ch[TG_SC_ERR_BANNER]++; /* SceneMetrics.cs:200 NPCBannerBuff */
+}
+
+TG_HD static inline void tg_scene_cell(const tg_sim_t *sim, int32_t i, int32_t j, int32_t *ch)
+{
+    const tr_world_t *w = &sim->tiles.world;
+    size_t id = (size_t)i * (size_t)w->height + (size_t)j;
+    tr_liquid_t liq = {0, 0};
+    if (w->liquid)
+        liq = tg_rd_liquid(w, id);
+    tg_scene_cell_rec(sim, i, j, tg_rd_tile_type(w, id), liq, tg_rd_state(w, id), ch);
 }
 
 /* Summed-area tables: TG_SC_N planes of (width+1) x (height+1) int32,
@@ -169,7 +176,7 @@ static inline size_t tg_scene_sat_plane(const tr_world_t *w)
 
 static inline void tg_scene_sat_build(const tg_sim_t *sim, int32_t *sat)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     size_t plane = tg_scene_sat_plane(w);
     size_t H = (size_t)w->height + 1;
     int32_t i, j, c;
@@ -190,7 +197,7 @@ static inline void tg_scene_sat_build(const tg_sim_t *sim, int32_t *sat)
 
 TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biome_scene_t *sc)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     float center_x = p->position.x + (float)(p->width / 2);
     float center_y = p->position.y + (float)(p->height / 2);
     int32_t px = tr_f32_to_i32(center_x / 16.0f);
@@ -228,6 +235,25 @@ TG_HD static int tg_scan_and_export(tg_sim_t *sim, const tg_player_t *p, tg_biom
                 const int32_t *q = sat + (size_t)c * plane;
                 ch[c] = q[(size_t)right * H + (size_t)bottom] - q[(size_t)left * H + (size_t)bottom]
                     - q[(size_t)right * H + (size_t)top] + q[(size_t)left * H + (size_t)top];
+            }
+            /* The tables are of the shared world: swap in the env's
+             * edited tiles inside the rectangle. */
+            for (c = 0; c < sim->tiles.n; c++) {
+                const tg_tile_ov_t *o = &sim->tiles.e[c];
+                int32_t ox = (int32_t)(o->id / (uint32_t)w->height);
+                int32_t oy = (int32_t)(o->id % (uint32_t)w->height);
+                if (ox >= left && ox < right && oy >= top && oy < bottom) {
+                    int32_t old_ch[TG_SC_N], new_ch[TG_SC_N], q2;
+                    tr_liquid_t liq = {0, 0};
+                    memset(old_ch, 0, sizeof(old_ch));
+                    memset(new_ch, 0, sizeof(new_ch));
+                    if (w->liquid)
+                        liq = w->liquid[o->id];
+                    tg_scene_cell_rec(sim, ox, oy, w->tile_type[o->id], liq, w->state[o->id], old_ch);
+                    tg_scene_cell_rec(sim, ox, oy, o->tile_type, o->liquid, o->state, new_ch);
+                    for (q2 = 0; q2 < TG_SC_N; q2++)
+                        ch[q2] += new_ch[q2] - old_ch[q2];
+                }
             }
         } else {
             for (i = left; i < right; i++)
@@ -518,7 +544,7 @@ TG_HD static int tg_update_biomes(tg_sim_t *sim, tg_player_t *p)
  * gate, 388, in the swept hitbox). */
 TG_HD static int tg_door_helper_update(tg_sim_t *sim, const tg_player_t *p)
 {
-    const tr_world_t *w = &sim->ck->world;
+    const tr_world_t *w = &sim->tiles.world;
     int32_t num = (p->control_right ? 1 : 0) - (p->control_left ? 1 : 0);
     int32_t hx = tr_f32_to_i32(p->position.x);
     int32_t hy = tr_f32_to_i32(p->position.y);
@@ -549,7 +575,7 @@ TG_HD static int tg_door_helper_update(tg_sim_t *sim, const tg_player_t *p)
                 continue;
             if (i >= w->width || j >= w->height)
                 continue;
-            type = w->tile_type[tr_tile_id(w, i, j)];
+            type = tg_rd_tile_type(w, tr_tile_id(w, i, j));
             if (type == 388)
                 return TG_UNPORTED(sim, 131); /* DoorOpeningHelper.cs:131 tall gate */
             if (type == 10)

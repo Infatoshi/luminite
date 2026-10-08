@@ -106,6 +106,7 @@ int main(int argc, char** argv)
         off += cells * sizeof(tr_tile_state_t);
         tg_blob_item_section(hdr[1], buf.data(), buf.data(), off, &ck_host);
         init_host.ck = &ck_host;
+        tg_bind_tiles(&init_host, &ck_host);
     }
     /* Device init from the env loader. */
     tg_load_blob(blob);
@@ -154,6 +155,16 @@ int main(int argc, char** argv)
             unsigned char zero_blob[1] = {0};
             a2.ck = NULL;
             b2.ck = NULL;
+            memset(&a2.tiles.world, 0, sizeof(a2.tiles.world));
+            memset(&b2.tiles.world, 0, sizeof(b2.tiles.world));
+            a2.tiles.tile_pack = NULL;
+            b2.tiles.tile_pack = NULL;
+#ifdef TG_LIGHT_OBS
+            for (int q = 0; q < 2; q++) {
+                memset(&a2.light.scan[q].tiles.world, 0, sizeof(a2.light.scan[q].tiles.world));
+                memset(&b2.light.scan[q].tiles.world, 0, sizeof(b2.light.scan[q].tiles.world));
+            }
+#endif
             tg_bind_shared(&a2.world, zero_blob);
             tg_bind_shared(&b2.world, zero_blob);
             int eq = host_stop[i] == dev_stop[i] && memcmp(&a2, &b2, sizeof(a2)) == 0;
@@ -201,6 +212,48 @@ int main(int argc, char** argv)
         }
     }
     printf("GPU_PARITY obs identical %d/%d\n", obs_same, n);
+#ifdef TG_LIGHT_OBS
+    /* Pixel observation: the block kernel on the GPU states vs tg_obs_px
+     * (one thread) on the host. */
+    {
+        int px_same = 0, blocks = n < 1024 ? n : 1024;
+        std::vector<Env> he(n);
+        Env* d_env;
+        float* d_px;
+        tr_light_vec3_t* d_colors;
+        uint8_t* d_mask;
+        std::vector<float> gpx((size_t)n * TG_PX_N), hpx(TG_PX_N);
+        static tr_light_vec3_t hcolors[TR_LIGHT_CAP_CELLS];
+        static uint8_t hmask[TR_LIGHT_CAP_CELLS];
+        cudaMemcpy(dev.data(), d_sims, (size_t)n * sizeof(tg_sim_t), cudaMemcpyDeviceToHost);
+        for (int i = 0; i < n; i++)
+            he[i].sim = dev[i];
+        cudaMalloc(&d_env, (size_t)n * sizeof(Env));
+        cudaMalloc(&d_px, gpx.size() * sizeof(float));
+        cudaMalloc(&d_colors, (size_t)blocks * TR_LIGHT_CAP_CELLS * sizeof(tr_light_vec3_t));
+        cudaMalloc(&d_mask, (size_t)blocks * TR_LIGHT_CAP_CELLS);
+        cudaMemcpy(d_env, he.data(), (size_t)n * sizeof(Env), cudaMemcpyHostToDevice);
+        tg_k_obs_px<<<blocks, TG_PX_THREADS>>>(d_env, n, d_px, d_colors, d_mask);
+        if (cudaDeviceSynchronize() != cudaSuccess)
+            printf("obs_px kernel failed %s\n", cudaGetErrorString(cudaGetLastError()));
+        cudaMemcpy(gpx.data(), d_px, gpx.size() * sizeof(float), cudaMemcpyDeviceToHost);
+        int lit = 0;
+        for (int i = 0; i < n; i++) {
+            int eq = 1;
+            tg_obs_px(&host[i], hcolors, hmask, hpx.data());
+            lit += host[i].light.presented;
+            for (int k = 0; k < TG_PX_N; k++)
+                if (memcmp(&hpx[k], &gpx[(size_t)i * TG_PX_N + k], sizeof(float))) {
+                    static int shown;
+                    if (shown++ < 8)
+                        printf("env %d px[%d] host %.9g gpu %.9g\n", i, k, hpx[k], gpx[(size_t)i * TG_PX_N + k]);
+                    eq = 0;
+                }
+            px_same += eq;
+        }
+        printf("GPU_PARITY obs_px identical %d/%d (light presented in %d)\n", px_same, n, lit);
+    }
+#endif
     printf("GPU_PARITY envs %d ticks %d identical %d/%d (envs stopped on unported %d)\n", n, ticks,
            same, n, stopped);
     return same == n ? 0 : 1;
