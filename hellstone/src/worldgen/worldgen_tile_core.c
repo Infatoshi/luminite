@@ -9369,6 +9369,86 @@ static int check_trap_door(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int32_t
     return restore_destroy_object(sim, TR_WG_OK);
 }
 
+/* WorldGen.CheckProjectilePressurePad + GetPossiblePlacementDirections
+ * WorldGen.cs 64542-64627 (442). */
+static int ppad_type(const tr_world_t *w, int32_t x, int32_t y, size_t *id)
+{
+    if (!in_array(w, x, y))
+        return -2;
+    *id = tr_tile_id(w, x, y);
+    return nactive_at(w, *id) ? (int32_t)w->tile_type[*id] : -1;
+}
+
+static int ppad_tree(int32_t t)
+{
+    return t >= 0 && tr_tile_sets_is_atree_trunk(t);
+}
+
+static int check_projectile_pressure_pad(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
+{
+    tr_world_t *w = sim->world;
+    size_t iu = 0, id_ = 0, il = 0, ir = 0, x0 = 0;
+    int32_t up, dn, lf, rt, t5, t6, t7, t8, num, su, sd, sl, sr;
+    int can_up = 0, can_left = 0, can_right = 0, can_down = 0, flag;
+    size_t me;
+
+    up = ppad_type(w, i, j - 1, &iu);
+    dn = ppad_type(w, i, j + 1, &id_);
+    lf = ppad_type(w, i - 1, j, &il);
+    rt = ppad_type(w, i + 1, j, &ir);
+    t5 = ppad_type(w, i - 1, j + 1, &x0);
+    t6 = ppad_type(w, i + 1, j + 1, &x0);
+    t7 = ppad_type(w, i - 1, j - 1, &x0);
+    t8 = ppad_type(w, i + 1, j - 1, &x0);
+    if (up == -2 || dn == -2 || lf == -2 || rt == -2 || t5 == -2 || t6 == -2
+        || t7 == -2 || t8 == -2 || !in_array(w, i, j))
+        return TR_WG_CS_EXCEPTION;
+    su = up >= 0 ? slope_at(w, iu) : 0;
+    sd = dn >= 0 ? slope_at(w, id_) : 0;
+    sl = lf >= 0 ? slope_at(w, il) : 0;
+    sr = rt >= 0 ? slope_at(w, ir) : 0;
+    /* Tile.bottomSlope 3/4, topSlope 1/2, leftSlope 2/4, rightSlope 1/3. */
+    if (up >= 0 && (su == 3 || su == 4)) up = -1;
+    if (dn >= 0 && (half_at(w, id_) || sd == 1 || sd == 2)) dn = -1;
+    if (lf >= 0 && !(sl == 0 || sl % 2 != 1)) lf = -1;
+    if (rt >= 0 && !(sr == 0 || sr % 2 != 0)) rt = -1;
+    if (dn >= 0 && tr_worldgen_tbl_solid(dn)
+        && (!tr_tile_sets_main_tile_no_attach(dn) || is_platform(dn))
+        && (sd == 3 || sd == 4 || sd == 0) && !half_at(w, id_))
+        can_down = 1;
+    if (up >= 0 && tr_worldgen_tbl_solid(up)
+        && (!tr_tile_sets_main_tile_no_attach(up) || (is_platform(up) && half_at(w, iu)))
+        && (su == 1 || su == 2 || su == 0 || half_at(w, iu)))
+        can_up = 1;
+    if ((lf >= 0 && tr_worldgen_tbl_solid(lf) && !tr_tile_sets_main_tile_no_attach(lf)
+         && (sl == 2 || sl == 4 || sl == 0) && !half_at(w, il))
+        || (lf >= 0 && tr_tile_sets_is_beam(lf))
+        || (ppad_tree(lf) && ppad_tree(t7) && ppad_tree(t5)))
+        can_left = 1;
+    if ((rt >= 0 && tr_worldgen_tbl_solid(rt) && !tr_tile_sets_main_tile_no_attach(rt)
+         && (sr == 1 || sr == 3 || sr == 0) && !half_at(w, ir))
+        || (rt >= 0 && tr_tile_sets_is_beam(rt))
+        || (ppad_tree(rt) && ppad_tree(t8) && ppad_tree(t6)))
+        can_right = 1;
+    me = tr_tile_id(w, i, j);
+    num = w->state[me].frame_x / 22;
+    switch (num) {
+    case 0: flag = !can_down; break;
+    case 1: flag = !can_up; break;
+    case 2: flag = !can_left; break;
+    case 3: flag = !can_right; break;
+    default: flag = 1; break;
+    }
+    if (!flag)
+        return TR_WG_OK;
+    if (can_down) w->state[me].frame_x = 0;
+    else if (can_up) w->state[me].frame_x = 22;
+    else if (can_left) w->state[me].frame_x = 44;
+    else if (can_right) w->state[me].frame_x = 66;
+    else return tr_worldgen_kill_tile(sim, i, j);
+    return TR_WG_OK;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -9743,6 +9823,8 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 386:
         case 387:
             return check_trap_door(sim, i, j, num);
+        case 442:
+            return check_projectile_pressure_pad(sim, i, j);
         case 464:
         case 466:
             return check_5x4(sim, i, j, num);
