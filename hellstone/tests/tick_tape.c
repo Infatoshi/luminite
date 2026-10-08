@@ -1126,6 +1126,76 @@ static int join2(char *dst, size_t cap, const char *a, const char *b)
     return 0;
 }
 
+/* Oracle strip 0096 writes tape/aux.jsonl: per digest tick, a hash of each
+ * field the tick schema skips as presentation but that may be simulation
+ * state (Main.travelShop, sitting/sleeping managers, BestiaryTracker,
+ * LocalGolfState, Dust.customData). The port models none of them, so the
+ * check is: report every field whose oracle hash changed after tick 0, as
+ * "AUX <field> changed by tick N". Outside the root digest; never fails
+ * the run. Returns the number of changed fields. */
+static int aux_report(const char *tape_dir)
+{
+    char path[TR_TICK_TAPE_PATH];
+    char *buf = NULL;
+    size_t n = 0;
+    char names[16][32];
+    char first[16][24];
+    int changed[16];
+    int nf = 0;
+    int nchanged = 0;
+    int line_no = 0;
+    char *line;
+    char *save = NULL;
+
+    if (join2(path, sizeof(path), tape_dir, "aux.jsonl") != 0 || read_all(path, &buf, &n) != 0)
+        return 0;
+    memset(changed, 0, sizeof(changed));
+    for (line = strtok_r(buf, "\n", &save); line; line = strtok_r(NULL, "\n", &save), line_no++) {
+        long tick = -1;
+        char *q = line;
+        int k = 0;
+        (void)json_find_number_at(line, "tick", &tick);
+        while ((q = strstr(q, "\":\"")) != NULL && k < 16) {
+            char *ks = q;
+            char *ve;
+            char key[32];
+            char val[24];
+            size_t kl;
+            size_t vl;
+            while (ks > line && ks[-1] != '"')
+                ks--;
+            kl = (size_t)(q - ks);
+            ve = strchr(q + 3, '"');
+            if (!ve)
+                break;
+            vl = (size_t)(ve - (q + 3));
+            if (kl >= sizeof(key) || vl >= sizeof(val)) {
+                q = ve;
+                continue;
+            }
+            memcpy(key, ks, kl);
+            key[kl] = 0;
+            memcpy(val, q + 3, vl);
+            val[vl] = 0;
+            if (line_no == 0) {
+                memcpy(names[nf], key, kl + 1);
+                memcpy(first[nf], val, vl + 1);
+                nf++;
+            } else if (k < nf && !changed[k] && strcmp(names[k], key) == 0
+                       && strcmp(first[k], val) != 0) {
+                changed[k] = 1;
+                nchanged++;
+                printf("AUX %s changed by tick %ld (oracle state outside the root digest; not modeled)\n",
+                       key, tick);
+            }
+            k++;
+            q = ve;
+        }
+    }
+    free(buf);
+    return nchanged;
+}
+
 /* Content-addressed tile chunks for an oracle recapture. write_mutated
  * records hashes but does not persist mutated chunk files. */
 static int write_dump_chunks(tr_tick_checkpoint_t *ck, const char *store)
@@ -2676,6 +2746,8 @@ worker:
     printf("PASS tape=%s ticks=%d wall_s=%.4f ticks_per_second=%.1f\n",
            cfg.tape_dir, (int)run_ticks, elapsed,
            elapsed > 0.0 ? (double)run_ticks / elapsed : 0.0);
+    if (run_ticks == meta.ticks)
+        (void)aux_report(cfg.tape_dir);
     if (cfg.render_dir[0] && run_ticks == meta.ticks) {
         /* The oracle's final checkpoint, tiles only, over the window
          * around player 0 at the last tick. */
