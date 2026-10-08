@@ -859,8 +859,19 @@ static int gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
 
 /* Gore.NewGorePerfect Gore.cs 1063-1069: NewGore, then position and
  * velocity as given (on Main.gore[600] when no slot was free). */
+static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
+                                 float vy, int32_t type, float scale,
+                                 int32_t *out_slot);
+
 int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                             int32_t type, float scale)
+{
+    return gore_new_perfect_slot(sim, x, y, vx, vy, type, scale, NULL);
+}
+
+static int gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
+                                 float vy, int32_t type, float scale,
+                                 int32_t *out_slot)
 {
     int32_t slot = 600;
     tr_ck_field_t *f;
@@ -875,6 +886,8 @@ int tr_npc_gore_new_perfect(tr_tick_sim_t *sim, float x, float y, float vx, floa
         ck_set_vec2(obj, "position", x, y);
         ck_set_vec2(obj, "velocity", vx, vy);
     }
+    if (out_slot)
+        *out_slot = slot;
     return TR_TICK_OK;
 }
 
@@ -2250,6 +2263,91 @@ static int gore_tweak(tr_tick_sim_t *sim, int32_t slot, float dvx, float dvy)
     return TR_TICK_OK;
 }
 
+static void hfx_circular(tr_tick_sim_t *sim, float hw, float hh, uint32_t site,
+                         float *ox, float *oy)
+{
+    /* Utils.NextVector2Circular: NextVector2Unit() * (hw, hh) * NextFloat().
+     * Utils.cs 762-763, ToRotationVector2 Utils.cs 964. */
+    float ang = 0.0f + ((float)3.14159265358979323846 * 2.0f)
+        * (float)tr_rng_next_double(&sim->main_rand, site);
+    float ux = (float)cos((double)ang);
+    float uy = (float)sin((double)ang);
+    float mag = (float)tr_rng_next_double(&sim->main_rand, site);
+    *ox = ux * hw * mag;
+    *oy = uy * hh * mag;
+}
+
+static int balloon_gore(tr_tick_sim_t *sim, float x, float y, int32_t type_base,
+                        int32_t type_rand, uint32_t site)
+{
+    /* NPC.cs 66201-66213: NewGorePerfect(pos, NextVector2Circular(2, 2),
+     * type), velocity.Y -= NextFloat(), velocity *= 4. */
+    tr_ck_field_t *f;
+    tr_ck_value_t *obj;
+    float vx, vy, gx, gy;
+    int32_t type = type_base;
+    int32_t slot = 600;
+    int rc;
+
+    hfx_circular(sim, 2.0f, 2.0f, site, &vx, &vy);
+    if (type_rand > 0)
+        type += tr_rng_next_max(&sim->main_rand, type_rand, site);
+    rc = gore_new_perfect_slot(sim, x, y, vx, vy, type, 1.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot < 0 || slot >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore slot NPC.cs 66203");
+    obj = &f->value.u.seq.items[slot];
+    ck_get_vec2(obj, "velocity", &gx, &gy);
+    gy -= (float)tr_rng_next_double(&sim->main_rand, site);
+    ck_set_vec2(obj, "velocity", gx * 4.0f, gy * 4.0f);
+    return TR_TICK_OK;
+}
+
+static int windy_balloon_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* VanillaHitEffect type 594, life <= 0. NPC.cs 66197-66222. */
+    int32_t num5 = 1125 + tr_f32_to_i32(npc->ai[2] - 1.0f) * 3;
+    float c = (float)cos((double)npc->rotation);
+    float sn = (float)sin((double)npc->rotation);
+    /* (-Vector2.UnitY * 50f).RotatedBy(rotation). Utils.cs 966-974. */
+    float rx = -0.0f * 50.0f;
+    float ry = -1.0f * 50.0f;
+    float bx = npc->position.x + (float)(npc->width / 2);
+    float by = npc->position.y + (float)npc->height;
+    float v6x = bx + (rx * c - ry * sn);
+    float v6y = by + (rx * sn + ry * c);
+    float ox, oy;
+    int32_t m, num;
+    int rc;
+
+    for (m = 0; m < 3; m++) {
+        hfx_circular(sim, 15.0f, 15.0f, 66202u, &ox, &oy);
+        rc = balloon_gore(sim, v6x + ox, v6y + oy, num5, 3, 66203u);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    hfx_circular(sim, 5.0f, 5.0f, 66210u, &ox, &oy);
+    rc = balloon_gore(sim, v6x + ox, v6y + oy, 1146, 0, 66211u);
+    if (rc != TR_TICK_OK)
+        return rc;
+    /* AI_113_WindyBalloon_GetSlaveNPC. NPC.cs 35898-35915. */
+    num = tr_f32_to_i32(npc->ai[3]);
+    if (num >= 0 && num < 200 && num < TR_TICK_SIM_NPC_CAP) {
+        tr_tick_npc_t *slave = &sim->npcs[num];
+        if (!slave->active || slave->type != 1 || slave->ai[0] != -999.0f) {
+            npc->ai[3] = -1.0f;
+            npc->net_update = 1;
+        } else {
+            slave->ai[0] = 0.0f;
+            slave->position.y -= 10.0f;
+            slave->net_update = 1;
+        }
+    }
+    return TR_TICK_OK;
+}
+
 static int town_pet_death(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 {
     /* Town pet death puff. NPC.cs 71590-71617 (critters lane). */
@@ -2411,6 +2509,16 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                 (float)hit_direction, 0.0f, mush ? 377 : 99, npc->scale, 0.3f);
         return rc;
     }
+    if (npc->type == 594) {
+        /* Windy Balloon. NPC.cs 66197-66222; no other branch matches 594
+         * (daybreak 66142 stays fail-closed). */
+        if (npc->life > 0)
+            return TR_TICK_OK;
+        if (npc->daybreak)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "unimplemented HitEffect daybreak NPC.cs 66142");
+        return windy_balloon_death(sim, npc);
+    }
     if (npc->type == 359 || npc->type == 360) {
         /* Snail / Glowing Snail. NPC.cs 69163-69197: death dust, then two
          * gores on every hit. */
@@ -2445,22 +2553,25 @@ static int hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
         return gore_new(sim, npc->position.x, npc->position.y, npc->velocity.x,
                         npc->velocity.y, is359 ? 548 : 550, npc->scale);
     }
-    if (npc->type == 357) {
-        /* Worm. NPC.cs 69115-69126; no later branch matches 357. */
+    if (npc->type == 357 || npc->type == 377) {
+        /* Worm NPC.cs 69115-69126 (dust 200), Grasshopper 69141-69152
+         * (dust 40); no later branch matches either type. */
         int32_t k;
         int rc;
+        int32_t dtype = npc->type == 357 ? 200 : 40;
+        uint32_t site = npc->type == 357 ? 69118u : 69144u;
 
         if (npc->life > 0)
             return TR_TICK_OK;
         for (k = 0; k < 6; k++) {
             int32_t ds = TR_DUST_DUMMY;
 
-            rc = dust_new(sim, npc->position, npc->width, npc->height, 200,
+            rc = dust_new(sim, npc->position, npc->width, npc->height, dtype,
                           (float)(2 * hit_direction), -2.0f, 0, 0, 0, 0, 0, 1.0f,
                           &ds);
             if (rc != TR_TICK_OK)
                 return rc;
-            if (tr_rng_next_max(&sim->main_rand, 2, 69118u) == 0) {
+            if (tr_rng_next_max(&sim->main_rand, 2, site) == 0) {
                 rc = dust_set_no_gravity(sim, ds);
                 if (rc == TR_TICK_OK)
                     rc = dust_set_f32(sim, ds, "scale", 1.2f * npc->scale);
