@@ -532,8 +532,32 @@ int tr_npc_ai_style_006(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
             if (rc != TR_TICK_OK)
                 return rc;
         }
-        if (type == 412 && npc->ai[0] == 0.0f)
-            return fail_line(sim, 38664);
+        if (type == 412 && npc->ai[0] == 0.0f) {
+            /* Crawltipede body of 30. NPC.cs 38664-38684 (critters lane). */
+            int32_t k, num34 = npc->who_am_i;
+            npc->ai[3] = (float)npc->who_am_i;
+            npc->real_life = npc->who_am_i;
+            for (k = 0; k < 30; k++) {
+                int32_t num37 = k == 29 ? 414 : 413, slot = -1;
+                tr_tick_npc_t *seg, *prev;
+                rc = tr_npc_new(sim, (int32_t)(npc->position.x + (float)(npc->width / 2)),
+                                (int32_t)(npc->position.y + (float)npc->height), num37,
+                                npc->who_am_i, 0.0f, 0.0f, 0.0f, 0.0f, 255, &slot);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                seg = npc_at(sim, slot);
+                prev = npc_at(sim, num34);
+                if (!seg || !prev)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_SLOT,
+                                            "AI_006 NewNPC slot %d NPC.cs 38675", slot);
+                seg->ai[3] = (float)npc->who_am_i;
+                seg->real_life = npc->who_am_i;
+                seg->ai[1] = (float)num34;
+                copy_interactions(seg, npc);
+                prev->ai[0] = (float)slot;
+                num34 = slot;
+            }
+        }
 
         if (parent_must_live(type)) {
             int32_t pi = tr_f32_to_i32(npc->ai[1]);
