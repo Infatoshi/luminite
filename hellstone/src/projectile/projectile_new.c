@@ -179,7 +179,7 @@ int tr_projectile_new_supported_type(int32_t type)
         || type == 162 || type == 166 || (type >= 167 && type <= 170)
         || (type >= 415 && type <= 422) || type == 733
         /* Gun and dart ammo: 242 high velocity, 265 / 355 darts. */
-        || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
+        || type == 242 || type == 265 || type == 355 || type == 336 || type == 337 || type == 819 || (type >= 424 && type <= 426) || type == 645 || type == 189 || type == 316 || type == 444 || type == 304 || type == 305 || type == 94 || type == 496 || type == 498 || type == 501 || type == 81 || type == 82 || type == 174 || type == 176
         || type == 257 || type == 508)
         return 1;
     /* WorldGen.UpdateWorld_Inner falling star spawner (type 720).

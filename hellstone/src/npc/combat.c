@@ -306,8 +306,8 @@ static int combat_supported_proj(int32_t type)
         || type == 189 || type == 316
         /* Vampire Knives 304: vampireHeal on hit (Projectile.cs 11259). */
         || type == 304
-        /* Crystal Storm 94: no Damage arm. */
-        || type == 94)
+        /* Crystal Storm 94: no Damage arm. Hex Doll 496: StatusNPC 9601. */
+        || type == 94 || type == 496)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6149,6 +6149,9 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type == 496) /* Shadowflame Hex Doll. Projectile.cs 9601-9602. */
+        return npc_add_buff(sim, npc, 153,
+                            tr_rng_next_range(&sim->main_rand, 240, 480, 9602u));
     /* Projectile.cs 9752-9755. */
     if (proj->type == 265)
         return npc_add_buff(sim, npc, 20, 1800);
