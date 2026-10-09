@@ -374,6 +374,8 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* Main.hslToRgb(hue, 1f, 0.5f) RGB. Main.cs 41242-41267. */
 void tr_projectile_hsl_full_sat_half_lum(float hue, uint8_t *r, uint8_t *g, uint8_t *b);
+void tr_projectile_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g,
+                              uint8_t *b);
 
 /* Projectile.FindTargetWithLineOfSight(800f). Projectile.cs 32574-32594. */
 int tr_projectile_find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,

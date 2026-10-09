@@ -66,16 +66,31 @@ static double p587_hue2rgb(double c, double t1, double t2)
     return t1;
 }
 
-void tr_projectile_hsl_full_sat_half_lum(float hue, uint8_t *r, uint8_t *g, uint8_t *b)
+void tr_projectile_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g,
+                              uint8_t *b)
 {
-    /* Main.hslToRgb(hue, 1f, 0.5f). Main.cs 41242-41267. */
+    /* Main.hslToRgb. Main.cs 41242-41267. */
     double num = (double)hue;
-    double num2 = (double)(0.5f + 1.0f - 0.5f * 1.0f);
-    double t = 2.0 * 0.5 - num2;
+    double num2;
+    double t;
 
+    if (sat == 0.0f) {
+        *r = *g = *b = p587_clamp_u8(p587_round_even((double)lum * 255.0));
+        return;
+    }
+    if (!((double)lum < 0.5))
+        num2 = (double)(lum + sat - lum * sat);
+    else
+        num2 = (double)lum * (1.0 + (double)sat);
+    t = 2.0 * (double)lum - num2;
     *r = p587_clamp_u8(p587_round_even(p587_hue2rgb(num + 1.0 / 3.0, t, num2) * 255.0));
     *g = p587_clamp_u8(p587_round_even(p587_hue2rgb(num, t, num2) * 255.0));
     *b = p587_clamp_u8(p587_round_even(p587_hue2rgb(num - 1.0 / 3.0, t, num2) * 255.0));
+}
+
+void tr_projectile_hsl_full_sat_half_lum(float hue, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    tr_projectile_hsl_to_rgb(hue, 1.0f, 0.5f, r, g, b);
 }
 
 static float rnd_f(tr_tick_sim_t *sim, uint32_t site)

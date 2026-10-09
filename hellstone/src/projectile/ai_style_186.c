@@ -402,9 +402,6 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
     int rc;
     tr_ck_value_t *slot;
 
-    rc = require_culled(sim, pos, site);
-    if (rc != TR_TICK_OK)
-        return rc;
 
     /* num = NextFloat() * twoPi. Sparkle only. */
     (void)rng_next_float(sim, site);
@@ -418,36 +415,60 @@ static int spawn_princess_weapon(tr_tick_sim_t *sim, tr_tick_vec2_t pos,
         (void)rng_next_float(sim, site);
     }
     for (i = 0; i < 2; i++) {
+        /* ParticleOrchestrator.cs 1150-1162: NewDust with the hsl colour,
+         * velocity/position writes, then CloneDust. */
         tr_tick_vec2_t vel;
         tr_tick_vec2_t add;
         tr_tick_vec2_t cur;
         float nf;
+        float hue = fmodf(0.92f + rng_next_float(sim, site) * 0.02f, 1.0f);
+        float lum = 0.4f + rng_next_float(sim, site) * 0.25f;
+        uint8_t cr, cg, cb;
+        int32_t ds = 6000;
 
-        (void)rng_next_float(sim, site);
-        (void)rng_next_float(sim, site);
+        tr_projectile_hsl_to_rgb(hue, 1.0f, lum, &cr, &cg, &cb);
+        rc = tr_npc_dust_new(sim, pos.x, pos.y, 0, 0, 267, 0.0f, 0.0f, 0, cr, cg, cb, 255, 1.0f,
+                             &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
+        slot = tr_npc_dust_obj(sim, ds);
+        if (!slot)
+            return dummy_fail(sim, "slot", site);
         vel = next_vector2_circular(sim, 2.0f, 2.0f, site);
         nf = rng_next_float(sim, site);
         vel = vec_add(vel, vec_mul(movement, (0.5f + 0.5f * nf) * 1.4f));
+        if (dust_set_vec2(slot, "velocity", vel) != 0
+            || dust_set_bool(slot, "noGravity", 1) != 0
+            || dust_set_f32(slot, "scale", 0.1f) != 0
+            || dust_get_vec2(slot, "position", &cur) != 0)
+            return dummy_fail(sim, "writes", site);
         add = next_vector2_circular(sim, 16.0f, 16.0f, site);
-        slot = NULL;
-        rc = dust_dummy_slot(sim, &slot);
-        if (rc != TR_TICK_OK)
-            return rc;
-        if (!slot)
-            continue;
-        if (dust_set_vec2(slot, "velocity", vel) != 0)
-            return dummy_fail(sim, "velocity", site);
-        if (dust_set_bool(slot, "noGravity", 1) != 0)
-            return dummy_fail(sim, "noGravity", site);
-        if (dust_set_f32(slot, "scale", 0.1f) != 0)
-            return dummy_fail(sim, "scale", site);
-        if (dust_get_vec2(slot, "position", &cur) != 0)
-            return dummy_fail(sim, "position", site);
         cur = vec_add(cur, add);
-        if (dust_set_vec2(slot, "position", cur) != 0)
-            return dummy_fail(sim, "position", site);
-        if (dust_set_vec2(slot, "velocity", movement) != 0)
-            return dummy_fail(sim, "velocity", site);
+        if (dust_set_vec2(slot, "position", cur) != 0
+            || dust_set_vec2(slot, "velocity", movement) != 0)
+            return dummy_fail(sim, "writes", site);
+        if (ds != 6000) {
+            int32_t cl = ds;
+            tr_ck_value_t *v;
+
+            rc = tr_npc_dust_clone(sim, ds, &cl);
+            if (rc != TR_TICK_OK)
+                return rc;
+            slot = tr_npc_dust_obj(sim, cl);
+            if (!slot)
+                return dummy_fail(sim, "clone", site);
+            v = ck_obj_field(slot, "scale");
+            if (!v || v->kind != TR_CK_KIND_F32)
+                return dummy_fail(sim, "clone scale", site);
+            v->u.f32 /= 2.0f;
+            v = ck_obj_field(slot, "fadeIn");
+            if (!v || v->kind != TR_CK_KIND_F32)
+                return dummy_fail(sim, "clone fadeIn", site);
+            v->u.f32 *= 0.75f;
+            rc = tr_npc_dust_set_color(sim, cl, "color", 255, 255, 255, 255);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
     }
     return TR_TICK_OK;
 }
