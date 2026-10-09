@@ -608,6 +608,8 @@ static int combat_supported_proj(int32_t type)
         || type == 707
         /* Ghastly Glaive 699 (Colliding line 12442, SummonMonkGhast 11567), ghast 700. */
         || type == 699 || type == 700
+        /* Magic missiles: 16 immune 8 (11407), 34 burn (9694), 79 particles (11582). */
+        || type == 16 || type == 34 || type == 79
         /* Paintball 587: no Damage arm. */
         || type == 587
         /* 968: Damage num by ai[1] (Projectile.cs 10229). */
@@ -7438,6 +7440,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     }
     if (proj->type == 711) /* Projectile.cs 9537-9538. */
         return npc_add_buff(sim, npc, 203, 600);
+    if (proj->type == 34) { /* Projectile.cs 9694-9697. */
+        if (tr_rng_next_max(&sim->main_rand, 2, 9695u) == 0)
+            return npc_add_buff(sim, npc, 24, tr_rng_next_range(&sim->main_rand, 240, 480, 9696u));
+        return TR_TICK_OK;
+    }
     if (proj->type == 706) /* Projectile.cs 9540-9541. */
         return npc_add_buff(sim, npc, 323, 480);
     if (proj->type == 523) /* Projectile.cs 9611-9612. */
@@ -7482,7 +7489,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108
         || proj->type == 410 || proj->type == 534 || proj->type == 616 || proj->type == 661 || proj->type == 634 || proj->type == 710 || proj->type == 631
         || (proj->type >= 715 && proj->type <= 718) || proj->type == 707
-        || proj->type == 699 || proj->type == 700)
+        || proj->type == 699 || proj->type == 700 || proj->type == 16 || proj->type == 79)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -8241,6 +8248,10 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj_npc_immunity_array(sim, proj)[i] = 8;
         if (owner >= 0 && owner < 256)
             npc->immune[owner] = 0;
+    } else if (proj->type == 16) {
+        /* Projectile.cs 11407-11409. */
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 8;
     } else if (proj->type == 927) {
         /* Projectile.cs 11383-11385. */
         if (owner >= 0 && owner < 256)
@@ -8317,6 +8328,25 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             proj->ai[0] = 0.0f;
             proj->ai[1] = -1.0f;
             proj->net_update = 1;
+        }
+    }
+    if ((proj->type == 34 || proj->type == 79) && proj->ai[0] == -1.0f) {
+        /* Projectile.cs 11576-11586. */
+        proj->ai[1] = -1.0f;
+        proj->net_update = 1;
+    }
+    if (proj->type == 79) {
+        /* ParticleOrchestrator Spawn_RainbowRodHit (ParticleOrchestrator.cs
+         * 1214-1244): particles are presentation; their Main.rand draws are
+         * not. */
+        float num2 = 6.0f, num4;
+        int32_t q;
+
+        (void)tr_rng_next_double(&sim->main_rand, 1216u);
+        (void)tr_rng_next_double(&sim->main_rand, 1218u);
+        for (num4 = 0.0f; num4 < 1.0f; num4 += 1.0f / num2) {
+            for (q = 0; q < 7; q++)
+                (void)tr_rng_next_double(&sim->main_rand, 1220u);
         }
     }
     if (proj->type == 931) {
