@@ -547,7 +547,13 @@ static int combat_supported_proj(int32_t type)
         /* Tiger pounce 818: num5 1.5x (Projectile.cs 10588). */
         || type == 818
         /* Abigail 963: knockback x0.25 (10551), num5 (10594). */
-        || type == 963)
+        || type == 963
+        /* 976: StatusNPC 9690. */
+        || type == 976
+        /* 856: num19 x0.75 (10963), immunity 8 (11443). */
+        || type == 856
+        /* Wiring traps: geyser 654, mine 164, explosives 108: no Damage arm. */
+        || type == 654 || type == 164 || type == 108)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -1238,6 +1244,20 @@ int tr_npc_gore_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name, flo
 
     if (f && f->value.kind == TR_CK_KIND_ARRAY && slot >= 0 && slot < f->value.n)
         ck_set_vec2(&f->value.u.seq.items[slot], name, x, y);
+    return TR_TICK_OK;
+}
+
+int tr_npc_gore_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name, int32_t v)
+{
+    tr_ck_field_t *f = ck_find_field(&sim->ck->bin_section[3], "Main.gore");
+    tr_ck_value_t *fv;
+
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY || slot < 0 || slot >= f->value.n)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore[%d] missing", (int)slot);
+    fv = ck_obj_field(&f->value.u.seq.items[slot], name);
+    if (!fv || fv->kind != TR_CK_KIND_I32)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.gore[%d].%s", (int)slot, name);
+    fv->u.i32 = v;
     return TR_TICK_OK;
 }
 
@@ -6389,6 +6409,11 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
                 return rc;
         }
     }
+    if (proj->type == 976) { /* Projectile.cs 9690-9692. */
+        if (tr_rng_next_max(&sim->main_rand, 4, 9691u) == 0)
+            return npc_add_buff(sim, npc, 20, 420);
+        return TR_TICK_OK;
+    }
     if (proj->type == 476) /* Projectile.cs 9608-9609. */
         return npc_add_buff(sim, npc, 151, 30);
     if (proj->type == 85) /* Flamethrower. Projectile.cs 9720-9723. */
@@ -6424,7 +6449,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931 || proj->type == 587 || proj->type == 968 || proj->type == 169 || proj->type == 973 || proj->type == 985 || proj->type == 927 || proj->type == 611 || proj->type == 950 || proj->type == 503 || proj->type == 660 || proj->type == 642 || proj->type == 644 || (proj->type >= 833 && proj->type <= 835) || proj->type == 818 || proj->type == 963 || proj->type == 976 || proj->type == 856 || proj->type == 654 || proj->type == 164 || proj->type == 108)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6813,10 +6838,32 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         }
 
         luck = flag ? pl->luck : 0.0f;
-        rc = to_hit_info(sim, npc, proj, crit, num3, luck,
-                         (float)tag_flat, scaling,
-                         flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f,
-                         source_mul, source_base, &hit_damage, &hit_knockback, &hit_dir);
+        {
+            /* num19 (Projectile.cs 10757-11017) -> TargetDamageMultiplier *=
+             * num19 / 1000 (11187), after the banner factor (10989). */
+            float num19 = 1000.0f;
+            float tmul = flag ? tr_player_banner_offense_mul(sim, npc) : 1.0f;
+
+            if (proj->type == 1002)
+                num19 /= 2.0f;
+            if (proj->type == 482 && (npc->ai_style == 6 || npc->ai_style == 37))
+                num19 /= 2.0f;
+            if (proj->type == 856) {
+                /* Projectile.cs 10963-10964. */
+                tr_collision_query_t cq856;
+
+                combat_init_cq(sim, &cq856);
+                if (!tr_collision_can_hit(&cq856, proj->position.x, proj->position.y,
+                                          proj->width, proj->height, pl->position.x,
+                                          pl->position.y, pl->width, pl->height))
+                    num19 = (float)(int32_t)((double)num19 * 0.75);
+            }
+            if (num19 != 1000.0f)
+                tmul *= num19 / 1000.0f;
+            rc = to_hit_info(sim, npc, proj, crit, num3, luck,
+                             (float)tag_flat, scaling, tmul,
+                             source_mul, source_base, &hit_damage, &hit_knockback, &hit_dir);
+        }
         if (rc != TR_TICK_OK)
             return rc;
         hit_dir = dir_at_modifiers;
@@ -7033,7 +7080,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 246 || proj->type == 249 || proj->type == 16
         || proj->type == 409 || proj->type == 311 || proj->type == 582
         || proj->type == 902 || proj->type == 451 || proj->type == 864
-        || proj->type == 661 || proj->type == 856 || proj->type == 866) {
+        || proj->type == 661 || proj->type == 866) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented immunity type=%d Projectile.cs 11353",
                                 (int)proj->type);
@@ -7058,6 +7105,12 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
             }
         }
         proj->local_ai[1] = 4.0f;
+    } else if (proj->type == 856) {
+        /* Projectile.cs 11443-11446. */
+        if (i >= 0 && i < 200)
+            proj_npc_immunity_array(sim, proj)[i] = 8;
+        if (owner >= 0 && owner < 256)
+            npc->immune[owner] = 0;
     } else if (proj->type == 927) {
         /* Projectile.cs 11383-11385. */
         if (owner >= 0 && owner < 256)

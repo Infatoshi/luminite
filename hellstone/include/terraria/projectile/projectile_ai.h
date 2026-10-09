@@ -376,6 +376,8 @@ int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * Projectile.cs 27207-27382; Kill 51788-51803. */
 int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_123_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* VanillaAI aiStyle 126 (geyser jet 654). Projectile.cs 28053-28219. */
+int tr_projectile_ai_style_126(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 /* Rainbow Crystal blast 644 Kill: explosion dust and Damage. Projectile.cs 51864. */
 int tr_projectile_ai_style_112_kill644(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 

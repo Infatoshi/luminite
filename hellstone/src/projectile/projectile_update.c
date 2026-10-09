@@ -419,6 +419,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_039(sim, proj);
     if (proj->ai_style == 123)
         return tr_projectile_ai_style_123(sim, proj);
+    if (proj->ai_style == 126)
+        return tr_projectile_ai_style_126(sim, proj);
     if (proj->ai_style == 40)
         return tr_projectile_ai_style_040(sim, proj);
     if (proj->ai_style == 41)
@@ -2231,7 +2233,8 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
 
     /* Projectile.cs 56744-56791 and 56815-56867. Sound skipped. NewDust
      * culled. Gore.NewGore runs at netMode 0. */
-    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102) {
+    if (proj->type == 28 || proj->type == 30 || proj->type == 37 || proj->type == 102
+        || proj->type == 164) {
         /* Projectile.cs 56744-56791 (critters lane: real Dust.NewDust; the
          * dummy 6000 takes the writes off-screen). */
         static const float k_gd[4][2] = { {1.0f, 1.0f}, {-1.0f, 1.0f}, {1.0f, -1.0f},
@@ -2318,15 +2321,31 @@ static int kill_style16_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->type == 29)
             tr_projectile_resize(proj, 200, 200);
         for (n = 0; n < 50; n++) {
-            rc = dust_sentinel_mul_vel(sim, 1.4f, 1.4f, 0);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 31, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 1.4f, 1.4f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
         for (n = 0; n < 80; n++) {
-            rc = dust_sentinel_mul_vel(sim, 5.0f, 5.0f, 1);
+            int32_t ds = 6000;
+
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 3.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 5.0f, 5.0f);
             if (rc != TR_TICK_OK)
                 return rc;
-            rc = dust_sentinel_mul_vel(sim, 3.0f, 3.0f, 0);
+            ds = 6000;
+            rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                                 proj->height, 6, 0.0f, 0.0f, 100, 0, 0, 0, 0, 2.0f, &ds);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_scale_velocity(sim, ds, 3.0f, 3.0f);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -2479,7 +2498,7 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     /* Projectile.cs 54319-54440. Sound skipped under dedServ. NewDust is
      * culled off-screen before RNG; Next(2) and dummy-slot scale writes
      * still run. velocity *= factor is the projectile field. */
-    if (dust_on_screen(sim, proj->position)) {
+    if (proj->type == 655 && dust_on_screen(sim, proj->position)) {
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "unimplemented on-screen Kill dust type=%d Projectile.cs 54319",
                                 (int)proj->type);
@@ -2569,8 +2588,17 @@ static int kill_style25_visual(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                                 (int)proj->type);
     }
     for (n = 0; n < count; n++) {
+        /* Dust.NewDust(position, w, h, num563). Projectile.cs 54320-54346, 54356-54365. */
+        int32_t dt = proj->type == 1013 ? 243 : proj->type == 727 ? 40
+            : proj->type == 1014 ? 12 : proj->type == 1021 ? 323 : 1;
+        int32_t ds = 6000;
+
+        rc = tr_npc_dust_new(sim, proj->position.x, proj->position.y, proj->width,
+                             proj->height, dt, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc != TR_TICK_OK)
+            return rc;
         if (tr_rng_next_max(&sim->main_rand, 2, 54342u) == 0) {
-            rc = dust_sentinel_mul_scale(sim, scale_mul);
+            rc = tr_npc_dust_scale_mul(sim, ds, scale_mul);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -3922,6 +3950,8 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style39_supported_type(proj->type)) {
         /* Projectile.cs 50708. Type 190 has no Kill visual arm. */
+    } else if (tr_projectile_style126_supported_type(proj->type)) {
+        /* Projectile.cs 50708-57404. No type-654 Kill arm. */
     } else if (tr_projectile_style123_supported_type(proj->type)) {
         rc = tr_projectile_ai_style_123_kill(sim, proj);
         if (rc != TR_TICK_OK)
@@ -4304,7 +4334,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
     } else if (tr_projectile_style145_supported_type(proj->type)) {
         /* Projectile.cs 51356-51361. GetActiveSound skipped under dedServ. */
 
-    } else if (proj->type == 729) {
+    } else if (proj->type == 729 || proj->type == 976) {
         rc = tr_projectile_ai_style_152_kill_visuals(sim, proj);
         if (rc != TR_TICK_OK)
             return rc;
@@ -4833,6 +4863,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style39_supported_type(proj->type)
                    && !tr_projectile_style123_supported_type(proj->type)
+                   && !tr_projectile_style126_supported_type(proj->type)
                    && !tr_projectile_style40_supported_type(proj->type)
                    && !tr_projectile_style41_supported_type(proj->type)
                    && !tr_projectile_style42_supported_type(proj->type)
