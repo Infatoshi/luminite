@@ -372,6 +372,10 @@ int tr_projectile_ai_style_036_kill_visuals(tr_tick_sim_t *sim,
  */
 int tr_projectile_ai_style_039(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
+/* Projectile.FindTargetWithLineOfSight(800f). Projectile.cs 32574-32594. */
+int tr_projectile_find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                                  int32_t *out);
+
 /*
  * VanillaAI dispatch for aiStyle 40 (Leaf).
  * Census: out/cs/tick/census-v1/ai_styles.json projectile style=40

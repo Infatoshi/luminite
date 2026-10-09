@@ -429,8 +429,8 @@ static int player_index_in_range(int32_t index)
     return 0;
 }
 
-static int find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
-                           int32_t *out)
+int tr_projectile_find_target_los(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
+                                  int32_t *out)
 {
     int32_t i;
 
@@ -758,7 +758,7 @@ int tr_projectile_ai_style_171(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         if (num7 == -1) {
             int32_t num8 = -1;
-            rc = find_target_los(sim, proj, &num8);
+            rc = tr_projectile_find_target_los(sim, proj, &num8);
             if (rc != TR_TICK_OK)
                 return rc;
             if (num8 != -1) {

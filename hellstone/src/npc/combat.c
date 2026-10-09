@@ -500,7 +500,9 @@ static int combat_supported_proj(int32_t type)
         /* No Damage arm: 932, 933, 974, 1020, 754. */
         || type == 932 || type == 933 || type == 974 || type == 1020 || type == 754
         /* 756: 11226. */
-        || type == 756)
+        || type == 756
+        /* 931: penalty 11069, retarget 11593. */
+        || type == 931)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6377,7 +6379,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94 || proj->type == 951 || proj->type == 190 || proj->type == 972 || (proj->type >= 982 && proj->type <= 984) || proj->type == 997 || proj->type == 309 || proj->type == 379 || proj->type == 967 || proj->type == 9 || proj->type == 85 || proj->type == 476 || proj->type == 932 || proj->type == 933 || proj->type == 974 || proj->type == 1020 || proj->type == 754 || proj->type == 756 || proj->type == 931)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -6695,6 +6697,7 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
     case 242: proj->damage = (int32_t)((double)proj->damage * 0.85); break;
     case 309: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11084 */
     case 85: proj->damage = (int32_t)((double)proj->damage * 0.85); break; /* 11036 */
+    case 931: proj->damage = (int32_t)((double)proj->damage * 0.8); break; /* 11069 */
     case 841: proj->damage = (int32_t)((double)proj->damage * 0.5); break;
     case 914: proj->damage = (int32_t)((double)proj->damage * 0.6); break;
     case 952: proj->damage = (int32_t)((double)proj->damage * 0.9); break;
@@ -6936,6 +6939,18 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         if (proj->ai[1] != -1.0f) {
             proj->ai[0] = 0.0f;
             proj->ai[1] = -1.0f;
+            proj->net_update = 1;
+        }
+    }
+    if (proj->type == 931) {
+        /* Projectile.cs 11593-11599. */
+        int32_t num45 = -1;
+        int rcf = tr_projectile_find_target_los(sim, proj, &num45);
+
+        if (rcf != TR_TICK_OK)
+            return rcf;
+        if (num45 != -1) {
+            proj->ai[0] = (float)num45;
             proj->net_update = 1;
         }
     }
