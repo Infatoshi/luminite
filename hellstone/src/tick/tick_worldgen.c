@@ -1493,7 +1493,7 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         return rc;
     }
     type = (int32_t)wu_type(w, x, y);
-    if (effect_only && (type == 128 || type == 269 || type == 470 || type == 475)) {
+    if (effect_only && (type == 128 || type == 269)) {
         /* Mannequin 128/269 head/body branches (WorldGen.cs 46248) and the
          * 470/475 survive test (46373) run before the effectOnly return. */
         rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1510,6 +1510,13 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         if (attached_here)
             tr_tick_wg_detach(sim);
         return rc;
+    }
+    if (type == 470 || type == 475) {
+        /* WorldGen.cs 46375-46376: a display doll or hat rack hit with fail
+         * returns before the dust. */
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
     }
     if (type == 31) {
         rc = tr_tick_orb_kill_tile_dust(sim, x, y, 1);
@@ -4119,8 +4126,31 @@ int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
         if (t != want)
             return TR_WG_OK;
         if (probe) {
-            tr_ck_value_t *st = ck_obj_get(ck_obj_get(te, "item"), "stack");
-            return (st && st->kind == TR_CK_KIND_I32 && st->u.i32 > 0) ? 1 : 0;
+            /* Doll / hat rack: ContainsItems (TEDisplayDoll.cs 543-551),
+             * any non-air _items or _dyes; others: item.stack > 0. */
+            if (kind <= 1) {
+                static const char *k_arr[2] = { "_items", "_dyes" };
+                int a2;
+                for (a2 = 0; a2 < 2; a2++) {
+                    tr_ck_value_t *arr = ck_obj_get(te, k_arr[a2]);
+                    int32_t q2;
+                    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+                        continue;
+                    for (q2 = 0; q2 < arr->n; q2++) {
+                        tr_ck_value_t *it = &arr->u.seq.items[q2];
+                        tr_ck_value_t *ty = ck_obj_get(it->kind == TR_CK_KIND_NULLABLE ? it->u.inner : it, "type");
+                        tr_ck_value_t *sk = ck_obj_get(it->kind == TR_CK_KIND_NULLABLE ? it->u.inner : it, "stack");
+                        if (ty && ty->kind == TR_CK_KIND_I32 && ty->u.i32 > 0
+                            && sk && sk->kind == TR_CK_KIND_I32 && sk->u.i32 > 0)
+                            return 1;
+                    }
+                }
+                return 0;
+            }
+            {
+                tr_ck_value_t *st = ck_obj_get(ck_obj_get(te, "item"), "stack");
+                return (st && st->kind == TR_CK_KIND_I32 && st->u.i32 > 0) ? 1 : 0;
+            }
         }
         id = (iv && iv->kind == TR_CK_KIND_I32) ? iv->u.i32 : -1;
         tr_tick_collections_touch(s_tick->ck, "TileEntity.ByID");

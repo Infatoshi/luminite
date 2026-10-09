@@ -703,8 +703,11 @@ static void test_breakability_and_fail(void)
 
 static void test_special_unimp_and_lava(void)
 {
+    /* 395 / 470 / 471 / 475 (empty tile entities) and the
+     * BlocksWaterDrawingBehindSelf types (54 ...) now break through the
+     * common path. */
     static const uint16_t unimp[] = {
-        21, 88, 334, 395, 419, 423, 470, 471, 475, 54
+        21, 88, 334, 419, 423
     };
     tr_worldgen_sim_t sim;
     tr_world_t w;
