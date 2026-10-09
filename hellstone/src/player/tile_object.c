@@ -903,7 +903,8 @@ static const char k_te_logic_enum[] =
     "Terraria.GameContent.Tile_Entities.TELogicSensor+LogicCheckType, tModLoader, Version=1.4.4.9, Culture=neutral, PublicKeyToken=null";
 static const char *k_te_dummy_names[4] = { "ID", "Position", "type", "npc" };
 static const char *k_te_item_names[4] = { "ID", "Position", "type", "item" };
-static const char *k_te_doll_names[5] = { "ID", "Position", "type", "_dyes", "_items" };
+static const char *k_te_doll_names[6] = { "ID", "Position", "type", "_dollPlayer", "_dyes",
+                                          "_items" };
 static const char *k_te_pylon_names[3] = { "ID", "Position", "type" };
 static const struct { int hook; const char *name; } k_te_kinds[] = {
     { HOOK_ITEM_FRAME, "Terraria.GameContent.Tile_Entities.TEItemFrame" },
@@ -921,6 +922,75 @@ static tr_ck_value_t s_byid_vals[TE_CAP];
 static tr_ck_value_t s_bypos_keys[TE_CAP];
 static tr_ck_value_t s_bypos_vals[TE_CAP];
 static tr_ck_value_t s_te_fields[2 * TE_CAP][6];
+
+/* _dollPlayer = new Player() (TEDisplayDoll.cs 36 / TEHatRack.cs 35): a
+ * copy of Main.player[255], which Main.Initialize built with new Player()
+ * and whoAmI = 255 (Main.cs 6042-6045) and nothing touches while
+ * inactive; the doll's whoAmI is the constructor's 0. Nested values are
+ * shared with the source, which neither side writes. */
+enum { DOLL_CAP = 16, DOLL_FIELDS_CAP = 4096 };
+static tr_ck_value_t s_doll_obj[DOLL_CAP];
+static tr_ck_value_t s_doll_fields[DOLL_CAP][DOLL_FIELDS_CAP];
+static int32_t s_doll_used;
+static const tr_tick_sim_t *s_doll_owner;
+
+static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
+{
+    const tr_tick_player_pool_t *pool = &sim->ck->players;
+    const tr_ck_value_t *elem;
+    const tr_ck_value_t *src;
+    tr_ck_value_t *obj;
+    int32_t c;
+    int32_t i;
+
+    if (s_doll_owner != sim) {
+        s_doll_owner = sim;
+        s_doll_used = 0;
+    }
+    if (pool->count < 256 || !pool->objects)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] missing for new Player()");
+    elem = &pool->objects[255];
+    src = elem->kind == TR_CK_KIND_NULLABLE ? elem->u.inner : elem;
+    if (!src || src->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] is not an object");
+    if (s_doll_used >= DOLL_CAP || src->n > DOLL_FIELDS_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED more than %d doll players", DOLL_CAP);
+    c = s_doll_used++;
+    obj = &s_doll_obj[c];
+    *obj = *src;
+    memcpy(s_doll_fields[c], src->u.object.fields, (size_t)src->n * sizeof(tr_ck_value_t));
+    obj->u.object.fields = s_doll_fields[c];
+    /* Then the TE constructor's hair = 15, skinColor = Color.White,
+     * skinVariant = 10 (TEDisplayDoll.cs 37-39, TEHatRack.cs 36-38).
+     * releaseUseItem reads true on Main.player[255] (the input pass sets it
+     * for every slot); new Player() leaves it false. */
+    for (i = 0; i < obj->n; i++) {
+        const char *nm = obj->u.object.names[i];
+        tr_ck_value_t *v = &s_doll_fields[c][i];
+        if (!nm)
+            continue;
+        if (strcmp(nm, "whoAmI") == 0 && v->kind == TR_CK_KIND_I32)
+            v->u.i32 = 0;
+        else if (strcmp(nm, "hair") == 0 && v->kind == TR_CK_KIND_I32)
+            v->u.i32 = 15;
+        else if (strcmp(nm, "skinVariant") == 0 && v->kind == TR_CK_KIND_I32)
+            v->u.i32 = 10;
+        else if (strcmp(nm, "skinColor") == 0 && v->kind == TR_CK_KIND_COLOR)
+            v->u.color.r = v->u.color.g = v->u.color.b = v->u.color.a = 255;
+        else if (strcmp(nm, "releaseUseItem") == 0 && v->kind == TR_CK_KIND_BOOL)
+            v->b = 0;
+    }
+    if (elem->kind == TR_CK_KIND_NULLABLE) {
+        static tr_ck_value_t s_wrap[DOLL_CAP];
+        s_wrap[c] = *obj;
+        *dst = *elem;
+        dst->u.inner = &s_wrap[c];
+    } else {
+        *dst = *obj;
+    }
+    return TR_TICK_OK;
+}
 
 static tr_ck_value_t *section_field(tr_tick_sim_t *sim, const char *name)
 {
@@ -1045,9 +1115,10 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
             if (hook == HOOK_HAT_RACK || hook == HOOK_DISPLAY_DOLL) {
                 int32_t len = hook == HOOK_HAT_RACK ? 2 : 8;
                 val->u.object.names = k_te_doll_names;
-                val->n = 5;
-                TR_TRY(tr_world_new_item_array(sim, len, &f[3]));
+                val->n = 6;
+                TR_TRY(new_doll_player(sim, &f[3]));
                 TR_TRY(tr_world_new_item_array(sim, len, &f[4]));
+                TR_TRY(tr_world_new_item_array(sim, len, &f[5]));
             } else if (hook == HOOK_PYLON) {
                 val->u.object.names = k_te_pylon_names;
                 val->n = 3;
@@ -1172,14 +1243,11 @@ static int post_place_hook(tr_tick_sim_t *sim, const tile_object_t *o, int32_t t
         /* TEFoodPlatter.Hook_AfterPlacement TEFoodPlatter.cs 54-63. */
         return te_add(sim, HOOK_FOOD_PLATTER, tx, ty, 0, 0, &id);
     case TR_TOD_POST_HAT_RACK:
+        /* TEHatRack.Hook_AfterPlacement TEHatRack.cs 68-77. */
+        return te_add(sim, HOOK_HAT_RACK, tx - 1, ty - 3, 0, 0, &id);
     case TR_TOD_POST_DISPLAY_DOLL:
-        /* TEHatRack / TEDisplayDoll Hook_AfterPlacement (TEHatRack.cs 68-77,
-         * TEDisplayDoll.cs 69-78): the constructor's _dollPlayer = new
-         * Player() is a full Player in the state; not built here. te_add
-         * has the _items / _dyes part for when it is. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED %s _dollPlayer new Player() TEDisplayDoll.cs:36",
-                                d->post_hook == TR_TOD_POST_HAT_RACK ? "TEHatRack" : "TEDisplayDoll");
+        /* TEDisplayDoll.Hook_AfterPlacement TEDisplayDoll.cs 69-78. */
+        return te_add(sim, HOOK_DISPLAY_DOLL, tx, ty - 2, 0, 0, &id);
     case TR_TOD_POST_PYLON:
         /* TETeleportationPylon.PlacementPreviewHook_AfterPlacement and Place
          * TETeleportationPylon.cs 46-59, 150-159. */
