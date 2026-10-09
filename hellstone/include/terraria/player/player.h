@@ -287,6 +287,10 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 /* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
 int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+/* new Item() / new Item[n] (filled with new Item()) checkpoint values for
+ * tile entities. chest.c. */
+int tr_world_new_item_value(tr_tick_sim_t *sim, tr_ck_value_t *dst);
+int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst);
 /* Minecart.cs (src/player/minecart.c). */
 int tr_minecart_on_track(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h);
 int tr_minecart_get_on_track(tr_tick_sim_t *sim, int32_t tx, int32_t ty, float *px, float *py,

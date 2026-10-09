@@ -886,3 +886,96 @@ int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num)
     tr_tick_collections_touch(sim->ck, "Main.chest");
     return TR_TICK_OK;
 }
+
+/* new Item() values and Item[] arrays for tile entities (TEItemFrame,
+ * TEWeaponsRack, TEFoodPlatter item; TEHatRack / TEDisplayDoll _items and
+ * _dyes). The value shape is copied from an empty chest item and from a
+ * chest's Item[] array in the checkpoint. */
+enum { TE_ITEM_CAP = 128, TE_ARR_CAP = 32 };
+static tr_ck_value_t s_te_item_obj[TE_ITEM_CAP];
+static tr_ck_value_t s_te_item_fields[TE_ITEM_CAP][ITEM_FIELDS_CAP];
+static tr_ck_value_t s_te_arr_items[TE_ARR_CAP][8];
+static int32_t s_te_arr_len[TE_ARR_CAP];
+static int32_t s_te_item_used;
+static int32_t s_te_arr_used;
+static const tr_tick_sim_t *s_te_owner;
+
+static int empty_item_template(tr_tick_sim_t *sim, const tr_ck_value_t **elem,
+                               const tr_ck_value_t **obj, const tr_ck_value_t **arr_out)
+{
+    const tr_ck_field_t *f = find_field(&sim->ck->bin_section[3], "Main.chest");
+    int32_t i;
+    int32_t k;
+
+    if (!f || f->value.kind != TR_CK_KIND_ARRAY)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.chest missing");
+    for (i = 0; i < f->value.n; i++) {
+        const tr_ck_value_t *o = unwrap_obj(&f->value.u.seq.items[i]);
+        const tr_ck_value_t *items = o ? obj_field(o, "item") : NULL;
+        if (!items || items->kind != TR_CK_KIND_ARRAY)
+            continue;
+        for (k = 0; k < items->n; k++) {
+            const tr_ck_value_t *it = unwrap_obj(&items->u.seq.items[k]);
+            const tr_ck_value_t *t = it ? obj_field(it, "type") : NULL;
+            const tr_ck_value_t *st = it ? obj_field(it, "stack") : NULL;
+            if (t && st && t->kind == TR_CK_KIND_I32 && t->u.i32 == 0
+                && st->kind == TR_CK_KIND_I32 && st->u.i32 == 0) {
+                *elem = &items->u.seq.items[k];
+                *obj = it;
+                if (arr_out)
+                    *arr_out = items;
+                return TR_TICK_OK;
+            }
+        }
+    }
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED new Item(): no empty chest item template");
+}
+
+int tr_world_new_item_value(tr_tick_sim_t *sim, tr_ck_value_t *dst)
+{
+    const tr_ck_value_t *elem;
+    const tr_ck_value_t *obj;
+    int32_t c;
+
+    if (s_te_owner != sim) {
+        s_te_owner = sim;
+        s_te_item_used = 0;
+        s_te_arr_used = 0;
+    }
+    TR_TRY(empty_item_template(sim, &elem, &obj, NULL));
+    if (s_te_item_used >= TE_ITEM_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED more than %d tile entity items", TE_ITEM_CAP);
+    c = s_te_item_used++;
+    return clone_empty_item(sim, elem, obj, dst, &s_te_item_obj[c], s_te_item_fields[c]);
+}
+
+int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst)
+{
+    const tr_ck_value_t *elem;
+    const tr_ck_value_t *obj;
+    const tr_ck_value_t *arr;
+    int32_t c;
+    int32_t k;
+
+    if (s_te_owner != sim) {
+        s_te_owner = sim;
+        s_te_item_used = 0;
+        s_te_arr_used = 0;
+    }
+    TR_TRY(empty_item_template(sim, &elem, &obj, &arr));
+    if (n > 8 || s_te_arr_used >= TE_ARR_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED tile entity Item[%d]", (int)n);
+    c = s_te_arr_used++;
+    *dst = *arr;
+    dst->n = n;
+    s_te_arr_len[c] = n;
+    dst->u.seq.rank = 1;
+    dst->u.seq.lengths = &s_te_arr_len[c];
+    dst->u.seq.items = s_te_arr_items[c];
+    for (k = 0; k < n; k++)
+        TR_TRY(tr_world_new_item_value(sim, &s_te_arr_items[c][k]));
+    return TR_TICK_OK;
+}
