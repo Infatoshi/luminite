@@ -212,6 +212,108 @@ static int aabb_v_line_width(float ox, float oy, float ow, float oh,
     return result;
 }
 
+static int particle_dust_pair(tr_tick_sim_t *sim, float px, float py, int32_t dtype,
+                              float vx, float vy, float scale1, float scale2)
+{
+    /* ParticleOrchestrator spawner dust pair: NewDustPerfect(pos, type,
+     * v.RotatedBy(NextFloatDirection * 2pi * 0.025f) * NextFloat()), then the
+     * negated twin. Utils.RotatedBy Utils.cs 966-976, NewDustPerfect Dust.cs 98. */
+    float pi2 = (float)3.14159265358979323846 * 2.0f;
+    int k;
+
+    for (k = 0; k < 2; k++) {
+        float ang = ((float)tr_rng_next_double(&sim->main_rand, 621u) * 2.0f - 1.0f) * pi2 * 0.025f;
+        float c = (float)cos((double)ang), sn = (float)sin((double)ang);
+        float rx = 0.0f + (vx * c - vy * sn), ry = 0.0f + (vx * sn + vy * c);
+        float f = (float)tr_rng_next_double(&sim->main_rand, 621u);
+        int32_t ds = 6000;
+        int rc;
+
+        if (k == 1) {
+            rx = -rx;
+            ry = -ry;
+        }
+        rc = tr_npc_dust_new(sim, px, py, 0, 0, dtype, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_vec2(sim, ds, "velocity", rx * f, ry * f);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+        if (rc == TR_TICK_OK)
+            rc = tr_npc_dust_set_f32(sim, ds, "scale", k == 0 ? scale1 : scale2);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    return TR_TICK_OK;
+}
+
+static int swing_particles(tr_tick_sim_t *sim, const tr_tick_projectile_t *proj, float px,
+                           float py)
+{
+    /* Projectile.cs 10773-10790 -> ParticleOrchestrator spawners. NightsEdge
+     * (972) has no RNG or dust. GameContent/Drawing/ParticleOrchestrator.cs. */
+    float hp = (float)3.14159265358979323846 / 2.0f;
+    float n;
+    int rc;
+
+    switch (proj->type) {
+    case 984: {
+        /* Spawn_TerraBlade 490-569. */
+        float num2 = (float)atan2((double)proj->velocity.y, (double)proj->velocity.x) + hp;
+
+        for (n = 0.0f; n < 4.0f; n += 1.0f) {
+            float a = hp * n + num2;
+            float vx = (float)cos((double)a) * 4.0f, vy = (float)sin((double)a) * 4.0f;
+
+            rc = particle_dust_pair(sim, px, py, 107, vx, vy, 0.8f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    }
+    case 982:
+        /* Spawn_Excalibur 571-640. */
+        for (n = 0.0f; n < 4.0f; n += 1.0f) {
+            float a = hp * n + 0.0f;
+
+            rc = particle_dust_pair(sim, px, py, 169, (float)cos((double)a) * 4.0f,
+                                    (float)sin((double)a) * 4.0f, 1.4f, 1.4f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+        return TR_TICK_OK;
+    case 983: {
+        /* Spawn_TrueExcalibur 690-797. */
+        float q = (float)3.14159265358979323846 / 4.0f;
+
+        for (n = 0.0f; n < 2.0f; n += 1.0f) {
+            float a = hp * n + q;
+
+            if (tr_rng_next_max(&sim->main_rand, 2, 728u) != 0) {
+                rc = particle_dust_pair(sim, px, py, 242, (float)cos((double)a) * 4.0f,
+                                        (float)sin((double)a) * 4.0f, 1.4f, 1.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        for (n = 0.0f; n < 4.0f; n += 1.0f) {
+            float a = hp * n + 0.0f;
+
+            if (tr_rng_next_max(&sim->main_rand, 2, 787u) != 0) {
+                rc = particle_dust_pair(sim, px, py, 169, (float)cos((double)a) * 4.0f,
+                                        (float)sin((double)a) * 4.0f, 1.4f, 1.4f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        return TR_TICK_OK;
+    }
+    default:
+        return TR_TICK_OK;
+    }
+}
+
 static int does_fit_in_cone(float px, float py, float cx, float cy, float cone_length,
                             float cone_rotation, float maximum_angle)
 {
@@ -6484,8 +6586,14 @@ static int apply_hit(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         num3 = proj->knock_back;
         /* Projectile.cs 10769. NextVector2FromRectangle always runs for flag. */
         if (flag) {
-            (void)tr_rng_next_double(&sim->main_rand, 761u);
-            (void)tr_rng_next_double(&sim->main_rand, 761u);
+            float pxw = (float)tr_f32_to_i32(npc->position.x)
+                + (float)tr_rng_next_double(&sim->main_rand, 761u) * (float)npc->width;
+            float pyw = (float)tr_f32_to_i32(npc->position.y)
+                + (float)tr_rng_next_double(&sim->main_rand, 761u) * (float)npc->height;
+
+            rc = swing_particles(sim, proj, pxw, pyw);
+            if (rc != TR_TICK_OK)
+                return rc;
         }
         /* GetIncomingStrikeModifiers captured the hit direction first
          * (Projectile.cs 10480); the arm below only turns the projectile. */
