@@ -1222,6 +1222,8 @@ static int32_t calculate_water_style(tr_tick_sim_t *sim)
     const tr_tick_player_t *p = &sim->players[g->my_player];
     tr_scene_env_t env;
     (void)tr_scene_env_get(sim, &env);
+    if (env.active_fountain_color >= 0)
+        return env.active_fountain_color;
     if (g->blood_moon && !g->day_time)
         return 9;
     switch (g->bg_style) {
@@ -1351,7 +1353,12 @@ static int sky_colors(tr_tick_sim_t *sim)
     info.MushroomBiomeInfluence = g->smoothed_mushroom_light_influence;
     info.GraveyardInfluence = g->graveyard_visual_intensity;
     /* SceneMetrics.BloodMoonMonolith is not computed (src/player/biomes.c). */
-    info.BloodMoonActive = g->blood_moon;
+    {
+        tr_scene_env_t benv;
+        (void)tr_scene_env_get(sim, &benv);
+        /* Main.cs 53657: bloodMoon || SceneMetrics.BloodMoonMonolith. */
+        info.BloodMoonActive = g->blood_moon || benv.blood_moon_monolith;
+    }
     info.LanternNightActive = g->lantern_night_genuine_lanterns || g->lantern_night_manual_lanterns;
     rc = set_back_color(sim, &info);
     if (rc != TR_TICK_OK)

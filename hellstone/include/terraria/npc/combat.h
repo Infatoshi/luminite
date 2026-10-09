@@ -95,4 +95,7 @@ int tr_npc_gore_new_perfect_slot(tr_tick_sim_t *sim, float x, float y, float vx,
 int tr_npc_gore_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                     int32_t type, float scale, int32_t *out_slot);
 
+/* Utils.PoofOfSmoke (Utils.cs 644-658). */
+int tr_npc_poof_of_smoke(tr_tick_sim_t *sim, float px, float py);
+
 #endif

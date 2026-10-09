@@ -1622,6 +1622,91 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     default:
         return 1;
     }
+
+/* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
+ * 36380-36530: frame toggles over the block, then SkipWire while
+ * Wiring.running (SendTileSquare is netMode 0 no-op). */
+static int wr_switch_block(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
+{
+    tr_world_t *w = wu_w(sim);
+    int32_t num, num2, bw, bh, k, l, q;
+
+    if (type == 35 || type == 139) {
+        for (q = wu_frame_y(w, i, j) / 18; q >= 2; q -= 2)
+            ;
+        num2 = j - q;
+        q = wu_frame_x(w, i, j) / 18;
+        if (q >= 2)
+            q -= 2;
+        num = i - q;
+        bw = 2;
+        bh = 2;
+    } else if (type == 207) {
+        for (q = wu_frame_x(w, i, j) / 18; q >= 2; q -= 2)
+            ;
+        num = i - q;
+        q = wu_frame_y(w, i, j) / 18;
+        if (q >= 4)
+            q -= 4;
+        num2 = j - q;
+        bw = 2;
+        bh = 4;
+    } else {
+        for (q = wu_frame_x(w, i, j) / 18; q >= 2; q -= 2)
+            ;
+        num = i - q;
+        for (q = wu_frame_y(w, i, j) / 18; q >= 3; q -= 3)
+            ;
+        num2 = j - q;
+        bw = 2;
+        bh = 3;
+    }
+    for (k = num; k < num + bw; k++)
+        for (l = num2; l < num2 + bh; l++) {
+            uint16_t t;
+            int32_t fx, fy;
+            if (!wu_in_array(w, k, l))
+                return WR_UNIMP(sim, 36390, "switch block off the map");
+            if (!wu_active(w, k, l))
+                continue;
+            t = wu_type(w, k, l);
+            fx = wu_frame_x(w, k, l);
+            fy = wu_frame_y(w, k, l);
+            if (type == 35 || type == 139) {
+                if (t == 139 || t == 35)
+                    wu_set_frame_x(w, k, l, (int16_t)(fx < 36 ? fx + 36 : fx - 36));
+            } else if (type == 207) {
+                if (t == 207)
+                    wu_set_frame_y(w, k, l, (int16_t)(fy < 72 ? fy + 72 : fy - 72));
+            } else if (t == 410) {
+                wu_set_frame_y(w, k, l, (int16_t)(fy < 56 ? fy + 56 : fy - 56));
+            } else if (t == 480 || t == 509 || t == 657) {
+                wu_set_frame_y(w, k, l, (int16_t)(fy < 54 ? fy + 54 : fy - 54));
+            } else if (t == 658) {
+                int16_t nf = (int16_t)(fy + 54);
+                if (nf >= 162)
+                    nf = (int16_t)(nf - 162);
+                wu_set_frame_y(w, k, l, nf);
+            }
+        }
+    if (sim->world.wiring_running) {
+        /* SkipWire order: column by column for the fountain and monolith,
+         * the music box's four corners as written. */
+        if (type == 35 || type == 139) {
+            int rc = wr_skip(sim, num, num2);
+            if (rc == TR_TICK_OK) rc = wr_skip(sim, num + 1, num2);
+            if (rc == TR_TICK_OK) rc = wr_skip(sim, num, num2 + 1);
+            if (rc == TR_TICK_OK) rc = wr_skip(sim, num + 1, num2 + 1);
+            return rc;
+        }
+        for (k = 0; k < bw; k++)
+            for (l = 0; l < bh; l++) {
+                int rc = wr_skip(sim, num + k, num2 + l);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+    }
+    return TR_TICK_OK;
 }
 
 static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
@@ -1794,18 +1879,72 @@ static int wr_hit_wire_single(tr_tick_sim_t *sim, int32_t i, int32_t j)
     switch (type) {
     case 35:
     case 139:
-    case 141:
     case 207:
-    case 210:
-    case 314:
     case 410:
-    case 443:
-    case 455:
     case 480:
     case 509:
-    case 531:
     case 657:
     case 658:
+        /* Wiring.cs 1723-1736. */
+        return wr_switch_block(sim, i, j, type);
+    case 141: {
+        /* Explosives. Wiring.cs 1741-1744: KillTile(noItem), projectile 108. */
+        int32_t slot = -1;
+        rc = tr_tick_kill_tile_noitem(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.0f,
+                                 108, 500, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 210: {
+        /* WorldGen.ExplodeMine WorldGen.cs (fromWiring): projectile 164. */
+        int32_t slot = -1;
+        rc = tr_tick_kill_tile_noitem(sim, i, j);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_projectile_new(sim, (float)(i * 16 + 8), (float)(j * 16 + 8), 0.0f, 0.0f,
+                                 164, 250, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 443: {
+        /* Wiring.GeyserTrap Wiring.cs 2521-2543: projectile 654. */
+        int32_t num = wu_frame_x(w, i, j) / 36;
+        int32_t num2 = i - (wu_frame_x(w, i, j) - num * 36) / 18;
+        int32_t slot = -1;
+        float zx, zy, vy;
+        if (!wr_check_mech(sim, num2, j, 200))
+            return TR_TICK_OK;
+        if (num < 2) {
+            zx = (float)(num2 + 1) * 16.0f;
+            zy = (float)j * 16.0f;
+            vy = -8.0f;
+        } else {
+            zx = (float)(num2 + 1) * 16.0f;
+            zy = (float)(j + 1) * 16.0f;
+            vy = 8.0f;
+        }
+        return tr_projectile_new(sim, (float)(int32_t)zx, (float)(int32_t)zy, 0.0f, vy,
+                                 654, 20, 2.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 531: {
+        /* Boulder trap. Wiring.cs 1706-1721: projectile 99 under CheckMech 900. */
+        int32_t n126 = wu_frame_x(w, i, j) / 36;
+        int32_t n127 = wu_frame_y(w, i, j) / 54;
+        int32_t n128 = i - (wu_frame_x(w, i, j) - n126 * 36) / 18;
+        int32_t n129 = j - (wu_frame_y(w, i, j) - n127 * 54) / 18;
+        int32_t slot = -1;
+        float vx, vy;
+        if (!wr_check_mech(sim, n128, n129, 900))
+            return TR_TICK_OK;
+        vx = (float)(n128 + 1) * 16.0f;
+        vy = (float)n129 * 16.0f + 28.0f;
+        return tr_projectile_new(sim, (float)(int32_t)vx, (float)(int32_t)vy, 0.0f, 0.0f,
+                                 99, 70, 10.0f, sim->world.my_player, 0.0f, 0.0f, 0.0f, &slot);
+    }
+    case 455:
+        /* BirthdayParty.ToggleManualParty Wiring.cs 1738 (netMode 0). */
+        sim->world.birthday_party_manual_party = sim->world.birthday_party_manual_party ? 0 : 1;
+        return TR_TICK_OK;
+    case 314:
         return WR_UNIMP(sim, 1278, "HitWireSingle type %u", (unsigned)type);
     default:
         /* Dirt, stone, and other non-mechanism tiles: no-op, then

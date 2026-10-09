@@ -4,6 +4,7 @@
  */
 
 #include "terraria/tables/item_sets.h"
+#include "terraria/worldgen_pass_015_support.h"
 #include "terraria/worldgen_tile_core.h"
 #include "terraria/world/door.h"
 #include "terraria/world/wiring.h"
@@ -724,6 +725,18 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
         p->no_throw = 2;
         p->cursor_item_icon_enabled = 1;
         p->cursor_item_icon_id = num27 < 3 ? 583 + num27 : 4484 + (num27 - 3);
+        return TR_TICK_OK;
+    }
+    if (type == 520) {
+        /* Food platter. Player.cs 28520-28528. */
+        int f = tr_worldgen_food_platter_te(NULL, my_x, my_y, 2);
+        if (f < 0)
+            return TR_TICK_ERR_STATE;
+        p->no_throw = 2;
+        if (f > 0) {
+            p->cursor_item_icon_enabled = 1;
+            p->cursor_item_icon_id = f - 1;
+        }
         return TR_TICK_OK;
     }
     if (type == 209) {
