@@ -1011,6 +1011,9 @@ int tr_client_frame_start(tr_tick_sim_t *sim)
     g->use_heat_distortion = 1;
     g->use_storm_effects = 1;
     g->show_item_text = 1;
+    /* Strip 0104: a focused window, Game.IsActive and Main.hasFocus true
+     * (DoUpdate copies IsActive to hasFocus, Main.cs 14709). */
+    g->has_focus = 1;
     /* RepairValueDefaults: Player.talkNPC is outside the schema; the
      * constructor's -1, not the restore's 0. */
     for (i = 0; i < sim->player_count && i < TR_TICK_SIM_PLAYER_CAP; i++)
