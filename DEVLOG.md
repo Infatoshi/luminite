@@ -4628,3 +4628,39 @@ write the port's frame does not have; no AI difference. (4)
 item[400].whoAmI is the NewItem dummy slot, written on the client side
 for one tick; not gameplay.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: oracle strip 0104; the Steam content is Terraria 1.4.5.6
+
+The `content_directory` every oracle run reads (Steam Terraria) is version
+1.4.5.6, updated 2026-04-28, not 1.4.4.9. tModLoader ships the 1.4.4.9
+images where 1.4.5 changed them (`release_extras/Content/Images`, 525
+files) and loads them before the vanilla content (Main.TML.cs:517-521,
+TMLContentManager.OpenStream). 82 of those differ in size from the Steam
+copy. Sim-relevant: NPC 32, 35, 36 and 396 (the Moon Lord head is 573x804
+in 1.4.5.6 and 382x536 in 1.4.4.9), 14 items and projectiles 228, 266 and
+398. Gore sizes are the same in both.
+
+Strip 0104 (live dll ae6108174780, previous binary kept as
+`net8.0.pre0104`):
+- texture sizes come from tModLoader's own Content first, then the Steam
+  content (TextureAssets.Item/Npc/Projectile/Gore, the MoonExplosion
+  textures, and the 0095 scenario NPC frame);
+- full mode runs as a focused window: `Game.IsActive` and `Main.hasFocus`
+  are true, so Player.Update runs SmartCursorLookup and SmartInteractLookup
+  (Player.cs:21236-21238);
+- the client frame calls `MoonlordDeathDrama.Update` where DoUpdate does
+  (Main.cs:14753).
+
+Against the real client: on pf3-minecart-520, 4 non-presentation diff
+groups drop to 2 (`cursorItemIconID` and `noThrow` are gone; left: mount
+texture width and height, which only drawing reads). On fk-moonlord, 6
+drop to 1 (death drama, the Moon Lord head frame; left: `Main.tileColor`
+at tick 2). Abort-mode recordings are unchanged (rk-slime1 identical).
+Every full-mode recording changes in world_globals and must be recorded
+again.
+
+The port's texture table now overlays the release_extras sizes
+(`gen_texture_sizes.py ASSET_META ITEMID_CS out/cs/assets-tml/manifest.jsonl`,
+an XnbDump of release_extras/Content).
+<!-- /ai -->

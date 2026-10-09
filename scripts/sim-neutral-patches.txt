@@ -18,3 +18,6 @@
 0097  tape key torch (Player.controlTorch / SmartSelect trigger), unset on every existing tape (LuminiteTickTape.cs); oracle-determinism 6 SAME
 0099  tape options arena / arena.fence / arena.battle / arena.tile_updates and the arena despawn hook after NPC.SpawnNPC, all off unless a tape sets them (LuminiteTickTape.cs, Main.cs, LuminiteTickOracle.cs key list); oracle-determinism 6 + 3 named SAME
 0100  scenario key world.drunkWorld / world.drunk_world (Main.drunkWorld), unset on every existing scenario (LuminiteTickScenario.cs, key list); oracle-determinism 2 + 4 named SAME
+0101  dump table tile_object_data (LuminiteDumpWorld.cs, LuminiteDumpOracle.cs); oracle-determinism 6 + 2 named SAME
+0102  texture sizes for Images/Misc/MoonExplosion/* via Main.Assets (LuminiteClientFrame.cs install note); oracle-determinism 3 named SAME apart from the new repair note
+0103  tape key main.rand_seed reseeds Main.rand after restore (LuminiteTickTape.cs, tape.json main_rand_seed); no recording sets it except the four arena policy fixtures (arena-pol-*), which re-record; oracle-determinism 4 named SAME
