@@ -9197,6 +9197,18 @@ int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
     return TR_TICK_OK;
 }
 
+int tr_npc_dust_set_frame_y(tr_tick_sim_t *sim, int32_t slot, int32_t y)
+{
+    /* Main.dust[slot].frame.Y = y. */
+    tr_ck_value_t *f;
+    int rc = dust_field_w(sim, slot, "frame", TR_CK_KIND_RECT, &f);
+
+    if (rc != TR_TICK_OK || !f)
+        return rc;
+    f->u.rect.y = y;
+    return TR_TICK_OK;
+}
+
 /* Main.dust[slot].scale; 0 when the slot has no object (culled dummy). */
 float tr_npc_dust_get_scale(tr_tick_sim_t *sim, int32_t slot)
 {

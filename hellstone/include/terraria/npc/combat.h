@@ -46,6 +46,7 @@ int tr_npc_dust_set_vec2(tr_tick_sim_t *sim, int32_t slot, const char *name,
                          float x, float y);
 int tr_npc_dust_set_i32(tr_tick_sim_t *sim, int32_t slot, const char *name,
                         int32_t v);
+int tr_npc_dust_set_frame_y(tr_tick_sim_t *sim, int32_t slot, int32_t y);
 int tr_npc_dust_set_f32(tr_tick_sim_t *sim, int32_t slot, const char *name,
                         float v);
 int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
