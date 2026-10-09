@@ -326,8 +326,9 @@ static int p634_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int *killed)
                 vx = vx * inv * num30;
                 vy = vy * inv * num30;
             }
-            proj->velocity.x = (proj->velocity.x * (num40 - 1.0f) + vx) / num40;
-            proj->velocity.y = (proj->velocity.y * (num40 - 1.0f) + vy) / num40;
+            /* FNA Vector2 / float multiplies by the reciprocal. */
+            proj->velocity.x = (proj->velocity.x * (num40 - 1.0f) + vx) * (1.0f / num40);
+            proj->velocity.y = (proj->velocity.y * (num40 - 1.0f) + vy) * (1.0f / num40);
         }
     }
     if (proj->ai[1] >= 1.0f && proj->ai[1] < num28) {
@@ -1797,9 +1798,9 @@ int tr_projectile_ai_style_001(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                     rc = tr_npc_dust_set_vec2(
                         sim, ds, "position",
                         proj->position.x + (float)(proj->width / 2)
-                            - proj->velocity.x / num224 * (float)k,
+                            - proj->velocity.x * (1.0f / num224) * (float)k,
                         proj->position.y + (float)(proj->height / 2)
-                            - proj->velocity.y / num224 * (float)k);
+                            - proj->velocity.y * (1.0f / num224) * (float)k);
                 if (rc == TR_TICK_OK)
                     rc = tr_npc_dust_scale_velocity(sim, ds, 0.0f, 0.0f);
                 if (rc == TR_TICK_OK)

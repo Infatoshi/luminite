@@ -3457,8 +3457,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             d.y = 0.0f;
             d = vec_rotated_by(vec_rotated_by_random(sim, d, 3.1415927410125732, 51769u),
                                (double)vrot);
-            rc = tr_npc_dust_set_vec2(sim, ds, "position", c.x + d.x * (float)proj->width / 3.0f,
-                                      c.y + d.y * (float)proj->width / 3.0f);
+            /* FNA Vector2 / 3f multiplies by the reciprocal. */
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      c.x + d.x * (float)proj->width * (1.0f / 3.0f),
+                                      c.y + d.y * (float)proj->width * (1.0f / 3.0f));
             if (rc == TR_TICK_OK)
                 rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
             if (rc == TR_TICK_OK)

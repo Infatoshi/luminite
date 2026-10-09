@@ -334,9 +334,10 @@ static int k131_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj, int32_t typ
         dir.y *= m;
     }
     c = proj_center(proj);
+    /* FNA Vector2 / float multiplies by the reciprocal. */
     return tr_npc_dust_set_vec2(sim, *ds, "position",
-                                c.x + dir.x * (float)proj->width / div,
-                                c.y + dir.y * (float)proj->width / div);
+                                c.x + dir.x * (float)proj->width * (1.0f / div),
+                                c.y + dir.y * (float)proj->width * (1.0f / div));
 }
 
 int tr_projectile_ai_style_131_kill_visuals(tr_tick_sim_t *sim,
