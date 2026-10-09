@@ -1622,6 +1622,7 @@ static int wr_misc(tr_tick_sim_t *sim, int32_t i, int32_t j, uint16_t type)
     default:
         return 1;
     }
+}
 
 /* WorldGen.SwitchMB / SwitchFountain / SwitchMonolith WorldGen.cs
  * 36380-36530: frame toggles over the block, then SkipWire while
