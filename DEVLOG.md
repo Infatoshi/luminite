@@ -4484,3 +4484,16 @@ kills per 1,000 steps, sampled / greedy: best vector seed (cmpq_vec_s3)
 0 errors and 0 deaths in all four. The pixel policy transfers off the
 slim.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+Slim gaps closed (same day): coins reset in place like
+tr_item_set_defaults_in_place; WorldGen.SlopeTile under a sand ball runs
+on the env's overlay with KillTile's effect-only dust (dirt and grass
+dust added to the slim pool). parity treats dust 0 and 2 alike and skips
+an edited tile's frame variant (both from WorldGen._genRand, which the
+real world phase's liquid update also draws). Sweep c16 (12 x 128 via
+slot.sh): 1,520 of 1,536 clean, 5,440,404 ticks, no divergence, no slim
+stop; the 16 stops are the real tick's DropCoins new Item()
+(Player.cs 44672, player lane). gpu_parity 2,048 of 2,048 identical on
+both blobs.
+<!-- /ai -->
