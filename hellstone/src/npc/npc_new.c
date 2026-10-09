@@ -626,6 +626,10 @@ int tr_npc_new(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t s
     if (wet < 0)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "NewNPC WetCollision NPC.cs 65263");
     npc->wet = wet ? 1u : 0u;
+    /* WetCollision writes the Collision.honey / shimmer statics. Collision.cs
+     * 1139-1178 (critters lane). */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     npc->ai[0] = ai0;
     npc->ai[1] = ai1;
     npc->ai[2] = ai2;

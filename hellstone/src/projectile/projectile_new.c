@@ -645,6 +645,10 @@ int tr_projectile_new(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
                                 "NewProjectile WetCollision Projectile.cs 9187");
     proj->wet = wet ? 1u : 0u;
+    /* WetCollision writes the Collision.honey / shimmer statics. Collision.cs
+     * 1139-1178 (critters lane). */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     if (proj->ignore_water)
         proj->wet = 0;
     proj->honey_wet = ctx.honey ? 1u : 0u;
