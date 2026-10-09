@@ -6,7 +6,7 @@
  *             [--episodes N] [--workers K] [--steps S] [--seed0 S]
  *             [--greedy 0|1] [--random 0|1] [--frames DIR] [--json OUT]
  *             [--precision bf16|fp32] [--align 8|4] [--input CHECKPOINT]
- *             [--dump-obs PATH] [--px 0|1]
+ *             [--dump-obs PATH] [--dump-logits PATH] [--px 0|1]
  *
  * --px 1 feeds a pixel-observation policy (the -DTG_PX_OBS trainer build):
  * tick_env's 11 head scalars, the 64x36x7 pixel observation of
@@ -67,6 +67,7 @@ typedef struct {
     char frames[4096];
     char json[4096];
     char dump_obs[4096];
+    char dump_logits[4096];
     int hidden;
     int layers;
     int episodes;
@@ -123,6 +124,7 @@ static int parse(re_cfg *c, int argc, char **argv)
         else if (!strcmp(k, "--json")) snprintf(c->json, sizeof(c->json), "%s", v);
         else if (!strcmp(k, "--dump-obs")) snprintf(c->dump_obs, sizeof(c->dump_obs), "%s", v);
         else if (!strcmp(k, "--px")) c->px = atoi(v);
+        else if (!strcmp(k, "--dump-logits")) snprintf(c->dump_logits, sizeof(c->dump_logits), "%s", v);
         else if (!strcmp(k, "--hidden")) c->hidden = atoi(v);
         else if (!strcmp(k, "--layers")) c->layers = atoi(v);
         else if (!strcmp(k, "--episodes")) c->episodes = atoi(v);
@@ -307,6 +309,7 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
     double t0 = now_s();
     int frames = e == 0 && c->frames[0];
     FILE *dump = e == 0 && c->dump_obs[0] ? fopen(c->dump_obs, "wb") : NULL;
+    FILE *dlog = e == 0 && c->dump_logits[0] ? fopen(c->dump_logits, "wb") : NULL;
 
     if (!rng)
         rng = 1;
@@ -338,6 +341,8 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
             if (c->px)
                 re_obs_px(sim, obs, pxo);
             en_forward(net, &ctx, c->px ? pxo : obs);
+            if (dlog)
+                fwrite(ctx.out, sizeof(float), (size_t)net->atn_sum + 1, dlog);
             en_act(net, ctx.out, c->greedy, &rng, a);
         }
         a[4] = 0; /* item fixed to hotbar slot 0 */
@@ -373,6 +378,8 @@ static void run_episode(tr_tick_sim_t *sim, const re_cfg *c, const en_net *net, 
     }
     if (dump)
         fclose(dump);
+    if (dlog)
+        fclose(dlog);
     r->secs = now_s() - t0;
     __atomic_store_n(&r->finished, 1, __ATOMIC_RELEASE);
 }
