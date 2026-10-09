@@ -4837,60 +4837,73 @@ static int frame_platform(tr_worldgen_sim_t *sim, int32_t i, int32_t j)
 }
 
 /* WorldGen.cs 32375-32445 type-185 Check2x1 drops. Stack Next only. */
-static int check_2x1_drop_185(tr_worldgen_sim_t *sim, int32_t frame_x)
+/* One Check2x1 small-pile (185) drop: the stack is drawn first (genRand,
+ * an argument), then Item.NewItem outside worldgen. WorldGen.cs 32287-32323. */
+static int pile_coin(tr_worldgen_sim_t *sim, int32_t num, int32_t y, int32_t type,
+                     int32_t stack)
 {
+    if (sim->gen)
+        return TR_WG_OK;
+    return tr_worldgen_new_item_stack(sim, num * 16, y * 16, 32, 32, type, stack);
+}
+
+#define RET(x) do { rc = (x); if (rc < 0) return rc; } while (0)
+static int check_2x1_drop_185(tr_worldgen_sim_t *sim, int32_t num, int32_t y, int32_t frame_x)
+{
+    int rc;
     if (frame_x >= 576 && frame_x <= 610) {
-        (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
-        (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
+        RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) != 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) != 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 4, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 4, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 5, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 5, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 71, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
     }
     if (frame_x >= 612 && frame_x <= 646) {
-        (void)tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 72, tr_rng_next_range(&sim->gen_rand, 10, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 72, tr_rng_next_range(&sim->gen_rand, 20, 100, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 30, 100, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 72, tr_rng_next_range(&sim->gen_rand, 30, 100, SITE_PT_CHECK2X1_DROP)));
     }
     if (frame_x >= 648 && frame_x <= 682) {
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 6, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 73, tr_rng_next_range(&sim->gen_rand, 1, 6, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 2, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 2, 6, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 73, tr_rng_next_range(&sim->gen_rand, 2, 6, SITE_PT_CHECK2X1_DROP)));
         if (tr_rng_next_max(&sim->gen_rand, 3, SITE_PT_CHECK2X1_DROP) == 0)
-            (void)tr_rng_next_range(&sim->gen_rand, 3, 6, SITE_PT_CHECK2X1_DROP);
+            RET(pile_coin(sim, num, y, 73, tr_rng_next_range(&sim->gen_rand, 3, 6, SITE_PT_CHECK2X1_DROP)));
     }
     if (frame_x >= 684 && frame_x <= 718)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 181, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 720 && frame_x <= 754)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 180, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 756 && frame_x <= 790)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 177, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 792 && frame_x <= 826)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 179, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 828 && frame_x <= 862)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 178, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     if (frame_x >= 864 && frame_x <= 898)
-        (void)tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP);
+        RET(pile_coin(sim, num, y, 182, tr_rng_next_range(&sim->gen_rand, 1, 4, SITE_PT_CHECK2X1_DROP)));
     return TR_WG_OK;
 }
+#undef RET
 
 /* WorldGen.cs 32145-32531 Check2x1. */
 /* Check2x1 drops other than 185. WorldGen.cs 32246-32529. */
@@ -5091,7 +5104,7 @@ static int check_2x1(tr_worldgen_sim_t *sim, int32_t i, int32_t y, int32_t type)
         }
     }
     if (type == 185) {
-        rc = check_2x1_drop_185(sim, frame_x);
+        rc = check_2x1_drop_185(sim, num, y, frame_x);
         if (rc < 0) {
             sim->destroy_object = false;
             return rc;
