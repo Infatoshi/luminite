@@ -5389,6 +5389,24 @@ static int cut_tiles(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         }
         return TR_TICK_OK;
     }
+    if (proj->type == 611) {
+        /* Projectile.cs 12079-12081; flag stays true, CutTilesAt follows. */
+        float vx = proj->velocity.x, vy = proj->velocity.y, ux = 0.0f, uy = 0.0f;
+        float cx = proj->position.x + (float)(proj->width / 2);
+        float cy = proj->position.y + (float)(proj->height / 2);
+
+        if (!((vx == 0.0f && vy == 0.0f) || vx != vx || vy != vy)) {
+            float len = (float)sqrt((double)(vx * vx + vy * vy));
+
+            ux = vx * (1.0f / len);
+            uy = vy * (1.0f / len);
+        }
+        rc = plot_tile_line_seg(sim, proj, (double)cx, (double)cy,
+                                (double)(cx + vx + ux * 48.0f), (double)(cy + vy + uy * 48.0f),
+                                (double)((float)proj->width * proj->scale));
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
     if (proj->type == 756 || proj->type == 927) {
         /* Projectile.cs 12070-12077 (756: SafeNormalize(-UnitY), 200, 22;
          * 927: SafeNormalize(UnitX), 220, 80). flag stays true, CutTilesAt follows. */
