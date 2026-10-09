@@ -435,8 +435,9 @@ static int apply_set_defaults(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         proj->width = (int32_t)(26.0f * proj->scale);
         proj->height = (int32_t)(26.0f * proj->scale);
     }
-    if (type == 221 || type == 977) {
-        uint32_t site = (type == 221) ? 2883u : 8629u;
+    if (type == 221 || type == 977 || type == 976) {
+        /* 976: Projectile.cs 8688. */
+        uint32_t site = (type == 221) ? 2883u : type == 976 ? 8688u : 8629u;
         proj->scale = 1.0f
             + (float)tr_rng_next_max(&sim->main_rand, 30, site) * 0.01f;
         proj->width = (int32_t)(20.0f * proj->scale);
