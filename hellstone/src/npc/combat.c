@@ -305,7 +305,9 @@ static int combat_supported_proj(int32_t type)
         /* AI_036 wasp 189 (Hive Pack +5 at 10607) and bat 316. */
         || type == 189 || type == 316
         /* Vampire Knives 304: vampireHeal on hit (Projectile.cs 11259). */
-        || type == 304)
+        || type == 304
+        /* Crystal Storm 94: no Damage arm. */
+        || type == 94)
         return 1;
     /* World lane: falling star (12) from WorldGen.UpdateWorld_Inner; no
      * type-12 arm in Projectile.Damage (Projectile.cs 10185-11875). */
@@ -6170,7 +6172,7 @@ static int status_npc(tr_tick_sim_t *sim, tr_tick_projectile_t *proj,
         || proj->type == 376 || proj->type == 755 || proj->type == 946
         /* Stardust Dragon: no StatusNPC arm (Projectile.cs 9427-10180). */
         || (proj->type >= 625 && proj->type <= 628)
-        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304)
+        || proj->type == 181 || proj->type == 566 || proj->type == 242 || proj->type == 336 || proj->type == 337 || proj->type == 819 || (proj->type >= 424 && proj->type <= 426) || proj->type == 645 || proj->type == 189 || proj->type == 316 || proj->type == 304 || proj->type == 94)
         return TR_TICK_OK;
     if (proj->type != 876)
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
