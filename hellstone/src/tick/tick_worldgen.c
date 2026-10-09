@@ -32,6 +32,8 @@
 #include "terraria/world/orb_smash.h"
 #include "terraria/world/tile_drops.h"
 #include "terraria/world/tile_dust.h"
+#include "terraria/world/pylon_system.h"
+#include "terraria/player/player.h"
 
 #include <math.h>
 #include <string.h>
@@ -1492,7 +1494,7 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         return rc;
     }
     type = (int32_t)wu_type(w, x, y);
-    if (effect_only && (type == 128 || type == 269 || type == 470 || type == 475)) {
+    if (effect_only && (type == 128 || type == 269)) {
         /* Mannequin 128/269 head/body branches (WorldGen.cs 46248) and the
          * 470/475 survive test (46373) run before the effectOnly return. */
         rc = tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
@@ -1509,6 +1511,27 @@ static int kill_tile_fail_ex(tr_tick_sim_t *sim, int32_t x, int32_t y, int effec
         if (attached_here)
             tr_tick_wg_detach(sim);
         return rc;
+    }
+    if (type == 395 || type == 471) {
+        /* WorldGen.cs 46341-46363: a held item drops and KillTile returns. */
+        int handled = 0;
+        sim->gen_rand = s_wg.gen_rand;
+        sim->main_rand = s_wg.main_rand;
+        rc = tr_player_te_kill_tile_drop(sim, x, y, &handled);
+        s_wg.gen_rand = sim->gen_rand;
+        s_wg.main_rand = sim->main_rand;
+        if (rc != TR_TICK_OK || handled) {
+            if (attached_here)
+                tr_tick_wg_detach(sim);
+            return rc;
+        }
+    }
+    if (type == 470 || type == 475) {
+        /* WorldGen.cs 46375-46376: a display doll or hat rack hit with fail
+         * returns before the dust. */
+        if (attached_here)
+            tr_tick_wg_detach(sim);
+        return TR_TICK_OK;
     }
     if (type == 31) {
         rc = tr_tick_orb_kill_tile_dust(sim, x, y, 1);
@@ -4069,4 +4092,116 @@ int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item
         return 1;
     }
     return 0;
+}
+
+int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
+{
+    /* TEDisplayDoll / TEHatRack / TEWeaponsRack / TEItemFrame /
+     * TETeleportationPylon .Kill (e.g. TEDisplayDoll.cs 80-88): the TE at
+     * ByPosition[(x, y)] of this TE type leaves ByID and ByPosition; a pylon
+     * then runs PylonSystem.RequestImmediateUpdate (TETeleportationPylon.cs
+     * 61-71). kind: 0 doll, 1 hat rack, 2 weapons rack, 3 item frame,
+     * 4 pylon. */
+    tr_ck_value_t *bypos, *byid;
+    int32_t want;
+    int32_t k;
+
+    (void)sim;
+    if (!s_tick)
+        return TR_WG_OK;
+    /* kind | 0x100: only report whether the TE holds an item (1) or not. */
+    int probe = (kind & 0x100) != 0;
+    kind &= 0xff;
+    switch (kind) {
+    case 0: want = s_tick->world.tile_entities_te_display_doll_my_entity_id; break;
+    case 1: want = s_tick->world.tile_entities_te_hat_rack_my_entity_id; break;
+    case 2: want = s_tick->world.tile_entities_te_weapons_rack_my_entity_id; break;
+    case 3: want = s_tick->world.tile_entities_te_item_frame_my_entity_id; break;
+    default: want = s_tick->world.tile_entities_te_teleportation_pylon_my_entity_id; break;
+    }
+    bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    byid = ck_section3("TileEntity.ByID", "Terraria.DataStructures.TileEntity.ByID");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return TR_WG_OK;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        tr_ck_value_t *tv;
+        tr_ck_value_t *iv;
+        int32_t t = -1, id, q;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        tv = ck_obj_get(te, "type");
+        iv = ck_obj_get(te, "ID");
+        if (tv && tv->kind == TR_CK_KIND_U8)
+            t = tv->u8v;
+        else if (tv && tv->kind == TR_CK_KIND_I32)
+            t = tv->u.i32;
+        if (t != want)
+            return TR_WG_OK;
+        if (probe) {
+            /* Doll / hat rack: ContainsItems (TEDisplayDoll.cs 543-551),
+             * any non-air _items or _dyes; others: item.stack > 0. */
+            if (kind <= 1) {
+                static const char *k_arr[2] = { "_items", "_dyes" };
+                int a2;
+                for (a2 = 0; a2 < 2; a2++) {
+                    tr_ck_value_t *arr = ck_obj_get(te, k_arr[a2]);
+                    int32_t q2;
+                    if (!arr || arr->kind != TR_CK_KIND_ARRAY)
+                        continue;
+                    for (q2 = 0; q2 < arr->n; q2++) {
+                        tr_ck_value_t *it = &arr->u.seq.items[q2];
+                        tr_ck_value_t *ty = ck_obj_get(it->kind == TR_CK_KIND_NULLABLE ? it->u.inner : it, "type");
+                        tr_ck_value_t *sk = ck_obj_get(it->kind == TR_CK_KIND_NULLABLE ? it->u.inner : it, "stack");
+                        if (ty && ty->kind == TR_CK_KIND_I32 && ty->u.i32 > 0
+                            && sk && sk->kind == TR_CK_KIND_I32 && sk->u.i32 > 0)
+                            return 1;
+                    }
+                }
+                return 0;
+            }
+            {
+                tr_ck_value_t *st = ck_obj_get(ck_obj_get(te, "item"), "stack");
+                return (st && st->kind == TR_CK_KIND_I32 && st->u.i32 > 0) ? 1 : 0;
+            }
+        }
+        id = (iv && iv->kind == TR_CK_KIND_I32) ? iv->u.i32 : -1;
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByID");
+        tr_tick_collections_touch(s_tick->ck, "TileEntity.ByPosition");
+        ck_dict_remove(bypos, k);
+        if (byid && byid->kind == TR_CK_KIND_DICT)
+            for (q = 0; q < byid->n; q++)
+                if (byid->u.dict.keys[q].kind == TR_CK_KIND_I32 && byid->u.dict.keys[q].u.i32 == id) {
+                    ck_dict_remove(byid, q);
+                    break;
+                }
+        if (kind == 4) {
+            int rc = tr_pylon_system_request_immediate_update(s_tick);
+            if (rc != TR_TICK_OK)
+                return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+        }
+        return TR_WG_OK;
+    }
+    return TR_WG_OK;
+}
+
+int tr_worldgen_te_held_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    /* KillTile 46341-46363 from the worldgen-side KillTile (not fail). */
+    int handled = 0;
+    int rc;
+
+    (void)sim;
+    if (!s_tick)
+        return 0;
+    s_tick->gen_rand = s_wg.gen_rand;
+    s_tick->main_rand = s_wg.main_rand;
+    rc = tr_player_te_kill_tile_drop(s_tick, x, y, &handled);
+    s_wg.gen_rand = s_tick->gen_rand;
+    s_wg.main_rand = s_tick->main_rand;
+    if (rc != TR_TICK_OK)
+        return rc == TR_TICK_ERR_UNIMPLEMENTED ? TR_WG_ERR_UNIMPLEMENTED : TR_WG_ERR_INVAL;
+    return handled;
 }

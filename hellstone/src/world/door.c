@@ -877,6 +877,17 @@ static int tile_interactions_mouse_over(tr_tick_sim_t *sim, tr_tick_player_t *p,
     return tr_player_altar_mouse_over(sim, p, my_x, my_y);
 }
 
+/* Worldgen tools link door.c without tile_object.c; the tick build's
+ * strong definition replaces this one. */
+__attribute__((weak)) int tr_player_te_holder_interaction(tr_tick_sim_t *sim,
+                                                          tr_tick_player_t *p, int32_t type,
+                                                          int32_t click_x, int32_t click_y)
+{
+    (void)p; (void)type; (void)click_x; (void)click_y;
+    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                            "UNIMPLEMENTED TE holder interaction outside the tick build");
+}
+
 static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                  int32_t slot, int32_t my_x, int32_t my_y)
 {
@@ -983,6 +994,18 @@ static int tile_interactions_use(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED door type=%d not closed/open id Player.cs:26522",
                                 (int)type);
+    } else if (type == 395 || type == 471) {
+        /* Player.cs 26326-26337: TEItemFrame / TEWeaponsRack
+         * .OnPlayerInteraction. */
+        flag2 = 1;
+        rc = tr_player_te_holder_interaction(sim, p, (int32_t)type, my_x, my_y);
+        if (rc != TR_TICK_OK)
+            return rc;
+    } else if (type == 470 || type == 475) {
+        /* Player.cs 26338-26345: the display doll / hat rack UI. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED %s.OnPlayerInteraction UI Player.cs:26340",
+                                type == 470 ? "TEDisplayDoll" : "TEHatRack");
     } else if (type == 314 && p->grav_dir == 1.0f) {
         /* Player.cs:26927-26938. */
         int flag17 = 1;

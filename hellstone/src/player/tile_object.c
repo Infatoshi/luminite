@@ -15,6 +15,8 @@
 #include "terraria/player/player.h"
 #include "terraria/rng_stream.h"
 
+#include "terraria/item/item.h"
+#include "terraria/tables/item_sets.h"
 #include "terraria/tables/tile_object_data.h"
 #include "terraria/tables/tile_sets.h"
 #include "terraria/tick_checkpoint.h"
@@ -903,7 +905,8 @@ static const char k_te_logic_enum[] =
     "Terraria.GameContent.Tile_Entities.TELogicSensor+LogicCheckType, tModLoader, Version=1.4.4.9, Culture=neutral, PublicKeyToken=null";
 static const char *k_te_dummy_names[4] = { "ID", "Position", "type", "npc" };
 static const char *k_te_item_names[4] = { "ID", "Position", "type", "item" };
-static const char *k_te_doll_names[5] = { "ID", "Position", "type", "_dyes", "_items" };
+static const char *k_te_doll_names[6] = { "ID", "Position", "type", "_dollPlayer", "_dyes",
+                                          "_items" };
 static const char *k_te_pylon_names[3] = { "ID", "Position", "type" };
 static const struct { int hook; const char *name; } k_te_kinds[] = {
     { HOOK_ITEM_FRAME, "Terraria.GameContent.Tile_Entities.TEItemFrame" },
@@ -921,6 +924,75 @@ static tr_ck_value_t s_byid_vals[TE_CAP];
 static tr_ck_value_t s_bypos_keys[TE_CAP];
 static tr_ck_value_t s_bypos_vals[TE_CAP];
 static tr_ck_value_t s_te_fields[2 * TE_CAP][6];
+
+/* _dollPlayer = new Player() (TEDisplayDoll.cs 36 / TEHatRack.cs 35): a
+ * copy of Main.player[255], which Main.Initialize built with new Player()
+ * and whoAmI = 255 (Main.cs 6042-6045) and nothing touches while
+ * inactive; the doll's whoAmI is the constructor's 0. Nested values are
+ * shared with the source, which neither side writes. */
+enum { DOLL_CAP = 16, DOLL_FIELDS_CAP = 4096 };
+static tr_ck_value_t s_doll_obj[DOLL_CAP];
+static tr_ck_value_t s_doll_fields[DOLL_CAP][DOLL_FIELDS_CAP];
+static int32_t s_doll_used;
+static const tr_tick_sim_t *s_doll_owner;
+
+static int new_doll_player(tr_tick_sim_t *sim, tr_ck_value_t *dst)
+{
+    const tr_tick_player_pool_t *pool = &sim->ck->players;
+    const tr_ck_value_t *elem;
+    const tr_ck_value_t *src;
+    tr_ck_value_t *obj;
+    int32_t c;
+    int32_t i;
+
+    if (s_doll_owner != sim) {
+        s_doll_owner = sim;
+        s_doll_used = 0;
+    }
+    if (pool->count < 256 || !pool->objects)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] missing for new Player()");
+    elem = &pool->objects[255];
+    src = elem->kind == TR_CK_KIND_NULLABLE ? elem->u.inner : elem;
+    if (!src || src->kind != TR_CK_KIND_OBJECT)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.player[255] is not an object");
+    if (s_doll_used >= DOLL_CAP || src->n > DOLL_FIELDS_CAP)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED more than %d doll players", DOLL_CAP);
+    c = s_doll_used++;
+    obj = &s_doll_obj[c];
+    *obj = *src;
+    memcpy(s_doll_fields[c], src->u.object.fields, (size_t)src->n * sizeof(tr_ck_value_t));
+    obj->u.object.fields = s_doll_fields[c];
+    /* Then the TE constructor's hair = 15, skinColor = Color.White,
+     * skinVariant = 10 (TEDisplayDoll.cs 37-39, TEHatRack.cs 36-38).
+     * releaseUseItem reads true on Main.player[255] (the input pass sets it
+     * for every slot); new Player() leaves it false. */
+    for (i = 0; i < obj->n; i++) {
+        const char *nm = obj->u.object.names[i];
+        tr_ck_value_t *v = &s_doll_fields[c][i];
+        if (!nm)
+            continue;
+        if (strcmp(nm, "whoAmI") == 0 && v->kind == TR_CK_KIND_I32)
+            v->u.i32 = 0;
+        else if (strcmp(nm, "hair") == 0 && v->kind == TR_CK_KIND_I32)
+            v->u.i32 = 15;
+        else if (strcmp(nm, "skinVariant") == 0 && v->kind == TR_CK_KIND_I32)
+            v->u.i32 = 10;
+        else if (strcmp(nm, "skinColor") == 0 && v->kind == TR_CK_KIND_COLOR)
+            v->u.color.r = v->u.color.g = v->u.color.b = v->u.color.a = 255;
+        else if (strcmp(nm, "releaseUseItem") == 0 && v->kind == TR_CK_KIND_BOOL)
+            v->b = 0;
+    }
+    if (elem->kind == TR_CK_KIND_NULLABLE) {
+        static tr_ck_value_t s_wrap[DOLL_CAP];
+        s_wrap[c] = *obj;
+        *dst = *elem;
+        dst->u.inner = &s_wrap[c];
+    } else {
+        *dst = *obj;
+    }
+    return TR_TICK_OK;
+}
 
 static tr_ck_value_t *section_field(tr_tick_sim_t *sim, const char *name)
 {
@@ -1045,9 +1117,10 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
             if (hook == HOOK_HAT_RACK || hook == HOOK_DISPLAY_DOLL) {
                 int32_t len = hook == HOOK_HAT_RACK ? 2 : 8;
                 val->u.object.names = k_te_doll_names;
-                val->n = 5;
-                TR_TRY(tr_world_new_item_array(sim, len, &f[3]));
+                val->n = 6;
+                TR_TRY(new_doll_player(sim, &f[3]));
                 TR_TRY(tr_world_new_item_array(sim, len, &f[4]));
+                TR_TRY(tr_world_new_item_array(sim, len, &f[5]));
             } else if (hook == HOOK_PYLON) {
                 val->u.object.names = k_te_pylon_names;
                 val->n = 3;
@@ -1172,14 +1245,11 @@ static int post_place_hook(tr_tick_sim_t *sim, const tile_object_t *o, int32_t t
         /* TEFoodPlatter.Hook_AfterPlacement TEFoodPlatter.cs 54-63. */
         return te_add(sim, HOOK_FOOD_PLATTER, tx, ty, 0, 0, &id);
     case TR_TOD_POST_HAT_RACK:
+        /* TEHatRack.Hook_AfterPlacement TEHatRack.cs 68-77. */
+        return te_add(sim, HOOK_HAT_RACK, tx - 1, ty - 3, 0, 0, &id);
     case TR_TOD_POST_DISPLAY_DOLL:
-        /* TEHatRack / TEDisplayDoll Hook_AfterPlacement (TEHatRack.cs 68-77,
-         * TEDisplayDoll.cs 69-78): the constructor's _dollPlayer = new
-         * Player() is a full Player in the state; not built here. te_add
-         * has the _items / _dyes part for when it is. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED %s _dollPlayer new Player() TEDisplayDoll.cs:36",
-                                d->post_hook == TR_TOD_POST_HAT_RACK ? "TEHatRack" : "TEDisplayDoll");
+        /* TEDisplayDoll.Hook_AfterPlacement TEDisplayDoll.cs 69-78. */
+        return te_add(sim, HOOK_DISPLAY_DOLL, tx, ty - 2, 0, 0, &id);
     case TR_TOD_POST_PYLON:
         /* TETeleportationPylon.PlacementPreviewHook_AfterPlacement and Place
          * TETeleportationPylon.cs 46-59, 150-159. */
@@ -1498,4 +1568,257 @@ int tr_player_object_preview_reset(tr_tick_sim_t *sim)
     pv_reset(&s_preview);
     preview_store(sim);
     return TR_TICK_OK;
+}
+
+/* Held items of TEItemFrame / TEWeaponsRack -------------------------------- */
+
+static tr_ck_value_t *obj_field_named(tr_ck_value_t *o, const char *name)
+{
+    int32_t i;
+
+    if (o && o->kind == TR_CK_KIND_NULLABLE)
+        o = o->u.inner;
+    if (!o || o->kind != TR_CK_KIND_OBJECT)
+        return NULL;
+    for (i = 0; i < o->n; i++)
+        if (o->u.object.names[i] && strcmp(o->u.object.names[i], name) == 0)
+            return &o->u.object.fields[i];
+    return NULL;
+}
+
+/* TE.Find (ByPosition and type) and its 'item' field in both checkpoint
+ * copies (ByPosition, ByID). Returns 1 found, 0 not. */
+static int te_item_slots(tr_tick_sim_t *sim, int32_t x, int32_t y, int rack,
+                         tr_ck_value_t *slots[2])
+{
+    tr_ck_value_t *bypos = section_field(sim, "TileEntity.ByPosition");
+    tr_ck_value_t *byid = section_field(sim, "TileEntity.ByID");
+    int32_t want = rack ? sim->world.tile_entities_te_weapons_rack_my_entity_id
+                        : sim->world.tile_entities_te_item_frame_my_entity_id;
+    int32_t k;
+
+    slots[0] = slots[1] = NULL;
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return 0;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        tr_ck_value_t *tv;
+        tr_ck_value_t *iv;
+        int32_t q;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        tv = obj_field_named(te, "type");
+        if (!tv || (tv->kind == TR_CK_KIND_U8 ? (int32_t)tv->u8v : tv->u.i32) != want)
+            return 0;
+        slots[0] = obj_field_named(te, "item");
+        iv = obj_field_named(te, "ID");
+        if (byid && byid->kind == TR_CK_KIND_DICT && iv)
+            for (q = 0; q < byid->n; q++)
+                if (byid->u.dict.keys[q].kind == TR_CK_KIND_I32
+                    && byid->u.dict.keys[q].u.i32 == iv->u.i32)
+                    slots[1] = obj_field_named(&byid->u.dict.vals[q], "item");
+        return slots[0] != NULL;
+    }
+    return 0;
+}
+
+static tr_ck_value_t *item_obj(tr_ck_value_t *v)
+{
+    return (v && v->kind == TR_CK_KIND_NULLABLE) ? v->u.inner : v;
+}
+
+static int te_load_item(tr_tick_sim_t *sim, tr_ck_value_t *slots[2], tr_tick_item_t *it)
+{
+    return tr_tick_sim_load_item_object(sim, item_obj(slots[0]), it);
+}
+
+static int te_store_item(tr_tick_sim_t *sim, tr_ck_value_t *slots[2], const tr_tick_item_t *it)
+{
+    int k;
+
+    for (k = 0; k < 2; k++)
+        if (slots[k])
+            TR_TRY(tr_tick_sim_store_item_object(sim, it, item_obj(slots[k])));
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByID");
+    tr_tick_collections_touch(sim->ck, "TileEntity.ByPosition");
+    return TR_TICK_OK;
+}
+
+static int te_drop_item(tr_tick_sim_t *sim, int32_t x, int32_t y, tr_ck_value_t *slots[2])
+{
+    /* TEItemFrame.DropItem TEItemFrame.cs 108-114 / TEWeaponsRack.DropItem
+     * TEWeaponsRack.cs 155-161: Item.NewItem(Position * 16, 32, 32, item)
+     * (NewItem_Inner with itemToClone, Item.cs 50475: no spawn cache), then
+     * item = new Item(). The clone is SetDefaults + Prefix of the held item
+     * here; the held stack is one. */
+    tr_tick_item_t held;
+    tr_tick_item_t empty;
+    int32_t slot = -1;
+
+    TR_TRY(te_load_item(sim, slots, &held));
+    if (sim->world.net_mode != 1 && held.type > 0) {
+        size_t cache_n = sizeof(sim->world.item_cached_item_spawns_by_type)
+            / sizeof(sim->world.item_cached_item_spawns_by_type[0]);
+        if ((size_t)held.type < cache_n
+            && sim->world.item_cached_item_spawns_by_type[held.type] != -1)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                    "UNIMPLEMENTED NewItem clone vs cache type=%d Item.cs:50520",
+                                    (int)held.type);
+        TR_TRY(tr_item_new_item(sim, x * 16, y * 16, 32, 32, held.type, held.stack,
+                                held.prefix, &slot));
+    }
+    tr_item_construct_new(&empty);
+    return te_store_item(sim, slots, &empty);
+}
+
+static void te_origin(const tr_tick_sim_t *sim, int rack, int32_t *x, int32_t *y)
+{
+    int32_t fx = t_in(sim, *x, *y) ? sim->ck->world.state[t_id(sim, *x, *y)].frame_x : 0;
+    int32_t fy = t_in(sim, *x, *y) ? sim->ck->world.state[t_id(sim, *x, *y)].frame_y : 0;
+
+    if (rack) {
+        *x -= fx % 54 / 18;
+        *y -= fy % 54 / 18;
+    } else {
+        *x -= fx % 36 / 18;
+        *y -= fy % 36 / 18;
+    }
+}
+
+int tr_player_te_kill_tile_drop(tr_tick_sim_t *sim, int32_t i, int32_t j, int *handled)
+{
+    /* WorldGen.KillTile 46341-46363 (fail or not): an item frame / weapons
+     * rack holding an item drops it, Main.LocalPlayer
+     * .InterruptItemUsageIfOverTile (Player.cs 3191-3196: Main.blockMouse
+     * when the cursor tile is that type), and KillTile returns. */
+    int32_t type;
+    int32_t x = i;
+    int32_t y = j;
+    tr_ck_value_t *slots[2];
+    tr_tick_item_t held;
+    int rack;
+
+    *handled = 0;
+    if (!t_active(sim, i, j))
+        return TR_TICK_OK;
+    type = t_type(sim, i, j);
+    if (type != 395 && type != 471)
+        return TR_TICK_OK;
+    rack = type == 471;
+    te_origin(sim, rack, &x, &y);
+    if (!te_item_slots(sim, x, y, rack, slots))
+        return TR_TICK_OK;
+    TR_TRY(te_load_item(sim, slots, &held));
+    if (held.stack <= 0)
+        return TR_TICK_OK;
+    TR_TRY(te_drop_item(sim, x, y, slots));
+    if (sim->world.net_mode != 2) {
+        int32_t tx = sim->world.player_tile_target_x;
+        int32_t ty = sim->world.player_tile_target_y;
+        if (t_active(sim, tx, ty) && t_type(sim, tx, ty) == type)
+            sim->world.block_mouse = 1;
+    }
+    *handled = 1;
+    return TR_TICK_OK;
+}
+
+static int fits_weapon_frame(const tr_tick_item_t *it)
+{
+    /* TEWeaponsRack.FitsWeaponFrame TEWeaponsRack.cs 216-225. */
+    if (it->type > 0 && it->stack > 0
+        && (it->fishing_pole > 0 || tr_item_sets_can_be_placed_on_weapon_racks(it->type)))
+        return 1;
+    if (it->damage > 0 && it->use_style != 0)
+        return it->stack > 0;
+    return 0;
+}
+
+int tr_player_te_holder_interaction(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t type,
+                                    int32_t click_x, int32_t click_y)
+{
+    /* TEItemFrame.OnPlayerInteraction TEItemFrame.cs 146-170 and
+     * TEWeaponsRack.OnPlayerInteraction TEWeaponsRack.cs 194-214, with
+     * PlaceItemInFrame / TryPlacing. GamepadEnableGrappleCooldown is gamepad
+     * only; NetMessage is netMode 1. */
+    int rack = type == 471;
+    int32_t sel = p->selected_item;
+    tr_tick_item_t *it;
+    int32_t x = click_x;
+    int32_t y = click_y;
+    tr_ck_value_t *slots[2];
+    tr_tick_item_t held;
+    tr_tick_item_t dest;
+    tr_ck_value_t *inv_obj;
+    int fits;
+    int handled;
+
+    if (sel < 0 || sel >= 59)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "selectedItem %d", (int)sel);
+    it = &p->inventory[sel];
+    fits = rack ? fits_weapon_frame(it) : it->stack > 0;
+    if (!fits || it->favorited) {
+        te_origin(sim, rack, &x, &y);
+        if (te_item_slots(sim, x, y, rack, slots)) {
+            TR_TRY(te_load_item(sim, slots, &held));
+            if (held.stack > 0) {
+                /* WorldGen.KillTile(num, num2, fail: true): the drop branch. */
+                TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
+                if (!handled)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "TE held item drop not taken at %d,%d", (int)x, (int)y);
+            }
+        }
+        return TR_TICK_OK;
+    }
+    /* PlaceItemInFrame. */
+    if (p->item_time != 0)
+        return TR_TICK_OK;
+    if (sel == 58)
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED PlaceItemInFrame mouseItem TEItemFrame.cs:204");
+    te_origin(sim, rack, &x, &y);
+    if (!te_item_slots(sim, x, y, rack, slots))
+        return TR_TICK_OK;
+    TR_TRY(te_load_item(sim, slots, &held));
+    if (held.stack > 0) {
+        TR_TRY(tr_player_te_kill_tile_drop(sim, x, y, &handled));
+    }
+    /* TryPlacing: RangeFrame, DropItem if still holding, then
+     * ItemLoader.TransferWithLimit(item, 1) (ItemLoader.cs 1630-1640). */
+    TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
+    TR_TRY(te_item_slots(sim, x, y, rack, slots) ? TR_TICK_OK
+           : tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "TE vanished at %d,%d", (int)x, (int)y));
+    TR_TRY(te_load_item(sim, slots, &held));
+    if (held.stack > 0)
+        TR_TRY(te_drop_item(sim, x, y, slots));
+    dest = *it;
+    if (it->stack <= 1) {
+        tr_item_construct_new(it);
+    } else {
+        it->stack -= 1;
+        dest.stack = 1;
+    }
+    TR_TRY(te_store_item(sim, slots, &dest));
+    inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, sel);
+    if (inv_obj)
+        TR_TRY(tr_tick_sim_store_item_object(sim, it, inv_obj));
+    p->release_use_item = 0;
+    p->mouse_interface = 1;
+    /* Player.PlayDroppedItemAnimation(20) Player.cs 3663-3673. */
+    p->non_torch = p->selected_item;
+    tr_item_construct_new(&p->inventory[58]);
+    inv_obj = tr_tick_sim_player_inventory_item(sim, p->who_am_i, 58);
+    if (inv_obj)
+        TR_TRY(tr_tick_sim_store_item_object(sim, &p->inventory[58], inv_obj));
+    p->selected_item = 58;
+    p->just_dropped_an_item = 1;
+    p->item_animation = 20;
+    p->item_animation_max = 20;
+    p->item_time = 20;
+    p->item_time_max = 20;
+    TR_TRY(tr_player_drop_interrupt_animations(sim, p));
+    TR_TRY(tr_tick_range_frame(sim, x, y, x + (rack ? 3 : 2), y + (rack ? 3 : 2)));
+    return tr_recipe_find_recipes(sim, p);
 }

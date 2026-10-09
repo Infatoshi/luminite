@@ -1,4 +1,5 @@
 #include "terraria/worldgen_pass_015_support.h"
+#include "terraria/wall_frame.h"
 #include "terraria/worldgen_check_3x2.h"
 #include "terraria/worldgen_tile_core.h"
 
@@ -555,15 +556,11 @@ static int is_kill_special_unimp(int32_t type)
         return 0;
     switch (type) {
     case 334:
-    case 395:
     case 419:
     case 423:
-    case 470:
-    case 471:
-    case 475:
         return 1;
     default:
-        return is_blocks_water_draw(type) || is_basic_chest_or_dresser(type);
+        return is_basic_chest_or_dresser(type);
     }
 }
 
@@ -2641,6 +2638,20 @@ int tr_worldgen_food_platter_te(tr_worldgen_sim_t *sim, int32_t x, int32_t y, in
     return TR_WG_OK;
 }
 
+__attribute__((weak))
+int tr_worldgen_te_held_drop(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
+{
+    (void)sim; (void)x; (void)y;
+    return 0;
+}
+
+__attribute__((weak))
+int tr_worldgen_te_kill(tr_worldgen_sim_t *sim, int32_t x, int32_t y, int kind)
+{
+    (void)sim; (void)x; (void)y; (void)kind;
+    return TR_WG_OK;
+}
+
 /* Tile-entity held item for the mouse-over icons; the tick build supplies
  * the strong definition in tick_worldgen.c. */
 __attribute__((weak))
@@ -2757,6 +2768,43 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
     }
 
     type = (int32_t)w->tile_type[id];
+    if (!fail && (type == 395 || type == 470 || type == 471 || type == 475)) {
+        /* KillTile 46341-46363: an item frame / weapons rack still holding
+         * an item drops it (DropItem, not ported) and survives; a doll or
+         * hat rack holding items survives (CheckTileBreakability2,
+         * IsBreakable). Empty ones break like any tile; Framing_CheckTile
+         * / CheckSign on the rest drop the object and Kill the TE. */
+        int16_t fx0 = w->state[id].frame_x;
+        int16_t fy0 = w->state[id].frame_y;
+        int32_t tx;
+        int32_t ty;
+        int kind;
+        int held;
+        if (type == 395) {
+            tx = x - fx0 % 36 / 18; ty = y - fy0 % 36 / 18; kind = 3;
+        } else if (type == 471) {
+            tx = x - fx0 % 54 / 18; ty = y - fy0 % 54 / 18; kind = 2;
+        } else if (type == 470) {
+            tx = fx0 % 36 != 0 ? x - 1 : x; ty = y - fy0 / 18; kind = 0;
+        } else {
+            tx = x - fx0 % 54 / 18; ty = y - fy0 / 18; kind = 1;
+        }
+        held = tr_worldgen_te_kill(sim, tx, ty, kind | 0x100);
+        if (held < 0)
+            return held;
+        if (held > 0) {
+            if (kind >= 2) {
+                /* Item frame / weapons rack: DropItem and return. */
+                rc = tr_worldgen_te_held_drop(sim, x, y);
+                if (rc < 0)
+                    return rc;
+                if (rc > 0)
+                    return TR_WG15_OK;
+            }
+            /* Doll / hat rack holding items survive (46375). */
+            return TR_WG15_OK;
+        }
+    }
     /* WorldGen.cs 34005-34022 boulder projectiles are skipped when gen.
      * Check2x2 destroy therefore uses the common clear path. Pass 60
      * furniture Check* also kill while destroyObject is set. */
@@ -2929,6 +2977,13 @@ int tr_worldgen_kill_tile_basic(tr_worldgen_sim_t *sim, int32_t x, int32_t y)
                                              & (uint8_t)~TR_LIQUID_TYPE_MASK)
                                             | (uint8_t)1);
         }
+    }
+    if (is_blocks_water_draw(type)) {
+        /* WorldGen.cs 46555-46556: SquareWallFrame while the tile still
+         * carries its type (now inactive). */
+        rc = tr_worldgen_square_wall_frame(sim, x, y, true);
+        if (rc < 0)
+            return rc;
     }
     w->tile_type[id] = 0;
     w->state[id].bits &= ~TR_STATE_ACTUATED;
