@@ -4628,3 +4628,36 @@ write the port's frame does not have; no AI difference. (4)
 item[400].whoAmI is the NewItem dummy slot, written on the client side
 for one tick; not gameplay.
 <!-- /ai -->
+
+<!-- ai: Claude -->
+## 2026-10-09: arena policy fixtures under 0103; King Slime arena (arena-ks), parity clean
+
+Gate fixtures arena-pol-{vec-s3,px-s1}-{50000,50001}: the tick_tape
+binary in lane/arena predated the arena-options merge (rebuilt), and the
+px tapes hovered a world sign, an UNIMPLEMENTED stub; the long-distance
+sign hover (Player.cs 24234, Sign.ReadSign without create) is ported in
+door.c and in the slim (Main.sign table imported). Re-recorded under
+oracle 0103 (main.rand_seed in tape mode): all four replay PASS, real_eval
+kills 5 / 7 / 7 / 7 as before, and the oracle state log equals real_eval's
+except tick 0 Main.ignoreErrors (the full-mode pin). 0104 needs one more
+record.
+
+King Slime arena: scenario arena-ks (base-v2 keys, Platinum Shortsword
+3483, King Slime spawned at 34000,3300, player life 400; built by
+out/arena/ks/mkscen.sh). Option `--king 1` (tick_env, real_eval, parity,
+GPU env `king`, client `arena_king`): NPC.unlockedSlimeBlueSpawn set at
+the start (no Nerdy Slime on the first kill), the episode ends when no King
+Slime is left; won = it died. Slim: AI_015 and FindFrame lifted from
+ai_style_015.c; King Slime hit effect, normal-mode loot rules (trophy,
+saddle, mask, ninja armor, hook or Slime Gun, solidifier), death events,
+boss potions and hearts; Item.Prefix lifted (the Slime Gun drops with
+prefix -1); the gore phase (a sticky gore resets at its texture read under
+ignoreErrors); caps npc 32, item 32, dust 1024 (82 KB per env). Port:
+ItemCheck_Shoot default arm for 3483.
+
+Sweep c18 (21 configs x 128: the 12 old ones plus hunt/mix/random on
+arena-ks with and without battle and on arena-ks-t1, a 40-life King Slime
+next to the player): 2,688 of 2,688 clean; every arena-ks-t1 episode ends
+with the King Slime killed. gpu_parity 2,048 of 2,048 identical on the
+plain, battle and arena-ks blobs.
+<!-- /ai -->
