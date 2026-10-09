@@ -4029,3 +4029,44 @@ int tr_tick_worldgen_convert_parts(tr_tick_sim_t *sim, int32_t i, int32_t j,
     return tr_tick_worldgen_convert_flags(sim, i, j, conversion_type, size,
                                           tiles, walls);
 }
+
+int tr_tick_te_item_type_at(int32_t x, int32_t y, uint8_t te_type, int32_t *item_type)
+{
+    /* TEItemFrame.Find / TEWeaponsRack.Find (ByPosition + type) then
+     * ((TE)TileEntity.ByID[id]).item.type for the mouse-over icons
+     * (Player.cs 28533-28585). Returns 1 found, 0 not found. */
+    tr_ck_value_t *bypos;
+    int32_t k;
+
+    if (!s_tick)
+        return 0;
+    bypos = ck_section3("TileEntity.ByPosition", "Terraria.DataStructures.TileEntity.ByPosition");
+    if (!bypos || bypos->kind != TR_CK_KIND_DICT)
+        return 0;
+    for (k = 0; k < bypos->n; k++) {
+        tr_ck_value_t *key = &bypos->u.dict.keys[k];
+        tr_ck_value_t *te = &bypos->u.dict.vals[k];
+        tr_ck_value_t *tv;
+        tr_ck_value_t *it;
+        int32_t t = -1;
+
+        if (key->kind != TR_CK_KIND_POINT16 || key->u.point16.x != x || key->u.point16.y != y)
+            continue;
+        tv = ck_obj_get(te, "type");
+        if (tv && tv->kind == TR_CK_KIND_U8)
+            t = tv->u8v;
+        else if (tv && tv->kind == TR_CK_KIND_I32)
+            t = tv->u.i32;
+        if (t != (int32_t)te_type)
+            return 0;
+        it = ck_obj_get(ck_obj_get(te, "item"), "type");
+        if (!it || it->kind != TR_CK_KIND_I32)
+            {
+            tr_tick_sim_fail(s_tick, TR_TICK_ERR_STATE, "TE item.type missing");
+            return -1;
+        }
+        *item_type = it->u.i32;
+        return 1;
+    }
+    return 0;
+}

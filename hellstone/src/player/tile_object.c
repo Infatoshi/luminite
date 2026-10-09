@@ -20,12 +20,15 @@
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tick_worldgen.h"
 #include "terraria/tile_query.h"
+#include "terraria/world/pylon_system.h"
 #include "terraria/world.h"
 
 #include <string.h>
 
 /* TE kinds for te_add. */
-enum { HOOK_TRAINING_DUMMY = 1, HOOK_LOGIC_SENSOR = 2 };
+enum { HOOK_TRAINING_DUMMY = 1, HOOK_LOGIC_SENSOR = 2, HOOK_ITEM_FRAME = 3,
+       HOOK_WEAPONS_RACK = 4, HOOK_FOOD_PLATTER = 5, HOOK_HAT_RACK = 6,
+       HOOK_DISPLAY_DOLL = 7, HOOK_PYLON = 8 };
 
 typedef tr_tod_t tod_t;
 typedef tr_tod_anchor_t tod_anchor_t;
@@ -395,6 +398,70 @@ static int anchor_ok(const tr_tick_sim_t *sim, const tod_t *d, int side, int32_t
     return ok;
 }
 
+static int pad_directions(const tr_tick_sim_t *sim, int32_t i, int32_t j, int *up, int *left,
+                          int *right, int *down)
+{
+    /* WorldGen.CheckProjectilePressurePad_GetPossiblePlacementDirections
+     * (topSlope 1|2, bottomSlope 3|4, leftSlope 2|4, rightSlope 1|3). */
+    int32_t n_down = -1, n_up = -1, n_left = -1, n_right = -1;
+    int32_t tr1 = -1, tr2 = -1, tr3 = -1, tr4 = -1;
+    int32_t su = t_slope(sim, i, j - 1), sd = t_slope(sim, i, j + 1);
+    int32_t sl = t_slope(sim, i - 1, j), sr = t_slope(sim, i + 1, j);
+    const uint8_t *solid = sim->world.tile_solid;
+    const uint8_t *noat = sim->world.tile_no_attach;
+
+    if (t_nactive(sim, i, j - 1) && !(su == 3 || su == 4))
+        n_up = t_type(sim, i, j - 1);
+    if (t_nactive(sim, i, j + 1) && !t_half(sim, i, j + 1) && !(sd == 1 || sd == 2))
+        n_down = t_type(sim, i, j + 1);
+    if (t_nactive(sim, i - 1, j) && (sl == 0 || sl % 2 != 1))
+        n_left = t_type(sim, i - 1, j);
+    if (t_nactive(sim, i + 1, j) && (sr == 0 || sr % 2 != 0))
+        n_right = t_type(sim, i + 1, j);
+    if (t_nactive(sim, i - 1, j + 1))
+        tr1 = t_type(sim, i - 1, j + 1);
+    if (t_nactive(sim, i + 1, j + 1))
+        tr2 = t_type(sim, i + 1, j + 1);
+    if (t_nactive(sim, i - 1, j - 1))
+        tr3 = t_type(sim, i - 1, j - 1);
+    if (t_nactive(sim, i + 1, j - 1))
+        tr4 = t_type(sim, i + 1, j - 1);
+    *down = n_down >= 0 && m_flag(solid, n_down)
+        && (!m_flag(noat, n_down) || tr_tile_sets_platforms(n_down))
+        && (sd == 3 || sd == 4 || sd == 0) && !t_half(sim, i, j + 1);
+    *up = n_up >= 0 && m_flag(solid, n_up)
+        && (!m_flag(noat, n_up) || (tr_tile_sets_platforms(n_up) && t_half(sim, i, j - 1)))
+        && (su == 1 || su == 2 || su == 0 || t_half(sim, i, j - 1));
+    *left = (n_left >= 0 && m_flag(solid, n_left) && !m_flag(noat, n_left)
+             && (sl == 2 || sl == 4 || sl == 0) && !t_half(sim, i - 1, j))
+        || (n_left >= 0 && tr_tile_sets_is_beam(n_left))
+        || (is_tree_trunk(n_left) && is_tree_trunk(tr3) && is_tree_trunk(tr1));
+    *right = (n_right >= 0 && m_flag(solid, n_right) && !m_flag(noat, n_right)
+              && (sr == 1 || sr == 3 || sr == 0) && !t_half(sim, i + 1, j))
+        || (n_right >= 0 && tr_tile_sets_is_beam(n_right))
+        || (is_tree_trunk(n_right) && is_tree_trunk(tr4) && is_tree_trunk(tr2));
+    return TR_TICK_OK;
+}
+
+static int32_t can_place_pressure_pad(const tr_tick_sim_t *sim, int32_t x, int32_t y,
+                                      int32_t style, int32_t alternate)
+{
+    /* WorldGen.CanPlaceProjectilePressurePad. */
+    int up, left, right, down;
+
+    pad_directions(sim, x, y, &up, &left, &right, &down);
+    if (!up && !down && !left && !right)
+        return -1;
+    switch (alternate) {
+    case 0: if (!down) return -1; break;
+    case 1: if (!up) return -1; break;
+    case 2: if (!left) return -1; break;
+    case 3: if (!right) return -1; break;
+    default: break;
+    }
+    return style;
+}
+
 static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int32_t style,
                      int32_t dir, int only_check, tile_object_t *out, int *ok)
 {
@@ -609,16 +676,21 @@ static int can_place(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t type, int
             /* HookCheckIfCanPlace TileObject.cs 558-569, called with the
              * cursor coordinates (processedCoordinates only reads Origin). */
             int32_t empty;
-            if (d->check_hook != TR_TOD_CHECK_FIND_EMPTY_CHEST)
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "UNIMPLEMENTED HookCheckIfCanPlace %s type %d TileObject.cs:563",
-                                        d->check_hook == TR_TOD_CHECK_PRESSURE_PAD
-                                            ? "CanPlaceProjectilePressurePad"
-                                            : "TETeleportationPylon",
-                                        (int)type);
-            rc = tr_world_find_empty_chest(sim, x, y, &empty);
-            if (rc != TR_TICK_OK)
-                return rc;
+            if (d->check_hook == TR_TOD_CHECK_PYLON) {
+                /* TETeleportationPylon.PlacementPreviewHook_CheckIfCanPlace
+                 * TETeleportationPylon.cs 161-171 (PylonLoader null). */
+                int has;
+                rc = tr_pylon_system_has_type(sim, style, &has);
+                if (rc != TR_TICK_OK)
+                    return rc;
+                empty = has ? 1 : 0;
+            } else if (d->check_hook == TR_TOD_CHECK_FIND_EMPTY_CHEST) {
+                rc = tr_world_find_empty_chest(sim, x, y, &empty);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            } else {
+                empty = can_place_pressure_pad(sim, x, y, style, num7);
+            }
             if (empty == d->check_bad_return && d->check_bad_response == 0) {
                 num24 = 0.0f;
                 num22 = 0.0f;
@@ -713,10 +785,25 @@ static int place_object(tr_tick_sim_t *sim, const tile_object_t *o, int *placed)
     *placed = 0;
     if (!d)
         return TR_TICK_OK;
-    if (d->place_override)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED HookPlaceOverride PlaceXmasTree_Direct type %d TileObject.cs:30",
-                                (int)o->type);
+    if (d->place_override) {
+        /* HookPlaceOverride (processedCoordinates: the top-left) TileObject.cs
+         * 30-44: WorldGen.PlaceXmasTree_Direct, the only vanilla override;
+         * it returns 0, never the -1 badReturn. Main.tile is in range here
+         * (CanPlace kept the object 5 tiles inside the world). */
+        int16_t a;
+        int16_t b;
+        for (a = 0; a < 4; a++) {
+            for (b = 0; b < 8; b++) {
+                size_t id = t_id(sim, o->x + a, o->y + b);
+                sim->ck->world.state[id].bits |= TR_STATE_ACTIVE;
+                sim->ck->world.tile_type[id] = (uint16_t)o->type;
+                sim->ck->world.state[id].frame_x = (int16_t)((a == 0 && b == 0) ? 10 : a);
+                sim->ck->world.state[id].frame_y = (int16_t)((a == 0 && b == 0) ? 0 : b);
+                tr_tick_mark_tile_dirty(sim->ck, o->x + a, o->y + b);
+            }
+        }
+        goto flatten;
+    }
     num4 = o->style * d->style_multiplier + d->style + (o->random >= 0 ? o->random : 0);
     if (d->style_wrap_limit > 0) {
         num5 = num4 / d->style_wrap_limit * d->style_line_skip;
@@ -771,6 +858,7 @@ static int place_object(tr_tick_sim_t *sim, const tile_object_t *o, int *placed)
             num9 += d->heights[j] + d->coord_padding;
         }
     }
+flatten:
     if (d->flatten_anchors) {
         /* TileObject.cs 95-141: SlopeTile solid sloped anchors flat. */
         int side;
@@ -814,6 +902,17 @@ static const char k_te_logic[] = "Terraria.GameContent.Tile_Entities.TELogicSens
 static const char k_te_logic_enum[] =
     "Terraria.GameContent.Tile_Entities.TELogicSensor+LogicCheckType, tModLoader, Version=1.4.4.9, Culture=neutral, PublicKeyToken=null";
 static const char *k_te_dummy_names[4] = { "ID", "Position", "type", "npc" };
+static const char *k_te_item_names[4] = { "ID", "Position", "type", "item" };
+static const char *k_te_doll_names[5] = { "ID", "Position", "type", "_dyes", "_items" };
+static const char *k_te_pylon_names[3] = { "ID", "Position", "type" };
+static const struct { int hook; const char *name; } k_te_kinds[] = {
+    { HOOK_ITEM_FRAME, "Terraria.GameContent.Tile_Entities.TEItemFrame" },
+    { HOOK_WEAPONS_RACK, "Terraria.GameContent.Tile_Entities.TEWeaponsRack" },
+    { HOOK_FOOD_PLATTER, "Terraria.GameContent.Tile_Entities.TEFoodPlatter" },
+    { HOOK_HAT_RACK, "Terraria.GameContent.Tile_Entities.TEHatRack" },
+    { HOOK_DISPLAY_DOLL, "Terraria.GameContent.Tile_Entities.TEDisplayDoll" },
+    { HOOK_PYLON, "Terraria.GameContent.Tile_Entities.TETeleportationPylon" },
+};
 static const char *k_te_logic_names[6] = { "ID", "Position", "type", "CountedData", "On",
                                            "logicCheck" };
 
@@ -911,7 +1010,53 @@ static int te_add(tr_tick_sim_t *sim, int hook, int32_t x, int32_t y, int32_t lo
         f[1].u.point16.x = (int16_t)x;
         f[1].u.point16.y = (int16_t)y;
         f[2].kind = TR_CK_KIND_U8;
-        if (hook == HOOK_TRAINING_DUMMY) {
+        if (hook >= HOOK_ITEM_FRAME) {
+            /* TEItemFrame / TEWeaponsRack / TEFoodPlatter (): item = new
+             * Item(); TEHatRack (2) / TEDisplayDoll (8): _items and _dyes
+             * filled with new Item(); TETeleportationPylon: base fields.
+             * The two dictionaries reference one object in C#; the
+             * checkpoint keeps two copies (built twice here). */
+            size_t q;
+            for (q = 0; q < sizeof(k_te_kinds) / sizeof(k_te_kinds[0]); q++)
+                if (k_te_kinds[q].hook == hook)
+                    break;
+            val->u.object.type_name = k_te_kinds[q].name;
+            val->u.object.type_len = (int32_t)strlen(k_te_kinds[q].name);
+            switch (hook) {
+            case HOOK_ITEM_FRAME:
+                f[2].u8v = sim->world.tile_entities_te_item_frame_my_entity_id;
+                break;
+            case HOOK_WEAPONS_RACK:
+                f[2].u8v = sim->world.tile_entities_te_weapons_rack_my_entity_id;
+                break;
+            case HOOK_FOOD_PLATTER:
+                f[2].u8v = sim->world.tile_entities_te_food_platter_my_entity_id;
+                break;
+            case HOOK_HAT_RACK:
+                f[2].u8v = sim->world.tile_entities_te_hat_rack_my_entity_id;
+                break;
+            case HOOK_DISPLAY_DOLL:
+                f[2].u8v = sim->world.tile_entities_te_display_doll_my_entity_id;
+                break;
+            default:
+                f[2].u8v = sim->world.tile_entities_te_teleportation_pylon_my_entity_id;
+                break;
+            }
+            if (hook == HOOK_HAT_RACK || hook == HOOK_DISPLAY_DOLL) {
+                int32_t len = hook == HOOK_HAT_RACK ? 2 : 8;
+                val->u.object.names = k_te_doll_names;
+                val->n = 5;
+                TR_TRY(tr_world_new_item_array(sim, len, &f[3]));
+                TR_TRY(tr_world_new_item_array(sim, len, &f[4]));
+            } else if (hook == HOOK_PYLON) {
+                val->u.object.names = k_te_pylon_names;
+                val->n = 3;
+            } else {
+                val->u.object.names = k_te_item_names;
+                val->n = 4;
+                TR_TRY(tr_world_new_item_value(sim, &f[3]));
+            }
+        } else if (hook == HOOK_TRAINING_DUMMY) {
             val->u.object.type_name = k_te_dummy;
             val->u.object.type_len = (int32_t)(sizeof(k_te_dummy) - 1);
             val->u.object.names = k_te_dummy_names;
@@ -1017,6 +1162,31 @@ static int post_place_hook(tr_tick_sim_t *sim, const tile_object_t *o, int32_t t
             return rc;
         return tr_world_chest_create(sim, cx, cy, num);
     }
+    case TR_TOD_POST_ITEM_FRAME:
+        /* TEItemFrame.Hook_AfterPlacement TEItemFrame.cs 54-63. */
+        return te_add(sim, HOOK_ITEM_FRAME, tx, ty, 0, 0, &id);
+    case TR_TOD_POST_WEAPONS_RACK:
+        /* TEWeaponsRack.Hook_AfterPlacement TEWeaponsRack.cs 63-72. */
+        return te_add(sim, HOOK_WEAPONS_RACK, tx, ty, 0, 0, &id);
+    case TR_TOD_POST_FOOD_PLATTER:
+        /* TEFoodPlatter.Hook_AfterPlacement TEFoodPlatter.cs 54-63. */
+        return te_add(sim, HOOK_FOOD_PLATTER, tx, ty, 0, 0, &id);
+    case TR_TOD_POST_HAT_RACK:
+    case TR_TOD_POST_DISPLAY_DOLL:
+        /* TEHatRack / TEDisplayDoll Hook_AfterPlacement (TEHatRack.cs 68-77,
+         * TEDisplayDoll.cs 69-78): the constructor's _dollPlayer = new
+         * Player() is a full Player in the state; not built here. te_add
+         * has the _items / _dyes part for when it is. */
+        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
+                                "UNIMPLEMENTED %s _dollPlayer new Player() TEDisplayDoll.cs:36",
+                                d->post_hook == TR_TOD_POST_HAT_RACK ? "TEHatRack" : "TEDisplayDoll");
+    case TR_TOD_POST_PYLON:
+        /* TETeleportationPylon.PlacementPreviewHook_AfterPlacement and Place
+         * TETeleportationPylon.cs 46-59, 150-159. */
+        rc = te_add(sim, HOOK_PYLON, tx - 1, ty - 3, 0, 0, &id);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_pylon_system_request_immediate_update(sim);
     case TR_TOD_POST_TRAINING_DUMMY:
         /* TETrainingDummy.Hook_AfterPlacement TETrainingDummy.cs 107. */
         return te_add(sim, HOOK_TRAINING_DUMMY, tx - 1, ty - 2, 0, 0, &id);
@@ -1082,9 +1252,29 @@ static int block_placement(tr_tick_sim_t *sim, const tile_object_t *o, int *can)
             if (t_active(sim, tx + i, ty) && t_type(sim, tx + i, ty) == 454)
                 *can = 0;
     }
-    if (o->type == 254)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED BlockPlacementForRepeatedPumpkins CanCutTile Player.cs:34113");
+    if (o->type == 254) {
+        /* WorldGen.CanCutTile (tML, TilePlacement context): the tile below
+         * is not 78 / 380 / 579, and a pumpkin cuts only when frameX >= 144
+         * (Main.tile types are read even when inactive). */
+        int32_t a;
+        int32_t b;
+        for (a = -1; a < 1; a++) {
+            for (b = 0; b < 2; b++) {
+                int32_t cx = tx + b;
+                int32_t cy = ty + a;
+                int32_t below = t_in(sim, cx, cy + 1)
+                    ? (int32_t)sim->ck->world.tile_type[t_id(sim, cx, cy + 1)] : 0;
+                int cut = 0;
+                if (below != 78 && below != 380 && below != 579) {
+                    cut = 1;
+                    if (t_in(sim, cx, cy) && sim->ck->world.tile_type[t_id(sim, cx, cy)] == 254)
+                        cut = sim->ck->world.state[t_id(sim, cx, cy)].frame_x >= 144;
+                }
+                if (!cut)
+                    *can = 0;
+            }
+        }
+    }
     if (o->type == 81 || o->type == 324) {
         if (t_active(sim, tx, ty)) {
             int32_t tt = t_type(sim, tx, ty);
@@ -1275,11 +1465,18 @@ int tr_player_update_placement_preview(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (tile_to_create == 199 && tt == 59)
             tile_to_create = 662;
     }
-    /* ModifyFlexibleWandPlacementInfo (Player.cs 32892): the rubble wands
-     * 5324 / 5329 / 5330 are unported. CustomPlace Player.cs 36211. */
-    if (it->type == 5324 || it->type == 5329 || it->type == 5330)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED FlexibleTileWand preview Player.cs:32892");
+    /* FigureOutWhatToPlace's ModifyFlexibleWandPlacementInfo (Player.cs
+     * 32892): a false return skips the check (overrideCanPlace false).
+     * CustomPlace Player.cs 36211. */
+    {
+        int block = 0;
+        rc = tr_player_flexible_wand_place_info(sim, p, it, &tile_to_create, &preview_style,
+                                                &block);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (block)
+            return TR_TICK_OK;
+    }
     if (!tr_tod_custom_place(tile_to_create, preview_style))
         return TR_TICK_OK;
     rc = preview_load(sim);

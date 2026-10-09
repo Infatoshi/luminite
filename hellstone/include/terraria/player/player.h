@@ -147,6 +147,10 @@ int32_t tr_mount_flight_time_max(const tr_tick_player_t *p);
 int tr_tile_object_has_data(int32_t type);
 /* TileObjectData.CustomPlace(type, style) TileObjectData.cs 4900. */
 int tr_tile_object_custom_place(int32_t type, int32_t style);
+/* Player.ModifyFlexibleWandPlacementInfo (rubble wands). item_place.c. */
+int tr_player_flexible_wand_place_info(tr_tick_sim_t *sim, tr_tick_player_t *p,
+                                       const tr_tick_item_t *held, int32_t *tile,
+                                       int32_t *style, int *block);
 /* ExtraJumpLoader.JumpVisuals. extra_jumps.c. */
 void tr_player_defense_reset(tr_tick_sim_t *sim, const tr_tick_player_t *p);
 void tr_player_defense_add(tr_tick_sim_t *sim, const tr_tick_player_t *p, int32_t add);
@@ -300,6 +304,10 @@ int tr_player_update_player_position(tr_tick_sim_t *sim, int32_t slot);
 /* Chest.FindEmptyChest / AfterPlacement_Hook (src/player/chest.c). */
 int tr_world_find_empty_chest(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t *out);
 int tr_world_chest_create(tr_tick_sim_t *sim, int32_t x, int32_t y, int32_t num);
+/* new Item() / new Item[n] (filled with new Item()) checkpoint values for
+ * tile entities. chest.c. */
+int tr_world_new_item_value(tr_tick_sim_t *sim, tr_ck_value_t *dst);
+int tr_world_new_item_array(tr_tick_sim_t *sim, int32_t n, tr_ck_value_t *dst);
 /* Minecart.cs (src/player/minecart.c). */
 int tr_minecart_on_track(const tr_tick_sim_t *sim, float px, float py, int32_t w, int32_t h);
 int tr_minecart_get_on_track(tr_tick_sim_t *sim, int32_t tx, int32_t ty, float *px, float *py,

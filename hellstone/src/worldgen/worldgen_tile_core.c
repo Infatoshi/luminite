@@ -9817,6 +9817,53 @@ static int self_frame_8way(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int res
     return TR_WG_OK;
 }
 
+/* TEDisplayDoll / TEHatRack / TEWeaponsRack / TETeleportationPylon
+ * .Framing_CheckTile (TEDisplayDoll.cs 166-209, TEHatRack.cs 150-187,
+ * TEWeaponsRack.cs 109-153, TETeleportationPylon.cs 75-114): the intact
+ * check. Breaking one (TE Kill, the item drop, KillTile of the rest) is
+ * not ported and fails closed. */
+static int check_te_object(tr_worldgen_sim_t *sim, int32_t i, int32_t j, int32_t type)
+{
+    tr_world_t *w = sim->world;
+    int32_t wd = type == 470 ? 2 : 3;
+    int32_t ht = type == 470 ? 3 : (type == 471 ? 3 : 4);
+    int32_t x0;
+    int32_t y0;
+    int32_t a;
+    int32_t b;
+    int broken = 0;
+    size_t id;
+
+    if (sim->destroy_object)
+        return TR_WG_OK;
+    if (!in_array(w, i, j))
+        return TR_WG_ERR_UNIMPLEMENTED;
+    id = tr_tile_id(w, i, j);
+    x0 = i - w->state[id].frame_x / 18 % wd;
+    y0 = j - w->state[id].frame_y / 18 % ht;
+    for (a = x0; a < x0 + wd; a++) {
+        for (b = y0; b < y0 + ht; b++) {
+            size_t q;
+            if (!in_array(w, a, b))
+                return TR_WG_CS_EXCEPTION;
+            q = tr_tile_id(w, a, b);
+            if (!active_at(w, q) || w->tile_type[q] != type
+                || (type == 471 && w->wall_type[q] == 0))
+                broken = 1;
+        }
+    }
+    if (type != 471)
+        for (a = x0; a < x0 + wd; a++)
+            if (!tr_worldgen_solid_tile_allow_bottom_slope(sim, a, y0 + ht))
+                broken = 1;
+    if (!broken)
+        return TR_WG_OK;
+    fprintf(stderr, "UNIMP TileFrame TE object break type=%d x=%d y=%d\n", (int)type,
+            (int)i, (int)j);
+    fflush(stderr);
+    return TR_WG_ERR_UNIMPLEMENTED;
+}
+
 static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
                             int32_t i, int32_t j, int reset_frame,
                             int no_break)
@@ -10082,6 +10129,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
         case 186:
         case 187:
         case 488:
+        /* Rubblemaker fakes 647 / 648 / 651 share the 488 arm (WorldGen.cs
+         * 60853-60856 break to Check3x2). */
+        case 647:
+        case 648:
+        case 651:
             return tr_worldgen_check_3x2(sim, i, j, num);
         case 185:
             return check_pile(sim, i, j);
@@ -10342,6 +10394,11 @@ static int tile_frame_inner(tr_worldgen_sim_t *sim, tr_tile_frame_ctx_t *ctx,
             return check_sign(sim, i, j, num);
         case 334:
             return check_weapons_rack(sim, i, j);
+        case 470:
+        case 471:
+        case 475:
+        case 597:
+            return check_te_object(sim, i, j, num);
         case 529:
             return check_sea_oat_frame(sim, i, j);
         case 324:
