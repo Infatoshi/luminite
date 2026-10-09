@@ -169,6 +169,8 @@ float tr_player_total_crit_chance(const tr_tick_sim_t *sim, const tr_tick_player
 /* Player.BiomeCampfirePlaceStyle Player.cs 33282. */
 int tr_player_biome_campfire_place_style(const tr_tick_sim_t *sim, const tr_tick_player_t *p,
                                          int32_t *type, int32_t *style);
+/* Main.hslToRgb(float, float, float) Main.cs 41242. */
+void tr_main_hsl_to_rgb(float hue, float sat, float lum, uint8_t *r, uint8_t *g, uint8_t *b);
 /* WorldGen.SolidTile2 WorldGen.cs 52131 (OOB is false). */
 int tr_player_solid_tile2(const tr_tick_sim_t *sim, int32_t x, int32_t y);
 /* Player.UpdateMaxTurrets Player.cs 43430-43451. */
@@ -227,6 +229,9 @@ int tr_mount_try_apply_jump_height(tr_tick_sim_t *sim, tr_tick_player_t *p,
                                    int *applied);
 int tr_tick_player_update_minion_target(tr_tick_sim_t *sim, int32_t slot);
 int tr_tick_player_update_projectile_caches(tr_tick_sim_t *sim, int32_t slot);
+/* Returns TR_PLAYER_BUFF_HANDLED (-1) when the buff arm ran, TR_TICK_OK when
+ * the buff is not a minion/pet buff, else a TR_TICK_ERR_* code. */
+#define TR_PLAYER_BUFF_HANDLED (-1)
 int tr_player_apply_minion_pet_buff(tr_tick_sim_t *sim, tr_tick_player_t *p, int32_t *j);
 void tr_player_del_buff(tr_tick_player_t *p, int32_t b);
 /* Player.PlaceThing. Player.cs 32716. Owned by item_place.c. */
