@@ -16,6 +16,9 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
 int tr_npc_combat_player_interaction(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                                      int32_t player);
 int tr_npc_combat_hit_effect(tr_tick_sim_t *sim, tr_tick_npc_t *npc);
+/* NPC.HitEffect(hitDirection, dmg); dmg 9999 is the instant kill. */
+int tr_npc_combat_hit_effect_dmg(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t hit_direction,
+                                 double dmg);
 
 /* Dust.NewDust (Dust.cs 144-273) with the screen cull; *out_slot is 6000
  * when culled. tr_npc_dust_scale_velocity multiplies Main.dust[slot]
@@ -46,6 +49,8 @@ int tr_npc_dust_scale_plus(tr_tick_sim_t *sim, int32_t slot, float add);
 int tr_npc_dust_scale_mul(tr_tick_sim_t *sim, int32_t slot, float mul);
 /* Main.dust[slot] in the checkpoint (6000 is the shared dummy). */
 struct tr_ck_value *tr_npc_dust_obj(tr_tick_sim_t *sim, int32_t slot);
+/* Main.gore[slot] in the checkpoint (600 is the shared dummy). */
+struct tr_ck_value *tr_npc_gore_obj(tr_tick_sim_t *sim, int32_t slot);
 
 int tr_npc_gore_new_slot(tr_tick_sim_t *sim, float x, float y, float vx, float vy,
                          int32_t type, float scale, int32_t *out_slot);

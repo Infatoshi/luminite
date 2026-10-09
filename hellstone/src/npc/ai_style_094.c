@@ -11,7 +11,9 @@
 #include "terraria/checkpoint.h"
 #include "terraria/collision_query.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
+#include "terraria/projectile/projectile.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
 #include "terraria/tile_query.h"
@@ -64,8 +66,8 @@ static void rot_by(float x, float y, double radians, float *ox, float *oy)
     /* Utils.RotatedBy. Utils.cs 966-974. center defaults to 0. */
     float c = (float)cos(radians);
     float s = (float)sin(radians);
-    *ox = x * c - y * s;
-    *oy = x * s + y * c;
+    *ox = 0.0f + (x * c - y * s);
+    *oy = 0.0f + (x * s + y * c);
 }
 
 static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radians,
@@ -74,8 +76,9 @@ static void rot_by_random(tr_tick_sim_t *sim, float x, float y, double max_radia
     /* Utils.RotatedByRandom. Utils.cs 988. */
     double rad;
 
-    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians
-        - tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    rad = tr_rng_next_double(&sim->main_rand, site) * max_radians;
+    /* C# evaluates the two draws left to right; C does not promise that. */
+    rad -= tr_rng_next_double(&sim->main_rand, site) * max_radians;
     rot_by(x, y, rad, ox, oy);
 }
 
@@ -222,199 +225,87 @@ static int32_t shield_for_type(const tr_tick_sim_t *sim, int32_t type)
     }
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
+
+
+
+
+
+
+
+
+
+/* The 241 shimmer over the upper body: NewDust(Left, width, height / 2, 241),
+ * then position on a 120-degree fan, velocity (0, |vy| * 0.25). The death
+ * sequence uses a 240-degree fan. NPC.cs 30416-30421. */
+static int pillar_shimmer(tr_tick_sim_t *sim, tr_tick_npc_t *npc, double fan, uint32_t site)
 {
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
+    int32_t ds = 6000;
+    float rx, ry, sc, vx, vy;
+    int rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + (float)(npc->height / 2),
+                             npc->width, npc->height / 2, 241, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                             &ds);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rot_by_random(sim, 0.0f, 1.0f, fan, site, &rx, &ry);
+    sc = 0.8f + next_float(sim, site) * 0.2f;
+    rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                              entity_center_x(npc->position.x, npc->width)
+                                  + rx * (float)(npc->width / 2) * sc,
+                              entity_center_y(npc->position.y, npc->height)
+                                  + ry * (float)(npc->height / 2) * sc);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f, fabsf(vy) * 0.25f);
+    return rc;
 }
 
-static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
+/* One plume dust above the pillar for row n. NPC.cs 30424-30431. */
+static int pillar_plume(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int32_t plume_type, int black,
+                        int32_t n, float vmul, uint32_t site)
 {
-    return tr_ck_obj_field_fast(obj, name);
-}
-
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
-
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
-
-static void dust_set_bool(tr_ck_value_t *slot, const char *name, uint8_t v)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_BOOL)
-        f->b = v;
-}
-
-static void dust_set_f32(tr_ck_value_t *slot, const char *name, float v)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_F32)
-        f->u.f32 = v;
-}
-
-static void dust_set_vec2(tr_ck_value_t *slot, const char *name, float x, float y)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, name);
-    if (f && f->kind == TR_CK_KIND_VEC2) {
-        f->u.vec2.x = x;
-        f->u.vec2.y = y;
-    }
-}
-
-static void dust_set_color(tr_ck_value_t *slot, uint8_t r, uint8_t g, uint8_t b,
-                           uint8_t a)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return;
-    f = ck_obj_field(slot, "color");
-    if (f && f->kind == TR_CK_KIND_COLOR) {
-        f->u.color.r = r;
-        f->u.color.g = g;
-        f->u.color.b = b;
-        f->u.color.a = a;
-    }
-}
-
-static float dust_get_vy(tr_ck_value_t *slot)
-{
-    tr_ck_value_t *f;
-    if (!slot)
-        return 0.0f;
-    f = ck_obj_field(slot, "velocity");
-    if (f && f->kind == TR_CK_KIND_VEC2)
-        return f->u.vec2.y;
-    return 0.0f;
-}
-
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t line)
-{
-    /* Dust.NewDust. Dust.cs 145-165. netMode 2, paused, gen, menu, and the
-     * screen rectangle return 6000 with no RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs %d",
-                            (int)line);
+    int32_t ds = 6000;
+    float vx, vy;
+    float tx = entity_center_x(npc->position.x, npc->width)
+        + (float)(-npc->width) * (0.33f - 0.11f * (float)n);
+    float ty = npc->position.y + -20.0f;
+    int rc = tr_npc_dust_new(sim, tx, ty, (int32_t)((float)npc->width * (0.66f - 0.22f * (float)n)),
+                             20, plume_type, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+    if (rc != TR_TICK_OK)
+        return rc;
+    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f,
+                              tr_zero_minus_abs_f(vy - (float)n + npc->velocity.y - 4.0f) * vmul);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+    if (rc == TR_TICK_OK && black)
+        rc = tr_npc_dust_set_color(sim, ds, "color", 0, 0, 0, 255);
+    if (rc == TR_TICK_OK)
+        rc = tr_npc_dust_set_f32(sim, ds, "scale", 1.0f + next_float(sim, site) + (float)n * 0.3f);
+    return rc;
 }
 
 static int pillar_idle_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                             int32_t plume_type, int black, int32_t line_first,
                             int32_t line_loop)
 {
-    /* Shared idle dust for types 422/493/507/517. NPC.cs 30416-30563. */
-    float cx;
-    float cy;
-    float left_x;
-    float left_y;
-    tr_ck_value_t *slot;
+    /* Shared idle dust for types 422/493/507/517. NPC.cs 30416-30563
+     * (real dust, critters lane). */
     int32_t n;
     int rc;
-
-    cx = entity_center_x(npc->position.x, npc->width);
-    cy = entity_center_y(npc->position.y, npc->height);
-    left_x = npc->position.x;
-    left_y = npc->position.y + (float)(npc->height / 2);
-    rc = dust_slot6000(sim, &slot);
-    if (rc != TR_TICK_OK)
-        return rc;
-
     if (tr_rng_next_max(&sim->main_rand, 5, (uint32_t)line_first) == 0) {
-        float rx;
-        float ry;
-        float sc;
-        float px;
-        float py;
-        float old_vy;
-
-        rc = dust_new_culled(sim, left_x, left_y, line_first);
+        rc = pillar_shimmer(sim, npc, 2.094395160675049, (uint32_t)line_first);
         if (rc != TR_TICK_OK)
             return rc;
-        rot_by_random(sim, 0.0f, 1.0f, 2.094395160675049, (uint32_t)line_first,
-                      &rx, &ry);
-        sc = 0.8f + next_float(sim, (uint32_t)line_first) * 0.2f;
-        px = cx + rx * (float)(npc->width / 2) * sc;
-        py = cy + ry * (float)(npc->height / 2) * sc;
-        dust_set_vec2(slot, "position", px, py);
-        old_vy = dust_get_vy(slot);
-        dust_set_vec2(slot, "velocity", 0.0f, fabsf(old_vy) * 0.25f);
     }
-
     for (n = 0; n < 3; n++) {
         if (tr_rng_next_max(&sim->main_rand, 5, (uint32_t)line_loop) == 0) {
-            float ox;
-            float oy;
-            float old_vy;
-            float inner;
-
-            ox = (float)(-npc->width) * (0.33f - 0.11f * (float)n);
-            oy = -20.0f;
-            rc = dust_new_culled(sim,
-                                 entity_center_x(npc->position.x, npc->width) + ox,
-                                 npc->position.y + oy, line_loop);
+            rc = pillar_plume(sim, npc, plume_type, black, n, 1.0f, (uint32_t)line_loop);
             if (rc != TR_TICK_OK)
                 return rc;
-            old_vy = dust_get_vy(slot);
-            inner = old_vy - (float)n + npc->velocity.y - 4.0f;
-            dust_set_vec2(slot, "velocity", 0.0f, tr_zero_minus_abs_f(inner) * 1.0f);
-            dust_set_bool(slot, "noGravity", 1u);
-            dust_set_f32(slot, "fadeIn", 1.0f);
-            if (black)
-                dust_set_color(slot, 0u, 0u, 0u, 255u);
-            dust_set_f32(slot, "scale",
-                         1.0f + next_float(sim, (uint32_t)line_loop)
-                             + (float)n * 0.3f);
         }
     }
     return TR_TICK_OK;
@@ -470,6 +361,111 @@ static int hover_height(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     return TR_TICK_OK;
 }
 
+typedef struct {
+    float x, y;
+    int32_t n, dir;
+} sd_node_t;
+
+int tr_npc_stardust_mark(tr_tick_sim_t *sim, tr_tick_npc_t *npc, int worm)
+{
+    /* NPC.SpawnStardustMark_StardustTower NPC.cs 32159-32231 and
+     * _StardustWorm 32233-32298 (worm: 402 cap 3, from Center, no ai[1])
+     * (critters lane). */
+    int32_t list[3], cnt = 0, num, num2, num3, num4 = -1, num5 = 0, num6, head = 0, tail = 0;
+    sd_node_t q[256];
+    const float qpi = 3.1415927f / 4.0f;
+
+    if (count_npcs(sim, 405) + count_npcs(sim, 406) < 2)
+        list[cnt++] = 405;
+    if (count_npcs(sim, 402) < (worm ? 3 : 2))
+        list[cnt++] = 402;
+    if (count_npcs(sim, 407) < 1)
+        list[cnt++] = 407;
+    if (cnt == 0) {
+        if (!worm)
+            npc->ai[1] = 30.0f;
+        return TR_TICK_OK;
+    }
+    num = list[tr_rng_next_max(&sim->main_rand, cnt, 32172u)];
+    if (!worm)
+        npc->ai[1] = (float)(30 * tr_rng_next_range(&sim->main_rand, 5, 16, 32173u));
+    num2 = tr_rng_next_range(&sim->main_rand, 3, 6, 32174u);
+    num3 = tr_rng_next_range(&sim->main_rand, 0, 4, 32175u);
+    q[tail].x = npc->position.x + (float)(npc->width / 2) - 0.0f * 120.0f;
+    q[tail].y = npc->position.y - 1.0f * 120.0f;
+    if (worm) {
+        q[tail].x = npc->position.x + (float)(npc->width / 2);
+        q[tail].y = npc->position.y + (float)(npc->height / 2);
+    }
+    q[tail].n = num2;
+    q[tail].dir = 0;
+    tail++;
+    num6 = tail - head;
+    while (tail > head) {
+        sd_node_t it = q[head];
+        int32_t num7 = 1, num8 = 1, i;
+        if (num5 > 0 && num3 > 0
+            && (tr_rng_next_max(&sim->main_rand, 3, 32186u) != 0 || num5 == 1)) {
+            num8 = tr_rng_next_max(&sim->main_rand, it.n > 1 ? it.n : 1, 32187u);
+            num7++;
+            num3--;
+        }
+        for (i = 0; i < num7; i++) {
+            int32_t num9 = it.dir, num12, slot = -1, rc;
+            float num10, num11, vx, vy, ai1;
+            if (num5 == 0)
+                num9 = tr_rng_next_max(&sim->main_rand, 2, 32195u) == 0 ? -1 : 1;
+            else if (i == 1)
+                num9 *= -1;
+            num10 = (num5 % 2 == 0 ? 0.0f : 3.1415927f)
+                + (0.5f - (float)tr_rng_next_double(&sim->main_rand, 32199u)) * qpi
+                + (float)num9 * qpi * (float)(num5 % 2 == 0 ? 1 : -1);
+            num11 = 100.0f + 50.0f * (float)tr_rng_next_double(&sim->main_rand, 32200u);
+            num12 = i != 0 ? num8 : it.n;
+            if (num5 == 0) {
+                num10 = (0.5f - (float)tr_rng_next_double(&sim->main_rand, 32205u)) * qpi;
+                num11 = 100.0f + 100.0f * (float)tr_rng_next_double(&sim->main_rand, 32206u);
+            }
+            {
+                /* (-Vector2.UnitY).RotatedBy(num10) * num11. Utils.cs 966-974. */
+                float c = (float)cos((double)num10), sn = (float)sin((double)num10);
+                vx = (0.0f + (0.0f * c - -1.0f * sn)) * num11;
+                vy = (0.0f + (0.0f * sn + -1.0f * c)) * num11;
+            }
+            if (num12 - 1 < 0) {
+                vx = 0.0f;
+                vy = 0.0f;
+            }
+            ai1 = 0.5f + (float)tr_rng_next_double(&sim->main_rand, 32213u) * 0.5f;
+            rc = tr_projectile_new(sim, it.x, it.y, vx, vy, 540, 0, 0.0f, sim->world.my_player,
+                                   (float)(-num5) * 10.0f, ai1, 0.0f, &slot);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_projectile_from_npc(sim, npc, slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            num4 = slot;
+            if (num5 < num2 && it.n > 0) {
+                if (tail >= 256)
+                    return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                            "stardust mark queue full NPC.cs 32216");
+                q[tail].x = it.x + vx;
+                q[tail].y = it.y + vy;
+                q[tail].n = num12 - 1;
+                q[tail].dir = num9;
+                tail++;
+            }
+        }
+        head++;
+        if (--num6 == 0) {
+            num6 = tail - head;
+            num5++;
+        }
+    }
+    if (num4 >= 0 && num4 < TR_TICK_SIM_PROJECTILE_CAP)
+        sim->projectiles[num4].local_ai[0] = (float)num;
+    return TR_TICK_OK;
+}
+
 static int spawn_stardust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
                           const tr_tick_player_t *pl)
 {
@@ -494,8 +490,86 @@ static int spawn_stardust(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     pcy = entity_center_y(pl->position.y, pl->height);
     dist = vec2_distance(cx, cy, pcx, pcy);
     if (dist < 1080.0f && pl->position.y - npc->position.y < 400.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented SpawnStardustMark_StardustTower NPC.cs 30438");
+        return tr_npc_stardust_mark(sim, npc, 0);
+    return TR_TICK_OK;
+}
+
+static int new_proj94(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float x, float y, int32_t type,
+                      float kb)
+{
+    int32_t slot = -1;
+    int rc = tr_projectile_new(sim, x, y, 0.0f, 0.0f, type, 0, kb, sim->world.my_player, 0.0f,
+                               0.0f, 0.0f, &slot);
+    if (rc != TR_TICK_OK)
+        return rc;
+    return tr_npc_projectile_from_npc(sim, npc, slot);
+}
+
+static int wg_solid_tile(const tr_tick_sim_t *sim, int32_t x, int32_t y)
+{
+    /* WorldGen.SolidTile. WorldGen.cs 51917-51934 (critters lane). */
+    const tr_world_t *w = &sim->ck->world;
+    uint32_t b;
+    uint16_t t;
+    if (!tile_in(w, x, y))
+        return 0;
+    b = w->state[tr_tile_id(w, x, y)].bits;
+    t = w->tile_type[tr_tile_id(w, x, y)];
+    if ((int32_t)t >= 699)
+        return 0;
+    return (b & TR_STATE_ACTIVE) && sim->world.tile_solid[t] && !sim->world.tile_solid_top[t]
+        && !(b & TR_STATE_HALF_BLOCK) && !(b & TR_STATE_SLOPE_MASK) && !(b & TR_STATE_ACTUATED);
+}
+
+static int vortex_portal_search(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
+                                const tr_tick_player_t *pl, float cx, float cy, float pcx,
+                                float pcy)
+{
+    /* NPC.cs 30505-30540 (critters lane). */
+    const tr_world_t *w = &sim->ck->world;
+    int32_t p12x = (int32_t)(cx / 16.0f), p12y = (int32_t)(cy / 16.0f);
+    int32_t p13x = (int32_t)(pcx / 16.0f), p13y = (int32_t)(pcy / 16.0f);
+    float dx = pcx - cx, dy = pcy - cy;
+    int32_t tries = 0;
+    tr_collision_query_t cq;
+    (void)pl;
+    if ((float)sqrt((double)(dx * dx + dy * dy)) > 2000.0f)
+        return TR_TICK_OK;
+    tr_collision_query_init(&cq, &sim->ck->world);
+    cq.max_tiles_x = sim->world.max_tiles_x;
+    cq.max_tiles_y = sim->world.max_tiles_y;
+    cq.tile_solid = sim->world.tile_solid;
+    cq.tile_solid_len = 699;
+    cq.tile_solid_top = sim->world.tile_solid_top;
+    cq.tile_solid_top_len = 699;
+    while (tries < 100) {
+        int32_t x, y;
+        size_t id;
+        uint32_t b;
+        int solid = 0;
+        tries++;
+        x = tr_rng_next_range(&sim->main_rand, p13x - 20, p13x + 20 + 1, 30521u);
+        y = tr_rng_next_range(&sim->main_rand, p13y - 20, p13y + 20 + 1, 30522u);
+        if (!((y < p13y - 8 || y > p13y + 8 || x < p13x - 8 || x > p13x + 8)
+              && (y < p12y - 3 || y > p12y + 3 || x < p12x - 3 || x > p12x + 3)))
+            continue;
+        if (!tile_in(w, x, y))
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE,
+                                    "vortex portal tile out of world NPC.cs 30523");
+        id = tr_tile_id(w, x, y);
+        b = w->state[id].bits;
+        if ((b & TR_STATE_ACTIVE) && !(b & TR_STATE_ACTUATED))
+            continue;
+        if ((w->liquid[id].flags & TR_LIQUID_TYPE_MASK) == (uint8_t)TR_LIQUID_LAVA)
+            continue;
+        if (tr_collision_solid_tiles(&cq, x - 2, x + 2, y - 2, y + 2, &solid) != 0)
+            return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "SolidTiles NPC.cs 30528");
+        if (solid)
+            continue;
+        if (!can_hit_line_centers(sim, cx, cy, pcx, pcy))
+            continue;
+        return new_proj94(sim, npc, (float)(x * 16 + 8), (float)(y * 16 + 8), 579, 0.0f);
+    }
     return TR_TICK_OK;
 }
 
@@ -523,15 +597,30 @@ static int spawn_vortex(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     dist = vec2_distance(cx, cy, pcx, pcy);
     if (npc->ai[1] <= 0.0f && dist < 3240.0f) {
         hit = can_hit_line_centers(sim, cx, cy, pcx, pcy);
-        if (!hit)
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented NewProjectile 578/579 NPC.cs 30485");
+        if (!hit) {
+            /* Portal or lightning above the player. NPC.cs 30486-30502 (critters lane). */
+            int32_t px = (int32_t)(entity_center_x(pl->position.x, pl->width) / 16.0f);
+            int32_t py = (int32_t)(pl->position.y / 16.0f), k;
+            int flag89;
+            npc->ai[1] = (float)(60 + tr_rng_next_max(&sim->main_rand, 120, 30487u));
+            flag89 = count_npcs(sim, 428) + count_npcs(sim, 427) + count_npcs(sim, 426) < 14;
+            for (k = 0; k < 10; k++) {
+                if (wg_solid_tile(sim, px, py))
+                    break;
+                if (py <= 10)
+                    break;
+                py--;
+            }
+            return flag89 ? new_proj94(sim, npc, (float)(px * 16 + 8), (float)(py * 16 + 24), 579, 0.0f)
+                          : new_proj94(sim, npc, (float)(px * 16 + 8), (float)(py * 16 + 17), 578, 1.0f);
+        }
     }
     if (npc->ai[1] <= 0.0f && dist < 1080.0f
         && pl->position.y - npc->position.y < 400.0f
-        && count_npcs(sim, 427) + count_npcs(sim, 426) * 3 + count_npcs(sim, 428) < 20)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewProjectile 579 spawn loop NPC.cs 30505");
+        && count_npcs(sim, 427) + count_npcs(sim, 426) * 3 + count_npcs(sim, 428) < 20) {
+        npc->ai[1] = (float)(420 + tr_rng_next_max(&sim->main_rand, 360, 30506u));
+        return vortex_portal_search(sim, npc, pl, cx, cy, pcx, pcy);
+    }
     return TR_TICK_OK;
 }
 
@@ -558,9 +647,142 @@ static int spawn_solar(tr_tick_sim_t *sim, tr_tick_npc_t *npc,
     pcx = entity_center_x(pl->position.x, pl->width);
     pcy = entity_center_y(pl->position.y, pl->height);
     dist = vec2_distance(cx, cy, pcx, pcy);
-    if (dist < 1080.0f && pl->position.y - npc->position.y < 700.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented NewNPC 519 Solar Fragment NPC.cs 30571");
+    if (dist < 1080.0f && pl->position.y - npc->position.y < 700.0f) {
+        /* Solar Fragment. NPC.cs 30566-30574 (critters lane). */
+        float topx = entity_center_x(npc->position.x, npc->width), topy = npc->position.y;
+        float r1 = (float)tr_rng_next_double(&sim->main_rand, 30567u);
+        float r2 = (float)tr_rng_next_double(&sim->main_rand, 30567u);
+        float v5x = topx + (float)(-npc->width) * 0.33f + (float)npc->width * 0.66f * (1.0f * r1 + 0.0f);
+        float v5y = topy + -20.0f + 20.0f * (1.0f * r2 + 0.0f);
+        float rx, ry, m;
+        int32_t slot = -1;
+        int rc;
+        rot_by_random(sim, 0.0f, 1.0f, 0.7853981852531433, 30568u, &rx, &ry);
+        m = 7.0f + next_float(sim, 30568u) * 5.0f;
+        rc = tr_npc_new(sim, (int32_t)v5x, (int32_t)v5y, 519, npc->who_am_i, 0.0f, 0.0f, 0.0f,
+                        0.0f, 255, &slot);
+        if (rc != TR_TICK_OK)
+            return rc;
+        if (slot >= 0 && slot < 200) {
+            sim->npcs[slot].velocity.x = -rx * m;
+            sim->npcs[slot].velocity.y = -ry * m;
+            sim->npcs[slot].net_update = 1;
+        }
+        npc->ai[1] = 60.0f;
+    }
+    return TR_TICK_OK;
+}
+
+static int pillar_collapse(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
+{
+    /* Pillar death. NPC.cs 30241-30329 (critters lane). Sounds are
+     * presentation; SelectRandom(1, 18) still draws. */
+    const double fan = 4.188790321350098;
+    float len = (float)sqrt((double)(npc->velocity.x * npc->velocity.x
+                                     + npc->velocity.y * npc->velocity.y));
+    float cx = entity_center_x(npc->position.x, npc->width);
+    float cy = entity_center_y(npc->position.y, npc->height);
+    int32_t t, k, m;
+    int rc;
+
+    npc->velocity.x = 0.0f * len;
+    npc->velocity.y = 1.0f * len;
+    if (npc->velocity.y < 0.25f)
+        npc->velocity.y += 0.02f;
+    if (npc->velocity.y > 0.25f)
+        npc->velocity.y -= 0.02f;
+    npc->dont_take_damage = 1;
+    npc->ai[1] += 1.0f;
+    if (npc->ai[1] > 120.0f) {
+        float op = 1.0f - (npc->ai[1] - 120.0f) / 60.0f, a = (1.0f - op) * 255.0f;
+        npc->alpha = (int32_t)(a > 255.0f ? 255.0f : (a < 0.0f ? 0.0f : a));
+    }
+    t = npc->type == 517 ? 127 : (npc->type == 422 ? 229 : (npc->type == 507 ? 242
+        : (npc->type == 493 ? 135 : 6)));
+    if (tr_rng_next_max(&sim->main_rand, 5, 30267u) == 0 && npc->ai[1] < 120.0f) {
+        for (k = 0; k < 3; k++) {
+            int32_t ds = 6000;
+            float rx, ry, sc, vx, vy;
+            rc = tr_npc_dust_new(sim, npc->position.x, npc->position.y + (float)(npc->height / 2),
+                                 npc->width, npc->height / 2, t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f,
+                                 &ds);
+            if (rc != TR_TICK_OK)
+                return rc;
+            rot_by_random(sim, 0.0f, 1.0f, fan, 30270u, &rx, &ry);
+            sc = 0.8f + next_float(sim, 30270u) * 0.2f;
+            rc = tr_npc_dust_set_vec2(sim, ds, "position",
+                                      cx + rx * ((float)npc->width * 1.5f) * 0.8f * sc,
+                                      cy + ry * ((float)npc->height * 1.1f) * 0.8f * sc);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_vec2(sim, ds, "velocity", 0.0f,
+                                          tr_zero_minus_abs_f(vy - (float)k + npc->velocity.y - 4.0f)
+                                              * 3.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+            if (rc == TR_TICK_OK)
+                rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                         1.0f + next_float(sim, 30275u) + (float)k * 0.3f);
+            if (rc != TR_TICK_OK)
+                return rc;
+        }
+    }
+    if (npc->ai[1] < 150.0f) {
+        for (k = 0; k < 3; k++) {
+            if (tr_rng_next_max(&sim->main_rand, 4, 30281u) == 0) {
+                rc = pillar_plume(sim, npc, t, 0, k, 1.0f + npc->ai[1] / 180.0f * 0.5f, 30287u);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+    }
+    if (tr_rng_next_max(&sim->main_rand, 5, 30292u) == 0 && npc->ai[1] < 150.0f) {
+        for (k = 0; k < 3; k++) {
+            float rx, ry, f, num1469, px, py;
+            rot_by_random(sim, 0.0f, 1.0f, fan, 30294u, &rx, &ry);
+            f = next_float(sim, 30294u);
+            px = cx + rx * (float)npc->width * 0.7f * f;
+            py = cy + ry * (float)npc->height * 0.7f * f;
+            num1469 = 1.0f + next_float(sim, 30295u) * 2.0f + npc->ai[1] / 180.0f * 4.0f;
+            for (m = 0; m < 6; m++) {
+                int32_t ds = 6000;
+                float vx, vy;
+                rc = tr_npc_dust_new(sim, px, py, 4, 4, t, 0.0f, 0.0f, 0, 0, 0, 0, 0, 1.0f, &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "position", px, py);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_get_vec2(sim, ds, "velocity", &vx, &vy);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_vec2(sim, ds, "velocity", vx * num1469,
+                                              tr_zero_minus_abs_f(vy) * num1469);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "fadeIn", 1.0f);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_f32(sim, ds, "scale",
+                                             1.5f + next_float(sim, 30306u) + (float)m * 0.13f);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+            (void)tr_rng_next_max(&sim->main_rand, 2, 30309u);
+        }
+    }
+    if (tr_rng_next_max(&sim->main_rand, 3, 30313u) != 0 && npc->ai[1] < 150.0f) {
+        rc = pillar_shimmer(sim, npc, fan, 30315u);
+        if (rc != TR_TICK_OK)
+            return rc;
+    }
+    if (npc->ai[1] >= 180.0f) {
+        npc->life = 0;
+        rc = tr_npc_combat_hit_effect_dmg(sim, npc, 0, 1337.0);
+        if (rc != TR_TICK_OK)
+            return rc;
+        return tr_npc_check_dead(sim, npc);
+    }
     return TR_TICK_OK;
 }
 
@@ -583,8 +805,7 @@ int tr_npc_ai_style_094(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
 
     /* Death / shield-break visual. NPC.cs 30241-30330. */
     if (npc->ai[2] == 1.0f)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented pillar ai[2]==1 death NPC.cs 30241");
+        return pillar_collapse(sim, npc);
 
     /* NPC.cs 30332-30357. PlaySound is presentation and has no RNG. */
     if (npc->ai[3] > 0.0f) {

@@ -923,6 +923,30 @@ int tr_projectile_ai_style_134(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
  * stomp) only.
  */
 int tr_projectile_style135_supported_type(int32_t type);
+/* aiStyle 98, tablet spark 526. Projectile.cs 25360-25378 (critters lane). */
+int tr_projectile_style098_supported_type(int32_t type);
+int tr_projectile_ai_style_098(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 82 Phantasmal Eye 452 (critters lane). */
+int tr_projectile_style082_supported_type(int32_t type);
+int tr_projectile_ai_style_082(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_082_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 83 Phantasmal Sphere 454 (critters lane). */
+int tr_projectile_style083_supported_type(int32_t type);
+int tr_projectile_ai_style_083(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_083_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 85 Moon Leech tongue 456 (critters lane). */
+int tr_projectile_style085_supported_type(int32_t type);
+int tr_projectile_ai_style_085(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 122 lunar shield drain 629 (critters lane). */
+int tr_projectile_style122_supported_type(int32_t type);
+int tr_projectile_ai_style_122(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+int tr_projectile_ai_style_122_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 103 stardust marks (critters lane). */
+int tr_projectile_style103_supported_type(int32_t type);
+int tr_projectile_ai_style_103(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
+/* aiStyle 107 homing spheres (critters lane). */
+int tr_projectile_style107_supported_type(int32_t type);
+int tr_projectile_ai_style_107(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_135(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 
 /* aiStyle 194 Headless Horseman's pumpkin (1001). ai_style_194.c. */
@@ -1391,9 +1415,9 @@ int tr_projectile_ai_style_088(tr_tick_sim_t *sim, tr_tick_projectile_t *proj);
 int tr_projectile_ai_style_088_on_tile_collide(tr_tick_sim_t *sim,
                                                tr_tick_projectile_t *proj,
                                                tr_tick_vec2_t last);
-int tr_projectile_ai_style_088_trailing_mode1(tr_tick_sim_t *sim,
-                                              tr_tick_projectile_t *proj,
-                                              int32_t slot);
+/* TrailingMode 1 shift dust for 466 and 580 (Projectile.cs 13385-13401). */
+int tr_projectile_ai_style_088_trailing_mode1_dust(tr_tick_sim_t *sim,
+                                                   tr_tick_projectile_t *proj);
 
 /*
  * VanillaAI dispatch for aiStyle 102 (stardust jellyfish / nebula).

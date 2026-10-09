@@ -995,8 +995,7 @@ static int tile_interactions_check_long(tr_tick_sim_t *sim, tr_tick_player_t *p,
         return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
                                 "UNIMPLEMENTED LongDistance dresser Player.cs:25925");
     if (type < 693 && tr_tile_sets_main_tile_sign((int32_t)type))
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "UNIMPLEMENTED LongDistance sign Player.cs:25957");
+        return tr_player_chest_check_long(sim, p, my_x, my_y); /* sign hover (critters lane) */
     return TR_TICK_OK;
 }
 

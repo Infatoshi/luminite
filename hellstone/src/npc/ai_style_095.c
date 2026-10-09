@@ -8,6 +8,7 @@
 
 #include "terraria/checkpoint.h"
 #include "terraria/npc/npc.h"
+#include "terraria/npc/combat.h"
 #include "terraria/numeric.h"
 #include "terraria/rng_stream.h"
 #include "terraria/tick_checkpoint.h"
@@ -45,17 +46,6 @@ static float clamp_f32(float v, float lo, float hi)
     return v;
 }
 
-static tr_ck_value_t *ck_named(tr_ck_section_t *sec, const char *name)
-{
-    int32_t i;
-    if (!sec || !name)
-        return NULL;
-    for (i = 0; i < sec->field_count; i++) {
-        if (sec->fields[i].name && strcmp(sec->fields[i].name, name) == 0)
-            return &sec->fields[i].value;
-    }
-    return NULL;
-}
 
 static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 {
@@ -63,55 +53,18 @@ static tr_ck_value_t *ck_obj_field(tr_ck_value_t *obj, const char *name)
 }
 
 /* Dust.NewDust screen-cull / netMode returns 6000 without RNG. Dust.cs 144-165. */
-static int dust_new_culled(tr_tick_sim_t *sim, float pos_x, float pos_y,
-                           int32_t line)
+/* Dust.NewDust through the shared pool; *out is Main.dust[slot] (6000 when
+ * culled). Critters lane. */
+static int dust_real(tr_tick_sim_t *sim, float x, float y, int32_t w, int32_t h, int32_t type,
+                     float sx, float sy, int32_t alpha, float scale, tr_ck_value_t **out)
 {
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    if (sim->world.game_menu || sim->world.game_paused || sim->world.world_gen_gen
-        || sim->world.net_mode == 2)
-        return TR_TICK_OK;
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(pos_x);
-    vy = tr_f32_to_i32(pos_y);
-    if (vx >= rx + rw || rx >= vx + 10 || vy >= ry + rh || ry >= vy + 10)
-        return TR_TICK_OK;
-    return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                            "unimplemented Dust.NewDust on-screen NPC.cs %d",
-                            (int)line);
+    int32_t ds = 6000;
+    int rc = tr_npc_dust_new(sim, x, y, w, h, type, sx, sy, alpha, 0, 0, 0, 0, scale, &ds);
+    *out = tr_npc_dust_obj(sim, ds);
+    return rc;
 }
 
-static int dust_slot6000(tr_tick_sim_t *sim, tr_ck_value_t **out)
-{
-    tr_ck_value_t *dusts;
-    int sec;
 
-    *out = NULL;
-    if (!sim->ck)
-        return TR_TICK_OK;
-    sec = TR_TICK_SEC_COLLECTIONS - TR_TICK_SEC_WORLD_GLOBALS;
-    if (sec < 0 || sec >= TR_TICK_BIN_SECTION_COUNT)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "collections section");
-    dusts = ck_named(&sim->ck->bin_section[sec], "Main.dust");
-    if (!dusts)
-        return TR_TICK_OK;
-    if (dusts->kind != TR_CK_KIND_ARRAY && dusts->kind != TR_CK_KIND_LIST)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust kind");
-    if (dusts->n < 6001 || !dusts->u.seq.items)
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_STATE, "Main.dust length");
-    *out = &dusts->u.seq.items[6000];
-    return TR_TICK_OK;
-}
 
 static int dust_mutate_style95(tr_ck_value_t *slot, float vel_x, float vel_y,
                                float scale)
@@ -179,18 +132,17 @@ static int style95_dust(tr_tick_sim_t *sim, tr_tick_npc_t *npc, float num1488)
             dir_y = (float)sin((double)ang);
             vec_x = center_x + dir_x * radius;
             vec_y = center_y + dir_y * radius;
-            rc = dust_new_culled(sim, vec_x - 12.0f, vec_y - 12.0f, 30611);
-            if (rc != TR_TICK_OK)
-                return rc;
-            rc = dust_slot6000(sim, &slot);
+            rc = dust_real(sim, vec_x - 12.0f, vec_y - 12.0f, 24, 24, 226, npc->velocity.x / 2.0f, npc->velocity.y / 2.0f, 0, 1.0f, &slot);
             if (rc != TR_TICK_OK)
                 return rc;
             dx = center_x - vec_x;
             dy = center_y - vec_y;
             inv = 1.0f / vec2_len(dx, dy);
-            scale_v = 1.5f * (10.0f - (float)num1490 * 2.0f) / 10.0f;
-            rc = dust_mutate_style95(slot, dx * inv * scale_v, dy * inv * scale_v,
-                                     num1493);
+            /* Normalize(...) * 1.5f * (10f - num1490 * 2f) / 10f, left to
+             * right; FNA Vector2 / float multiplies by 1 / divider. */
+            scale_v = 10.0f - (float)num1490 * 2.0f;
+            rc = dust_mutate_style95(slot, dx * inv * 1.5f * scale_v * (1.0f / 10.0f),
+                                     dy * inv * 1.5f * scale_v * (1.0f / 10.0f), num1493);
             if (rc != TR_TICK_OK)
                 return rc;
         }
@@ -229,9 +181,14 @@ int tr_npc_ai_style_095(tr_tick_sim_t *sim, tr_tick_npc_t *npc)
     num1489 = clamp_f32(npc->ai[0] / num1488, 0.0f, 1.0f);
     npc->scale = 1.0f + 0.3f * num1489;
     if (npc->ai[0] >= num1488) {
-        /* Transform(405). NPC.cs 30586-30592. */
-        return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                "unimplemented Transform 405 NPC.cs 30588");
+        /* Transform(405). NPC.cs 30586-30592 (critters lane). */
+        if (sim->world.net_mode != 1) {
+            rc = tr_npc_transform(sim, npc, 405);
+            if (rc != TR_TICK_OK)
+                return rc;
+            npc->net_update = 1;
+        }
+        return TR_TICK_OK;
     }
 
     npc->rotation += npc->velocity.x * 0.1f;

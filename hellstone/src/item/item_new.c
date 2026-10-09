@@ -414,6 +414,10 @@ int tr_item_new_item(tr_tick_sim_t *sim, int32_t x, int32_t y,
     pos.y = it->position.y;
     it->wet = tr_collision_wet_collision(&ctx, pos, it->width, it->height)
         ? 1 : 0;
+    /* WetCollision writes the Collision.honey / shimmer statics. Collision.cs
+     * 1139-1178 (critters lane). */
+    sim->world.collision_honey = ctx.honey ? 1u : 0u;
+    sim->world.collision_shimmer = ctx.shimmer ? 1u : 0u;
     it->velocity.x = (float)tr_rng_next_range(&sim->main_rand, -30, 31, 50549u)
         * 0.1f;
     it->velocity.y = (float)tr_rng_next_range(&sim->main_rand, -40, -15, 50550u)

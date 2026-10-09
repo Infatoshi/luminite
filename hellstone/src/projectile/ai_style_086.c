@@ -6,11 +6,12 @@
  * rotates, and at ai[0] multiples of 30 spawns another 464 with ai[1]=0.
  * The burst (ai[1] != 1) undoes HandleMovement, fades, and dies at 45.
  * SoundEngine and Lighting.AddLight are skipped under Main.dedServ.
- * Dust.NewDust screen-culls before its own RNG; Utils.RandomVector2 in
- * the NewDust argument still draws. Other types fail closed.
+ * Burst dust and lights are real (critters lane). Other types fail closed.
  */
 
 #include "terraria/projectile/projectile_ai.h"
+#include "terraria/light.h"
+#include "terraria/npc/combat.h"
 
 #include "terraria/numeric.h"
 #include "terraria/projectile/projectile.h"
@@ -47,32 +48,7 @@ static float center_y(const tr_tick_projectile_t *proj)
     return proj->position.y + (float)(proj->height / 2);
 }
 
-static int rect_intersects(int32_t ax, int32_t ay, int32_t aw, int32_t ah,
-                           int32_t bx, int32_t by, int32_t bw, int32_t bh)
-{
-    return ax < bx + bw && bx < ax + aw && ay < by + bh && by < ay + ah;
-}
 
-static int dust_on_screen(const tr_tick_sim_t *sim, float x, float y)
-{
-    /* Dust.NewDust Dust.cs 161-165. Screen cull before any NewDust RNG. */
-    int32_t num;
-    int32_t rx;
-    int32_t ry;
-    int32_t rw;
-    int32_t rh;
-    int32_t vx;
-    int32_t vy;
-
-    num = tr_f32_to_i32(400.0f * (1.0f - sim->world.dust_d_count));
-    rx = tr_f32_to_i32(sim->world.screen_position.x - (float)num);
-    ry = tr_f32_to_i32(sim->world.screen_position.y - (float)num);
-    rw = sim->world.screen_width + num * 2;
-    rh = sim->world.screen_height + num * 2;
-    vx = tr_f32_to_i32(x);
-    vy = tr_f32_to_i32(y);
-    return rect_intersects(vx, vy, 10, 10, rx, ry, rw, rh);
-}
 
 static tr_tick_vec2_t vec_rotated_by(float x, float y, double radians)
 {
@@ -83,8 +59,8 @@ static tr_tick_vec2_t vec_rotated_by(float x, float y, double radians)
 
     c = (float)cos(radians);
     s = (float)sin(radians);
-    r.x = x * c - y * s;
-    r.y = x * s + y * c;
+    r.x = 0.0f + (x * c - y * s);
+    r.y = 0.0f + (x * s + y * c);
     return r;
 }
 
@@ -128,7 +104,9 @@ static int burst_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                               (double)((float)num751 * (pi_f() * 2.0f) / 6.0f));
         cx = center_x(proj) + spun.x;
         cy = center_y(proj) + spun.y;
-        /* Lighting.AddLight is presentation. Projectile.cs 24431. */
+        rc = tr_light_add_pos(sim, cx, cy, 0.3f, 0.75f, 0.9f);
+        if (rc != TR_TICK_OK)
+            return rc;
         for (num752 = 0; num752 < 2; num752++) {
             float rx;
             float ry;
@@ -144,13 +122,16 @@ static int burst_dust(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 + (-8.0f);
             px = cx + rx / 2.0f;
             py = cy + ry / 2.0f;
-            if (dust_on_screen(sim, px, py)) {
-                return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                        "unimplemented aiStyle 86 Dust.NewDust on-screen Projectile.cs 24433");
+            {
+                /* Real dust (critters lane). Projectile.cs 24433-24434. */
+                int32_t ds = 6000;
+                rc = tr_npc_dust_new(sim, px, py, 8, 8, 197, 0.0f, 0.0f, 100, 0, 0, 0, 0, 1.0f,
+                                     &ds);
+                if (rc == TR_TICK_OK)
+                    rc = tr_npc_dust_set_bool(sim, ds, "noGravity", 1);
+                if (rc != TR_TICK_OK)
+                    return rc;
             }
-            rc = tr_projectile_dust_dummy_no_gravity(sim);
-            if (rc != TR_TICK_OK)
-                return rc;
         }
     }
     return TR_TICK_OK;
@@ -183,12 +164,22 @@ int tr_projectile_ai_style_086(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         if (proj->ai[0] >= 150.0f)
             return tr_projectile_kill(sim, proj);
         if (fmodf(proj->ai[0], 30.0f) == 0.0f && sim->world.net_mode != 1) {
-            return tr_tick_sim_fail(sim, TR_TICK_ERR_UNIMPLEMENTED,
-                                    "unimplemented aiStyle 86 NewProjectile Projectile.cs 24401");
+            /* Projectile.cs 24400-24402 (critters lane). */
+            int32_t slot = -1;
+            float rx = (float)cos((double)proj->rotation), ry = (float)sin((double)proj->rotation);
+            rc = tr_projectile_new(sim, center_x(proj), center_y(proj), rx, ry, 464,
+                                   proj->damage, proj->knock_back, proj->owner, 0.0f, 0.0f,
+                                   0.0f, &slot);
+            if (rc != TR_TICK_OK)
+                return rc;
+            if (slot >= 0 && slot < TR_TICK_SIM_PROJECTILE_CAP) {
+                /* ApplyStatsFromSource and the parent's banner. */
+                sim->projectiles[slot].original_damage = sim->projectiles[slot].damage;
+                sim->projectiles[slot].banner_id_to_respond_to = proj->banner_id_to_respond_to;
+            }
         }
         proj->rotation += pi_f() / 30.0f;
-        /* Lighting.AddLight is presentation. Projectile.cs 24405. */
-        return TR_TICK_OK;
+        return tr_light_add_pos(sim, center_x(proj), center_y(proj), 0.3f, 0.75f, 0.9f);
     }
 
     /* Burst. Projectile.cs 24409-24436. */

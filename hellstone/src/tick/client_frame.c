@@ -1,6 +1,7 @@
 /* Client-faithful full mode, port side (oracle strip 0083,
  * LuminiteClientFrame.cs). See include/terraria/client_frame.h. */
 
+#include "terraria/npc/npc_ai.h"
 #include "terraria/client_frame.h"
 
 #include "terraria/fast_random.h"
@@ -1805,6 +1806,15 @@ int tr_client_frame_before_tick(tr_tick_sim_t *sim, int32_t tick)
      * settings and goreTime are in the world lane's hook. */
     g->gfx_quality = 1.0f;
     g->max_dust_to_draw = 6000;
+    /* Strip 0104: a focused client window; DoUpdate copies Game.IsActive to
+     * hasFocus (Main.cs:14709). */
+    g->has_focus = 1;
+    /* MoonlordDeathDrama.Update, Main.cs:14750 (strip 0104, critters lane). */
+    {
+        int drc = tr_moonlord_death_drama_update(sim);
+        if (drc != TR_TICK_OK)
+            return drc;
+    }
     /* Strip 0089: Main.cs:14751-14753. */
     animate_colors(sim);
     /* Strip 0091: DoUpdate_AnimateVisualPlayerAura, Main.cs:16638-16652. */
