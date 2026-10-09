@@ -397,7 +397,8 @@ int tr_projectile_ai_style_123(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                 float ox = cx + v154x + t->velocity.x * 30.0f;
                 float oy = cy + v154y + t->velocity.y * 30.0f;
                 float d = (float)sqrt((double)((cx - ox) * (cx - ox) + (cy - oy) * (cy - oy)));
-                float lt = d > 800.0f ? 0.0f : d < 200.0f ? 1.0f : (d - 800.0f) / (200.0f - 800.0f);
+                /* Utils.GetLerpValue(800, 200, d), clamped: false. */
+                float lt = (d - 800.0f) / (200.0f - 800.0f);
                 float num963 = 0.1f + (0.75f - 0.1f) * lt;
                 float x8;
 
