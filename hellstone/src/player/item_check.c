@@ -2273,7 +2273,22 @@ static int owner_only_code(tr_tick_sim_t *sim, tr_tick_player_t *p,
         if (p->tool_time < 0)
             p->tool_time = tr_player_total_use_time(sim, p, (float)it->use_time, it);
     }
-    /* ItemCheck_TryDestroyingDrones is a no-op without a drone projectile. */
+    if (it->type == 5451 && p->owned_projectile_counts[1020] > 0 && p->control_use_item
+        && p->item_time == 0 && !p->mouse_interface) {
+        /* ItemCheck_TryDestroyingDrones. Player.cs 37776-37787. */
+        int32_t k;
+
+        for (k = 0; k < 1000 && k < sim->projectile_count; k++) {
+            tr_tick_projectile_t *q = &sim->projectiles[k];
+
+            if (q->owner == p->who_am_i && q->type == 1020) {
+                rc = tr_projectile_kill(sim, q);
+                if (rc != TR_TICK_OK)
+                    return rc;
+            }
+        }
+        p->release_use_item = 0;
+    }
     if (it->pick > 0 || it->axe > 0 || it->hammer > 0 || it->type == 4711) {
         rc = tr_tick_player_item_check_use_mining_tools(sim, p, it);
         if (rc != TR_TICK_OK)
