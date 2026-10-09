@@ -189,6 +189,8 @@ int tr_projectile_new_supported_type(int32_t type)
         /* Vortex Beater rocket 616 (AI_001). */
         || type == 616 || type == 706 || type == 661 || type == 634 || type == 710
         || type == 711
+        /* Celebration Mk2 rockets 715-718 (AI_147). */
+        || (type >= 715 && type <= 718)
         /* Phantasm arrow 631 (AI_122) from Damage phantasmTime (11291). */
         || type == 631)
         return 1;
