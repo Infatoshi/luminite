@@ -5,3 +5,4 @@
 ^wg:Main\.SettingsUnlock_WorldEvil$
 ^wg:Main\.invasionProgress(DisplayLeft|Icon|Max|NearInvasion|Alpha|Wave)?$
 ^wg:Terraria\.Collision\.(up|down)$
+^co:Main\.projectile\[[0-9]+\]\.gfxOffY$
