@@ -626,6 +626,9 @@ static int is_supported_frame_center(int32_t type)
         /* Conveyor belts 421/422 (Wiring.cs 880 swaps them): generic merge
          * path plus the HasSlopeFrames branch at WorldGen.cs 63807. */
         || type == 421 || type == 422
+        /* Grate 546 / closed grate 557 (Wiring.cs 2279 swaps them):
+         * generic block framing. */
+        || type == 546 || type == 557
         /* Rope coil PlaceTile SquareTileFrame. WorldGen.cs 61701 tileRope. */
         || tr_tile_sets_main_tile_rope(type);
 }
