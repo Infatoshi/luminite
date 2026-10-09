@@ -115,6 +115,9 @@ typedef struct {
     int32_t digest_every;
     /* Oracle strip 0099 arena options (tape.json "arena"; 0 when absent). */
     int32_t arena, arena_fence, arena_battle, arena_tile_updates_off;
+    /* Oracle strip 0103: tape.json main_rand_seed (has_seed 0 when absent). */
+    int has_seed;
+    int32_t main_rand_seed;
     int32_t checkpoint_every;
     char input[TR_TICK_TAPE_PATH];
     char action_tape[TR_TICK_TAPE_PATH];
@@ -730,6 +733,8 @@ static int parse_tape_json(const char *path, tape_meta *m, FILE *err)
         m->arena_fence = json_find_number_at(json, "arena_fence", &av) == 0 ? (int32_t)av : 0;
         m->arena_battle = json_find_number_at(json, "arena_battle", &av) == 0 ? (int32_t)av : 0;
         m->arena_tile_updates_off = json_find_number_at(json, "arena_tile_updates", &av) == 0 && av == 0;
+        m->has_seed = json_find_number_at(json, "main_rand_seed", &av) == 0;
+        m->main_rand_seed = m->has_seed ? (int32_t)av : 0;
     }
     if (json_find_number_at(json, "checkpoint_every", &v) != 0)
         m->checkpoint_every = 0;
@@ -2530,6 +2535,9 @@ int main(int argc, char **argv)
             }
         }
     }
+    /* Oracle 0103: Main.rand reseeded after the restore and the arena setup. */
+    if (meta.has_seed)
+        tr_rng_stream_seed(&sim->main_rand, meta.main_rand_seed);
     if (cfg.full_update && client_ident) {
         rc = tr_client_frame_start(sim);
         if (rc != TR_TICK_OK) {
