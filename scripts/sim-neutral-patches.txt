@@ -20,3 +20,4 @@
 0100  scenario key world.drunkWorld / world.drunk_world (Main.drunkWorld), unset on every existing scenario (LuminiteTickScenario.cs, key list); oracle-determinism 2 + 4 named SAME
 0101  dump table tile_object_data (LuminiteDumpWorld.cs, LuminiteDumpOracle.cs); oracle-determinism 6 + 2 named SAME
 0102  texture sizes for Images/Misc/MoonExplosion/* via Main.Assets (LuminiteClientFrame.cs install note); oracle-determinism 3 named SAME apart from the new repair note
+0103  tape key main.rand_seed reseeds Main.rand after restore (LuminiteTickTape.cs, tape.json main_rand_seed); no recording sets it except the four arena policy fixtures (arena-pol-*), which re-record; oracle-determinism 4 named SAME
