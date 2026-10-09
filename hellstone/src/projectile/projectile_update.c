@@ -417,6 +417,8 @@ static int vanilla_ai(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
         return tr_projectile_ai_style_036(sim, proj);
     if (proj->ai_style == 39)
         return tr_projectile_ai_style_039(sim, proj);
+    if (proj->ai_style == 123)
+        return tr_projectile_ai_style_123(sim, proj);
     if (proj->ai_style == 40)
         return tr_projectile_ai_style_040(sim, proj);
     if (proj->ai_style == 41)
@@ -3920,6 +3922,10 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
             return rc;
     } else if (tr_projectile_style39_supported_type(proj->type)) {
         /* Projectile.cs 50708. Type 190 has no Kill visual arm. */
+    } else if (tr_projectile_style123_supported_type(proj->type)) {
+        rc = tr_projectile_ai_style_123_kill(sim, proj);
+        if (rc != TR_TICK_OK)
+            return rc;
     } else if (tr_projectile_style41_supported_type(proj->type)) {
         /* Projectile.cs 50708. Type 221 has no Kill visual arm.
          * SoundEngine is skipped under Main.dedServ. */
@@ -4825,6 +4831,7 @@ int tr_projectile_kill(tr_tick_sim_t *sim, tr_tick_projectile_t *proj)
                    && !tr_projectile_style34_supported_type(proj->type)
                    && !tr_projectile_style36_supported_type(proj->type)
                    && !tr_projectile_style39_supported_type(proj->type)
+                   && !tr_projectile_style123_supported_type(proj->type)
                    && !tr_projectile_style40_supported_type(proj->type)
                    && !tr_projectile_style41_supported_type(proj->type)
                    && !tr_projectile_style42_supported_type(proj->type)
