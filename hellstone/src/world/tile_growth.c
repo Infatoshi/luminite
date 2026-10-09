@@ -1547,9 +1547,14 @@ int tr_world_update_overground_tile(tr_tick_sim_t *sim, int32_t i, int32_t j,
         if (wu_liq(w, i, j) == 0
             || ((int)wu_liq(w, i, j) / 16 >= 9 && wu_solid_tile(sim, i, j - 1))
             || (wu_liq(w, i, j - 1) > 0 && wu_active(w, i, j - 1)))
-            return WU_UNIMP(sim, 53228, "KillTile lily 518");
-        rc = tr_tick_check_lily_pad(sim, i, j);
-        if (rc != TR_TICK_OK) return rc;
+        {
+            /* WorldGen.cs 52272: KillTile; netMode 0 sends nothing. */
+            rc = tr_tick_kill_tile(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+        } else {
+            rc = tr_tick_check_lily_pad(sim, i, j);
+            if (rc != TR_TICK_OK) return rc;
+        }
     } else if (type == 519) {
         rc = tr_tick_check_cat_tail(sim, i, j);
         if (rc != TR_TICK_OK) return rc;
