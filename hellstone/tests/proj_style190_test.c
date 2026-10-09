@@ -21,9 +21,9 @@ int main(void)
 
     check(tr_projectile_style190_supported_type(972), "nights edge");
     check(tr_projectile_style190_supported_type(982), "terra blade");
-    check(!tr_projectile_style190_supported_type(983), "true excalibur closed");
-    check(!tr_projectile_style190_supported_type(984), "horseman closed");
-    check(!tr_projectile_style190_supported_type(997), "excalibur closed");
+    check(tr_projectile_style190_supported_type(983), "true excalibur open");
+    check(tr_projectile_style190_supported_type(984), "terra blade open");
+    check(tr_projectile_style190_supported_type(997), "horseman open");
     check(!tr_projectile_style190_supported_type(0), "type 0 closed");
     check(!tr_projectile_style190_supported_type(1), "arrow closed");
     check(!tr_projectile_style190_supported_type(971), "type 971 closed");
