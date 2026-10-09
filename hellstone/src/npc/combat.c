@@ -212,6 +212,80 @@ static int aabb_v_line_width(float ox, float oy, float ow, float oh,
     return result;
 }
 
+static int does_fit_in_cone(float px, float py, float cx, float cy, float cone_length,
+                            float cone_rotation, float maximum_angle)
+{
+    /* Utils.DoesFitInCone. Utils.cs 953-961; RotatedBy 966-976. */
+    float sx = px - cx;
+    float sy = py - cy;
+    float c = (float)cos((double)(0.0f - cone_rotation));
+    float sn = (float)sin((double)(0.0f - cone_rotation));
+    float rx = 0.0f + (sx * c - sy * sn);
+    float ry = 0.0f + (sx * sn + sy * c);
+    float num = (float)atan2((double)ry, (double)rx);
+
+    if (num < 0.0f - maximum_angle || num > maximum_angle)
+        return 0;
+    return (float)sqrt((double)(sx * sx + sy * sy)) < cone_length;
+}
+
+static int intersects_cone_slow(int32_t rx, int32_t ry, int32_t rw, int32_t rh, float cx,
+                                float cy, float cone_length, float cone_rotation,
+                                float maximum_angle)
+{
+    /* Utils.IntersectsConeSlowMoreAccurate. Utils.cs 932-951;
+     * ClosestPointInRect 901-916. */
+    float px = cx + (float)cos((double)cone_rotation) * cone_length;
+    float py = cy + (float)sin((double)cone_rotation) * cone_length;
+    float l = (float)rx, t = (float)ry, r = (float)(rx + rw), b = (float)(ry + rh);
+
+    if (px < l)
+        px = l;
+    if (px > r)
+        px = r;
+    if (py < t)
+        py = t;
+    if (py > b)
+        py = b;
+    return does_fit_in_cone(px, py, cx, cy, cone_length, cone_rotation, maximum_angle)
+        || does_fit_in_cone(l, t, cx, cy, cone_length, cone_rotation, maximum_angle)
+        || does_fit_in_cone(r, t, cx, cy, cone_length, cone_rotation, maximum_angle)
+        || does_fit_in_cone(l, b, cx, cy, cone_length, cone_rotation, maximum_angle)
+        || does_fit_in_cone(r, b, cx, cy, cone_length, cone_rotation, maximum_angle);
+}
+
+static int colliding_style190(const tr_tick_projectile_t *proj, int32_t nx, int32_t ny,
+                              int32_t nw, int32_t nh)
+{
+    /* Projectile.Colliding aiStyle 190 swing cones. Projectile.cs 12189-12204. */
+    float pi = (float)3.14159265358979323846;
+    float cx = proj->position.x + (float)(proj->width / 2);
+    float cy = proj->position.y + (float)(proj->height / 2);
+    float cone_length2 = 94.0f * proj->scale;
+    float num3 = pi * 2.0f / 25.0f * proj->ai[0];
+    float maximum_angle2 = pi / 4.0f;
+    float num4 = proj->rotation + num3;
+    float from = proj->ai[1] * 0.3f, to = proj->ai[1] * 0.5f, v = proj->local_ai[0], lt, num5;
+
+    if (intersects_cone_slow(nx, ny, nw, nh, cx, cy, cone_length2, num4, maximum_angle2))
+        return 1;
+    /* Utils.Remap(localAI[0], ai[1]*0.3, ai[1]*0.5, 1, 0): GetLerpValue
+     * clamped (Utils.cs 198-218), then MathHelper.Lerp(1, 0, t). */
+    if (from < to)
+        lt = v < from ? 0.0f : v > to ? 1.0f : (v - from) / (to - from);
+    else
+        lt = v < to ? 1.0f : v > from ? 0.0f : (v - from) / (to - from);
+    num5 = 1.0f + (0.0f - 1.0f) * lt;
+    if (num5 > 0.0f) {
+        float cone_rotation2 = num4 - pi / 4.0f * proj->ai[0] * num5;
+
+        if (intersects_cone_slow(nx, ny, nw, nh, cx, cy, cone_length2, cone_rotation2,
+                                 maximum_angle2))
+            return 1;
+    }
+    return 0;
+}
+
 static int colliding_rapier(const tr_tick_projectile_t *proj,
                             const tr_tick_npc_t *npc, int32_t nx, int32_t ny)
 {
@@ -6920,6 +6994,12 @@ int tr_npc_combat_projectile_damage_npcs(tr_tick_sim_t *sim,
                 }
             }
             if (!hit) {
+                npc->position.x -= npc->net_offset.x;
+                npc->position.y -= npc->net_offset.y;
+                continue;
+            }
+        } else if (proj->ai_style == 190) {
+            if (!colliding_style190(proj, nx, ny, npc->width, npc->height)) {
                 npc->position.x -= npc->net_offset.x;
                 npc->position.y -= npc->net_offset.y;
                 continue;
